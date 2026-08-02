@@ -1,10 +1,18 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-01
+Last updated: 2026-08-02
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- 2026-08-02: Completed fresh dynamic-membership anomaly v2 collection,
+  weekly parameter evidence review, exact AWS stage-only safety verification,
+  canonical public-site validation, and Cloudflare production deployment.
+  Separated collection from cache-only static release, added source/dist/full-
+  bundle receipts, removed prior-scan and fixed-count coupling, and retained
+  all BUY brakes with zero orders. Non-fallback parameter promotion and the
+  next real 08:20 application remain unproven.
 
 - 2026-08-01: Reworked the public and local shared `/anomaly` view into a
   searchable/sortable full-universe table with visible score bands, 50/30/20

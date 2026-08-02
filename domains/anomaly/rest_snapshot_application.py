@@ -11,8 +11,6 @@ from pathlib import Path
 from statistics import mean
 from typing import TYPE_CHECKING, Any, Callable, Iterable
 
-from domains.universe.tradable_core import tradable_core_count
-
 if TYPE_CHECKING:
     from shared.models import SymbolMeta
 
@@ -30,7 +28,6 @@ SUPPORTED_RISK_POLICY_VERSIONS = {
     RISK_POLICY_VERSION,
 }
 SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"]
-EXPECTED_PRODUCTION_UNIVERSE_COUNT = tradable_core_count()
 MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO = 0.90
 
 
@@ -41,7 +38,9 @@ class AnomalyCollectionPolicy:
     # is retained only for explicitly bounded, non-production collection runs.
     loan_candidate_limit: int | None = None
     minimum_loan_candidate_count: int | None = None
-    expected_universe_count: int | None = EXPECTED_PRODUCTION_UNIVERSE_COUNT
+    # The caller supplies the validated active membership at collection time.
+    # Never freeze a count from a prior public snapshot during module import.
+    expected_universe_count: int | None = None
     max_lookback_calendar_days: int = 10
     history_calendar_days: int = 120
     max_source_row_age_calendar_days: int = 4

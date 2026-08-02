@@ -442,7 +442,7 @@
             <div class="flow-step"><strong>1 · 원본 수집</strong>키움 REST로 당일 공통 종목 집합의 일봉과 대차·공매도 원천값을 읽고, 정확히 같은 종목 집합인지 검증한다.</div>
             <div class="flow-step"><strong>2 · 서버 계산</strong>같은 종목으로 추천점수·차트·RS·산업분류·공매도/대차 위험감점·장기 연구를 계산한다.</div>
             <div class="flow-step"><strong>3 · 공개 JSON</strong><code>public-web/public/data</code>에 검증된 read-only 결과만 쓴다.</div>
-            <div class="flow-step"><strong>4 · 정적 번들</strong>유효 스캔이 최소 900종목이면 같은 종목 집합의 상세/차트 JSON과 React 화면을 <code>dist</code>에 함께 넣는다.</div>
+            <div class="flow-step"><strong>4 · 정적 번들</strong>고정 최소 종목 수 없이 검증된 당일 활성 목록 전체의 상세/차트 JSON과 React 화면을 <code>dist</code>에 함께 넣는다.</div>
             <div class="flow-step"><strong>5 · Pages 배포</strong>검증을 통과한 <code>dist</code>만 Cloudflare Pages로 보낸다.</div>
             <div class="flow-step"><strong>6 · private 실행</strong>명시적으로 켠 경우에만 신선한 아침 데이터 뒤 REST 자동매매 엔진을 유지한다.</div>
           </div>

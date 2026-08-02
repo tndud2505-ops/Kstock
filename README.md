@@ -195,8 +195,8 @@ docker compose up -d
 `morning-pipeline` runs the KST morning and post-close collection windows. Its
 shared active-snapshot tradable core uses persistent-cache append/repair by
 default: a Docker restart reuses a valid latest completed-session cache and
-only missing, stale, or corrupt symbols call REST. The tracked 2,000-code
-master remains reference metadata only. The full lifecycle, quarantine,
+only missing, stale, or corrupt symbols call REST. The retired large-universe
+file is recovery evidence only and is never an active runtime source. The full lifecycle, quarantine,
 holiday override, and bootstrap rule live in
 [`docs/process/modules/public-web-service/IMPLEMENTATION.md`](docs/process/modules/public-web-service/IMPLEMENTATION.md#market-data-lifecycle-policy-canonical).
 `trading-api` is a separate private REST execution service with no published

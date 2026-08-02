@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("morning", "post_close", "open_check", "audit")]
+    [ValidateSet("morning", "post_close", "deploy_cached", "open_check", "audit")]
     [string]$Event,
     [switch]$Deploy,
     [switch]$RequireLiveOrders
@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+$cacheOnly = $Event -eq "deploy_cached"
 Push-Location $projectRoot
 try {
     $configHome = if ($env:KSTOCK_CONFIG_HOME) {
@@ -20,7 +21,7 @@ try {
     } else {
         Join-Path $configHome "runtime.env"
     }
-    if (-not $env:KSTOCK_KIWOOM_REST_ENV_FILE) {
+    if (-not $cacheOnly -and -not $env:KSTOCK_KIWOOM_REST_ENV_FILE) {
         if (-not (Test-Path -LiteralPath $runtimeEnvFile)) {
             throw "Missing $runtimeEnvFile; install external Kiwoom credentials first."
         }
@@ -32,11 +33,13 @@ try {
         }
         $env:KSTOCK_KIWOOM_REST_ENV_FILE = ($runtimePathLine -split "=", 2)[1].Trim()
     }
-    & python scripts/manage_kiwoom_credentials.py verify `
-        --secret-file $env:KSTOCK_KIWOOM_REST_ENV_FILE `
-        --runtime-env-file $runtimeEnvFile `
-        --project-root $projectRoot | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "External Kiwoom credential verification failed." }
+    if (-not $cacheOnly) {
+        & python scripts/manage_kiwoom_credentials.py verify `
+            --secret-file $env:KSTOCK_KIWOOM_REST_ENV_FILE `
+            --runtime-env-file $runtimeEnvFile `
+            --project-root $projectRoot | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "External Kiwoom credential verification failed." }
+    }
 
     $statusPath = if ($Event -eq "open_check") { "/app/tmp/linux_orchestrator.last.json" } else { "/app/tmp/real_kstock_harness.$Event.last.json" }
     $logPath = Join-Path $projectRoot "tmp\real_kstock_harness.$Event.log"
@@ -66,9 +69,8 @@ try {
         exit 0
     }
 
-    $restEnv = $env:KSTOCK_KIWOOM_REST_ENV_FILE
+    $restEnv = if ($env:KSTOCK_KIWOOM_REST_ENV_FILE) { $env:KSTOCK_KIWOOM_REST_ENV_FILE } else { "/app/kiwoom.rest.env" }
     $pipelineEnv = Join-Path $projectRoot "public_pipeline.env"
-    if (-not (Test-Path -LiteralPath $restEnv)) { throw "Missing $restEnv" }
     if (-not (Test-Path -LiteralPath $pipelineEnv)) { throw "Missing $pipelineEnv. Copy public_pipeline.env.example and fill the server values." }
 
     function Get-EnvValue([string]$Path, [string]$Name) {
@@ -77,13 +79,16 @@ try {
         return ($line -split "=", 2)[1].Trim()
     }
 
-    foreach ($names in @(@("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"), @("KIWOOM_REST_APP_SECRET", "KIWOM_REST_APP_SECRET"))) {
-        $keyValue = Get-EnvValue $restEnv $names[0]
-        if (-not $keyValue) { $keyValue = Get-EnvValue $restEnv $names[1] }
-        if (-not $keyValue) { throw "$($names[0]) is missing in $restEnv" }
-    }
-    if (-not (Get-EnvValue $pipelineEnv "KIWOM_REST_EXPECTED_OUTBOUND_IP")) {
-        throw "KIWOM_REST_EXPECTED_OUTBOUND_IP is missing in $pipelineEnv"
+    if (-not $cacheOnly) {
+        if (-not (Test-Path -LiteralPath $restEnv)) { throw "Missing $restEnv" }
+        foreach ($names in @(@("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"), @("KIWOOM_REST_APP_SECRET", "KIWOM_REST_APP_SECRET"))) {
+            $keyValue = Get-EnvValue $restEnv $names[0]
+            if (-not $keyValue) { $keyValue = Get-EnvValue $restEnv $names[1] }
+            if (-not $keyValue) { throw "$($names[0]) is missing in $restEnv" }
+        }
+        if (-not (Get-EnvValue $pipelineEnv "KIWOM_REST_EXPECTED_OUTBOUND_IP")) {
+            throw "KIWOM_REST_EXPECTED_OUTBOUND_IP is missing in $pipelineEnv"
+        }
     }
     if ($Deploy -and -not (Get-EnvValue $pipelineEnv "CLOUDFLARE_API_TOKEN")) {
         throw "CLOUDFLARE_API_TOKEN is missing in $pipelineEnv; actual Pages deployment is refused."
@@ -102,15 +107,19 @@ try {
         exit 0
     }
 
-    $previousErrorActionPreference = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        docker compose up -d --wait public-api 2>&1 | Tee-Object -FilePath $logPath
-        $dockerExit = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousErrorActionPreference
+    if (-not $cacheOnly) {
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            docker compose up -d --wait public-api 2>&1 | Tee-Object -FilePath $logPath
+            $dockerExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($dockerExit -ne 0) { throw "Public API container did not become healthy." }
+    } else {
+        Set-Content -LiteralPath $logPath -Value "" -Encoding utf8
     }
-    if ($dockerExit -ne 0) { throw "Public API container did not become healthy." }
 
     $pipelineArgs = @(
         "run", "--build", "--rm", "--no-deps",
@@ -129,11 +138,19 @@ try {
         "--deployment-mode", "production",
         "--status-path", $statusPath
     )
+    $composeFileArgs = @()
+    if ($cacheOnly) {
+        $composeFileArgs = @("-f", "compose.public-release.yaml")
+        $serviceIndex = [Array]::IndexOf($pipelineArgs, "morning-pipeline")
+        if ($serviceIndex -lt 0) { throw "Cache-only Compose service replacement failed." }
+        $pipelineArgs[$serviceIndex] = "public-release"
+        $pipelineArgs += "--reuse-current-cache"
+    }
     if (-not $Deploy) { $pipelineArgs += "--skip-deploy" }
     $previousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        docker compose @pipelineArgs 2>&1 | Tee-Object -FilePath $logPath -Append
+        docker compose @composeFileArgs @pipelineArgs 2>&1 | Tee-Object -FilePath $logPath -Append
         $dockerExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousErrorActionPreference

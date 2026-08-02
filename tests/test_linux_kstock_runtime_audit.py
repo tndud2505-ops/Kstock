@@ -762,6 +762,44 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('>"$LOG_PATH" 2>&1', sh_audit)
         self.assertNotIn("docker compose up", sh_audit)
 
+    def test_cached_deploy_harness_has_an_external_data_api_zero_path(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        powershell = (root / "scripts" / "run_real_kstock_harness.ps1").read_text(encoding="utf-8")
+        shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(encoding="utf-8")
+
+        self.assertIn('"deploy_cached"', powershell)
+        self.assertIn('$cacheOnly = $Event -eq "deploy_cached"', powershell)
+        self.assertIn('$composeFileArgs = @("-f", "compose.public-release.yaml")', powershell)
+        self.assertIn('$pipelineArgs[$serviceIndex] = "public-release"', powershell)
+        self.assertIn('$pipelineArgs += "--reuse-current-cache"', powershell)
+        self.assertIn('docker compose @composeFileArgs @pipelineArgs', powershell)
+        self.assertIn('if (-not $cacheOnly)', powershell)
+
+        self.assertIn('"deploy_cached"', shell)
+        self.assertIn('if [[ "$EVENT" == "deploy_cached" ]]', shell)
+        self.assertIn('compose_file_args=(-f compose.public-release.yaml)', shell)
+        self.assertIn('pipeline_args[$index]="public-release"', shell)
+        self.assertIn('pipeline_args+=(--reuse-current-cache)', shell)
+        self.assertIn('docker compose "${compose_file_args[@]}" "${pipeline_args[@]}"', shell)
+        self.assertIn('if [[ "$CACHE_ONLY" == "false" ]]', shell)
+
+    def test_public_release_compose_is_cache_only_and_standalone(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        compose = (root / "compose.public-release.yaml").read_text(encoding="utf-8")
+
+        self.assertIn("services:\n  public-release:\n", compose)
+        self.assertIn("- scripts.run_linux_morning_pipeline", compose)
+        self.assertIn("- --reuse-current-cache", compose)
+        self.assertNotIn("public-api", compose)
+        self.assertNotIn("depends_on:", compose)
+        self.assertNotIn("network_mode:", compose)
+        self.assertNotIn("secrets:", compose)
+        self.assertNotIn("kiwoom.rest.env", compose)
+        self.assertNotIn("/run/secrets", compose)
+        self.assertNotIn("KIWOOM_REST_APP_KEY", compose)
+        self.assertNotIn("KIWOOM_REST_APP_SECRET", compose)
+        self.assertNotIn("KSTOCK_KIWOOM_REST_ENV_FILE", compose)
+
     def test_git_probe_separates_generated_docs_and_execution_critical_changes(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

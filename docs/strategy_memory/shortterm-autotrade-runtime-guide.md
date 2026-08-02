@@ -672,8 +672,9 @@ and overrides these target/cap amounts.
 - `700,000` is only the fixed-fallback good-regime soft target, not the active
   continuous profile's minimum. Do not weaken score, RR, CTX, price, loss, or
   broker gates to fill it.
-- The 09:01 long-term phase uses at most `300,000` before the normal
-  short-term market window.
+- The 09:01 long-term phase uses only its share of the current account-
+  proportional daily and rolling shared caps. There is no fixed 300,000 KRW
+  long-term quota; remaining short-term room is recalculated after reservations.
 - The old `minimum_order_notional_krw=300,000` was per order. Defensive and
   neutral regimes now lower the effective minimum so it cannot force an order
   above the daily cap.

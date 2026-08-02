@@ -611,7 +611,12 @@ class RestAnomalySummaryTest(unittest.TestCase):
         args = SimpleNamespace(
             output=None,
             limit=0,
-            expected_count=anomaly_refresh.EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            universe_path=anomaly_refresh.TRADABLE_CORE_REFERENCE_PATH,
+            expected_count=len(
+                anomaly_refresh._load_collection_universe(
+                    anomaly_refresh.TRADABLE_CORE_REFERENCE_PATH
+                )
+            ),
             loan_candidate_limit=1,
         )
 
@@ -636,6 +641,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
             args = SimpleNamespace(
                 output=root / "smoke.json",
                 limit=1,
+                universe_path=anomaly_refresh.TRADABLE_CORE_REFERENCE_PATH,
                 expected_count=1,
                 env_file=root / "kiwoom.rest.env",
                 progress_every=100,
@@ -649,7 +655,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
             symbols = [SymbolMeta(code="000000", name="테스트0", market="KOSPI")]
 
             with mock.patch.object(anomaly_refresh, "parse_args", return_value=args), mock.patch.object(
-                anomaly_refresh, "build_default_universe", return_value=symbols
+                anomaly_refresh, "_load_collection_universe", return_value=symbols
             ), mock.patch.object(
                 anomaly_refresh, "create_market_data_client", return_value=_LoginFailureClient()
             ), self.assertRaisesRegex(RuntimeError, "oauth unavailable"):

@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import run_real_scan
-from domains.universe.tradable_core import tradable_core_count
+from domains.universe.tradable_core import TRADABLE_CORE_REFERENCE_PATH, tradable_core_reference_count
 from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
 from scripts.market_data_lifecycle import prune_scan_backup_residue
 
@@ -24,13 +24,19 @@ from scripts.market_data_lifecycle import prune_scan_backup_residue
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refresh the public scanner through read-only Kiwoom REST market data.")
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
-    parser.add_argument("--expected-count", type=int, default=tradable_core_count())
+    parser.add_argument("--expected-count", type=int, default=tradable_core_reference_count())
     parser.add_argument("--min-success-ratio", type=float, default=1.0)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
+        "--max-missing-data-exclusions",
+        type=int,
+        default=0,
+        help="Maximum runtime membership shrink; production keeps this at zero.",
+    )
+    parser.add_argument(
         "--source-snapshot",
         type=Path,
-        default=ROOT / "public-web" / "public" / "data" / "scan-snapshot.json",
+        default=TRADABLE_CORE_REFERENCE_PATH,
     )
     parser.add_argument("--output-snapshot", type=Path, default=ROOT / "cache" / "latest_scan.json")
     parser.add_argument(
@@ -47,6 +53,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--min-success-ratio must be in (0, 1]")
     if args.progress_every <= 0:
         parser.error("--progress-every must be positive")
+    if args.max_missing_data_exclusions < 0:
+        parser.error("--max-missing-data-exclusions must be zero or positive")
     if args.backup_retention_days < 0 or args.backup_max_files < 0:
         parser.error("backup retention limits must be zero or positive")
     return args
@@ -54,7 +62,7 @@ def parse_args() -> argparse.Namespace:
 
 def load_public_codes(path: Path, expected_count: int) -> list[str]:
     payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    rows = payload.get("rows") if isinstance(payload, dict) else None
+    rows = payload.get("rows") if isinstance(payload, dict) else payload
     if not isinstance(rows, list):
         raise RuntimeError("Public scan projection must contain a rows list")
     codes = [str(row.get("code") or "").strip() for row in rows if isinstance(row, dict)]
@@ -88,6 +96,7 @@ def validate_snapshot(
     *,
     cache_root: Path,
     runtime_unavailable_codes: set[str] | None = None,
+    max_missing_data_exclusions: int = 0,
 ) -> dict[str, Any]:
     payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(payload, dict):
@@ -110,6 +119,11 @@ def validate_snapshot(
         raise RuntimeError(
             "REST scan snapshot code mismatch. "
             f"expected={len(expected_codes)} actual={len(item_codes)} unique={len(set(item_codes))}"
+        )
+    if len(missing_caches) > max_missing_data_exclusions:
+        raise RuntimeError(
+            "REST scan would shrink the active common universe. "
+            f"missing={len(missing_caches)} allowed={max_missing_data_exclusions}"
         )
     if not str(payload.get("scanned_at") or "").strip():
         raise RuntimeError("REST scan snapshot is missing scanned_at")
@@ -228,6 +242,7 @@ def main() -> int:
             codes,
             cache_root=ROOT / "cache" / "daily",
             runtime_unavailable_codes=runtime_unavailable_codes,
+            max_missing_data_exclusions=args.max_missing_data_exclusions,
         )
         downgraded = apply_actionability_quality_gate(payload, cache_root=ROOT / "cache" / "daily")
         temporary_snapshot.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -236,6 +251,7 @@ def main() -> int:
             codes,
             cache_root=ROOT / "cache" / "daily",
             runtime_unavailable_codes=runtime_unavailable_codes,
+            max_missing_data_exclusions=args.max_missing_data_exclusions,
         )
         os.replace(temporary_snapshot, output_path)
         residue_prune = prune_scan_backup_residue(

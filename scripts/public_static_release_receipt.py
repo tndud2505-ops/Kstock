@@ -1,0 +1,198 @@
+"""Seal or verify the complete static public-data tree without network access."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from domains.universe.tradable_core import tradable_core_membership_identity
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RECEIPT_VERSION = "public-static-release-v1"
+ROOT_DATA_FILES = {
+    "anomaly-summary.json",
+    "candidate-weight-policy.json",
+    "longterm-evidence.json",
+    "longterm-summary.json",
+    "longterm-taxonomy.json",
+    "longterm-theme-map.json",
+    "manifest.json",
+    "parameter-defaults.json",
+    "scan-snapshot.json",
+    "shortterm-simulation-summary.json",
+}
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"static release JSON is unreadable: {path}") from exc
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _static_files(data_root: Path) -> list[Path]:
+    entries = list(data_root.rglob("*"))
+    links = [path.relative_to(data_root).as_posix() for path in entries if path.is_symlink()]
+    if links:
+        raise RuntimeError(f"static release data tree contains symbolic links: {', '.join(links[:10])}")
+    files = sorted(
+        (path for path in entries if path.is_file()),
+        key=lambda path: path.relative_to(data_root).as_posix(),
+    )
+    if not files:
+        raise RuntimeError(f"static release data tree is empty: {data_root}")
+    return files
+
+
+def build_receipt(data_root: Path) -> dict[str, Any]:
+    root = data_root.resolve()
+    scan = _read_json(root / "scan-snapshot.json")
+    rows = scan.get("rows") if isinstance(scan, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError("static release scan-snapshot.json must contain rows")
+    membership = tradable_core_membership_identity(
+        str(row.get("code") or "").strip()
+        for row in rows
+        if isinstance(row, dict)
+    )
+
+    anomaly = _read_json(root / "anomaly-summary.json")
+    snapshot = anomaly.get("snapshot") if isinstance(anomaly, dict) else None
+    if not isinstance(snapshot, dict):
+        raise RuntimeError("static release anomaly-summary.json is missing snapshot")
+    if int(snapshot.get("universe_count") or 0) != int(membership["count"]):
+        raise RuntimeError("static release anomaly universe count does not match scanner membership")
+    if str(snapshot.get("universe_fingerprint") or "") != str(membership["fingerprint"]):
+        raise RuntimeError("static release anomaly fingerprint does not match scanner membership")
+
+    manifest = _read_json(root / "manifest.json")
+    if not isinstance(manifest, dict):
+        raise RuntimeError("static release manifest.json must be an object")
+    exports = manifest.get("stock_exports")
+    if not isinstance(exports, list):
+        raise RuntimeError("static release manifest is missing stock_exports")
+    if any(not isinstance(row, dict) for row in exports):
+        raise RuntimeError("static release manifest contains a non-object stock export")
+    manifest_codes = [str(row.get("code") or "").strip() for row in exports]
+    if len(manifest_codes) != len(set(manifest_codes)):
+        raise RuntimeError("static release manifest contains duplicate stock exports")
+    if set(manifest_codes) != set(membership["codes"]):
+        raise RuntimeError("static release manifest membership does not match scanner membership")
+    for row in exports:
+        code = str(row.get("code") or "").strip()
+        if row.get("detail") != f"data/stocks/{code}.json":
+            raise RuntimeError(f"static release manifest detail path is invalid: {code}")
+        if row.get("chart") != f"data/stocks/{code}-chart.json":
+            raise RuntimeError(f"static release manifest chart path is invalid: {code}")
+
+    file_rows: list[dict[str, Any]] = []
+    tree_digest = hashlib.sha256()
+    files = _static_files(root)
+    actual_paths = {path.relative_to(root).as_posix() for path in files}
+    expected_paths = set(ROOT_DATA_FILES)
+    for code in membership["codes"]:
+        expected_paths.add(f"stocks/{code}.json")
+        expected_paths.add(f"stocks/{code}-chart.json")
+    if actual_paths != expected_paths:
+        unexpected = sorted(actual_paths - expected_paths)
+        missing = sorted(expected_paths - actual_paths)
+        raise RuntimeError(
+            "static release file inventory mismatch. "
+            f"unexpected={unexpected[:10]} missing={missing[:10]}"
+        )
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        size = path.stat().st_size
+        digest = _sha256(path)
+        file_rows.append({"path": relative, "size": size, "sha256": digest})
+        tree_digest.update(f"{relative}\0{size}\0{digest}\n".encode("utf-8"))
+    return {
+        "version": RECEIPT_VERSION,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "file_count": len(file_rows),
+        "tree_sha256": tree_digest.hexdigest(),
+        "universe_count": membership["count"],
+        "universe_fingerprint": membership["fingerprint"],
+        "anomaly_snapshot_id": str(snapshot.get("snapshot_id") or ""),
+        "anomaly_as_of_date": str(snapshot.get("as_of_date") or ""),
+        "files": file_rows,
+    }
+
+
+def write_receipt(data_root: Path, receipt_path: Path) -> dict[str, Any]:
+    payload = build_receipt(data_root)
+    target = receipt_path.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, target)
+    return payload
+
+
+def verify_receipt(data_root: Path, receipt_path: Path) -> dict[str, Any]:
+    expected = _read_json(receipt_path.resolve())
+    if not isinstance(expected, dict) or expected.get("version") != RECEIPT_VERSION:
+        raise RuntimeError("static release receipt version is invalid")
+    observed = build_receipt(data_root)
+    for field in (
+        "file_count",
+        "tree_sha256",
+        "universe_count",
+        "universe_fingerprint",
+        "anomaly_snapshot_id",
+        "anomaly_as_of_date",
+        "files",
+    ):
+        if observed.get(field) != expected.get(field):
+            raise RuntimeError(f"static release receipt mismatch: {field}")
+    return observed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("write", "verify"))
+    parser.add_argument("--data-root", type=Path, required=True)
+    parser.add_argument(
+        "--receipt",
+        type=Path,
+        default=ROOT / "cache" / "public_static_release_receipt.json",
+    )
+    args = parser.parse_args()
+    payload = (
+        write_receipt(args.data_root, args.receipt)
+        if args.action == "write"
+        else verify_receipt(args.data_root, args.receipt)
+    )
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "action": args.action,
+                "receipt": str(args.receipt.resolve()),
+                "file_count": payload["file_count"],
+                "tree_sha256": payload["tree_sha256"],
+                "universe_count": payload["universe_count"],
+                "universe_fingerprint": payload["universe_fingerprint"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

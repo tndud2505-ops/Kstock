@@ -19,7 +19,6 @@ from domains.universe.tradable_core import (
     TRADABLE_CORE_REFERENCE_PATH,
     TRADABLE_CORE_SNAPSHOT_PATH,
     load_tradable_core_rows,
-    tradable_core_count,
 )
 
 os.environ["KIWOM_RESEARCH_ONLY_API"] = "1"
@@ -37,27 +36,43 @@ def _load_api_server():
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Rebuild the public long-term research board from local market-data caches.")
-    core_count = tradable_core_count()
-    parser.add_argument("--expected-count", type=int, default=core_count)
-    parser.add_argument("--min-return-coverage", type=int, default=max(1, core_count - 10))
+    parser.add_argument(
+        "--expected-count",
+        type=int,
+        default=None,
+        help="Exact universe count; defaults to --universe-path length.",
+    )
+    parser.add_argument(
+        "--min-return-coverage",
+        type=int,
+        default=None,
+        help="Minimum 3m/6m coverage; defaults to max(1, active count - 10).",
+    )
     parser.add_argument("--universe-path", type=Path, default=TRADABLE_CORE_SNAPSHOT_PATH)
     return parser.parse_args()
 
 
-def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[str, Any]]:
-    """Load the shared tradable core; name retained for compatibility."""
+def _load_tracked_source_items(path: Path, expected_count: int | None) -> list[dict[str, Any]]:
     payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if isinstance(payload, dict):
         items = load_tradable_core_rows(
             snapshot_path=Path(path),
             reference_path=TRADABLE_CORE_REFERENCE_PATH,
             minimum_count=1,
-            maximum_count=max(expected_count, 1),
+            maximum_count=max(expected_count, 1) if expected_count is not None else None,
         )
     elif isinstance(payload, list):
+        if any(not isinstance(item, dict) for item in payload):
+            raise RuntimeError("Tracked tradable-core universe contains a non-object row")
         items = [dict(item) for item in payload if isinstance(item, dict)]
     else:
         raise RuntimeError("Tracked tradable-core universe must contain rows")
+    return items
+
+
+def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[str, Any]]:
+    """Load the shared tradable core; name retained for compatibility."""
+    items = _load_tracked_source_items(path, expected_count)
     codes = [str(item.get("code") or "").strip() for item in items]
     if (
         len(items) != expected_count
@@ -92,10 +107,15 @@ def materialize_temporary_universe(items: list[dict[str, Any]]) -> Path:
 
 def _run_refresh() -> int:
     args = parse_args()
+    source_items = _load_tracked_source_items(args.universe_path.resolve(), args.expected_count)
+    if args.expected_count is None:
+        args.expected_count = len(source_items)
     universe_items = load_tracked_manual_universe(args.universe_path.resolve(), args.expected_count)
-    source_count = len(universe_items)
-    source_codes = {str(item.get("code") or "").strip() for item in universe_items}
+    source_count = len(source_items)
+    source_codes = {str(item.get("code") or "").strip() for item in source_items}
     expected_count = len(universe_items)
+    if args.min_return_coverage is None:
+        args.min_return_coverage = max(1, expected_count - 10)
     excluded_codes = sorted(source_codes.difference(str(item.get("code") or "").strip() for item in universe_items))
     api_server = _load_api_server()
     temporary_universe_path = materialize_temporary_universe(universe_items)

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
-from domains.anomaly.rest_snapshot_application import EXPECTED_PRODUCTION_UNIVERSE_COUNT
+from domains.universe.tradable_core import tradable_core_count
 from scripts.verify_public_data_quality import QualityError, _validate_anomaly
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +18,7 @@ PUBLIC_API_PATH = ROOT / "platform" / "api" / "public_api.py"
 PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
 RS_WORKSPACE = UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx"
+TEST_UNIVERSE_COUNT = tradable_core_count()
 
 
 def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
@@ -31,8 +32,8 @@ def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
             "source": "kiwoom_rest",
             "source_api_ids": ["ka90012", "ka20068", "ka10014"],
             "freshness_status": "fresh",
-            "universe_count": EXPECTED_PRODUCTION_UNIVERSE_COUNT,
-            "collected_count": EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            "universe_count": TEST_UNIVERSE_COUNT,
+            "collected_count": TEST_UNIVERSE_COUNT,
             "excluded_count": 0,
             "calculation_version": "kiwoom-rest-anomaly-v1",
         },
@@ -71,16 +72,16 @@ class PublicAnomalyContractTest(unittest.TestCase):
             _validate_anomaly(
                 legacy,
                 strict_freshness=False,
-                expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
-                expected_codes={f"{index:06d}" for index in range(EXPECTED_PRODUCTION_UNIVERSE_COUNT)},
+                expected_universe_count=TEST_UNIVERSE_COUNT,
+                expected_codes={f"{index:06d}" for index in range(TEST_UNIVERSE_COUNT)},
                 allow_legacy=False,
             )
 
         _validate_anomaly(
             legacy,
             strict_freshness=False,
-            expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
-            expected_codes={f"{index:06d}" for index in range(EXPECTED_PRODUCTION_UNIVERSE_COUNT)},
+            expected_universe_count=TEST_UNIVERSE_COUNT,
+            expected_codes={f"{index:06d}" for index in range(TEST_UNIVERSE_COUNT)},
             allow_legacy=True,
         )
 
@@ -220,11 +221,11 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertEqual(snapshot["source"], "kiwoom_rest")
         self.assertEqual(snapshot["source_api_ids"], ["ka90012", "ka20068", "ka10014"])
         self.assertEqual(snapshot["freshness_status"], "fresh")
-        self.assertEqual(snapshot["universe_count"], EXPECTED_PRODUCTION_UNIVERSE_COUNT)
-        self.assertGreaterEqual(snapshot["collected_count"], int(EXPECTED_PRODUCTION_UNIVERSE_COUNT * 0.90))
+        self.assertEqual(snapshot["universe_count"], TEST_UNIVERSE_COUNT)
+        self.assertGreaterEqual(snapshot["collected_count"], int(TEST_UNIVERSE_COUNT * 0.90))
         self.assertEqual(
             snapshot["collected_count"] + snapshot["excluded_count"],
-            EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            TEST_UNIVERSE_COUNT,
         )
         self.assertGreater(len(payload["loan_pressure"]), 0)
         self.assertGreater(len(payload["short_pressure"]), 0)

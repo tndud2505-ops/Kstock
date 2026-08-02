@@ -217,11 +217,16 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
         return False, "pipeline result is not from today's KST run", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
     for required in (
-        "rest_anomaly_core",
+        "rest_daily_core",
         "rest_scan_core",
+        "rest_anomaly_core",
+        "longterm_research",
         "public_static_export",
+        "public_source_quality",
+        "public_release_receipt_write",
         "public_web_build",
         "public_bundle_quality",
+        "public_release_receipt_dist_verify",
     ):
         stage = stages.get(required) if isinstance(stages, dict) else None
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
@@ -383,8 +388,10 @@ def _production_preflight_error(
     project_root: Path,
     pipeline_env_file: Path,
     rest_env_file: Path | None = None,
+    *,
+    cache_only: bool = False,
 ) -> str | None:
-    """Run the canonical production source guard before spending REST calls."""
+    """Run the production source guard with only the authority this path needs."""
     try:
         resolved_root = project_root.resolve()
         if str(resolved_root) not in sys.path:
@@ -397,15 +404,17 @@ def _production_preflight_error(
         )
 
         environment = dict(os.environ)
-        if rest_env_file is not None:
+        if not cache_only and rest_env_file is not None:
             _load_env(rest_env_file.resolve(), environment)
         _load_env(pipeline_env_file.resolve(), environment)
-        _normalize_rest_credential_aliases(environment)
+        if not cache_only:
+            _normalize_rest_credential_aliases(environment)
         public_api_base = str(environment.get("KIWOM_PUBLIC_API_BASE") or "http://127.0.0.1:8100")
         _validate_runtime_environment(
             environment,
             public_api_base=public_api_base,
             skip_deploy=False,
+            reuse_current_cache=cache_only,
         )
         _assert_production_source_ready(project_root, environment)
     except Exception as exc:
@@ -662,7 +671,25 @@ class LinuxAutotradeScheduler:
         if not _same_kst_date(status.get("finished_at"), now):
             return None
         stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
-        for required in ("public_static_export", "public_web_build", "public_bundle_quality"):
+        cache_only_release = isinstance(status.get("cache_only_contract"), dict)
+        required_stages = (
+            (
+                "public_release_receipt_source_verify",
+                "public_source_quality",
+                "public_web_build",
+                "public_bundle_quality",
+                "public_release_receipt_dist_verify",
+            )
+            if cache_only_release
+            else (
+                "public_static_export",
+                "public_release_receipt_write",
+                "public_web_build",
+                "public_bundle_quality",
+                "public_release_receipt_dist_verify",
+            )
+        )
+        for required in required_stages:
             stage = stages.get(required) if isinstance(stages, dict) else None
             if not isinstance(stage, dict) or int(stage.get("exit_code", 1)) != 0:
                 return None
@@ -680,23 +707,79 @@ class LinuxAutotradeScheduler:
             self.root,
             self.args.pipeline_env_file,
             self.args.rest_env_file,
+            cache_only=True,
         )
         if preflight_error:
             return None
         try:
-            from scripts.run_linux_morning_pipeline import _load_env, _normalize_rest_credential_aliases, _without_secrets
+            from scripts.run_linux_morning_pipeline import (
+                _directory_tree_sha256,
+                _load_env,
+                _without_secrets,
+            )
+            from scripts.public_static_release_receipt import verify_receipt
 
             environment = dict(os.environ)
-            if self.args.rest_env_file.is_file():
-                _load_env(self.args.rest_env_file.resolve(), environment)
             _load_env(self.args.pipeline_env_file.resolve(), environment)
-            _normalize_rest_credential_aliases(environment)
             project_name = str(environment.get("KIWOM_PUBLIC_PAGES_PROJECT_NAME") or "kiwom-public-web")
             branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main")
+            if self.args.deployment_mode == "production" and branch != "main":
+                raise RuntimeError("production Pages deploy retry requires branch=main")
+            sealed_bundle_tree = str(status.get("deploy_bundle_tree_sha256") or "").strip()
+            if not sealed_bundle_tree:
+                return None
+            if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
+                raise RuntimeError("public deploy retry bundle differs from the validated failed release")
+            receipt = verify_receipt(
+                dist_path / "data",
+                self.root / "cache" / "public_static_release_receipt.json",
+            )
+            expected_count = int(receipt["universe_count"])
+            quality_command = [
+                sys.executable,
+                "-m",
+                "scripts.verify_public_data_quality",
+                "--data-root",
+                str(dist_path / "data"),
+                "--expected-count",
+                str(expected_count),
+                "--min-scan-rows",
+                str(expected_count),
+                "--chart-period",
+                "120",
+                "--expected-longterm-count",
+                str(expected_count),
+            ]
+            quality_result = subprocess.run(
+                quality_command,
+                cwd=self.root,
+                env=_without_secrets(environment),
+                check=False,
+            )
+            status.setdefault("stages", {})["public_deploy_retry_quality"] = {
+                "started_at": now.isoformat(timespec="seconds"),
+                "finished_at": datetime.now(KST).isoformat(),
+                "exit_code": int(quality_result.returncode),
+                "tree_sha256": receipt["tree_sha256"],
+            }
+            if quality_result.returncode != 0:
+                raise RuntimeError(
+                    f"public deploy retry quality failed exit_code={quality_result.returncode}"
+                )
+            # Close the quality-to-upload mutation window for the immutable
+            # data contract. A changed file invalidates the retry immediately.
+            upload_receipt = verify_receipt(
+                dist_path / "data",
+                self.root / "cache" / "public_static_release_receipt.json",
+            )
+            if upload_receipt["tree_sha256"] != receipt["tree_sha256"]:
+                raise RuntimeError("public deploy retry bundle changed after quality validation")
+            if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
+                raise RuntimeError("public deploy retry full bundle changed after quality validation")
             command = [
                 "npx",
                 "--yes",
-                "wrangler@4",
+                "wrangler@4.111.0",
                 "pages",
                 "deploy",
                 "dist",

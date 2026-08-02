@@ -1,5 +1,7 @@
 # Project Communication
 
+Last rechecked: 2026-08-02
+
 This folder holds human-facing communication artifacts for KIWOM.
 
 Use this folder for:

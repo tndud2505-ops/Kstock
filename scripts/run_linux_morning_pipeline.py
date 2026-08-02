@@ -1,15 +1,18 @@
-"""Run the read-only REST -> static Pages pipeline on Linux.
+"""Run collection or a cache-only static Pages release on Linux.
 
 This is deliberately separate from the Windows Scheduled Task pipeline.  It
 does not import or start Kiwoom OpenAPI, account, order, cancel, or autotrade
-code.  Its only broker interaction is the explicit Kiwoom REST market-data
-allowlist used by the four refresh scripts.
+code.  Normal collection uses only the explicit Kiwoom REST market-data
+allowlist.  ``--reuse-current-cache`` is stricter: it performs no Kiwoom/KRX
+collection, no fixed-outbound-IP probe, and no public-API export.  It validates
+the existing static cache, builds it, validates ``dist``, and uploads it.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections import deque
+import hashlib
 import ipaddress
 try:
     import fcntl
@@ -33,11 +36,18 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
-from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_REFERENCE_PATH,
+    load_tradable_core_codes,
+    load_tradable_core_reference_codes,
+    load_tradable_core_reference_rows,
+    tradable_core_membership_identity,
+)
 from domains.anomaly.premarket_readiness import (
     validate_anomaly_premarket_data,
     write_anomaly_premarket_receipt,
 )
+from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
 KST = ZoneInfo("Asia/Seoul")
 REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"),
@@ -84,6 +94,24 @@ def _append_stage_log(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(text)
+
+
+def _directory_tree_sha256(root: Path) -> str:
+    """Hash an entire deploy directory, including paths and file sizes."""
+    base = root.resolve()
+    if not base.is_dir():
+        raise RuntimeError(f"deploy directory not found: {base}")
+    digest = hashlib.sha256()
+    files = sorted(path for path in base.rglob("*") if path.is_file() or path.is_symlink())
+    if not files:
+        raise RuntimeError(f"deploy directory is empty: {base}")
+    for path in files:
+        if path.is_symlink():
+            raise RuntimeError(f"deploy directory contains a symlink: {path}")
+        relative = path.relative_to(base).as_posix()
+        file_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest.update(f"{relative}\0{path.stat().st_size}\0{file_digest}\n".encode("utf-8"))
+    return digest.hexdigest()
 
 
 def _progress_from_line(line: str, stage: str) -> dict[str, object] | None:
@@ -178,44 +206,91 @@ def _validate_secret_file(path: Path) -> None:
         raise RuntimeError(f"secret environment file must be owner-readable only (chmod 600): {path} mode={mode:04o}")
 
 
-def _public_effective_counts(project_root: Path) -> tuple[int, int, int]:
+def _public_effective_counts(
+    project_root: Path,
+    *,
+    reuse_current_cache: bool = False,
+) -> tuple[int, int, int]:
     scan_path = project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
-    if not scan_path.is_file():
-        count = tradable_core_count()
-        return count, count, count
-    scan_payload = json.loads(scan_path.read_text(encoding="utf-8-sig"))
-    scan_codes = [
-        str(item.get("code") or "").strip()
-        for item in (scan_payload.get("rows") or [])
-        if isinstance(item, dict)
-    ]
-    effective_codes = filter_public_codes(scan_codes)
-    return len(effective_codes), len(scan_codes), len(effective_codes)
+    if reuse_current_cache:
+        source_codes = load_tradable_core_codes(scan_path)
+    else:
+        source_codes = load_tradable_core_reference_codes(
+            project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+        )
+    effective_codes = filter_public_codes(source_codes)
+    return len(effective_codes), len(source_codes), len(effective_codes)
 
 
-def _validate_runtime_environment(environment: dict[str, str], *, public_api_base: str, skip_deploy: bool) -> int:
-    if str(environment.get("KIWOM_MARKET_DATA_PROVIDER") or "rest").strip().lower() != "rest":
-        raise RuntimeError("Linux public pipeline requires KIWOM_MARKET_DATA_PROVIDER=rest")
+def _materialize_active_common_universe(
+    project_root: Path,
+    *,
+    reference_codes: list[str],
+) -> tuple[Path, dict[str, object]]:
+    """Seal the validated scanner membership for all downstream collectors."""
+    scan_path = project_root / "cache" / "latest_scan.json"
+    payload = json.loads(scan_path.read_text(encoding="utf-8-sig"))
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise RuntimeError("The validated REST scan must contain an items list")
+    active_codes = [str(item.get("code") or "").strip() for item in items]
+    active_identity = tradable_core_membership_identity(active_codes)
+    reference_identity = tradable_core_membership_identity(reference_codes)
+    if not set(active_identity["codes"]).issubset(reference_identity["codes"]):
+        raise RuntimeError("The active REST scan is not a subset of the canonical reference")
+
+    reference_rows = load_tradable_core_reference_rows(
+        project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+    )
+    row_by_code = {str(row.get("code") or "").strip(): row for row in reference_rows}
+    active_rows = [row_by_code[code] for code in active_codes]
+    target = project_root / "cache" / "active_common_universe.json"
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary.write_text(
+        json.dumps(active_rows, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, target)
+    return target, {
+        "count": active_identity["count"],
+        "fingerprint": active_identity["fingerprint"],
+        "codes": list(active_codes),
+        "reference_count": reference_identity["count"],
+        "excluded_count": int(reference_identity["count"]) - int(active_identity["count"]),
+    }
+
+
+def _validate_runtime_environment(
+    environment: dict[str, str],
+    *,
+    public_api_base: str,
+    skip_deploy: bool,
+    reuse_current_cache: bool = False,
+) -> int:
     if _truthy(environment.get("KIWOM_REST_LIVE_ORDERS")) or _truthy(environment.get("KIWOM_GATEWAY_ENABLE_LIVE_ORDERS")):
         raise RuntimeError("Linux public pipeline refuses live-order environment flags")
-    for canonical, legacy in REST_CREDENTIAL_ALIASES[:2]:
-        value = _rest_credential(environment, canonical, legacy)
-        if not value or value.startswith("replace_with_"):
-            raise RuntimeError(f"{canonical} is not configured")
+    if not reuse_current_cache:
+        if str(environment.get("KIWOM_MARKET_DATA_PROVIDER") or "rest").strip().lower() != "rest":
+            raise RuntimeError("Linux public pipeline requires KIWOM_MARKET_DATA_PROVIDER=rest")
+        for canonical, legacy in REST_CREDENTIAL_ALIASES[:2]:
+            value = _rest_credential(environment, canonical, legacy)
+            if not value or value.startswith("replace_with_"):
+                raise RuntimeError(f"{canonical} is not configured")
 
-    base_url = str(environment.get("KIWOM_REST_BASE_URL") or "https://api.kiwoom.com").strip()
-    parsed_base = urlsplit(base_url)
-    if (
-        parsed_base.scheme != "https"
-        or parsed_base.hostname not in {"api.kiwoom.com", "mockapi.kiwoom.com"}
-        or parsed_base.port not in (None, 443)
-        or parsed_base.username is not None
-        or parsed_base.password is not None
-        or parsed_base.path not in {"", "/"}
-        or parsed_base.query
-        or parsed_base.fragment
-    ):
-        raise RuntimeError("KIWOM_REST_BASE_URL must be an official Kiwoom HTTPS origin")
+        base_url = str(environment.get("KIWOM_REST_BASE_URL") or "https://api.kiwoom.com").strip()
+        parsed_base = urlsplit(base_url)
+        if (
+            parsed_base.scheme != "https"
+            or parsed_base.hostname not in {"api.kiwoom.com", "mockapi.kiwoom.com"}
+            or parsed_base.port not in (None, 443)
+            or parsed_base.username is not None
+            or parsed_base.password is not None
+            or parsed_base.path not in {"", "/"}
+            or parsed_base.query
+            or parsed_base.fragment
+        ):
+            raise RuntimeError("KIWOM_REST_BASE_URL must be an official Kiwoom HTTPS origin")
 
     parsed_api = urlsplit(str(public_api_base or "").strip())
     if (
@@ -448,15 +523,18 @@ def run_pipeline(args: argparse.Namespace) -> int:
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
     pipeline_env_path = args.pipeline_env_file.resolve()
-    _load_env(rest_env_path, environment)
+    if not args.reuse_current_cache:
+        _load_env(rest_env_path, environment)
     _load_env(pipeline_env_path, environment)
-    _normalize_rest_credential_aliases(environment)
+    if not args.reuse_current_cache:
+        _normalize_rest_credential_aliases(environment)
     args.public_api_base = str(args.public_api_base or environment.get("KIWOM_PUBLIC_API_BASE") or "http://127.0.0.1:8100")
     skip_deploy = bool(args.skip_deploy or _truthy(environment.get("KIWOM_PIPELINE_SKIP_DEPLOY")))
     stage_timeout_seconds = _validate_runtime_environment(
         environment,
         public_api_base=args.public_api_base,
         skip_deploy=skip_deploy,
+        reuse_current_cache=args.reuse_current_cache,
     ) if not args.dry_run else max(60, int(str(environment.get("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS") or "10800")))
     environment.update(
         {
@@ -468,7 +546,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "TZ": "Asia/Seoul",
         }
     )
-    expected_longterm_count, source_scan_count, expected_scan_count = _public_effective_counts(project_root)
+    expected_longterm_count, source_scan_count, expected_scan_count = _public_effective_counts(
+        project_root,
+        reuse_current_cache=args.reuse_current_cache,
+    )
     if expected_scan_count <= 0:
         raise RuntimeError("The active public scan membership must be nonempty")
     minimum_scan_rows = expected_scan_count
@@ -492,26 +573,125 @@ def run_pipeline(args: argparse.Namespace) -> int:
     }
     _write_status(status_path, status)
     if not args.dry_run:
-        _validate_secret_file(rest_env_path)
+        if not args.reuse_current_cache:
+            _validate_secret_file(rest_env_path)
         _validate_secret_file(pipeline_env_path)
-        status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
+        if args.reuse_current_cache:
+            status["cache_only_contract"] = {
+                "external_market_data_calls": 0,
+                "fixed_outbound_ip_probe": False,
+            }
+        else:
+            status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
 
     python = sys.executable
     script = lambda name: str(project_root / "scripts" / name)
     rest_env = str(args.rest_env_file.resolve())
-    commands = [
-        ("rest_daily_core", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env, "--progress-every", "100"]),
-        ("rest_anomaly_core", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", str(expected_longterm_count), "--min-coverage-ratio", "0.90", "--progress-every", "100", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
-        # Keep transport/auth/provider failures fail-closed. Symbols with no
-        # usable daily cache are removed from the public scanner snapshot by
-        # the REST refresh step; the remaining universe must still meet the
-        # exact dynamic active-membership count at export/quality validation.
-        ("rest_scan_core", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
-        ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", str(expected_longterm_count), "--min-return-coverage", str(max(1, expected_longterm_count - 10))]),
-        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", str(expected_scan_count), "--chart-period", "120", "--min-scan-rows", str(minimum_scan_rows), "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
+    public_data_root = project_root / "public-web" / "public" / "data"
+    release_receipt_path = project_root / "cache" / "public_static_release_receipt.json"
+    collection_stage_names = [
+        "rest_daily_core",
+        "rest_scan_core",
+        "rest_anomaly_core",
+        "longterm_research",
+        "public_static_export",
     ]
+
+    def quality_command(data_root: Path, count: int) -> list[str]:
+        return [
+            python,
+            "-m",
+            "scripts.verify_public_data_quality",
+            "--data-root",
+            str(data_root),
+            "--expected-count",
+            str(count),
+            "--min-scan-rows",
+            str(count),
+            "--chart-period",
+            "120",
+            "--expected-longterm-count",
+            str(count),
+        ]
+
+    initial_collection_commands = [
+        (
+            "rest_daily_core",
+            [
+                python,
+                script("refresh_public_longterm_daily_via_rest.py"),
+                "--env-file",
+                rest_env,
+                "--universe-path",
+                str(project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name),
+                "--expected-count",
+                str(source_scan_count),
+                "--max-insufficient-history",
+                "10",
+                "--progress-every",
+                "100",
+            ],
+        ),
+        (
+            "rest_scan_core",
+            [
+                python,
+                script("refresh_public_scan_via_rest.py"),
+                "--env-file",
+                rest_env,
+                "--expected-count",
+                str(source_scan_count),
+                "--min-success-ratio",
+                "1.0",
+                "--max-missing-data-exclusions",
+                "10",
+                "--progress-every",
+                "100",
+            ],
+        ),
+    ]
+    receipt_write = (
+        "public_release_receipt_write",
+        [
+            python,
+            "-m",
+            "scripts.public_static_release_receipt",
+            "write",
+            "--data-root",
+            str(public_data_root),
+            "--receipt",
+            str(release_receipt_path),
+        ],
+    )
+    receipt_source_verify = (
+        "public_release_receipt_source_verify",
+        [
+            python,
+            "-m",
+            "scripts.public_static_release_receipt",
+            "verify",
+            "--data-root",
+            str(public_data_root),
+            "--receipt",
+            str(release_receipt_path),
+        ],
+    )
+    source_quality = ("public_source_quality", quality_command(public_data_root, expected_scan_count))
+    commands = (
+        [receipt_source_verify, source_quality]
+        if args.reuse_current_cache
+        else list(initial_collection_commands)
+    )
     if args.dry_run:
-        status["planned_stages"] = [name for name, _ in commands] + ["public_web_build", "public_bundle_quality"]
+        status["planned_stages"] = (
+            [name for name, _ in commands]
+            if args.reuse_current_cache
+            else collection_stage_names + ["public_source_quality", "public_release_receipt_write"]
+        ) + [
+            "public_web_build",
+            "public_bundle_quality",
+            "public_release_receipt_dist_verify",
+        ]
         if not skip_deploy:
             status["planned_stages"].append("public_deploy")
         status["ok"] = True
@@ -521,41 +701,65 @@ def run_pipeline(args: argparse.Namespace) -> int:
         print(json.dumps(status, ensure_ascii=False, indent=2))
         return 0
 
-    active_codes = filter_public_codes(
-        load_tradable_core_codes(
+    active_codes: list[str] = []
+    if args.reuse_current_cache:
+        active_codes = filter_public_codes(load_tradable_core_codes(
             project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
-        )
-    )
-    if len(active_codes) != expected_scan_count:
-        raise RuntimeError(
-            "The active public scan membership changed while the pipeline was starting"
-        )
+        ))
+        if len(active_codes) != expected_scan_count:
+            raise RuntimeError("The cached public scan membership changed while release was starting")
     closed_dates = [
         value.strip()
         for value in str(environment.get("KIWOM_KRX_MARKET_CLOSED_DATES") or "").split(",")
         if value.strip()
     ]
     anomaly_reuse: dict[str, object] | None = None
-    try:
-        anomaly_reuse = validate_anomaly_premarket_data(
-            project_root,
-            active_codes=active_codes,
-            now=datetime.now(KST),
-            require_receipt=True,
-            closed_dates=closed_dates,
-        )
-    except RuntimeError as exc:
-        status["anomaly_reuse"] = {
-            "ready": False,
-            "reason": str(exc)[:500],
+    if args.reuse_current_cache:
+        try:
+            anomaly_reuse = validate_anomaly_premarket_data(
+                project_root,
+                active_codes=active_codes,
+                now=datetime.now(KST),
+                require_receipt=True,
+                closed_dates=closed_dates,
+            )
+        except RuntimeError as exc:
+            status["anomaly_reuse"] = {"ready": False, "reason": str(exc)[:500]}
+        else:
+            status["anomaly_reuse"] = {
+                "ready": True,
+                "as_of_date": anomaly_reuse["as_of_date"],
+                "snapshot_id": anomaly_reuse["snapshot_id"],
+                "universe_count": anomaly_reuse["universe_count"],
+                "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
+            }
+        if anomaly_reuse is None:
+            raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
+        sealed_release = verify_static_release_receipt(public_data_root, release_receipt_path)
+        sealed_identity = {
+            "universe_count": sealed_release["universe_count"],
+            "universe_fingerprint": sealed_release["universe_fingerprint"],
+            "snapshot_id": sealed_release["anomaly_snapshot_id"],
+            "as_of_date": sealed_release["anomaly_as_of_date"],
         }
-    else:
-        status["anomaly_reuse"] = {
-            "ready": True,
-            "as_of_date": anomaly_reuse["as_of_date"],
-            "snapshot_id": anomaly_reuse["snapshot_id"],
+        current_identity = {
             "universe_count": anomaly_reuse["universe_count"],
             "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
+            "snapshot_id": anomaly_reuse["snapshot_id"],
+            "as_of_date": anomaly_reuse["as_of_date"],
+        }
+        if sealed_identity != current_identity:
+            raise RuntimeError("cache-only static release does not match the current anomaly receipt")
+        status["cache_only_contract"] = {
+            "external_market_data_calls": 0,
+            "fixed_outbound_ip_probe": False,
+            "public_api_export": False,
+            "collection_stages_skipped": collection_stage_names,
+            "universe_count": anomaly_reuse["universe_count"],
+            "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
+            "snapshot_id": anomaly_reuse["snapshot_id"],
+            "release_receipt": str(release_receipt_path),
+            "release_tree_sha256": sealed_release["tree_sha256"],
         }
     _write_status(status_path, status)
 
@@ -580,8 +784,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
             )
             _write_status(status_path, status)
             continue
-        if args.reuse_current_cache and name == "rest_daily_core":
-            command.append("--reuse-current-cache")
         stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core"} else _without_secrets(environment)
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
@@ -596,6 +798,109 @@ def run_pipeline(args: argparse.Namespace) -> int:
             timeout_seconds=stage_timeout_seconds,
             log_path=log_path,
         )
+        if name == "rest_scan_core" and not args.reuse_current_cache:
+            reference_codes = filter_public_codes(
+                load_tradable_core_reference_codes(
+                    project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+                )
+            )
+            active_universe_path, active_identity = _materialize_active_common_universe(
+                project_root,
+                reference_codes=reference_codes,
+            )
+            active_codes = [str(code) for code in active_identity["codes"]]
+            expected_scan_count = int(active_identity["count"])
+            expected_longterm_count = expected_scan_count
+            minimum_scan_rows = expected_scan_count
+            status["active_common_universe"] = {
+                "path": str(active_universe_path),
+                "count": expected_scan_count,
+                "fingerprint": active_identity["fingerprint"],
+                "reference_count": active_identity["reference_count"],
+                "runtime_excluded_count": active_identity["excluded_count"],
+            }
+            try:
+                anomaly_reuse = validate_anomaly_premarket_data(
+                    project_root,
+                    active_codes=active_codes,
+                    now=datetime.now(KST),
+                    require_receipt=True,
+                    closed_dates=closed_dates,
+                )
+            except RuntimeError as exc:
+                anomaly_reuse = None
+                status["anomaly_reuse"] = {"ready": False, "reason": str(exc)[:500]}
+            else:
+                status["anomaly_reuse"] = {
+                    "ready": True,
+                    "as_of_date": anomaly_reuse["as_of_date"],
+                    "snapshot_id": anomaly_reuse["snapshot_id"],
+                    "universe_count": anomaly_reuse["universe_count"],
+                    "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
+                }
+            commands.extend(
+                [
+                    (
+                        "rest_anomaly_core",
+                        [
+                            python,
+                            script("refresh_public_anomaly_via_rest.py"),
+                            "--env-file",
+                            rest_env,
+                            "--universe-path",
+                            str(active_universe_path),
+                            "--expected-count",
+                            str(expected_scan_count),
+                            "--min-coverage-ratio",
+                            "0.90",
+                            "--progress-every",
+                            "100",
+                            "--output",
+                            str(project_root / "cache" / "public_anomaly_summary.json"),
+                        ],
+                    ),
+                    (
+                        "longterm_research",
+                        [
+                            python,
+                            script("refresh_public_longterm_research.py"),
+                            "--universe-path",
+                            str(active_universe_path),
+                            "--expected-count",
+                            str(expected_scan_count),
+                            "--min-return-coverage",
+                            str(max(1, expected_scan_count - 10)),
+                        ],
+                    ),
+                    (
+                        "public_static_export",
+                        [
+                            python,
+                            script("export_public_pages_static_snapshots.py"),
+                            "--project-root",
+                            str(project_root),
+                            "--api-base",
+                            args.public_api_base,
+                            "--deployment-mode",
+                            args.deployment_mode,
+                            "--stock-detail-limit",
+                            str(expected_scan_count),
+                            "--chart-period",
+                            "120",
+                            "--min-scan-rows",
+                            str(expected_scan_count),
+                            "--expected-stock-count",
+                            str(expected_scan_count),
+                            "--progress-every",
+                            "100",
+                            "--allow-in-place-fallback",
+                        ],
+                    ),
+                    ("public_source_quality", quality_command(public_data_root, expected_scan_count)),
+                    receipt_write,
+                ]
+            )
+            _write_status(status_path, status)
         if name == "rest_anomaly_core":
             receipt = write_anomaly_premarket_receipt(
                 project_root,
@@ -642,7 +947,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "public_bundle_quality",
         [
             python,
-            script("verify_public_data_quality.py"),
+            "-m",
+            "scripts.verify_public_data_quality",
             "--data-root",
             str(frontend_root / "dist" / "data"),
             "--expected-count",
@@ -665,6 +971,34 @@ def run_pipeline(args: argparse.Namespace) -> int:
     status.pop("current_stage_started_at", None)
     _write_status(status_path, status)
 
+    status["current_stage"] = "public_release_receipt_dist_verify"
+    status["current_stage_started_at"] = datetime.now(KST).isoformat()
+    _write_status(status_path, status)
+    _run_stage(
+        "public_release_receipt_dist_verify",
+        [
+            python,
+            "-m",
+            "scripts.public_static_release_receipt",
+            "verify",
+            "--data-root",
+            str(frontend_root / "dist" / "data"),
+            "--receipt",
+            str(release_receipt_path),
+        ],
+        cwd=project_root,
+        environment=build_environment,
+        status=status,
+        status_path=status_path,
+        timeout_seconds=stage_timeout_seconds,
+        log_path=log_path,
+    )
+    status.pop("current_stage", None)
+    status.pop("current_stage_started_at", None)
+    if not skip_deploy:
+        status["deploy_bundle_tree_sha256"] = _directory_tree_sha256(frontend_root / "dist")
+    _write_status(status_path, status)
+
     if not skip_deploy:
         project_name = str(environment.get("KIWOM_PUBLIC_PAGES_PROJECT_NAME") or "kiwom-public-web")
         branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main")
@@ -675,7 +1009,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         _write_status(status_path, status)
         if args.deployment_mode == "production":
             _assert_production_source_ready(project_root, environment)
-        deploy_command = ["npx", "--yes", "wrangler@4", "pages", "deploy", "dist", "--project-name", project_name, "--branch", branch]
+        if _directory_tree_sha256(frontend_root / "dist") != status["deploy_bundle_tree_sha256"]:
+            raise RuntimeError("public deploy bundle changed after receipt validation")
+        deploy_command = ["npx", "--yes", "wrangler@4.111.0", "pages", "deploy", "dist", "--project-name", project_name, "--branch", branch]
         _run_stage(
             "public_deploy",
             deploy_command,

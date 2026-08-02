@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-02 KST
 
-status: `sealed_holdout_and_daily_longterm_evidence_ready_aws_collection_blocked`
+status: `fallback_active_aws_staged_v2_published_next_0820_unproven`
 
 ## Operating Meaning
 
@@ -36,9 +36,9 @@ when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
 minimum RR, and WAIT tolerance. The locally validated fallback artifact is
 `fallback_applied`, not an evidence-approved profile. The AWS private scheduler
-has not yet produced a promotable new-format profile; the Sunday 07:00 run is
-still pending and the current short-sale/lending refresh is blocked by Kiwoom
-OAuth maintenance redirects. Parameter application still reports
+completed the Sunday 07:00 run with 58,652 short observations, but mature long
+observations remained zero. Its `needs_evidence` verdict correctly prevented
+promotion, so the checked-in fallback remains active. Parameter application reports
 `orders_authorized=false` and does not grant broker authority.
 
 ## Current Automatic Authority And Remaining Evidence Gap
@@ -424,35 +424,35 @@ retroactively.
 
 ## AWS Staged Runtime And Automatic Recovery At 2026-08-02
 
-- Commit `87fa75bc` is staged on all four AWS
-  services. The containers are healthy, the private engine is `STOPPED`, and
-  scheduler pause, durable file BUY brake, and API BUY pause remain engaged.
-  Stage deployment submitted zero orders.
+- Exact commit `1de63fdf` is staged on all four AWS services. OCI revision and
+  `/opt/kstock/source-commit` match; the containers are healthy, the private
+  engine is `STOPPED`, all three BUY brakes remain engaged, and orders are zero.
 - The active common universe is never authorized by a fixed count. Canonical
-  reference, current scan, anomaly pair, recommendation/simulation inputs, and
-  execution allowlist must have the exact same membership and SHA-256
-  fingerprint. The count observed in this staging run is evidence only.
+  reference starts collection; its validated scan, anomaly pair,
+  recommendation/simulation inputs, static release, and execution allowlist
+  must then have the exact same membership and SHA-256 fingerprint. This run
+  observed 946 members, which is evidence only.
 - Full short-sale and lending collection defaults to the latest completed KRX
   session, not the calendar date. A successful public/private v2 pair writes an
   atomic `premarket_data_ready` receipt bound to the exact membership,
-  snapshot ID, policy versions, and both file hashes. Friday data can therefore
-  be reused before Monday open only when every identity remains unchanged.
-- The 06:20 pipeline still refreshes the current scan, static export, build, and
-  quality gates. It skips only the expensive full anomaly recollection when the
-  completed-session receipt remains valid.
+  snapshot ID, policy versions, and both file hashes. The completed run also
+  wrote the immutable PIT archive. Public export completed 946/946 with zero
+  failures, the canonical site harness passed, and Cloudflare production
+  deployment `55335620-9f02-437d-a389-95829109cf10` serves the exact v2 hash.
+- Normal collection, static generation, and Cloudflare upload are separate.
+  `deploy_cached` performs no Kiwoom/KRX collection, fixed-IP probe, scanner,
+  simulation API, or stock-detail API export. A complete static-tree SHA-256
+  receipt must match source data and `dist/data` before upload.
 - Staged activation uses a two-state receipt. It keeps the engine stopped and
   every BUY path blocked through validation, starts the real engine only while
   the API BUY pause is still engaged, records `activated`, clears the unfinished
   guard, and releases the API pause last. systemd `OOMPolicy=stop` and
   `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
-- The 00:30, 02:00, and 03:30 KST retries received the same OAuth maintenance-
-  page redirect and failed before any symbol request. No partial v2 pair,
-  archive, or receipt was published; existing public files remained unchanged,
-  all BUY brakes remained present, and orders remained zero. A dated 05:30
-  post-maintenance read-only retry is waiting. Weekly parameter precompute
-  remains Sunday 07:00;
-  Monday applies the current-session profile at 08:20 and retries staged
-  activation at 08:30, 08:38, and 08:50.
+- The earlier OAuth maintenance failures published no partial data. The later
+  read-only retry completed the full v2 pair and archive. Sunday precompute ran
+  as `needs_evidence`; the next KRX session still must prove automatic 08:20
+  fallback/profile application and the staged 08:30/08:38/08:50 activation
+  checks with current-session account evidence.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current
   profile, account reconciliation, container identity, or strict audit failure
   retains every BUY brake. A healthy container, checked-out commit, or stored

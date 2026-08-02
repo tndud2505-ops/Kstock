@@ -4,6 +4,7 @@
 .venv-*
 **/__pycache__
 **/*.pyc
+tests
 node_modules
 **/node_modules
 KIWOMWEB/dist

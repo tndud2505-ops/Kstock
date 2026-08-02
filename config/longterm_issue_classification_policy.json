@@ -4,10 +4,10 @@
   "paper_only": true,
   "order_enabled": false,
   "autotrade_eligible": false,
-  "universe_limits": {
-    "active_universe_count": 1142,
-    "realistic_ceiling_count": 2535,
-    "pending_expansion_count": 1395,
+  "universe_contract": {
+    "membership_source": "dynamic_common_universe",
+    "fixed_active_count": false,
+    "restoration_archives_are_runtime_sources": false,
     "batch_size": 200
   },
   "weekly_cadence": {

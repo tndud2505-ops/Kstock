@@ -88,6 +88,16 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
             codes = scan_refresh.load_public_codes(source, 2)
             self.assertEqual(codes, ["005930", "000660"])
 
+            reference = root / "tradable_core_reference_kr.json"
+            reference.write_text(
+                json.dumps([{"code": "005930"}, {"code": "000660"}]),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                scan_refresh.load_public_codes(reference, 2),
+                ["005930", "000660"],
+            )
+
             candidate = root / "candidate.json"
             candidate.write_text(
                 json.dumps(
@@ -107,7 +117,12 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
             self.assertEqual(len(payload["items"]), 2)
 
             (cache_root / "000660.pkl").unlink()
-            filtered = scan_refresh.validate_snapshot(candidate, codes, cache_root=cache_root)
+            filtered = scan_refresh.validate_snapshot(
+                candidate,
+                codes,
+                cache_root=cache_root,
+                max_missing_data_exclusions=1,
+            )
             self.assertEqual([item["code"] for item in filtered["items"]], ["005930"])
             self.assertEqual(filtered["snapshot"]["total_scanned"], 1)
             self.assertEqual(filtered["excluded_missing_data_codes"], ["000660"])
@@ -117,6 +132,7 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
                 codes,
                 cache_root=cache_root,
                 runtime_unavailable_codes={"005930"},
+                max_missing_data_exclusions=2,
             )
             self.assertEqual(runtime_filtered["items"], [])
             self.assertEqual(runtime_filtered["excluded_missing_data_codes"], ["000660", "005930"])
@@ -441,6 +457,17 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Tracked tradable-core universe mismatch"):
                 longterm_research.load_tracked_manual_universe(universe_path, 2)
 
+    def test_longterm_research_dynamic_count_rejects_non_object_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            universe_path = Path(temp_dir) / "active.json"
+            universe_path.write_text(
+                json.dumps([{"code": "005930", "name": "A"}, "corrupt-row"]),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "non-object row"):
+                longterm_research._load_tracked_source_items(universe_path, None)
+
     def test_manual_universe_requires_exact_unique_six_digit_codes(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "manual.json"
@@ -456,6 +483,17 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(RuntimeError, "unique six-digit tradable-core codes"):
                 longterm_refresh.load_manual_codes(path, 2)
+
+    def test_daily_refresh_dynamic_count_rejects_non_object_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "active.json"
+            path.write_text(
+                json.dumps([{"code": "005930", "name": "A"}, None]),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "non-object row"):
+                longterm_refresh.load_manual_codes(path, None)
 
     def test_longterm_refresh_reuses_current_cache_and_refreshes_missing_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -490,7 +528,6 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 "--reuse-current-cache",
             ]
             with (
-                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 2),
                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
                 mock.patch.object(sys, "argv", argv),
             ):
@@ -531,7 +568,6 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 "0",
             ]
             with (
-                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
                 mock.patch.object(sys, "argv", argv),
             ):
@@ -570,7 +606,6 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 "--force-full-refresh",
             ]
             with (
-                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
                 mock.patch.object(sys, "argv", argv),
             ):
@@ -609,7 +644,6 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 "0",
             ]
             with (
-                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
                 mock.patch.object(sys, "argv", argv),
             ):
@@ -648,7 +682,6 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 "0",
             ]
             with (
-                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
                 mock.patch.object(sys, "argv", argv),
             ):

@@ -51,9 +51,10 @@ need post-market review evidence.
   full dated automatic profile with fail-closed fallback; current evidence does
   not support a non-default live profile.
 - Confirmed from code:
-  - The shared calculation universe is
-    `public_scan_common_equity_v1`, sourced from the canonical public scan
-    snapshot and joined to `data/tradable_core_reference_kr.json` for metadata.
+  - The shared calculation universe is `public_scan_common_equity_v1`. Stage 1
+    collection starts from `data/tradable_core_reference_kr.json`; its validated
+    scan becomes the active snapshot, and every downstream lane uses that exact
+    membership and fingerprint.
   - Production requires one non-empty active snapshot and exact membership,
     count, and fingerprint parity across every calculation lane. No numeric
     universe target or ceiling is a strategy parameter.
@@ -312,7 +313,7 @@ need post-market review evidence.
 
 ## Strategy: Weekly Parameter Research And Continuous Daily Allocation
 
-- Status: `automatic_fallback_active_needs_evidence_aws_unverified`
+- Status: `automatic_fallback_active_needs_evidence_aws_staged_verified`
 - Purpose: Search score/trade parameters on a weekly walk-forward cadence, then
   use continuous market strength and account net equity each morning to choose
   gradual short/long exposure without manufacturing a daily spend amount.
@@ -334,9 +335,10 @@ need post-market review evidence.
     from cash are about 50,000/183,333/233,333 KRW before the short/long split.
     Holdings, working BUY reservations, remaining target gap, and ceiling room
     can reduce the actual amount to zero.
-  - The allocation curve and default 60-session ramp are fixed runtime policy.
-    The config retains 20/40/60/80 candidate metadata, but the current harness
-    does not enumerate or evaluate allocation/ramp candidates.
+  - Allocation hard ceilings and no-force-BUY/SELL rules are fixed safety
+    policy. The shared weekly harness evaluates bounded curve scales, market-
+    strength weights, lane shares, defensive BUY pace, daily response, and
+    20/40/60/80-session ramp candidates on one combined-account ledger.
   - Market strength uses market/breadth/context risk with a five-session EMA,
     2.5 percentage-point daily target change cap, and three-session minimum
     hold for the displayed regime label.
@@ -362,15 +364,13 @@ need post-market review evidence.
   - Long-term target/rank/sector exclusion becomes `HOLD_NO_ADD`; only explicit
     `trim_hold` or `exit` may produce SELL.
 - Current evidence:
-  - The bounded search evaluated 429 short and 396 long profiles; this is not a
-    global maximum-profit search.
-  - 237,214 adapted short observations were available. The active universe
-    count was 946 for that snapshot only; it is dynamic.
-  - Seven short folds were built and six had sufficient unseen-test evidence,
-    but exact-profile consensus was only 0.166667. Average OOS net return was
-    -19.72955% and the latest/worst drawdown was -51.4336%.
-  - No long-term 1/3/6-month observation set is available: zero long outcomes,
-    zero long folds, and 72 untested long parameter paths.
+  - The 2026-08-02 Sunday bounded search consumed 58,652 short observations.
+    It evaluates score, trade, allocation, ramp, and daily-response candidates;
+    it is not a global maximum-profit search.
+  - The observed active universe was 946 for that collection only. Membership
+    and count are derived at runtime and shared by every calculation lane.
+  - No mature long-term 1/3/6-month observation set is available: zero mature
+    long outcomes. The 18:05 PIT capture repairs future evidence only.
   - Raw RS gap/similarity, point-in-time anomaly history, and WAIT distance are
     absent; pattern inputs are partial. Thirteen short parameter paths were dead
     rather than proven effective.
@@ -399,12 +399,11 @@ need post-market review evidence.
     Broker/order authority and price exits remain unchanged; public/operator
     anomaly candidate controls are public research/simulation-only and do not
     alter the runtime profile or execution path.
-  - Direct AWS inspection on 2026-08-01 found `public-api`, `trading-api`, and
-    `trading-scheduler` healthy but `morning-pipeline` unhealthy. Its old health
-    contract incorrectly owned a private auth check while embedded trading
-    events were disabled, and the broker probe reported invalid JSON/account
-    auth not ready. The local repair still required redeployment and scenario
-    verification at that inspection, so automatic real trading was unproven.
+  - Direct AWS staging on 2026-08-02 verified exact commit `1de63fdf` in all
+    four healthy services. The engine remained stopped, all three BUY brakes
+    remained engaged, and the daily order count remained zero. This proves the
+    staged runtime and safety state, not the next trading session's 08:20
+    application; that remains pending evidence.
 - Main code paths:
   - `config/premarket_parameter_policy.json`
   - `domains/risk/premarket_parameter_policy.py`

@@ -216,11 +216,11 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 
   -PagesOrigin https://kstockclock.com `
   -StaticOnly `
   -RefreshStaticSnapshots `
-  -MinScanRows 900 `
   -DryRun
 ```
 
-That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
+The scanner row requirement is derived from the current validated membership;
+do not set a historical fixed count. The command first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
 command. When `-RefreshStaticSnapshots` is present, it refreshes
 `public-web/public/data/` from the read-only public API before building. It also
 derives the current git branch/commit metadata and runs public API health plus

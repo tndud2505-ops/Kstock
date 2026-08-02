@@ -53,8 +53,9 @@ def test_public_longterm_research_refresh_stays_research_only() -> None:
     assert 'os.environ["KIWOM_RESEARCH_ONLY_API"] = "1"' in content
     assert "_longterm_rows_from_latest_snapshot(force_refresh=True)" in content
     assert "service.refresh_board(" in content
-    assert 'default=core_count' in content
-    assert 'default=max(1, core_count - 10)' in content
+    assert 'help="Exact universe count; defaults to --universe-path length."' in content
+    assert "args.expected_count = len(source_items)" in content
+    assert "args.min_return_coverage = max(1, expected_count - 10)" in content
     assert 'board.get("research_only") is not True' in content
     assert 'board.get("autotrade_eligible") is not False' in content
     assert "run_next_session_orders" not in content

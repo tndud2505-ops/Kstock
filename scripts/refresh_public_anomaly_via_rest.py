@@ -15,16 +15,21 @@ if str(ROOT) not in sys.path:
 
 from domains.anomaly.rest_snapshot_application import (
     AnomalyCollectionPolicy,
-    EXPECTED_PRODUCTION_UNIVERSE_COUNT,
     build_rest_anomaly_summary,
     write_anomaly_scoring_snapshot_atomic,
     write_anomaly_summary_atomic,
 )
 from domains.anomaly.point_in_time_archive import archive_anomaly_snapshot
 from domains.market_data.provider_factory import create_market_data_client
-from domains.universe.symbol_exclusion_policy import filter_public_rows
+from domains.universe.symbol_exclusion_policy import (
+    filter_public_rows,
+    public_data_exclusion_codes,
+)
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_REFERENCE_PATH,
+    load_tradable_core_reference_universe,
+)
 from scripts.market_data_lifecycle import latest_completed_session_date
-from universe_kr_template import build_default_universe
 
 
 KST = timezone(timedelta(hours=9))
@@ -38,6 +43,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the public short-selling summary from verified Kiwoom REST TRs.")
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
     parser.add_argument(
+        "--universe-path",
+        type=Path,
+        default=TRADABLE_CORE_REFERENCE_PATH,
+        help="Canonical reference or a validated active-membership JSON list.",
+    )
+    parser.add_argument(
         "--end-date",
         default="",
         help="Completed KRX session in YYYYMMDD; defaults to the latest completed session.",
@@ -48,7 +59,12 @@ def parse_args() -> argparse.Namespace:
         default=[],
         help="Exceptional KRX closure in YYYYMMDD form; may be supplied more than once.",
     )
-    parser.add_argument("--expected-count", type=int, default=EXPECTED_PRODUCTION_UNIVERSE_COUNT)
+    parser.add_argument(
+        "--expected-count",
+        type=int,
+        default=None,
+        help="Exact active membership count; defaults to --universe-path length.",
+    )
     parser.add_argument("--limit", type=int, default=0, help="Read-only smoke-test limit; zero uses the complete universe")
     parser.add_argument("--top-n", type=int, default=20)
     parser.add_argument(
@@ -98,6 +114,29 @@ def _validate_universe(symbols, expected_count: int) -> None:
         raise RuntimeError(f"Expected {expected_count} unique anomaly universe codes, got {len(codes)}")
     if any(len(code) != 6 or not code.isdigit() for code in codes):
         raise RuntimeError("Anomaly universe contains an invalid domestic stock code")
+
+
+def _load_collection_universe(path: Path):
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    rows = payload.get("rows") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise RuntimeError("Anomaly universe path must contain a list of stock rows")
+    requested_codes = [str(row.get("code") or "").strip() for row in rows]
+    if len(requested_codes) != len(set(requested_codes)):
+        raise RuntimeError("Anomaly universe path contains duplicate codes")
+    excluded = public_data_exclusion_codes()
+    reference = {
+        str(symbol.code or "").strip(): symbol
+        for symbol in load_tradable_core_reference_universe()
+        if str(symbol.code or "").strip() not in excluded
+    }
+    missing = [code for code in requested_codes if code not in reference]
+    if missing:
+        raise RuntimeError(
+            "Anomaly active universe is not a subset of the canonical reference: "
+            + ", ".join(missing[:10])
+        )
+    return [reference[code] for code in requested_codes]
 
 
 def _resolve_output_path(output: Path | None, *, limit: int) -> Path:
@@ -160,17 +199,20 @@ def main() -> int:
         PRODUCTION_OUTPUT_PATH.resolve(),
         PUBLIC_STATIC_OUTPUT_PATH.resolve(),
     }
+    symbols = _load_collection_universe(args.universe_path.resolve())
+    production_expected_count = len(symbols)
+    if args.expected_count is None:
+        args.expected_count = production_expected_count
     if is_publish_output and args.loan_candidate_limit > 0:
         raise RuntimeError(
             "Production anomaly collection requires ka20068 for the complete active common universe; "
             "--loan-candidate-limit requires an explicit non-production --output"
         )
-    if is_production_output and args.expected_count != EXPECTED_PRODUCTION_UNIVERSE_COUNT:
+    if is_production_output and args.expected_count != production_expected_count:
         raise RuntimeError(
             "Production anomaly collection requires "
-            f"expected_count={EXPECTED_PRODUCTION_UNIVERSE_COUNT}"
+            f"expected_count={production_expected_count}"
         )
-    symbols = list(build_default_universe())
     _validate_universe(symbols, args.expected_count)
     if args.limit > 0:
         symbols = symbols[: args.limit]
@@ -237,7 +279,7 @@ def main() -> int:
                 top_n=args.top_n,
                 loan_candidate_limit=loan_candidate_limit,
                 expected_universe_count=(
-                    EXPECTED_PRODUCTION_UNIVERSE_COUNT if is_production_output else len(symbols)
+                    production_expected_count if is_production_output else len(symbols)
                 ),
                 min_short_coverage_ratio=args.min_coverage_ratio,
                 min_loan_coverage_ratio=args.min_loan_coverage_ratio,

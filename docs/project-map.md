@@ -305,14 +305,15 @@ Rules:
   default.
 - The unattended server must use a registered fixed outbound IPv4 and must
   fail before collection or publication when the IP preflight does not match.
-- The exact flow is common-core daily histories (append/repair by default; see
-  `docs/process/modules/public-web-service/IMPLEMENTATION.md`) -> common-core
-  short-sale/lending snapshot -> common-core scanner -> long-term research
-  projection over the exact common universe -> public
-  API/static export/build/deploy.
-- Pipeline stage order is `rest_daily_core` -> `rest_anomaly_core` ->
-  `rest_scan_core` -> `longterm_research` -> `public_api_ready` ->
-  `public_bundle` -> `public_deploy`.
+- The exact flow is policy-filtered canonical reference -> daily
+  append/repair -> validated scanner -> atomically sealed active membership ->
+  short-sale/lending, RS, recommendation, simulation, long-term research, and
+  export over that identical membership -> static quality/build/deploy. Counts
+  are derived at runtime and never fixed to 946, 948, or 2,000.
+- Pipeline stage order is `rest_daily_core` -> `rest_scan_core` -> seal active
+  membership -> `rest_anomaly_core` -> `longterm_research` ->
+  `public_static_export` -> source quality/receipt -> build/dist quality ->
+  deploy.
 - Keep live-order flags off by default. The REST general path requires a
   separate real key configuration, exact account/host/commit identity, a
   durable journal, explicit symbol scope, fresh account reconciliation, and a

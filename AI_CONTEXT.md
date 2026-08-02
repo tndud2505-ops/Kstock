@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-01
+Last updated: 2026-08-02
 
 ## Purpose
 
@@ -84,10 +84,11 @@ Code and explicit user-approved decisions win when a document disagrees.
 
 ## Common Calculation Universe
 
-- Scanner, recommendation, RS, short-sale/lending risk, short- and long-term
-  research, trading-candidate evaluation, and simulation start from the same
-  exact active membership loaded from `data/tradable_core_reference_kr.json`; the
-  count is derived from that current reference and is not a fixed strategy value.
+- Stage 1 collection starts from `data/tradable_core_reference_kr.json`. A
+  successful full scan atomically becomes the active scan snapshot; scanner,
+  recommendation, RS, short-sale/lending risk, short- and long-term research,
+  trading-candidate evaluation, simulation, and export then require that exact
+  run membership and fingerprint. The count is always derived, never fixed.
 - Smaller counts are downstream score, signal, or eligibility results; they do
   not define another universe.
 - `data/reference/manual_universe_kr_2000_reference.json` is recovery evidence
@@ -114,9 +115,10 @@ Code and explicit user-approved decisions win when a document disagrees.
   direct BUY block, SELL trigger, forecast, or proven alpha source.
 - Public v2 requires one `risk_pressure` row per common-universe code; TOP20
   arrays are compatibility projections only.
-- Collector source rows and the checked-in static artifact may still identify
-  v1. A fresh v2 full-universe export must pass validation before that static
-  data is described as current or deployed.
+- The 2026-08-02 production artifact is v2: short-flow coverage 903/946 and
+  lending coverage 946/946 for the observed dynamic membership. Cloudflare
+  deployment `55335620-9f02-437d-a389-95829109cf10` published artifact hash
+  `d4161e8208dd4f2ea85f63d927626bcb83e7c918ab817538fcdaab6d6db65917`.
 
 Detailed ownership belongs in:
 
@@ -206,7 +208,10 @@ uses it.
   all-lane `fallback_applied` artifact directly validates. Non-fallback live use
   remains blocked by insufficient point-in-time evidence and the unamended
   2026-07-29 authority record, not by a missing semantic validator.
-- Refresh and validate a genuine full-universe v2 anomaly static artifact.
+- Prove the new strict cache-only release path on AWS end to end. It must read
+  the sealed source receipt, run source quality, build, validate `dist`, verify
+  the same receipt and whole-bundle tree, then upload; it must perform zero
+  Kiwoom/KRX/scanner/public-API export calls.
 - Keep the automatic 08:20 runtime-profile authority fail-closed: activate the
   exact all-lane profile only after current-session semantic, evidence, and
   consumer checks; otherwise apply the complete checked-in fallback so stored
@@ -215,8 +220,11 @@ uses it.
   evidence before claiming broader simulation promotion quality.
 - Collect enough long-term and short-term out-of-sample outcomes before
   promoting broad parameter profiles or continuous allocation.
-- Treat actual AWS service state, broker state, and deployed-site data as
-  unconfirmed until directly inspected for the current request.
+- AWS stage-only state was directly inspected on 2026-08-02: four containers
+  healthy on exact commit `1de63fdfe89cca63083d6448d984ebf9c2cc4035`, trading
+  engine inactive, three BUY brakes retained, and zero orders. The next real
+  08:20 automatic profile application remains future evidence and must not be
+  reported as proven yet.
 
 ## Preferred Workflow
 

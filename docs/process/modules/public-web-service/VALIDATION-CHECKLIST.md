@@ -7,17 +7,21 @@ live runtime state; new run outcomes belong in daily history or `.workbench`. Th
 public-web lane is read-only. The optional private execution lane remains
 disabled by default and requires its own explicit gates.
 
-## Current 2026-08-01 dynamic-universe verification
+## Current 2026-08-02 production verification
 
 | Gate | Current result |
 | --- | --- |
-| Active membership | PASS: all calculation lanes derive count and membership from the active common snapshot. The current run contains 946 codes, but 946 is observed evidence only; neither an exact count nor a numeric range is the runtime contract. |
-| Static parity | PASS: scanner, long-term candidates, anomaly declared universe, simulation metadata, candidate policy, details, charts, and manifest match the same active membership/fingerprint. |
-| Simulation/export | PASS: full 1-year current-membership replay completed in 1,058.31 seconds; 3-month research selected 65/15/20 with `needs_evidence`, `research_only=true`, and no live authority. |
+| Active membership | PASS for the published run: 946 observed codes and fingerprint `8717408914d8d3765c8d689c8d950821bb9d2a422eafc708c8e5c266c820022a`. The contract is dynamic reference → validated scan → sealed active membership; 946 is not configured. |
+| Anomaly v2 | PASS: short-flow 903/946, lending 946/946, one full-universe risk row per active code, and exact public hash `d4161e8208dd4f2ea85f63d927626bcb83e7c918ab817538fcdaab6d6db65917`. |
+| Static parity | PASS: 946 scanner/detail/chart/manifest rows, shared membership/fingerprint, 987 route shells, and zero public quality issues. |
+| Cloudflare | PASS: production deployment `55335620-9f02-437d-a389-95829109cf10`; `kstockclock.com` and `/methodology?view=loan` returned HTTP 200 with exact anomaly hash parity. |
+| AWS safety | PASS for staged commit `1de63fdf`: four containers healthy, engine inactive, three BUY brakes retained, zero orders. Next trading-session 08:20 automatic application is still PENDING future evidence. |
+| Parameter research | `needs_evidence`: Sunday search used 58,652 short observations, zero mature long observations, five blockers, and promoted no non-fallback profile. |
+| Strict cache-only release | IMPLEMENTED, final AWS rehearsal pending: source receipt verify → source quality → build → dist quality/receipt and full bundle tree → pinned Wrangler upload. Kiwoom/KRX/scanner/public-API export calls are forbidden. |
 | Public boundary | PASS: private preclose score/context fields are absent from public scanner/detail JSON. Raw replay and account/order state are not published. |
-| Verification | PASS: 210 focused tests, strict Python and PowerShell static validation, production Vite build, 987 route shells, AdSense readiness, and the canonical KSTOCK pre-deploy harness. No deployment or live trading action occurred. |
+| Verification | PASS: current strict-release tree passed 1,716 tests, 1 skipped test, and 114 subtests in 229.57 seconds; Python/Bash/PowerShell/Compose/static checks also passed. |
 
-## Current 2026-07-31 runtime-profile gate
+## Historical 2026-07-31 runtime-profile gate
 
 | Gate | Current result |
 | --- | --- |
@@ -58,7 +62,7 @@ disabled by default and requires its own explicit gates.
 | Chart provenance | `foreign_avg_source` is real `scan_snapshot`, not a close-price placeholder | PASS: zero synthetic chart sources |
 | Liquidity/actionability | Bullish/actionable rows have positive ATR, volume ratio, and latest volume; no-trade recent candles are surfaced | PASS with 31 explicit `no_trade_recent_candles` warnings and zero blocking quality errors |
 | Full checked-in snapshot audit | `python3 scripts/verify_public_data_quality.py --audit-all` traverses all current-core details/charts without hiding later findings | PASS across 946 details and 946 charts; zero mojibake and zero synthetic payloads |
-| Anomaly provenance/reconciliation | REST source IDs, freshness, exact common-core count, at least 90% coverage, numeric bounds, and one v2 `risk_pressure` row per common-core code agree; legacy payloads cannot score | HISTORICAL PASS for v1 collection coverage only; a fresh v2 full-universe artifact is still required |
+| Anomaly provenance/reconciliation | REST source IDs, freshness, exact active membership, at least 90% coverage, numeric bounds, and one v2 `risk_pressure` row per active code agree; legacy payloads cannot score | PASS on 2026-08-02: short 903/946, lending 946/946; observed count is not configured |
 | Shared anomaly overlay | All consumers use `short-loan-composite-risk-v2` with 50/30/20 short windows, 85/15 short-flow/lending weights, short-confirmed lending, net-short disabled, and one max-10 warning penalty; stale/invalid evidence is neutral | PASS by unit and contract tests; refresh static evidence before publication |
 | Simulation reconciliation | Recent-one-month default reranks each date's full common core, signals at close, executes next open, and discloses current-core survivorship, no fees/slippage, and unavailable historical anomaly scoring | PASS: 946 source/simulated symbols, 21 sessions, shared static/runtime base |
 | Weight-promotion safety | Historical contract: `operator_approved_auto_3m` required exact provenance and 50/35/15 fallback | SUPERSEDED AS CURRENT EVIDENCE: see the 2026-07-31 BLOCKED authority gate above; this row is retained only as dated pre-migration evidence |

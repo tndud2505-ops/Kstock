@@ -17,11 +17,16 @@ from scripts.market_data_lifecycle import latest_completed_session_date
 
 KST = timezone(timedelta(hours=9))
 REQUIRED_STAGES = (
-    "rest_anomaly_core",
+    "rest_daily_core",
     "rest_scan_core",
+    "rest_anomaly_core",
+    "longterm_research",
     "public_static_export",
+    "public_source_quality",
+    "public_release_receipt_write",
     "public_web_build",
     "public_bundle_quality",
+    "public_release_receipt_dist_verify",
 )
 
 

@@ -167,11 +167,16 @@ def _write_ready_pipeline(
     stages = {
         name: {"exit_code": 0}
         for name in (
-            "rest_anomaly_core",
+            "rest_daily_core",
             "rest_scan_core",
+            "rest_anomaly_core",
+            "longterm_research",
             "public_static_export",
+            "public_source_quality",
+            "public_release_receipt_write",
             "public_web_build",
             "public_bundle_quality",
+            "public_release_receipt_dist_verify",
         )
     }
     status_path = root / "tmp" / f"linux_pipeline_{event}.last.json"
@@ -483,7 +488,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "finished_at": retry.isoformat(),
                     "stages": {
                         name: {"exit_code": 0}
-                        for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
+                        for name in ("rest_scan_core", "public_static_export", "public_release_receipt_write", "public_web_build", "public_bundle_quality", "public_release_receipt_dist_verify")
                     },
                 }
                 status_path.write_text(json.dumps(status), encoding="utf-8")
@@ -581,9 +586,10 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "finished_at": first.isoformat(),
                         "failed_stage": "public_deploy",
                         "error": "stage failed: public_deploy exit_code=1",
+                        "deploy_bundle_tree_sha256": "bundle-tree",
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("public_static_export", "public_web_build", "public_bundle_quality")
+                            for name in ("public_static_export", "public_release_receipt_write", "public_web_build", "public_bundle_quality", "public_release_receipt_dist_verify")
                         },
                     }
                 ),
@@ -591,15 +597,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             )
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
             completed = subprocess.CompletedProcess(args=["npx"], returncode=0)
-            with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None), mock.patch.object(
+            with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None) as preflight, mock.patch(
+                "scripts.public_static_release_receipt.verify_receipt",
+                return_value={"universe_count": 1, "tree_sha256": "tree"},
+            ), mock.patch(
+                "scripts.run_linux_morning_pipeline._directory_tree_sha256",
+                return_value="bundle-tree",
+            ), mock.patch.object(
                 scheduler_module.subprocess, "run", return_value=completed
             ) as run_mock:
                 result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
 
             self.assertTrue(result)
+            self.assertTrue(preflight.call_args.kwargs["cache_only"])
             command = run_mock.call_args.args[0]
-            self.assertEqual(command[0:5], ["npx", "--yes", "wrangler@4", "pages", "deploy"])
+            self.assertEqual(command[0:5], ["npx", "--yes", "wrangler@4.111.0", "pages", "deploy"])
+            quality_command = run_mock.call_args_list[-2].args[0]
+            self.assertEqual(quality_command[0:3], [scheduler_module.sys.executable, "-m", "scripts.verify_public_data_quality"])
             self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "ok")
+
+    def test_cache_only_production_preflight_does_not_load_rest_credentials(self) -> None:
+        from scripts import run_linux_morning_pipeline as morning_pipeline
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_env = root / "public_pipeline.env"
+            pipeline_env.write_text(
+                "CLOUDFLARE_API_TOKEN=test-token\nKIWOM_PUBLIC_PAGES_BRANCH=main\n",
+                encoding="utf-8",
+            )
+            missing_rest = root / "missing-kiwoom.rest.env"
+            with mock.patch.object(
+                morning_pipeline,
+                "_assert_production_source_ready",
+            ) as source_guard:
+                error = scheduler_module._production_preflight_error(
+                    root,
+                    pipeline_env,
+                    missing_rest,
+                    cache_only=True,
+                )
+
+            self.assertIsNone(error)
+            source_guard.assert_called_once()
 
     def test_pipeline_subprocess_runs_as_project_module(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1191,7 +1231,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "finished_at": stale.isoformat(),
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
+                            for name in ("rest_scan_core", "public_static_export", "public_release_receipt_write", "public_web_build", "public_bundle_quality", "public_release_receipt_dist_verify")
                         },
                     }
                 ),
@@ -1236,7 +1276,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "finished_at": stale.isoformat(),
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
+                            for name in ("rest_scan_core", "public_static_export", "public_release_receipt_write", "public_web_build", "public_bundle_quality", "public_release_receipt_dist_verify")
                         },
                     }
                 ),

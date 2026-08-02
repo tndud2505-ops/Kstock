@@ -76,8 +76,8 @@ trading-session outcomes must accumulate before long-term promotion can pass.
 
 ## Verified Results
 
-- Full regression suite: 1,683 tests and 114 subtests passed.
-- Final read-only safety audit found no remaining P0/P1. Its focused
+- Initial parameter/journal checkpoint: 1,683 tests and 114 subtests passed.
+- The corresponding read-only safety audit found no P0/P1 at that checkpoint. Its focused
   producer/journal/scheduler/promotion checks passed 149 tests and the final
   scheduler/journal recheck passed 69 tests.
 - The internal bounded-search integration reaches
@@ -124,6 +124,54 @@ trading-session outcomes must accumulate before long-term promotion can pass.
   containers were healthy, the engine was stopped, every BUY brake was present,
   the scheduler was in `weekend_wait`, and the daily order count was zero.
   Public deployment remained blocked by stale scanner evidence.
+- The hardened automatic evidence/runtime change was then staged on exact
+  `bbbc19b9`. The original stage-only harness exited 0 with zero submitted
+  orders and retained brakes. At 05:21 KST the host, execution pin, and trading
+  container matched; all four containers were healthy, engine `STOPPED`, API
+  pause and durable/file BUY brakes present, daily orders zero, and the 05:30
+  collection timer still waiting. Public deployment was not attempted.
+- The new short research endpoint correctly returned HTTP 503 for its stale
+  snapshot. The long endpoint returned a complete read-only 945-candidate
+  snapshot with exact membership fingerprint equality. The observed count is
+  runtime evidence only and is not a configured contract.
+- A later fresh collection completed for one dynamically derived common
+  universe. It observed 946 members, short-sale coverage 903/946, and lending
+  balance coverage 946/946. Public/scoring v2 artifacts, their exact hash
+  receipt, and the immutable PIT archive were published atomically under the
+  same membership fingerprint. This observed count is not a fixed gate.
+- The Sunday 07:00 weekly precompute completed with 58,652 short observations
+  and zero mature long observations. Its `needs_evidence` verdict and five
+  blockers correctly prevented non-fallback promotion; no maximum- or
+  near-maximum-profit claim is supported.
+- Deployment and public-source defects found by real staging were corrected:
+  all four shared-source services are now rebuilt, exact OCI/source revision is
+  verified, rollback restores each prior service and commit atomically, failed
+  restaging disables activation, provenance lives outside `/app`, and source
+  cleanliness compares content rather than read-only Git-index timestamps.
+- Exact `1de63fdf` staged successfully on all four healthy AWS services with
+  engine inactive, all BUY brakes retained, and zero orders. Fresh static
+  export completed 946/946 rows with zero failures, built 987 route shells, and
+  passed module quality with zero issues. Optional unavailable anomaly metrics
+  remain null rather than zero; non-null values retain strict type, finite, and
+  range checks. That pre-release checkpoint passed 1,701 tests plus 114
+  subtests; it is superseded by the final strict-release result below.
+- The canonical site harness later passed. Cloudflare production deployment
+  `55335620-9f02-437d-a389-95829109cf10` serves the exact anomaly v2 artifact
+  hash from `https://kstockclock.com`, including the loan methodology route.
+  Publication did not alter the engine, systemd activation timers, BUY brakes,
+  or order counts.
+- The release attempt exposed two additional pipeline defects: cache reuse
+  still ran the scanner/API exporter, and direct-file quality invocation lost
+  the `scripts` module path. The follow-up implementation makes cache-only
+  release an external-data/API-zero path, uses module invocation, derives new
+  collection membership from the canonical reference instead of the prior
+  release, and seals every static data file in a full-tree receipt verified
+  against both source and `dist/data`.
+- Final strict-release hardening added the explicit R -> validated scan -> A
+  transition, removed import-time prior-scan count coupling, isolated release in
+  `compose.public-release.yaml`, pinned Wrangler, and rechecks the complete
+  deploy bundle tree before upload and deploy retry. The final repository run
+  passed 1,716 tests, 1 skipped test, and 114 subtests in 229.57 seconds.
 
 ## Decision
 
@@ -131,6 +179,7 @@ Keep the automatic checked-in fallback and every broker/order gate. The new
 path can select and atomically apply a validated profile, but no real profile is
 yet maximum or near-maximum-profit evidence because complete future journals
 and long-horizon outcomes have not accumulated. Do not promote the legacy
-harness result or deploy the public bundle until current data passes the
-canonical site harness. Code deployment may remain staged with BUY brakes
-retained; live behavior requires current-session runtime evidence.
+harness result. The current public bundle passed the canonical site harness and
+was published with exact artifact-hash parity. Code deployment remains staged
+with BUY brakes retained; next-session live behavior still requires
+current-session 08:20 runtime evidence.

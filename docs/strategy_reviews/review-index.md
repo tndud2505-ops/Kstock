@@ -6,6 +6,10 @@ This is the fast entrypoint for post-market review. Keep raw daily detail in eac
 
 | date | real trade | engine started | deployed ratio | PnL | core cause | confirmed bug | unverified hypothesis | next-live gate | evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-02 | no | no | 0% | realized 0 / unrealized unknown | parameter evidence and release/AWS verification | cache-release rescan and fixed-membership coupling | next 08:20 consumer application | valid current-session profile plus brakes/orders proof | docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md |
+| 2026-08-01 | no | no | 0% | realized 0 / unrealized unknown | automatic premarket AWS verification | old health/provenance/stage-only defects | non-fallback edge | exact service/commit and next-session proof | docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md |
+| 2026-07-31 | unknown | unknown | - | realized - / unrealized - | automatic profile and regime calibration | manual-authority drift | long-term outcomes | sealed all-lane evidence | docs/strategy_reviews/2026-07-31-automatic-premarket-parameter-application-review.md |
+| 2026-07-30 | no | no | 0% | realized 0 / unrealized unknown | AWS scheduled-event review | runtime scheduling defects | next live fill quality | healthy exact staged runtime | docs/strategy_reviews/2026-07-30-aws-scheduled-event-review.md |
 | 2026-05-21 | unknown | unknown | - | realized - / unrealized - | - | - | - | - | docs/strategy_reviews/2026-05-21-postmarket-review.md |
 | 2026-05-27 | unknown | unknown | - | realized - / unrealized - | - | - | - | - | docs/strategy_reviews/2026-05-27-postmarket-review.md |
 | 2026-05-28 | unknown | unknown | - | realized - / unrealized - | - | - | - | - | docs/strategy_reviews/2026-05-28-postmarket-review.md |

@@ -153,19 +153,18 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
         raise ApiError(500, "invalid_payload", "public anomaly payload must be an object")
     try:
         from domains.anomaly.rest_snapshot_application import (
-            EXPECTED_PRODUCTION_UNIVERSE_COUNT,
             validate_anomaly_summary,
         )
+        from domains.universe.tradable_core import load_tradable_core_codes
+
+        expected_codes = set(load_tradable_core_codes())
 
         validate_anomaly_summary(
             payload,
-            expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            expected_universe_count=len(expected_codes),
         )
         snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
         if snapshot.get("calculation_version") == "kiwoom-rest-anomaly-v2":
-            from domains.universe.tradable_core import load_tradable_core_codes
-
-            expected_codes = set(load_tradable_core_codes())
             risk_codes = {
                 str(row.get("code") or "").strip()
                 for row in payload.get("risk_pressure") or []

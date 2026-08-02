@@ -94,6 +94,27 @@ This creates `public-web/dist` from the existing public JSON and deploys only
 the static bundle. It never refreshes Kiwoom data and never starts `trading-api`
 or `morning-pipeline`. Freshness and completeness gates remain active.
 
+On the AWS/Linux factory, use the explicit cache-only event:
+
+```bash
+./scripts/run_real_kstock_harness.sh deploy_cached --deploy
+```
+
+`deploy_cached` uses only `compose.public-release.yaml`; that Compose file has
+no `public-api`, REST secret/env interpolation, shared network mode, or market-
+data dependency. It does not verify or load Kiwoom credentials, probe the fixed
+outbound IP, start `public-api`, run the scanner, recompute simulations, or call
+the stock-detail API exporter. It performs source static-data quality, `npm`
+build, `dist` quality, the production source guard, and the Cloudflare upload.
+The status receipt records zero external market-data calls and the exact
+anomaly snapshot/membership fingerprint used by the release. The complete
+static-data tree must also match `cache/public_static_release_receipt.json`
+before and after the build. The entire `dist` tree is hashed after validation
+and rechecked immediately before the pinned `wrangler@4.111.0` upload; any
+source, data, HTML, JavaScript, or asset drift blocks Cloudflare upload. A
+missing `dist` is rebuilt from sealed source data and never falls back to
+collection.
+
 ## Deploy owner
 
 The current Windows Task Scheduler entry `KIWOM Public Pages Daily Deploy` is

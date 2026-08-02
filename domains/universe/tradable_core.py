@@ -85,6 +85,67 @@ def load_tradable_core_codes(
     return codes
 
 
+def load_tradable_core_reference_codes(
+    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    *,
+    minimum_count: int = 1,
+    maximum_count: int | None = None,
+) -> list[str]:
+    """Load the canonical collection membership, independent of prior output."""
+    payload = _read_json(Path(reference_path))
+    if not isinstance(payload, list):
+        raise RuntimeError("Tradable-core reference payload must be a list.")
+    codes = [str(row.get("code") or "").strip() for row in payload if isinstance(row, dict)]
+    if len(codes) != len(payload):
+        raise RuntimeError("Tradable-core reference contains a non-object row.")
+    if len(codes) != len(set(codes)):
+        raise RuntimeError("Tradable-core reference contains duplicate codes.")
+    if any(re.fullmatch(r"\d{6}", code) is None for code in codes):
+        raise RuntimeError("Tradable-core reference contains an invalid stock code.")
+    if len(codes) < minimum_count or (maximum_count is not None and len(codes) > maximum_count):
+        allowed = f">={minimum_count}" if maximum_count is None else f"{minimum_count}..{maximum_count}"
+        raise RuntimeError(
+            "Tradable-core reference size is outside the production contract. "
+            f"actual={len(codes)} allowed={allowed}"
+        )
+    return codes
+
+
+def tradable_core_reference_count(reference_path: Path = TRADABLE_CORE_REFERENCE_PATH) -> int:
+    return len(load_tradable_core_reference_codes(reference_path))
+
+
+def load_tradable_core_reference_rows(
+    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+) -> list[dict[str, Any]]:
+    payload = _read_json(Path(reference_path))
+    codes = load_tradable_core_reference_codes(reference_path)
+    assert isinstance(payload, list)
+    rows = [dict(row) for row in payload]
+    if [str(row.get("code") or "").strip() for row in rows] != codes:
+        raise RuntimeError("Tradable-core reference rows changed while loading.")
+    return rows
+
+
+def load_tradable_core_reference_universe(
+    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+) -> list[SymbolMeta]:
+    from shared.models import SymbolMeta
+
+    return [
+        SymbolMeta(
+            code=str(row["code"]),
+            name=str(row["name"]),
+            market=str(row.get("market") or "") or None,
+            industry=str(row.get("industry") or "") or None,
+            sub_industry=str(row.get("sub_industry") or "") or None,
+            is_etf=bool(row.get("is_etf", False)),
+            group_key=str(row.get("group_key") or "other"),
+        )
+        for row in load_tradable_core_reference_rows(reference_path)
+    ]
+
+
 def tradable_core_count(snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH) -> int:
     return len(load_tradable_core_codes(snapshot_path))
 

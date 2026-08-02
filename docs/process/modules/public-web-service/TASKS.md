@@ -1,6 +1,6 @@
 # Public Web Service Task Queue
 Status: active direction; dated gates are historical evidence only.
-Last reviewed: 2026-07-31
+Last reviewed: 2026-08-02
 
 ## Current Direction
 
@@ -34,15 +34,14 @@ Move `public-web` from a technical scaffold into a usable public product:
   full common core. Current-core survivorship, no fees/slippage, and unavailable
   historical anomaly scoring prevent a proven automatic promotion claim.
   Current WebShell, Linux premarket preparation, and deploy verification use
-  `runtime_profile:*`, and focused tests agree. The 2026-07-29 decision still
-  describes `operator_approved_auto_3m`. Align that authority record and keep
-  the fail-closed readiness consumer-marker contract regression-tested before a
-  non-fallback private live-ready claim. The
+  `runtime_profile:*`, and the 2026-08-02 decision supersedes the old manual
+  approval record. Keep the fail-closed readiness consumer-marker contract
+  regression-tested before a non-fallback private live-ready claim. The
   checked-in runtime-profile fallback remains 50/35/15.
-- The v2 code/export contract requires one `risk_pressure` row per common-core
-  code. A checked-in v1 artifact remains historical evidence until a fresh v2
-  collection/export and production harness pass. Until then the previous
-  deployed site remains unchanged.
+- The v2 code/export contract requires one `risk_pressure` row per active code.
+  The 2026-08-02 collection and production harness passed and Cloudflare serves
+  the exact v2 hash. Future runs must repeat the same dynamic membership,
+  receipt, freshness, and quality gates.
 
 ## Historical 2026-07-15 Local Gate
 
@@ -84,8 +83,9 @@ Move `public-web` from a technical scaffold into a usable public product:
 
 ## Next Useful Tasks
 
-- Refresh and validate a genuine full-universe v2 `risk_pressure` artifact
-  before describing the checked-in anomaly data as current.
+- Rehearse the strict `deploy_cached` contract on AWS and prove zero Kiwoom,
+  KRX, scanner, long-term refresh, and public-API export calls from receipt
+  verification through Cloudflare upload.
 - Confirm canonical, robots, and real-404 behavior in Search Console before
   requesting core-page indexing and AdSense re-review.
 - Keep `/anomaly` read-only and source/freshness gated. Keep `/news` disabled

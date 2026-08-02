@@ -192,8 +192,8 @@ the public long-term product.
   dirty. `-CommitDirty` rejects source changes, renames, and every other path.
 - Use `scripts/export_public_pages_static_snapshots.ps1` to refresh the Pages
   fallback JSON from the read-only public API. The script exports scanner,
-  long-term, evidence/theme-map, and the complete 948-stock detail/chart set
-  into `public-web/public/data/`.
+  long-term, evidence/theme-map, and the complete current active-membership
+  detail/chart set into `public-web/public/data/`; no stock count is fixed.
 - Use `scripts/build_public_pages_bundle.ps1 -RefreshStaticSnapshots` or
   `scripts/deploy_public_pages_bundle.ps1 -RefreshStaticSnapshots` when the
   Pages bundle should include freshly exported fallback data in the same
@@ -256,10 +256,20 @@ Shorter runtime documents link here instead of restating it.
   `tmp/public_anomaly_collection.last.json` records each excluded code, API ID,
   sanitized reason, observed retry count, and aggregate retry metrics. Coverage
   below the production threshold still blocks publication.
-- The scan may still be recalculated locally from a reused cache so its
-  same-day generation gate remains separate from the prior-close market-data
-  date. Reusing data must never bypass the existing same-day scan, account,
-  live-confirmation, or final order gates.
+- The daily refresh script may recalculate a same-day scan from its own reused
+  market-data cache during Stage 1 collection. In contrast, the Linux pipeline
+  flag `--reuse-current-cache` is a strict deploy-only contract: it runs no
+  Kiwoom/KRX collection, fixed-IP probe, scanner, long-term refresh, simulation
+  API, or stock-detail API export. It validates the already exported static
+  data, builds it, validates `dist`, and optionally uploads that exact bundle.
+  Stage 1 seals every file below `public-web/public/data` in
+  `cache/public_static_release_receipt.json`, including SHA-256, byte length,
+  scanner membership, anomaly snapshot, and manifest parity. Cache-only release
+  verifies that receipt against both source data and built `dist/data`; one
+  added, removed, or changed file blocks upload. The whole `dist` bundle tree
+  is also hashed after validation and rechecked immediately before the pinned
+  Wrangler upload. Reusing data never bypasses freshness, membership, receipt,
+  or quality gates and never falls back to a collection path.
 - Do not prune healthy daily rows merely from file mtime. Retention applies
   only to quarantined forensic copies and known temporary scan residue.
 
@@ -275,12 +285,13 @@ Use `scripts/run_rest_morning_pipeline.py` as the fail-closed orchestration
 entrypoint and `scripts/register_rest_morning_task.ps1` to register its weekday
 Windows Task Scheduler trigger. The intended sequence is:
 
-1. `rest_daily_core`: refresh the exact current common-core daily histories
+1. `rest_daily_core`: refresh the policy-filtered canonical reference histories
    through Kiwoom REST.
-2. `rest_anomaly_core`: collect the same core's short-sale/lending snapshot so
-   its risk overlay is available before recommendation scoring.
-3. `rest_scan_core` then `longterm_research`: project the exact same code set
-   into the scanner and long-term research outputs.
+2. `rest_scan_core`: validate the scanner and atomically seal that run's active
+   membership after bounded insufficient-history exclusions.
+3. `rest_anomaly_core` then `longterm_research`: consume that exact active file;
+   RS, recommendation, simulation, export, and quality gates use the same count
+   and fingerprint.
 4. `public_api_ready`, `public_bundle`, then `public_deploy`: ensure the
    read-only public API, export validated static snapshots, build the public
    bundle, and deploy Cloudflare Pages.

@@ -1,17 +1,17 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-02",
-  "last_run_status": "shared_parameter_search_and_immutable_account_journal_verified_aws_collection_retry_pending",
+  "last_run_status": "dynamic_anomaly_v2_aws_and_cloudflare_verified_next_session_apply_pending",
   "review_run_count": 23,
   "current_contract": {
-    "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
+    "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
     "premarket": "The expensive short, long, and shared-deployment bounded searches are precomputed automatically on Sunday at 07:00 KST. If that result is unavailable, the first KRX trading session may run one isolated 05:40 catch-up with a 07:20 hard cutoff; it cannot delay the 08:10 journal or 08:20 fallback and has no broker/order/engine authority. Development folds exclude a sealed final period; the exact three-part profile is evaluated there once, and legacy results without final_holdout are rejected. The 08:20 path applies a reusable weekly result or the complete checked-in fallback when evidence is missing, stale, discontinuous, or mismatched.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "The shared weekly search evaluates market-risk/breadth/CTX weights, target-curve scale, defensive BUY pace, short/long share, 20/40/60/80-session ramp, and bounded daily short/long entry response on a candidate-specific combined account ledger. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Collect the first full dynamic-universe public/private anomaly v2 pair and immutable publication archive on AWS, run the new sealed-holdout Sunday weekly precompute, accumulate benchmark-aligned long-term PIT reviews, and prove Monday current-session daily overlay/account-gap activation without releasing BUY brakes on any failed gate.",
+  "active_review_task": "Prove the next KRX session's 08:20 automatic fallback/profile application and account-gap overlay while retaining every failed-gate BUY brake; accumulate benchmark-aligned long-term PIT reviews before any non-fallback long profile promotion.",
   "completed_review_tasks": [
     "Implemented a separate shared deployment-parameter search with candidate-specific sequential account replay, immutable premarket/close research journals, exact three-part promotion identity, and an internal bounded-search path that reaches live_apply_allowed only after sealed-holdout improvement and drawdown gates.",
     "Sealed the final holdout before all walk-forward development, rejected legacy promotion evidence without it, added independent full-dynamic-eligible 18:05 long-term PIT capture with strict position/rebalance context, and connected public RS defaults/status labels to the deployed profile.",
@@ -27,7 +27,8 @@
     "Implemented short-loan-composite-risk-v2 with 50/30/20 short windows, 85/15 short-flow/lending defaults, a shared browser-local research/simulation candidate profile, full-common-universe public display, and no direct SELL.",
     "Recovered and verified the July 30 AWS runtime with exact 946-symbol identity, operator_approved_auto_3m weights RS 65 / pattern 15 / quality 20, three monitored positions, and zero manufactured orders.",
     "Unified scan, RS, simulation, long-term, anomaly, site, and live candidate preparation on one dynamically counted common core with 50/35/15 failure fallback.",
-    "Hardened long-term and preclose execution with exact plan/decision identity, current-price and time gates, shared BUY budget, durable journal, and reconciliation boundaries."
+    "Hardened long-term and preclose execution with exact plan/decision identity, current-price and time gates, shared BUY budget, durable journal, and reconciliation boundaries.",
+    "Collected and atomically published the first complete dynamic-universe anomaly v2 pair on AWS, ran the Sunday weekly precompute fail-closed as needs_evidence, and verified exact-source four-service staging with zero orders and all BUY brakes retained."
   ],
   "failed_review_tasks": [
     "The 2026-08-01 parameter result remains rejected because it predates the sealed final_holdout and immutable shared-account journal contracts; it cannot be promoted by the new reachable path.",
@@ -56,7 +57,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-02",
-      "summary": "Added sealed final-holdout promotion, independent long-term PIT capture, shared deployment-parameter search, full dynamic short/long research endpoints, immutable premarket/close account journals, and first-KRX-session weekly catch-up. Final regression passed 1,683 tests plus 114 subtests and the final audit found no P0/P1. AWS remains staged on 87fa75bc with all BUY brakes retained and zero orders; the 05:30 post-maintenance collection retry is pending.",
+      "summary": "Verified the dynamic common-universe anomaly v2 pair and immutable receipt/archive on AWS; this run observed 946 symbols without making that count a contract. Sunday weekly precompute completed as needs_evidence because long-term mature observations remain zero, so no unproven profile was promoted. Exact 1de63fdf is staged across four healthy services with engine stopped, all BUY brakes retained, and zero orders. Canonical site harness passed and Cloudflare production deployment 55335620-9f02-437d-a389-95829109cf10 served the exact v2 artifact hash. Strict cache-only release now has a standalone no-market-API Compose path, exact source/dist receipt, full deploy-tree recheck, and dynamic scan-to-active membership transition; final regression passed 1,716 tests, 1 skipped test, and 114 subtests.",
       "review_path": "docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md"
     },
     {
@@ -82,7 +83,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-02.md",
-    "last_entry": "Verified full dynamic short/long research endpoints, candidate-specific account replay, immutable journal recovery, and bounded weekly catch-up with 1,683 tests plus 114 subtests; AWS collection remains fail-closed behind all BUY brakes pending the 05:30 post-maintenance retry."
+    "last_entry": "Verified dynamic anomaly v2 publication, weekly precompute, AWS staging, Cloudflare release, and the strict cache-only/dynamic-membership code path. Exact 1de63fdf remains staged behind all BUY brakes with zero orders; the new release path still needs AWS rehearsal and next-session 08:20 automatic application remains future evidence."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

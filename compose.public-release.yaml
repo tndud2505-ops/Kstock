@@ -1,0 +1,32 @@
+services:
+  public-release:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
+    env_file:
+      - path: ./public_pipeline.env
+        required: false
+    environment:
+      KIWOM_RESEARCH_ONLY_API: "1"
+      KIWOM_REST_LIVE_ORDERS: "0"
+      KIWOM_GATEWAY_ENABLE_LIVE_ORDERS: "0"
+      KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
+      TZ: Asia/Seoul
+    volumes:
+      - ./cache:/app/cache
+      - ./tmp:/app/tmp
+      - ./public-web/public/data:/app/public-web/public/data
+      - ./.git:/app/.git:ro
+      - ./public_pipeline.env:/app/public_pipeline.env:ro
+      - ./.gitignore:/app/.gitignore:ro
+    command:
+      - python
+      - -m
+      - scripts.run_linux_morning_pipeline
+      - --project-root
+      - /app
+      - --pipeline-env-file
+      - /app/public_pipeline.env
+      - --reuse-current-cache

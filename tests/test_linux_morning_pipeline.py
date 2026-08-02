@@ -13,6 +13,30 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_collection_membership_comes_from_reference_not_prior_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "data").mkdir(parents=True)
+            public_data = root / "public-web" / "public" / "data"
+            public_data.mkdir(parents=True)
+            (root / "data" / "tradable_core_reference_kr.json").write_text(
+                json.dumps([{"code": "000001"}, {"code": "000002"}, {"code": "000003"}]),
+                encoding="utf-8",
+            )
+            (public_data / "scan-snapshot.json").write_text(
+                json.dumps({"rows": [{"code": "000001"}, {"code": "000002"}]}),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                pipeline._public_effective_counts(root, reuse_current_cache=False),
+                (3, 3, 3),
+            )
+            self.assertEqual(
+                pipeline._public_effective_counts(root, reuse_current_cache=True),
+                (2, 2, 2),
+            )
+
     def test_progress_lines_are_normalized_for_live_status(self) -> None:
         progress = pipeline._progress_from_line(
             json.dumps(
@@ -90,6 +114,20 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 skip_deploy=False,
             )
 
+    def test_cache_only_runtime_does_not_require_market_data_credentials(self) -> None:
+        environment = {
+            "KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS": "120",
+        }
+        self.assertEqual(
+            pipeline._validate_runtime_environment(
+                environment,
+                public_api_base="http://127.0.0.1:8100",
+                skip_deploy=True,
+                reuse_current_cache=True,
+            ),
+            120,
+        )
+
     def test_non_public_stages_do_not_receive_broker_or_cloudflare_secrets(self) -> None:
         environment = {
             "KIWOM_REST_APP_KEY": "app-key",
@@ -121,7 +159,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 skip_deploy=False,
                 dry_run=True,
             )
-            with mock.patch.dict(os.environ, {}, clear=True):
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline,
+                "_public_effective_counts",
+                return_value=(3, 3, 3),
+            ):
                 self.assertEqual(pipeline.run_pipeline(args), 0)
             payload = pipeline.json.loads((root / "status.json").read_text(encoding="utf-8"))
             self.assertEqual(payload["status"], "dry_run")
@@ -129,15 +171,123 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 payload["planned_stages"],
                 [
                     "rest_daily_core",
-                    "rest_anomaly_core",
                     "rest_scan_core",
+                    "rest_anomaly_core",
                     "longterm_research",
                     "public_static_export",
+                    "public_source_quality",
+                    "public_release_receipt_write",
                     "public_web_build",
                     "public_bundle_quality",
+                    "public_release_receipt_dist_verify",
                 ],
             )
             self.assertNotIn("public_deploy", payload["planned_stages"])
+
+    def test_cache_only_dry_run_plans_no_collection_or_api_export(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_env = root / "public_pipeline.env"
+            pipeline_env.write_text("KIWOM_PIPELINE_SKIP_DEPLOY=1\n", encoding="utf-8")
+            args = argparse.Namespace(
+                project_root=root,
+                rest_env_file=root / "missing-kiwoom.rest.env",
+                pipeline_env_file=pipeline_env,
+                public_api_base="",
+                deployment_mode="production",
+                status_path=root / "status.json",
+                reuse_current_cache=True,
+                skip_deploy=False,
+                dry_run=True,
+            )
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline,
+                "_public_effective_counts",
+                return_value=(3, 3, 3),
+            ):
+                self.assertEqual(pipeline.run_pipeline(args), 0)
+            payload = json.loads(args.status_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                payload["planned_stages"],
+                [
+                    "public_release_receipt_source_verify",
+                    "public_source_quality",
+                    "public_web_build",
+                    "public_bundle_quality",
+                    "public_release_receipt_dist_verify",
+                ],
+            )
+
+    def test_cache_only_release_executes_no_collection_export_or_ip_probe(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_env = root / "public_pipeline.env"
+            pipeline_env.write_text("KIWOM_PIPELINE_SKIP_DEPLOY=1\n", encoding="utf-8")
+            args = argparse.Namespace(
+                project_root=root,
+                rest_env_file=root / "missing-kiwoom.rest.env",
+                pipeline_env_file=pipeline_env,
+                public_api_base="http://127.0.0.1:8100",
+                deployment_mode="production",
+                status_path=root / "status.json",
+                reuse_current_cache=True,
+                skip_deploy=False,
+                dry_run=False,
+            )
+            receipt = {
+                "as_of_date": "2026-07-17",
+                "snapshot_id": "snapshot",
+                "universe_count": 3,
+                "universe_fingerprint": "fingerprint",
+            }
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline, "_validate_secret_file"
+            ) as validate_secret, mock.patch.object(
+                pipeline, "_fixed_ip_preflight"
+            ) as fixed_ip, mock.patch.object(
+                pipeline, "_public_effective_counts", return_value=(3, 3, 3)
+            ), mock.patch.object(
+                pipeline, "load_tradable_core_codes", return_value=["000001", "000002", "000003"]
+            ), mock.patch.object(
+                pipeline, "filter_public_codes", side_effect=lambda codes: list(codes)
+            ), mock.patch.object(
+                pipeline, "validate_anomaly_premarket_data", return_value=receipt
+            ), mock.patch.object(
+                pipeline,
+                "verify_static_release_receipt",
+                return_value={
+                    "universe_count": 3,
+                    "universe_fingerprint": "fingerprint",
+                    "anomaly_snapshot_id": "snapshot",
+                    "anomaly_as_of_date": "2026-07-17",
+                    "tree_sha256": "tree",
+                },
+            ), mock.patch.object(
+                pipeline, "_run_stage"
+            ) as run_stage:
+                self.assertEqual(pipeline.run_pipeline(args), 0)
+
+            validate_secret.assert_called_once_with(pipeline_env)
+            fixed_ip.assert_not_called()
+            called_stages = [call.args[0] for call in run_stage.call_args_list]
+            self.assertEqual(
+                called_stages,
+                [
+                    "public_release_receipt_source_verify",
+                    "public_source_quality",
+                    "public_web_build",
+                    "public_bundle_quality",
+                    "public_release_receipt_dist_verify",
+                ],
+            )
+            commands = [call.args[1] for call in run_stage.call_args_list]
+            flattened = " ".join(part for command in commands for part in command)
+            self.assertNotIn("refresh_public_", flattened)
+            self.assertNotIn("export_public_pages_static_snapshots.py", flattened)
+            payload = json.loads(args.status_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["cache_only_contract"]["external_market_data_calls"], 0)
+            self.assertFalse(payload["cache_only_contract"]["public_api_export"])
+            self.assertEqual(payload["cache_only_contract"]["universe_count"], 3)
 
     def test_production_source_guard_records_public_deploy_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -181,12 +331,25 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 return_value=(937, 937, 937),
             ), mock.patch.object(
                 pipeline,
-                "load_tradable_core_codes",
+                "load_tradable_core_reference_codes",
                 return_value=[f"{index:06d}" for index in range(937)],
             ), mock.patch.object(
                 pipeline,
                 "filter_public_codes",
                 side_effect=lambda codes: list(codes),
+            ), mock.patch.object(
+                pipeline,
+                "_materialize_active_common_universe",
+                return_value=(
+                    root / "cache" / "active_common_universe.json",
+                    {
+                        "codes": [f"{index:06d}" for index in range(937)],
+                        "count": 937,
+                        "fingerprint": "fingerprint",
+                        "reference_count": 937,
+                        "excluded_count": 0,
+                    },
+                ),
             ), mock.patch.object(
                 pipeline,
                 "validate_anomaly_premarket_data",
@@ -204,6 +367,10 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 pipeline,
                 "_run_stage",
             ) as run_stage, mock.patch.object(
+                pipeline,
+                "_directory_tree_sha256",
+                return_value="bundle-tree",
+            ), mock.patch.object(
                 pipeline,
                 "_assert_production_source_ready",
                 side_effect=RuntimeError("production source changed during pipeline"),
@@ -256,9 +423,22 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline, "_public_effective_counts", return_value=(1, 1, 1)
             ), mock.patch.object(
-                pipeline, "load_tradable_core_codes", return_value=["000001"]
+                pipeline, "load_tradable_core_reference_codes", return_value=["000001"]
             ), mock.patch.object(
                 pipeline, "filter_public_codes", side_effect=lambda codes: list(codes)
+            ), mock.patch.object(
+                pipeline,
+                "_materialize_active_common_universe",
+                return_value=(
+                    root / "cache" / "active_common_universe.json",
+                    {
+                        "codes": ["000001"],
+                        "count": 1,
+                        "fingerprint": "fingerprint",
+                        "reference_count": 1,
+                        "excluded_count": 0,
+                    },
+                ),
             ), mock.patch.object(
                 pipeline, "validate_anomaly_premarket_data", return_value=receipt
             ), mock.patch.object(
@@ -273,6 +453,95 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             payload = json.loads(args.status_path.read_text(encoding="utf-8"))
             self.assertTrue(payload["stages"]["rest_anomaly_core"]["reused"])
             self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], 1)
+
+    def test_scan_membership_shrink_is_shared_by_all_downstream_stages(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "data").mkdir(parents=True)
+            (root / "cache").mkdir(parents=True)
+            (root / "public-web" / "public" / "data").mkdir(parents=True)
+            (root / "data" / pipeline.TRADABLE_CORE_REFERENCE_PATH.name).write_text(
+                json.dumps(
+                    [
+                        {"code": "000001", "name": "one"},
+                        {"code": "000002", "name": "two"},
+                        {"code": "000003", "name": "three"},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            rest_env = root / "kiwoom.rest.env"
+            pipeline_env = root / "public_pipeline.env"
+            rest_env.write_text("", encoding="utf-8")
+            pipeline_env.write_text("", encoding="utf-8")
+            args = argparse.Namespace(
+                project_root=root,
+                rest_env_file=rest_env,
+                pipeline_env_file=pipeline_env,
+                public_api_base="http://127.0.0.1:8100",
+                deployment_mode="production",
+                status_path=root / "status.json",
+                reuse_current_cache=False,
+                skip_deploy=True,
+                dry_run=False,
+            )
+
+            def stage_side_effect(name, command, **_kwargs):
+                if name == "rest_scan_core":
+                    (root / "cache" / "latest_scan.json").write_text(
+                        json.dumps(
+                            {
+                                "items": [
+                                    {"code": "000001"},
+                                    {"code": "000003"},
+                                ]
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline, "_validate_runtime_environment", return_value=120
+            ), mock.patch.object(
+                pipeline, "_validate_secret_file"
+            ), mock.patch.object(
+                pipeline, "_fixed_ip_preflight", return_value="127.0.0.1"
+            ), mock.patch.object(
+                pipeline, "_public_effective_counts", return_value=(3, 3, 3)
+            ), mock.patch.object(
+                pipeline, "filter_public_codes", side_effect=lambda codes: list(codes)
+            ), mock.patch.object(
+                pipeline, "validate_anomaly_premarket_data", side_effect=RuntimeError("not reusable")
+            ), mock.patch.object(
+                pipeline,
+                "write_anomaly_premarket_receipt",
+                return_value={
+                    "as_of_date": "2026-07-17",
+                    "snapshot_id": "snapshot",
+                    "universe_count": 2,
+                    "universe_fingerprint": "fingerprint",
+                },
+            ), mock.patch.object(
+                pipeline, "_run_stage", side_effect=stage_side_effect
+            ) as run_stage:
+                self.assertEqual(pipeline.run_pipeline(args), 0)
+
+            commands = {call.args[0]: call.args[1] for call in run_stage.call_args_list}
+            for stage in (
+                "rest_anomaly_core",
+                "longterm_research",
+                "public_static_export",
+                "public_source_quality",
+                "public_bundle_quality",
+            ):
+                command = commands[stage]
+                count_flag = "--expected-stock-count" if stage == "public_static_export" else "--expected-count"
+                self.assertEqual(command[command.index(count_flag) + 1], "2")
+            active_path = root / "cache" / "active_common_universe.json"
+            active_rows = json.loads(active_path.read_text(encoding="utf-8"))
+            self.assertEqual([row["code"] for row in active_rows], ["000001", "000003"])
+            self.assertIn(str(active_path), commands["rest_anomaly_core"])
+            self.assertIn(str(active_path), commands["longterm_research"])
 
     def test_pipeline_rejects_empty_dynamic_active_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

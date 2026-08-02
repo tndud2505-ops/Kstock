@@ -142,7 +142,7 @@ the target/cap columns; `risk_off` still zeroes new BUY capacity.
 - Weak market-risk, group-breadth, or CTX evidence holds the budget at
   defensive even when recommendation count or top score appears strong.
 
-## 2.2 Continuous Exposure Calibration (`automatic contract; integration drift`)
+## 2.2 Continuous Exposure Calibration (`automatic contract`)
 
 The calibration contract uses combined marked exposure, not a daily spend
 quota. Market strength is continuous; regime names are compatibility labels.
@@ -164,8 +164,9 @@ quota. Market strength is continuous; regime names are compatibility labels.
   minimum of the curve limit, target notional divided by ramp sessions,
   remaining target gap, and ceiling room. Actual BUY can be lower or zero, so
   700,000 KRW is not a good-day minimum.
-- The default destination period is 60 trading sessions. The 20/40/60/80 list
-  is reserved configuration metadata and is not an active harness search axis.
+- The checked-in destination period is 60 trading sessions. The shared weekly
+  harness actively evaluates 20/40/60/80-session ramp candidates together with
+  curve scale, lane share, BUY pace, and daily response on a combined ledger.
 - Existing holdings above a ceiling cause new-BUY capacity to become zero;
   market strength and target gaps never force a SELL.
 - The replay is not promotion-ready until it models raw score inputs, cash,
