@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,62 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_production_source_guard_excludes_tests_omitted_from_release_image(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            runtime_path = root / "runtime.py"
+            runtime_path.write_text("value = 1\n", encoding="utf-8")
+            test_path = root / "tests" / "test_runtime.py"
+            test_path.parent.mkdir()
+            test_path.write_text(
+                "def test_runtime():\n    assert True\n",
+                encoding="utf-8",
+            )
+            public_data = (
+                root / "public-web" / "public" / "data" / "manifest.json"
+            )
+            public_data.parent.mkdir(parents=True)
+            public_data.write_text("{}\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "init", "-q", "-b", "main"],
+                cwd=root,
+                check=True,
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=KSTOCK Test",
+                    "-c",
+                    "user.email=kstock-test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                ],
+                cwd=root,
+                check=True,
+            )
+
+            test_path.unlink()
+            public_data.write_text('{"generated": true}\n', encoding="utf-8")
+            pipeline._assert_production_source_ready(
+                root,
+                {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+            )
+
+            runtime_path.write_text("value = 2\n", encoding="utf-8")
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "source changes outside generated public data",
+            ):
+                pipeline._assert_production_source_ready(
+                    root,
+                    {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+                )
+
     def test_collection_membership_comes_from_reference_not_prior_release(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

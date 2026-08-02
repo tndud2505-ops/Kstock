@@ -252,9 +252,11 @@ staged content is checked against `HEAD`, and untracked files are listed with
 `git ls-files --others --exclude-standard`, retaining only the narrow existing
 non-runtime path exclusions. `tests/` is one of those exclusions because it is
 deliberately omitted from AWS images by `.dockerignore`; it remains mandatory
-in the pre-deploy regression suite. Modified, deleted, staged, and untracked
-runtime source still fails closed without treating index metadata as source
-changes.
+in the pre-deploy regression suite. Runtime and production Pages source guards
+share this exclusion so the same image cannot pass staging and then fail the
+cache-only upload guard solely because test fixtures are absent. Modified,
+deleted, staged, and untracked runtime source still fails closed without
+treating index metadata as source changes.
 
 Before any new `stage-only` runtime mutation or build, the staged-activation
 timer and service are disabled. They are installed and enabled again only after
