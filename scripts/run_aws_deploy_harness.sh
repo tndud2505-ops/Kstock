@@ -183,6 +183,13 @@ install_staged_activation_timer() {
     return 1
   fi
 }
+
+cleanup_legacy_runtime_debug() {
+  if ! python3 scripts/cleanup_legacy_runtime_logs.py \
+    --project-root "$PROJECT_ROOT" --execute >>"$LOG_PATH" 2>&1; then
+    echo "runtime_event_cleanup=warning log=$LOG_PATH" >&2
+  fi
+}
 deploy_succeeded=0
 new_buys_pause_engaged=0
 backup_path=""
@@ -1325,6 +1332,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       exit 1
     fi
     rm -f -- "$rollback_retry_marker_path"
+    cleanup_legacy_runtime_debug
     deploy_succeeded=1
     echo "deploy=${MODE} scope=${SCOPE} result=staged orders_submitted=0 engine_active=false brakes=retained backup=$backup_path log=$LOG_PATH"
     exit 0
@@ -1510,5 +1518,6 @@ if payload.get("durable_buy_brake_engaged") is not False:
   fi
 fi
 
+cleanup_legacy_runtime_debug
 deploy_succeeded=1
 echo "deploy=${MODE} scope=${SCOPE} result=ok backup=$backup_path log=$LOG_PATH"

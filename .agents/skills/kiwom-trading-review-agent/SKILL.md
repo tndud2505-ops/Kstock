@@ -54,13 +54,21 @@ Prefer the smallest relevant set. Common evidence paths:
 - `cache/latest_scan.json`
 - `cache/latest_scan_preclose.json`
 - `cache/autotrade_state.json`
-- `cache/debug/*.jsonl`
+- `scripts/search_runtime_events.py --summary-only` for bounded runtime-event
+  counts; add `--severity`, `--module`, `--event`, `--code`, or `--text` only
+  when the review needs matching rows
+- `cache/runtime-events/*.jsonl` only through the streaming search tool; never
+  read or paste a whole event file into model context
 - `docs/strategy_reviews/`
 - `cache/public_anomaly_summary.json`
 - `public-web/public/data/`
 
 Treat cache files and generated public data as evidence, not durable truth.
 Validate JSON parseability and timestamp/freshness before trusting values.
+Keep search results bounded to the default 20 rows or fewer. Use
+`--include-payload` only for a narrow matching event. The retired
+per-cycle `cache/debug/autotrade_decision.jsonl` and sibling module logs are not
+valid review entrypoints.
 
 Do not run live readiness, account preparation, login, order, cancel, or broker
 sync scripts unless the user explicitly asks for current readiness or live

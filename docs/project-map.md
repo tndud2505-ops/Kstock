@@ -354,7 +354,8 @@ Likely code:
 - `scripts/ensure_api_server.ps1`
 - `scripts/start_kiwoom_session_gateway.ps1`
 - `scripts/session_guard.ps1`
-- `cache/debug/*.jsonl`
+- `scripts/search_runtime_events.py` for bounded, streaming runtime evidence
+- `cache/runtime-events/*.jsonl` only through that search tool
 
 Rules:
 
@@ -636,7 +637,7 @@ Likely evidence:
 - `cache/orders.json`
 - `cache/positions.json`
 - `cache/latest_scan.json`
-- `cache/debug/*.jsonl`
+- bounded output from `scripts/search_runtime_events.py`
 - `docs/strategy_reviews/`
 
 Operator communication:
@@ -650,5 +651,6 @@ Operator communication:
   unless the task specifically needs generated/runtime state.
 - Do not search `docs/archive/` unless the task is explicitly about old
   planning history or archive cleanup.
-- Treat `cache/latest_scan.json`, debug JSONL, and orders as evidence, not
-  permanent documentation.
+- Treat `cache/latest_scan.json`, bounded runtime-event search results, and
+  orders as evidence, not permanent documentation. Never read an entire
+  runtime event or retired debug JSONL file into model context.

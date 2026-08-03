@@ -224,6 +224,24 @@
         background: #eef2ef;
       }
 
+      #s5.slide.active {
+        gap: 14px;
+      }
+
+      #s5 h2 {
+        font-size: 40px;
+      }
+
+      #s5 table {
+        font-size: 14px;
+      }
+
+      #s5 th,
+      #s5 td {
+        padding: 8px 10px;
+        line-height: 1.3;
+      }
+
       code {
         padding: 1px 5px;
         background: #edf1f4;
@@ -362,11 +380,11 @@
           목표: 증거 / 전략 / 실행 / 추천을 분리.
           전체 시스템의 현재 운영 계약은 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>에서 먼저 확인한다.
         </p>
-        <p class="doc-status"><strong>현재 리뷰 가이드</strong> · 최종 검토 2026-07-31 · 정본: <code>AGENTS.md</code> · <code>docs/process/operating-system.md</code> · <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
+        <p class="doc-status"><strong>현재 리뷰 가이드</strong> · 최종 검토 2026-08-03 · 정본: <code>AGENTS.md</code> · <code>docs/process/operating-system.md</code> · <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
         <div class="grid">
           <div class="card ok">
             <h3>먼저 보는 것</h3>
-            <p>주문 / 포지션 / 체결<br />미체결 / 스냅샷 / 로그</p>
+            <p>주문 / 포지션 / 체결<br />미체결 / 스냅샷 / 제한된 이벤트 검색</p>
           </div>
           <div class="card watch">
             <h3>그 다음 보는 것</h3>
@@ -401,7 +419,7 @@
         </div>
         <div class="flow">
           <div class="step"><b>1. 범위</b><span>어느 날짜, 종목, 전략, 계좌/주문 범위인지 정한다.</span></div>
-          <div class="step"><b>2. 증거</b><span>주문/포지션/로그/스냅샷을 먼저 본다.</span></div>
+          <div class="step"><b>2. 증거</b><span>주문/포지션/스냅샷과 제한된 이벤트 검색 결과를 본다.</span></div>
           <div class="step"><b>3. 전략</b><span>추천, 실행, 장기 연구를 분리해서 평가한다.</span></div>
           <div class="step"><b>4. 검증</b><span>테스트, 리플레이, 시장 맥락으로 재확인한다.</span></div>
           <div class="step"><b>5. 기록</b><span>하루 리뷰와 durable memory를 나눠 저장한다.</span></div>
@@ -471,6 +489,7 @@
               <tr><td><code>scripts/today_real_trade_check.py</code></td><td>현재 실거래 준비 상태 점검.</td><td>API와 계좌 준비 경로를 호출하므로 손실 리뷰 때 함부로 돌리지 않는다.</td></tr>
               <tr><td><code>scripts/audit_linux_kstock_runtime.py</code></td><td>scheduler/pipeline JSON, public·trading API health, 자동매매 state, 공개 snapshot·manifest를 읽기 전용 감사.</td><td><code>--require-live-orders</code> 여부에 따라 경고와 실패 판정이 달라지며, <code>verdict=ok</code>도 실제 주문·체결 증거는 아니다. systemd·Docker 상태는 shell harness가 별도 확인한다.</td></tr>
               <tr><td><code>scripts/run_real_kstock_harness.ps1 -Mode audit</code></td><td>로컬에서 AWS 감사 경로를 묶어 실행.</td><td>SSH 접근과 서버 상태 증거가 필요하며 과거 cache만으로 현재 정상이라고 결론내리지 않는다.</td></tr>
+              <tr><td><code>scripts/search_runtime_events.py</code></td><td>오류, 경고, 주문 행동, 상태 변경과 주기 요약을 시간·모듈·이벤트·종목으로 검색.</td><td>기본 20건, 최대 50건만 반환한다. 상세 payload는 좁은 검색에서만 요청하고, <code>cache/runtime-events</code> 원문 전체는 열지 않는다.</td></tr>
               <tr><td><code>docs/strategy_reviews/</code></td><td>일별 시장/거래 증거.</td><td>교훈은 strategy memory로 승격해야 오래 남는다.</td></tr>
             </tbody>
           </table>
@@ -521,7 +540,7 @@
           <table>
             <tbody>
               <tr><th>verdict</th><td><code>useful_now</code>, <code>needs_evidence</code>, <code>risky</code>, <code>defer</code></td></tr>
-              <tr><th>evidence_checked</th><td>주문, 포지션, 로그, 스냅샷, 리플레이, 문서.</td></tr>
+              <tr><th>evidence_checked</th><td>주문, 포지션, 제한된 이벤트 검색, 스냅샷, 리플레이, 문서.</td></tr>
               <tr><th>strategy_findings</th><td>전략 자체 문제인지, 시장/타이밍/추천 품질 문제인지.</td></tr>
               <tr><th>execution_findings</th><td>주문/계좌/정지/미체결/손절 로직 문제인지.</td></tr>
               <tr><th>not_confirmed</th><td>아직 증거가 없어 단정하지 않는 항목.</td></tr>

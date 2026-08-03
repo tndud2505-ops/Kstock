@@ -29,6 +29,16 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_successful_deploy_removes_only_retired_runtime_debug_logs(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("cleanup_legacy_runtime_debug()", content)
+        self.assertIn("scripts/cleanup_legacy_runtime_logs.py", content)
+        self.assertIn("cleanup_legacy_runtime_debug\n    deploy_succeeded=1", content)
+        self.assertIn("cleanup_legacy_runtime_debug\ndeploy_succeeded=1", content)
+
     def test_docker_smoke_tracks_and_health_checks_private_scheduler(self) -> None:
         content = (ROOT / ".github" / "workflows" / "docker-smoke.yml").read_text(
             encoding="utf-8"
@@ -206,6 +216,10 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             service,
         )
         self.assertIn("OOMPolicy=stop", service)
+        self.assertIn(
+            "ExecStartPre=+/usr/bin/chown ubuntu:ubuntu /home/ubuntu/Kstock/cache/latest_scan.json",
+            service,
+        )
         self.assertIn("ExecStopPost=/bin/bash -c", service)
         self.assertIn("staged_activation.in-progress.json", service)
         self.assertIn("live_new_buys.paused", service)

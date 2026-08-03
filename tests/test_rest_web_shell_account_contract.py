@@ -149,6 +149,11 @@ class RestWebShellAccountContractTests(unittest.TestCase):
             "connected": client.connected,
             "server_mode": "real" if client.connected else "unknown",
         }
+        live_sync_calls: list[bool] = []
+        service._maybe_sync_positions_from_live_account = (
+            lambda force=False: live_sync_calls.append(force)
+            or {"ok": True, "positions": 0, "open_orders": 0}
+        )
 
         payload = service.prepare_account_session()
 
@@ -157,6 +162,40 @@ class RestWebShellAccountContractTests(unittest.TestCase):
         self.assertFalse(payload["interactive_login_required"])
         self.assertFalse(payload["account_window_required"])
         self.assertEqual(client.ensure_login_calls, 1)
+        self.assertEqual(live_sync_calls, [True])
+        self.assertTrue(payload["live_sync_result"]["ok"])
+
+    def test_rest_prepare_returns_fail_closed_payload_when_8005_repeats_during_error_build(self) -> None:
+        service = self._service(_RestClient(connected=False))
+        service._load_account_credentials = lambda: ("1234567890", "", "runtime")
+        service._invalidate_account_auth_cache = lambda: None
+        service._load_live_account_bundle = lambda **_kwargs: (_ for _ in ()).throw(
+            RuntimeError("Kiwoom REST execution error (3): 8005 Token is invalid")
+        )
+
+        def build_overview(**kwargs):
+            if kwargs.get("allow_live_probe", True):
+                raise RuntimeError("Kiwoom REST execution error (3): 8005 Token is invalid")
+            return {
+                "connected": True,
+                "primary_connected": True,
+                "server_mode": "real",
+                "auth_status": "ready",
+                "financial_snapshot_ready": True,
+            }
+
+        service._build_account_overview_payload = build_overview
+        service._build_account_pipeline = lambda *_args, **_kwargs: {"ready": False}
+
+        payload = service.prepare_account_session()
+
+        self.assertFalse(payload["prepare_completed"])
+        self.assertFalse(payload["connected"])
+        self.assertFalse(payload["primary_connected"])
+        self.assertEqual(payload["auth_status"], "error")
+        self.assertFalse(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["failure"]["code"], 8005)
+        self.assertTrue(payload["failure"]["retryable"])
 
     def test_rest_backend_name_does_not_block_real_readiness(self) -> None:
         service = self._service()

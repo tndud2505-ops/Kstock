@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-08-02
+Last rechecked: 2026-08-03
 
 This folder holds human-facing communication artifacts for KIWOM.
 
@@ -84,7 +84,7 @@ confirmed from the latest runtime audit and daily-history evidence.
 | `kstock-operations-data-trading-handbook.html` | canonical operator handbook | Start here for server, data, deployment, short-term, long-term, and recovery behavior. |
 | `kiwom-public-local-ui-boundary-reveal.html` | current boundary guide | Public/local/private runtime ownership and Docker service boundaries. |
 | `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Weekly score/trade research, semantically validated runtime-profile candidate/execution/risk consumption, stale authority record, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
-| `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow and safe audit tools. |
+| `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow, bounded runtime-event search, and safe audit tools. |
 | `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |
 | `kiwom-loss-reassessment-trading-logic-guide.html` | historical change deck | Preserve the 2026-06-06 loss-reassessment design context. |
 | `kiwom-public-web-ux-comparison-board.html` | historical concept board | Compare earlier UI directions; do not use as route or runtime truth. |

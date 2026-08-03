@@ -113,8 +113,10 @@ clock. Verify it with `doctor` before relying on it.
 - `cache\debug\session_guard.jsonl`: API restart allow/block decisions used to preserve the logged-in Kiwoom session.
 - `tmp\conditional_real_autotrade_start_YYYY-MM-DD.log`: 09:15 safe-start result.
 - `tmp\pre_market_readiness_YYYY-MM-DD.log`: 08:55 readiness result.
-- `cache\debug\autotrade_loop.jsonl`: engine loop events.
-- `cache\debug\autotrade_decision.jsonl`: candidate decision and skip reasons.
+- `cache\runtime-events\YYYY-MM-DD.jsonl`: compact errors, warnings, order
+  actions, state transitions, and sampled cycle summaries.
+- `scripts\search_runtime_events.py`: streams and filters runtime evidence;
+  use this instead of opening a complete event file.
 - `cache\orders.json`: local order and position ledger.
 
 ## Acceptance Checklist

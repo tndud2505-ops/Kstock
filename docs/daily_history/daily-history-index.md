@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-02
+Last updated: 2026-08-03
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- 2026-08-03: Recovered Kiwoom account authentication and the guarded AWS real
+  engine, then replaced unbounded per-cycle debug JSONL with bounded daily
+  runtime-event evidence and streaming search. Failures, warnings, order
+  actions, and state changes remain reviewable; healthy cycles are sampled and
+  full pipeline output is quiet by default. Trading, risk, order, and position
+  behavior were not changed by the logging refactor.
 
 - 2026-08-02: Completed fresh dynamic-membership anomaly v2 collection,
   weekly parameter evidence review, exact AWS stage-only safety verification,

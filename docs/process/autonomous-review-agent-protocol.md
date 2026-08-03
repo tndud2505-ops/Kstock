@@ -38,8 +38,9 @@ also read `docs/research/source-registry.md`.
 
 ## Daily Review Duties
 
-- Inspect runtime evidence such as orders, positions, latest scan, and debug
-  JSONL files when present.
+- Inspect runtime evidence such as orders, positions, latest scan, and bounded
+  results from `scripts/search_runtime_events.py`. Never load a whole runtime
+  event file into model context.
 - Compare short-term recommendation setups against actual trade outcomes.
 - Compare long-term research-only recommendations against paper outcome and
   evidence readiness rules when relevant.

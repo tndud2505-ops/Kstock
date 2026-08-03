@@ -172,10 +172,11 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
     def test_review_evidence_rotation_only_targets_cache_evidence(self):
         content = self._read(ROOT / "scripts" / "rotate_trading_review_evidence.ps1")
 
-        self.assertIn("cache\\debug\\*.jsonl", content)
-        self.assertIn("cache\\*.corrupt.*.json", content)
+        self.assertIn('"autotrade_decision.jsonl"', content)
+        self.assertIn('"runtime-events"', content)
         self.assertIn("RetentionDays", content)
-        self.assertIn('-or $relative -like "docs/*"', content)
+        self.assertNotIn("cache\\debug\\*.jsonl", content)
+        self.assertIn("Refusing cleanup outside runtime evidence roots", content)
 
     def test_discord_remote_ready_safe_start_matches_buy_window_guard(self):
         content = self._read(ROOT / "scripts" / "discord_remote_ready_check.ps1")

@@ -2468,41 +2468,6 @@ def _preclose_readiness_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
     }
 
 
-def _candidate_trace_row(item: dict[str, Any]) -> dict[str, Any]:
-    trade_plan = item.get("trade_plan") or {}
-    return {
-        "code": item.get("code"),
-        "name": item.get("name"),
-        "group_key": item.get("group_key"),
-        "pattern_name": item.get("pattern_name"),
-        "signal_state": item.get("signal_state"),
-        "trade_setup": item.get("trade_setup") or trade_plan.get("trade_setup"),
-        "execution_status": item.get("execution_status") or trade_plan.get("execution_status"),
-        "runtime_execution_status": item.get("runtime_execution_status"),
-        "actionable": item.get("actionable"),
-        "preflight_ready": item.get("preflight_ready"),
-        "preflight_blockers": list(item.get("preflight_blockers") or []),
-        "block_reason": item.get("block_reason"),
-        "price_source": item.get("price_source"),
-        "watch_level": item.get("watch_level"),
-        "watch_reason": item.get("watch_reason"),
-        "total_score": item.get("total_score"),
-        "preclose_entry_score": item.get("preclose_entry_score"),
-        "preclose_entry_ready": item.get("preclose_entry_ready"),
-        "pattern_score": item.get("pattern_score"),
-        "rs_score": item.get("rs_score"),
-        "quality_score": item.get("quality_score"),
-        "reason": item.get("reason"),
-        "execution_reason": trade_plan.get("execution_reason"),
-        "warning_text": trade_plan.get("warning_text"),
-        "entry_min": item.get("entry_min", trade_plan.get("entry_min")),
-        "entry_max": item.get("entry_max", trade_plan.get("entry_max")),
-        "stop_loss": item.get("stop_loss", trade_plan.get("stop_loss")),
-        "target_1": item.get("target_1", trade_plan.get("target_1")),
-        "target_2": item.get("target_2", trade_plan.get("target_2")),
-    }
-
-
 def _dominant_share(counts: dict[str, int]) -> tuple[str | None, float]:
     if not counts:
         return None, 0.0
@@ -9520,7 +9485,7 @@ class WebShellService:
                     )
                     payload = self._build_payload_from_bundle(bundle, last_error=None)
                 except Exception as exc:
-                    payload = self._build_account_overview_payload(last_error=str(exc), persist=False)
+                    payload = self._build_account_auth_probe_failure_payload(exc)
             payload = dict(payload)
             payload["login_requested"] = bool(primary_login.get("attempted"))
             payload["login_completed"] = bool(primary_login.get("connected"))
@@ -9749,7 +9714,22 @@ class WebShellService:
             payload["account_window_opened"] = False
             payload["account_window_required"] = False
             if ready:
-                payload["next_step"] = "REST account session and read-only reconciliation data are ready."
+                live_sync_result = self._maybe_sync_positions_from_live_account(
+                    force=True
+                )
+                payload["live_sync_result"] = live_sync_result
+                if not bool(live_sync_result.get("ok")):
+                    payload["prepare_completed"] = False
+                    payload["last_error"] = str(
+                        live_sync_result.get("error")
+                        or live_sync_result.get("reason")
+                        or "Live holdings/open-orders sync failed."
+                    )
+                payload["next_step"] = (
+                    "REST account session and read-only reconciliation data are ready."
+                    if payload["prepare_completed"]
+                    else "REST account is ready, but live holdings/open-orders sync failed."
+                )
             elif not str(payload.get("next_step") or "").strip():
                 payload["next_step"] = "REST account readiness is incomplete; live orders remain blocked."
             return payload
@@ -10648,6 +10628,18 @@ class WebShellService:
                     float(market_regime.effective_minimum_order_notional_krw),
                     4,
                 ),
+                "market_risk_off_score": round(
+                    actionable_market_risk_off_score,
+                    4,
+                ),
+                "group_breadth_weakness_score": round(
+                    actionable_group_breadth_weakness_score,
+                    4,
+                ),
+                "context_weakening_score": round(
+                    actionable_context_weakening_score,
+                    4,
+                ),
             },
             "daily_buy_budget": daily_buy_budget,
             "capital_deployment_trace": capital_deployment_trace,
@@ -10755,9 +10747,13 @@ class WebShellService:
                 "top_trade_setups": dict(list(trade_setup_distribution.items())[:5]),
             },
         )
+        skipped_buy_reason_counts: dict[str, int] = {}
+        for skipped in skipped_buys:
+            reason = str(skipped.get("reason") or "unknown")
+            skipped_buy_reason_counts[reason] = skipped_buy_reason_counts.get(reason, 0) + 1
         append_jsonl_debug(
             "autotrade_decision",
-            "cycle_trace",
+            "cycle_summary",
             {
                 "mode": mode,
                 "engine_state": final_state,
@@ -10784,12 +10780,21 @@ class WebShellService:
                 "pattern_distribution": pattern_distribution,
                 "trade_setup_distribution": trade_setup_distribution,
                 "preclose_counts": preclose_counts,
-                "buy_actions": buy_actions,
-                "sell_actions": sell_actions,
-                "skipped_buys": skipped_buys[:20],
-                "top_candidates": [_candidate_trace_row(item) for item in candidates[:20]],
+                "buy_action_count": len(buy_actions),
+                "sell_action_count": len(sell_actions),
+                "skipped_buy_reason_counts": skipped_buy_reason_counts,
+                "actionable_codes": [str(item.get("code") or "") for item in actionable[:5]],
             },
         )
+        if buy_actions or sell_actions:
+            append_jsonl_debug(
+                "autotrade_decision",
+                "cycle_order_actions",
+                {
+                    "buy_actions": buy_actions[:20],
+                    "sell_actions": sell_actions[:20],
+                },
+            )
         return summary
 
     def _normalize_autotrade_mode(self, mode: str | None) -> str:

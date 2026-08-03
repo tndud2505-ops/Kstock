@@ -134,6 +134,14 @@ if [[ "$CACHE_ONLY" == "true" ]]; then
   pipeline_args+=(--reuse-current-cache)
 fi
 if [[ "$DEPLOY" != "--deploy" ]]; then pipeline_args+=(--skip-deploy); fi
-docker compose "${compose_file_args[@]}" "${pipeline_args[@]}" 2>&1 | tee -a "$LOG_PATH"
-test "${PIPESTATUS[0]}" -eq 0
+if [[ "${KSTOCK_HARNESS_VERBOSE:-0}" == "1" ]]; then
+  docker compose "${compose_file_args[@]}" "${pipeline_args[@]}" 2>&1 | tee -a "$LOG_PATH"
+  test "${PIPESTATUS[0]}" -eq 0
+else
+  if ! docker compose "${compose_file_args[@]}" "${pipeline_args[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "Real KSTOCK $EVENT pipeline failed. Bounded failure tail:" >&2
+    tail -n 80 "$LOG_PATH" | tail -c 32768 >&2
+    exit 1
+  fi
+fi
 echo "Real KSTOCK $EVENT pipeline completed. Live orders were forced off."

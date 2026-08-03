@@ -13,6 +13,7 @@ $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $tmpDir = Join-Path $projectRoot "tmp"
 $debugDir = Join-Path $projectRoot "cache\debug"
+$runtimeEventDir = Join-Path $projectRoot "cache\runtime-events"
 $logPath = Join-Path $tmpDir ("discord_autotrade_ops_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 $eventPath = Join-Path $debugDir "discord_ops.jsonl"
 
@@ -323,59 +324,9 @@ function Get-SafeStateSnapshot() {
             command_events = $eventPath
             api_stdout = (Join-Path $tmpDir "api_server_stdout.log")
             api_stderr = (Join-Path $tmpDir "api_server_stderr.log")
-            autotrade_loop = (Join-Path $debugDir "autotrade_loop.jsonl")
-            autotrade_decision = (Join-Path $debugDir "autotrade_decision.jsonl")
+            runtime_events = $runtimeEventDir
+            runtime_event_search = (Join-Path $projectRoot "scripts\search_runtime_events.py")
             orders = (Join-Path $projectRoot "cache\orders.json")
-        }
-    }
-}
-
-function Get-AuditSnapshot() {
-    $ordersPath = Join-Path $projectRoot "cache\orders.json"
-    $loopPath = Join-Path $debugDir "autotrade_loop.jsonl"
-    $decisionPath = Join-Path $debugDir "autotrade_decision.jsonl"
-    $accountPath = Join-Path $debugDir "account_service.jsonl"
-    $orders = @()
-    $orderError = $null
-
-    try {
-        if (Test-Path $ordersPath) {
-            $ordersDb = Get-Content -LiteralPath $ordersPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($ordersDb.orders) {
-                $orders = @($ordersDb.orders)
-            }
-        }
-    } catch {
-        $orderError = $_.Exception.Message
-    }
-
-    $today = (Get-Date).ToString("yyyy-MM-dd")
-    $todayOrders = @($orders | Where-Object {
-        $ts = ""
-        if ($_.ts) {
-            $ts = [string]$_.ts
-        } elseif ($_.created_at) {
-            $ts = [string]$_.created_at
-        }
-        $ts.StartsWith($today)
-    })
-
-    return [ordered]@{
-        generated_at = (Get-Date).ToString("o")
-        orders_total = $orders.Count
-        orders_today = $todayOrders.Count
-        latest_orders = @($orders | Select-Object -Last 10)
-        order_error = $orderError
-        tails = [ordered]@{
-            autotrade_loop = if (Test-Path $loopPath) { @(Get-Content -LiteralPath $loopPath -Tail 20 -Encoding UTF8) } else { @() }
-            autotrade_decision = if (Test-Path $decisionPath) { @(Get-Content -LiteralPath $decisionPath -Tail 20 -Encoding UTF8) } else { @() }
-            account_service = if (Test-Path $accountPath) { @(Get-Content -LiteralPath $accountPath -Tail 10 -Encoding UTF8) } else { @() }
-        }
-        logs = [ordered]@{
-            orders = $ordersPath
-            autotrade_loop = $loopPath
-            autotrade_decision = $decisionPath
-            account_service = $accountPath
         }
     }
 }
@@ -414,9 +365,8 @@ function Get-LightAuditSnapshot() {
         order_error = $orderError
         logs = [ordered]@{
             orders = $ordersPath
-            autotrade_loop = (Join-Path $debugDir "autotrade_loop.jsonl")
-            autotrade_decision = (Join-Path $debugDir "autotrade_decision.jsonl")
-            account_service = (Join-Path $debugDir "account_service.jsonl")
+            runtime_events = $runtimeEventDir
+            runtime_event_search = (Join-Path $projectRoot "scripts\search_runtime_events.py")
         }
     }
 }
@@ -549,7 +499,7 @@ function Write-Result($result) {
             }
         }
         if ($snapshot.logs) {
-            Write-Output ("logs: {0}; {1}; {2}" -f $snapshot.logs.command_log, $snapshot.logs.autotrade_loop, $snapshot.logs.autotrade_decision)
+            Write-Output ("logs: {0}; events={1}; search={2}" -f $snapshot.logs.command_log, $snapshot.logs.runtime_events, $snapshot.logs.runtime_event_search)
         }
     }
 }

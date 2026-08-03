@@ -2096,6 +2096,12 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(summary["buy_actions"], [])
         self.assertTrue(summary["new_buys_paused"])
         self.assertEqual(summary["new_buy_block_reason"], "operator_risk_exit")
+        self.assertEqual(summary["market_regime"]["market_risk_off_score"], 0.0)
+        self.assertEqual(
+            summary["market_regime"]["group_breadth_weakness_score"],
+            0.0,
+        )
+        self.assertEqual(summary["market_regime"]["context_weakening_score"], 0.0)
 
     def test_run_autotrade_cycle_blocks_buys_but_keeps_monitoring_when_preclose_snapshot_is_missing(self) -> None:
         class _Orders:

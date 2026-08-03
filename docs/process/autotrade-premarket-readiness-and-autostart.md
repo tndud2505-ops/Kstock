@@ -113,7 +113,7 @@ Key fields:
 - If readiness fails, fix the blocker and re-run the check.
 - If the scan is stale, let the start workflow refresh it or run a fresh scan.
 - If account readiness fails, run account prepare again and inspect
-  `cache/debug/account_service.jsonl`.
+  `scripts/search_runtime_events.py --module account_service --severity ERROR`.
 - If live working orders remain, use explicit cancel only when the operator
   agrees those orders should not stay open.
 - If a cancel is requested, wait for live sync/open-order refresh to confirm it
@@ -123,7 +123,6 @@ Key fields:
 
 - `tmp/conditional_real_autotrade_start_YYYY-MM-DD.log`
 - `tmp/pre_market_readiness_YYYY-MM-DD.log`
-- `cache/debug/account_service.jsonl`
-- `cache/debug/autotrade_loop.jsonl`
-- `cache/debug/autotrade_decision.jsonl`
-- `cache/debug/kiwoom_client.jsonl`
+- bounded results from `scripts/search_runtime_events.py`
+- `cache/runtime-events/YYYY-MM-DD.jsonl` only through the streaming search
+  tool; never load a complete event file into model context

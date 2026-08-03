@@ -762,6 +762,15 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('>"$LOG_PATH" 2>&1', sh_audit)
         self.assertNotIn("docker compose up", sh_audit)
 
+    def test_pipeline_harness_is_quiet_by_default_and_bounds_failure_output(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(encoding="utf-8")
+
+        self.assertIn('KSTOCK_HARNESS_VERBOSE:-0', shell)
+        self.assertIn('>>"$LOG_PATH" 2>&1', shell)
+        self.assertIn('tail -n 80 "$LOG_PATH" | tail -c 32768', shell)
+        self.assertNotIn('docker compose "${compose_file_args[@]}" "${pipeline_args[@]}" 2>&1 | tee -a "$LOG_PATH"\ntest', shell)
+
     def test_cached_deploy_harness_has_an_external_data_api_zero_path(self) -> None:
         root = Path(__file__).resolve().parents[1]
         powershell = (root / "scripts" / "run_real_kstock_harness.ps1").read_text(encoding="utf-8")

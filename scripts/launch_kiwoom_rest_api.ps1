@@ -20,7 +20,16 @@ if (-not (Test-Path -LiteralPath $importScript)) {
 }
 . $importScript
 
-Import-KeyValueEnvFile -Path (Join-Path $ProjectRoot "kiwoom.rest.env") -Quiet -Required | Out-Null
+$projectEnv = Join-Path $ProjectRoot ".env"
+Import-KeyValueEnvFile -Path $projectEnv -Quiet | Out-Null
+
+$restEnvPath = ([string]$env:KSTOCK_KIWOOM_REST_ENV_FILE).Trim()
+if ([string]::IsNullOrWhiteSpace($restEnvPath)) {
+    $restEnvPath = Join-Path $ProjectRoot "kiwoom.rest.env"
+} elseif (-not [System.IO.Path]::IsPathRooted($restEnvPath)) {
+    $restEnvPath = Join-Path $ProjectRoot $restEnvPath
+}
+Import-KeyValueEnvFile -Path $restEnvPath -Quiet -Required | Out-Null
 Import-KeyValueEnvFile -Path (Join-Path $ProjectRoot "kiwoom.rest.execution.env") -Quiet -Required | Out-Null
 
 $env:KIWOM_EXECUTION_PROVIDER = "kiwoom_rest_live_pilot"
