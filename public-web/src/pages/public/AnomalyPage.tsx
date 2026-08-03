@@ -1,5 +1,10 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PublicAnomalyWorkspace } from "@shared/components/PublicAnomalyWorkspace";
+import {
+  anomalySettingsFromScoreParameters,
+  anomalySettingsProfileFingerprint,
+} from "@shared/utils/anomalySimulationSettings";
 import { Link } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
@@ -26,6 +31,18 @@ export function AnomalyPage() {
     staleTime: Infinity,
     retry: false,
   });
+  const parameterDefaults = parameterDefaultsQuery.data;
+  const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
+    parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
+    parameterDefaults?.config_fingerprint,
+  );
+  const defaultAnomalySettings = useMemo(
+    () => anomalySettingsFromScoreParameters(
+      parameterDefaults?.anomaly.score_parameters,
+      parameterDefaults?.anomaly.max_penalty,
+    ),
+    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.score_parameters],
+  );
   const detailCodes = new Set((scannerQuery.data?.rows || []).map((row) => row.code));
 
   return (
@@ -34,7 +51,9 @@ export function AnomalyPage() {
       <PublicAnomalyWorkspace
         summary={summaryQuery.data}
         universeRows={scannerQuery.data?.rows || []}
-        maxPenalty={parameterDefaultsQuery.data?.anomaly.max_penalty}
+        maxPenalty={parameterDefaults?.anomaly.max_penalty}
+        defaultSettings={defaultAnomalySettings}
+        profileFingerprint={anomalyProfileFingerprint}
         isLoading={summaryQuery.isLoading}
         isError={summaryQuery.isError}
         errorDescription={LABEL_ERROR_DESCRIPTION}

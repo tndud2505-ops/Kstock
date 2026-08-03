@@ -72,7 +72,114 @@ function canUseStaticSimulationSummary(path: string) {
   return [null, "default", "custom"].includes(params.get("score_preset"));
 }
 
-function markStaticSimulationSummary(
+type StaticAnomalyProfile = {
+  maxPenalty: number;
+  shortTodayWeight: number;
+  shortFiveDayWeight: number;
+  shortTwentyDayWeight: number;
+  shortFlowWeight: number;
+  riskRangeScale: number;
+};
+
+const DEFAULT_STATIC_ANOMALY_PROFILE: StaticAnomalyProfile = {
+  maxPenalty: 10,
+  shortTodayWeight: 50,
+  shortFiveDayWeight: 30,
+  shortTwentyDayWeight: 20,
+  shortFlowWeight: 85,
+  riskRangeScale: 1,
+};
+
+function finiteNumber(value: unknown) {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function requestedStaticAnomalyProfile(params: URLSearchParams): StaticAnomalyProfile | null {
+  const valueOrDefault = (key: string, fallback: number) => {
+    const raw = params.get(key);
+    return raw === null ? fallback : finiteNumber(raw);
+  };
+  const maxPenalty = valueOrDefault("anomaly_max_penalty", DEFAULT_STATIC_ANOMALY_PROFILE.maxPenalty);
+  const shortTodayWeight = valueOrDefault("anomaly_short_today_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortTodayWeight);
+  const shortFiveDayWeight = valueOrDefault("anomaly_short_5d_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortFiveDayWeight);
+  const shortFlowWeight = valueOrDefault("anomaly_short_flow_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortFlowWeight);
+  const riskRangeScale = valueOrDefault("anomaly_risk_range_scale", DEFAULT_STATIC_ANOMALY_PROFILE.riskRangeScale);
+  if (
+    maxPenalty === null
+    || shortTodayWeight === null
+    || shortFiveDayWeight === null
+    || shortFlowWeight === null
+    || riskRangeScale === null
+    || maxPenalty < 0
+    || maxPenalty > 10
+    || ![30, 40, 50, 60, 70].includes(shortTodayWeight)
+    || ![20, 30, 40, 50].includes(shortFiveDayWeight)
+    || ![75, 80, 85, 90].includes(shortFlowWeight)
+    || ![0.8, 1, 1.2].includes(riskRangeScale)
+  ) return null;
+  const shortTwentyDayWeight = 100 - shortTodayWeight - shortFiveDayWeight;
+  if (shortTwentyDayWeight < 10) return null;
+  return {
+    maxPenalty,
+    shortTodayWeight,
+    shortFiveDayWeight,
+    shortTwentyDayWeight,
+    shortFlowWeight,
+    riskRangeScale,
+  };
+}
+
+function artifactStaticAnomalyProfile(payload: PublicShorttermSimulationSummary): StaticAnomalyProfile | null {
+  const maxPenalty = finiteNumber(payload.filters?.anomaly_risk_weights?.max_penalty)
+    ?? DEFAULT_STATIC_ANOMALY_PROFILE.maxPenalty;
+  const scoreParameters = payload.filters?.anomaly_score_parameters;
+  if (!scoreParameters) return { ...DEFAULT_STATIC_ANOMALY_PROFILE, maxPenalty };
+  const shortTodayWeight = finiteNumber(scoreParameters.short_window_weights?.short_today);
+  const shortFiveDayWeight = finiteNumber(scoreParameters.short_window_weights?.short_5d);
+  const shortTwentyDayWeight = finiteNumber(scoreParameters.short_window_weights?.short_20d);
+  const shortFlowWeight = finiteNumber(scoreParameters.composite_weights?.short_flow);
+  const loanBalanceWeight = finiteNumber(scoreParameters.composite_weights?.loan_balance);
+  const shortStart = finiteNumber(scoreParameters.short_ratio_risk_start_pct);
+  const shortFull = finiteNumber(scoreParameters.short_ratio_risk_full_pct);
+  const loanStart = finiteNumber(scoreParameters.loan_change_risk_start_pct);
+  const loanFull = finiteNumber(scoreParameters.loan_change_risk_full_pct);
+  if (
+    shortTodayWeight === null
+    || shortFiveDayWeight === null
+    || shortTwentyDayWeight === null
+    || shortFlowWeight === null
+    || loanBalanceWeight === null
+    || shortStart === null
+    || shortFull === null
+    || loanStart === null
+    || loanFull === null
+    || Math.abs(shortStart - 10) > 0.001
+    || Math.abs(loanStart - 10) > 0.001
+    || Math.abs(shortTodayWeight + shortFiveDayWeight + shortTwentyDayWeight - 100) > 0.001
+    || Math.abs(shortFlowWeight + loanBalanceWeight - 100) > 0.001
+  ) return null;
+  const shortScale = (shortFull - shortStart) / 30;
+  const loanScale = (loanFull - loanStart) / 40;
+  if (Math.abs(shortScale - loanScale) > 0.001) return null;
+  return {
+    maxPenalty,
+    shortTodayWeight,
+    shortFiveDayWeight,
+    shortTwentyDayWeight,
+    shortFlowWeight,
+    riskRangeScale: shortScale,
+  };
+}
+
+function staticAnomalyProfilesMatch(left: StaticAnomalyProfile, right: StaticAnomalyProfile) {
+  return (Object.keys(left) as Array<keyof StaticAnomalyProfile>).every(
+    (key) => Math.abs(left[key] - right[key]) <= 0.001,
+  );
+}
+
+export function markStaticSimulationSummary(
   payload: PublicShorttermSimulationSummary | null,
   path: string,
 ): PublicShorttermSimulationSummary | null {
@@ -102,6 +209,13 @@ function markStaticSimulationSummary(
     if (JSON.stringify(requestedWeights) !== JSON.stringify(expectedWeights)) return null;
     if (JSON.stringify(requestedQualityWeights) !== JSON.stringify(expectedQualityWeights)) return null;
   }
+  const requestedAnomalyProfile = requestedStaticAnomalyProfile(params);
+  const artifactAnomalyProfile = artifactStaticAnomalyProfile(payload);
+  if (
+    !requestedAnomalyProfile
+    || !artifactAnomalyProfile
+    || !staticAnomalyProfilesMatch(requestedAnomalyProfile, artifactAnomalyProfile)
+  ) return null;
   return {
     ...payload,
     meta: {

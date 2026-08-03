@@ -6,6 +6,17 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- 2026-08-03: Replaced the active walk-forward promotion gate with a latest-63-
+  session, 36-profile short outer-weight selector and exact selected/runtime/
+  consumer deployment parity checks. Local selection produced 55/15/30, but
+  its replay lost -52.9218% with -66.6604% drawdown, so it was not deployed and
+  no live order or safety gate changed.
+
+- 2026-08-03: Published the container-width-aware scanner ledger layout to
+  Cloudflare production. The eight result columns now compact to the actual
+  content rail width, keeping the short-sale risk and detail columns visible
+  beside the ad slot without changing the underlying snapshot.
+
 - 2026-08-03: Recovered Kiwoom account authentication and the guarded AWS real
   engine, then replaced unbounded per-cycle debug JSONL with bounded daily
   runtime-event evidence and streaming search. Failures, warnings, order

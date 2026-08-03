@@ -407,7 +407,7 @@
             목표는 “왜 안 사는지”, “사면 얼마로 사는지”, “매도가 안 맞으면 어떻게 하는지”, “부분체결 왕복매매를 어떻게 막는지”를 한눈에 보는 것이다.
             서버 전체 운영·데이터·장기 전략 경계는 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>을 기준으로 한다.
           </p>
-          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-08-01 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
+          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-08-03 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
           <div class="strip-grid">
             <div class="fact-card">
               <span>코드 기본 프로필</span>
@@ -491,26 +491,28 @@
           <h2>당일 runtime profile은 후보·execution·risk에 연결됐고, readiness 실패는 consumer marker로 차단한다</h2>
           <div class="grid-2">
             <div class="panel">
-              <h3>주간 워크포워드</h3>
+              <h3>최근 63거래일 가중치 선택</h3>
               <ul>
-                <li>RS·패턴·품질의 내부 범위와 가중치, 최종 3축 비중을 함께 탐색한다.</li>
-                <li>최소점수·손익비·WAIT 허용폭·보유수·일/사이클 진입수도 같은 체결규칙에서 비교한다.</li>
-                <li>장기는 산업회복·종목회복·유동성 점수와 편입·보유·축소 기준, 종목·업종 한도를 1·3·6개월 수익과 벤치마크 초과수익으로 본다.</li>
-                <li>학습·검증·미사용 테스트 구간을 분리하고 비용·낙폭·무매매·회전율·목표비중 오차를 함께 평가한다.</li>
+                <li>최근 완료된 63거래일에서 RS·패턴·품질 바깥 가중치 36개 조합만 같은 체결규칙으로 비교한다.</li>
+                <li>비용 차감 수익에서 낙폭·무매매·목표 추적 오차를 뺀 기존 목적값이 가장 높은 조합을 선택한다.</li>
+                <li>선택 뒤 별도 검증·테스트·합의율 단계는 사용하지 않는다.</li>
+                <li>점수 내부값·최소점수·손익비·매수 한도·장기·배분·위험·주문 규칙은 기본값을 유지한다.</li>
               </ul>
             </div>
             <div class="panel">
               <h3>매일 장전 선택</h3>
               <ul>
-                <li>현재 WebShell은 <code>runtime_profile:*</code>를 활성화하거나 staging하고, missing·stale·corrupt·비승격 입력은 50/35/15 checked-in fallback 전체로 복귀한다.</li>
-                <li>검증된 주간 프로필, 전일 시장·breadth·CTX, 계좌 순자산, 보유·미체결 스냅샷을 읽는다.</li>
+                <li>WebShell은 <code>runtime_profile:*</code>를 활성화하거나 staging하고, missing·stale·corrupt·불일치 입력은 50/35/15 checked-in fallback 전체로 복귀한다.</li>
+                <li>최근 63거래일 선택 프로필, 전일 시장·breadth·CTX, 계좌 순자산, 보유·미체결 스냅샷을 읽는다.</li>
                 <li>장세강도 0~100을 계산하고 5세션 EMA·하루 목표변화 2.5%p·프로필 최소 3세션 유지로 급변을 줄인다.</li>
                 <li>정상 경로는 프로필·시장데이터·계좌·보유 스냅샷을 확인하고 전체 파라미터를 하나로 저장한다.</li>
-                <li>missing·stale·corrupt·비승격 profile은 checked-in fallback 전체로 복귀한다. readiness 실패는 BUY cap을 0으로 만들고 policy·consumer marker를 지워 실계좌 시작을 차단한다. 후보 profile 데이터가 남아도 live 적용으로 보지 않는다.</li>
-                <li>후보 가중치·품질·공매도 감점·최소점수·RR·WAIT·배분값은 execution→risk까지 전달된다. 이 적용은 주문을 허용하지 않는다. preview의 <code>live_applied</code>는 consumer marker를 따른다. 전체 semantic·configured-domain·cross-field 검증은 구현됐으며, 남은 차단은 증거 부족과 7월 29일 권한 기록 미정렬이다.</li>
+                <li>readiness 실패는 BUY cap을 0으로 만들고 policy·consumer marker를 지워 실계좌 시작을 차단한다. 후보 profile 데이터가 남아도 live 적용으로 보지 않는다.</li>
+                <li>배포 검증은 선택 프로필·runtime·consumer의 RS/패턴/품질 값과 fingerprint가 모두 같은지 확인한다. 하나라도 다르면 배포 성공으로 처리하지 않는다.</li>
+                <li>가중치 적용 자체는 주문을 허용하지 않는다. preview의 <code>live_applied</code>는 consumer marker를 따른다.</li>
               </ul>
             </div>
           </div>
+          <div class="note">2026-08-03 로컬 선택값은 RS 55 · 패턴 15 · 품질 30이다. 그러나 같은 63거래일 재생 수익률은 -52.92%, 최대낙폭은 -66.66%였다. 선택 경로가 동작했다는 뜻이지 수익성이 검증됐다는 뜻이 아니며, 이 결과는 AWS나 실계좌에 배포하지 않았다.</div>
           <div class="note">양의 추천 점수는 RS·패턴·품질 합계 100으로 유지한다. 공매도·대차 통합 위험점수는 0~100이며 기본 후보는 오늘·5일·20일 50:30:20, 공매도 흐름·대차 85:15다. 대차는 공매도 흐름이 확인될 때만 보조 반영하고 순보유잔고는 제외한다. 내부 비중과 변환범위는 주간 연구 대상이지만 운영자가 조절하는 값은 최대 감점 0~10점 하나뿐이다. 이 위험만으로 자동 매도하지 않는다.</div>
         </section>
 

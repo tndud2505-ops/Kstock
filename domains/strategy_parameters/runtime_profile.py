@@ -30,6 +30,9 @@ from domains.strategy_parameters.promotion_policy import (
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ACTIVE_PROFILE_PATH = ROOT / "cache" / "active_trading_parameter_profile.json"
+RECENT_WINDOW_SELECTION_MODE = "latest_63_session_best"
+RECENT_WINDOW_PROFILE_SOURCE = "automatic_recent_63_session_best"
+RECENT_WINDOW_PROFILE_STATUS = "recent_window_best_applied"
 
 
 def _canonical_fingerprint(value: Any) -> str:
@@ -407,6 +410,7 @@ def _lane_from_promotion(
     promotion: dict[str, Any],
     config: dict[str, Any],
     global_blockers: list[str],
+    source: str = "auto_validated_walk_forward",
 ) -> dict[str, Any]:
     promoted = _promotion_lane(promotion, lane)
     eligible = bool(promoted.get("eligible"))
@@ -449,7 +453,7 @@ def _lane_from_promotion(
         )
     return {
         "lane": lane,
-        "source": "auto_validated_walk_forward",
+        "source": source,
         "auto_validation_eligible": True,
         "profile_id": str(candidate["profile_id"]),
         "profile_fingerprint": actual_fingerprint,
@@ -485,6 +489,30 @@ def build_runtime_profile_from_harness(
             fallback_reasons=["automatic_promotion_contract_missing"],
             source_report=source_report,
         )
+    raw_selection_contract = promotion.get("selection_contract")
+    selection_contract = (
+        deepcopy(raw_selection_contract)
+        if isinstance(raw_selection_contract, dict)
+        else None
+    )
+    selection_mode = str((selection_contract or {}).get("mode") or "")
+    recent_window_selection = selection_mode == RECENT_WINDOW_SELECTION_MODE
+    if recent_window_selection and (
+        int((selection_contract or {}).get("window_sessions") or 0) != 63
+        or (selection_contract or {}).get("post_selection_validation") is not False
+    ):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["recent_window_selection_contract_invalid"],
+            source_report=source_report,
+        )
+    lane_source = (
+        RECENT_WINDOW_PROFILE_SOURCE
+        if recent_window_selection
+        else "auto_validated_walk_forward"
+    )
     expected_config_fingerprint = config_fingerprint(resolved)
     report_config_fingerprint = str(
         promotion.get("config_fingerprint")
@@ -568,6 +596,7 @@ def build_runtime_profile_from_harness(
             promotion=promotion,
             config=resolved,
             global_blockers=blockers,
+            source=lane_source,
         )
         for lane in ("shortterm", "longterm")
     }
@@ -580,7 +609,7 @@ def build_runtime_profile_from_harness(
         }
     )
     if fallback_reasons or any(
-        item["source"] != "auto_validated_walk_forward"
+        item["source"] != lane_source
         for item in lanes.values()
     ):
         return build_checked_in_runtime_profile(
@@ -689,9 +718,16 @@ def build_runtime_profile_from_harness(
             for lane, item in lanes.items()
         },
     }
-    return {
+    if selection_contract is not None:
+        identity["selection_contract"] = selection_contract
+    profile_status = (
+        RECENT_WINDOW_PROFILE_STATUS
+        if recent_window_selection
+        else "auto_validated_applied"
+    )
+    payload = {
         "schema_version": 1,
-        "status": "auto_validated_applied",
+        "status": profile_status,
         "session_date": resolved_session,
         "generated_at": _iso(generated_at, fallback=now),
         "config_policy_key": str(resolved.get("policy_key") or ""),
@@ -753,6 +789,9 @@ def build_runtime_profile_from_harness(
             "anomaly_forced_sell_enabled": False,
         },
     }
+    if selection_contract is not None:
+        payload["selection_contract"] = selection_contract
+    return payload
 
 
 _SEMANTIC_PROFILE_VALUE_CACHE: dict[
@@ -979,6 +1018,11 @@ def validate_runtime_profile(
         for lane, source in lane_sources.items()
         if source == "auto_validated_walk_forward"
     }
+    recent_window_sources = {
+        lane
+        for lane, source in lane_sources.items()
+        if source == RECENT_WINDOW_PROFILE_SOURCE
+    }
     fallback_sources = {
         lane
         for lane, source in lane_sources.items()
@@ -990,12 +1034,33 @@ def validate_runtime_profile(
         expected_applied_lanes = lane_order
         expected_fallback_lanes: list[str] = []
         expected_atomic_status = "applied"
+        expected_selection_contract = None
+    elif recent_window_sources == set(lane_order):
+        expected_status = RECENT_WINDOW_PROFILE_STATUS
+        expected_fallback_used = False
+        expected_applied_lanes = lane_order
+        expected_fallback_lanes = []
+        expected_atomic_status = "applied"
+        expected_selection_contract = payload.get("selection_contract")
+        if not (
+            isinstance(expected_selection_contract, dict)
+            and expected_selection_contract.get("mode")
+            == RECENT_WINDOW_SELECTION_MODE
+            and int(expected_selection_contract.get("window_sessions") or 0)
+            == 63
+            and expected_selection_contract.get("post_selection_validation")
+            is False
+        ):
+            raise ValueError(
+                "runtime parameter recent-window selection contract is invalid."
+            )
     elif fallback_sources == set(lane_order):
         expected_status = "fallback_applied"
         expected_fallback_used = True
         expected_applied_lanes = []
         expected_fallback_lanes = lane_order
         expected_atomic_status = "fallback_applied"
+        expected_selection_contract = None
     else:
         raise ValueError(
             "runtime parameter profile violates the all-lane promotion gate."
@@ -1053,6 +1118,8 @@ def validate_runtime_profile(
         "evidence_fingerprint": payload.get("evidence_fingerprint"),
         "lanes": lane_fingerprints,
     }
+    if expected_selection_contract is not None:
+        identity["selection_contract"] = expected_selection_contract
     if str(payload.get("profile_fingerprint") or "") != _canonical_fingerprint(identity):
         raise ValueError("runtime parameter profile identity fingerprint does not match.")
     return deepcopy(payload)

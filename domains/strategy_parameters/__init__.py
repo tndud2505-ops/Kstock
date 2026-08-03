@@ -3,6 +3,7 @@ from .evaluation_harness import (
     evaluate_combined_metrics,
     evaluate_longterm_profile,
     evaluate_shortterm_profile,
+    run_recent_window_search,
     run_walk_forward_search,
 )
 
@@ -11,5 +12,6 @@ __all__ = [
     "evaluate_combined_metrics",
     "evaluate_longterm_profile",
     "evaluate_shortterm_profile",
+    "run_recent_window_search",
     "run_walk_forward_search",
 ]

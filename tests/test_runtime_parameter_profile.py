@@ -169,6 +169,36 @@ def test_both_validated_lanes_apply_atomically() -> None:
     )
 
 
+def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    report["automatic_promotion"]["selection_contract"] = {
+        "mode": "latest_63_session_best",
+        "window_sessions": 63,
+        "post_selection_validation": False,
+    }
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "recent_window_best_applied"
+    assert payload["selection_contract"] == report["automatic_promotion"][
+        "selection_contract"
+    ]
+    assert payload["lanes"]["shortterm"]["source"] == (
+        "automatic_recent_63_session_best"
+    )
+    assert payload["lanes"]["longterm"]["source"] == (
+        "automatic_recent_63_session_best"
+    )
+    validate_runtime_profile(
+        payload,
+        expected_session_date="2026-07-31",
+    )
+
+
 def test_missing_top_level_shared_required_metadata_falls_back() -> None:
     report = _promotion_report(short_eligible=True, long_eligible=True)
     report["automatic_promotion"].pop(

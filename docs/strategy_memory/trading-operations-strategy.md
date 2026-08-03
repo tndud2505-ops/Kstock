@@ -258,12 +258,15 @@ CTX is a defensive brake, not a tomorrow-price predictor.
   create a short-flow risk score.
 - The score maps linearly to a capped recommendation deduction:
   `risk score / 100 * max_penalty`.
-- Operators can set only `max_penalty: 0..10`. A live candidate change still
-  requires the engine to be stopped and a candidate refresh.
-- Public scanner controls are browser-local comparisons. Public simulation
-  sends only the maximum deduction and never changes operator or live settings.
-- Public anomaly displays the server-provided score without browser-side
-  reweighting.
+- Public research users can adjust browser-local short-flow window weights,
+  short-flow/lending mix, range scale, and `max_penalty: 0..10`. Those values
+  recompute the public scanner, anomaly table, and simulation only.
+- The effective deployed profile supplies the browser reset values. A browser
+  change never writes the runtime profile, changes operator/live settings, or
+  grants broker/order authority.
+- Public anomaly recomputes from published raw observations. Missing periods
+  remain unobserved and receive no deduction rather than being converted to
+  zero risk.
 - Public anomaly uses a full common-universe display table with reduced
   read-only fields. Private scoring remains a separate exact-universe artifact
   with per-code component coverage, point-in-time history, and a paired

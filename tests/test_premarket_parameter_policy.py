@@ -30,6 +30,7 @@ def _validated_runtime_profile(
     *,
     allocation_parameters: dict | None = None,
     daily_overlay_parameters: dict | None = None,
+    recent_window: bool = False,
 ) -> dict:
     config = load_premarket_parameter_config()
     checked_in = build_checked_in_runtime_profile(
@@ -66,9 +67,7 @@ def _validated_runtime_profile(
             daily_overlay_parameters
         )
     shared_metadata = build_shared_promotion_metadata(shortterm, longterm)
-    return build_runtime_profile_from_harness(
-        {
-            "automatic_promotion": {
+    promotion = {
                 "status": "auto_live_ready",
                 "live_apply_allowed": True,
                 "config_fingerprint": config_fingerprint(config),
@@ -93,8 +92,15 @@ def _validated_runtime_profile(
                         "blockers": [],
                     },
                 },
-            }
-        },
+    }
+    if recent_window:
+        promotion["selection_contract"] = {
+            "mode": "latest_63_session_best",
+            "window_sessions": 63,
+            "post_selection_validation": False,
+        }
+    return build_runtime_profile_from_harness(
+        {"automatic_promotion": promotion},
         config=config,
         session_date=session_date,
         generated_at=f"{session_date}T08:15:00+09:00",
@@ -388,6 +394,31 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     ] == 0.0
     assert effective["trade_parameters"]["longterm"]["minimum_score"] == 57.5
     assert "manual_live_approval_required" not in policy
+
+
+def test_recent_window_runtime_profile_applies_the_selected_weights() -> None:
+    runtime_profile = _validated_runtime_profile(recent_window=True)
+    policy = build_premarket_parameter_policy(
+        runtime_profile=runtime_profile,
+        account_equity_krw=20_000_000,
+        market_strength=75,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert runtime_profile["status"] == "recent_window_best_applied"
+    assert policy["fallback_used"] is False
+    assert policy["candidate_score_weights"] == {
+        "rs": 55.0,
+        "pattern": 30.0,
+        "quality": 15.0,
+    }
 
 
 def test_promoted_allocation_profile_drives_market_strength_curve_and_ramp() -> None:

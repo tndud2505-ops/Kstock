@@ -81,6 +81,9 @@ def _ready_premarket_result(
             "runtime_parameter_profile_fingerprint": (
                 response_fingerprint or fingerprint
             ),
+            "selected_weights": profile["lanes"]["shortterm"]["profile"][
+                "outer_weights"
+            ],
             "runtime_parameter_consumer_application": {
                 "applied": True,
                 "orders_authorized": False,
@@ -88,6 +91,43 @@ def _ready_premarket_result(
             },
         },
     }
+
+
+def test_current_session_rejects_applied_weights_that_do_not_match_profile(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    now = datetime.fromisoformat("2026-07-31T10:00:00+09:00")
+    status_path = tmp_path / "scheduler.json"
+    profile_path = tmp_path / "active-profile.json"
+    profile = _write_fallback_profile(profile_path, now=now)
+    last_premarket = _ready_premarket_result(
+        profile,
+        at="2026-07-31T08:20:00+09:00",
+    )
+    last_premarket["response"]["selected_weights"] = {
+        "rs": 65.0,
+        "pattern": 15.0,
+        "quality": 20.0,
+    }
+    _write_scheduler_status(
+        status_path,
+        now=now,
+        next_premarket=datetime.fromisoformat("2026-08-03T08:20:00+09:00"),
+        last_premarket=last_premarket,
+    )
+
+    with pytest.raises(RuntimeError, match="selected weights"):
+        module.verify_automatic_premarket(
+            scheduler_status_path=status_path,
+            active_profile_path=profile_path,
+            premarket_at="08:20",
+            market_close_at="15:30",
+            wait_seconds=0,
+            poll_seconds=0.2,
+            heartbeat_max_age_seconds=180,
+            now=now,
+        )
 
 
 def test_pause_control_requires_confirmed_state() -> None:

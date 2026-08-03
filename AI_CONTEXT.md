@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-02
+Last updated: 2026-08-03
 
 ## Purpose
 
@@ -49,12 +49,15 @@ Code and explicit user-approved decisions win when a document disagrees.
   `docs/strategy_memory/trading-operations-strategy.md` and
   `docs/process/aws-operations-strategy.md`. `morning-pipeline` owns public data
   collection/deployment; `trading-scheduler` owns the private trading clock.
-- The implemented 2026-07-31 runtime path supersedes the manual
-  `operator_approved_auto_3m` parameter switch in code. The private scheduler prepares a
-  dated `runtime_profile:*` automatically at 08:20; the exact short/long
-  consensus profile must pass the all-lane OOS promotion gate, otherwise both
-  lanes use the checked-in 50/35/15 fallback. Parameter application never grants
-  broker or order authority.
+- The 2026-08-03 operator rule supersedes the earlier walk-forward promotion
+  gate. The Sunday harness now evaluates the configured short-term outer-weight
+  grid on the latest 63 completed trading sessions and selects the highest
+  existing net-return/drawdown/activity objective without a later validation,
+  test, or consensus gate. Long-term, allocation, risk, and order defaults stay
+  checked in. The private scheduler prepares the dated `runtime_profile:*` at
+  08:20 and deployment verification requires the consumer's RS/pattern/quality
+  weights and profile fingerprint to match that selected profile exactly.
+  Parameter application never grants broker or order authority.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime
@@ -62,7 +65,8 @@ Code and explicit user-approved decisions win when a document disagrees.
   WAIT, allocation, execution, and risk inputs. WebShell calls
   `ExecutionService.apply_runtime_parameters`, which forwards to RiskService;
   parameter application reports `orders_authorized=false` and submits no order.
-  The active 2026-07-31 artifact is `fallback_applied`. A readiness failure
+  `recent_window_best_applied` identifies the new selected-weight profile;
+  `fallback_applied` remains the missing/invalid-input rollback. A readiness failure
   zeroes BUY caps, clears the premarket policy and consumer-current marker, and
   makes real start/restart fail closed; the activated candidate profile remains
   stored, so state rollback is not whole-snapshot. The preview now reports
@@ -104,13 +108,13 @@ Code and explicit user-approved decisions win when a document disagrees.
 - Lending contributes only when observed short flow confirms pressure.
 - Reported net short balance is excluded until a verified collection path
   exists.
-- The public and operator UI expose only the integrated maximum deduction
-  (0..10). Short-flow/lending mix, window weights, and conversion ranges remain
-  internal research parameters and are not user controls.
-- These candidate controls do not alter the approved runtime profile, broker
-  configuration, or order authority. The checked-in/default live scoring
-  contract remains 50/30/20, 85/15, and maximum deduction 10 until separately
-  promoted with evidence.
+- Public research screens expose browser-local window, short-flow/lending,
+  conversion-range, and maximum-deduction candidates. The active deployed
+  profile supplies their starting values; `needs_evidence` keeps the checked-in
+  50/30/20, 85/15, range-scale 1.0, and maximum-deduction 10 fallback.
+- These browser controls recompute public comparison and simulation results
+  only. They do not alter the approved runtime profile, broker configuration,
+  order authority, or live scoring contract.
 - The result is a defensive recommendation/research deduction. It is not a
   direct BUY block, SELL trigger, forecast, or proven alpha source.
 - Public v2 requires one `risk_pressure` row per common-universe code; TOP20
@@ -194,6 +198,12 @@ The active reusable trading-review procedure is
 `docs/strategy_memory/strategy-skill-library.md` is a retired reference, and
 `preset-change-log.md` is an inactive template unless a real preset promotion
 uses it.
+
+Runtime review evidence is now bounded. Python runtime events are written to
+daily `cache/runtime-events/YYYY-MM-DD.jsonl` files with redaction, record and
+daily limits, retention, and healthy-cycle sampling. Reviews must query them
+through `scripts/search_runtime_events.py`; retired high-volume per-module
+debug JSONL files must not be loaded into model context.
 
 ## Current Gaps And Required Evidence
 

@@ -10,6 +10,7 @@ from domains.strategy_parameters.evaluation_harness import (
     evaluate_longterm_profile,
     evaluate_shared_deployment_profile,
     evaluate_shortterm_profile,
+    run_recent_window_search,
     run_walk_forward_search,
 )
 from domains.strategy_parameters.effectiveness_audit import audit_profile_effects
@@ -61,6 +62,77 @@ def _fingerprint(profile: dict) -> str:
             separators=(",", ":"),
         ).encode("utf-8")
     ).hexdigest()
+
+
+def test_recent_window_search_uses_only_latest_sessions_without_post_validation() -> None:
+    sessions = [f"2026-session-{index:03d}" for index in range(1, 71)]
+    observations = [
+        {
+            "session": session,
+            "old_signal": 100.0 if index <= 7 else 0.0,
+            "recent_signal": 1.0 if index > 7 else 0.0,
+        }
+        for index, session in enumerate(sessions, 1)
+    ]
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": [], "signal": "old_signal"},
+        {
+            "profile_id": "recent-best",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+            "signal": "recent_signal",
+        },
+    ]
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        objective = sum(float(row[profile["signal"]]) for row in rows)
+        return {
+            "objective": objective,
+            "cumulative_return_pct": objective,
+            "max_drawdown_pct": -1.0,
+            "trade_count": len(rows),
+        }
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        evaluator=evaluator,
+        window_sessions=63,
+    )
+
+    assert result["status"] == "selected"
+    assert result["selected_profile_id"] == "recent-best"
+    assert result["window"]["sessions"] == sessions[-63:]
+    assert result["post_selection_validation_performed"] is False
+    assert result["validation_sessions"] == []
+    assert result["test_sessions"] == []
+    assert result["consensus_required"] is False
+
+
+def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 63)
+    ]
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=[{"profile_id": "baseline", "mutation_paths": []}],
+        evaluator=lambda rows, _profile: {
+            "objective": 1.0,
+            "trade_count": len(rows),
+        },
+        window_sessions=63,
+    )
+
+    assert result["status"] == "needs_evidence"
+    assert result["selected_profile_id"] is None
+    assert result["blockers"] == [
+        {
+            "code": "recent_window_sessions_incomplete",
+            "available_sessions": 62,
+            "required_sessions": 63,
+        }
+    ]
 
 
 def _seal_overlay_source(window: dict, prior_session_date: str) -> dict:

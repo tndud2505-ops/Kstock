@@ -14,6 +14,9 @@ import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   anomalySimulationRiskWeights,
+  anomalySimulationScoreParameters,
+  anomalySettingsFromScoreParameters,
+  anomalySettingsProfileFingerprint,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
@@ -351,6 +354,16 @@ export function SimulationPage() {
   });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const candidatePolicy = candidatePolicyQuery.data ?? null;
+  const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
+    parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
+    parameterDefaults?.config_fingerprint,
+  );
+  const deployedAnomalySettings = anomalySettingsFromScoreParameters(
+    parameterDefaults?.anomaly.score_parameters,
+    parameterDefaults?.anomaly.max_penalty
+      ?? parameterDefaults?.shortterm.score.anomaly_max_penalty
+      ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
+  );
   const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const policyAppliedRef = useRef(false);
   const [window] = useState(DEFAULT_WINDOW);
@@ -405,11 +418,10 @@ export function SimulationPage() {
           vol_ratio: parameterDefaults.shortterm.score.quality.component_weights.volume,
         }
       : DEFAULT_QUALITY_WEIGHTS;
-    const appliedAnomalySettings = readAnomalySimulationSettings({
-      ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
-      maxPenalty: parameterDefaults?.shortterm.score.anomaly_max_penalty
-        ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
-    });
+    const appliedAnomalySettings = readAnomalySimulationSettings(
+      deployedAnomalySettings,
+      anomalyProfileFingerprint,
+    );
     const appliedMinimumScore = parameterDefaults?.shortterm.trade.minimum_total_score
       ?? DEFAULT_MIN_TOTAL_SCORE;
 
@@ -439,15 +451,14 @@ export function SimulationPage() {
     [qualityWeights.atr, qualityWeights.gap20, qualityWeights.gap60, qualityWeights.vol_ratio],
   );
   const defaultAnomalySettings = useMemo(
-    () => normalizeAnomalySimulationSettings({
-      ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
-      maxPenalty: parameterDefaults?.shortterm.score.anomaly_max_penalty
-        ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
-    }),
-    [parameterDefaults?.shortterm.score.anomaly_max_penalty],
+    () => deployedAnomalySettings,
+    [
+      parameterDefaults?.anomaly.max_penalty,
+      parameterDefaults?.anomaly.score_parameters,
+      parameterDefaults?.shortterm.score.anomaly_max_penalty,
+    ],
   );
-  const hasCustomCommittedAnomalySettings = JSON.stringify(committedAnomalySettings)
-    !== JSON.stringify(defaultAnomalySettings);
+  const shortTwentyDayWeight = 100 - anomalySettings.shortTodayWeight - anomalySettings.shortFiveDayWeight;
   const draftScoreSignature = useMemo(
     () => [
       weightSignature(normalizedMainWeights),
@@ -477,7 +488,7 @@ export function SimulationPage() {
       setCommittedMainWeights(normalizedMainWeights);
       setCommittedQualityWeights(normalizedQualityWeights);
       setCommittedAnomalySettings(anomalySettings);
-      writeAnomalySimulationSettings(anomalySettings);
+      writeAnomalySimulationSettings(anomalySettings, anomalyProfileFingerprint);
       setScoreRevision((previous) => previous + 1);
     };
 
@@ -496,11 +507,10 @@ export function SimulationPage() {
       score_preset: activeScorePreset,
       score_weights: activeScorePreset === "custom" ? committedMainWeights : undefined,
       quality_weights: activeScorePreset === "custom" ? committedQualityWeights : undefined,
-      anomaly_risk_weights: hasCustomCommittedAnomalySettings
-        ? anomalySimulationRiskWeights(committedAnomalySettings)
-        : undefined,
+      anomaly_risk_weights: anomalySimulationRiskWeights(committedAnomalySettings),
+      anomaly_score_parameters: anomalySimulationScoreParameters(committedAnomalySettings),
     }),
-    [activeScorePreset, committedAnomalySettings, committedMainWeights, committedQualityWeights, endDate, hasCustomCommittedAnomalySettings, industry, minTotalScore, startDate, topN, window],
+    [activeScorePreset, committedAnomalySettings, committedMainWeights, committedQualityWeights, endDate, industry, minTotalScore, startDate, topN, window],
   );
 
   const summaryQuery = useQuery({
@@ -777,11 +787,10 @@ export function SimulationPage() {
       : DEFAULT_QUALITY_WEIGHTS;
     setMainWeights(appliedWeights);
     setQualityWeights(appliedQualityWeights);
-    setAnomalySettings(readAnomalySimulationSettings({
-      ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
-      maxPenalty: parameterDefaults?.shortterm.score.anomaly_max_penalty
-        ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
-    }));
+    setAnomalySettings({
+      ...defaultAnomalySettings,
+      panelOpen: anomalySettings.panelOpen,
+    });
   }
 
   return (
@@ -934,10 +943,66 @@ export function SimulationPage() {
 
                     <section className="anomaly-simulation-settings" aria-labelledby="anomaly-simulation-settings-title">
                       <div className="anomaly-simulation-settings-heading">
-                        <strong id="anomaly-simulation-settings-title">공매도·대차 반영 설정</strong>
-                        <span>이번 시뮬레이션 전용</span>
+                        <strong id="anomaly-simulation-settings-title">공매도·대차 산식 설정</strong>
+                        <span>공매도 화면·종목검색과 공유</span>
                       </div>
                       <div className="anomaly-simulation-settings-grid">
+                        <div className="anomaly-simulation-setting-group">
+                          <span>공매도 기간 중요도</span>
+                          {([
+                            ["shortTodayWeight", "당일", anomalySettings.shortTodayWeight, 30, 70],
+                            ["shortFiveDayWeight", "최근 5일", anomalySettings.shortFiveDayWeight, 20, Math.min(50, 90 - anomalySettings.shortTodayWeight)],
+                          ] as Array<["shortTodayWeight" | "shortFiveDayWeight", string, number, number, number]>).map(
+                            ([key, label, value, min, max]) => (
+                              <label key={key} className="scanner-slider-row">
+                                <div><strong>{label}</strong><span>{`${value}%`}</span></div>
+                                <input
+                                  type="range"
+                                  min={min}
+                                  max={max}
+                                  step="10"
+                                  disabled={controlsDisabled}
+                                  value={value}
+                                  aria-label={`${label} 공매도 비중`}
+                                  onChange={(event) => updateAnomalySettings({ [key]: Number(event.target.value || 0) })}
+                                />
+                              </label>
+                            ),
+                          )}
+                          <div className="anomaly-derived-row">
+                            <strong>최근 20일</strong>
+                            <span>{`${shortTwentyDayWeight}% · 자동`}</span>
+                          </div>
+                        </div>
+
+                        <div className="anomaly-simulation-setting-group">
+                          <span>통합 위험 산식</span>
+                          <label className="anomaly-simulation-select-row">
+                            <strong>공매도 / 대차</strong>
+                            <select
+                              disabled={controlsDisabled}
+                              value={anomalySettings.shortFlowWeight}
+                              aria-label="공매도 흐름 비중"
+                              onChange={(event) => updateAnomalySettings({ shortFlowWeight: Number(event.target.value) })}
+                            >
+                              {[75, 80, 85, 90].map((value) => <option key={value} value={value}>{`${value} / ${100 - value}`}</option>)}
+                            </select>
+                          </label>
+                          <label className="anomaly-simulation-select-row">
+                            <strong>위험 구간</strong>
+                            <select
+                              disabled={controlsDisabled}
+                              value={anomalySettings.riskRangeScale}
+                              aria-label="공매도·대차 위험 구간 민감도"
+                              onChange={(event) => updateAnomalySettings({ riskRangeScale: Number(event.target.value) as 0.8 | 1 | 1.2 })}
+                            >
+                              <option value={0.8}>민감 0.8배</option>
+                              <option value={1}>기본 1.0배</option>
+                              <option value={1.2}>완화 1.2배</option>
+                            </select>
+                          </label>
+                        </div>
+
                         <div className="anomaly-simulation-setting-group">
                           <span>추천 영향</span>
                           <label className="scanner-slider-row">
@@ -956,10 +1021,9 @@ export function SimulationPage() {
                             />
                           </label>
                         </div>
-
                       </div>
                       <p className="simulation-v2-score-note">
-                        통합 위험점수의 내부 계산은 배포된 정책을 사용하고, 이 화면에서는 최대 감점만 조절합니다. 순보유잔고·대차 단독 신호는 반영하지 않으며 실매매·주문 설정도 바꾸지 않습니다.
+                        연구용 위험점수와 제한 감점만 바뀝니다. 순보유잔고·대차 단독 신호와 실매매·주문 설정에는 적용하지 않습니다.
                       </p>
                       {isStaticFallback ? (
                         <p className="simulation-v2-score-note is-warning">
@@ -976,7 +1040,7 @@ export function SimulationPage() {
 
                   <div className="scanner-user-score-actions">
                     <button type="button" className="scanner-user-score-reset" disabled={controlsDisabled} onClick={resetWeights}>
-                      초기화
+                      배포 기본값으로 초기화
                     </button>
                   </div>
                 </div>

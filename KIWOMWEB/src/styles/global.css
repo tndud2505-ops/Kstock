@@ -751,6 +751,7 @@ a {
   }
 }
 
+
 .workbench-shell {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);
@@ -5626,225 +5627,6 @@ a {
   }
 }
 
-/* 공매도: RS와 동일한 표 중심 구조. 설정은 카드가 아닌 한 줄의 정책 레일로 둔다. */
-.anomaly-policy-rail {
-  display: grid;
-  grid-template-columns: minmax(9.5rem, 0.75fr) minmax(25rem, 1.75fr) minmax(18rem, 1.15fr);
-  align-items: stretch;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-
-.anomaly-policy-heading {
-  display: grid;
-  align-content: center;
-  gap: 0.2rem;
-  min-width: 0;
-  padding: 0.8rem 0.95rem 0.8rem 0;
-}
-
-.anomaly-policy-heading strong {
-  color: var(--text);
-  font-size: 0.82rem;
-  font-weight: 850;
-}
-
-.anomaly-policy-heading span,
-.anomaly-policy-note,
-.anomaly-policy-safety-note {
-  color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.5;
-}
-
-.anomaly-policy-values {
-  display: grid;
-  grid-template-columns: 0.85fr 0.85fr 1.3fr;
-  min-width: 0;
-  margin: 0;
-  border-left: 1px solid var(--line);
-}
-
-.anomaly-policy-values > div {
-  display: grid;
-  align-content: center;
-  gap: 0.26rem;
-  min-width: 0;
-  padding: 0.72rem 0.82rem;
-  border-left: 1px solid var(--line);
-}
-
-.anomaly-policy-values > div:first-child {
-  border-left: 0;
-}
-
-.anomaly-policy-values dt,
-.anomaly-policy-values dd {
-  margin: 0;
-}
-
-.anomaly-policy-values dt {
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 750;
-}
-
-.anomaly-policy-values dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.22rem 0.4rem;
-  color: var(--text);
-  font-size: 0.75rem;
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-}
-
-.anomaly-policy-values dd strong {
-  color: var(--text);
-  font-size: 0.88rem;
-  font-weight: 850;
-}
-
-.anomaly-policy-values dd span:last-child {
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 700;
-}
-
-.anomaly-penalty-control {
-  display: grid;
-  grid-template-columns: auto minmax(7.5rem, 1fr) auto;
-  gap: 0.55rem;
-  align-items: center;
-  width: auto;
-  min-width: 0;
-  margin: 0;
-  padding: 0.72rem 0 0.72rem 0.9rem;
-  border-left: 1px solid var(--line);
-}
-
-.anomaly-penalty-control > span {
-  display: grid;
-  gap: 0.1rem;
-  min-width: 0;
-}
-
-.anomaly-penalty-control strong {
-  color: var(--text);
-  font-size: 0.76rem;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.anomaly-penalty-control > span small {
-  color: var(--danger);
-  font-size: 0.84rem;
-  font-weight: 850;
-  font-variant-numeric: tabular-nums;
-}
-
-.anomaly-penalty-control > small {
-  color: var(--muted);
-  font-size: 0.68rem;
-  white-space: nowrap;
-}
-
-.anomaly-penalty-control input[type="range"] {
-  width: 100%;
-  min-height: 1.25rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  accent-color: var(--danger);
-}
-
-.anomaly-policy-note,
-.anomaly-policy-safety-note {
-  grid-column: 1 / -1;
-  margin: 0;
-  padding: 0.5rem 0 0;
-  border-top: 1px solid var(--line);
-}
-
-.anomaly-policy-safety-note {
-  padding: 0.22rem 0 0.58rem;
-  border-top: 0;
-}
-
-@media (max-width: 1040px) {
-  .anomaly-policy-rail {
-    grid-template-columns: minmax(10rem, 0.7fr) minmax(0, 1.3fr);
-  }
-
-  .anomaly-policy-heading {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    display: flex;
-    align-items: baseline;
-    gap: 0.55rem;
-    padding: 0.7rem 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .anomaly-policy-values {
-    grid-column: 1 / -1;
-    border-left: 0;
-  }
-
-  .anomaly-penalty-control {
-    grid-column: 1 / -1;
-    padding-left: 0;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-}
-
-@media (max-width: 720px) {
-  .anomaly-policy-heading {
-    display: grid;
-    gap: 0.16rem;
-    align-items: initial;
-  }
-
-  .anomaly-policy-values {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .anomaly-policy-values > div {
-    min-height: 3.6rem;
-    padding: 0.58rem 0.65rem;
-    border-top: 1px solid var(--line);
-  }
-
-  .anomaly-policy-values > div:nth-child(odd) {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  .anomaly-policy-values > div:nth-child(1),
-  .anomaly-policy-values > div:nth-child(2) {
-    border-top: 0;
-  }
-
-  .anomaly-policy-values > div:last-child {
-    grid-column: 1 / -1;
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  .anomaly-penalty-control {
-    grid-template-columns: minmax(8rem, auto) minmax(5rem, 1fr) auto;
-    gap: 0.45rem;
-    padding: 0.68rem 0;
-  }
-
-  .anomaly-policy-note,
-  .anomaly-policy-safety-note {
-    font-size: 0.7rem;
-  }
-}
 
 @media (max-width: 980px) {
   .autotrade-command-surface .autotrade-command-engine-panel {
@@ -15811,109 +15593,6 @@ a.anomaly-hub-stock-link:hover strong {
   }
 }
 
-/* Keep the policy rail control after legacy anomaly styles until those retired selectors are removed. */
-.anomaly-policy-rail .anomaly-penalty-control {
-  display: grid;
-  grid-template-columns: auto minmax(7.5rem, 1fr) auto;
-  gap: 0.55rem;
-  align-items: center;
-  width: auto;
-  min-width: 0;
-  margin: 0;
-  padding: 0.72rem 0 0.72rem 0.9rem;
-  border-top: 0;
-  border-left: 1px solid var(--line);
-}
-
-.anomaly-policy-rail .anomaly-penalty-control > span {
-  display: grid;
-  gap: 0.1rem;
-  min-width: 0;
-}
-
-.anomaly-policy-rail .anomaly-penalty-control strong {
-  color: var(--text);
-  font-size: 0.76rem;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.anomaly-policy-rail .anomaly-penalty-control > span small {
-  color: var(--danger);
-  font-size: 0.84rem;
-  font-weight: 850;
-  font-variant-numeric: tabular-nums;
-}
-
-.anomaly-policy-rail .anomaly-penalty-control > small {
-  color: var(--muted);
-  font-size: 0.68rem;
-  white-space: nowrap;
-}
-
-.anomaly-policy-rail .anomaly-penalty-control input[type="range"] {
-  width: 100%;
-  min-height: 1.25rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  accent-color: var(--danger);
-}
-
-@media (max-width: 1040px) {
-  .anomaly-policy-rail .anomaly-penalty-control {
-    grid-column: 1 / -1;
-    padding-left: 0;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-}
-
-@media (max-width: 720px) {
-  .anomaly-policy-rail .anomaly-penalty-control {
-    grid-template-columns: minmax(8rem, auto) minmax(5rem, 1fr) auto;
-    gap: 0.45rem;
-    width: auto;
-    padding: 0.68rem 0;
-  }
-}
-
-/* Shared anomaly workspace: keep candidate controls in the table rail. */
-.anomaly-policy-rail { display: block; border: 1px solid var(--line); border-radius: 0; background: transparent; }
-.anomaly-policy-heading { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.58rem 0.75rem; border-bottom: 1px solid var(--line); }
-.anomaly-policy-heading strong { font-size: 0.82rem; }
-.anomaly-policy-heading span, .anomaly-policy-settings small, .anomaly-policy-note, .anomaly-policy-safety-note { color: var(--muted); font-size: 0.72rem; }
-.anomaly-policy-settings { display: grid; grid-template-columns: minmax(0, 1fr); }
-.anomaly-policy-settings > * { display: grid; align-content: start; gap: 0.38rem; min-width: 0; padding: 0.62rem 0.75rem; border-left: 1px solid var(--line); }
-.anomaly-policy-settings > :first-child { border-left: 0; }
-.anomaly-policy-settings > * > span:first-child, .anomaly-policy-select-group > span, .anomaly-policy-window-group > span { color: var(--muted); font-size: 0.67rem; font-weight: 750; }
-.anomaly-policy-settings .anomaly-penalty-control { grid-template-columns: 1fr; width: auto; border-top: 0; }
-.anomaly-policy-settings .anomaly-penalty-control > span { display: grid; gap: 0.12rem; }
-.anomaly-policy-settings .anomaly-penalty-control > span small { color: var(--danger); font-size: 0.82rem; font-weight: 800; }
-.anomaly-policy-settings .anomaly-penalty-control > small { font-size: 0.67rem; }
-.anomaly-policy-select-group label, .anomaly-policy-window-group label { display: grid; grid-template-columns: minmax(4.6rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 0.38rem; }
-.anomaly-policy-select-group label { grid-template-columns: minmax(4.6rem, auto) minmax(4.7rem, 1fr); }
-.anomaly-policy-settings label strong { color: var(--text); font-size: 0.74rem; font-weight: 760; }
-.anomaly-policy-settings select { min-width: 0; height: 1.85rem; padding: 0.12rem 0.3rem; border: 1px solid var(--line); border-radius: 0; background: var(--surface); color: var(--text); }
-.anomaly-policy-settings input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent-strong); }
-.anomaly-policy-window-group small { white-space: nowrap; }
-.anomaly-policy-note, .anomaly-policy-safety-note { margin: 0; padding: 0.48rem 0.75rem; border-top: 1px solid var(--line); line-height: 1.5; }
-.anomaly-policy-safety-note { color: var(--text-subtle); }
-.anomaly-policy-safety-note a { color: var(--accent-strong); font-weight: 750; }
-
-@media (max-width: 1040px) {
-  .anomaly-policy-settings { grid-template-columns: minmax(0, 1fr); }
-  .anomaly-policy-settings > :nth-child(odd) { border-left: 0; }
-  .anomaly-policy-settings > :nth-child(n + 3) { border-top: 1px solid var(--line); }
-}
-
-@media (max-width: 640px) {
-  .anomaly-policy-heading { align-items: flex-start; flex-direction: column; gap: 0.2rem; }
-  .anomaly-policy-settings { grid-template-columns: 1fr; }
-  .anomaly-policy-settings > * { border-left: 0; border-top: 1px solid var(--line); }
-  .anomaly-policy-settings > :first-child { border-top: 0; }
-}
 
 /* Compact table sorting and pagination shared by the RS and anomaly screens. */
 .rs-table-sort {
@@ -16001,4 +15680,189 @@ a.anomaly-hub-stock-link:hover strong {
   .anomaly-pagination { display: grid; gap: 0.5rem; }
   .anomaly-pagination-controls { justify-content: flex-start; }
   .anomaly-page-number-group { max-width: 100%; overflow-x: auto; padding-bottom: 0.15rem; }
+}
+
+/* Shared anomaly research controls reuse the compact RS disclosure pattern. */
+.anomaly-policy-panel {
+  border-radius: 8px;
+}
+
+.anomaly-policy-body .anomaly-policy-settings,
+.anomaly-simulation-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(10rem, 0.8fr) minmax(9rem, 0.7fr);
+  gap: 0;
+}
+
+.anomaly-policy-window-group,
+.anomaly-policy-select-group,
+.anomaly-policy-settings .anomaly-penalty-control,
+.anomaly-simulation-setting-group {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.2rem 0.85rem;
+  border-left: 1px solid var(--line);
+}
+
+.anomaly-policy-window-group:first-child,
+.anomaly-simulation-setting-group:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.anomaly-policy-window-group > span,
+.anomaly-policy-select-group > span,
+.anomaly-simulation-setting-group > span:first-child {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 750;
+}
+
+.anomaly-policy-window-group .scanner-slider-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.28rem;
+}
+
+.anomaly-policy-window-group .scanner-slider-row > div,
+.anomaly-derived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.anomaly-derived-row {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.anomaly-derived-row strong {
+  color: var(--text);
+}
+
+.anomaly-policy-select-group label {
+  display: grid;
+  grid-template-columns: minmax(5.4rem, auto) minmax(5.2rem, 1fr);
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.anomaly-policy-select-group label strong,
+.anomaly-simulation-select-row strong {
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 760;
+}
+
+.anomaly-policy-select-group select,
+.anomaly-simulation-select-row select {
+  min-width: 0;
+  height: 1.85rem;
+  padding: 0.12rem 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.anomaly-policy-settings .anomaly-penalty-control {
+  grid-template-columns: 1fr;
+  margin: 0;
+}
+
+.anomaly-policy-settings input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent-strong);
+}
+
+.anomaly-simulation-settings {
+  margin-top: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.anomaly-simulation-settings-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.58rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.anomaly-simulation-settings-heading strong {
+  font-size: 0.82rem;
+}
+
+.anomaly-simulation-settings-heading span {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.anomaly-simulation-settings-grid .anomaly-simulation-setting-group {
+  padding: 0.72rem 0.8rem;
+}
+
+.anomaly-simulation-setting-group .scanner-slider-row {
+  gap: 0.38rem;
+}
+
+.anomaly-simulation-setting-group .scanner-slider-row > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.anomaly-simulation-setting-group .scanner-slider-row strong {
+  font-size: 0.74rem;
+}
+
+.anomaly-simulation-select-row {
+  display: grid;
+  grid-template-columns: minmax(4rem, auto) minmax(4.4rem, 1fr);
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.anomaly-simulation-settings .simulation-v2-score-note {
+  margin: 0;
+  padding: 0.48rem 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 920px) {
+  .anomaly-policy-body .anomaly-policy-settings,
+  .anomaly-simulation-settings-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .anomaly-policy-window-group,
+  .anomaly-policy-select-group,
+  .anomaly-policy-settings .anomaly-penalty-control,
+  .anomaly-simulation-setting-group,
+  .anomaly-policy-window-group:first-child,
+  .anomaly-simulation-setting-group:first-child {
+    padding: 0.65rem 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .anomaly-policy-window-group:first-child,
+  .anomaly-simulation-setting-group:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .anomaly-simulation-settings-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
 }

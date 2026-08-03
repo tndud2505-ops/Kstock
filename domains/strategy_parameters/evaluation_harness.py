@@ -1697,6 +1697,146 @@ def _result_evidence_count(result: dict[str, Any]) -> int:
     )
 
 
+def run_recent_window_search(
+    *,
+    observations: list[dict[str, Any]],
+    profiles: list[dict[str, Any]],
+    evaluator: ProfileEvaluator,
+    window_sessions: int = 63,
+) -> dict[str, Any]:
+    """Select the best profile on the latest complete window only.
+
+    This policy intentionally performs no validation, test, holdout, or
+    cross-fold consensus after selection. Input-window completeness and
+    deterministic profile identity remain fail-closed runtime contracts.
+    """
+
+    required_sessions = max(1, int(window_sessions))
+    ordered_sessions = sorted(
+        {
+            str(row.get("session") or row.get("date") or "")
+            for row in observations
+            if str(row.get("session") or row.get("date") or "")
+        }
+    )
+    blockers: list[dict[str, Any]] = []
+    if len(ordered_sessions) < required_sessions:
+        blockers.append(
+            {
+                "code": "recent_window_sessions_incomplete",
+                "available_sessions": len(ordered_sessions),
+                "required_sessions": required_sessions,
+            }
+        )
+    if not profiles:
+        blockers.append({"code": "recent_window_profiles_missing"})
+    selected_sessions = ordered_sessions[-required_sessions:]
+    if blockers:
+        return {
+            "status": "needs_evidence",
+            "selection_mode": "latest_window_best",
+            "window": {
+                "required_session_count": required_sessions,
+                "available_session_count": len(ordered_sessions),
+                "sessions": selected_sessions,
+            },
+            "selected_profile_id": None,
+            "selected_profile_payload": None,
+            "selected_profile_fingerprint": None,
+            "selected_result": None,
+            "baseline_profile_id": None,
+            "baseline_profile_payload": None,
+            "baseline_profile_fingerprint": None,
+            "baseline_result": None,
+            "evaluated_candidate_count": 0,
+            "top_results": [],
+            "post_selection_validation_performed": False,
+            "validation_sessions": [],
+            "test_sessions": [],
+            "consensus_required": False,
+            "blockers": blockers,
+        }
+
+    rows = _rows_for_sessions(observations, set(selected_sessions))
+    baseline_profile = next(
+        (profile for profile in profiles if not profile.get("mutation_paths")),
+        profiles[0],
+    )
+    evaluated: list[tuple[tuple[float, float, float, int, str], dict[str, Any]]] = []
+    baseline_result: dict[str, Any] | None = None
+    baseline_fingerprint = _profile_fingerprint(baseline_profile)
+    for profile in profiles:
+        result = evaluator(rows, profile)
+        profile_id = str(profile.get("profile_id") or "unnamed")
+        profile_fingerprint = _profile_fingerprint(profile)
+        if profile_fingerprint == baseline_fingerprint:
+            baseline_result = deepcopy(result)
+        selection_key = (
+            _number(result.get("objective"), -1e12),
+            _number(result.get("cumulative_return_pct"), -1e12),
+            _number(result.get("max_drawdown_pct"), -1e12),
+            _result_evidence_count(result),
+            profile_id,
+        )
+        evaluated.append(
+            (
+                selection_key,
+                {
+                    "profile_id": profile_id,
+                    "profile_fingerprint": profile_fingerprint,
+                    "profile": profile,
+                    "result": result,
+                },
+            )
+        )
+    evaluated.sort(key=lambda item: item[0], reverse=True)
+    selected = evaluated[0][1]
+    return {
+        "status": "selected",
+        "selection_mode": "latest_window_best",
+        "objective": "maximum_existing_shortterm_objective",
+        "window": {
+            "required_session_count": required_sessions,
+            "available_session_count": len(ordered_sessions),
+            "sessions": selected_sessions,
+            "start_session": selected_sessions[0],
+            "end_session": selected_sessions[-1],
+        },
+        "selected_profile_id": selected["profile_id"],
+        "selected_profile_payload": deepcopy(selected["profile"]),
+        "selected_profile_fingerprint": selected["profile_fingerprint"],
+        "selected_result": deepcopy(selected["result"]),
+        "baseline_profile_id": str(
+            baseline_profile.get("profile_id") or "unnamed"
+        ),
+        "baseline_profile_payload": deepcopy(baseline_profile),
+        "baseline_profile_fingerprint": baseline_fingerprint,
+        "baseline_result": baseline_result,
+        "evaluated_candidate_count": len(evaluated),
+        "top_results": [
+            {
+                "rank": rank,
+                "profile_id": item[1]["profile_id"],
+                "profile_fingerprint": item[1]["profile_fingerprint"],
+                "objective": _number(item[1]["result"].get("objective")),
+                "cumulative_return_pct": item[1]["result"].get(
+                    "cumulative_return_pct"
+                ),
+                "max_drawdown_pct": item[1]["result"].get(
+                    "max_drawdown_pct"
+                ),
+                "trade_count": item[1]["result"].get("trade_count"),
+            }
+            for rank, item in enumerate(evaluated[:5], 1)
+        ],
+        "post_selection_validation_performed": False,
+        "validation_sessions": [],
+        "test_sessions": [],
+        "consensus_required": False,
+        "blockers": [],
+    }
+
+
 def run_walk_forward_search(
     *,
     observations: list[dict[str, Any]],

@@ -61,6 +61,9 @@ export type PublicStockDetail = {
   signal_state?: string | null;
   ma_status?: string | null;
   pattern_name?: string | null;
+  primary_chart_state?: string | null;
+  chart_conditions?: string[];
+  pattern_score?: number | null;
   total_score?: number | null;
   rs_score?: number | null;
   quality_score?: number | null;

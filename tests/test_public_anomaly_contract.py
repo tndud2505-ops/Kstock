@@ -251,7 +251,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("ShortSaleGuidePanel", methodology_content)
         self.assertIn("대차잔고 상위 200종목 중", methodology_content)
         self.assertIn("최대 감점", shared_content)
-        self.assertIn('maxPenalty={parameterDefaultsQuery.data?.anomaly.max_penalty}', page_content)
+        self.assertIn('maxPenalty={parameterDefaults?.anomaly.max_penalty}', page_content)
+        self.assertIn("anomalySettingsFromScoreParameters", page_content)
+        self.assertIn("profileFingerprint={anomalyProfileFingerprint}", page_content)
         self.assertIn("universeRows={scannerQuery.data?.rows || []}", page_content)
 
     def test_public_anomaly_types_match_the_rest_only_contract(self) -> None:
@@ -325,8 +327,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertNotIn("row.short_balance_ratio", workspace)
         self.assertNotIn("row.net_short_balance_ratio", workspace)
         self.assertNotIn("row.net_short_balance_change_5d_pct", workspace)
-        self.assertIn("row.anomaly_risk_score", workspace)
-        self.assertIn("row.anomaly_risk_coverage_ratio", workspace)
+        self.assertIn("computePublicAnomalyRiskMetrics(row, settings)", workspace)
+        self.assertIn("computed.coverageRatio * 100", workspace)
         self.assertNotIn("anomaly-weight-controls", workspace)
         self.assertNotIn("updateRiskWeight", workspace)
         self.assertNotIn("PublicAnomalyNewsRow", workspace)
@@ -350,28 +352,27 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("anomaly-hub-table-shell", local_css)
         self.assertIn("position: sticky", public_css)
         self.assertIn("position: sticky", local_css)
-        self.assertIn('className="anomaly-policy-rail"', workspace)
+        self.assertIn('className="scanner-user-score-panel rs-score-panel anomaly-policy-panel"', workspace)
         self.assertIn('className="anomaly-policy-settings"', workspace)
         self.assertNotIn('className="anomaly-score-overview"', workspace)
         self.assertNotIn('className="anomaly-score-settings"', workspace)
         for stylesheet in (public_css, local_css):
-            self.assertIn(".anomaly-policy-rail", stylesheet)
+            self.assertIn(".anomaly-policy-panel", stylesheet)
             self.assertIn(".anomaly-policy-settings", stylesheet)
-            self.assertIn(".anomaly-policy-rail .anomaly-penalty-control", stylesheet)
+            self.assertIn(".anomaly-policy-settings .anomaly-penalty-control", stylesheet)
         self.assertIn('"ka20068"', methodology)
         self.assertIn("공매도 대기수량과 같은 값이 아닙니다.", methodology)
 
-    def test_public_anomaly_workspace_exposes_only_max_penalty_control_and_raw_observations(self) -> None:
+    def test_public_anomaly_workspace_exposes_shared_research_controls_and_raw_observations(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         simulation = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
 
         for expected in (
-            "공매도·대차 반영 설정",
-            "순보유잔고",
-            "최종점수에서 제외",
+            "공매도·대차 산식 설정",
+            "기간별 중요도",
             "최대 감점",
-            "실매매·주문 설정을 바꾸지 않습니다.",
-            "시뮬레이션에서 검증하기",
+            "실매매 미적용",
+            "배포 기본값으로 초기화",
             "원자료 우선 보기",
             "당일 공매도",
             "20일 공매도",
@@ -380,17 +381,13 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "anomaly_sort",
         ):
             self.assertIn(expected, workspace)
-        for removed_control in (
-            'aria-label="공매도 흐름 비중"',
-            'aria-label="당일 공매도 흐름 비중"',
-            'aria-label="5일 공매도 흐름 비중"',
-            'aria-label="공매도·대차 위험 구간 민감도"',
-        ):
-            self.assertNotIn(removed_control, workspace)
-        self.assertNotIn("anomalySettings.shortFlowWeight", simulation)
-        self.assertNotIn("anomalySettings.shortTodayWeight", simulation)
-        self.assertNotIn("anomalySettings.shortFiveDayWeight", simulation)
-        self.assertNotIn("anomalySettings.riskRangeScale", simulation)
+        self.assertIn('aria-label="공매도 흐름 비중"', workspace)
+        self.assertIn('aria-label={`${label} 공매도 비중`}', workspace)
+        self.assertIn('aria-label="공매도·대차 위험 구간 민감도"', workspace)
+        self.assertIn("anomalySettings.shortFlowWeight", simulation)
+        self.assertIn("anomalySettings.shortTodayWeight", simulation)
+        self.assertIn("anomalySettings.shortFiveDayWeight", simulation)
+        self.assertIn("anomalySettings.riskRangeScale", simulation)
 
     def test_rs_and_anomaly_tables_use_direct_column_sorting_and_numbered_pages(self) -> None:
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")

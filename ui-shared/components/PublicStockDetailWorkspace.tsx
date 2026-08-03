@@ -92,6 +92,13 @@ function eventHeadline(item: PublicStockEventItem) {
   return meaningfulEventText(item.title) || meaningfulEventText(item.summary);
 }
 
+function formatDetailMetricParts(parts: Array<{ label: string; value: number | null | undefined; digits?: number }>) {
+  const visibleParts = parts.flatMap(({ label, value, digits = 1 }) =>
+    numberValue(value) === null ? [] : [`${label} ${formatNumber(value, digits)}`],
+  );
+  return visibleParts.length ? visibleParts.join(" · ") : null;
+}
+
 function EventGroupSection({
   title,
   items,
@@ -208,6 +215,60 @@ export function PublicStockDetailWorkspace({
     if (chartDataReady) subrailItems.push(`가격 자료 ${formatInteger(completeCandles.length)}개`);
   }
 
+  const calculationRows = detail
+    ? [
+        numberValue(detail.total_score) !== null || numberValue(detail.rs_score) !== null || numberValue(detail.quality_score) !== null
+          ? {
+              key: "score",
+              label: "종합",
+              value: numberValue(detail.total_score) !== null ? formatNumber(detail.total_score, 1) : "—",
+              detail: formatDetailMetricParts([
+                { label: "RS", value: detail.rs_score },
+                { label: "안정성", value: detail.quality_score },
+              ]),
+            }
+          : null,
+        detail.pattern_name || detail.primary_chart_state || numberValue(detail.pattern_score) !== null || numberValue(detail.gap20) !== null
+          ? {
+              key: "pattern",
+              label: "차트",
+              value: labelForPattern(detail.primary_chart_state || detail.pattern_name) || "미분류",
+              detail: [
+                formatDetailMetricParts([
+                  { label: "유형점수", value: detail.pattern_score },
+                  { label: "20일선", value: detail.gap20, digits: 2 },
+                ]),
+                detail.chart_conditions?.map(formatPublicChartCondition).filter(Boolean).join(" · ") || null,
+              ].filter(Boolean).join(" · ") || "추가 조건 미관측",
+            }
+          : null,
+        numberValue(detail.quality_score) !== null || numberValue(detail.atr) !== null || numberValue(detail.vol_ratio) !== null || numberValue(detail.gap60) !== null
+          ? {
+              key: "stability",
+              label: "안정성",
+              value: numberValue(detail.quality_score) !== null ? formatNumber(detail.quality_score, 1) : "—",
+              detail: [
+                formatDetailMetricParts([
+                  { label: "ATR", value: detail.atr, digits: 2 },
+                  { label: "거래량", value: detail.vol_ratio, digits: 2 },
+                ]),
+                numberValue(detail.gap60) !== null ? `60일선과 거리 ${formatNumber(detail.gap60, 2)} · 멀수록 과열/이탈` : null,
+              ].filter(Boolean).join(" · ") || "추가 안정성 자료 미관측",
+            }
+          : null,
+        numberValue(detail.anomaly_risk_penalty) !== null || numberValue(detail.anomaly_risk_score) !== null
+          ? {
+              key: "anomaly",
+              label: "공매도·대차",
+              value: numberValue(detail.anomaly_risk_score) !== null ? `${formatNumber(detail.anomaly_risk_score, 1)}/100` : "미관측",
+              detail: (numberValue(detail.anomaly_risk_penalty) ?? 0) > 0
+                ? `적용 감점 -${formatNumber(detail.anomaly_risk_penalty, 1)}점${detail.anomaly_as_of_date ? ` · 기준일 ${detail.anomaly_as_of_date}` : ""}`
+                : "원자료 미관측 · 감점 미적용",
+            }
+          : null,
+      ].filter((row): row is { key: string; label: string; value: string; detail: string | null } => Boolean(row))
+    : [];
+
   if (!code) {
     return (
       <div className="page-grid">
@@ -237,6 +298,25 @@ export function PublicStockDetailWorkspace({
         ) : (
           <>
             <StockDetailMetricsGrid items={metricItems} />
+            {calculationRows.length ? (
+              <section className="stock-detail-calculation-panel" aria-label="계산 근거">
+                <div className="stock-detail-calculation-head">
+                  <strong>계산 근거</strong>
+                  <span>검색 표의 보조 수치를 상세에서 확인합니다.</span>
+                </div>
+                <div className="stock-detail-calculation-list">
+                  {calculationRows.map((row) => (
+                    <div className="stock-detail-calculation-row" key={row.key}>
+                      <strong>{row.label}</strong>
+                      <div>
+                        <strong className="stock-detail-calculation-value">{row.value}</strong>
+                        {row.detail ? <p>{row.detail}</p> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
             {chartDataReady ? <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} /> : null}
             <div className="stock-detail-desktop-extra">
               <div className="stock-detail-subrail">

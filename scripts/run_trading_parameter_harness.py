@@ -28,6 +28,7 @@ from domains.strategy_parameters.evaluation_harness import (
     evaluate_longterm_profile,
     evaluate_shared_deployment_profile,
     evaluate_shortterm_profile,
+    run_recent_window_search,
     run_walk_forward_search,
 )
 from domains.strategy_parameters.profile_search import (
@@ -673,6 +674,285 @@ def _lane_provenance(
     }
 
 
+def _recent_weight_profiles(
+    profiles: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    target_path = "shortterm.scoring.final.outer_weights"
+    return [
+        profile
+        for profile in profiles
+        if not profile.get("mutation_paths")
+        or list(profile.get("mutation_paths") or []) == [target_path]
+    ]
+
+
+def _run_recent_window_weight_harness(
+    *,
+    config: dict[str, Any],
+    short_observations: list[dict[str, Any]],
+    short_profiles: list[dict[str, Any]],
+    short_evaluator: Any,
+) -> dict[str, Any]:
+    selection = config["evaluation"]["selection"]
+    window_sessions = max(1, int(selection.get("window_sessions") or 63))
+    weight_profiles = _recent_weight_profiles(short_profiles)
+    recent = run_recent_window_search(
+        observations=short_observations,
+        profiles=weight_profiles,
+        evaluator=short_evaluator,
+        window_sessions=window_sessions,
+    )
+    selection_ready = recent.get("status") == "selected"
+    shortterm_base = (
+        deepcopy(recent["selected_profile_payload"])
+        if selection_ready
+        else build_default_shortterm_profile(config)
+    )
+    longterm_base = build_default_longterm_profile(config)
+    shared_profile = build_allocation_search_profiles(config)[0]
+    exact_deployment = _exact_shared_deployment_profiles(
+        shortterm_base=shortterm_base,
+        longterm_base=longterm_base,
+        shared_profile=shared_profile,
+    )
+    selection_contract = {
+        "mode": "latest_63_session_best",
+        "window_sessions": window_sessions,
+        "profile_scope": "shortterm_outer_weights_only",
+        "objective": str(
+            selection.get("objective")
+            or "existing_shortterm_objective"
+        ),
+        "post_selection_validation": False,
+        "validation_sessions": 0,
+        "test_sessions": 0,
+        "consensus_required": False,
+        "longterm_policy": "checked_in_default_retained",
+    }
+    recent_sessions = set((recent.get("window") or {}).get("sessions") or [])
+    evidence_rows = [
+        row
+        for row in short_observations
+        if str(row.get("session") or row.get("date") or "")
+        in recent_sessions
+    ]
+    config_fingerprint = canonical_fingerprint(config)
+    evidence_fingerprint = canonical_fingerprint(
+        {
+            "selection_contract": selection_contract,
+            "window": recent.get("window"),
+            "observations": evidence_rows,
+        }
+    )
+    selection_blockers = [
+        dict(blocker)
+        for blocker in list(recent.get("blockers") or [])
+        if isinstance(blocker, dict)
+    ]
+    lanes: dict[str, dict[str, Any]] = {}
+    for scope in ("shortterm", "longterm"):
+        profile = exact_deployment["lanes"][scope]
+        profile_fingerprint = exact_deployment["lane_fingerprints"][scope]
+        lanes[scope] = {
+            "scope": scope,
+            "status": (
+                "recent_window_selected"
+                if selection_ready and scope == "shortterm"
+                else "checked_in_default_retained"
+                if selection_ready
+                else "rejected"
+            ),
+            "shadow_eligible": selection_ready,
+            "auto_live_allowed": selection_ready,
+            "blockers": [] if selection_ready else selection_blockers,
+            "auto_live_blockers": [] if selection_ready else selection_blockers,
+            "profile_id": str(profile.get("profile_id") or scope),
+            "profile_payload": profile,
+            "profile_fingerprint": profile_fingerprint,
+            "baseline_profile_id": recent.get("baseline_profile_id"),
+            "baseline_profile_fingerprint": recent.get(
+                "baseline_profile_fingerprint"
+            ),
+            "shared_deployment_profile_fingerprint": exact_deployment[
+                "fingerprint"
+            ],
+            "shared_deployment_components": deepcopy(
+                exact_deployment["components"]
+            ),
+            "metrics": (
+                {
+                    "selection_mode": selection_contract["mode"],
+                    "window": deepcopy(recent.get("window") or {}),
+                    "selected_result": deepcopy(
+                        recent.get("selected_result") or {}
+                    ),
+                    "post_selection_validation_performed": False,
+                }
+                if scope == "shortterm"
+                else {
+                    "selection_mode": "checked_in_default_retained",
+                    "post_selection_validation_performed": False,
+                }
+            ),
+            "provenance": {
+                "config_fingerprint": config_fingerprint,
+                "evidence_fingerprint": evidence_fingerprint,
+            },
+        }
+    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    promotion_artifact = build_atomic_promotion_decision(
+        policy_key=config["policy_key"],
+        generated_at=generated_at,
+        config_fingerprint=config_fingerprint,
+        shortterm=lanes["shortterm"],
+        longterm=lanes["longterm"],
+        selection_contract=selection_contract,
+    )
+    automatic_promotion = {
+        "status": promotion_artifact["status"],
+        "live_apply_allowed": promotion_artifact["live_apply_allowed"],
+        "blockers": [
+            *promotion_artifact["blockers"],
+            *promotion_artifact["auto_live_blockers"],
+        ],
+        "config_fingerprint": config_fingerprint,
+        "evidence_fingerprint": evidence_fingerprint,
+        "selection_contract": selection_contract,
+        "shared_anomaly_profile_required": promotion_artifact[
+            "shared_anomaly_profile_required"
+        ],
+        "shared_anomaly_profile_fingerprint": promotion_artifact[
+            "shared_anomaly_profile_fingerprint"
+        ],
+        "shared_allocation_profile_required": promotion_artifact[
+            "shared_allocation_profile_required"
+        ],
+        "shared_allocation_profile_fingerprint": promotion_artifact[
+            "shared_allocation_profile_fingerprint"
+        ],
+        "shared_daily_overlay_profile_required": promotion_artifact[
+            "shared_daily_overlay_profile_required"
+        ],
+        "shared_daily_overlay_profile_fingerprint": promotion_artifact[
+            "shared_daily_overlay_profile_fingerprint"
+        ],
+        "shared_deployment_profile_required": promotion_artifact[
+            "shared_deployment_profile_required"
+        ],
+        "shared_deployment_profile_fingerprint": promotion_artifact[
+            "shared_deployment_profile_fingerprint"
+        ],
+        "shared_deployment_components": promotion_artifact[
+            "shared_deployment_components"
+        ],
+        "lanes": {
+            scope: {
+                "eligible": bool(lane["auto_live_allowed"]),
+                "selected_profile": lane["profile_payload"],
+                "selected_profile_fingerprint": lane["profile_fingerprint"],
+                "status": lane["status"],
+                "blockers": lane["blockers"],
+                "auto_live_blockers": lane["auto_live_blockers"],
+                "metrics": lane["metrics"],
+            }
+            for scope, lane in lanes.items()
+        },
+    }
+    selected_profile = recent.get("selected_profile_payload") or {}
+    return {
+        "schema_version": 1,
+        "generated_at": generated_at,
+        "status": "selected" if selection_ready else "needs_evidence",
+        "live_apply_allowed": promotion_artifact["live_apply_allowed"],
+        "promotion_allowed": promotion_artifact["promotion_allowed"],
+        "config_policy_key": config["policy_key"],
+        "config_fingerprint": config_fingerprint,
+        "evidence_fingerprints": {
+            "combined": evidence_fingerprint,
+            "shortterm": evidence_fingerprint,
+            "longterm": None,
+        },
+        "selection_contract": selection_contract,
+        "selected_weights": deepcopy(selected_profile.get("outer_weights")),
+        "profile_counts": {
+            "shortterm": len(weight_profiles),
+            "longterm": 1,
+            "shared_allocation": 1,
+        },
+        "search_strategy": {
+            "mode": "bounded_outer_weight_grid",
+            "post_selection_validation": False,
+        },
+        "evidence_counts": {
+            "shortterm_observations": len(evidence_rows),
+            "longterm_observations": 0,
+        },
+        "evidence_input_coverage": {
+            "shortterm": {
+                "session_count": len(recent_sessions),
+                "required_session_count": window_sessions,
+            },
+            "longterm": {"policy": "checked_in_default_retained"},
+        },
+        "evidence_limitations": {
+            "shortterm": [
+                {
+                    "code": "post_selection_validation_intentionally_disabled",
+                    "blocks_selection": False,
+                }
+            ],
+            "longterm": [],
+        },
+        "evidence_contract": {
+            "shortterm": {
+                "complete": selection_ready,
+                "window_sessions": window_sessions,
+            },
+            "longterm": {
+                "complete": True,
+                "policy": "checked_in_default_retained",
+            },
+        },
+        "promotion_blockers": automatic_promotion["blockers"],
+        "automatic_promotion": automatic_promotion,
+        "promotion_artifact": promotion_artifact,
+        "searched_parameter_paths": [
+            "shortterm.scoring.final.outer_weights"
+        ],
+        "parameter_consumer_trace": build_consumer_trace(),
+        "parameter_effectiveness": {
+            "shortterm": {
+                "status": "bounded_weight_grid_evaluated"
+                if selection_ready
+                else "needs_evidence"
+            },
+            "longterm": {"status": "checked_in_default_retained"},
+            "shared_allocation": {"status": "checked_in_default_retained"},
+        },
+        "shortterm": recent,
+        "longterm": {
+            "status": "checked_in_default_retained",
+            "selected_profile_id": exact_deployment["lanes"]["longterm"].get(
+                "profile_id"
+            ),
+            "selected_profile_payload": exact_deployment["lanes"]["longterm"],
+        },
+        "shared_allocation": {
+            "status": "checked_in_default_retained",
+            "promotion_ready": selection_ready,
+            "promotion_blockers": [] if selection_ready else selection_blockers,
+        },
+        "safety": {
+            "real_account_touched": False,
+            "orders_sent": False,
+            "deployment_performed": False,
+            "forced_buy_enabled": False,
+            "anomaly_forced_sell_enabled": False,
+            "broker_order_gates_unchanged": True,
+        },
+    }
+
+
 def run_harness(
     payload: dict[str, Any],
     *,
@@ -755,6 +1035,17 @@ def run_harness(
             observations,
             profile,
             account_replay_evidence=short_account_evidence,
+        )
+
+    selection_mode = str(
+        evaluation.get("selection", {}).get("mode") or "walk_forward_oos"
+    )
+    if selection_mode == "latest_63_session_best":
+        return _run_recent_window_weight_harness(
+            config=config,
+            short_observations=short_observations,
+            short_profiles=short_profiles,
+            short_evaluator=short_evaluator,
         )
 
     def long_evaluator(
@@ -1371,7 +1662,7 @@ def main() -> int:
             ensure_ascii=False,
         )
     )
-    return 0 if report["status"] == "validated" else 2
+    return 0 if report["status"] in {"selected", "validated"} else 2
 
 
 if __name__ == "__main__":

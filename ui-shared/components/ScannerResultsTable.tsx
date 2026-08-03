@@ -69,6 +69,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   mobilePrimaryLabel,
   renderMobileSecondaryMetric,
   mobileSecondaryLabel,
+  renderMobileExplanation,
   renderMobileDetailHref,
   renderMobileDetailLink,
   trailingColumns = [],
@@ -95,6 +96,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   mobilePrimaryLabel?: ReactNode;
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileSecondaryLabel?: ReactNode;
+  renderMobileExplanation?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
   trailingColumns?: Array<TrailingColumn<T>>;
@@ -137,6 +139,12 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
                 </div>
               </div>
+              {renderMobileExplanation ? (
+                <details className="mobile-result-explanation">
+                  <summary>설명 보기</summary>
+                  <div className="mobile-result-explanation-body">{renderMobileExplanation(row, normalized)}</div>
+                </details>
+              ) : null}
             </article>
           );
         })}

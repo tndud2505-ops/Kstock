@@ -66,6 +66,12 @@ export type PublicParameterDefaults = {
   anomaly: {
     risk_scoring_version: string;
     max_penalty: number;
+    score_parameters?: {
+      short_today_weight: number;
+      short_5d_weight: number;
+      short_flow_weight: number;
+      risk_range_scale: number;
+    };
     public_fields: string[];
   };
   public_scope: {

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from domains.risk.premarket_parameter_policy import (  # noqa: E402
+    build_public_anomaly_score_parameters,
     build_public_parameter_defaults,
     load_premarket_parameter_config,
 )
@@ -243,6 +244,9 @@ def _apply_runtime_profile(
         field: longterm[field] for field in longterm_trade_fields
     }
     result["anomaly"]["max_penalty"] = float(shortterm["max_penalty"])
+    result["anomaly"]["score_parameters"] = (
+        build_public_anomaly_score_parameters(shortterm["anomaly_parameters"])
+    )
     return result
 
 

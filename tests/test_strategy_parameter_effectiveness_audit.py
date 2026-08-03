@@ -17,6 +17,10 @@ from domains.strategy_parameters.profile_search import (
     build_default_longterm_profile,
     build_default_shortterm_profile,
 )
+from domains.strategy_parameters.runtime_profile import (
+    build_runtime_profile_from_harness,
+    lane_profile,
+)
 from scripts.run_trading_parameter_harness import run_harness
 
 
@@ -330,7 +334,7 @@ def test_harness_fails_closed_without_observations() -> None:
     assert report["status"] == "needs_evidence"
     assert report["promotion_allowed"] is False
     assert report["shortterm"]["selected_profile_id"] is None
-    assert report["longterm"]["selected_profile_id"] is None
+    assert report["longterm"]["status"] == "checked_in_default_retained"
     assert report["safety"]["orders_sent"] is False
     assert report["parameter_consumer_trace"] == build_consumer_trace()
     automatic = report["automatic_promotion"]
@@ -339,19 +343,80 @@ def test_harness_fails_closed_without_observations() -> None:
     assert automatic["lanes"]["longterm"]["eligible"] is False
     assert len(automatic["config_fingerprint"]) == 64
     assert len(automatic["evidence_fingerprint"]) == 64
-    assert automatic["lanes"]["shortterm"]["selected_profile"] is None
+    assert automatic["lanes"]["shortterm"]["eligible"] is False
+    assert report["selection_contract"] == {
+        "mode": "latest_63_session_best",
+        "window_sessions": 63,
+        "profile_scope": "shortterm_outer_weights_only",
+        "objective": "recent_window_net_return_with_drawdown_and_activity_penalties",
+        "post_selection_validation": False,
+        "validation_sessions": 0,
+        "test_sessions": 0,
+        "consensus_required": False,
+        "longterm_policy": "checked_in_default_retained",
+    }
     blocker_codes = {
         str(row["code"])
         for row in report["promotion_blockers"]
     }
-    assert "shortterm_no_observations" in blocker_codes
-    assert "longterm_no_observations" in blocker_codes
-    assert (
-        report["evidence_input_coverage"]["shortterm"][
-            "rs_raw_components"
-        ]["complete_observations"]
-        == 0
+    assert "recent_window_sessions_incomplete" in blocker_codes
+    assert report["evidence_input_coverage"]["shortterm"]["session_count"] == 0
+
+
+def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    baseline = build_default_shortterm_profile(config)
+    winner = deepcopy(baseline)
+    winner["profile_id"] = "recent-weight-winner"
+    winner["mutation_paths"] = ["shortterm.scoring.final.outer_weights"]
+    winner["outer_weights"] = {
+        "rs": 65.0,
+        "pattern": 15.0,
+        "quality": 20.0,
+    }
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: [deepcopy(baseline), deepcopy(winner)],
     )
+
+    def evaluate_recent(rows, profile, **_kwargs):
+        is_winner = profile["outer_weights"]["rs"] == 65.0
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 10.0 if is_winner else 1.0,
+            "cumulative_return_pct": 8.0 if is_winner else 0.5,
+            "max_drawdown_pct": -4.0 if is_winner else -2.0,
+            "trade_count": len(rows),
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_profile",
+        evaluate_recent,
+    )
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+
+    report = run_harness({"shortterm_observations": observations})
+    runtime = build_runtime_profile_from_harness(
+        report,
+        config=config,
+        session_date="2026-08-03",
+        generated_at="2026-08-03T08:20:00+09:00",
+    )
+
+    assert report["status"] == "selected"
+    assert report["live_apply_allowed"] is True
+    assert report["selected_weights"] == winner["outer_weights"]
+    assert report["shortterm"]["post_selection_validation_performed"] is False
+    assert runtime["status"] == "recent_window_best_applied"
+    assert lane_profile(runtime, "shortterm")["outer_weights"] == winner[
+        "outer_weights"
+    ]
+    assert runtime["selection_contract"]["post_selection_validation"] is False
 
 
 def test_harness_cli_bootstraps_repository_imports_without_pythonpath() -> None:
@@ -416,6 +481,13 @@ def _complete_optimizer_evidence(profile_id: str) -> dict:
 
 
 def _stub_harness_search_and_promotion(monkeypatch, captured: list[dict]) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    config["evaluation"]["selection"]["mode"] = "walk_forward_oos"
+    monkeypatch.setattr(
+        harness_module,
+        "load_premarket_parameter_config",
+        lambda: deepcopy(config),
+    )
     monkeypatch.setattr(
         harness_module,
         "build_shortterm_search_profiles",
@@ -610,6 +682,7 @@ def test_internal_optimizer_can_reach_atomic_live_apply_without_external_success
     monkeypatch,
 ) -> None:
     config = deepcopy(harness_module.load_premarket_parameter_config())
+    config["evaluation"]["selection"]["mode"] = "walk_forward_oos"
     for lane in ("shortterm", "longterm"):
         config["evaluation"]["walk_forward"][lane] = {
             "training_sessions": 1,

@@ -8,7 +8,10 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from domains.anomaly.scoring_policy import normalize_anomaly_risk_weights
+from domains.anomaly.scoring_policy import (
+    normalize_anomaly_risk_weights,
+    normalize_anomaly_score_parameters,
+)
 
 
 DEFAULT_CONFIG_PATH = (
@@ -934,7 +937,10 @@ def _resolve_runtime_profile(
         validated_fallback = bool(validated.get("fallback_used"))
         automatic_ready = bool(
             not validated_fallback
-            and validated.get("status") == "auto_validated_applied"
+            and validated.get("status") in {
+                "auto_validated_applied",
+                "recent_window_best_applied",
+            }
             and validation.get("live_apply_allowed") is True
             and atomic.get("status") == "applied"
             and atomic.get("all_runtime_parameters_present") is True
@@ -1020,7 +1026,10 @@ def _daily_overlay_parameter_source(
             "weekly_overlay_lane_payload_mismatch"
         )
         return defaults, provenance
-    if str(runtime_profile.get("status") or "") != "auto_validated_applied":
+    if str(runtime_profile.get("status") or "") not in {
+        "auto_validated_applied",
+        "recent_window_best_applied",
+    }:
         provenance["fallback_reasons"].append(
             "weekly_overlay_runtime_profile_not_validated"
         )
@@ -2012,6 +2021,48 @@ def build_premarket_parameter_policy(
     }
 
 
+def build_public_anomaly_score_parameters(
+    parameters: dict[str, Any] | None,
+) -> dict[str, float]:
+    """Project a validated runtime anomaly profile into the public flat contract."""
+    normalized = normalize_anomaly_score_parameters(parameters)
+    windows = normalized["short_window_weights"]
+    composite = normalized["composite_weights"]
+    short_start = float(normalized["short_ratio_risk_start_pct"])
+    loan_start = float(normalized["loan_change_risk_start_pct"])
+    if not math.isclose(short_start, 10.0, abs_tol=0.001) or not math.isclose(
+        loan_start,
+        10.0,
+        abs_tol=0.001,
+    ):
+        raise ValueError("public anomaly risk range scale requires fixed 10% starts.")
+    short_scale = (
+        float(normalized["short_ratio_risk_full_pct"]) - short_start
+    ) / 30.0
+    loan_scale = (
+        float(normalized["loan_change_risk_full_pct"]) - loan_start
+    ) / 40.0
+    if not math.isclose(short_scale, loan_scale, abs_tol=0.001):
+        raise ValueError("public anomaly risk ranges must use one shared scale.")
+    allowed_scales = (0.8, 1.0, 1.2)
+    scale = next(
+        (
+            candidate
+            for candidate in allowed_scales
+            if math.isclose(short_scale, candidate, abs_tol=0.001)
+        ),
+        None,
+    )
+    if scale is None:
+        raise ValueError("public anomaly risk range scale is unsupported.")
+    return {
+        "short_today_weight": round(float(windows["short_today"]), 4),
+        "short_5d_weight": round(float(windows["short_5d"]), 4),
+        "short_flow_weight": round(float(composite["short_flow"]), 4),
+        "risk_range_scale": scale,
+    }
+
+
 def build_public_parameter_defaults(
     *,
     config: dict[str, Any] | None = None,
@@ -2061,6 +2112,9 @@ def build_public_parameter_defaults(
         "anomaly": {
             "risk_scoring_version": "short-loan-composite-risk-v2",
             "max_penalty": policy["anomaly_risk_weights"]["max_penalty"],
+            "score_parameters": build_public_anomaly_score_parameters(
+                policy["anomaly"]["defaults"]
+            ),
             "public_fields": policy["anomaly"]["public_fields"],
         },
         "allocation": {

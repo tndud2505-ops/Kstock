@@ -77,6 +77,19 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     shortterm["quality_parameters"]["volume_weight"] = 40
     shortterm["minimum_total_score"] = 52
     shortterm["max_penalty"] = 7.0
+    shortterm["anomaly_parameters"]["short_window_weights"] = {
+        "today": 60,
+        "five_day": 30,
+        "twenty_day": 10,
+    }
+    shortterm["anomaly_parameters"]["composite_weights"] = {
+        "short_flow": 90,
+        "loan_balance": 10,
+    }
+    shortterm["anomaly_parameters"]["short_ratio_risk_start_pct"] = 10
+    shortterm["anomaly_parameters"]["short_ratio_risk_full_pct"] = 46
+    shortterm["anomaly_parameters"]["loan_change_risk_start_pct"] = 10
+    shortterm["anomaly_parameters"]["loan_change_risk_full_pct"] = 58
     longterm["profile_id"] = "test-longterm-runtime"
     longterm["outer_weights"] = {
         "industry_turnaround": 55,
@@ -149,9 +162,16 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     assert exported["longterm"]["trade"]["watch_score"] == 56
     assert exported["longterm"]["trade"]["maximum_positions"] == 8
     assert exported["anomaly"]["max_penalty"] == 7.0
+    assert exported["anomaly"]["score_parameters"] == {
+        "short_today_weight": 60.0,
+        "short_5d_weight": 30.0,
+        "short_flow_weight": 90.0,
+        "risk_range_scale": 1.2,
+    }
     assert set(exported["anomaly"]) == {
         "risk_scoring_version",
         "max_penalty",
+        "score_parameters",
         "public_fields",
     }
     validate_public_parameter_defaults(exported)
@@ -267,6 +287,12 @@ def test_checked_in_artifact_matches_safe_automatic_fallback_default() -> None:
     assert persisted["longterm"]["score"]["industry_turnaround_weight"] == 60
     assert persisted["longterm"]["score"]["stock_recovery_weight"] == 25
     assert persisted["longterm"]["score"]["liquidity_stability_weight"] == 15
+    assert persisted["anomaly"]["score_parameters"] == {
+        "short_today_weight": 50.0,
+        "short_5d_weight": 30.0,
+        "short_flow_weight": 85.0,
+        "risk_range_scale": 1.0,
+    }
 
 
 def test_static_export_paths_publish_the_same_parameter_profile() -> None:

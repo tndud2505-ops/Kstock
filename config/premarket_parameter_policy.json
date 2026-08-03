@@ -391,7 +391,11 @@
       "metrics": ["net_return", "benchmark_excess_return", "max_drawdown", "turnover", "fold_stability", "target_tracking_error"]
     },
     "selection": {
-      "objective": "out_of_sample_net_return_with_drawdown_stability_and_activity_constraints",
+      "mode": "latest_63_session_best",
+      "window_sessions": 63,
+      "profile_scope": "shortterm_outer_weights_only",
+      "post_selection_validation": false,
+      "objective": "recent_window_net_return_with_drawdown_and_activity_penalties",
       "maximum_drawdown_penalty": 1.0,
       "inactivity_penalty": 0.5,
       "target_tracking_penalty": 0.25,

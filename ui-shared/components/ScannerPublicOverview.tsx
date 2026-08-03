@@ -31,6 +31,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   mobilePrimaryLabel,
   renderMobileSecondaryMetric,
   mobileSecondaryLabel,
+  renderMobileExplanation,
   renderMobileDetailHref,
   renderMobileDetailLink,
   emptyTitle = "종목 흐름 데이터가 없습니다",
@@ -66,6 +67,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   mobilePrimaryLabel?: ReactNode;
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileSecondaryLabel?: ReactNode;
+  renderMobileExplanation?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
   emptyTitle?: string;
@@ -101,6 +103,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
           mobilePrimaryLabel={mobilePrimaryLabel}
           renderMobileSecondaryMetric={renderMobileSecondaryMetric}
           mobileSecondaryLabel={mobileSecondaryLabel}
+          renderMobileExplanation={renderMobileExplanation}
           renderMobileDetailHref={renderMobileDetailHref}
           renderMobileDetailLink={renderMobileDetailLink}
           trailingColumns={trailingColumns}

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 import json
+import subprocess
+import textwrap
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -269,6 +271,83 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=0", deployment_env_example)
         self.assertNotIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deployment_env_example)
+
+    def test_static_simulation_fallback_requires_matching_anomaly_profile(self) -> None:
+        static_fallback_path = PUBLIC_WEB / "src" / "api" / "staticFallback.ts"
+        typescript_path = PUBLIC_WEB / "node_modules" / "typescript" / "lib" / "typescript.js"
+        node_script = textwrap.dedent(
+            f"""
+            const fs = require("fs");
+            const ts = require({json.dumps(str(typescript_path))});
+            const source = fs.readFileSync({json.dumps(str(static_fallback_path))}, "utf8");
+            const compiled = ts.transpileModule(source, {{
+              compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
+            }}).outputText;
+            const moduleValue = {{ exports: {{}} }};
+            new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
+            const mark = moduleValue.exports.markStaticSimulationSummary;
+            const defaultScoreParameters = {{
+              short_window_weights: {{ short_today: 50, short_5d: 30, short_20d: 20 }},
+              composite_weights: {{ short_flow: 85, loan_balance: 15 }},
+              short_ratio_risk_start_pct: 10,
+              short_ratio_risk_full_pct: 40,
+              loan_change_risk_start_pct: 10,
+              loan_change_risk_full_pct: 50,
+              loan_requires_short_confirmation: true,
+              net_short_balance_enabled: false,
+            }};
+            const filters = {{
+              window: "1m",
+              min_total_score: 55,
+              score_preset: "default",
+              score_weights: {{ rs: 50, chart: 35, quality: 15 }},
+              quality_weights: {{ atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 }},
+              anomaly_risk_weights: {{ max_penalty: 10 }},
+              anomaly_score_parameters: defaultScoreParameters,
+            }};
+            const payload = {{ filters, meta: {{}} }};
+            const defaultQuery = "/api/simulation/shortterm/summary?window=1m&industry=all&top_n=5&min_total_score=55&score_preset=default&anomaly_max_penalty=10&anomaly_short_today_weight=50&anomaly_short_5d_weight=30&anomaly_short_flow_weight=85&anomaly_risk_range_scale=1";
+            if (!mark(payload, defaultQuery)?.meta?.static_fallback) throw new Error("matching anomaly profile must use static fallback");
+            const changedQuery = defaultQuery.replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=60");
+            if (mark(payload, changedQuery) !== null) throw new Error("custom anomaly profile must not reuse default artifact");
+            const changedPenalty = defaultQuery.replace("anomaly_max_penalty=10", "anomaly_max_penalty=6");
+            if (mark(payload, changedPenalty) !== null) throw new Error("custom anomaly penalty must not reuse default artifact");
+            const customScoreParameters = {{
+              ...defaultScoreParameters,
+              short_window_weights: {{ short_today: 60, short_5d: 30, short_20d: 10 }},
+              composite_weights: {{ short_flow: 90, loan_balance: 10 }},
+              short_ratio_risk_full_pct: 46,
+              loan_change_risk_full_pct: 58,
+            }};
+            const customPayload = {{
+              filters: {{
+                ...filters,
+                anomaly_risk_weights: {{ max_penalty: 6 }},
+                anomaly_score_parameters: customScoreParameters,
+              }},
+              meta: {{}},
+            }};
+            const customQuery = defaultQuery
+              .replace("anomaly_max_penalty=10", "anomaly_max_penalty=6")
+              .replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=60")
+              .replace("anomaly_short_flow_weight=85", "anomaly_short_flow_weight=90")
+              .replace("anomaly_risk_range_scale=1", "anomaly_risk_range_scale=1.2");
+            if (!mark(customPayload, customQuery)?.meta?.static_fallback) throw new Error("matching custom anomaly profile must use static fallback");
+            const oldPayload = {{ filters: {{ ...filters, anomaly_score_parameters: undefined }}, meta: {{}} }};
+            if (!mark(oldPayload, defaultQuery)?.meta?.static_fallback) throw new Error("old default artifact must remain compatible");
+            if (mark(oldPayload, changedQuery) !== null) throw new Error("old artifact cannot represent a custom anomaly profile");
+            const invalidTwentyDay = defaultQuery.replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=70");
+            if (mark(payload, invalidTwentyDay) !== null) throw new Error("20d weight below 10 must be rejected");
+            """
+        )
+        completed = subprocess.run(
+            ["node", "-e", node_script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr or completed.stdout)
 
     def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
         expected_files = [

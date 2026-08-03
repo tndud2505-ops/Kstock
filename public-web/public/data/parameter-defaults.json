@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "eff24ef2dc62a01e23c02379691e9762519c7ec04bb78d617d8968fc7150bdb0",
+  "config_fingerprint": "100f1939c404de8fde980ea2bcf9109fc687a6d5e5559757d7f4266d73528fa5",
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",
@@ -198,6 +198,12 @@
   "anomaly": {
     "risk_scoring_version": "short-loan-composite-risk-v2",
     "max_penalty": 10.0,
+    "score_parameters": {
+      "short_today_weight": 50.0,
+      "short_5d_weight": 30.0,
+      "short_flow_weight": 85.0,
+      "risk_range_scale": 1.0
+    },
     "public_fields": [
       "integrated_risk_score",
       "max_penalty"

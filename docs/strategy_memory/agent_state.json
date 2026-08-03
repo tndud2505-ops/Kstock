@@ -1,18 +1,20 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-08-02",
-  "last_run_status": "dynamic_anomaly_v2_cache_only_release_verified_next_session_apply_pending",
-  "review_run_count": 23,
+  "last_completed_review_date": "2026-08-03",
+  "last_run_status": "three_week_no_trade_execution_funnel_mismatch_confirmed",
+  "review_run_count": 24,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
-    "premarket": "The expensive short, long, and shared-deployment bounded searches are precomputed automatically on Sunday at 07:00 KST. If that result is unavailable, the first KRX trading session may run one isolated 05:40 catch-up with a 07:20 hard cutoff; it cannot delay the 08:10 journal or 08:20 fallback and has no broker/order/engine authority. Development folds exclude a sealed final period; the exact three-part profile is evaluated there once, and legacy results without final_holdout are rejected. The 08:20 path applies a reusable weekly result or the complete checked-in fallback when evidence is missing, stale, discontinuous, or mismatched.",
+    "premarket": "The active Sunday 07:00 harness evaluates the 36 configured short-term RS/pattern/quality outer-weight profiles on exactly the latest 63 completed trading sessions. The highest existing return/drawdown/activity objective is selected without a later validation, test, holdout, or consensus gate. Long-term, allocation, daily-overlay, anomaly, threshold, activity, risk, and order settings retain checked-in defaults. The 08:20 path applies the reusable selected weights only when profile identity, fingerprints, and consumer-reported weights match exactly; missing, stale, incomplete, or mismatched evidence uses the complete checked-in fallback. Parameter application grants no broker or order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "The shared weekly search evaluates market-risk/breadth/CTX weights, target-curve scale, defensive BUY pace, short/long share, 20/40/60/80-session ramp, and bounded daily short/long entry response on a candidate-specific combined account ledger. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Prove the next KRX session's 08:20 automatic fallback/profile application and account-gap overlay while retaining every failed-gate BUY brake; accumulate benchmark-aligned long-term PIT reviews before any non-fallback long profile promotion.",
+  "active_review_task": "Do not deploy the locally selected RS 55 / pattern 15 / quality 30 profile without a separate explicit operator decision: its recent-63-session replay returned -52.9218% with -66.6604% maximum drawdown. Continue capturing full-session execution funnels without changing activity or risk gates.",
   "completed_review_tasks": [
+    "Replaced the active walk-forward/holdout promotion rule with the operator-requested latest-63-session 36-profile short outer-weight search, retained every non-weight default, and enforced exact harness/runtime/08:20 deployment weight parity. The local winner was 55/15/30, but no AWS deployment or order occurred because its replay was deeply negative.",
+    "Confirmed that the three-week no-trade period is a live execution-funnel mismatch: July replay contained 22 modeled entries, July 27 produced 211 rule-engine attempts with 209 authorizer rejections, current learned promotion is rejected to the 50/35/15 fallback, and current bullish candidates convert poorly into supported actionable setups.",
     "Verified the strict cache-only AWS release end to end: exact source/dist receipt and bundle-tree checks passed, external market-data calls were zero, collection and public-API export stages were skipped, and pinned Wrangler deployed without changing the stopped/braked trading runtime.",
     "Implemented a separate shared deployment-parameter search with candidate-specific sequential account replay, immutable premarket/close research journals, exact three-part promotion identity, and an internal bounded-search path that reaches live_apply_allowed only after sealed-holdout improvement and drawdown gates.",
     "Sealed the final holdout before all walk-forward development, rejected legacy promotion evidence without it, added independent full-dynamic-eligible 18:05 long-term PIT capture with strict position/rebalance context, and connected public RS defaults/status labels to the deployed profile.",
@@ -32,10 +34,12 @@
     "Collected and atomically published the first complete dynamic-universe anomaly v2 pair on AWS, ran the Sunday weekly precompute fail-closed as needs_evidence, and verified exact-source four-service staging with zero orders and all BUY brakes retained."
   ],
   "failed_review_tasks": [
-    "The 2026-08-01 parameter result remains rejected because it predates the sealed final_holdout and immutable shared-account journal contracts; it cannot be promoted by the new reachable path.",
+    "The intended small-activity policy is not proven in production: maximum BUY counts are caps rather than minimum activity targets, and the selected 55/15/30 profile has not been deployed.",
+    "The requested latest-63-session rule selected a profile, but its -52.9218% return and -66.6604% maximum drawdown do not establish a safe live edge.",
     "Maximum or near-maximum profit is not established: the bounded search is not a global optimizer, future complete daily account windows have not accumulated, and mature benchmark-aligned long-term observations remain zero."
   ],
   "open_hypotheses": [
+    "The largest remaining strategy bottleneck may be scanner-to-trade-plan conversion: 64 of 86 current bullish candidates have no supported pullback, breakout, or rebound setup, but thresholds must not be relaxed until shadow replay with fees/slippage measures drawdown and false positives.",
     "The continuous market-strength curve and 20/40/60/80-session ramps may reduce no-trade periods only if account-ledger walk-forward evidence shows no worse drawdown or forced activity.",
     "The simplified short-sale/lending composite may improve ranking only after point-in-time publication, full-universe lending, leakage, and net-of-cost checks.",
     "The 700,000 KRW value is only an inactive fixed-fallback soft target. For 20m and zero exposure, the active curve's strength-100 executable 60-session ramp cap is near 233,333 KRW, with only the final partial session reduced by the remaining gap; thresholds must never be lowered to manufacture spend.",
@@ -47,15 +51,25 @@
   ],
   "watch_items_for_next_session": [
     "Keep the manual parameter approval switch retired; verify the next healthy 08:20 scheduler run creates and applies the current-session fallback automatically without bypassing broker safety.",
-    "Keep non-fallback promotion blocked until complete point-in-time evidence and account-ledger nested walk-forward/holdout results pass every gate.",
-    "Retain semantic lane, configured-domain, cross-field, current-session, all-lane, and exact-consensus validation; none grants order authority.",
-    "Collect complete raw short-term score and point-in-time anomaly inputs for at least five walk-forward folds across the point-in-time common core.",
+    "Require exactly 63 completed sessions and all 36 configured outer-weight results before accepting the active recent-window selection.",
+    "Retain semantic lane, configured-domain, cross-field, current-session, fingerprint, and exact selected/runtime/consumer weight validation; none grants order authority.",
+    "Treat the dormant walk-forward/holdout evaluator as research or rollback tooling, not an active deployment gate.",
     "Build long-term 1/3/6-month benchmark outcomes and populate the implemented account-ledger adapter with point-in-time combined-exposure evidence.",
     "For the next non-empty long-term plan, verify current-price limit BUY, 103% guard, current policy-derived daily/5/20-session caps, idempotency, and journal reconciliation without inferring a fill from submission."
   ],
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-08-03",
+      "summary": "Implemented and locally verified the requested latest-63-session short outer-weight rule. All 36 profiles were evaluated for 2026-04-24 through 2026-07-28; 55/15/30 was selected and matched the dated runtime profile. The replay returned -52.9218% with -66.6604% maximum drawdown, so no AWS deployment or live order was performed. Deployment verification now rejects any selected/runtime/consumer weight mismatch.",
+      "review_path": "docs/daily_history/2026-08-03.md"
+    },
+    {
+      "date": "2026-08-03",
+      "summary": "Verified the three-week no-trade claim against AWS order and broker journals. One one-share July 21 live-test submission exists, but no autonomous strategy submission/fill is proven. July replay modeled 22 entries; July 27 generated 211 BUY attempts, of which 209 were rejected by the sealed authorizer. Runtime currently uses the checked-in 50/35/15 fallback and has zero actionable candidates. No live gate changed.",
+      "review_path": "docs/strategy_reviews/2026-08-03-three-week-no-trade-root-cause.md"
+    },
     {
       "date": "2026-08-02",
       "summary": "Verified the dynamic common-universe anomaly v2 pair and immutable receipt/archive on AWS; this run observed 946 symbols without making that count a contract. Sunday weekly precompute completed as needs_evidence because long-term mature observations remain zero, so no unproven profile was promoted. Exact b1bc8c4e is staged across four healthy services with engine stopped, all BUY brakes retained, and zero new orders. The strict cache-only AWS release verified a 1,902-file source/dist receipt, recorded zero external market-data calls, skipped all collection/API export stages, and completed pinned-Wrangler deployment at https://6de1dc7d.kiwom-public-web.pages.dev with exact public anomaly hash parity. Final regression passed 1,718 tests, 1 skipped test, and 114 subtests.",
@@ -83,14 +97,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-08-02.md",
-    "last_entry": "Verified dynamic anomaly v2 publication, weekly precompute, exact-source AWS staging, and the strict cache-only Cloudflare release. Exact b1bc8c4e remains staged behind all BUY brakes with zero new orders; cache-only release recorded zero external market-data calls, while next-session 08:20 automatic application remains future evidence."
+    "path": "docs/daily_history/2026-08-03.md",
+    "last_entry": "Confirmed a three-week live execution-funnel mismatch: replay modeled opportunities, but authority/readiness failures and sparse supported-setup conversion produced no verified autonomous broker fill. No live gate changed."
   },
   "critic_verification": {
-    "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",
-    "last_critique": "The automatic framework now has a reachable internal optimizer, sealed final holdout, exact three-part atomic promotion, and immutable account-window capture. Maximum or near-maximum profit remains unproven until complete future windows and mature long-term outcomes accumulate; parameter application still grants no order authority."
+    "last_task_answered": "Determine whether more than three weeks without autonomous trades indicates a fundamental problem despite automatic weight setup.",
+    "last_critique": "Yes: the observed period was not three weeks of a continuously healthy engine declining valid signals. Replay modeled 22 entries, while live authority/readiness failures blocked execution and the current funnel converts most bullish rows into unsupported setups. The learner is rejected to fallback, and BUY-count settings are maximum caps rather than activity floors."
   },
-  "last_review_path": "docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md",
-  "last_memory_update_date": "2026-08-02",
+  "last_review_path": "docs/strategy_reviews/2026-08-03-three-week-no-trade-root-cause.md",
+  "last_memory_update_date": "2026-08-03",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

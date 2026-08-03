@@ -96,10 +96,11 @@ need post-market review evidence.
     applies `short-loan-composite-risk-v2` to short-term recommendation/live-
     candidate scores and long-term research scores. The default
     current/5-session/20-session short-flow mix is 50/30/20; the integrated
-    default is short flow 85 and lending change 15. Operator and public
-    surfaces expose the integrated score and one adjustable research value,
-    maximum deduction (0..10), only. Internal mixes and conversion ranges are
-    not operator controls and never become broker or order settings.
+    default is short flow 85 and lending change 15. Public research surfaces
+    expose browser-local candidates for the three short-flow windows, the
+    short-flow/lending mix, range scale, and maximum deduction (0..10). The
+    deployed profile supplies reset values, but browser candidates never become
+    runtime-profile, broker, or order settings.
   - Lending is gated by observed short-flow confirmation and cannot create a
     risk score alone. Missing components are not redistributed.
   - Reported net short balance is excluded from calculation and controls because
@@ -313,10 +314,11 @@ need post-market review evidence.
 
 ## Strategy: Weekly Parameter Research And Continuous Daily Allocation
 
-- Status: `automatic_fallback_active_needs_evidence_aws_staged_verified`
-- Purpose: Search score/trade parameters on a weekly walk-forward cadence, then
-  use continuous market strength and account net equity each morning to choose
-  gradual short/long exposure without manufacturing a daily spend amount.
+- Status: `recent_63_weight_rule_implemented_local_not_deployed`
+- Purpose: Select short outer weights from the latest 63 completed sessions,
+  then use checked-in continuous market strength and account net equity each
+  morning to choose gradual short/long exposure without manufacturing a daily
+  spend amount.
 - Configured continuous curve:
 
 | Strength | Combined target / ceiling | Short share | Daily hard BUY | Rolling 5 / 20-session BUY |
@@ -336,25 +338,24 @@ need post-market review evidence.
     Holdings, working BUY reservations, remaining target gap, and ceiling room
     can reduce the actual amount to zero.
   - Allocation hard ceilings and no-force-BUY/SELL rules are fixed safety
-    policy. The shared weekly harness evaluates bounded curve scales, market-
-    strength weights, lane shares, defensive BUY pace, daily response, and
-    20/40/60/80-session ramp candidates on one combined-account ledger.
+    policy. Under the active 2026-08-03 rule, shared allocation and daily
+    response stay at their checked-in defaults rather than being optimized.
   - Market strength uses market/breadth/context risk with a five-session EMA,
     2.5 percentage-point daily target change cap, and three-session minimum
     hold for the displayed regime label.
-  - Weekly coordinate profiles cover short RS/pattern/quality internals,
-    anomaly internals, entry/activity controls, long industry/recovery/
-    liquidity internals, and long portfolio thresholds/caps.
-    The RS search changes gap/upside weight, similarity weight, and score cap;
-    legacy `trend_score` is an explicit compatibility no-op, not a hidden RS
-    weight.
+  - The active weekly search evaluates only the 36 configured short-term
+    RS/pattern/quality outer-weight profiles on the latest 63 completed trading
+    sessions. Score internals, anomaly, entry/activity controls, long-term,
+    allocation, risk, and order settings remain checked-in defaults.
   - At 08:20, a weekly result younger than seven days is reused only when its
     evidence fingerprint is unchanged. If it is stale or a midweek evidence
     fingerprint changes, daily preparation immediately applies the complete
     checked-in fallback; it does not run the expensive search in the market
     start path. Full search remains owned by the Sunday 07:00 window. Daily
     preparation validates the dated profile, activates it while stopped or
-    stages it for the next cycle, and falls back as a whole profile.
+    stages it for the next cycle, and falls back as a whole profile. Deployment
+    verification also requires the consumer's three weights to equal the
+    selected profile exactly.
   - Candidate score weights, quality/anomaly inputs, minimum score, minimum RR,
     and WAIT tolerance consume the active profile.
   - Each parameter group has a setting-to-consumer trace and mutation/effect
@@ -364,9 +365,14 @@ need post-market review evidence.
   - Long-term target/rank/sector exclusion becomes `HOLD_NO_ADD`; only explicit
     `trim_hold` or `exit` may produce SELL.
 - Current evidence:
-  - The 2026-08-02 Sunday bounded search consumed 58,652 short observations.
-    It evaluates score, trade, allocation, ramp, and daily-response candidates;
-    it is not a global maximum-profit search.
+  - The 2026-08-03 local harness evaluated 36 outer-weight profiles over the
+    latest 63 sessions (2026-04-24 through 2026-07-28) and selected RS 55 /
+    pattern 15 / quality 30.
+  - The selected replay modeled 130 trades and 11 no-trade sessions, with
+    objective -128.312359, cumulative return -52.9218%, and maximum drawdown
+    -66.6604%. This proves selection/parity plumbing, not a profitable edge.
+  - No later validation/test/consensus gate is active. No AWS deployment or
+    live order was performed for this change.
   - The observed active universe was 946 for that collection only. Membership
     and count are derived at runtime and shared by every calculation lane.
   - No mature long-term 1/3/6-month observation set is available: zero mature
@@ -378,15 +384,14 @@ need post-market review evidence.
     stop/target-1 and at most one-session close fixed. It does not replay
     position sizing, trailing/partial exits, target 2, account cash, pending
     orders, fills, or concurrent position lifecycle.
-  - Promotion is `rejected`, `live_apply_allowed=false`, so both lanes use the
-    checked-in fallback.
-  - Verdict remains `needs_evidence`.
+  - The previous broader 2026-08-02 search remains historical risk evidence;
+    its `needs_evidence` verdict no longer gates the active weight-only rule.
 - Safety boundaries and current drift:
   - WebShell passes the runtime profile to candidate scoring and candidate-level
     gates, then forwards effective short-term/allocation values through
     ExecutionService to RiskService. Parameter application authorizes and submits
     no order.
-  - Missing/stale/corrupt/non-promotable profile input uses the complete checked-
+  - Missing/stale/corrupt/invalid profile input uses the complete checked-
     in fallback. Readiness failure zeroes BUY caps, clears policy and the
     consumer-current marker, and makes real start fail closed; the activated
     candidate profile remains stored rather than rolling back the whole state.
@@ -412,13 +417,10 @@ need post-market review evidence.
   - `scripts/run_trading_parameter_harness.py`
   - `platform/api/web_shell_service.py`
 - Required next evidence:
-  - At least five walk-forward folds, 60% consensus, exact-consensus OOS replay,
-    and complete raw score inputs.
-  - Long-term 1/3/6-month returns and benchmark series.
-  - Account-ledger replay with cash, quantities, marks, pending BUY
-    reservations, both scopes, costs, and rolling budgets.
-  - Aligned runtime/deploy tests and verified zero-BUY fail-closed behavior for
-    all short/long consumers on readiness failure.
+  - A separate explicit operator decision before deploying the selected losing
+    replay profile to AWS/live trading.
+  - Current-session 08:20 proof that selected, runtime, and consumer weights and
+    fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
   - Use the checked-in 50/35/15, minimum score 55, anomaly maximum deduction
     10, and price-confirmed exits. Because that checked-in profile still enables

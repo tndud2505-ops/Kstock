@@ -1186,7 +1186,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'function formatMetricParts(',
             '{ label: "흔들림 ATR", value: row.atr, digits: 2 }',
             '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
-            'stabilityMetrics ? <span className="cell-subtle">{stabilityMetrics}</span> : null',
+            'stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null',
             'typeof row.gap60 === "number" && Number.isFinite(row.gap60)',
         ):
             self.assertIn(token, scanner_page)
@@ -1379,7 +1379,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'shortRatio: [left.row.short_trade_ratio',
             'loanChange: [left.row.loan_change_5d_pct',
             "scoreAvailableCount === 0",
-            "0점이 아니며",
+            "0점이 아닌 미관측 상태",
             "ObservationList",
             "anomaly-mobile-list",
             "AnomalyPagination",
@@ -1387,6 +1387,26 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "penaltyLabel(score, normalizedMaxPenalty)",
         ):
             self.assertIn(token, anomaly_workspace)
+
+    def test_public_scanner_recomputes_and_separates_anomaly_risk(self) -> None:
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+
+        for token in (
+            "computePublicAnomalyRiskScore",
+            "computePublicAnomalyRiskScore(row, settings)",
+            'renderSortHeader("anomaly_risk_score", "공매도 위험")',
+            'dataLabel: "공매도 위험"',
+            'sortBy === "anomaly_risk_score"',
+            '<strong>—</strong>',
+            '<span className="cell-subtle">미관측</span>',
+            '"공매도 — · 미관측"',
+            'sortDirection !== "desc"',
+            'setSortDirection("desc")',
+        ):
+            self.assertIn(token, scanner_page)
+
+        self.assertNotIn("row.anomaly_risk_penalty * 10", scanner_page)
+        self.assertNotIn("공매도·대차 ${formatNumber(riskScore", scanner_page)
 
 
 if __name__ == "__main__":

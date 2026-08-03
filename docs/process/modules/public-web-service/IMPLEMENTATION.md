@@ -145,13 +145,17 @@ the public long-term product.
   - Lending balance is not short-sale waiting volume. Lending can support uses
     other than short selling, and the public payload intentionally excludes
     short-position balance because this collector does not provide it.
-  - The scoring consumer contract is `short-loan-composite-risk-v2`: today/
-    5-session/20-session short-sale windows use fixed 50/30/20 weights, and
-    final short-flow/lending weights are 85/15. Lending contributes only with
-    observed short-flow confirmation; net short balance remains disabled.
-  - `max_penalty` from 0 to 10 is the only operator control. The score is a
-    defensive recommendation/research deduction, not a SELL trigger or a price
-    forecast. Missing periods keep their denominator share.
+  - The scoring consumer contract is `short-loan-composite-risk-v2`. The
+    checked-in fallback uses today/5-session/20-session weights 50/30/20,
+    short-flow/lending weights 85/15, and range scale 1.0. Lending contributes
+    only with observed short-flow confirmation; net short balance remains
+    disabled.
+  - Public research screens may vary those bounded candidates and
+    `max_penalty` from 0 to 10 in the browser. The effective deployed profile
+    supplies reset values, but browser changes never write the runtime profile
+    or execution settings. The result remains a defensive comparison/research
+    deduction, not a SELL trigger or price forecast. Missing periods stay
+    unobserved and receive no deduction.
   - The collector source policy and an older checked-in static artifact may
     still identify v1. They do not prove v2 publication; a fresh full-universe
     export must pass the v2 validator before being described as current.

@@ -573,6 +573,7 @@ def build_atomic_promotion_decision(
     config_fingerprint: str,
     shortterm: dict[str, Any],
     longterm: dict[str, Any],
+    selection_contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     lanes = {
         "shortterm": shortterm,
@@ -813,6 +814,8 @@ def build_atomic_promotion_decision(
             "anomaly_forced_sell_enabled": False,
         },
     }
+    if selection_contract is not None:
+        artifact_core["selection_contract"] = dict(selection_contract)
     return {
         **artifact_core,
         "artifact_fingerprint": canonical_fingerprint(artifact_core),

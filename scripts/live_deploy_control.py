@@ -200,7 +200,11 @@ def _validated_active_profile(
 
     status = str(profile.get("status") or "")
     fallback_used = profile.get("fallback_used")
-    if status not in {"auto_validated_applied", "fallback_applied"}:
+    if status not in {
+        "auto_validated_applied",
+        "recent_window_best_applied",
+        "fallback_applied",
+    }:
         raise RuntimeError("active trading parameter profile status is invalid")
     if fallback_used is not (status == "fallback_applied"):
         raise RuntimeError("active trading parameter profile fallback status is inconsistent")
@@ -249,6 +253,8 @@ def _validated_active_profile(
     expected_lane_source = (
         "checked_in_default"
         if status == "fallback_applied"
+        else "automatic_recent_63_session_best"
+        if status == "recent_window_best_applied"
         else "auto_validated_walk_forward"
     )
     if not isinstance(lanes, dict) or any(
@@ -258,6 +264,21 @@ def _validated_active_profile(
     ):
         raise RuntimeError("active trading parameter profile lane source mismatch")
     return profile
+
+
+def _normalized_score_weights(value: Any, *, label: str) -> dict[str, float]:
+    if not isinstance(value, dict):
+        raise RuntimeError(f"{label} selected weights are missing")
+    try:
+        normalized = {
+            key: round(float(value[key]), 6)
+            for key in ("rs", "pattern", "quality")
+        }
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise RuntimeError(f"{label} selected weights are invalid") from exc
+    if abs(sum(normalized.values()) - 100.0) > 0.001:
+        raise RuntimeError(f"{label} selected weights do not sum to 100")
+    return normalized
 
 
 def _same_kst_session(value: Any, observed_at: datetime) -> bool:
@@ -366,6 +387,18 @@ def _automatic_premarket_snapshot(
             "scheduler premarket API consumer fingerprint does not match "
             "the active profile"
         )
+    expected_weights = _normalized_score_weights(
+        profile["lanes"]["shortterm"]["profile"].get("outer_weights"),
+        label="active profile",
+    )
+    applied_weights = _normalized_score_weights(
+        response.get("selected_weights"),
+        label="premarket consumer",
+    )
+    if applied_weights != expected_weights:
+        raise RuntimeError(
+            "scheduler premarket selected weights do not match the active profile"
+        )
     consumer_application = response.get(
         "runtime_parameter_consumer_application"
     )
@@ -388,6 +421,7 @@ def _automatic_premarket_snapshot(
         "profile_status": profile["status"],
         "profile_fingerprint": profile_fingerprint,
         "consumer_profile_fingerprint": api_consumer_fingerprint,
+        "selected_weights": applied_weights,
         "fallback_used": bool(profile.get("fallback_used")),
         "simulation_invoked": False,
     }

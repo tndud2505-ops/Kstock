@@ -6,13 +6,14 @@ import type {
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
+  computePublicAnomalyRiskMetrics,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
   writeAnomalySimulationSettings,
 } from "../utils/anomalySimulationSettings";
 
-const LABEL_NOT_COLLECTED = "미집계";
+const LABEL_NOT_COLLECTED = "미관측";
 const ANOMALY_PAGE_SIZE = 25;
 const ANOMALY_QUERY_KEYS = {
   search: "anomaly_q",
@@ -35,6 +36,7 @@ type RankedRiskRow = {
   row: PublicAnomalyRiskRow;
   score: number | null;
   coverage: number | null;
+  confidence: "high" | "partial" | "low" | "insufficient";
 };
 type AnomalyUniverseRow = {
   code: string;
@@ -98,16 +100,12 @@ function clamp(value: number, minimum = 0, maximum = 100) {
   return Math.max(minimum, Math.min(maximum, value));
 }
 
-function riskMetrics(row: PublicAnomalyRiskRow, _settings: PublicAnomalySimulationSettings) {
-  const score = hasNumber(row.anomaly_risk_score)
-    ? Math.round(clamp(row.anomaly_risk_score) * 100) / 100
-    : null;
-  const coverage = hasNumber(row.anomaly_risk_coverage_ratio)
-    ? clamp(row.anomaly_risk_coverage_ratio * 100)
-    : null;
+function riskMetrics(row: PublicAnomalyRiskRow, settings: PublicAnomalySimulationSettings) {
+  const computed = computePublicAnomalyRiskMetrics(row, settings);
   return {
-    score,
-    coverage,
+    score: computed.score,
+    coverage: computed.score === null ? null : computed.coverageRatio * 100,
+    confidence: computed.confidence,
   };
 }
 
@@ -383,6 +381,8 @@ export function PublicAnomalyWorkspace({
   summary,
   universeRows = [],
   maxPenalty = 10,
+  defaultSettings,
+  profileFingerprint,
   isLoading = false,
   isError = false,
   errorDescription,
@@ -391,6 +391,8 @@ export function PublicAnomalyWorkspace({
   summary?: PublicAnomalySummary | null;
   universeRows?: AnomalyUniverseRow[];
   maxPenalty?: number;
+  defaultSettings?: PublicAnomalySimulationSettings;
+  profileFingerprint?: string;
   isLoading?: boolean;
   isError?: boolean;
   errorDescription: string;
@@ -400,13 +402,20 @@ export function PublicAnomalyWorkspace({
   const [sortKey, setSortKey] = useState<SortKey>(readAnomalySort);
   const [sortDirection, setSortDirection] = useState<SortDirection>(readAnomalySortDirection);
   const [pageIndex, setPageIndex] = useState(readAnomalyPageIndex);
-  const [displaySettings, setDisplaySettings] = useState<PublicAnomalySimulationSettings>(() => readAnomalySimulationSettings({
-    ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
-    maxPenalty: clamp(maxPenalty, 0, 10),
-  }));
+  const configuredSettings = useMemo(
+    () => normalizeAnomalySimulationSettings(defaultSettings ?? {
+      ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
+      maxPenalty: clamp(maxPenalty, 0, 10),
+    }),
+    [defaultSettings, maxPenalty],
+  );
+  const configuredSettingsSignature = JSON.stringify(configuredSettings);
+  const [displaySettings, setDisplaySettings] = useState<PublicAnomalySimulationSettings>(
+    () => readAnomalySimulationSettings(configuredSettings, profileFingerprint),
+  );
   const [hasResolvedInitialSort, setHasResolvedInitialSort] = useState(() => Boolean(readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort)));
-  const configuredMaxPenalty = clamp(maxPenalty, 0, 10);
   const normalizedMaxPenalty = displaySettings.maxPenalty;
+  const shortTwentyDayWeight = 100 - displaySettings.shortTodayWeight - displaySettings.shortFiveDayWeight;
   const snapshot = summary?.snapshot;
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
@@ -448,7 +457,10 @@ export function PublicAnomalyWorkspace({
   const scoreAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).score !== null).length;
   const observedShortCount = mergedRows.filter((row) => row.short_component_status === "observed").length;
   const observedLoanCount = mergedRows.filter((row) => row.loan_component_status === "observed").length;
-  const riskPayloadCount = summary?.risk_pressure?.length || 0;
+
+  useEffect(() => {
+    setDisplaySettings(readAnomalySimulationSettings(configuredSettings, profileFingerprint));
+  }, [configuredSettingsSignature, profileFingerprint]);
 
   useEffect(() => {
     if (isLoading && !mergedRows.length) return;
@@ -505,9 +517,15 @@ export function PublicAnomalyWorkspace({
   const updateDisplaySettings = (nextValue: Partial<PublicAnomalySimulationSettings>) => {
     setDisplaySettings((previous) => {
       const nextSettings = normalizeAnomalySimulationSettings({ ...previous, ...nextValue });
-      writeAnomalySimulationSettings(nextSettings);
+      writeAnomalySimulationSettings(nextSettings, profileFingerprint);
       return nextSettings;
     });
+  };
+
+  const resetDisplaySettings = () => {
+    const nextSettings = { ...configuredSettings, panelOpen: displaySettings.panelOpen };
+    setDisplaySettings(nextSettings);
+    writeAnomalySimulationSettings(nextSettings, profileFingerprint);
   };
 
   if (isLoading && !mergedRows.length) {
@@ -589,42 +607,100 @@ export function PublicAnomalyWorkspace({
         </div>
       </div>
 
-      <section className="anomaly-policy-rail" aria-labelledby="anomaly-policy-heading">
-        <div className="anomaly-policy-heading">
-          <strong id="anomaly-policy-heading">공매도·대차 반영 설정</strong>
-          <span>통합 위험점수 · 추천 점수 감점</span>
+      <details
+        className="scanner-user-score-panel rs-score-panel anomaly-policy-panel"
+        open={displaySettings.panelOpen}
+        onToggle={(event) => updateDisplaySettings({ panelOpen: event.currentTarget.open })}
+      >
+        <summary>
+          <div className="scanner-user-score-summary">
+            <span>공매도·대차 산식 설정</span>
+            <strong>{`공매도 ${displaySettings.shortTodayWeight}/${displaySettings.shortFiveDayWeight}/${shortTwentyDayWeight} · 대차 ${100 - displaySettings.shortFlowWeight} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</strong>
+          </div>
+        </summary>
+        <div className="scanner-user-score-body anomaly-policy-body">
+          <div className="scanner-user-score-copy">
+            <p>기간별 중요도로 위험점수 0~100을 다시 계산합니다.</p>
+            <span>종목검색·시뮬레이션과 공유 · 실매매 미적용</span>
+          </div>
+          <div className="anomaly-policy-settings">
+            <div className="anomaly-policy-window-group">
+              <span>공매도 기간 중요도</span>
+              {([
+                ["shortTodayWeight", "당일", displaySettings.shortTodayWeight, 30, 70],
+                ["shortFiveDayWeight", "최근 5일", displaySettings.shortFiveDayWeight, 20, Math.min(50, 90 - displaySettings.shortTodayWeight)],
+              ] as Array<["shortTodayWeight" | "shortFiveDayWeight", string, number, number, number]>).map(
+                ([key, label, value, min, max]) => (
+                  <label key={key} className="scanner-slider-row">
+                    <div><strong>{label}</strong><span>{`${value}%`}</span></div>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      step="10"
+                      value={value}
+                      aria-label={`${label} 공매도 비중`}
+                      onChange={(event) => updateDisplaySettings({ [key]: Number(event.target.value || 0) })}
+                    />
+                  </label>
+                ),
+              )}
+              <div className="anomaly-derived-row">
+                <strong>최근 20일</strong>
+                <span>{`${shortTwentyDayWeight}% · 자동`}</span>
+              </div>
+            </div>
+            <div className="anomaly-policy-select-group">
+              <span>통합 위험 산식</span>
+              <label>
+                <strong>공매도 / 대차</strong>
+                <select
+                  value={displaySettings.shortFlowWeight}
+                  aria-label="공매도 흐름 비중"
+                  onChange={(event) => updateDisplaySettings({ shortFlowWeight: Number(event.target.value) })}
+                >
+                  {[75, 80, 85, 90].map((value) => <option key={value} value={value}>{`${value} / ${100 - value}`}</option>)}
+                </select>
+              </label>
+              <label>
+                <strong>위험 구간</strong>
+                <select
+                  value={displaySettings.riskRangeScale}
+                  aria-label="공매도·대차 위험 구간 민감도"
+                  onChange={(event) => updateDisplaySettings({ riskRangeScale: Number(event.target.value) as 0.8 | 1 | 1.2 })}
+                >
+                  <option value={0.8}>민감 0.8배</option>
+                  <option value={1}>기본 1.0배</option>
+                  <option value={1.2}>완화 1.2배</option>
+                </select>
+              </label>
+            </div>
+            <label className="scanner-slider-row anomaly-penalty-control">
+              <div><strong>최대 감점</strong><span>{`${formatNumber(normalizedMaxPenalty, 1)}점`}</span></div>
+              <input
+                type="range"
+                min="0"
+                max="10"
+                step="1"
+                value={normalizedMaxPenalty}
+                aria-label="공매도·대차 최대 감점"
+                aria-valuetext={`${formatNumber(normalizedMaxPenalty, 1)}점`}
+                onChange={(event) => updateDisplaySettings({ maxPenalty: Number(event.target.value || 0) })}
+              />
+            </label>
+          </div>
+          <div className="scanner-user-score-actions">
+            <button type="button" className="scanner-user-score-reset" onClick={resetDisplaySettings}>
+              배포 기본값으로 초기화
+            </button>
+            <span>{`기본 ${configuredSettings.shortTodayWeight}/${configuredSettings.shortFiveDayWeight}/${100 - configuredSettings.shortTodayWeight - configuredSettings.shortFiveDayWeight} · 공매도 ${configuredSettings.shortFlowWeight} / 대차 ${100 - configuredSettings.shortFlowWeight}`}</span>
+          </div>
         </div>
-        <div className="anomaly-policy-settings">
-          <label className="anomaly-penalty-control">
-            <span>
-              <strong>추천 영향</strong>
-              <small>{`최대 ${formatNumber(normalizedMaxPenalty, 1)}점 감점`}</small>
-            </span>
-            <input
-              type="range"
-              min="0"
-              max="10"
-              step="1"
-              value={normalizedMaxPenalty}
-              aria-label="공매도·대차 최대 감점"
-              aria-valuetext={`${formatNumber(normalizedMaxPenalty, 1)}점`}
-              onChange={(event) => updateDisplaySettings({ maxPenalty: Number(event.target.value || 0) })}
-            />
-            <small>{`기본 ${formatNumber(configuredMaxPenalty, 1)}점`}</small>
-          </label>
-
-        </div>
-        <p className="anomaly-policy-note">
-          통합 위험점수의 내부 계산 기준은 배포된 정책을 사용합니다. 화면에서는 추천점수의 최대 감점만 조절합니다.
-        </p>
-        <p className="anomaly-policy-safety-note">공매도 흐름이 관측될 때만 대차 변화를 보조 반영합니다. 대차 단독·순보유잔고는 최종점수에서 제외하며, 실매매·주문 설정을 바꾸지 않습니다. <a href="/simulation">시뮬레이션에서 검증하기</a></p>
-      </section>
+      </details>
 
       {scoreAvailableCount === 0 ? (
         <p className="anomaly-collection-status is-unavailable" role="status">
-          {riskPayloadCount
-            ? "통합 위험점수 행에 유효 점수가 없습니다. 0점이 아니며, 아래에는 실제로 관측된 공매도·대차 수치만 표시합니다."
-            : "현재 공개 스냅샷에는 전 종목 통합점수(risk_pressure)가 없어, 공매도·대차 원자료만 표시합니다. 0점이 아니며 공매도 비중 높은 순으로 먼저 정렬합니다."}
+          공매도 당일 원자료가 없어 위험점수와 감점을 적용하지 않습니다. 아래 값은 0점이 아닌 미관측 상태입니다.
         </p>
       ) : null}
 
@@ -648,7 +724,7 @@ export function PublicAnomalyWorkspace({
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map(({ row, score, coverage }, index) => (
+                {visibleRows.map(({ row, score, coverage, confidence }, index) => (
                   <tr key={row.code}>
                     <td className="is-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</td>
                     <td><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} /></td>
@@ -666,7 +742,7 @@ export function PublicAnomalyWorkspace({
                     </td>
                     <td className="anomaly-coverage-cell">
                       <strong>{coverageLabel(coverage)}</strong>
-                      <span>{`${confidenceLabel(row.anomaly_risk_confidence)} · ${dataStatus(row)}`}</span>
+                      <span>{`${confidenceLabel(confidence)} · ${dataStatus(row)}`}</span>
                     </td>
                   </tr>
                 ))}

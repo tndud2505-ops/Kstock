@@ -191,6 +191,7 @@ export type PublicSimulationQuery = {
   score_weights?: Partial<PublicUserScoreWeights>;
   quality_weights?: Partial<PublicQualityDetailWeights>;
   anomaly_risk_weights?: Partial<PublicAnomalyRiskWeights>;
+  anomaly_score_parameters?: PublicAnomalyScoreParameters;
 };
 
 export type PublicSimulationReplayRow = {

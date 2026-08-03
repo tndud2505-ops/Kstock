@@ -2146,7 +2146,10 @@ export function AutoTradePage() {
     ?? weightOptimizationResult?.fallback_used
     ?? premarketParameterPolicy?.fallback_used
     ?? false;
-  const runtimeProfileValidated = runtimeProfileStatus === "auto_validated_applied"
+  const runtimeProfileValidated = [
+    "auto_validated_applied",
+    "recent_window_best_applied",
+  ].includes(runtimeProfileStatus)
     || premarketParameterPolicy?.automatic_validation?.live_apply_allowed === true
     || premarketParameterPolicy?.parameter_application?.status === "validated_runtime_profile_applied";
   const runtimeProfileFingerprint = currentState.runtime_parameter_profile_fingerprint

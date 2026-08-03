@@ -1113,6 +1113,12 @@ def _public_anomaly_score_parameters(
             raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_5d_weight is unsupported")
         windows["short_5d"] = short_5d_weight
     windows["short_20d"] = 100.0 - windows["short_today"] - windows["short_5d"]
+    if windows["short_20d"] < 10.0:
+        raise ApiError(
+            422,
+            "invalid_anomaly_parameter",
+            "anomaly short 20d weight must be at least 10",
+        )
 
     if short_flow_weight is not None:
         if short_flow_weight not in {75.0, 80.0, 85.0, 90.0}:
@@ -1127,10 +1133,10 @@ def _public_anomaly_score_parameters(
         {
             "short_window_weights": windows,
             "composite_weights": composite,
-            "short_ratio_risk_start_pct": 10.0 * scale,
-            "short_ratio_risk_full_pct": 40.0 * scale,
-            "loan_change_risk_start_pct": 10.0 * scale,
-            "loan_change_risk_full_pct": 50.0 * scale,
+            "short_ratio_risk_start_pct": 10.0,
+            "short_ratio_risk_full_pct": 10.0 + (40.0 - 10.0) * scale,
+            "loan_change_risk_start_pct": 10.0,
+            "loan_change_risk_full_pct": 10.0 + (50.0 - 10.0) * scale,
         }
     )
     try:
@@ -2269,7 +2275,20 @@ def shortterm_simulation_summary(
     quality_gap60_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_vol_ratio_weight: Optional[float] = Query(None, ge=0, le=100),
     anomaly_max_penalty: Optional[float] = Query(None, ge=0, le=10),
+    anomaly_short_today_weight: Optional[float] = Query(None),
+    anomaly_short_5d_weight: Optional[float] = Query(None),
+    anomaly_short_flow_weight: Optional[float] = Query(None),
+    anomaly_risk_range_scale: Optional[float] = Query(None),
 ) -> Any:
+    custom_anomaly_score_requested = any(
+        value is not None
+        for value in (
+            anomaly_short_today_weight,
+            anomaly_short_5d_weight,
+            anomaly_short_flow_weight,
+            anomaly_risk_range_scale,
+        )
+    )
     return {
         "ok": True,
         "data": _public_shortterm_simulation_payload(
@@ -2304,7 +2323,16 @@ def shortterm_simulation_summary(
                 if anomaly_max_penalty is not None
                 else {}
             ),
-            anomaly_score_parameters=None,
+            anomaly_score_parameters=(
+                _public_anomaly_score_parameters(
+                    short_today_weight=anomaly_short_today_weight,
+                    short_5d_weight=anomaly_short_5d_weight,
+                    short_flow_weight=anomaly_short_flow_weight,
+                    risk_range_scale=anomaly_risk_range_scale,
+                )
+                if custom_anomaly_score_requested
+                else None
+            ),
         ),
     }
 

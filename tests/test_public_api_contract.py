@@ -186,7 +186,11 @@ class PublicApiContractTest(unittest.TestCase):
             quality_gap20_weight=20,
             quality_gap60_weight=20,
             quality_vol_ratio_weight=20,
-            anomaly_max_penalty=None,
+            anomaly_max_penalty=6,
+            anomaly_short_today_weight=60,
+            anomaly_short_5d_weight=30,
+            anomaly_short_flow_weight=90,
+            anomaly_risk_range_scale=1.2,
         )
 
         self.assertTrue(response["ok"])
@@ -202,11 +206,48 @@ class PublicApiContractTest(unittest.TestCase):
                 "score_preset": "custom",
                 "score_weights": {"rs": 70, "chart": 20, "quality": 10},
                 "quality_weights": {"atr": 40, "gap20": 20, "gap60": 20, "vol_ratio": 20},
-                "anomaly_risk_weights": {},
-                "anomaly_score_parameters": None,
+                "anomaly_risk_weights": {"max_penalty": 6},
+                "anomaly_score_parameters": {
+                    "short_window_weights": {
+                        "short_today": 60.0,
+                        "short_5d": 30.0,
+                        "short_20d": 10.0,
+                    },
+                    "composite_weights": {
+                        "short_flow": 90.0,
+                        "loan_balance": 10.0,
+                    },
+                    "short_ratio_risk_start_pct": 10.0,
+                    "short_ratio_risk_full_pct": 46.0,
+                    "loan_change_risk_start_pct": 10.0,
+                    "loan_change_risk_full_pct": 58.0,
+                    "loan_requires_short_confirmation": True,
+                    "net_short_balance_enabled": False,
+                },
             },
         )
         self.assertEqual(response["data"]["filters"]["top_n"], 7)
+
+    def test_public_shortterm_simulation_rejects_invalid_anomaly_grid(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_invalid_anomaly_grid",
+            PUBLIC_API_PATH,
+        )
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with self.assertRaises(module.ApiError) as raised:
+            module._public_anomaly_score_parameters(
+                short_today_weight=70,
+                short_5d_weight=30,
+            )
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.error, "invalid_anomaly_parameter")
 
     def test_public_one_month_summary_builds_only_a_one_month_replay_base(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_window", PUBLIC_API_PATH)
