@@ -397,6 +397,46 @@ def test_premarket_market_context_keeps_incomplete_snapshot_fail_closed() -> Non
     assert context["source"] == "unavailable"
 
 
+def test_premarket_policy_rebuilds_missing_candidate_snapshot_before_apply(
+    tmp_path: Path,
+) -> None:
+    service = _service(
+        {
+            "last_cycle_at": web_shell_service._now_iso(),
+            "last_cycle_summary": {
+                "market_regime": {"name": "defensive"}
+            },
+            "candidate_snapshot": None,
+        }
+    )
+    service._load_candidate_snapshot = lambda force=False: {
+        "scanned_at": web_shell_service._now_iso(),
+        "candidates": [
+            {
+                "market_risk_off_score": 42.0,
+                "group_breadth_weakness_score": 37.0,
+                "context_weakening_score": 29.0,
+            }
+        ],
+    }
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(_runtime_profile(), path=profile_path)
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        result = service.optimize_candidate_weights_before_market()
+
+    state = service.state_store.load()
+    assert result["ok"] is True
+    assert state["premarket_parameter_policy_status"] == "ready"
+    assert state["premarket_market_data_source"] == (
+        "candidate_snapshot_conservative_max"
+    )
+
+
 def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
     tmp_path: Path,
 ) -> None:

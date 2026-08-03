@@ -5931,6 +5931,22 @@ class WebShellService:
         ]
         now_kst = _now_kst()
         market_context = _premarket_market_context(state, now=now_kst)
+        if not market_context["ready"]:
+            try:
+                refreshed_candidate_snapshot = self._load_candidate_snapshot(
+                    force=False
+                )
+            except (OSError, RuntimeError, TypeError, ValueError):
+                refreshed_candidate_snapshot = None
+            if isinstance(refreshed_candidate_snapshot, dict):
+                state = {
+                    **state,
+                    "candidate_snapshot": refreshed_candidate_snapshot,
+                }
+                market_context = _premarket_market_context(
+                    state,
+                    now=now_kst,
+                )
         market_regime = market_context["regime"]
         selected_regime = str(market_regime.get("name") or "defensive")
         market_inputs_ready = bool(market_context["ready"])
