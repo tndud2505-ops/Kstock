@@ -339,6 +339,64 @@ def test_real_mode_readiness_failure_blocks_policy_and_retry_marker_contract(
     assert allocation["rolling_20_session_buy_cap_krw"] == 0.0
 
 
+def test_premarket_market_context_bootstraps_from_fresh_candidate_snapshot() -> None:
+    context = web_shell_service._premarket_market_context(
+        {
+            "last_cycle_at": web_shell_service._now_iso(),
+            "last_cycle_summary": {
+                "market_regime": {"name": "neutral"}
+            },
+            "candidate_snapshot": {
+                "scanned_at": web_shell_service._now_iso(),
+                "candidates": [
+                    {
+                        "market_risk_off_score": 18.0,
+                        "group_breadth_weakness_score": 31.0,
+                        "context_weakening_score": 22.0,
+                    },
+                    {
+                        "market_risk_off_score": 44.0,
+                        "group_breadth_weakness_score": 27.0,
+                        "context_weakening_score": 15.0,
+                        "effective_context_weakening_score": 38.0,
+                    },
+                ],
+            },
+        }
+    )
+
+    assert context == {
+        "ready": True,
+        "source": "candidate_snapshot_conservative_max",
+        "age_days": 0,
+        "regime": {
+            "name": "neutral",
+            "market_risk_off_score": 44.0,
+            "group_breadth_weakness_score": 31.0,
+            "context_weakening_score": 38.0,
+        },
+    }
+
+
+def test_premarket_market_context_keeps_incomplete_snapshot_fail_closed() -> None:
+    context = web_shell_service._premarket_market_context(
+        {
+            "candidate_snapshot": {
+                "scanned_at": web_shell_service._now_iso(),
+                "candidates": [
+                    {
+                        "market_risk_off_score": 18.0,
+                        "group_breadth_weakness_score": 31.0,
+                    }
+                ],
+            }
+        }
+    )
+
+    assert context["ready"] is False
+    assert context["source"] == "unavailable"
+
+
 def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
     tmp_path: Path,
 ) -> None:

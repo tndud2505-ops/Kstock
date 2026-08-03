@@ -998,6 +998,108 @@ def _age_minutes(value: Any, *, now: datetime | None = None) -> float | None:
     return max(0.0, delta.total_seconds() / 60.0)
 
 
+_PREMARKET_MARKET_SCORE_KEYS = (
+    "market_risk_off_score",
+    "group_breadth_weakness_score",
+    "context_weakening_score",
+)
+
+
+def _premarket_market_context(
+    state: dict[str, Any] | None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Return fresh, observed market inputs without weakening readiness gates."""
+    current = (now or _now_kst()).astimezone(_KST)
+    payload = state if isinstance(state, dict) else {}
+    last_cycle_summary = (
+        payload.get("last_cycle_summary")
+        if isinstance(payload.get("last_cycle_summary"), dict)
+        else {}
+    )
+    cycle_regime = (
+        last_cycle_summary.get("market_regime")
+        if isinstance(last_cycle_summary.get("market_regime"), dict)
+        else {}
+    )
+    last_cycle_at = _parse_iso_datetime(payload.get("last_cycle_at"))
+    cycle_age_days = (
+        (current.date() - last_cycle_at.astimezone(_KST).date()).days
+        if last_cycle_at is not None
+        else None
+    )
+    if (
+        all(cycle_regime.get(key) is not None for key in _PREMARKET_MARKET_SCORE_KEYS)
+        and cycle_age_days is not None
+        and 0 <= cycle_age_days <= 4
+    ):
+        return {
+            "ready": True,
+            "source": "last_cycle_summary",
+            "age_days": cycle_age_days,
+            "regime": dict(cycle_regime),
+        }
+
+    candidate_snapshot = (
+        payload.get("candidate_snapshot")
+        if isinstance(payload.get("candidate_snapshot"), dict)
+        else {}
+    )
+    snapshot_at = _parse_iso_datetime(
+        candidate_snapshot.get("scanned_at")
+        or candidate_snapshot.get("built_at")
+    )
+    snapshot_age_days = (
+        (current.date() - snapshot_at.astimezone(_KST).date()).days
+        if snapshot_at is not None
+        else None
+    )
+    candidates = [
+        row
+        for row in list(candidate_snapshot.get("candidates") or [])
+        if isinstance(row, dict)
+    ]
+    observed: dict[str, float] = {}
+    for key in _PREMARKET_MARKET_SCORE_KEYS:
+        values = [
+            value
+            for row in candidates
+            if (
+                value := _safe_number(
+                    row.get("effective_context_weakening_score")
+                    if key == "context_weakening_score"
+                    and row.get("effective_context_weakening_score") is not None
+                    else row.get(key),
+                    4,
+                )
+            )
+            is not None
+        ]
+        if values:
+            observed[key] = max(0.0, max(values))
+    if (
+        len(observed) == len(_PREMARKET_MARKET_SCORE_KEYS)
+        and snapshot_age_days is not None
+        and 0 <= snapshot_age_days <= 4
+    ):
+        return {
+            "ready": True,
+            "source": "candidate_snapshot_conservative_max",
+            "age_days": snapshot_age_days,
+            "regime": {
+                "name": str(cycle_regime.get("name") or "defensive"),
+                **observed,
+            },
+        }
+    return {
+        "ready": False,
+        "source": "unavailable",
+        "age_days": snapshot_age_days,
+        "regime": dict(cycle_regime),
+    }
+
+
 def _autotrade_cycle_stall_context(state: dict[str, Any] | None, *, now: datetime | None = None) -> dict[str, Any]:
     if not isinstance(state, dict):
         return {
@@ -5827,37 +5929,12 @@ class WebShellService:
         candidate_score_source = runtime_context[
             "candidate_score_source"
         ]
-        last_cycle_summary = (
-            state.get("last_cycle_summary")
-            if isinstance(state.get("last_cycle_summary"), dict)
-            else {}
-        )
         now_kst = _now_kst()
-        market_regime = (
-            last_cycle_summary.get("market_regime")
-            if isinstance(last_cycle_summary.get("market_regime"), dict)
-            else {}
-        )
+        market_context = _premarket_market_context(state, now=now_kst)
+        market_regime = market_context["regime"]
         selected_regime = str(market_regime.get("name") or "defensive")
-        last_cycle_at = _parse_iso_datetime(state.get("last_cycle_at"))
-        market_age_days = (
-            (now_kst.date() - last_cycle_at.astimezone(_KST).date()).days
-            if last_cycle_at is not None
-            else None
-        )
-        market_inputs_ready = all(
-            market_regime.get(key) is not None
-            for key in (
-                "market_risk_off_score",
-                "group_breadth_weakness_score",
-                "context_weakening_score",
-            )
-        )
-        market_data_fresh = bool(
-            market_inputs_ready
-            and market_age_days is not None
-            and 0 <= market_age_days <= 4
-        )
+        market_inputs_ready = bool(market_context["ready"])
+        market_data_fresh = market_inputs_ready
         market_strength = (
             derive_market_strength(
                 market_risk_off_score=market_regime.get(
@@ -6009,6 +6086,7 @@ class WebShellService:
                 premarket_parameter_policy_status="config_error",
                 premarket_parameter_policy_error=error_text,
                 premarket_parameter_policy_generated_at=generated_at,
+                premarket_market_data_source=market_context["source"],
             )
             return {
                 **payload,
@@ -6160,6 +6238,7 @@ class WebShellService:
                 premarket_parameter_policy_status=policy_status,
                 premarket_parameter_policy_error=blocked_error,
                 premarket_parameter_policy_generated_at=generated_at,
+                premarket_market_data_source=market_context["source"],
                 premarket_parameter_policy_readiness_blockers=(
                     readiness_blockers
                 ),
@@ -6172,6 +6251,7 @@ class WebShellService:
                 premarket_parameter_policy_status=policy_status,
                 premarket_parameter_policy_error=None,
                 premarket_parameter_policy_generated_at=generated_at,
+                premarket_market_data_source=market_context["source"],
                 premarket_profile_sessions_in_regime=(
                     next_sessions_in_regime
                 ),
