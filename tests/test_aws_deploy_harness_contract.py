@@ -943,7 +943,11 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             content,
         )
         self.assertIn(
-            '--runtime-scan-path "$PROJECT_ROOT/cache/latest_scan.json"',
+            'sudo chown "$(id -un):$(id -gn)" "$runtime_scan_path"',
+            content,
+        )
+        self.assertIn(
+            '--runtime-scan-path "$runtime_scan_path"',
             content,
         )
         self.assertIn("new_buy_brakes=retained", content)

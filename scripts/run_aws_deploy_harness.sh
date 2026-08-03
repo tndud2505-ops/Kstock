@@ -1361,9 +1361,13 @@ if [[ "$private_scope" -eq 1 ]]; then
   if [[ "$activate_staged" -eq 0 ]]; then
     ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
   fi
+  runtime_scan_path="$PROJECT_ROOT/cache/latest_scan.json"
+  if [[ -f "$runtime_scan_path" ]]; then
+    sudo chown "$(id -un):$(id -gn)" "$runtime_scan_path"
+  fi
   if ! python3 scripts/live_deploy_control.py verify-execution-universe \
     --canonical-snapshot-path "$PROJECT_ROOT/public-web/public/data/scan-snapshot.json" \
-    --runtime-scan-path "$PROJECT_ROOT/cache/latest_scan.json" \
+    --runtime-scan-path "$runtime_scan_path" \
     --authority-env-path "$authority_env_path" \
     >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=verify-execution-universe log=$LOG_PATH" >&2
