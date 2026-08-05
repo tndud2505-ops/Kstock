@@ -40,6 +40,7 @@ from domains.anomaly.premarket_readiness import (  # noqa: E402
 from domains.universe.tradable_core import (  # noqa: E402
     load_tradable_core_codes,
     require_exact_tradable_core_membership,
+    tradable_core_membership_identity,
 )
 
 KST = ZoneInfo("Asia/Seoul")
@@ -216,18 +217,47 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     if not _same_kst_date(finished_at, now):
         return False, "pipeline result is not from today's KST run", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
-    for required in (
-        "rest_daily_core",
-        "rest_scan_core",
-        "rest_anomaly_core",
-        "longterm_research",
-        "public_static_export",
-        "public_source_quality",
-        "public_release_receipt_write",
-        "public_web_build",
-        "public_bundle_quality",
-        "public_release_receipt_dist_verify",
-    ):
+    cache_only_contract = (
+        status.get("cache_only_contract")
+        if isinstance(status.get("cache_only_contract"), dict)
+        else None
+    )
+    if cache_only_contract is not None:
+        if cache_only_contract.get("external_market_data_calls") != 0:
+            return False, "cache-only pipeline made external market-data calls", status
+        skipped_collection_stages = set(
+            cache_only_contract.get("collection_stages_skipped") or []
+        )
+        required_skips = {
+            "rest_daily_core",
+            "rest_scan_core",
+            "rest_anomaly_core",
+            "longterm_research",
+            "public_static_export",
+        }
+        if not required_skips.issubset(skipped_collection_stages):
+            return False, "cache-only pipeline skip contract is incomplete", status
+        required_stages = (
+            "public_release_receipt_source_verify",
+            "public_source_quality",
+            "public_web_build",
+            "public_bundle_quality",
+            "public_release_receipt_dist_verify",
+        )
+    else:
+        required_stages = (
+            "rest_daily_core",
+            "rest_scan_core",
+            "rest_anomaly_core",
+            "longterm_research",
+            "public_static_export",
+            "public_source_quality",
+            "public_release_receipt_write",
+            "public_web_build",
+            "public_bundle_quality",
+            "public_release_receipt_dist_verify",
+        )
+    for required in required_stages:
         stage = stages.get(required) if isinstance(stages, dict) else None
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
         if not isinstance(stage, dict) or exit_code is None or int(exit_code) != 0:
@@ -257,7 +287,16 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
             canonical_codes,
             actual_label="latest scan membership",
         )
-    except RuntimeError as exc:
+        if cache_only_contract is not None:
+            identity = tradable_core_membership_identity(canonical_codes)
+            if (
+                int(cache_only_contract.get("universe_count") or 0)
+                != int(identity["count"])
+                or str(cache_only_contract.get("universe_fingerprint") or "")
+                != str(identity["fingerprint"])
+            ):
+                return False, "cache-only pipeline universe contract does not match", status
+    except (RuntimeError, TypeError, ValueError) as exc:
         return False, str(exc), status
     anomaly_ready, anomaly_reason = _anomaly_artifacts_ready(
         project_root,

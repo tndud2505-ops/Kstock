@@ -748,6 +748,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("required pipeline stage", reason)
 
+    def test_pipeline_gate_accepts_verified_cache_only_revalidation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            codes = ["000001", "000002"]
+            _write_ready_pipeline(root, now, active_codes=codes)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            status["stages"] = {
+                name: {"exit_code": 0}
+                for name in (
+                    "public_release_receipt_source_verify",
+                    "public_source_quality",
+                    "public_web_build",
+                    "public_bundle_quality",
+                    "public_release_receipt_dist_verify",
+                )
+            }
+            status["cache_only_contract"] = {
+                "external_market_data_calls": 0,
+                "collection_stages_skipped": [
+                    "rest_daily_core",
+                    "rest_scan_core",
+                    "rest_anomaly_core",
+                    "longterm_research",
+                    "public_static_export",
+                ],
+                "universe_count": len(codes),
+                "universe_fingerprint": hashlib.sha256(
+                    "\n".join(sorted(codes)).encode("ascii")
+                ).hexdigest(),
+            }
+            status_path.write_text(json.dumps(status), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                status_path,
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertTrue(ready, reason)
+
     def test_pipeline_gate_requires_matching_v2_anomaly_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
