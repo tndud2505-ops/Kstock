@@ -32,6 +32,10 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             )
             public_data.parent.mkdir(parents=True)
             public_data.write_text("{}\n", encoding="utf-8")
+            (root / ".gitignore").write_text(
+                ".artifacts/\n",
+                encoding="utf-8",
+            )
             subprocess.run(
                 ["git", "init", "-q", "-b", "main"],
                 cwd=root,
@@ -55,6 +59,9 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
             test_path.unlink()
             public_data.write_text('{"generated": true}\n', encoding="utf-8")
+            build_artifact = root / ".artifacts" / "rabbitstock-js" / "chunk.js"
+            build_artifact.parent.mkdir(parents=True)
+            build_artifact.write_text("generated\n", encoding="utf-8")
             pipeline._assert_production_source_ready(
                 root,
                 {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},

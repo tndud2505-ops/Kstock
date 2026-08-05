@@ -48,6 +48,7 @@ tmp_browser_profile/
 output/
 .playwright-cli/
 .wrangler/
+.artifacts/
 .venv.old.64bit/
 .codex-screenshots/
 KIWOMWEB/node_modules/
