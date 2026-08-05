@@ -639,6 +639,9 @@ need post-market review evidence.
   - `execution_status` can be `now`, `wait`, or `chase_forbidden`.
   - Entry range, targets, stop loss, ATR/gap context, and risk/reward affect
     plan behavior.
+  - `atr` now means Wilder True Range ATR14 divided by the latest completed
+    daily close (`wilder_true_range_14_v1`). The legacy close-to-close proxy is
+    retained only as `close_move_pct_14` for shadow comparison and rollback.
   - Bullish candidates without a complete pullback, breakout, or rebound setup
     stay watch-only instead of being labeled executable.
   - Rebound setups with high ATR or excessive MA20 extension are forced to
@@ -649,6 +652,9 @@ need post-market review evidence.
   - Separate nominal price-tier strategies such as low-price vs high-price
     stock playbooks.
 - Evidence level: code + tests, outcome review needed by setup type.
+  The inherited ATR cutoffs are `needs_evidence`: a 946-symbol shadow sample
+  materially changed their pass rates, and the fixed three-symbol replay was
+  too small to justify retuning.
 - Related tests:
   - `tests/test_trade_plan_logic.py`
   - `tests/test_intraday_execution_strategy.py`

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import { buildRsGroupMembers } from "../lib/rsLeaderboard";
 import type { RsFollowerEntry } from "../lib/rsLeaderboard";
@@ -126,8 +127,120 @@ function formatGap(value: number | null | undefined) {
   return `${formatNumber(value, 1)}p`;
 }
 
+function clampPercent(value: number) {
+  return Math.max(0, Math.min(100, value));
+}
+
+function similarityPercent(value: number | null | undefined) {
+  if (value === null || value === undefined || Number.isNaN(value)) return null;
+  return Math.abs(value) <= 1 ? value * 100 : value;
+}
+
+function RsMetricHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
+  const tooltipId = useId();
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const updatePoint = (event: ReactMouseEvent<HTMLButtonElement>) => setPoint({ x: event.clientX, y: event.clientY });
+  const showFromElement = (element: HTMLButtonElement) => {
+    const rect = element.getBoundingClientRect();
+    setPoint({ x: rect.left + Math.min(rect.width / 2, 110), y: rect.bottom });
+  };
+  const tooltip = point && typeof document !== "undefined"
+    ? createPortal(
+        <div
+          id={tooltipId}
+          className="rs-metric-tooltip"
+          role="tooltip"
+          style={{
+            left: `${Math.min(point.x + 12, Math.max(12, window.innerWidth - 420))}px`,
+            ...(point.y > window.innerHeight * 0.58
+              ? { bottom: `${Math.max(12, window.innerHeight - point.y + 12)}px` }
+              : { top: `${point.y + 12}px` }),
+          }}
+        >
+          <strong className="rs-metric-tooltip-title">{label}</strong>
+          <div>{detail}</div>
+        </div>,
+        document.body,
+      )
+    : null;
+  return (
+    <>
+      <button
+        type="button"
+        className="rs-metric-hint"
+        aria-label={`${label} 상세`}
+        aria-describedby={point ? tooltipId : undefined}
+        onClick={(event) => event.stopPropagation()}
+        onMouseEnter={updatePoint}
+        onMouseMove={updatePoint}
+        onMouseLeave={(event) => {
+          if (document.activeElement !== event.currentTarget) setPoint(null);
+        }}
+        onFocus={(event) => showFromElement(event.currentTarget)}
+        onBlur={() => setPoint(null)}
+      >
+        {children}
+      </button>
+      {tooltip}
+    </>
+  );
+}
+
+function rsScoreDetail(row: RsDisplayRow, settings: PublicRsScoreSettings) {
+  if (row.leaderGap === null || row.similarityToLeader === null) {
+    return (
+      <>
+        <p><strong>{formatNumber(row.rsScore, 1)}점</strong>: 수집 당시 저장된 리더 추종점수입니다.</p>
+        <p>현재 스냅샷에 20일 수익률 격차 원자료가 없어 화면에서 다시 계산하지 않았습니다. 시장 대비 상대강도·상승확률이 아닙니다.</p>
+      </>
+    );
+  }
+  const gap = Math.max(0, row.leaderGap || 0);
+  const gapComponent = clampPercent(gap);
+  const rawSimilarity = similarityPercent(row.similarityToLeader);
+  const similarityComponent = rawSimilarity === null ? 0 : clampPercent(rawSimilarity);
+  const totalWeight = settings.gapWeight + settings.similarityWeight;
+  const gapWeightShare = totalWeight > 0 ? settings.gapWeight / totalWeight : 0;
+  const similarityWeightShare = totalWeight > 0 ? settings.similarityWeight / totalWeight : 0;
+  const gapContribution = gapComponent * gapWeightShare;
+  const similarityContribution = similarityComponent * similarityWeightShare;
+  return (
+    <>
+      <p><strong>{formatNumber(row.rsScore, 1)}점</strong>{`: 20일 수익률 격차 ${formatNumber(gapComponent, 1)} × ${formatNumber(gapWeightShare * 100, 1)}% + 상관 환산 ${formatNumber(similarityComponent, 1)} × ${formatNumber(similarityWeightShare * 100, 1)}% = ${formatNumber(gapContribution + similarityContribution, 1)}점`}</p>
+      <p>리더보다 뒤처진 폭이 클수록 점수가 커질 수 있습니다. 시장 대비 상대강도·상승확률이 아닙니다.</p>
+    </>
+  );
+}
+
+function rsGapDetail(row: RsDisplayRow) {
+  const value = formatGap(row.leaderGap) || "미관측";
+  if (row.leaderGap === null) {
+    return <p><strong>미관측</strong>: 현재 스냅샷에 리더 대비 20일 수익률 격차 원자료가 없어 다른 점수 차이로 대신 만들지 않습니다.</p>;
+  }
+  return (
+    <>
+      <p><strong>{value}</strong>: 업종 리더의 20일 수익률에서 이 종목의 20일 수익률을 뺀 격차입니다.</p>
+      <p>양수는 리더보다 뒤처졌다는 뜻이며, 값이 크다고 강한 종목이라는 뜻은 아닙니다.</p>
+    </>
+  );
+}
+
+function rsSimilarityDetail(row: RsDisplayRow) {
+  const value = formatSimilarity(row.similarityToLeader) || "미관측";
+  return (
+    <>
+      <p><strong>{value}</strong>: 리더와 이 종목의 겹치는 일간수익률로 계산한 피어슨 상관계수입니다.</p>
+      <p>차트 모양 유사도·상승확률이 아닙니다. 음수 상관은 추종점수 계산에서 0점으로 처리됩니다.</p>
+    </>
+  );
+}
+
+function rsMemberCountDetail(count: number) {
+  return <p><strong>{formatInteger(count)}개</strong>: 현재 공통 종목군에서 이 업종의 RS 계산에 포함된 종목 수입니다.</p>;
+}
+
 function settingSummary(settings: PublicRsScoreSettings) {
-  return `갭 ${Math.round(settings.gapWeight)} / 유사도 ${Math.round(settings.similarityWeight)}`;
+  return `20일 수익률 격차 ${Math.round(settings.gapWeight)} / 일간수익률 상관 ${Math.round(settings.similarityWeight)}`;
 }
 
 export function RsLeaderboardWorkspace({
@@ -160,6 +273,15 @@ export function RsLeaderboardWorkspace({
       defaultRsSettings?.similarityWeight,
     ],
   );
+  const rsRawComponentCount = useMemo(
+    () => rows.filter((row) => (
+      typeof row.rs_gap === "number" && Number.isFinite(row.rs_gap)
+      && typeof row.similarity === "number" && Number.isFinite(row.similarity)
+    )).length,
+    [rows],
+  );
+  const canAdjustRsFormula = rows.length > 0 && rsRawComponentCount === rows.length;
+  const effectiveRsSettings = canAdjustRsFormula ? rsSettings : resolvedDefaultRsSettings;
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -170,7 +292,7 @@ export function RsLeaderboardWorkspace({
   }, [rsSettings]);
 
   const groupSummaries = useMemo<RsGroupSummary[]>(() => {
-    const membersByGroup = buildRsGroupMembers(rows, rsSettings);
+    const membersByGroup = buildRsGroupMembers(rows, effectiveRsSettings);
     return Array.from(membersByGroup.entries())
       .map(([groupKey, members]) => {
         const groupLabel = formatPublicIndustryLabel(groupKey);
@@ -197,7 +319,7 @@ export function RsLeaderboardWorkspace({
       })
       .filter((item): item is RsGroupSummary => Boolean(item))
       .sort((left, right) => right.topRow.rsScore - left.topRow.rsScore || left.groupLabel.localeCompare(right.groupLabel, "ko"));
-  }, [rows, rsSettings]);
+  }, [effectiveRsSettings, rows]);
 
   const normalizedSearch = normalizeSearch(search);
   const filteredGroups = sortRsGroups(groupSummaries.filter((item) => {
@@ -267,8 +389,8 @@ export function RsLeaderboardWorkspace({
     return (
       <Panel title="" hideHeader className="rs-page-panel">
         <div className="rs-loading-shell" role="status" aria-live="polite">
-          <strong>RS 점수를 계산하는 중입니다.</strong>
-          <p>유사도와 갭만 사용해 종목별 점수를 다시 계산합니다.</p>
+          <strong>리더 추종 비교점수를 계산하는 중입니다.</strong>
+          <p>리더 대비 20일 수익률 격차와 일간수익률 상관을 사용합니다.</p>
         </div>
       </Panel>
     );
@@ -277,7 +399,7 @@ export function RsLeaderboardWorkspace({
   if (!rows.length) {
     return (
       <Panel title="" hideHeader className="rs-page-panel">
-        <EmptyState title="표시할 RS 데이터가 없습니다" description="현재 스냅샷에서 RS 점수를 계산할 수 없습니다." />
+        <EmptyState title="표시할 리더 추종 데이터가 없습니다" description="현재 스냅샷에서 비교점수를 계산할 수 없습니다." />
       </Panel>
     );
   }
@@ -291,7 +413,7 @@ export function RsLeaderboardWorkspace({
             <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="업종 또는 종목명 검색" />
           </label>
           <div className="rs-toolbar-meta">
-            <span>{settingSummary(rsSettings)}</span>
+            <span>{settingSummary(effectiveRsSettings)}</span>
             <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
             {scannedAtLabel ? <span>{`스캔 ${scannedAtLabel}`}</span> : null}
           </div>
@@ -307,19 +429,19 @@ export function RsLeaderboardWorkspace({
         >
           <summary>
             <div className="scanner-user-score-summary">
-              <span>RS 산식 설정</span>
-              <strong>{settingSummary(rsSettings)}</strong>
+              <span>리더 추종 산식 설정</span>
+              <strong>{settingSummary(effectiveRsSettings)}</strong>
             </div>
           </summary>
           <div className="scanner-user-score-body">
             <div className="scanner-user-score-copy">
-              <p>RS 점수는 갭과 유사도만 반영합니다.</p>
+              <p>시장 대비 강도가 아니라 리더 대비 20일 수익률 격차와 일간수익률 상관을 반영합니다.</p>
               <span>이 설정은 종목검색 화면과 공유됩니다.</span>
             </div>
             <div className="scanner-slider-group">
               {([
-                ["gapWeight", "갭", rsSettings.gapWeight, 0, 100, 1],
-                ["similarityWeight", "유사도", rsSettings.similarityWeight, 0, 100, 1],
+                ["gapWeight", "20일 수익률 격차", effectiveRsSettings.gapWeight, 0, 100, 1],
+                ["similarityWeight", "리더 일간수익률 상관", effectiveRsSettings.similarityWeight, 0, 100, 1],
               ] as Array<["gapWeight" | "similarityWeight", string, number, number, number, number]>).map(
                 ([key, label, value, min, max, step]) => (
                   <label key={key} className="scanner-slider-row">
@@ -333,6 +455,7 @@ export function RsLeaderboardWorkspace({
                       max={max}
                       step={step}
                       value={value}
+                      disabled={!canAdjustRsFormula}
                       onChange={(event) => updateRsSetting(key, Number(event.target.value || 0))}
                     />
                   </label>
@@ -340,13 +463,21 @@ export function RsLeaderboardWorkspace({
               )}
             </div>
             <div className="scanner-user-score-actions">
-              <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
+              <button type="button" className="scanner-user-score-reset" disabled={!canAdjustRsFormula} onClick={resetRsSettings}>
                 초기화
               </button>
-              <span>{`배포 기본값: 갭 ${Math.round(resolvedDefaultRsSettings.gapWeight)}%, 유사도 ${Math.round(resolvedDefaultRsSettings.similarityWeight)}%`}</span>
+              <span>{`배포 기본값: 20일 수익률 격차 ${Math.round(resolvedDefaultRsSettings.gapWeight)}%, 일간수익률 상관 ${Math.round(resolvedDefaultRsSettings.similarityWeight)}%`}</span>
             </div>
           </div>
         </details>
+
+        {!canAdjustRsFormula ? (
+          <p className="rs-data-status is-unavailable" role="status">
+            {rsRawComponentCount === 0
+              ? "20일 수익률 격차 원자료가 없어 저장된 추종점수를 표시합니다. 산식 설정은 적용하지 않습니다."
+              : `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 일부 누락으로 저장된 추종점수를 표시합니다.`}
+          </p>
+        ) : null}
 
         {!filteredGroups.length ? (
           <div className="rs-empty-block">검색 조건에 맞는 업종이나 종목이 없습니다.</div>
@@ -354,7 +485,7 @@ export function RsLeaderboardWorkspace({
           <>
             <div className="rs-section-label">
               <strong>상단 요약</strong>
-              <span>업종별 상위 RS 종목</span>
+              <span>업종별 최고 추종점수 종목</span>
             </div>
             <div className="rs-table-shell rs-table-shell-top">
               <table className="rs-table">
@@ -362,9 +493,9 @@ export function RsLeaderboardWorkspace({
                   <tr>
                     <th><RsTableSortButton label="업종" active={groupSortKey === "industry"} direction={groupSortDirection} onClick={() => handleGroupSort("industry")} /></th>
                     <th><RsTableSortButton label="종목" active={groupSortKey === "stock"} direction={groupSortDirection} onClick={() => handleGroupSort("stock")} /></th>
-                    <th><RsTableSortButton label="RS 점수" active={groupSortKey === "rs"} direction={groupSortDirection} onClick={() => handleGroupSort("rs")} /></th>
-                    <th><RsTableSortButton label="갭" active={groupSortKey === "gap"} direction={groupSortDirection} onClick={() => handleGroupSort("gap")} /></th>
-                    <th><RsTableSortButton label="유사도" active={groupSortKey === "similarity"} direction={groupSortDirection} onClick={() => handleGroupSort("similarity")} /></th>
+                    <th><RsTableSortButton label="리더 추종점수" active={groupSortKey === "rs"} direction={groupSortDirection} onClick={() => handleGroupSort("rs")} /></th>
+                    <th><RsTableSortButton label="20일 수익률 격차" active={groupSortKey === "gap"} direction={groupSortDirection} onClick={() => handleGroupSort("gap")} /></th>
+                    <th><RsTableSortButton label="일간수익률 상관" active={groupSortKey === "similarity"} direction={groupSortDirection} onClick={() => handleGroupSort("similarity")} /></th>
                     <th><RsTableSortButton label="종목 수" active={groupSortKey === "memberCount"} direction={groupSortDirection} onClick={() => handleGroupSort("memberCount")} /></th>
                   </tr>
                 </thead>
@@ -394,32 +525,64 @@ export function RsLeaderboardWorkspace({
                           <span>{item.topRow.code}</span>
                         </div>
                       </td>
-                      <td className="rs-table-strength"><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></td>
-                      <td className="rs-table-gap">{formatGap(item.topRow.leaderGap)}</td>
-                      <td className="rs-table-score">{formatSimilarity(item.topRow.similarityToLeader)}</td>
-                      <td className="rs-table-score">{formatInteger(item.memberCount)}</td>
+                      <td className="rs-table-strength">
+                        <RsMetricHint label="리더 추종점수" detail={rsScoreDetail(item.topRow, effectiveRsSettings)}>
+                          <strong>{formatNumber(item.topRow.rsScore, 1)}</strong>
+                        </RsMetricHint>
+                      </td>
+                      <td className="rs-table-gap">
+                        <RsMetricHint label="20일 수익률 격차" detail={rsGapDetail(item.topRow)}>
+                          {formatGap(item.topRow.leaderGap) || "미관측"}
+                        </RsMetricHint>
+                      </td>
+                      <td className="rs-table-score">
+                        <RsMetricHint label="일간수익률 상관" detail={rsSimilarityDetail(item.topRow)}>
+                          {formatSimilarity(item.topRow.similarityToLeader) || "미관측"}
+                        </RsMetricHint>
+                      </td>
+                      <td className="rs-table-score">
+                        <RsMetricHint label="종목 수" detail={rsMemberCountDetail(item.memberCount)}>
+                          {formatInteger(item.memberCount)}
+                        </RsMetricHint>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div className="rs-mobile-list rs-mobile-group-list" aria-label="업종별 RS 요약">
+            <div className="rs-mobile-list rs-mobile-group-list" role="list" aria-label="업종별 RS 요약">
               {filteredGroups.map((item) => (
-                <button
+                <article
                   key={`mobile-${item.groupKey}`}
-                  type="button"
-                  className="rs-mobile-group-row"
-                  aria-pressed={selectedGroup?.groupKey === item.groupKey}
-                  onClick={() => selectGroup(item.groupKey)}
+                  className={`rs-mobile-group-row${selectedGroup?.groupKey === item.groupKey ? " is-selected" : ""}`}
+                  role="listitem"
                 >
-                  <span className="rs-mobile-primary">
+                  <button
+                    type="button"
+                    className="rs-mobile-group-select rs-mobile-primary"
+                    aria-pressed={selectedGroup?.groupKey === item.groupKey}
+                    onClick={() => selectGroup(item.groupKey)}
+                  >
                     <strong>{item.groupLabel}</strong>
                     <small>{`${item.topRow.name} · ${item.topRow.code}`}</small>
+                  </button>
+                  <span className="rs-mobile-metric">
+                    <small>추종점수</small>
+                    <RsMetricHint label="리더 추종점수" detail={rsScoreDetail(item.topRow, effectiveRsSettings)}><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></RsMetricHint>
                   </span>
-                  <span className="rs-mobile-metric"><small>RS</small><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></span>
-                  <span className="rs-mobile-metric"><small>유사도</small><strong>{formatSimilarity(item.topRow.similarityToLeader) || "-"}</strong></span>
-                  <span className="rs-mobile-metric"><small>종목</small><strong>{formatInteger(item.memberCount)}</strong></span>
-                </button>
+                  <span className="rs-mobile-metric">
+                    <small>격차</small>
+                    <RsMetricHint label="20일 수익률 격차" detail={rsGapDetail(item.topRow)}><strong>{formatGap(item.topRow.leaderGap) || "미관측"}</strong></RsMetricHint>
+                  </span>
+                  <span className="rs-mobile-metric">
+                    <small>상관</small>
+                    <RsMetricHint label="일간수익률 상관" detail={rsSimilarityDetail(item.topRow)}><strong>{formatSimilarity(item.topRow.similarityToLeader) || "미관측"}</strong></RsMetricHint>
+                  </span>
+                  <span className="rs-mobile-metric">
+                    <small>종목</small>
+                    <RsMetricHint label="종목 수" detail={rsMemberCountDetail(item.memberCount)}><strong>{formatInteger(item.memberCount)}</strong></RsMetricHint>
+                  </span>
+                </article>
               ))}
             </div>
 
@@ -435,9 +598,9 @@ export function RsLeaderboardWorkspace({
                       <tr>
                         <th>순위</th>
                         <th><RsTableSortButton label="종목" active={memberSortKey === "name"} direction={memberSortDirection} onClick={() => handleMemberSort("name")} /></th>
-                        <th><RsTableSortButton label="RS 점수" active={memberSortKey === "rs"} direction={memberSortDirection} onClick={() => handleMemberSort("rs")} /></th>
-                        <th><RsTableSortButton label="갭" active={memberSortKey === "gap"} direction={memberSortDirection} onClick={() => handleMemberSort("gap")} /></th>
-                        <th><RsTableSortButton label="유사도" active={memberSortKey === "similarity"} direction={memberSortDirection} onClick={() => handleMemberSort("similarity")} /></th>
+                        <th><RsTableSortButton label="리더 추종점수" active={memberSortKey === "rs"} direction={memberSortDirection} onClick={() => handleMemberSort("rs")} /></th>
+                        <th><RsTableSortButton label="20일 수익률 격차" active={memberSortKey === "gap"} direction={memberSortDirection} onClick={() => handleMemberSort("gap")} /></th>
+                        <th><RsTableSortButton label="일간수익률 상관" active={memberSortKey === "similarity"} direction={memberSortDirection} onClick={() => handleMemberSort("similarity")} /></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -450,27 +613,40 @@ export function RsLeaderboardWorkspace({
                               <span>{item.code}</span>
                             </div>
                           </td>
-                          <td className="rs-member-score"><strong>{formatNumber(item.rsScore, 1)}</strong></td>
-                          <td className="rs-member-score">{formatGap(item.leaderGap)}</td>
-                          <td className="rs-member-score">{formatSimilarity(item.similarityToLeader)}</td>
+                          <td className="rs-member-score">
+                            <RsMetricHint label="리더 추종점수" detail={rsScoreDetail(item, effectiveRsSettings)}><strong>{formatNumber(item.rsScore, 1)}</strong></RsMetricHint>
+                          </td>
+                          <td className="rs-member-score">
+                            <RsMetricHint label="20일 수익률 격차" detail={rsGapDetail(item)}>{formatGap(item.leaderGap) || "미관측"}</RsMetricHint>
+                          </td>
+                          <td className="rs-member-score">
+                            <RsMetricHint label="일간수익률 상관" detail={rsSimilarityDetail(item)}>{formatSimilarity(item.similarityToLeader) || "미관측"}</RsMetricHint>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <div className="rs-mobile-list rs-mobile-member-list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
+                <div className="rs-mobile-list rs-mobile-member-list" role="list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
                   {selectedMembers.map((item, index) => (
-                    <a
+                    <article
                       key={`mobile-${selectedGroup.groupKey}-${item.code}`}
                       className="rs-mobile-member-row"
-                      href={detailHrefBuilder({ code: item.code })}
-                      aria-label={`${item.name} 종목 상세 보기`}
+                      role="listitem"
                     >
                       <span className="rs-member-rank">{String(index + 1).padStart(2, "0")}</span>
-                      <span className="rs-mobile-primary"><strong>{item.name}</strong><small>{item.code}</small></span>
-                      <span className="rs-mobile-metric"><small>RS</small><strong>{formatNumber(item.rsScore, 1)}</strong></span>
-                      <span className="rs-mobile-context"><small>{`갭 ${formatGap(item.leaderGap) || "-"} · 유사도 ${formatSimilarity(item.similarityToLeader) || "-"}`}</small></span>
-                    </a>
+                      <a className="rs-mobile-primary rs-mobile-member-link" href={detailHrefBuilder({ code: item.code })} aria-label={`${item.name} 종목 상세 보기`}>
+                        <strong>{item.name}</strong><small>{item.code}</small>
+                      </a>
+                      <span className="rs-mobile-metric">
+                        <small>추종점수</small>
+                        <RsMetricHint label="리더 추종점수" detail={rsScoreDetail(item, effectiveRsSettings)}><strong>{formatNumber(item.rsScore, 1)}</strong></RsMetricHint>
+                      </span>
+                      <span className="rs-mobile-context">
+                        <RsMetricHint label="20일 수익률 격차" detail={rsGapDetail(item)}><small>{`격차 ${formatGap(item.leaderGap) || "미관측"}`}</small></RsMetricHint>
+                        <RsMetricHint label="일간수익률 상관" detail={rsSimilarityDetail(item)}><small>{`상관 ${formatSimilarity(item.similarityToLeader) || "미관측"}`}</small></RsMetricHint>
+                      </span>
+                    </article>
                   ))}
                 </div>
               </section>

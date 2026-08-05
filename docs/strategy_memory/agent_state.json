@@ -1,8 +1,8 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-08-03",
-  "last_run_status": "three_week_no_trade_execution_funnel_mismatch_confirmed",
-  "review_run_count": 24,
+  "last_completed_review_date": "2026-08-04",
+  "last_run_status": "aws_deploy_rollback_pause_no_trade_confirmed",
+  "review_run_count": 25,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
     "premarket": "The active Sunday 07:00 harness evaluates the 36 configured short-term RS/pattern/quality outer-weight profiles on exactly the latest 63 completed trading sessions. The highest existing return/drawdown/activity objective is selected without a later validation, test, holdout, or consensus gate. Long-term, allocation, daily-overlay, anomaly, threshold, activity, risk, and order settings retain checked-in defaults. The 08:20 path applies the reusable selected weights only when profile identity, fingerprints, and consumer-reported weights match exactly; missing, stale, incomplete, or mismatched evidence uses the complete checked-in fallback. Parameter application grants no broker or order authority.",
@@ -11,8 +11,9 @@
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Do not deploy the locally selected RS 55 / pattern 15 / quality 30 profile without a separate explicit operator decision: its recent-63-session replay returned -52.9218% with -66.6604% maximum drawdown. Continue capturing full-session execution funnels without changing activity or risk gates.",
+  "active_review_task": "Keep the AWS durable pause and new-BUY brake engaged until the failed private deploy rollback/account prepare is completed, the Kiwoom REST token and financial snapshot are current, today's scan/live sync are fresh, and passive audit proves active monitoring for the three recorded positions. Do not use ATR or score relaxation to bypass this recovery sequence.",
   "completed_review_tasks": [
+    "Confirmed the August 4 zero-trade session was operational fail-closed: the engine never started because the August 3 private deploy left a retry-required rollback and durable pause; the current account token, scan, sync, and candidate preflight were also invalid or stale. No live state was changed.",
     "Replaced the active walk-forward/holdout promotion rule with the operator-requested latest-63-session 36-profile short outer-weight search, retained every non-weight default, and enforced exact harness/runtime/08:20 deployment weight parity. The local winner was 55/15/30, but no AWS deployment or order occurred because its replay was deeply negative.",
     "Confirmed that the three-week no-trade period is a live execution-funnel mismatch: July replay contained 22 modeled entries, July 27 produced 211 rule-engine attempts with 209 authorizer rejections, current learned promotion is rejected to the 50/35/15 fallback, and current bullish candidates convert poorly into supported actionable setups.",
     "Verified the strict cache-only AWS release end to end: exact source/dist receipt and bundle-tree checks passed, external market-data calls were zero, collection and public-API export stages were skipped, and pinned Wrangler deployed without changing the stopped/braked trading runtime.",
@@ -61,6 +62,11 @@
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
     {
+      "date": "2026-08-04",
+      "summary": "Read-only AWS inspection at 14:58-15:01 KST confirmed the real-mode engine was STOPPED behind the durable aws_deploy_rollback pause after a permission-denied build and incomplete rollback_account_prepare. Current API readiness also showed Kiwoom REST 8005 token failure, stale scan/live sync, three recorded positions, and zero actionable candidates. No service, brake, account session, or order state was changed.",
+      "review_path": "docs/strategy_reviews/2026-08-04-no-trade-runtime-blocker.md"
+    },
+    {
       "date": "2026-08-03",
       "summary": "Implemented and locally verified the requested latest-63-session short outer-weight rule. All 36 profiles were evaluated for 2026-04-24 through 2026-07-28; 55/15/30 was selected and matched the dated runtime profile. The replay returned -52.9218% with -66.6604% maximum drawdown, so no AWS deployment or live order was performed. Deployment verification now rejects any selected/runtime/consumer weight mismatch.",
       "review_path": "docs/daily_history/2026-08-03.md"
@@ -104,7 +110,7 @@
     "last_task_answered": "Determine whether more than three weeks without autonomous trades indicates a fundamental problem despite automatic weight setup.",
     "last_critique": "Yes: the observed period was not three weeks of a continuously healthy engine declining valid signals. Replay modeled 22 entries, while live authority/readiness failures blocked execution and the current funnel converts most bullish rows into unsupported setups. The learner is rejected to fallback, and BUY-count settings are maximum caps rather than activity floors."
   },
-  "last_review_path": "docs/strategy_reviews/2026-08-03-three-week-no-trade-root-cause.md",
-  "last_memory_update_date": "2026-08-03",
+  "last_review_path": "docs/strategy_reviews/2026-08-04-no-trade-runtime-blocker.md",
+  "last_memory_update_date": "2026-08-04",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

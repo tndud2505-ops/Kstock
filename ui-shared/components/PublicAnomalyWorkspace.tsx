@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type {
   PublicAnomalyRiskRow,
   PublicAnomalySummary,
 } from "../types/publicAnomaly";
+import { AnomalySimulationSettingsEditor } from "./AnomalySimulationSettingsEditor";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -26,7 +28,6 @@ type SortKey =
   | "name"
   | "score"
   | "penalty"
-  | "coverage"
   | "shortRatio"
   | "shortRatio5d"
   | "shortRatio20d"
@@ -35,8 +36,6 @@ type SortDirection = "asc" | "desc";
 type RankedRiskRow = {
   row: PublicAnomalyRiskRow;
   score: number | null;
-  coverage: number | null;
-  confidence: "high" | "partial" | "low" | "insufficient";
 };
 type AnomalyUniverseRow = {
   code: string;
@@ -74,7 +73,6 @@ function readAnomalySort(): SortKey {
   return value === "name"
     || value === "score"
     || value === "penalty"
-    || value === "coverage"
     || value === "shortRatio"
     || value === "shortRatio5d"
     || value === "shortRatio20d"
@@ -102,11 +100,7 @@ function clamp(value: number, minimum = 0, maximum = 100) {
 
 function riskMetrics(row: PublicAnomalyRiskRow, settings: PublicAnomalySimulationSettings) {
   const computed = computePublicAnomalyRiskMetrics(row, settings);
-  return {
-    score: computed.score,
-    coverage: computed.score === null ? null : computed.coverageRatio * 100,
-    confidence: computed.confidence,
-  };
+  return { score: computed.score };
 }
 
 function mergeRiskRows(
@@ -201,17 +195,6 @@ function penaltyLabel(score: number | null, maxPenalty: number) {
   return score === null ? "미적용" : `-${formatNumber(score / 100 * maxPenalty, 1)}점`;
 }
 
-function coverageLabel(coverage: number | null) {
-  return coverage === null ? "범위 미집계" : `${formatNumber(coverage, 0)}% 관측`;
-}
-
-function confidenceLabel(confidence: string | null | undefined) {
-  if (confidence === "high") return "관측 충분";
-  if (confidence === "partial") return "일부 관측";
-  if (confidence === "low") return "관측 제한";
-  return "점수 미집계";
-}
-
 function percentLabel(value: number | null | undefined, digits = 1) {
   return formatOptional(value, (item) => `${formatNumber(item, digits)}%`);
 }
@@ -224,15 +207,115 @@ function loanBalanceLabel(value: number | null | undefined) {
   return hasNumber(value) ? `잔고 ${formatInteger(value)}주` : null;
 }
 
-function observationItems(row: PublicAnomalyRiskRow) {
+function shortTodayDetail(row: PublicAnomalyRiskRow) {
+  const ratio = percentLabel(row.short_trade_ratio, 2);
+  const quantity = shortQuantityLabel(row.short_trade_qty);
+  return metricDetail([ratio, quantity].filter(Boolean).join(" / "), "당일 공매도 거래비중 / 공매도 수량");
+}
+
+function loanChangeDetail(row: PublicAnomalyRiskRow) {
+  const change = formatOptional(row.loan_change_5d_pct, formatSignedPercent);
+  const balance = loanBalanceLabel(row.loan_balance);
+  return (
+    <>
+      {metricDetail(change, "대차잔고의 최근 5관측일 증가율")}
+      {balance ? metricDetail(balance, "빌려간 주식 잔고. 실제 공매도 예정 물량이나 순공매도잔고가 아님") : null}
+    </>
+  );
+}
+
+type AnomalyObservationItem = {
+  label: string;
+  value: string;
+  detail: ReactElement;
+};
+
+function metricDetail(value: string, explanation: string) {
+  return <p><strong>{value}</strong>{`: ${explanation}`}</p>;
+}
+
+function AnomalyMetricHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
+  const tooltipId = useId();
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const updatePoint = (event: ReactMouseEvent<HTMLButtonElement>) => setPoint({ x: event.clientX, y: event.clientY });
+  const showFromElement = (element: HTMLButtonElement) => {
+    const rect = element.getBoundingClientRect();
+    setPoint({ x: rect.left + Math.min(rect.width / 2, 110), y: rect.bottom });
+  };
+  const tooltip = point && typeof document !== "undefined"
+    ? createPortal(
+        <div
+          id={tooltipId}
+          className="anomaly-metric-tooltip"
+          role="tooltip"
+          style={{
+            left: `${Math.min(point.x + 12, Math.max(12, window.innerWidth - 404))}px`,
+            ...(point.y > window.innerHeight * 0.58
+              ? { bottom: `${Math.max(12, window.innerHeight - point.y + 12)}px` }
+              : { top: `${point.y + 12}px` }),
+          }}
+        >
+          <strong className="anomaly-metric-tooltip-title">{label}</strong>
+          <div>{detail}</div>
+        </div>,
+        document.body,
+      )
+    : null;
+  return (
+    <>
+      <button
+        type="button"
+        className="anomaly-metric-hint"
+        aria-label={`${label} 상세`}
+        aria-describedby={point ? tooltipId : undefined}
+        onMouseEnter={updatePoint}
+        onMouseMove={updatePoint}
+        onMouseLeave={(event) => {
+          if (document.activeElement !== event.currentTarget) setPoint(null);
+        }}
+        onFocus={(event) => showFromElement(event.currentTarget)}
+        onBlur={() => setPoint(null)}
+      >
+        {children}
+      </button>
+      {tooltip}
+    </>
+  );
+}
+
+function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
   return [
-    hasNumber(row.short_trade_ratio) ? ["당일 공매도", `${formatNumber(row.short_trade_ratio, 2)}%`] : null,
-    hasNumber(row.short_trade_ratio_5d) ? ["5일 공매도", `${formatNumber(row.short_trade_ratio_5d, 2)}%`] : null,
-    hasNumber(row.short_trade_ratio_20d) ? ["20일 공매도", `${formatNumber(row.short_trade_ratio_20d, 2)}%`] : null,
-    hasNumber(row.short_trade_qty) ? ["공매도 수량", `${formatInteger(row.short_trade_qty)}주`] : null,
-    hasNumber(row.loan_balance) ? ["대차잔고", `${formatInteger(row.loan_balance)}주`] : null,
-    hasNumber(row.loan_change_5d_pct) ? ["대차 5일", formatSignedPercent(row.loan_change_5d_pct)] : null,
-  ].filter((item): item is string[] => Boolean(item));
+    hasNumber(row.short_trade_ratio) ? {
+      label: "당일 공매도",
+      value: `${formatNumber(row.short_trade_ratio, 2)}%`,
+      detail: metricDetail(`${formatNumber(row.short_trade_ratio, 2)}%`, "당일 공매도 거래비중"),
+    } : null,
+    hasNumber(row.short_trade_ratio_5d) ? {
+      label: "5일 공매도",
+      value: `${formatNumber(row.short_trade_ratio_5d, 2)}%`,
+      detail: metricDetail(`${formatNumber(row.short_trade_ratio_5d, 2)}%`, "최근 5관측일 공매도 비중"),
+    } : null,
+    hasNumber(row.short_trade_ratio_20d) ? {
+      label: "20일 공매도",
+      value: `${formatNumber(row.short_trade_ratio_20d, 2)}%`,
+      detail: metricDetail(`${formatNumber(row.short_trade_ratio_20d, 2)}%`, "최근 20관측일 공매도 비중"),
+    } : null,
+    hasNumber(row.short_trade_qty) ? {
+      label: "공매도 수량",
+      value: `${formatInteger(row.short_trade_qty)}주`,
+      detail: metricDetail(`${formatInteger(row.short_trade_qty)}주`, "당일 실제 체결된 공매도 수량"),
+    } : null,
+    hasNumber(row.loan_balance) ? {
+      label: "대차잔고",
+      value: `${formatInteger(row.loan_balance)}주`,
+      detail: metricDetail(`잔고 ${formatInteger(row.loan_balance)}주`, "빌려간 주식 잔고. 실제 공매도 예정 물량이나 순공매도잔고가 아님"),
+    } : null,
+    hasNumber(row.loan_change_5d_pct) ? {
+      label: "대차 5일",
+      value: formatSignedPercent(row.loan_change_5d_pct),
+      detail: metricDetail(formatSignedPercent(row.loan_change_5d_pct), "대차잔고의 최근 5관측일 증가율"),
+    } : null,
+  ].filter((item): item is AnomalyObservationItem => Boolean(item));
 }
 
 function ObservationList({ row }: { row: PublicAnomalyRiskRow }) {
@@ -240,10 +323,10 @@ function ObservationList({ row }: { row: PublicAnomalyRiskRow }) {
   if (!items.length) return <span className="anomaly-observation-empty">관측값 없음</span>;
   return (
     <dl className="anomaly-observation-list">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
+      {items.map((item) => (
+        <div key={item.label}>
+          <dt>{item.label}</dt>
+          <dd><AnomalyMetricHint label={item.label} detail={item.detail}>{item.value}</AnomalyMetricHint></dd>
         </div>
       ))}
     </dl>
@@ -415,7 +498,6 @@ export function PublicAnomalyWorkspace({
   );
   const [hasResolvedInitialSort, setHasResolvedInitialSort] = useState(() => Boolean(readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort)));
   const normalizedMaxPenalty = displaySettings.maxPenalty;
-  const shortTwentyDayWeight = 100 - displaySettings.shortTodayWeight - displaySettings.shortFiveDayWeight;
   const snapshot = summary?.snapshot;
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
@@ -441,7 +523,6 @@ export function PublicAnomalyWorkspace({
           left.score === null ? null : left.score / 100 * normalizedMaxPenalty,
           right.score === null ? null : right.score / 100 * normalizedMaxPenalty,
         ],
-        coverage: [left.coverage, right.coverage],
         shortRatio: [left.row.short_trade_ratio, right.row.short_trade_ratio],
         shortRatio5d: [left.row.short_trade_ratio_5d, right.row.short_trade_ratio_5d],
         shortRatio20d: [left.row.short_trade_ratio_20d, right.row.short_trade_ratio_20d],
@@ -570,7 +651,7 @@ export function PublicAnomalyWorkspace({
         <div className="anomaly-mobile-sort-controls">
           <span className="anomaly-mobile-sort-label">정렬</span>
           {([
-            ["score", "통합 위험"],
+            ["score", "수급 관찰점수"],
             ["shortRatio", "당일 공매도"],
             ["shortRatio5d", "5일 공매도"],
             ["shortRatio20d", "20일 공매도"],
@@ -615,92 +696,35 @@ export function PublicAnomalyWorkspace({
         <summary>
           <div className="scanner-user-score-summary">
             <span>공매도·대차 산식 설정</span>
-            <strong>{`공매도 ${displaySettings.shortTodayWeight}/${displaySettings.shortFiveDayWeight}/${shortTwentyDayWeight} · 대차 ${100 - displaySettings.shortFlowWeight} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</strong>
+            <strong>{`공매도 ${displaySettings.shortTodayWeight}/${displaySettings.shortFiveDayWeight}/${displaySettings.shortTwentyDayWeight} · 통합 ${displaySettings.shortFlowWeight}/${100 - displaySettings.shortFlowWeight} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</strong>
           </div>
         </summary>
         <div className="scanner-user-score-body anomaly-policy-body">
           <div className="scanner-user-score-copy">
-            <p>기간별 중요도로 위험점수 0~100을 다시 계산합니다.</p>
+            <p>기간별 중요도로 수급 관찰점수 0~100을 다시 계산합니다.</p>
             <span>종목검색·시뮬레이션과 공유 · 실매매 미적용</span>
           </div>
-          <div className="anomaly-policy-settings">
-            <div className="anomaly-policy-window-group">
-              <span>공매도 기간 중요도</span>
-              {([
-                ["shortTodayWeight", "당일", displaySettings.shortTodayWeight, 30, 70],
-                ["shortFiveDayWeight", "최근 5일", displaySettings.shortFiveDayWeight, 20, Math.min(50, 90 - displaySettings.shortTodayWeight)],
-              ] as Array<["shortTodayWeight" | "shortFiveDayWeight", string, number, number, number]>).map(
-                ([key, label, value, min, max]) => (
-                  <label key={key} className="scanner-slider-row">
-                    <div><strong>{label}</strong><span>{`${value}%`}</span></div>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      step="10"
-                      value={value}
-                      aria-label={`${label} 공매도 비중`}
-                      onChange={(event) => updateDisplaySettings({ [key]: Number(event.target.value || 0) })}
-                    />
-                  </label>
-                ),
-              )}
-              <div className="anomaly-derived-row">
-                <strong>최근 20일</strong>
-                <span>{`${shortTwentyDayWeight}% · 자동`}</span>
-              </div>
-            </div>
-            <div className="anomaly-policy-select-group">
-              <span>통합 위험 산식</span>
-              <label>
-                <strong>공매도 / 대차</strong>
-                <select
-                  value={displaySettings.shortFlowWeight}
-                  aria-label="공매도 흐름 비중"
-                  onChange={(event) => updateDisplaySettings({ shortFlowWeight: Number(event.target.value) })}
-                >
-                  {[75, 80, 85, 90].map((value) => <option key={value} value={value}>{`${value} / ${100 - value}`}</option>)}
-                </select>
-              </label>
-              <label>
-                <strong>위험 구간</strong>
-                <select
-                  value={displaySettings.riskRangeScale}
-                  aria-label="공매도·대차 위험 구간 민감도"
-                  onChange={(event) => updateDisplaySettings({ riskRangeScale: Number(event.target.value) as 0.8 | 1 | 1.2 })}
-                >
-                  <option value={0.8}>민감 0.8배</option>
-                  <option value={1}>기본 1.0배</option>
-                  <option value={1.2}>완화 1.2배</option>
-                </select>
-              </label>
-            </div>
-            <label className="scanner-slider-row anomaly-penalty-control">
-              <div><strong>최대 감점</strong><span>{`${formatNumber(normalizedMaxPenalty, 1)}점`}</span></div>
-              <input
-                type="range"
-                min="0"
-                max="10"
-                step="1"
-                value={normalizedMaxPenalty}
-                aria-label="공매도·대차 최대 감점"
-                aria-valuetext={`${formatNumber(normalizedMaxPenalty, 1)}점`}
-                onChange={(event) => updateDisplaySettings({ maxPenalty: Number(event.target.value || 0) })}
-              />
-            </label>
-          </div>
+          <AnomalySimulationSettingsEditor
+            idPrefix="anomaly-page"
+            settings={displaySettings}
+            onChange={updateDisplaySettings}
+          />
           <div className="scanner-user-score-actions">
             <button type="button" className="scanner-user-score-reset" onClick={resetDisplaySettings}>
               배포 기본값으로 초기화
             </button>
-            <span>{`기본 ${configuredSettings.shortTodayWeight}/${configuredSettings.shortFiveDayWeight}/${100 - configuredSettings.shortTodayWeight - configuredSettings.shortFiveDayWeight} · 공매도 ${configuredSettings.shortFlowWeight} / 대차 ${100 - configuredSettings.shortFlowWeight}`}</span>
+            <span>{`기본 ${configuredSettings.shortTodayWeight}/${configuredSettings.shortFiveDayWeight}/${configuredSettings.shortTwentyDayWeight} · 공매도 ${configuredSettings.shortFlowWeight} / 대차 ${100 - configuredSettings.shortFlowWeight}`}</span>
           </div>
         </div>
       </details>
 
+      <p className="anomaly-collection-status" role="note">
+        공매도 거래비중은 체결 비중이며 현재 순공매도 잔고·예정 매도물량·하락확률이 아닙니다. 대차잔고에는 공매도 외 목적과 재대차가 포함될 수 있습니다.
+      </p>
+
       {scoreAvailableCount === 0 ? (
         <p className="anomaly-collection-status is-unavailable" role="status">
-          공매도 당일 원자료가 없어 위험점수와 감점을 적용하지 않습니다. 아래 값은 0점이 아닌 미관측 상태입니다.
+          공매도 당일 원자료가 없어 관찰점수와 감점을 적용하지 않습니다. 아래 값은 0점이 아닌 미관측 상태입니다.
         </p>
       ) : null}
 
@@ -714,35 +738,62 @@ export function PublicAnomalyWorkspace({
                 <tr>
                   <th scope="col" className="is-rank">순위</th>
                   <th scope="col"><SortButton sortKey="name" activeKey={sortKey} direction={sortDirection} label="종목" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="score" activeKey={sortKey} direction={sortDirection} label="통합 위험" onSort={handleSort} /></th>
+                  <th scope="col" className="is-numeric"><SortButton sortKey="score" activeKey={sortKey} direction={sortDirection} label="수급 관찰점수" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="penalty" activeKey={sortKey} direction={sortDirection} label="적용 감점" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 공매도" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio5d" activeKey={sortKey} direction={sortDirection} label="5일 공매도" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio20d" activeKey={sortKey} direction={sortDirection} label="20일 공매도" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="loanChange" activeKey={sortKey} direction={sortDirection} label="대차 5일" onSort={handleSort} /></th>
-                  <th scope="col"><SortButton sortKey="coverage" activeKey={sortKey} direction={sortDirection} label="관측 범위" onSort={handleSort} /></th>
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map(({ row, score, coverage, confidence }, index) => (
+                {visibleRows.map(({ row, score }, index) => (
                   <tr key={row.code}>
                     <td className="is-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</td>
                     <td><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} /></td>
-                    <td className={`is-numeric is-emphasis${score === null ? " is-unavailable" : ""}`}>{riskScoreLabel(score)}</td>
-                    <td className={`is-numeric${score === null ? " is-unavailable" : ""}`}>{penaltyLabel(score, normalizedMaxPenalty)}</td>
-                    <td className="is-numeric anomaly-raw-cell">
-                      <strong>{percentLabel(row.short_trade_ratio, 2)}</strong>
-                      {shortQuantityLabel(row.short_trade_qty) ? <span>{shortQuantityLabel(row.short_trade_qty)}</span> : null}
+                    <td className={`is-numeric is-emphasis${score === null ? " is-unavailable" : ""}`}>
+                      <AnomalyMetricHint
+                        label="수급 관찰점수"
+                        detail={metricDetail(riskScoreLabel(score), "기간별 공매도 비중과 대차잔고 변화를 설정 가중치로 합산한 관찰점수. 하락 확률이 아님")}
+                      >
+                        {riskScoreLabel(score)}
+                      </AnomalyMetricHint>
                     </td>
-                    <td className="is-numeric anomaly-raw-cell"><strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong></td>
-                    <td className="is-numeric anomaly-raw-cell"><strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong></td>
-                    <td className="is-numeric anomaly-raw-cell">
-                      <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong>
-                      {loanBalanceLabel(row.loan_balance) ? <span>{loanBalanceLabel(row.loan_balance)}</span> : null}
+                    <td className={`is-numeric${score === null ? " is-unavailable" : ""}`}>
+                      <AnomalyMetricHint
+                        label="적용 감점"
+                        detail={metricDetail(penaltyLabel(score, normalizedMaxPenalty), "관찰점수를 추천점수에서 제한적으로 차감한 값")}
+                      >
+                        {penaltyLabel(score, normalizedMaxPenalty)}
+                      </AnomalyMetricHint>
                     </td>
-                    <td className="anomaly-coverage-cell">
-                      <strong>{coverageLabel(coverage)}</strong>
-                      <span>{`${confidenceLabel(confidence)} · ${dataStatus(row)}`}</span>
+                    <td className="is-numeric anomaly-raw-cell">
+                      <AnomalyMetricHint label="당일 공매도" detail={shortTodayDetail(row)}>
+                        <strong>{percentLabel(row.short_trade_ratio, 2)}</strong>
+                        {shortQuantityLabel(row.short_trade_qty) ? <span>{shortQuantityLabel(row.short_trade_qty)}</span> : null}
+                      </AnomalyMetricHint>
+                    </td>
+                    <td className="is-numeric anomaly-raw-cell">
+                      <AnomalyMetricHint
+                        label="5일 공매도"
+                        detail={metricDetail(percentLabel(row.short_trade_ratio_5d, 2), "최근 5관측일 공매도 비중")}
+                      >
+                        <strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong>
+                      </AnomalyMetricHint>
+                    </td>
+                    <td className="is-numeric anomaly-raw-cell">
+                      <AnomalyMetricHint
+                        label="20일 공매도"
+                        detail={metricDetail(percentLabel(row.short_trade_ratio_20d, 2), "최근 20관측일 공매도 비중")}
+                      >
+                        <strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong>
+                      </AnomalyMetricHint>
+                    </td>
+                    <td className="is-numeric anomaly-raw-cell">
+                      <AnomalyMetricHint label="대차 5일" detail={loanChangeDetail(row)}>
+                        <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong>
+                        {loanBalanceLabel(row.loan_balance) ? <span>{loanBalanceLabel(row.loan_balance)}</span> : null}
+                      </AnomalyMetricHint>
                     </td>
                   </tr>
                 ))}
@@ -750,7 +801,7 @@ export function PublicAnomalyWorkspace({
             </table>
           </div>
           <div className="anomaly-mobile-list" role="list" aria-label="공매도·대차 모바일 종목 목록">
-            {visibleRows.map(({ row, score, coverage }, index) => (
+            {visibleRows.map(({ row, score }, index) => (
               <article className="anomaly-mobile-row" role="listitem" key={row.code}>
                 <header className="anomaly-mobile-row-head">
                   <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
@@ -759,16 +810,26 @@ export function PublicAnomalyWorkspace({
                 </header>
                 <dl className="anomaly-mobile-risk-summary">
                   <div>
-                    <dt>통합 위험</dt>
-                    <dd className={score === null ? "is-unavailable" : undefined}>{riskScoreLabel(score)}</dd>
+                    <dt>수급 관찰점수</dt>
+                    <dd className={score === null ? "is-unavailable" : undefined}>
+                      <AnomalyMetricHint
+                        label="수급 관찰점수"
+                        detail={metricDetail(riskScoreLabel(score), "기간별 공매도 비중과 대차잔고 변화를 설정 가중치로 합산한 관찰점수. 하락 확률이 아님")}
+                      >
+                        {riskScoreLabel(score)}
+                      </AnomalyMetricHint>
+                    </dd>
                   </div>
                   <div>
                     <dt>적용 감점</dt>
-                    <dd className={score === null ? "is-unavailable" : undefined}>{penaltyLabel(score, normalizedMaxPenalty)}</dd>
-                  </div>
-                  <div>
-                    <dt>관측 범위</dt>
-                    <dd>{coverageLabel(coverage)}</dd>
+                    <dd className={score === null ? "is-unavailable" : undefined}>
+                      <AnomalyMetricHint
+                        label="적용 감점"
+                        detail={metricDetail(penaltyLabel(score, normalizedMaxPenalty), "관찰점수를 추천점수에서 제한적으로 차감한 값")}
+                      >
+                        {penaltyLabel(score, normalizedMaxPenalty)}
+                      </AnomalyMetricHint>
+                    </dd>
                   </div>
                 </dl>
                 <ObservationList row={row} />

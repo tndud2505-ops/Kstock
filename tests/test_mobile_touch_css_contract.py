@@ -18,6 +18,7 @@ class MobileTouchCssContractTest(unittest.TestCase):
         for token in (
             ".simulation-v2-mobile-trade-detail,\n.rs-mobile-list {\n  display: none;",
             "grid-template-columns: repeat(3, minmax(0, 1fr));",
+            ".scanner-topic-heading,",
             ".scanner-topic-map button,",
             ".scanner-workbench-tabs button,",
             ".scanner-condition-buttons button,",

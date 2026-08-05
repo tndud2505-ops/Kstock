@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SIMULATION_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "SimulationPage.tsx"
 RS_WORKSPACE = ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
 
 
 class SimulationRsMobileUiContractTests(unittest.TestCase):
@@ -35,6 +36,28 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "onKeyDown=",
             "scrollIntoView",
             "selectedMembers.map",
+            "RsMetricHint",
+            "rsScoreDetail",
+            "rsGapDetail",
+            "rsSimilarityDetail",
+            "rs-mobile-group-select",
+            "rs-mobile-member-link",
+            "리더보다 뒤처진 폭이 클수록 점수가 커질 수 있습니다.",
+            "시장 대비 상대강도·상승확률이 아닙니다.",
+            "일간수익률로 계산한 피어슨 상관계수",
+            "차트 모양 유사도·상승확률이 아닙니다.",
+        ):
+            self.assertIn(token, source)
+
+    def test_rs_methodology_examples_match_the_actual_laggard_score_direction(self) -> None:
+        source = METHODOLOGY_PAGE.read_text(encoding="utf-8")
+        for token in (
+            "업종별 최고 추종점수 종목",
+            "후발 종목은 리더보다 뒤처진 폭이 클수록 추종점수가 높아질 수 있습니다.",
+            "높은 점수를 강한 종목으로 읽지 않습니다.",
+            "가상 A · 005930 (리더)",
+            "<b role=\"cell\">30.0</b><span role=\"cell\">0.0p</span><span role=\"cell\">100%</span>",
+            "<b role=\"cell\">66.0</b><span role=\"cell\">72.0p</span><span role=\"cell\">52%</span>",
         ):
             self.assertIn(token, source)
 

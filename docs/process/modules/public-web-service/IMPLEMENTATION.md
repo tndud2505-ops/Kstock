@@ -156,6 +156,18 @@ the public long-term product.
     or execution settings. The result remains a defensive comparison/research
     deduction, not a SELL trigger or price forecast. Missing periods stay
     unobserved and receive no deduction.
+    The public editor exposes today, 5-session, and 20-session weights as three
+    selectable controls while preserving a 100% total by rebalancing another
+    period in 10-point increments. Lending remains the fixed observed
+    5-session balance change; the public UI does not invent unsupported lending
+    windows.
+  - A static-only Pages build has no same-origin simulation API. Its deployed
+    simulation summary is valid only for the artifact's exact score and anomaly
+    profile. The page must request that deployed profile so browser-stored
+    anomaly candidates cannot turn the view into a 404; it must also disclose
+    that the fixed historical result did not apply the browser candidate.
+    Dynamic candidate replay requires a configured read-only `VITE_API_BASE`
+    or a newly exported and parity-tested replay base with anomaly history.
   - The collector source policy and an older checked-in static artifact may
     still identify v1. They do not prove v2 publication; a fresh full-universe
     export must pass the v2 validator before being described as current.
@@ -382,6 +394,23 @@ successful Cloudflare deployment untouched. The Linux REST execution path now
 has a multi-symbol `general` composition for the existing engine and keeps the
 single-symbol/one-share pilot as rollback. Neither path is evidence of a real
 account go-live until the AWS/Docker/real-account smoke is completed.
+
+## Indicator Provenance Contract
+
+- Public ATR is shown only when `atr_definition` equals
+  `wilder_true_range_14_v1`. It is Wilder True Range ATR14 divided by the latest
+  completed daily close. Unversioned snapshots are hidden, not relabeled.
+- Public foreign average lines are shown only when `foreign_avg_method` equals
+  `gross_foreign_buy_vwap_v1`. The value is period gross foreign buy amount
+  divided by gross foreign buy quantity and must be described as a period buy
+  VWAP, never as the cost basis of current foreign holdings.
+- Static fallback sanitizes older scan, chart, and long-term JSON that lacks
+  those method identifiers. Missing or legacy values remain unavailable until
+  the next verified export.
+- Public RS wording describes the leader-follow comparison formula (20-session
+  return gap plus daily-return correlation), and public short-sale/lending
+  wording describes an observation score rather than relative strength or a
+  decline probability.
 
 ## Validation Entry
 

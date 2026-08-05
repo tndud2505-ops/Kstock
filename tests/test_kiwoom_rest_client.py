@@ -470,6 +470,49 @@ class _FakeQuoteTransport:
 
 
 class KiwoomRestMarketDataClientTest(unittest.TestCase):
+    def test_foreign_buy_average_uses_ka10059_buy_amount_and_quantity(self) -> None:
+        class _ForeignBuyTransport:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, str, dict, str]] = []
+
+            def collect_list(self, api_id, path, body, list_key, **_kwargs):
+                self.calls.append((api_id, path, dict(body), list_key))
+                if body["amt_qty_tp"] == "1":
+                    return [
+                        {"dt": "20260714", "cur_prc": "10000", "frgnr_invsr": "2"},
+                        {"dt": "20260715", "cur_prc": "11000", "frgnr_invsr": "3"},
+                    ]
+                return [
+                    {"dt": "20260714", "cur_prc": "10000", "frgnr_invsr": "200"},
+                    {"dt": "20260715", "cur_prc": "11000", "frgnr_invsr": "250"},
+                ]
+
+        transport = _ForeignBuyTransport()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = KiwoomRestMarketDataClient(transport, cache_dir=Path(tmp))
+            client.get_daily = Mock(
+                return_value=pd.DataFrame(
+                    {
+                        "date": ["20260714", "20260715"],
+                        "close": [10000.0, 11000.0],
+                    }
+                )
+            )
+
+            source = client.get_foreign_avg_price_source("005930", "20260715", count=40)
+            prices = client.get_foreign_avg_prices("005930", "20260715", windows=(1, 2, 40))
+
+        self.assertEqual(len(transport.calls), 2)
+        self.assertTrue(all(call[0] == "ka10059" for call in transport.calls))
+        self.assertTrue(all(call[1] == "/api/dostk/stkinfo" for call in transport.calls))
+        self.assertTrue(all(call[2]["trde_tp"] == "1" for call in transport.calls))
+        self.assertEqual(source[-1]["foreign_buy_qty"], 250.0)
+        self.assertEqual(source[-1]["foreign_buy_amt"], 3_000_000.0)
+        self.assertEqual(source[-1]["source_api_id"], "ka10059")
+        self.assertEqual(prices["1"], 12000.0)
+        self.assertAlmostEqual(prices["2"], 5_000_000.0 / 450.0)
+        self.assertIsNone(prices["40"])
+
     def test_current_prices_use_ka10001_and_normalize_signed_values(self) -> None:
         transport = _FakeQuoteTransport({"005930": "-72,000", "000660": "+198500"})
         client = KiwoomRestMarketDataClient(transport)

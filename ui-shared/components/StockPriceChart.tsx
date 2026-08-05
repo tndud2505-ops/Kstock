@@ -90,12 +90,12 @@ function pickPrimaryForeignAvg(levels: Record<string, number | null>) {
 }
 
 function foreignAvgLabel(key: string | null | undefined) {
-  if (key === "5d") return "외국인 평균가 5일";
-  if (key === "20d") return "외국인 평균가 20일";
-  if (key === "40d") return "외국인 평균가 40일";
-  if (key === "60d") return "외국인 평균가 60일";
-  if (key === "120d") return "외국인 평균가 120일";
-  return "외국인 평균가";
+  if (key === "5d") return "외국인 5일 매수평균가";
+  if (key === "20d") return "외국인 20일 매수평균가";
+  if (key === "40d") return "외국인 40일 매수평균가";
+  if (key === "60d") return "외국인 60일 매수평균가";
+  if (key === "120d") return "외국인 120일 매수평균가";
+  return "외국인 기간 매수평균가";
 }
 
 function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number) {
@@ -116,7 +116,7 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const candleBodyWidth = Math.max(4, Math.min(13, step * 0.58));
   const maKeys: MaKey[] = ["ma5", "ma20", "ma60", "ma120"];
   const foreignAvgValues =
-    chart?.foreign_avg_source === "scan_snapshot"
+    chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
       ? Object.values(normalizeForeignAvgLevels(chart?.foreign_avg)).filter((value): value is number => value !== null)
       : [];
 
@@ -213,8 +213,12 @@ export function StockPriceChart({
   const latestMovePct = closeMovePct(latestCandle);
   const maxVisible = Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
   const foreignAvgLevels = useMemo(
-    () => (chart?.foreign_avg_source === "scan_snapshot" ? normalizeForeignAvgLevels(chart?.foreign_avg) : {}),
-    [chart?.foreign_avg, chart?.foreign_avg_source],
+    () => (
+      chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
+        ? normalizeForeignAvgLevels(chart?.foreign_avg)
+        : {}
+    ),
+    [chart?.foreign_avg, chart?.foreign_avg_method, chart?.foreign_avg_source],
   );
   const primaryForeignAvg = useMemo(() => pickPrimaryForeignAvg(foreignAvgLevels), [foreignAvgLevels]);
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
@@ -342,7 +346,7 @@ export function StockPriceChart({
     },
     {
       key: "foreignAvg",
-      label: primaryForeignAvg ? foreignAvgLabel(primaryForeignAvg.key) : "외국인 평균가",
+      label: primaryForeignAvg ? foreignAvgLabel(primaryForeignAvg.key) : "외국인 기간 매수평균가",
       swatchClassName: "legend-swatch foreign-avg",
       active: indicatorToggles.foreignAvg,
       available: primaryForeignAvg != null,

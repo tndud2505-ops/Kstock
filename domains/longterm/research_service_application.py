@@ -4561,6 +4561,7 @@ class LongTermResearchService:
                     "gap20": _round(row.gap20),
                     "gap60": _round(row.gap60),
                     "atr": _round(row.atr),
+                    "atr_definition": getattr(row, "atr_definition", None),
                     "vol_ratio": _round(row.vol_ratio),
                     "avg_volume_20": metrics.get("avg_volume_20"),
                     "avg_trading_value_20": metrics.get("avg_trading_value_20"),

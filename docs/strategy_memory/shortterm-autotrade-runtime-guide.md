@@ -169,6 +169,14 @@ It is a penalty-adjusted score layered on top of the normal recommendation row.
 
 ## Strategy Details
 
+ATR in this guide means `wilder_true_range_14_v1`: Wilder-smoothed 14-session
+True Range divided by the latest completed daily close. It requires daily high,
+low, and previous close; a current-price quote alone is not substituted into
+the last bar. The numeric cutoffs below were inherited from the former
+close-to-close proxy and are not yet performance-retuned for standard ATR.
+Existing positions keep their stored ATR rather than receiving a retrospective
+rewrite.
+
 ## 1. Pullback
 
 Code:

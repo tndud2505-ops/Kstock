@@ -74,8 +74,8 @@ export type RsFollowerEntry = RsLeaderboardEntry & {
   leaderCode: string;
   leaderName: string;
   leaderRsScore: number;
-  rsGapToLeader: number;
-  leaderGap: number;
+  rsGapToLeader: number | null;
+  leaderGap: number | null;
 };
 
 export type RsLeaderboardModel = {
@@ -131,7 +131,7 @@ function compareFollowerScore(left: RsFollowerEntry, right: RsFollowerEntry) {
   return (
     right.rsScore - left.rsScore ||
     numeric(right.similarityToLeader) - numeric(left.similarityToLeader) ||
-    left.leaderGap - right.leaderGap ||
+    numeric(left.leaderGap) - numeric(right.leaderGap) ||
     left.code.localeCompare(right.code, "ko")
   );
 }
@@ -147,7 +147,7 @@ function compareGroupLeaders(left: RsGroupLeaderEntry, right: RsGroupLeaderEntry
 
 function compareLaggardGap(left: RsFollowerEntry, right: RsFollowerEntry) {
   return (
-    right.leaderGap - left.leaderGap ||
+    numeric(right.leaderGap) - numeric(left.leaderGap) ||
     numeric(left.similarityToLeader) - numeric(right.similarityToLeader) ||
     left.code.localeCompare(right.code, "ko")
   );
@@ -160,10 +160,11 @@ function normalizeSimilarity(value: number | null | undefined) {
 }
 
 function classifyFollowerVerdict(
-  leaderGap: number,
+  leaderGap: number | null,
   similarity: number | null,
   rsScore: number,
 ): { verdict: RsFollowerVerdict; label: string } {
+  if (leaderGap === null) return { verdict: "watch", label: "원자료 미관측" };
   if (leaderGap <= 0) return { verdict: "leader", label: "리더" };
   const safeSimilarity = normalizeSimilarity(similarity) ?? 0;
   if (safeSimilarity < 0.3) return { verdict: "weak_follower", label: "약세 후발" };
@@ -175,13 +176,13 @@ function classifyFollowerVerdict(
 function withLeaderContext<T extends RsLeaderboardEntry>(
   member: T,
   leader: RsLeaderboardEntry,
-  leaderGap: number,
+  leaderGap: number | null,
 ): T & {
   leaderCode: string;
   leaderName: string;
   leaderRsScore: number;
-  rsGapToLeader: number;
-  leaderGap: number;
+  rsGapToLeader: number | null;
+  leaderGap: number | null;
 } {
   const verdict = classifyFollowerVerdict(leaderGap, member.similarityToLeader, member.rsScore);
   return {
@@ -229,7 +230,14 @@ function resolveLeader(members: BaseEntry[]) {
     const explicitLeader = members.find((member) => member.code === explicitLeaderCode);
     if (explicitLeader) return explicitLeader;
   }
-  return [...members].sort((left, right) => numeric(right.storedRsScore) - numeric(left.storedRsScore) || left.code.localeCompare(right.code, "ko"))[0];
+  const zeroGapLeader = members.find((member) => member.rsGap === 0);
+  if (zeroGapLeader) return zeroGapLeader;
+  const perfectCorrelationRows = members.filter((member) => member.similarityToLeader === 1);
+  if (perfectCorrelationRows.length === 1) return perfectCorrelationRows[0];
+  const strongestRawReturn = [...members]
+    .filter((member) => member.rsValue !== null)
+    .sort((left, right) => numeric(right.rsValue) - numeric(left.rsValue) || left.code.localeCompare(right.code, "ko"))[0];
+  return strongestRawReturn || members[0];
 }
 
 function buildGlobalScoreContext(groups: Map<string, BaseEntry[]>) {
@@ -237,12 +245,8 @@ function buildGlobalScoreContext(groups: Map<string, BaseEntry[]>) {
 
   for (const members of groups.values()) {
     if (!members.length) continue;
-    const leaderBase = resolveLeader(members);
-    const leaderStoredScore = numeric(leaderBase.storedRsScore);
     for (const member of members) {
-      const fallbackGap = Math.max(0, leaderStoredScore - numeric(member.storedRsScore));
-      const explicitGap = member.code === leaderBase.code ? 0 : member.rsGap;
-      gaps.push(Math.max(0, explicitGap ?? fallbackGap));
+      if (member.rsGap !== null) gaps.push(Math.max(0, member.rsGap));
     }
   }
 
@@ -253,25 +257,20 @@ function buildGlobalScoreContext(groups: Map<string, BaseEntry[]>) {
 
 function buildGroupEntries(baseMembers: BaseEntry[], settings: PublicRsScoreSettings, scoreContext: { maxRsGap: number }) {
   const leaderBase = resolveLeader(baseMembers);
-  const fallbackGaps = new Map<string, number>();
-  const leaderStoredScore = numeric(leaderBase.storedRsScore);
-
-  for (const member of baseMembers) {
-    const fallbackGap = Math.max(0, leaderStoredScore - numeric(member.storedRsScore));
-    fallbackGaps.set(member.code, fallbackGap);
-  }
 
   const entries = baseMembers.map((member) => {
-    const explicitGap = member.code === leaderBase.code ? 0 : member.rsGap;
-    const leaderGap = explicitGap ?? fallbackGaps.get(member.code) ?? 0;
-    const rsScore = computeRsScoreFromComponents(
-      {
-        rsGap: leaderGap,
-        maxRsGap: scoreContext.maxRsGap,
-        similarity: member.similarityToLeader,
-      },
-      settings,
-    );
+    const leaderGap = member.rsGap;
+    const canRecompute = leaderGap !== null && member.similarityToLeader !== null;
+    const rsScore = canRecompute
+      ? computeRsScoreFromComponents(
+          {
+            rsGap: leaderGap,
+            maxRsGap: scoreContext.maxRsGap,
+            similarity: member.similarityToLeader,
+          },
+          settings,
+        )
+      : numeric(member.storedRsScore);
     const leaderStrength = member.rsValue !== null ? member.rsValue : numeric(member.storedRsScore);
     const leaderStrengthLabel = member.rsValue !== null ? "최근 20일 성격" : "저장 RS";
     return {

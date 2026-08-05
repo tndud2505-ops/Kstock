@@ -85,7 +85,7 @@ class PublicManualGuideContractTest(unittest.TestCase):
             "대차잔고 상위 200종목 중",
             "methodology-flow-step-nav",
             "methodology-flow-layout",
-            "대차잔고와 공매도 거래 흐름",
+            "공매도 → 대차 → 수급 관찰",
         ):
             self.assertIn(token, methodology_page)
 

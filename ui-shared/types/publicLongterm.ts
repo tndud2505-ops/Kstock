@@ -40,6 +40,7 @@ export type PublicLongTermCandidate = {
   anomaly_as_of_date?: string | null;
   anomaly_risk_scoring_version?: string | null;
   atr?: number | null;
+  atr_definition?: string | null;
   vol_ratio?: number | null;
   avg_volume_20?: number | null;
   avg_trading_value_20?: number | null;

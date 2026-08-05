@@ -169,7 +169,11 @@ export function PublicStockDetailWorkspace({
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean);
   const foreignAvgSource = chart?.foreign_avg_source || null;
-  const foreignAvg = foreignAvgSource && TRUSTED_FOREIGN_AVG_SOURCES.has(foreignAvgSource) ? pickForeignAvg(chart?.foreign_avg) : null;
+  const foreignAvg = (
+    foreignAvgSource
+    && TRUSTED_FOREIGN_AVG_SOURCES.has(foreignAvgSource)
+    && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
+  ) ? pickForeignAvg(chart?.foreign_avg) : null;
   const hasTrustedForeignAvg = foreignAvg !== null;
   const eventPayload = detail?.event_payload || null;
   const eventGroups = [
@@ -207,8 +211,8 @@ export function PublicStockDetailWorkspace({
     if (signalState) subrailItems.push(`구간 ${signalState}`);
     if (numberValue(detail.gap20) !== null) subrailItems.push(`20일선 거리 ${formatNumber(detail.gap20, 2)}`);
     if (numberValue(detail.gap60) !== null) subrailItems.push(`60일선 거리 ${formatNumber(detail.gap60, 2)}`);
-    if (hasTrustedForeignAvg) subrailItems.push(`외국인 평균가 ${formatNumber(foreignAvg, 0)}`);
-    if (numberValue(detail.atr) !== null) subrailItems.push(`변동성 ${formatNumber(detail.atr, 2)}`);
+    if (hasTrustedForeignAvg) subrailItems.push(`외국인 기간 매수평균가 ${formatNumber(foreignAvg, 0)}`);
+    if (numberValue(detail.atr) !== null) subrailItems.push(`14일 ATR ${formatNumber(detail.atr, 2)}%`);
     if (detail.anomaly_as_of_date && (numberValue(detail.anomaly_risk_penalty) ?? 0) > 0) {
       subrailItems.push(`공매도·대차 기준 ${detail.anomaly_as_of_date}`);
     }
@@ -223,7 +227,7 @@ export function PublicStockDetailWorkspace({
               label: "종합",
               value: numberValue(detail.total_score) !== null ? formatNumber(detail.total_score, 1) : "—",
               detail: formatDetailMetricParts([
-                { label: "RS", value: detail.rs_score },
+                  { label: "리더 추종", value: detail.rs_score },
                 { label: "안정성", value: detail.quality_score },
               ]),
             }
@@ -242,6 +246,14 @@ export function PublicStockDetailWorkspace({
               ].filter(Boolean).join(" · ") || "추가 조건 미관측",
             }
           : null,
+        hasTrustedForeignAvg
+          ? {
+              key: "foreign-buy-average",
+              label: "외국인 매수평균",
+              value: formatNumber(foreignAvg, 0),
+              detail: "기간 총매수대금 ÷ 기간 총매수수량 · 현재 보유분의 실제 평단가 아님",
+            }
+          : null,
         numberValue(detail.quality_score) !== null || numberValue(detail.atr) !== null || numberValue(detail.vol_ratio) !== null || numberValue(detail.gap60) !== null
           ? {
               key: "stability",
@@ -249,7 +261,7 @@ export function PublicStockDetailWorkspace({
               value: numberValue(detail.quality_score) !== null ? formatNumber(detail.quality_score, 1) : "—",
               detail: [
                 formatDetailMetricParts([
-                  { label: "ATR", value: detail.atr, digits: 2 },
+                  { label: "14일 ATR(%)", value: detail.atr, digits: 2 },
                   { label: "거래량", value: detail.vol_ratio, digits: 2 },
                 ]),
                 numberValue(detail.gap60) !== null ? `60일선과 거리 ${formatNumber(detail.gap60, 2)} · 멀수록 과열/이탈` : null,

@@ -27,6 +27,7 @@ class AnalysisResult:
     foreign_avg_5: float | None = None
     foreign_avg_20: float | None = None
     foreign_avg_40: float | None = None
+    foreign_avg_method: str | None = None
     foreign_gap_5: float | None = None
     foreign_gap_20: float | None = None
     foreign_gap_40: float | None = None
@@ -92,6 +93,7 @@ class MainRowData:
     gap20: float | None = None
     gap60: float | None = None
     atr: float | None = None
+    atr_definition: str | None = None
     slope5: float | None = None
     slope20: float | None = None
     slope60: float | None = None
@@ -101,6 +103,7 @@ class MainRowData:
     foreign_avg_5: float | None = None
     foreign_avg_20: float | None = None
     foreign_avg_40: float | None = None
+    foreign_avg_method: str | None = None
     box_upper: float | None = None
     box_lower: float | None = None
     box_width_pct: float | None = None

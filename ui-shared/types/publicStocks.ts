@@ -20,6 +20,7 @@ export type PublicStockChart = {
   box_lower?: number | null;
   foreign_avg?: Record<string, number | null> | number | null;
   foreign_avg_source?: string | null;
+  foreign_avg_method?: string | null;
   candles?: PublicStockCandle[];
 };
 
@@ -89,6 +90,7 @@ export type PublicStockDetail = {
   gap20?: number | null;
   gap60?: number | null;
   atr?: number | null;
+  atr_definition?: string | null;
   box_width_pct?: number | null;
   vol_ratio?: number | null;
   action_hint?: string | null;

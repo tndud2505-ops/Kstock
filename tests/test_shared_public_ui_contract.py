@@ -948,7 +948,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "MIN_RENDERABLE_CANDLES = 20",
             "totalCandles >= MIN_RENDERABLE_CANDLES",
             "chartDataReady",
-            "외국인 평균가",
+            "외국인 기간 매수평균가",
         ):
             self.assertIn(token, shared_price_chart + "\n" + shared_stock_workspace)
 
@@ -967,6 +967,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("last_event_summary: detail.last_event_summary ?? null", shared_read_models)
         self.assertIn("event_signal_level: detail.event_signal_level ?? null", shared_read_models)
         self.assertIn("foreign_avg_20?: number | null;", public_signal_types)
+        self.assertIn("foreign_avg_method?: string | null;", public_signal_types)
+        self.assertIn("atr_definition?: string | null;", public_signal_types)
         self.assertIn("foreign_avg_20: row.foreign_avg_20 ?? null", shared_read_models)
         self.assertIn("enrichStockChartWithScannerSnapshot", static_fallback)
         self.assertIn("if (!chart) return null;", static_fallback)
@@ -1168,14 +1170,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".mobile-result-action",
             ".scanner-data-table-shell",
             ".public-body.is-scanner-route .public-side-rail",
-            ".scanner-topic-map:not(.is-expanded)",
+            ".scanner-topic-content",
+            ".scanner-topic-disclosure",
         ):
             self.assertIn(token, global_css)
 
         self.assertIn("  .public-shell {\n    width: 100%;", global_css)
         self.assertIn("  .public-side-rail {\n    display: none;\n  }", global_css)
         self.assertIn('tableShellClassName="scanner-data-table-shell"', scanner_page)
-        self.assertIn('className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`}', scanner_page)
+        self.assertIn('const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));', scanner_page)
+        self.assertIn('open={isQuickExploreOpen}', scanner_page)
+        self.assertIn('onToggle={(event) => setIsQuickExploreOpen(event.currentTarget.open)}', scanner_page)
+        self.assertIn('{isQuickExploreOpen ? "접기" : "펼치기"}', scanner_page)
 
     def test_public_scanner_merges_quality_and_volatility_into_stability_column(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -1184,10 +1190,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'header: renderSortHeader("quality_score", "안정성/과열")',
             'dataLabel: "안정성/과열"',
             'function formatMetricParts(',
-            '{ label: "흔들림 ATR", value: row.atr, digits: 2 }',
+            'function qualityDetailRows(',
+            'qualityScoreBreakdown(row, weights).items.map',
+            '`${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 × ${formatNumber(item.weight, 0)}% = ${formatNumber(item.contribution, 1)}점`',
+            '<ScannerScoreDetail',
+            '{ label: "14일 ATR(%)", value: row.atr, digits: 2 }',
             '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
             'stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null',
-            'typeof row.gap60 === "number" && Number.isFinite(row.gap60)',
+            'label="안정성 점수 상세"',
         ):
             self.assertIn(token, scanner_page)
 
@@ -1195,6 +1205,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn('dataLabel: "변동성"', scanner_page)
         self.assertNotIn("formatNumber(row.atr, 2)", scanner_page)
         self.assertNotIn("formatNumber(row.vol_ratio, 2)", scanner_page)
+        self.assertNotIn("함께 본 연구용 안정성 지표", scanner_page)
+        self.assertNotIn("차트 유형은 최근 가격 흐름을 요약한", scanner_page)
+
+    def test_public_scanner_mobile_uses_tappable_numeric_score_detail(self) -> None:
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        self.assertIn("<summary>점수 상세</summary>", scanner_table)
+        self.assertIn('title={`종합 ${formatNumber(finalScore, 1)}`}', scanner_page)
+        self.assertIn('title={`안정성 ${formatNumber(qualityScore, 1)}`}', scanner_page)
+        self.assertIn(".mobile-result-explanation-body .scanner-score-detail", global_css)
 
     def test_public_ui_hides_untrusted_or_missing_display_values(self) -> None:
         stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
@@ -1394,8 +1416,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "computePublicAnomalyRiskScore",
             "computePublicAnomalyRiskScore(row, settings)",
-            'renderSortHeader("anomaly_risk_score", "공매도 위험")',
-            'dataLabel: "공매도 위험"',
+            'renderSortHeader("anomaly_risk_score", "수급 관찰")',
+            'dataLabel: "공매도·대차 관찰점수"',
             'sortBy === "anomaly_risk_score"',
             '<strong>—</strong>',
             '<span className="cell-subtle">미관측</span>',

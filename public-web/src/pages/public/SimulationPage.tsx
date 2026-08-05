@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { EmptyState } from "@shared/components/EmptyState";
 import { InformationRail } from "@shared/components/InformationRail";
+import { AnomalySimulationSettingsEditor } from "@shared/components/AnomalySimulationSettingsEditor";
 import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScoreWeights } from "@shared/types/publicSignals";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type {
@@ -23,6 +24,7 @@ import {
   writeAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
 import { PageMeta } from "../../app/PageMeta";
+import { PUBLIC_API_IS_STATIC_ONLY } from "../../api/client";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
 import { loadStaticCandidateWeightPolicy, loadStaticParameterDefaults } from "../../api/staticFallback";
 
@@ -394,8 +396,11 @@ export function SimulationPage() {
   const [scoreRevision, setScoreRevision] = useState(0);
 
   useEffect(() => {
-    if (policyAppliedRef.current || parameterDefaultsQuery.isPending) return;
-    if (!parameterDefaults && candidatePolicyQuery.isPending) return;
+    if (
+      policyAppliedRef.current
+      || parameterDefaultsQuery.isPending
+      || candidatePolicyQuery.isPending
+    ) return;
 
     const appliedWeights: PublicUserScoreWeights = candidatePolicy
         ? {
@@ -458,7 +463,6 @@ export function SimulationPage() {
       parameterDefaults?.shortterm.score.anomaly_max_penalty,
     ],
   );
-  const shortTwentyDayWeight = 100 - anomalySettings.shortTodayWeight - anomalySettings.shortFiveDayWeight;
   const draftScoreSignature = useMemo(
     () => [
       weightSignature(normalizedMainWeights),
@@ -480,6 +484,9 @@ export function SimulationPage() {
     : isDefaultScoreConfig(committedMainWeights, committedQualityWeights)
       ? "default"
       : "custom";
+  const simulationAnomalySettings = PUBLIC_API_IS_STATIC_ONLY
+    ? defaultAnomalySettings
+    : committedAnomalySettings;
 
   useEffect(() => {
     if (draftScoreSignature === committedScoreSignature) return undefined;
@@ -507,10 +514,10 @@ export function SimulationPage() {
       score_preset: activeScorePreset,
       score_weights: activeScorePreset === "custom" ? committedMainWeights : undefined,
       quality_weights: activeScorePreset === "custom" ? committedQualityWeights : undefined,
-      anomaly_risk_weights: anomalySimulationRiskWeights(committedAnomalySettings),
-      anomaly_score_parameters: anomalySimulationScoreParameters(committedAnomalySettings),
+      anomaly_risk_weights: anomalySimulationRiskWeights(simulationAnomalySettings),
+      anomaly_score_parameters: anomalySimulationScoreParameters(simulationAnomalySettings),
     }),
-    [activeScorePreset, committedAnomalySettings, committedMainWeights, committedQualityWeights, endDate, industry, minTotalScore, startDate, topN, window],
+    [activeScorePreset, committedMainWeights, committedQualityWeights, endDate, industry, minTotalScore, simulationAnomalySettings, startDate, topN, window],
   );
 
   const summaryQuery = useQuery({
@@ -531,6 +538,10 @@ export function SimulationPage() {
       JSON.stringify(committedAnomalySettings),
     ],
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
+    enabled:
+      scoreRevision > 0
+      && !candidatePolicyQuery.isPending
+      && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
   });
 
@@ -946,84 +957,14 @@ export function SimulationPage() {
                         <strong id="anomaly-simulation-settings-title">공매도·대차 산식 설정</strong>
                         <span>공매도 화면·종목검색과 공유</span>
                       </div>
-                      <div className="anomaly-simulation-settings-grid">
-                        <div className="anomaly-simulation-setting-group">
-                          <span>공매도 기간 중요도</span>
-                          {([
-                            ["shortTodayWeight", "당일", anomalySettings.shortTodayWeight, 30, 70],
-                            ["shortFiveDayWeight", "최근 5일", anomalySettings.shortFiveDayWeight, 20, Math.min(50, 90 - anomalySettings.shortTodayWeight)],
-                          ] as Array<["shortTodayWeight" | "shortFiveDayWeight", string, number, number, number]>).map(
-                            ([key, label, value, min, max]) => (
-                              <label key={key} className="scanner-slider-row">
-                                <div><strong>{label}</strong><span>{`${value}%`}</span></div>
-                                <input
-                                  type="range"
-                                  min={min}
-                                  max={max}
-                                  step="10"
-                                  disabled={controlsDisabled}
-                                  value={value}
-                                  aria-label={`${label} 공매도 비중`}
-                                  onChange={(event) => updateAnomalySettings({ [key]: Number(event.target.value || 0) })}
-                                />
-                              </label>
-                            ),
-                          )}
-                          <div className="anomaly-derived-row">
-                            <strong>최근 20일</strong>
-                            <span>{`${shortTwentyDayWeight}% · 자동`}</span>
-                          </div>
-                        </div>
-
-                        <div className="anomaly-simulation-setting-group">
-                          <span>통합 위험 산식</span>
-                          <label className="anomaly-simulation-select-row">
-                            <strong>공매도 / 대차</strong>
-                            <select
-                              disabled={controlsDisabled}
-                              value={anomalySettings.shortFlowWeight}
-                              aria-label="공매도 흐름 비중"
-                              onChange={(event) => updateAnomalySettings({ shortFlowWeight: Number(event.target.value) })}
-                            >
-                              {[75, 80, 85, 90].map((value) => <option key={value} value={value}>{`${value} / ${100 - value}`}</option>)}
-                            </select>
-                          </label>
-                          <label className="anomaly-simulation-select-row">
-                            <strong>위험 구간</strong>
-                            <select
-                              disabled={controlsDisabled}
-                              value={anomalySettings.riskRangeScale}
-                              aria-label="공매도·대차 위험 구간 민감도"
-                              onChange={(event) => updateAnomalySettings({ riskRangeScale: Number(event.target.value) as 0.8 | 1 | 1.2 })}
-                            >
-                              <option value={0.8}>민감 0.8배</option>
-                              <option value={1}>기본 1.0배</option>
-                              <option value={1.2}>완화 1.2배</option>
-                            </select>
-                          </label>
-                        </div>
-
-                        <div className="anomaly-simulation-setting-group">
-                          <span>추천 영향</span>
-                          <label className="scanner-slider-row">
-                            <div>
-                              <strong>최대 감점</strong>
-                              <span>{`${formatNumber(anomalySettings.maxPenalty, 1)}점`}</span>
-                            </div>
-                            <input
-                              type="range"
-                              min="0"
-                              max="10"
-                              step="1"
-                              disabled={controlsDisabled}
-                              value={anomalySettings.maxPenalty}
-                              onChange={(event) => updateAnomalySettings({ maxPenalty: Number(event.target.value || 0) })}
-                            />
-                          </label>
-                        </div>
-                      </div>
+                      <AnomalySimulationSettingsEditor
+                        idPrefix="simulation-page"
+                        settings={anomalySettings}
+                        onChange={updateAnomalySettings}
+                        disabled={controlsDisabled}
+                      />
                       <p className="simulation-v2-score-note">
-                        연구용 위험점수와 제한 감점만 바뀝니다. 순보유잔고·대차 단독 신호와 실매매·주문 설정에는 적용하지 않습니다.
+                        연구용 수급 관찰점수와 제한 감점만 바뀝니다. 순보유잔고·대차 단독 신호와 실매매·주문 설정에는 적용하지 않습니다.
                       </p>
                       {isStaticFallback ? (
                         <p className="simulation-v2-score-note is-warning">

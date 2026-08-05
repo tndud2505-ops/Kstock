@@ -5,6 +5,10 @@ from typing import Any
 import pandas as pd
 
 
+ATR_DEFINITION = "wilder_true_range_14_v1"
+FOREIGN_AVG_METHOD = "gross_foreign_buy_vwap_v1"
+
+
 def _close_series_with_intraday_override(
     df: pd.DataFrame,
     *,
@@ -63,7 +67,7 @@ def _linreg_slope_pct(arr: list[float], window: int) -> float:
     return (num / denom) / abs(y_mean) * 100.0
 
 
-def _atr_pct(arr: list[float], window: int = 14) -> float:
+def _legacy_close_move_pct(arr: list[float], window: int = 14) -> float:
     if len(arr) < window + 1:
         return float("nan")
     ranges = [abs(arr[-(window - i)] - arr[-(window - i) - 1]) for i in range(window)]
@@ -71,6 +75,58 @@ def _atr_pct(arr: list[float], window: int = 14) -> float:
     if mean_close < 1e-9:
         return float("nan")
     return (sum(ranges) / window) / mean_close * 100.0
+
+
+def _wilder_atr_pct(
+    df: pd.DataFrame,
+    *,
+    window: int = 14,
+) -> float:
+    """Return Wilder ATR as a percentage of the latest close.
+
+    ATR uses daily True Range, so daily high, low, and the previous close are
+    required.  The former close-to-close measure remains available separately
+    as ``close_move_pct_14`` for comparison and rollback.
+    """
+    if df is None or window < 1 or not {"high", "low", "close"}.issubset(df.columns):
+        return float("nan")
+    try:
+        source = df.copy()
+        if "date" in source.columns:
+            source = source.assign(_atr_date=pd.to_datetime(source["date"], errors="coerce"))
+            source = source.sort_values("_atr_date", kind="stable")
+        bars = pd.DataFrame(
+            {
+                "high": pd.to_numeric(source["high"], errors="coerce").abs(),
+                "low": pd.to_numeric(source["low"], errors="coerce").abs(),
+                "close": pd.to_numeric(source["close"], errors="coerce").abs(),
+            }
+        ).dropna()
+        if len(bars) < window:
+            return float("nan")
+
+        previous_close = bars["close"].shift(1)
+        true_range = pd.concat(
+            [
+                bars["high"] - bars["low"],
+                (bars["high"] - previous_close).abs(),
+                (bars["low"] - previous_close).abs(),
+            ],
+            axis=1,
+        ).max(axis=1)
+        if len(true_range) < window:
+            return float("nan")
+
+        atr = float(true_range.iloc[:window].mean())
+        for value in true_range.iloc[window:]:
+            atr = ((window - 1) * atr + float(value)) / window
+
+        latest_close = float(bars["close"].iloc[-1])
+        if latest_close <= 0:
+            return float("nan")
+        return atr / latest_close * 100.0
+    except Exception:
+        return float("nan")
 
 
 def _safe_pct(a: float | None, b: float | None) -> float:
@@ -223,7 +279,10 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
     slope5 = _linreg_slope_pct(arr, 5)
     slope20 = _linreg_slope_pct(arr, 20)
     slope60 = _linreg_slope_pct(arr, 60)
-    atr = _atr_pct(arr, 14)
+    # ATR remains based on the supplied daily OHLC bars.  A live quote alone
+    # cannot replace the current session's complete high/low range.
+    atr = _wilder_atr_pct(df, window=14)
+    close_move = _legacy_close_move_pct(arr, 14)
     cur = arr[-1]
     recent_high_20 = _rolling_max(arr, 20)
     recent_low_20 = _rolling_min(arr, 20)
@@ -251,6 +310,8 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
             "slope_ma20_pct": round(slope20, 4) if not _is_nan(slope20) else None,
             "slope_ma60_pct": round(slope60, 4) if not _is_nan(slope60) else None,
             "atr_pct": round(atr, 4) if not _is_nan(atr) else None,
+            "atr_definition": ATR_DEFINITION,
+            "close_move_pct_14": round(close_move, 4) if not _is_nan(close_move) else None,
             "gap_ma5_pct": round(gap_ma5, 2) if not _is_nan(gap_ma5) else None,
             "gap_ma20_pct": round(gap_ma20, 2) if not _is_nan(gap_ma20) else None,
             "gap_ma60_pct": round(gap_ma60, 2) if not _is_nan(gap_ma60) else None,
@@ -278,22 +339,19 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
     return result
 
 
-def _rolling_weighted_avg_price(
-    qty: pd.Series,
-    amt: pd.Series | None,
-    close: pd.Series,
-    window: int,
-) -> float | None:
+def _rolling_buy_avg_price(qty: pd.Series, amt: pd.Series, window: int) -> float | None:
     try:
-        q = pd.to_numeric(qty, errors="coerce").fillna(0.0).tail(window)
-        c = pd.to_numeric(close, errors="coerce").fillna(pd.NA).tail(window)
-        if amt is not None:
-            a = pd.to_numeric(amt, errors="coerce").fillna(0.0).tail(window)
-            qsum = float(q.sum())
-            return (float(a.sum()) / qsum) if qsum > 0 else None
+        q = pd.to_numeric(qty, errors="coerce").tail(window)
+        a = pd.to_numeric(amt, errors="coerce").tail(window)
+        if len(q) < window or q.isna().any() or a.isna().any():
+            return None
+        if bool((q < 0).any()) or bool((a < 0).any()):
+            return None
         qsum = float(q.sum())
-        num = (q * c).sum()
-        return (float(num) / qsum) if qsum > 0 and not pd.isna(num) else None
+        asum = float(a.sum())
+        if qsum <= 0 or asum <= 0:
+            return None
+        return asum / qsum
     except Exception:
         return None
 
@@ -305,7 +363,7 @@ def compute_foreign_avg_prices(
 ) -> tuple:
     if foreign_df is None or len(foreign_df) == 0 or daily_df is None or len(daily_df) == 0:
         return (None, None, None, None, None, None)
-    if "date" not in foreign_df.columns or "foreign_net_qty" not in foreign_df.columns:
+    if not {"date", "foreign_buy_qty", "foreign_buy_amt"}.issubset(foreign_df.columns):
         return (None, None, None, None, None, None)
     if "date" not in daily_df.columns or "close" not in daily_df.columns:
         return (None, None, None, None, None, None)
@@ -313,19 +371,24 @@ def compute_foreign_avg_prices(
     d = daily_df.copy().sort_values("date")
     f = foreign_df.copy()
     f["date"] = f["date"].astype(str).str.strip()
-    m = pd.merge(d[["date", "close"]], f[["date", "foreign_net_qty", "foreign_net_amt"]], on="date", how="inner")
+    d["date"] = d["date"].astype(str).str.strip()
+    m = pd.merge(
+        d[["date", "close"]],
+        f[["date", "foreign_buy_qty", "foreign_buy_amt"]],
+        on="date",
+        how="left",
+    ).sort_values("date")
     if len(m) == 0:
         return (None, None, None, None, None, None)
 
     cur_price = float(d["close"].dropna().iloc[-1]) if not d["close"].dropna().empty else None
-    qty = m["foreign_net_qty"]
-    amt = m["foreign_net_amt"] if "foreign_net_amt" in m.columns else None
-    close = m["close"]
+    qty = m["foreign_buy_qty"]
+    amt = m["foreign_buy_amt"]
 
     avg_vals: list[float | None] = []
     gap_vals: list[float | None] = []
     for w in windows:
-        avg = _rolling_weighted_avg_price(qty, amt, close, w)
+        avg = _rolling_buy_avg_price(qty, amt, w)
         avg_vals.append(avg)
         gap_vals.append(_pct_gap(cur_price, avg))
     return (*avg_vals, *gap_vals)

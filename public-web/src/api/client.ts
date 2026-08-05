@@ -11,6 +11,7 @@ function detectLocalPreviewApiBase() {
 
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE?.trim() || (import.meta.env.DEV ? detectLocalPreviewApiBase() : "");
 const SHOULD_USE_STATIC_FIRST = !import.meta.env.DEV && !DEFAULT_API_BASE;
+export const PUBLIC_API_IS_STATIC_ONLY = SHOULD_USE_STATIC_FIRST;
 const FAIL_CLOSED_STATIC_ENDPOINTS = new Set(["/api/anomaly/summary"]);
 
 function buildUrl(path: string) {

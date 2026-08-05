@@ -1,10 +1,34 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-03
+Last updated: 2026-08-06
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-06](2026-08-06.md): Fixed the narrow-screen local long-term
+  pagination so its previous, page-select, and next controls stay horizontally
+  aligned like the scanner and short-sale screens. Corrected RS terminology,
+  added exact metric explanations, and stopped manufacturing missing return-gap
+  data from stored score differences. No trading behavior changed.
+
+- [2026-08-04](2026-08-04.md): Removed approximately 1,142 MiB of
+  regeneration-only workspace artifacts while preserving runtime cache,
+  dependencies, deployable bundles,
+  environment files, source changes, and nested repositories with active or
+  official-reference content. No trading or deployment behavior changed.
+
+- 2026-08-03: Replaced scanner hover methodology prose with row-level numeric
+  score arithmetic. Desktop hover/focus and mobile `점수 상세` now show raw
+  quality inputs, 0-100 component scores, weights, contributions, combined
+  score, and anomaly deduction; deployed without changing runtime trading.
+
+- 2026-08-03: Published the shared short-sale/lending research editor with
+  independently selectable today/five-day/twenty-day weights, an explicit
+  five-session lending contract, combined-risk preview, and mobile layout.
+  Recovered static production simulation by pinning it to the deployed profile
+  and removing the defaults/policy load race; no broker, order, or autotrade
+  behavior changed.
 
 - 2026-08-03: Replaced the active walk-forward promotion gate with a latest-63-
   session, 36-profile short outer-weight selector and exact selected/runtime/

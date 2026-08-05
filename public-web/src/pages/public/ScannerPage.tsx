@@ -26,8 +26,11 @@ import {
   DEFAULT_QUALITY_WEIGHTS,
   USER_SCORE_PRESETS,
   clampScore,
+  computeUserQualityScore,
   computeUserScore,
   createDefaultUserScoreState,
+  normalizeWeightMap,
+  qualityScoreBreakdown,
   readSharedUserScoreState,
   writeSharedUserScoreState,
 } from "@shared/utils/userScore";
@@ -110,10 +113,10 @@ type ScannerRouteState = {
 
 const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
   { value: "total_score", label: "종합 필터값" },
-  { value: "rs_score", label: "상대강도(RS)" },
+  { value: "rs_score", label: "리더 추종 비교점수" },
   { value: "quality_score", label: "품질값" },
   { value: "pattern_score", label: "차트 유형 점수" },
-  { value: "similarity", label: "유사도" },
+  { value: "similarity", label: "리더 일간수익률 상관" },
   { value: "bullish_score", label: "상단 비교값" },
   { value: "bearish_score", label: "하단 비교값" },
   { value: "breakdown_score", label: "범위 밖 값" },
@@ -123,7 +126,7 @@ const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
   { value: "pullback20", label: "눌림폭" },
   { value: "rebound20", label: "반등폭" },
   { value: "vol_ratio", label: "거래량 비율" },
-  { value: "atr", label: "ATR" },
+  { value: "atr", label: "14일 ATR(%)" },
 ];
 
 const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
@@ -227,15 +230,15 @@ const SORT_LABELS: Record<string, string> = {
   bullish_score: "상단 비교값",
   bearish_score: "하단 비교값",
   breakdown_score: "범위 밖 값",
-  rs_score: "상대강도(RS)",
+  rs_score: "리더 추종 비교점수",
   quality_score: "품질값",
   pattern_score: "차트 유형 점수",
-  anomaly_risk_score: "공매도 위험",
-  similarity: "유사도",
+  anomaly_risk_score: "공매도·대차 관찰점수",
+  similarity: "리더 일간수익률 상관",
   gap20: "20일선 거리",
   gap60: "60일선 거리",
   ma120: "120일선",
-  atr: "ATR",
+  atr: "14일 ATR(%)",
   vol_ratio: "거래량 비율",
   pullback20: "눌림폭",
   rebound20: "반등폭",
@@ -438,17 +441,71 @@ function formatMetricParts(parts: Array<{ label: string; value: number | null | 
   return visibleParts.length ? visibleParts.join(" · ") : null;
 }
 
-function ScannerHoverHint({ detail, children }: { detail: string; children: ReactNode }) {
+type ScannerScoreDetailRow = {
+  label: string;
+  value: ReactNode;
+};
+
+function ScannerScoreDetail({ title, rows, footer }: { title: string; rows: ScannerScoreDetailRow[]; footer?: string }) {
+  return (
+    <div className="scanner-score-detail">
+      <strong className="scanner-score-detail-title">{title}</strong>
+      <dl>
+        {rows.map((row) => (
+          <div key={`${row.label}-${String(row.value)}`}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {footer ? <strong className="scanner-score-detail-footer">{footer}</strong> : null}
+    </div>
+  );
+}
+
+function qualityRawValueLabel(key: keyof PublicQualityDetailWeights, value: number) {
+  if (key === "atr") return `${formatNumber(value, 2)}%`;
+  if (key === "gap20" || key === "gap60") return `${formatNumber(value, 2)}%`;
+  return `${formatNumber(value, 2)}배`;
+}
+
+function qualityDetailRows(row: PublicSignalRow, weights: PublicQualityDetailWeights): ScannerScoreDetailRow[] {
+  const labels: Record<keyof PublicQualityDetailWeights, string> = {
+    atr: "14일 ATR(%)",
+    gap20: "20일선 거리",
+    gap60: "60일선 거리",
+    vol_ratio: "거래량",
+  };
+  return qualityScoreBreakdown(row, weights).items.map((item) => ({
+    label: labels[item.key],
+    value: item.rawValue === null || item.componentScore === null || item.contribution === null
+      ? "미관측"
+      : `${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 × ${formatNumber(item.weight, 0)}% = ${formatNumber(item.contribution, 1)}점`,
+  }));
+}
+
+function weightedScoreDetail(score: number | null | undefined, weight: number) {
+  if (typeof score !== "number" || !Number.isFinite(score)) return "미관측";
+  return `${formatNumber(score, 1)} × ${formatNumber(weight, 0)}% = ${formatNumber(score * weight / 100, 1)}점`;
+}
+
+function ScannerHoverHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const updatePoint = (event: ReactMouseEvent<HTMLDivElement>) => setPoint({ x: event.clientX, y: event.clientY });
+  const showForKeyboard = (element: HTMLDivElement) => {
+    const rect = element.getBoundingClientRect();
+    setPoint({ x: rect.left + Math.min(rect.width / 2, 120), y: rect.bottom });
+  };
   const tooltip = point && typeof document !== "undefined"
     ? createPortal(
         <div
           className="scanner-tooltip"
           role="tooltip"
           style={{
-            left: `${Math.min(point.x + 14, Math.max(12, window.innerWidth - 332))}px`,
-            top: `${Math.min(point.y + 16, Math.max(12, window.innerHeight - 96))}px`,
+            left: `${Math.min(point.x + 14, Math.max(12, window.innerWidth - 388))}px`,
+            ...(point.y > window.innerHeight * 0.56
+              ? { bottom: `${Math.max(12, window.innerHeight - point.y + 14)}px` }
+              : { top: `${point.y + 16}px` }),
           }}
         >
           {detail}
@@ -461,10 +518,13 @@ function ScannerHoverHint({ detail, children }: { detail: string; children: Reac
     <>
       <div
         className="scanner-hover-target"
-        title={detail}
+        aria-label={label}
+        tabIndex={0}
         onMouseEnter={updatePoint}
         onMouseMove={updatePoint}
         onMouseLeave={() => setPoint(null)}
+        onFocus={(event) => showForKeyboard(event.currentTarget)}
+        onBlur={() => setPoint(null)}
       >
         {children}
       </div>
@@ -553,6 +613,7 @@ export function ScannerPage() {
   const [sortBy, setSortBy] = useState<SortKey>(initialRouteState.sortBy);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
   const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTab>(initialRouteState.activeWorkbenchTab);
+  const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [nameColumnWidth, setNameColumnWidth] = useState(14);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
@@ -705,7 +766,10 @@ export function ScannerPage() {
     setSortDirection(routeState.sortDirection);
     setCurrentPage(routeState.currentPage);
     setActiveWorkbenchTab(routeState.activeWorkbenchTab);
-    if (routeState.groupKey) setShowAllIndustries(true);
+    if (routeState.groupKey) {
+      setIsQuickExploreOpen(true);
+      setShowAllIndustries(true);
+    }
   }, [searchParams]);
 
   useEffect(() => {
@@ -1140,64 +1204,66 @@ export function ScannerPage() {
           </div>
         </section>
 
-        <section className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`} aria-label="산업과 테마 빠른 검색">
-          <div className="scanner-topic-heading">
+        <details
+          className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`}
+          open={isQuickExploreOpen}
+          onToggle={(event) => setIsQuickExploreOpen(event.currentTarget.open)}
+        >
+          <summary className="scanner-topic-heading">
             <strong>빠른 탐색</strong>
-            {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (
-              <button type="button" className="scanner-topic-toggle" onClick={() => setShowAllIndustries((value) => !value)}>
-                {showAllIndustries ? "접기" : "더 보기"}
-              </button>
-            ) : null}
-          </div>
-          <div className="scanner-topic-group">
-            <span>테마</span>
-            <div className="scanner-topic-buttons">
-              {TOPIC_QUICK_SEARCHES.map((topic) => (
-                <button
-                  key={topic.query}
-                  type="button"
-                  className={normalizeSearchToken(query) === normalizeSearchToken(topic.query) ? "is-active" : ""}
-                  onClick={() => {
-                    setQuery(topic.query);
-                    setGroupKey("");
-                    setPatternName("");
-                  }}
-                >
-                  <strong>{topic.label}</strong>
-                </button>
-              ))}
-            </div>
-          </div>
-          {industryOptions.length ? (
+            <span className="scanner-topic-disclosure">{isQuickExploreOpen ? "접기" : "펼치기"}</span>
+          </summary>
+          <div className="scanner-topic-content">
             <div className="scanner-topic-group">
-              <span>산업군</span>
+              <span>테마</span>
               <div className="scanner-topic-buttons">
-                {visibleIndustryButtons.map(({ value: industry, count }) => {
-                  return (
-                    <button
-                      key={industry}
-                      type="button"
-                      className={groupKey === industry || deferredQuery === industry.toLowerCase() ? "is-active" : ""}
-                      onClick={() => {
-                        setQuery("");
-                        setGroupKey(industry);
-                      }}
-                    >
-                      <strong>{formatCategoryLabel(industry)}</strong>
-                      <span>{`${formatInteger(count)}개`}</span>
-                    </button>
-                  );
-                })}
-                {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (
-                  <button type="button" className="scanner-industry-more" onClick={() => setShowAllIndustries((value) => !value)}>
-                    <strong>{showAllIndustries ? "간단히 보기" : `전체 ${formatInteger(groupCounts.length)}개 보기`}</strong>
-                    <span>{showAllIndustries ? "접기" : `+${formatInteger(groupCounts.length - INDUSTRY_COLLAPSED_LIMIT)}개`}</span>
+                {TOPIC_QUICK_SEARCHES.map((topic) => (
+                  <button
+                    key={topic.query}
+                    type="button"
+                    className={normalizeSearchToken(query) === normalizeSearchToken(topic.query) ? "is-active" : ""}
+                    onClick={() => {
+                      setQuery(topic.query);
+                      setGroupKey("");
+                      setPatternName("");
+                    }}
+                  >
+                    <strong>{topic.label}</strong>
                   </button>
-                ) : null}
+                ))}
               </div>
             </div>
-          ) : null}
-        </section>
+            {industryOptions.length ? (
+              <div className="scanner-topic-group">
+                <span>산업군</span>
+                <div className="scanner-topic-buttons">
+                  {visibleIndustryButtons.map(({ value: industry, count }) => {
+                    return (
+                      <button
+                        key={industry}
+                        type="button"
+                        className={groupKey === industry || deferredQuery === industry.toLowerCase() ? "is-active" : ""}
+                        onClick={() => {
+                          setQuery("");
+                          setGroupKey(industry);
+                        }}
+                      >
+                        <strong>{formatCategoryLabel(industry)}</strong>
+                        <span>{`${formatInteger(count)}개`}</span>
+                      </button>
+                    );
+                  })}
+                  {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (
+                    <button type="button" className="scanner-industry-more" onClick={() => setShowAllIndustries((value) => !value)}>
+                      <strong>{showAllIndustries ? "간단히 보기" : `전체 ${formatInteger(groupCounts.length)}개 보기`}</strong>
+                      <span>{showAllIndustries ? "접기" : `+${formatInteger(groupCounts.length - INDUSTRY_COLLAPSED_LIMIT)}개`}</span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </details>
 
         <details className="scanner-advanced-panel">
           <summary>필터</summary>
@@ -1296,17 +1362,17 @@ export function ScannerPage() {
               <section className="scanner-user-score-panel">
                 <div className="scanner-user-score-body">
                   <div className="scanner-score-header">
-                    <strong>RS 산식</strong>
-                    <span>{`갭 ${Math.round(rsSettings.gapWeight)} / 유사도 ${Math.round(rsSettings.similarityWeight)}`}</span>
+                    <strong>리더 추종 산식</strong>
+                    <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)} / 일간수익률 상관 ${Math.round(rsSettings.similarityWeight)}`}</span>
                   </div>
                   <div className="scanner-user-score-copy">
-                    <p>RS 컬럼과 화면 종합 점수는 갭과 유사도만으로 다시 계산한 RS를 사용합니다.</p>
+                    <p>시장 대비 강도가 아니라 리더 대비 20일 수익률 격차와 일간수익률 상관을 사용합니다.</p>
                     <span>이 설정은 /rs 화면과 공유됩니다.</span>
                   </div>
                   <div className="scanner-slider-group">
                     {([
                       ["gapWeight", "갭", rsSettings.gapWeight, 0, 100, 1],
-                      ["similarityWeight", "유사도", rsSettings.similarityWeight, 0, 100, 1],
+                      ["similarityWeight", "리더 일간수익률 상관", rsSettings.similarityWeight, 0, 100, 1],
                     ] as Array<["gapWeight" | "similarityWeight", string, number, number, number, number]>).map(([key, label, value, min, max, step]) => (
                       <label key={key} className="scanner-slider-row">
                         <div>
@@ -1321,7 +1387,7 @@ export function ScannerPage() {
                     <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
                       초기화
                     </button>
-                    <span>{`${parameterProfileLabel}: 갭 ${Math.round(baselineRsSettings.gapWeight)}%, 유사도 ${Math.round(baselineRsSettings.similarityWeight)}%`}</span>
+                    <span>{`${parameterProfileLabel}: 리더 격차 ${Math.round(baselineRsSettings.gapWeight)}%, 일간수익률 상관 ${Math.round(baselineRsSettings.similarityWeight)}%`}</span>
                   </div>
                 </div>
               </section>
@@ -1386,7 +1452,7 @@ export function ScannerPage() {
                     <summary>품질 세부 기준</summary>
                     <div className="scanner-slider-group is-compact">
                       {([
-                        ["atr", "변동성(ATR)", activeQualityWeights.atr],
+                        ["atr", "14일 ATR(종가 대비, %)", activeQualityWeights.atr],
                         ["gap20", "20일선 이격", activeQualityWeights.gap20],
                         ["gap60", "60일선 이격", activeQualityWeights.gap60],
                         ["vol_ratio", "거래량 비율", activeQualityWeights.vol_ratio],
@@ -1504,6 +1570,11 @@ export function ScannerPage() {
             const baseRecommendationScore = finalScore != null
               ? finalScore + appliedDeduction
               : null;
+            const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
+            const rsScore = rsDisplayScoreByCode.get(row.code);
+            const qualityScore = userScore.customActive
+              ? computeUserQualityScore(row, activeQualityWeights)
+              : row.quality_score;
             const secondaryMetrics = userScore.customActive
               ? formatMetricParts([
                   { label: "화면 종합", value: displayTotalScoreByCode.get(row.code) },
@@ -1515,9 +1586,21 @@ export function ScannerPage() {
                 ]);
             return (
               <ScannerHoverHint
-                detail={baseRecommendationScore != null
-                  ? `기본 추천 ${formatNumber(baseRecommendationScore, 1)} → 최종 ${formatNumber(finalScore, 1)}. RS와 안정성, 공매도 감점을 함께 반영한 연구용 점수입니다.`
-                  : "기본 추천은 아직 집계되지 않았습니다."}
+                label={`${currentPrimaryScoreLabel} 점수 상세`}
+                detail={(
+                  <ScannerScoreDetail
+                    title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
+                    rows={[
+                      { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                      { label: "차트", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
+                      { label: "안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
+                      { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
+                    ]}
+                    footer={baseRecommendationScore != null
+                      ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
+                      : undefined}
+                  />
+                )}
               >
                 <div className="cell-stack">
                   <strong className="table-emphasis">
@@ -1538,9 +1621,17 @@ export function ScannerPage() {
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
               <ScannerHoverHint
-                detail={chartConditions
-                  ? `${chartConditions}. 차트 유형은 최근 가격 흐름을 요약한 연구용 분류입니다.`
-                  : "최근 가격 흐름을 요약한 차트 유형입니다."}
+                label="차트 점수 상세"
+                detail={(
+                  <ScannerScoreDetail
+                    title={formatPatternLabel(primaryChartState(row))}
+                    rows={[
+                      { label: "유형점수", value: `${formatNumber(row.pattern_score, 1)}점` },
+                      { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
+                      { label: "조건", value: chartConditions || "해당 없음" },
+                    ]}
+                  />
+                )}
               >
                 <div className="cell-stack">
                   <strong className="scanner-single-line">{formatCompactPatternLabel(primaryChartState(row))}</strong>
@@ -1581,7 +1672,7 @@ export function ScannerPage() {
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
-              { label: "안정성", value: row.quality_score },
+              { label: "안정성", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
             ])
           }
           renderMobileExplanation={(row) => {
@@ -1593,23 +1684,39 @@ export function ScannerPage() {
             const baseRecommendationScore = finalScore != null
               ? finalScore + appliedDeduction
               : null;
-            const patternMetrics = formatMetricParts([
-              { label: "유형점수", value: row.pattern_score },
-              { label: "20일선", value: row.gap20, digits: 2 },
-            ]);
+            const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
+            const rsScore = rsDisplayScoreByCode.get(row.code);
+            const qualityScore = userScore.customActive
+              ? computeUserQualityScore(row, activeQualityWeights)
+              : row.quality_score;
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
-            const stabilityMetrics = formatMetricParts([
-              { label: "ATR", value: row.atr, digits: 2 },
-              { label: "거래량", value: row.vol_ratio, digits: 2 },
-            ]);
-            const gap60 = typeof row.gap60 === "number" && Number.isFinite(row.gap60)
-              ? `60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈`
-              : null;
             return (
               <>
-                <span>{baseRecommendationScore != null ? `종합: 기본 추천 ${formatNumber(baseRecommendationScore, 1)} → 최종 ${formatNumber(finalScore, 1)}` : "종합: 기본 추천 미집계"}</span>
-                <span>{`차트: ${patternMetrics || "수치 미관측"}${chartConditions ? ` · ${chartConditions}` : ""}`}</span>
-                <span>{`안정성: ${stabilityMetrics || "수치 미관측"}${gap60 ? ` · ${gap60}` : ""}`}</span>
+                <ScannerScoreDetail
+                  title={`종합 ${formatNumber(finalScore, 1)}`}
+                  rows={[
+                    { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                    { label: "차트", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
+                    { label: "안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
+                    { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
+                  ]}
+                  footer={baseRecommendationScore != null
+                    ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
+                    : undefined}
+                />
+                <ScannerScoreDetail
+                  title={formatPatternLabel(primaryChartState(row))}
+                  rows={[
+                    { label: "유형점수", value: `${formatNumber(row.pattern_score, 1)}점` },
+                    { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
+                    { label: "조건", value: chartConditions || "해당 없음" },
+                  ]}
+                />
+                <ScannerScoreDetail
+                  title={`안정성 ${formatNumber(qualityScore, 1)}`}
+                  rows={qualityDetailRows(row, activeQualityWeights)}
+                  footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
+                />
               </>
             );
           }}
@@ -1626,18 +1733,18 @@ export function ScannerPage() {
           )}
           trailingColumns={[
             {
-              header: renderSortHeader("rs_score", "RS"),
-              dataLabel: "RS",
+              header: renderSortHeader("rs_score", "리더 추종"),
+              dataLabel: "리더 추종",
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
-                  <span className="cell-subtle">갭+유사도</span>
+                  <span className="cell-subtle">20일 격차+일간 상관</span>
                 </div>
               ),
             },
             {
-              header: renderSortHeader("anomaly_risk_score", "공매도 위험"),
-              dataLabel: "공매도 위험",
+              header: renderSortHeader("anomaly_risk_score", "수급 관찰"),
+              dataLabel: "공매도·대차 관찰점수",
               renderCell: (row) => {
                 const riskScore = anomalyRiskScoreByCode.get(row.code);
                 if (riskScore == null) {
@@ -1660,19 +1767,26 @@ export function ScannerPage() {
               header: renderSortHeader("quality_score", "안정성/과열"),
               dataLabel: "안정성/과열",
               renderCell: (row) => {
+                const qualityScore = userScore.customActive
+                  ? computeUserQualityScore(row, activeQualityWeights)
+                  : row.quality_score;
                 const stabilityMetrics = formatMetricParts([
-                  { label: "흔들림 ATR", value: row.atr, digits: 2 },
+                  { label: "14일 ATR(%)", value: row.atr, digits: 2 },
                   { label: "거래량", value: row.vol_ratio, digits: 2 },
                 ]);
-                const gap60 = typeof row.gap60 === "number" && Number.isFinite(row.gap60) ? `60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈` : null;
                 return (
                   <ScannerHoverHint
-                    detail={gap60
-                      ? `${gap60}. ATR과 거래량, 60일선 이격을 함께 본 연구용 안정성 지표입니다.`
-                      : "ATR과 거래량, 60일선 이격을 함께 본 연구용 안정성 지표입니다."}
+                    label="안정성 점수 상세"
+                    detail={(
+                      <ScannerScoreDetail
+                        title={`안정성 ${formatNumber(qualityScore, 1)}`}
+                        rows={qualityDetailRows(row, activeQualityWeights)}
+                        footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
+                      />
+                    )}
                   >
                     <div className="cell-stack">
-                      {typeof row.quality_score === "number" && Number.isFinite(row.quality_score) ? <strong>{formatNumber(row.quality_score, 1)}</strong> : null}
+                      {typeof qualityScore === "number" && Number.isFinite(qualityScore) ? <strong>{formatNumber(qualityScore, 1)}</strong> : null}
                       {stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null}
                     </div>
                   </ScannerHoverHint>

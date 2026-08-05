@@ -394,6 +394,7 @@ function numberOrNull(value: number | null | undefined) {
 }
 
 function foreignAvgLevelsFromSignalRow(row: PublicSignalRow | null | undefined) {
+  if (row?.foreign_avg_method !== "gross_foreign_buy_vwap_v1") return null;
   const levels = {
     "5d": numberOrNull(row?.foreign_avg_5),
     "20d": numberOrNull(row?.foreign_avg_20),
@@ -405,20 +406,45 @@ function foreignAvgLevelsFromSignalRow(row: PublicSignalRow | null | undefined) 
 async function loadStaticScannerSnapshot() {
   const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
   const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
-  return rawSnapshot ? bridgeScannerSnapshotWithLongtermGroups(rawSnapshot, longtermBoard) : null;
+  if (!rawSnapshot) return null;
+  const versionedSnapshot: PublicScannerSnapshot = {
+    ...rawSnapshot,
+    rows: (rawSnapshot.rows || []).map((row) => ({
+      ...row,
+      atr: row.atr_definition === "wilder_true_range_14_v1" ? row.atr : null,
+      atr_definition: row.atr_definition === "wilder_true_range_14_v1" ? row.atr_definition : null,
+      foreign_avg_5: row.foreign_avg_method === "gross_foreign_buy_vwap_v1" ? row.foreign_avg_5 : null,
+      foreign_avg_20: row.foreign_avg_method === "gross_foreign_buy_vwap_v1" ? row.foreign_avg_20 : null,
+      foreign_avg_40: row.foreign_avg_method === "gross_foreign_buy_vwap_v1" ? row.foreign_avg_40 : null,
+      foreign_avg_method: row.foreign_avg_method === "gross_foreign_buy_vwap_v1" ? row.foreign_avg_method : null,
+    })),
+  };
+  return bridgeScannerSnapshotWithLongtermGroups(versionedSnapshot, longtermBoard);
 }
 
 async function enrichStockChartWithScannerSnapshot(code: string, chart: PublicStockChart) {
-  if (chart.foreign_avg_source === "scan_snapshot" || chart.foreign_avg_source === "unavailable") return chart;
+  if (
+    chart.foreign_avg_source === "scan_snapshot"
+    && chart.foreign_avg_method === "gross_foreign_buy_vwap_v1"
+  ) return chart;
+  if (chart.foreign_avg_source === "unavailable") return chart;
   const snapshot = await loadStaticScannerSnapshot();
   const row = (snapshot?.rows || []).find((item) => item.code === code);
   const levels = foreignAvgLevelsFromSignalRow(row);
-  if (!levels) return chart;
+  if (!levels) {
+    return {
+      ...chart,
+      foreign_avg: { "5d": null, "20d": null, "40d": null },
+      foreign_avg_source: "unavailable",
+      foreign_avg_method: null,
+    };
+  }
   const hasLevels = Object.values(levels).some((value) => value !== null);
   return {
     ...chart,
     foreign_avg: levels,
     foreign_avg_source: hasLevels ? "scan_snapshot" : "unavailable",
+    foreign_avg_method: hasLevels ? "gross_foreign_buy_vwap_v1" : null,
   };
 }
 
@@ -488,6 +514,7 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
       gap20: row.gap20,
       gap60: row.gap60,
       atr: row.atr,
+      atr_definition: row.atr_definition,
       vol_ratio: row.vol_ratio,
       reason: row.reason,
       signal_reasons: row.signal_reasons || [],
@@ -508,6 +535,18 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   if (normalized === "/api/simulation/shortterm/summary") {
     const payload = await fetchStaticJson<PublicShorttermSimulationSummary>(STATIC_ENDPOINTS[normalized]);
     return markStaticSimulationSummary(payload, path) as T | null;
+  }
+  if (normalized === "/api/longterm/summary") {
+    const board = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+    if (!board) return null;
+    return ({
+      ...board,
+      candidates: (board.candidates || []).map((candidate) => ({
+        ...candidate,
+        atr: candidate.atr_definition === "wilder_true_range_14_v1" ? candidate.atr : null,
+        atr_definition: candidate.atr_definition === "wilder_true_range_14_v1" ? candidate.atr_definition : null,
+      })),
+    } as T);
   }
   const directPath = STATIC_ENDPOINTS[normalized];
   if (directPath) return fetchStaticJson<T>(directPath);

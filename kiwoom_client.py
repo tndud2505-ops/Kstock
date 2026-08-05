@@ -473,6 +473,7 @@ class KiwoomClient:
         self._last_tr_ts = 0.0
         self._min_tr_interval = 0.30
         self._last_receive_msg: dict[str, Any] | None = None
+        self._foreign_buy_source_cache: dict[tuple[str, str, int], pd.DataFrame] = {}
         root = Path(__file__).resolve().parent / "cache"
         self._daily_cache_dir = root / "daily"
         self._daily_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -2031,141 +2032,102 @@ class KiwoomClient:
         }
 
     def get_foreign_avg_prices(self, code: str, end_yyyymmdd: str, windows: Sequence[int] = (5, 20, 40)) -> Dict[str, Optional[float]]:
-        end_dt = datetime.strptime(end_yyyymmdd, "%Y%m%d")
-        results: Dict[str, Optional[float]] = {str(window): None for window in windows}
-        tried_inputs: list[dict[str, str]] = []
+        from shared.analysis.price_features import compute_foreign_avg_prices
 
-        for window in windows:
-            start_yyyymmdd = (end_dt - timedelta(days=max(30, int(window) * 3))).strftime("%Y%m%d")
-            candidate_inputs = [
-                {
-                    "종목코드": code,
-                    "시작일자": start_yyyymmdd,
-                    "종료일자": end_yyyymmdd,
-                    "기관추정단가구분": "1",
-                    "외인추정단가구분": "1",
-                    "누적기간": str(window),
-                    "기간구분": "0",
-                },
-                {
-                    "종목코드": code,
-                    "시작일자": start_yyyymmdd,
-                    "종료일자": end_yyyymmdd,
-                    "기관추정단가구분": "1",
-                    "외인추정단가구분": "1",
-                    "누적기간": str(window),
-                    "기간구분": "1",
-                },
-                {
-                    "종목코드": code,
-                    "시작일자": start_yyyymmdd,
-                    "종료일자": end_yyyymmdd,
-                    "기관추정단가구분": "",
-                    "외인추정단가구분": "",
-                    "누적기간": str(window),
-                    "기간구분": "0",
-                },
-            ]
-
-            for request_input in candidate_inputs:
-                tried_inputs.append(dict(request_input))
-                try:
-                    df = self._block_request_df("opt10045", "기관추정평균가", **request_input)
-                    append_jsonl_debug(
-                        "kiwoom_client",
-                        "foreign_avg_price_raw",
-                        {"code": code, "window": window, "input": request_input, "preview": self._df_preview(df)},
-                    )
-                    if df.empty:
-                        continue
-                    foreign_avg_col = self._find_column(df, ["외인추정평균가"])
-                    if foreign_avg_col is None:
-                        append_jsonl_debug(
-                            "kiwoom_client",
-                            "foreign_avg_price_missing_column",
-                            {"code": code, "window": window, "columns": list(df.columns)},
-                        )
-                        continue
-                    value = self._coerce_numeric(df.iloc[0][foreign_avg_col])
-                    if value is None or value <= 0:
-                        continue
-                    results[str(window)] = value
-                    break
-                except Exception as exc:
-                    append_jsonl_debug(
-                        "kiwoom_client",
-                        "foreign_avg_price_request_failed",
-                        {"code": code, "window": window, "input": request_input, "error": str(exc)},
-                    )
-
-        append_jsonl_debug(
-            "kiwoom_client",
-            "foreign_avg_price_result",
-            {"code": code, "date": end_yyyymmdd, "results": results, "tried_inputs": tried_inputs[:6]},
-        )
-        return results
+        source = self.get_foreign_avg_price_source(code, end_yyyymmdd, count=max(windows))
+        averages = compute_foreign_avg_prices(
+            source,
+            self.get_daily(code, end_yyyymmdd),
+            windows=tuple(int(window) for window in windows),
+        )[: len(windows)]
+        return {str(window): value for window, value in zip(windows, averages)}
 
     def get_foreign_avg_price_source(self, code: str, end_yyyymmdd: str, count: int = 200) -> pd.DataFrame:
-        start_yyyymmdd = (datetime.strptime(end_yyyymmdd, "%Y%m%d") - timedelta(days=max(30, count * 3))).strftime("%Y%m%d")
-        candidate_inputs = [
-            {
-                "종목코드": code,
-                "시작일자": start_yyyymmdd,
-                "종료일자": end_yyyymmdd,
-                "기관추정단가구분": "1",
-                "외인추정단가구분": "1",
-                "누적기간": str(count),
-                "기간구분": "0",
-            },
-            {
-                "종목코드": code,
-                "시작일자": start_yyyymmdd,
-                "종료일자": end_yyyymmdd,
-                "기관추정단가구분": "1",
-                "외인추정단가구분": "1",
-                "누적기간": str(count),
-                "기간구분": "1",
-            },
-        ]
+        """Return opt10059 gross foreign-buy amount and quantity by date.
 
-        for request_input in candidate_inputs:
-            try:
-                df = self._block_request_df("opt10045", "종목별기관매매추이", **request_input)
-                append_jsonl_debug(
-                    "kiwoom_client",
-                    "foreign_source_raw",
-                    {"code": code, "count": count, "input": request_input, "preview": self._df_preview(df)},
-                )
-                if df.empty:
-                    continue
-                date_col = self._find_column(df, ["일자"])
-                close_col = self._find_column(df, ["종가", "현재가"])
-                foreign_cum_col = self._find_column(df, ["외인기간누적"])
-                foreign_qty_col = self._find_column(df, ["외인일별순매매수량"])
-                limit_ratio_col = self._find_column(df, ["한도소진율"])
-                if date_col is None or foreign_qty_col is None:
-                    continue
+        The classic OpenAPI response reports amount in KRW millions.  This
+        method converts it to KRW before the period VWAP is calculated.
+        Signed net-flow rows and opt10045 estimates are intentionally rejected.
+        """
+        cache_key = (str(code), str(end_yyyymmdd), int(count))
+        cached = self._foreign_buy_source_cache.get(cache_key)
+        if cached is not None:
+            return cached.copy()
 
-                out = pd.DataFrame()
-                out["date"] = df[date_col].astype(str).str.strip()
-                if close_col is not None:
-                    out["close"] = pd.to_numeric(df[close_col].astype(str).str.replace(",", "", regex=False).str.replace("+", "", regex=False).str.strip(), errors="coerce").abs()
-                out["foreign_net_qty"] = pd.to_numeric(df[foreign_qty_col].astype(str).str.replace(",", "", regex=False).str.replace("+", "", regex=False).str.strip(), errors="coerce")
-                if foreign_cum_col is not None:
-                    out["foreign_cum_net_qty"] = pd.to_numeric(df[foreign_cum_col].astype(str).str.replace(",", "", regex=False).str.replace("+", "", regex=False).str.strip(), errors="coerce")
-                if limit_ratio_col is not None:
-                    out["foreign_limit_ratio"] = pd.to_numeric(df[limit_ratio_col].astype(str).str.replace(",", "", regex=False).str.replace("+", "", regex=False).str.strip(), errors="coerce")
-                out["foreign_net_amt"] = pd.NA
-                return out.sort_values("date").reset_index(drop=True)
-            except Exception as exc:
-                append_jsonl_debug(
-                    "kiwoom_client",
-                    "foreign_source_request_failed",
-                    {"code": code, "count": count, "date": end_yyyymmdd, "input": request_input, "error": str(exc)},
-                )
+        common_input = {
+            "일자": end_yyyymmdd,
+            "종목코드": code,
+            "매매구분": "1",
+            "단위구분": "1",
+        }
 
-        append_jsonl_debug("kiwoom_client", "foreign_source_unavailable", {"code": code, "count": count, "date": end_yyyymmdd})
-        return pd.DataFrame(columns=["date", "foreign_net_qty", "foreign_net_amt"])
+        def _request(measure_type: str) -> pd.DataFrame:
+            return self._block_request_df(
+                "opt10059",
+                "종목별투자자기관별",
+                **{**common_input, "금액수량구분": measure_type},
+            )
+
+        try:
+            amount_df = _request("1")
+            quantity_df = _request("2")
+            append_jsonl_debug(
+                "kiwoom_client",
+                "foreign_gross_buy_source_raw",
+                {
+                    "code": code,
+                    "count": count,
+                    "amount": self._df_preview(amount_df),
+                    "quantity": self._df_preview(quantity_df),
+                },
+            )
+            amount_date = self._find_column(amount_df, ["일자"])
+            amount_foreign = self._find_column(amount_df, ["외국인투자자", "외국인"])
+            quantity_date = self._find_column(quantity_df, ["일자"])
+            quantity_foreign = self._find_column(quantity_df, ["외국인투자자", "외국인"])
+            if None in (amount_date, amount_foreign, quantity_date, quantity_foreign):
+                raise ValueError("opt10059 foreign gross-buy columns are unavailable")
+
+            amount = pd.DataFrame(
+                {
+                    "date": amount_df[amount_date].astype(str).str.strip(),
+                    "foreign_buy_amt": pd.to_numeric(
+                        amount_df[amount_foreign].astype(str).str.replace(",", "", regex=False).str.replace("+", "", regex=False).str.strip(),
+                        errors="coerce",
+                    ) * 1_000_000.0,
+                }
+            )
+            quantity = pd.DataFrame(
+                {
+                    "date": quantity_df[quantity_date].astype(str).str.strip(),
+                    "foreign_buy_qty": pd.to_numeric(
+                        quantity_df[quantity_foreign].astype(str).str.replace(",", "", regex=False).str.replace("+", "", regex=False).str.strip(),
+                        errors="coerce",
+                    ),
+                }
+            )
+            out = amount.merge(quantity, on="date", how="inner")
+            out = out.dropna(subset=["foreign_buy_amt", "foreign_buy_qty"])
+            out = out.sort_values("date").tail(max(1, int(count))).reset_index(drop=True)
+            out["source_api_id"] = "opt10059"
+            out["source_method"] = "gross_foreign_buy_vwap_v1"
+            self._foreign_buy_source_cache[cache_key] = out.copy()
+            return out
+        except Exception as exc:
+            append_jsonl_debug(
+                "kiwoom_client",
+                "foreign_gross_buy_source_unavailable",
+                {"code": code, "count": count, "date": end_yyyymmdd, "error": str(exc)},
+            )
+            return pd.DataFrame(
+                columns=[
+                    "date",
+                    "foreign_buy_qty",
+                    "foreign_buy_amt",
+                    "source_api_id",
+                    "source_method",
+                ]
+            )
 
     def get_meta_map(self, codes: list[str]) -> Dict[str, Dict[str, Any]]:
         out: Dict[str, Dict[str, Any]] = {}

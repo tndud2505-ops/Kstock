@@ -359,7 +359,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
     assert "defaultRsSettings={deployedRsDefaults}" in rs_page
     assert "...resolvedDefaultRsSettings" in rs_workspace
-    assert "배포 기본값: 갭" in rs_workspace
+    assert "배포 기본값: 20일 수익률 격차" in rs_workspace
     assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" in scanner
     assert "?? snapshotMeta?.weights?.rs ?? 50" in scanner
@@ -372,14 +372,17 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     anomaly = (
         ROOT / "ui-shared" / "components" / "PublicAnomalyWorkspace.tsx"
     ).read_text(encoding="utf-8")
+    anomaly_editor = (
+        ROOT / "ui-shared" / "components" / "AnomalySimulationSettingsEditor.tsx"
+    ).read_text(encoding="utf-8")
 
     assert "numberValue(candidate.longterm_score)" in longterm
     assert "industryTurnaround: 60" in longterm
     assert "stockRecovery: 25" in longterm
     assert "liquidityStability: 15" in longterm
     assert "stockRecovery: 45" not in longterm
-    assert "통합 위험" in anomaly
+    assert "수급 관찰점수" in anomaly
     assert "적용 감점" in anomaly
-    assert "최대 감점" in anomaly
+    assert "최대 감점" in anomaly_editor
     assert 'label="오늘"' not in anomaly
     assert 'label="대차잔고"' not in anomaly

@@ -230,9 +230,9 @@ function formatMoneyKrw(value: number | null | undefined) {
 function atrKeyword(value: number | null | undefined) {
   const numeric = numberValue(value);
   if (numeric === null) return null;
-  if (numeric <= 3) return "ATR 낮음";
-  if (numeric <= 6) return "ATR 보통";
-  return "ATR 높음";
+  if (numeric <= 3) return "14일 ATR 낮음";
+  if (numeric <= 6) return "14일 ATR 보통";
+  return "14일 ATR 높음";
 }
 
 function volumeKeyword(candidate: PublicLongTermCandidate) {
@@ -349,7 +349,7 @@ function buildStabilityProfile(candidate: PublicLongTermCandidate) {
   const liquidity = stabilityLabel(candidate.liquidity_risk_score);
   const tradingValue = formatMoneyKrw(candidate.avg_trading_value_20);
   const detailParts = [
-    numberValue(candidate.atr) === null ? null : `ATR ${formatNumber(candidate.atr, 1)}`,
+    numberValue(candidate.atr) === null ? null : `14일 ATR ${formatNumber(candidate.atr, 1)}%`,
     tradingValue ? `거래대금 ${tradingValue}` : null,
     (numberValue(candidate.anomaly_risk_penalty) ?? 0) > 0
       ? `공매도·대차 감점 -${formatNumber(candidate.anomaly_risk_penalty, 1)}`
@@ -723,7 +723,7 @@ function renderCandidateTable(
         <div className="longterm-ranking-head">
           <span>종목</span>
           {renderSortHeader("relative", "상대 흐름", sortKey, sortDirection, onSortChange, "산업 대비 기간별 강약 순서")}
-          {renderSortHeader("stability", "안정성", sortKey, sortDirection, onSortChange, "ATR · 거래량 · 거래대금 기준 안정성 순서")}
+          {renderSortHeader("stability", "안정성", sortKey, sortDirection, onSortChange, "14일 ATR(종가 대비, %) · 거래량 · 거래대금 기준 안정성 순서")}
           {renderSortHeader("judgment", "판단", sortKey, sortDirection, onSortChange, `${trendLabel} 기준 판단 순서`)}
           <span>보기</span>
         </div>

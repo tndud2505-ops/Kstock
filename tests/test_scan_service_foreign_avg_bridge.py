@@ -34,7 +34,14 @@ class _ForeignAvgClient:
 
     def get_foreign_avg_price_source(self, code: str, end_yyyymmdd: str, count: int = 200):
         self.calls.append(("source", code, end_yyyymmdd))
-        return []
+        return [
+            {
+                "date": "20260715",
+                "foreign_buy_qty": 100.0,
+                "foreign_buy_amt": 11_800.0,
+                "source_method": "gross_foreign_buy_vwap_v1",
+            }
+        ]
 
 
 class ScanServiceForeignAvgBridgeTests(unittest.TestCase):
@@ -53,6 +60,7 @@ class ScanServiceForeignAvgBridgeTests(unittest.TestCase):
         self.assertEqual(result.feature_dict["foreign_avg"]["5"], 118.0)
         self.assertEqual(result.feature_dict["foreign_avg"]["20"], 116.0)
         self.assertEqual(result.feature_dict["foreign_avg"]["40"], 110.0)
+        self.assertEqual(result.feature_dict["foreign_avg_method"], "gross_foreign_buy_vwap_v1")
         self.assertIn("foreign_gap_pct", result.feature_dict)
 
     def test_build_all_main_rows_keeps_foreign_avg_when_current_price_is_applied(self) -> None:
@@ -76,6 +84,7 @@ class ScanServiceForeignAvgBridgeTests(unittest.TestCase):
         self.assertEqual(rows[0].foreign_avg_5, 118.0)
         self.assertEqual(rows[0].foreign_avg_20, 116.0)
         self.assertEqual(rows[0].foreign_avg_40, 110.0)
+        self.assertEqual(rows[0].foreign_avg_method, "gross_foreign_buy_vwap_v1")
         self.assertTrue(any(call[0] == "prices" for call in client.calls))
 
     def test_build_scan_item_result_skips_foreign_avg_metrics_when_disabled(self) -> None:

@@ -70,45 +70,24 @@ export function computeRsScoreFromComponents(components, settings = DEFAULT_RS_S
 }
 
 export function buildRsDisplayScoreMap(rows, settings = DEFAULT_RS_SCORE_SETTINGS) {
-  const groups = new Map();
-  for (const row of rows) {
-    const groupKey = String(row.group_key || "other").trim() || "other";
-    const bucket = groups.get(groupKey);
-    if (bucket) bucket.push(row);
-    else groups.set(groupKey, [row]);
-  }
-
-  const groupGaps = new Map();
-  for (const [groupKey, members] of groups.entries()) {
-    const storedLeaderScore = Math.max(...members.map((row) => finiteNumber(row.rs_score, 0)));
-    groupGaps.set(
-      groupKey,
-      members.map((row) => {
-        const explicitGap = finiteNumber(row.rs_gap);
-        if (explicitGap !== null) return Math.max(0, explicitGap);
-        const storedScore = finiteNumber(row.rs_score);
-        return storedScore === null ? 0 : Math.max(0, storedLeaderScore - storedScore);
-      }),
-    );
-  }
-  const maxRsGap = Math.max(0, ...Array.from(groupGaps.values()).flat());
-
   const scores = new Map();
-  for (const [groupKey, members] of groups.entries()) {
-    const gaps = groupGaps.get(groupKey) ?? [];
-    members.forEach((row, index) => {
-      scores.set(
-        row.code,
-        computeRsScoreFromComponents(
-          {
-            rsGap: gaps[index],
-            maxRsGap,
-            similarity: row.similarity,
-          },
-          settings,
-        ),
-      );
-    });
+  for (const row of rows) {
+    const explicitGap = finiteNumber(row.rs_gap);
+    const similarity = finiteNumber(row.similarity);
+    const storedScore = finiteNumber(row.rs_score, 0);
+    scores.set(
+      row.code,
+      explicitGap !== null && similarity !== null
+        ? computeRsScoreFromComponents(
+            {
+              rsGap: Math.max(0, explicitGap),
+              maxRsGap: null,
+              similarity,
+            },
+            settings,
+          )
+        : storedScore,
+    );
   }
 
   return scores;

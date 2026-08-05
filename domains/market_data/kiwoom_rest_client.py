@@ -23,6 +23,7 @@ READ_ONLY_API_TARGETS: dict[str, str] = {
     "ka10001": "/api/dostk/stkinfo",
     "ka10099": "/api/dostk/stkinfo",
     "ka10081": "/api/dostk/chart",
+    "ka10059": "/api/dostk/stkinfo",
     "ka10008": "/api/dostk/frgnistt",
     "ka10014": "/api/dostk/shsa",
     "ka20068": "/api/dostk/slb",
@@ -679,13 +680,11 @@ class KiwoomRestMarketDataClient:
         end_yyyymmdd: str,
         count: int = 200,
     ) -> list[dict[str, Any]]:
-        """Return verified foreign holding-change rows from REST ka10008.
+        """Return daily gross foreign-buy amount and quantity from ka10059.
 
-        ka10008 exposes daily foreign holding changes and closing prices, not a
-        pre-computed average cost.  The normalized rows retain those source
-        fields and derive ``foreign_net_amt`` as close * holding change so the
-        shared weighted-average calculation can be applied without inventing a
-        close-price placeholder.
+        Kiwoom reports investor amount in KRW millions and quantity in the unit
+        selected by ``unit_tp``.  Both requests use gross buys (``trde_tp=1``),
+        so their ratio is a period buy VWAP, not a current-holdings cost basis.
         """
         normalized_code = self._normalize_code(code)
         requested_count = max(1, min(int(count), 200))
@@ -693,35 +692,65 @@ class KiwoomRestMarketDataClient:
         cached = self._foreign_source_cache.get(cache_key)
         if cached is not None:
             return [dict(row) for row in cached]
-        raw_rows = self.transport.collect_list(
-            "ka10008",
-            "/api/dostk/frgnistt",
-            {"stk_cd": normalized_code},
-            "stk_frgnr",
+        end_date = str(end_yyyymmdd or "").strip()
+        common_body = {
+            "dt": end_date,
+            "stk_cd": normalized_code,
+            "trde_tp": "1",
+            "unit_tp": "1",
+        }
+        amount_rows = self.transport.collect_list(
+            "ka10059",
+            "/api/dostk/stkinfo",
+            {**common_body, "amt_qty_tp": "1"},
+            "stk_invsr_orgn",
             max_pages=10,
             stop_after_rows=requested_count,
         )
-        end_date = str(end_yyyymmdd or "").strip()
-        rows: list[dict[str, Any]] = []
-        for raw in raw_rows:
+        quantity_rows = self.transport.collect_list(
+            "ka10059",
+            "/api/dostk/stkinfo",
+            {**common_body, "amt_qty_tp": "2"},
+            "stk_invsr_orgn",
+            max_pages=10,
+            stop_after_rows=requested_count,
+        )
+
+        amount_by_date: dict[str, float] = {}
+        close_by_date: dict[str, float] = {}
+        for raw in amount_rows:
             date = str(raw.get("dt") or "").strip()
-            close = _numeric(raw.get("close_pric"), absolute=True)
-            net_qty = _numeric(raw.get("chg_qty"), absolute=False)
             if len(date) != 8 or not date.isdigit() or (end_date and date > end_date):
                 continue
-            if close is None or net_qty is None:
+            amount_million = _numeric(raw.get("frgnr_invsr"), absolute=True)
+            if amount_million is None:
                 continue
-            rows.append(
-                {
-                    "date": date,
-                    "close": close,
-                    "foreign_net_qty": net_qty,
-                    "foreign_net_amt": close * net_qty,
-                    "source_api_id": "ka10008",
-                }
-            )
-            if len(rows) >= requested_count:
-                break
+            amount_by_date[date] = float(amount_million) * 1_000_000.0
+            close = _numeric(raw.get("cur_prc"), absolute=True)
+            if close is not None:
+                close_by_date[date] = float(close)
+
+        quantity_by_date: dict[str, float] = {}
+        for raw in quantity_rows:
+            date = str(raw.get("dt") or "").strip()
+            if len(date) != 8 or not date.isdigit() or (end_date and date > end_date):
+                continue
+            quantity = _numeric(raw.get("frgnr_invsr"), absolute=True)
+            if quantity is not None:
+                quantity_by_date[date] = float(quantity)
+
+        dates = sorted(set(amount_by_date).intersection(quantity_by_date))[-requested_count:]
+        rows = [
+            {
+                "date": date,
+                "close": close_by_date.get(date),
+                "foreign_buy_qty": quantity_by_date[date],
+                "foreign_buy_amt": amount_by_date[date],
+                "source_api_id": "ka10059",
+                "source_method": "gross_foreign_buy_vwap_v1",
+            }
+            for date in dates
+        ]
         self._foreign_source_cache[cache_key] = [dict(row) for row in rows]
         return rows
 

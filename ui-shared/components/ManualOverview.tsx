@@ -88,7 +88,7 @@ export const SCREEN_GUIDES: ManualScreenGuide[] = [
     previewAlt: "RS 화면 예시",
     read: {
       when: "같은 업종에서 누가 앞서고 누가 따라붙는지 볼 때.",
-      first: "리더, 2등, 리더 대비 갭, 유사도, 추세 상태.",
+      first: "리더, 후발 후보, 리더 대비 20일 수익률 격차, 일간수익률 상관.",
       action: "리더와 비슷하게 움직이는 후발 후보인지 봅니다.",
       next: "업종 배경은 산업군, 개별 종목은 종목검색으로 이어갑니다.",
     },

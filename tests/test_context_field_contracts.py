@@ -42,6 +42,7 @@ def _row() -> RecommendationRowData:
         foreign_avg_5=118000.0,
         foreign_avg_20=119500.0,
         foreign_avg_40=121000.0,
+        foreign_avg_method="gross_foreign_buy_vwap_v1",
     )
 
 
@@ -110,12 +111,23 @@ class ContextFieldContractsTests(unittest.TestCase):
                     return FakeSeries([68000.0, 69000.0, 70000.0, 71000.0, 72000.0])
                 raise KeyError(key)
 
-        foreign_avg, source = _API_SERVER_MODULE._resolve_chart_foreign_avg(_row(), FakeFrame())
+        foreign_avg, source, method = _API_SERVER_MODULE._resolve_chart_foreign_avg(_row(), FakeFrame())
 
         self.assertEqual(source, "scan_snapshot")
+        self.assertEqual(method, "gross_foreign_buy_vwap_v1")
         self.assertEqual(foreign_avg["5d"], 118000.0)
         self.assertEqual(foreign_avg["20d"], 119500.0)
         self.assertEqual(foreign_avg["40d"], 121000.0)
+
+    def test_api_chart_foreign_avg_hides_unversioned_legacy_levels(self) -> None:
+        row = _row()
+        row.foreign_avg_method = None
+
+        foreign_avg, source, method = _API_SERVER_MODULE._resolve_chart_foreign_avg(row, object())
+
+        self.assertEqual(source, "unavailable")
+        self.assertIsNone(method)
+        self.assertTrue(all(value is None for value in foreign_avg.values()))
 
     def test_recommendation_row_preserves_foreign_avg_levels_from_main_row(self) -> None:
         row = MainRowData(

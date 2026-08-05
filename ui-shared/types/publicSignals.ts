@@ -43,7 +43,9 @@ export type PublicSignalRow = {
   foreign_avg_5?: number | null;
   foreign_avg_20?: number | null;
   foreign_avg_40?: number | null;
+  foreign_avg_method?: string | null;
   atr?: number | null;
+  atr_definition?: string | null;
   pullback20?: number | null;
   rebound20?: number | null;
   vol_ratio?: number | null;

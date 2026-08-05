@@ -92,7 +92,12 @@ from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
 from domains.scan.analysis_logic_domain import classify_chart_conditions, classify_pattern, score_pattern
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
-from shared.analysis.price_features import compute_feature_bundle, compute_ma_status
+from shared.analysis.price_features import (
+    ATR_DEFINITION,
+    FOREIGN_AVG_METHOD,
+    compute_feature_bundle,
+    compute_ma_status,
+)
 from shared.models import FilterCriteria, MainRowData
 from shared.models.recommendation import RecommendationRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
@@ -1004,13 +1009,24 @@ def _row_to_dict(row) -> dict:
         "gap20": _safe(row.gap20),
         "gap60": _safe(row.gap60),
         "ma120": _safe(getattr(row, "ma120", None)),
-        "atr": _safe(row.atr),
+        "atr": _safe(row.atr) if getattr(row, "atr_definition", None) == ATR_DEFINITION else None,
+        "atr_definition": (
+            ATR_DEFINITION if getattr(row, "atr_definition", None) == ATR_DEFINITION else None
+        ),
         "pullback20": _safe(row.pullback20),
         "rebound20": _safe(row.rebound20),
         "vol_ratio": _safe(row.vol_ratio),
-        "foreign_avg_5": _safe(getattr(row, "foreign_avg_5", None)),
-        "foreign_avg_20": _safe(getattr(row, "foreign_avg_20", None)),
-        "foreign_avg_40": _safe(getattr(row, "foreign_avg_40", None)),
+        "foreign_avg_5": _safe(getattr(row, "foreign_avg_5", None))
+        if getattr(row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,
+        "foreign_avg_20": _safe(getattr(row, "foreign_avg_20", None))
+        if getattr(row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,
+        "foreign_avg_40": _safe(getattr(row, "foreign_avg_40", None))
+        if getattr(row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,
+        "foreign_avg_method": (
+            FOREIGN_AVG_METHOD
+            if getattr(row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD
+            else None
+        ),
         "reason": row.reason,
         "signal_reasons": _row_to_reason_list(row),
         "scanned_at": getattr(row, "scanned_at", None),
@@ -1168,18 +1184,21 @@ def _to_foreign_avg_placeholder(df: pd.DataFrame) -> dict[str, float | None]:
     return out
 
 
-def _resolve_chart_foreign_avg(row: Any, df: pd.DataFrame) -> tuple[dict[str, float | None], str]:
+def _resolve_chart_foreign_avg(row: Any, df: pd.DataFrame) -> tuple[dict[str, float | None], str, str | None]:
     snapshot_levels = {
         "5d": _safe_number(getattr(row, "foreign_avg_5", None), 2),
         "20d": _safe_number(getattr(row, "foreign_avg_20", None), 2),
         "40d": _safe_number(getattr(row, "foreign_avg_40", None), 2),
     }
-    if any(value is not None for value in snapshot_levels.values()):
-        return snapshot_levels, "scan_snapshot"
+    if (
+        getattr(row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD
+        and any(value is not None for value in snapshot_levels.values())
+    ):
+        return snapshot_levels, "scan_snapshot", FOREIGN_AVG_METHOD
     # A close-price mean is not foreign-flow data. Keep the chart explicit
     # about unavailable REST coverage instead of publishing a misleading
     # placeholder that looks like an investor average price.
-    return {"5d": None, "20d": None, "40d": None}, "unavailable"
+    return {"5d": None, "20d": None, "40d": None}, "unavailable", None
 
 
 def _coalesce_metric(*values: Any) -> float | int | None:
@@ -1294,16 +1313,33 @@ def _snapshot_row_to_main_row(snapshot_row, *, use_daily_cache: bool = False) ->
         gap5=_coalesce_metric(features.get("gap_ma5_pct")),
         gap20=_coalesce_metric(getattr(snapshot_row, "gap20", None), features.get("gap_ma20_pct")),
         gap60=_coalesce_metric(getattr(snapshot_row, "gap60", None), features.get("gap_ma60_pct")),
-        atr=_coalesce_metric(getattr(snapshot_row, "atr", None), features.get("atr_pct")),
+        atr=_coalesce_metric(
+            features.get("atr_pct"),
+            getattr(snapshot_row, "atr", None)
+            if getattr(snapshot_row, "atr_definition", None) == ATR_DEFINITION
+            else None,
+        ),
+        atr_definition=(
+            features.get("atr_definition")
+            or (ATR_DEFINITION if getattr(snapshot_row, "atr_definition", None) == ATR_DEFINITION else None)
+        ),
         slope5=_coalesce_metric(features.get("slope_ma5_pct")),
         slope20=_coalesce_metric(features.get("slope_ma20_pct")),
         slope60=_coalesce_metric(features.get("slope_ma60_pct")),
         pullback20=_coalesce_metric(getattr(snapshot_row, "pullback20", None), features.get("pullback_from_20d_high_pct")),
         rebound20=_coalesce_metric(getattr(snapshot_row, "rebound20", None), features.get("rebound_from_20d_low_pct")),
         vol_ratio=_coalesce_metric(getattr(snapshot_row, "vol_ratio", None), features.get("vol_ratio_5_20")),
-        foreign_avg_5=_coalesce_metric(getattr(snapshot_row, "foreign_avg_5", None)),
-        foreign_avg_20=_coalesce_metric(getattr(snapshot_row, "foreign_avg_20", None)),
-        foreign_avg_40=_coalesce_metric(getattr(snapshot_row, "foreign_avg_40", None)),
+        foreign_avg_5=_coalesce_metric(getattr(snapshot_row, "foreign_avg_5", None))
+        if getattr(snapshot_row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,
+        foreign_avg_20=_coalesce_metric(getattr(snapshot_row, "foreign_avg_20", None))
+        if getattr(snapshot_row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,
+        foreign_avg_40=_coalesce_metric(getattr(snapshot_row, "foreign_avg_40", None))
+        if getattr(snapshot_row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,
+        foreign_avg_method=(
+            FOREIGN_AVG_METHOD
+            if getattr(snapshot_row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD
+            else None
+        ),
         box_upper=_coalesce_metric(features.get("box_upper")),
         box_lower=_coalesce_metric(features.get("box_lower")),
         box_width_pct=_coalesce_metric(features.get("box_width_pct")),
@@ -1344,7 +1380,8 @@ def _main_row_to_dict(row: MainRowData, snapshot_row) -> dict[str, Any]:
             "gap5": _safe(row.gap5),
             "gap20": _safe(row.gap20),
             "gap60": _safe(row.gap60),
-            "atr": _safe(row.atr),
+            "atr": _safe(row.atr) if row.atr_definition == ATR_DEFINITION else None,
+            "atr_definition": row.atr_definition if row.atr_definition == ATR_DEFINITION else None,
             "slope5": _safe(row.slope5),
             "slope20": _safe(row.slope20),
             "slope60": _safe(row.slope60),
@@ -7579,7 +7616,7 @@ def get_stock_chart(
     closes = pd.to_numeric(df["close"], errors="coerce")
     box_upper = _safe_number(closes.tail(40).max(), 2)
     box_lower = _safe_number(closes.tail(40).min(), 2)
-    foreign_avg, foreign_avg_source = _resolve_chart_foreign_avg(row, df)
+    foreign_avg, foreign_avg_source, foreign_avg_method = _resolve_chart_foreign_avg(row, df)
     payload = {
         "code": code,
         "name": row.name,
@@ -7589,6 +7626,7 @@ def get_stock_chart(
         "candles": candles,
         "foreign_avg": foreign_avg,
         "foreign_avg_source": foreign_avg_source,
+        "foreign_avg_method": foreign_avg_method,
     }
     if False:
         payload["_note"] = "foreign average is unavailable from the verified REST source for this symbol"
@@ -7984,7 +8022,7 @@ def meta_filters():
             {"value": "gap20", "label": "20\uC77C\uC120 \uC774\uACA9"},
             {"value": "gap60", "label": "60\uC77C\uC120 \uC774\uACA9"},
             {"value": "ma120", "label": "120\uC77C\uC120"},
-            {"value": "atr", "label": "ATR"},
+            {"value": "atr", "label": "14일 ATR(종가 대비, %)"},
             {"value": "vol_ratio", "label": "\uAC70\uB798\uB7C9 \uBE44\uC728"},
             {"value": "quality_score", "label": "\uD488\uC9C8 \uC810\uC218"},
             {"value": "scanned_at", "label": "\uC5C5\uB370\uC774\uD2B8"},

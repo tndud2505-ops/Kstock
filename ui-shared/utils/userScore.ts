@@ -28,10 +28,10 @@ export const USER_SCORE_PRESETS: Array<{
   weights?: PublicUserScoreWeights;
 }> = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "RS 우선", description: "상대강도 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
+  { value: "rs_focus", label: "리더 추종 우선", description: "리더 추종 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
   { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
   { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "RS, 차트, 품질 비중을 직접 맞춥니다." },
+  { value: "custom", label: "직접 조정", description: "리더 추종, 차트, 품질 비중을 직접 맞춥니다." },
 ];
 
 export function clampScore(value: number, min = 0, max = 100) {
@@ -80,14 +80,54 @@ export function qualityComponentScore(row: PublicSignalRow, key: keyof PublicQua
   return clampScore((1 - distance / 1.2) * 100);
 }
 
+export type PublicQualityScoreBreakdownItem = {
+  key: keyof PublicQualityDetailWeights;
+  rawValue: number | null;
+  componentScore: number | null;
+  weight: number;
+  contribution: number | null;
+};
+
+export function qualityScoreBreakdown(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
+  const entries: Array<[keyof PublicQualityDetailWeights, number | null | undefined]> = [
+    ["atr", row.atr],
+    ["gap20", row.gap20],
+    ["gap60", row.gap60],
+    ["vol_ratio", row.vol_ratio],
+  ];
+  const observedWeight = entries.reduce((sum, [key, rawValue]) => (
+    typeof rawValue === "number" && Number.isFinite(rawValue)
+      ? sum + Math.max(0, weights[key])
+      : sum
+  ), 0);
+  const items: PublicQualityScoreBreakdownItem[] = entries.map(([key, rawValue]) => {
+    if (typeof rawValue !== "number" || !Number.isFinite(rawValue) || observedWeight <= 0) {
+      return {
+        key,
+        rawValue: null,
+        componentScore: null,
+        weight: 0,
+        contribution: null,
+      };
+    }
+    const weight = Math.max(0, weights[key]) / observedWeight * 100;
+    const componentScore = qualityComponentScore(row, key);
+    return {
+      key,
+      rawValue,
+      componentScore,
+      weight,
+      contribution: componentScore * weight / 100,
+    };
+  });
+  return {
+    items,
+    totalScore: Math.round(items.reduce((sum, item) => sum + (item.contribution ?? 0), 0) * 100) / 100,
+  };
+}
+
 export function computeUserQualityScore(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
-  const fractions = normalizedWeightFractions(weights);
-  const total =
-    qualityComponentScore(row, "atr") * fractions.atr +
-    qualityComponentScore(row, "gap20") * fractions.gap20 +
-    qualityComponentScore(row, "gap60") * fractions.gap60 +
-    qualityComponentScore(row, "vol_ratio") * fractions.vol_ratio;
-  return Math.round(total * 100) / 100;
+  return qualityScoreBreakdown(row, weights).totalScore;
 }
 
 export function computeUserScore(row: PublicSignalRow, scoring: Pick<PublicUserScoreState, "mainWeights" | "qualityWeights">) {

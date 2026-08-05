@@ -40,7 +40,7 @@ export function RsLeaderboardPage() {
     <div className="page-grid">
       <PageMeta
         title="업종 리더보드 | K Stock"
-        description="업종별 리더, 리더 대비 갭, 움직임 유사도, 추세 상태를 한 화면에서 확인합니다."
+        description="업종별 리더와 20일 수익률 격차, 리더 일간수익률 상관을 한 화면에서 확인합니다."
       />
       <RsLeaderboardWorkspace
         rows={snapshotQuery.data?.rows ?? []}

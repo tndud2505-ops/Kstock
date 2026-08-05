@@ -203,3 +203,50 @@ test("buildRsLeaderboardModel uses raw gap points instead of making group tops s
   assert.equal(displayScoreMap.get("DDD"), 33.9);
   assert.notEqual(displayScoreMap.get("EEE"), 100);
 });
+
+test("missing RS components keep stored scores and never manufacture a leader gap", () => {
+  const missingComponentRows = [
+    {
+      code: "LEAD",
+      name: "원자료리더",
+      group_key: "steel",
+      rs_score: 30,
+      rs_gap: null,
+      rs_value: null,
+      similarity: 1,
+      leader_code: null,
+      leader_name: null,
+    },
+    {
+      code: "FOLLOW",
+      name: "원자료후발",
+      group_key: "steel",
+      rs_score: 73.6,
+      rs_gap: null,
+      rs_value: null,
+      similarity: 0.1211,
+      leader_code: null,
+      leader_name: null,
+    },
+  ];
+
+  const result = buildRsLeaderboardModel(missingComponentRows, {
+    heroLimit: 0,
+    groupLimit: 5,
+    followerLimit: 5,
+    laggardLimit: 5,
+    rsSettings: DEFAULT_RS_SCORE_SETTINGS,
+  });
+
+  assert.equal(result.groupLeaders[0].code, "LEAD");
+  assert.equal(result.groupLeaders[0].leaderGap, null);
+  const follower = result.groupLeaders[0].members.find((item) => item.code === "FOLLOW");
+  assert.ok(follower);
+  assert.equal(follower.rsScore, 73.6);
+  assert.equal(follower.leaderGap, null);
+  assert.equal(follower.followerVerdictLabel, "원자료 미관측");
+
+  const displayScoreMap = buildRsDisplayScoreMap(missingComponentRows, DEFAULT_RS_SCORE_SETTINGS);
+  assert.equal(displayScoreMap.get("LEAD"), 30);
+  assert.equal(displayScoreMap.get("FOLLOW"), 73.6);
+});

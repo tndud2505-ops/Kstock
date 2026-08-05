@@ -2,7 +2,8 @@ import type { PublicAnomalyScoreParameters, PublicAnomalyRiskWeights } from "../
 
 export const ANOMALY_MAX_PENALTY_STORAGE_KEY = "kstock.public.anomalyMaxPenalty.v1";
 export const LEGACY_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v1";
-export const ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v2";
+export const LEGACY_V2_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v2";
+export const ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v3";
 
 export type PublicAnomalySimulationSettings = {
   panelOpen: boolean;
@@ -10,8 +11,14 @@ export type PublicAnomalySimulationSettings = {
   shortFlowWeight: number;
   shortTodayWeight: number;
   shortFiveDayWeight: number;
+  shortTwentyDayWeight: number;
   riskRangeScale: 0.8 | 1 | 1.2;
 };
+
+export type AnomalyPeriodWeightKey =
+  | "shortTodayWeight"
+  | "shortFiveDayWeight"
+  | "shortTwentyDayWeight";
 
 export const DEFAULT_ANOMALY_SIMULATION_SETTINGS: PublicAnomalySimulationSettings = {
   panelOpen: false,
@@ -19,8 +26,23 @@ export const DEFAULT_ANOMALY_SIMULATION_SETTINGS: PublicAnomalySimulationSetting
   shortFlowWeight: 85,
   shortTodayWeight: 50,
   shortFiveDayWeight: 30,
+  shortTwentyDayWeight: 20,
   riskRangeScale: 1,
 };
+
+const ANOMALY_PERIOD_WEIGHT_VALUES = {
+  shortTodayWeight: [30, 40, 50, 60, 70],
+  shortFiveDayWeight: [20, 30, 40, 50],
+  shortTwentyDayWeight: [10, 20, 30, 40, 50],
+} as const;
+
+const VALID_ANOMALY_PERIOD_PROFILES = ANOMALY_PERIOD_WEIGHT_VALUES.shortTodayWeight.flatMap(
+  (shortTodayWeight) => ANOMALY_PERIOD_WEIGHT_VALUES.shortFiveDayWeight.flatMap(
+    (shortFiveDayWeight) => ANOMALY_PERIOD_WEIGHT_VALUES.shortTwentyDayWeight
+      .filter((shortTwentyDayWeight) => shortTodayWeight + shortFiveDayWeight + shortTwentyDayWeight === 100)
+      .map((shortTwentyDayWeight) => ({ shortTodayWeight, shortFiveDayWeight, shortTwentyDayWeight })),
+  ),
+);
 
 function finiteNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -36,6 +58,27 @@ function nearestAllowed(value: number, values: readonly number[]) {
   ));
 }
 
+function nearestPeriodProfile(
+  desired: Pick<PublicAnomalySimulationSettings, AnomalyPeriodWeightKey>,
+  fixedKey?: AnomalyPeriodWeightKey,
+) {
+  const fixedValue = fixedKey ? desired[fixedKey] : null;
+  const candidates = fixedKey
+    ? VALID_ANOMALY_PERIOD_PROFILES.filter((candidate) => candidate[fixedKey] === fixedValue)
+    : VALID_ANOMALY_PERIOD_PROFILES;
+  return candidates.reduce((best, candidate) => {
+    const score = (Object.keys(desired) as AnomalyPeriodWeightKey[]).reduce(
+      (total, key) => total + Math.abs(candidate[key] - desired[key]),
+      0,
+    );
+    const bestScore = (Object.keys(desired) as AnomalyPeriodWeightKey[]).reduce(
+      (total, key) => total + Math.abs(best[key] - desired[key]),
+      0,
+    );
+    return score < bestScore ? candidate : best;
+  });
+}
+
 export function normalizeAnomalySimulationSettings(
   value: Partial<PublicAnomalySimulationSettings> | null | undefined,
   fallback: PublicAnomalySimulationSettings = DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -45,17 +88,20 @@ export function normalizeAnomalySimulationSettings(
     finiteNumber(value?.shortFlowWeight, fallback.shortFlowWeight),
     [75, 80, 85, 90],
   );
-  const shortTodayWeight = clamp(
-    Math.round(finiteNumber(value?.shortTodayWeight, fallback.shortTodayWeight) / 10) * 10,
-    30,
-    70,
+  const shortTodayWeight = nearestAllowed(
+    finiteNumber(value?.shortTodayWeight, fallback.shortTodayWeight),
+    ANOMALY_PERIOD_WEIGHT_VALUES.shortTodayWeight,
   );
-  const maxFiveDayWeight = Math.min(50, 90 - shortTodayWeight);
-  const shortFiveDayWeight = clamp(
-    Math.round(finiteNumber(value?.shortFiveDayWeight, fallback.shortFiveDayWeight) / 10) * 10,
-    20,
-    maxFiveDayWeight,
+  const shortFiveDayWeight = nearestAllowed(
+    finiteNumber(value?.shortFiveDayWeight, fallback.shortFiveDayWeight),
+    ANOMALY_PERIOD_WEIGHT_VALUES.shortFiveDayWeight,
   );
+  const derivedTwentyDayWeight = 100 - shortTodayWeight - shortFiveDayWeight;
+  const shortTwentyDayWeight = nearestAllowed(
+    finiteNumber(value?.shortTwentyDayWeight, derivedTwentyDayWeight),
+    ANOMALY_PERIOD_WEIGHT_VALUES.shortTwentyDayWeight,
+  );
+  const periodProfile = nearestPeriodProfile({ shortTodayWeight, shortFiveDayWeight, shortTwentyDayWeight });
   const riskRangeScale = nearestAllowed(
     finiteNumber(value?.riskRangeScale, fallback.riskRangeScale),
     [0.8, 1, 1.2],
@@ -64,10 +110,23 @@ export function normalizeAnomalySimulationSettings(
     panelOpen: Boolean(value?.panelOpen ?? fallback.panelOpen),
     maxPenalty,
     shortFlowWeight,
-    shortTodayWeight,
-    shortFiveDayWeight,
+    ...periodProfile,
     riskRangeScale,
   };
+}
+
+export function updateAnomalyPeriodWeight(
+  settings: PublicAnomalySimulationSettings,
+  key: AnomalyPeriodWeightKey,
+  value: number,
+): PublicAnomalySimulationSettings {
+  const normalized = normalizeAnomalySimulationSettings(settings);
+  const requestedValue = nearestAllowed(value, ANOMALY_PERIOD_WEIGHT_VALUES[key]);
+  const periodProfile = nearestPeriodProfile(
+    { ...normalized, [key]: requestedValue },
+    key,
+  );
+  return { ...normalized, ...periodProfile };
 }
 
 export function anomalySettingsProfileFingerprint(
@@ -83,6 +142,7 @@ export function anomalySettingsFromScoreParameters(
   parameters: PublicAnomalyScoreParameters | {
     short_today_weight: number;
     short_5d_weight: number;
+    short_20d_weight?: number;
     short_flow_weight: number;
     risk_range_scale: number;
   } | null | undefined,
@@ -99,12 +159,15 @@ export function anomalySettingsFromScoreParameters(
         shortFlowWeight: parameters.short_flow_weight,
         shortTodayWeight: parameters.short_today_weight,
         shortFiveDayWeight: parameters.short_5d_weight,
+        shortTwentyDayWeight: parameters.short_20d_weight
+          ?? 100 - parameters.short_today_weight - parameters.short_5d_weight,
         riskRangeScale: parameters.risk_range_scale as 0.8 | 1 | 1.2,
       }
     : {
         shortFlowWeight: parameters.composite_weights.short_flow,
         shortTodayWeight: parameters.short_window_weights.short_today,
         shortFiveDayWeight: parameters.short_window_weights.short_5d,
+        shortTwentyDayWeight: parameters.short_window_weights.short_20d,
         riskRangeScale: (
           (parameters.short_ratio_risk_full_pct - parameters.short_ratio_risk_start_pct) / 30
         ) as 0.8 | 1 | 1.2,
@@ -120,12 +183,11 @@ export function anomalySimulationScoreParameters(
   settings: PublicAnomalySimulationSettings,
 ): PublicAnomalyScoreParameters {
   const normalized = normalizeAnomalySimulationSettings(settings);
-  const shortTwentyDayWeight = 100 - normalized.shortTodayWeight - normalized.shortFiveDayWeight;
   return {
     short_window_weights: {
       short_today: normalized.shortTodayWeight,
       short_5d: normalized.shortFiveDayWeight,
-      short_20d: shortTwentyDayWeight,
+      short_20d: normalized.shortTwentyDayWeight,
     },
     composite_weights: {
       short_flow: normalized.shortFlowWeight,
@@ -230,7 +292,7 @@ export function computePublicAnomalyRiskScore(
 }
 
 type StoredAnomalySimulationSettings = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   profileFingerprint: string | null;
   settings: PublicAnomalySimulationSettings;
 };
@@ -241,7 +303,7 @@ function writeStoredSettings(
 ) {
   const normalized = normalizeAnomalySimulationSettings(settings);
   const stored: StoredAnomalySimulationSettings = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     profileFingerprint: profileFingerprint || null,
     settings: normalized,
   };
@@ -258,7 +320,7 @@ export function readAnomalySimulationSettings(
   try {
     const raw = window.localStorage.getItem(ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) as Partial<StoredAnomalySimulationSettings> : null;
-    if (parsed?.schemaVersion === 2 && parsed.settings) {
+    if (parsed?.schemaVersion === 3 && parsed.settings) {
       if (!profileFingerprint || parsed.profileFingerprint === profileFingerprint) {
         return normalizeAnomalySimulationSettings(parsed.settings, normalizedFallback);
       }
@@ -266,10 +328,17 @@ export function readAnomalySimulationSettings(
         writeStoredSettings(normalizedFallback, profileFingerprint);
         return normalizedFallback;
       }
+      const adopted = normalizeAnomalySimulationSettings(parsed.settings, normalizedFallback);
+      writeStoredSettings(adopted, profileFingerprint);
+      return adopted;
     }
 
+    const legacyV2Raw = window.localStorage.getItem(LEGACY_V2_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
+    const legacyV2Parsed = legacyV2Raw
+      ? JSON.parse(legacyV2Raw) as { schemaVersion?: number; settings?: Partial<PublicAnomalySimulationSettings> }
+      : null;
     const legacyRaw = window.localStorage.getItem(LEGACY_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
-    const legacyParsed = legacyRaw ? JSON.parse(legacyRaw) : parsed?.settings;
+    const legacyParsed = legacyV2Parsed?.settings ?? (legacyRaw ? JSON.parse(legacyRaw) : parsed?.settings);
     const legacyPenaltyRaw = window.localStorage.getItem(ANOMALY_MAX_PENALTY_STORAGE_KEY);
     const legacyPenalty = legacyPenaltyRaw === null || legacyPenaltyRaw.trim() === ""
       ? Number.NaN
@@ -277,6 +346,7 @@ export function readAnomalySimulationSettings(
     const migrated = normalizeAnomalySimulationSettings(
       {
         ...normalizedFallback,
+        ...legacyParsed,
         maxPenalty: Number.isFinite(legacyPenalty) ? legacyPenalty : legacyParsed?.maxPenalty,
       },
       normalizedFallback,

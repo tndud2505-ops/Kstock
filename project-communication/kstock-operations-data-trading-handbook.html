@@ -378,10 +378,11 @@
           <div class="grid-3">
             <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷과 <code>ka20068</code> 종목별 추이를 활성 공통 목록 전체에 수집합니다. 일부 상위표는 화면 표시용일 뿐 계산 범위를 줄이지 않습니다.</p></div>
             <div class="panel"><h3>공매도 입력</h3><p><code>ka10014</code>로 수량, 거래비중, 최근 평균 대비 거래배수, 5일 가격 변화를 계산합니다.</p></div>
-            <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 통합 위험점수·적용 감점·데이터 상태를 검색하고 정렬합니다. 내부 기간 비중과 private 이력은 공개 조절값이 아닙니다.</p></div>
+            <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 통합 위험점수·적용 감점·데이터 상태를 검색하고 정렬합니다. 당일·5일·20일 기간 비중과 통합 비중은 브라우저 연구값으로만 조절합니다.</p></div>
           </div>
-          <div class="rule warn"><strong>위험 감점</strong><p>공매도·대차는 하락 예측이 아니라 하나의 0~100 방어 점수입니다. 기본값은 오늘·5일·20일 공매도 흐름 50:30:20, 공매도 흐름·대차 85:15입니다. 이 내부 비중과 변환범위는 주간 연구 대상이고, 운영자·사이트 UI가 조절하는 값은 최대 감점 0~10점 하나뿐입니다. 공매도·대차만으로 매도하지 않습니다.</p></div>
+          <div class="rule warn"><strong>수급 관찰 감점</strong><p>공매도·대차는 하락 예측이 아니라 하나의 0~100 수급 관찰점수입니다. 공매도 거래비중은 체결 비중이며 현재 순공매도 잔고·예정 매도물량·하락확률이 아닙니다. 대차에는 공매도 외 목적과 재대차가 포함될 수 있습니다. 사이트 설정은 브라우저 연구 비교에만 쓰며 서버 프로파일·주문·자동매매를 바꾸지 않습니다.</p></div>
           <div class="rule warn"><strong>대차 해석</strong><p>대차잔고는 실제 공매도 물량이 아닙니다. 그래서 공매도 확인 신호가 없으면 대차잔고 5일 변화가 단독으로 위험점수를 만들지 못합니다. 현재 Kiwoom REST 수집에는 공매도 순보유잔고가 없어 계산과 조절 화면에서 제외하며, 결측 기간은 관측값을 100점으로 부풀리지 않도록 고정 분모를 유지합니다.</p></div>
+          <div class="rule warn"><strong>외국인 기간 매수평균가</strong><p><code>ka10059/opt10059</code>의 기간 총매수대금을 총매수수량으로 나눈 5·20·40거래일 VWAP입니다. 현재 외국인 보유분의 실제 원가나 남은 수량의 평단가가 아니며, 금액·수량이 모두 확인된 완전한 기간만 표시합니다.</p></div>
           <div class="rule stop"><strong>실매매 입력 계약</strong><p><code>cache/anomaly_scoring_latest.json</code>의 exact universe fingerprint, paired snapshot ID, 출처, 수집시각, 수집률을 통과해야 합니다. 다음 정상 수집 전에는 새 private overlay가 중립으로 남습니다.</p></div>
           <div class="formula">현재 계산 시작점은 <code>기준 목록 → 일봉 → 검증된 당일 활성 목록 A</code>입니다. 종목 수는 A에서 동적으로 정해집니다. RS·추천·공매도·대차·장기·매매·시뮬레이션이 같은 A를 사용하며, 이후 줄어드는 수는 조건 통과 결과입니다. 과거 2,000종목 목록은 복구 전용 보관본이며 계산·배포·테스트에서 읽지 않습니다.</div>
         </section>
@@ -455,11 +456,11 @@
           <h2>단기 총점은 RS·패턴·품질 가중합에서 공매도·대차 위험감점을 뺀다</h2>
           <div class="formula"><code>total_score = RS × w₁ + pattern × w₂ + quality × w₃ - short/loan penalty</code> · <code>w₁+w₂+w₃=100%</code> · 위험감점 최대 10점</div>
           <div class="grid-3">
-            <div class="panel"><h3>RS</h3><p>산업 리더와의 gap·유사성·점수 상한으로 상대적 강도를 봅니다. 기존 <code>trend_score</code> 입력은 호환용 no-op이며 가중치가 아닙니다.</p></div>
+            <div class="panel"><h3>리더 추종 비교점수</h3><p>업종 리더 대비 20일 수익률 격차와 일간수익률 피어슨 상관을 합칩니다. 시장 대비 상대강도·차트 모양 유사도·수익 예측값이 아닙니다.</p></div>
             <div class="panel"><h3>Pattern</h3><p>TIGHT_BASE, UP_CHANNEL, BREAKOUT_READY, EARLY_TURN 등 차트 구조의 준비도를 봅니다.</p></div>
-            <div class="panel"><h3>Quality</h3><p>ATR, 20·60일 이격, 거래량 과열을 이용해 진입 품질과 변동 위험을 봅니다.</p></div>
+            <div class="panel"><h3>Quality</h3><p>고가·저가·전일 종가로 계산한 Wilder 14일 ATR(종가 대비, %), 20·60일 이격, 거래량을 사용합니다. 기존 ATR 임계값은 표준 ATR 기준 최적화가 끝나지 않았습니다.</p></div>
           </div>
-          <div class="rule warn"><strong>점수 축 분리</strong><p>RS·패턴·품질은 후보 순위를 만드는 양의 점수입니다. 공매도·대차는 네 번째 양의 가중치가 아니라 별도 방어 점수입니다. 내부 구성은 주간 워크포워드 연구 대상이고, 운영 화면과 공개 화면은 최대 감점 하나만 조절합니다.</p></div>
+          <div class="rule warn"><strong>점수 축 분리</strong><p>RS·패턴·품질은 후보 순위를 만드는 양의 점수입니다. 공매도·대차는 네 번째 양의 가중치가 아니라 별도 방어 점수입니다. 공개·공개안전 화면의 산식 조절은 브라우저 연구 비교용이며 실행 런타임의 위험 설정과 분리됩니다.</p></div>
           <div class="rule warn"><strong>장마감 점수</strong><p><code>preclose_entry_score</code>는 총점에서 non-pullback, CTX 35 초과, risk-off 45 초과 패널티를 뺀 0~100 점수입니다.</p></div>
         </section>
 
@@ -469,7 +470,7 @@
           <div class="flow four">
             <div class="flow-step"><strong>주간 단기</strong>RS gap·유사도·상한, 패턴 8요소·가감점·범위, 품질 4요소·범위, 바깥 가중치, 진입점수·손익비·WAIT·최대 포지션·하루/사이클 신규 BUY 수</div>
             <div class="flow-step"><strong>주간 장기</strong>산업전환·종목회복·유동성 내부값과 바깥 가중치, watch/core/add/hold/trim/exit, 종목·섹터·보유·리밸런싱 한도</div>
-            <div class="flow-step"><strong>주간 이상징후</strong>공매도 창 30~70/20~50/10~40 합계 100, 공매도 몫 75/80/85/90, 위험범위 scale 0.8/1/1.2, 최대 감점 0~10을 검증. UI는 최대 감점만 노출</div>
+            <div class="flow-step"><strong>주간 이상징후</strong>공매도 창 30~70/20~50/10~50 합계 100, 공매도 몫 75/80/85/90, 위험점수 반응 속도 0.8/1/1.2, 최대 감점 0~10을 검증. 사이트 UI는 같은 범위를 브라우저 연구값으로 노출</div>
             <div class="flow-step"><strong>매일 진입 강도 계산</strong>시장·breadth·CTX, 순자산, 보유·미체결, 연속 배분곡선을 반영. 약세는 즉시 강화하고 강세 완화는 하루씩 제한</div>
           </div>
           <div class="split">
