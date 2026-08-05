@@ -208,6 +208,42 @@ sealed_build_root=""
 sealed_build_context=""
 sealed_archive_path=""
 sealed_build_parent="${KSTOCK_DEPLOY_BUILD_TMPDIR:-${TMPDIR:-/tmp}}"
+prebuild_pinned_image_tags=()
+
+cleanup_prebuild_image_pins() {
+  local image_tag
+  for image_tag in "${prebuild_pinned_image_tags[@]}"; do
+    docker image rm "$image_tag" >/dev/null 2>&1 || true
+  done
+  prebuild_pinned_image_tags=()
+}
+
+pin_previous_runtime_images_for_build() {
+  local service container_id image_id image_tag
+  local -a rollback_services=()
+  [[ "$private_scope" -eq 1 ]] || return 0
+  rollback_services=(trading-api trading-scheduler)
+  if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
+    rollback_services=(public-api trading-api morning-pipeline trading-scheduler)
+  fi
+  for service in "${rollback_services[@]}"; do
+    container_id="$(docker compose ps -aq "$service")"
+    [[ -n "$container_id" ]] || {
+      echo "Deploy refused: prior $service container is required for rollback." >&2
+      return 1
+    }
+    image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
+    docker image inspect "$image_id" >/dev/null
+    image_tag="kstock-prebuild-rollback-${service}:${STAMP}"
+    docker image tag "$image_id" "$image_tag"
+    prebuild_pinned_image_tags+=("$image_tag")
+  done
+}
+
+cleanup_prebuild_artifacts() {
+  cleanup_sealed_build_context
+  cleanup_prebuild_image_pins
+}
 
 cleanup_sealed_build_context() {
   if [[ -n "$sealed_archive_path" ]]; then
@@ -1157,6 +1193,8 @@ rollback_private_runtime() {
 
 cleanup() {
   exit_code=$?
+  cleanup_sealed_build_context || true
+  cleanup_prebuild_image_pins || true
   if [[ "$exit_code" -ne 0 && "$private_scope" -eq 1 ]]; then
     set +e
     engage_file_brake "$durable_buy_brake_path" >>"$LOG_PATH" 2>&1
@@ -1179,7 +1217,8 @@ cleanup() {
   exit "$exit_code"
 }
 if [[ "$activate_staged" -eq 0 ]]; then
-  trap cleanup_sealed_build_context EXIT
+  trap cleanup_prebuild_artifacts EXIT
+  pin_previous_runtime_images_for_build
   prepare_sealed_build_context
   echo "deploy=${MODE} scope=${SCOPE} phase=build"
   if ! KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context" \
@@ -1193,7 +1232,6 @@ if [[ "$activate_staged" -eq 0 ]]; then
     exit 1
   fi
   cleanup_sealed_build_context
-  trap - EXIT
 else
   docker compose config --quiet
 fi

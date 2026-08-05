@@ -117,6 +117,22 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(build_call, authority_mutation)
         self.assertLess(build_call, activation)
 
+    def test_previous_runtime_images_are_pinned_across_the_prebuild(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        pin_call = content.index("  pin_previous_runtime_images_for_build\n")
+        build_call = content.index('docker compose build "${services[@]}"')
+        capture_call = content.index(
+            'capture_previous_private_runtime >>"$LOG_PATH" 2>&1'
+        )
+        cleanup_body = content.split("cleanup() {", 1)[1].split("\n}", 1)[0]
+
+        self.assertLess(pin_call, build_call)
+        self.assertLess(build_call, capture_call)
+        self.assertIn('docker image tag "$image_id" "$image_tag"', content)
+        self.assertIn("cleanup_prebuild_image_pins || true", cleanup_body)
+
     def test_successful_deploy_removes_only_retired_runtime_debug_logs(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
@@ -406,7 +422,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('activate_staged=1', content)
         self.assertIn(
             'if [[ "$activate_staged" -eq 0 ]]; then\n'
-            '  trap cleanup_sealed_build_context EXIT\n'
+            '  trap cleanup_prebuild_artifacts EXIT\n'
+            '  pin_previous_runtime_images_for_build\n'
             '  prepare_sealed_build_context',
             content,
         )
