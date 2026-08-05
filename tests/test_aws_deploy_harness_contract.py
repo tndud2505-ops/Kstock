@@ -498,7 +498,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             "verify_activation_release_ready", durable_release
         )
         guarded_start = content.index(
-            "start_current_real_engine_while_api_paused", release_ready_check
+            "start_staged_current_real_engine_while_api_paused", release_ready_check
         )
         receipt_write = content.index(
             "write_current_activation_receipt activated", guarded_start
@@ -520,6 +520,19 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(api_release, scheduler_release)
         self.assertIn('if pause_owned_by_stage_only; then', content)
         self.assertIn('if ! pause_owned_by_stage_only; then', content)
+        final_guarded_start = content.split(
+            "start_staged_current_real_engine_while_api_paused() {", 1
+        )[1].split("\n}\n\nprivate_container_ids_unchanged()", 1)[0]
+        self.assertIn('release_result="$(release_stage_owned_pause)"', final_guarded_start)
+        self.assertIn("start_current_real_engine_while_api_paused", final_guarded_start)
+        self.assertIn("claim_stage_only_pause", final_guarded_start)
+        low_level_start = content.split(
+            "start_current_real_engine_while_api_paused() {", 1
+        )[1].split(
+            "\n}\n\nstart_staged_current_real_engine_while_api_paused()", 1
+        )[0]
+        self.assertIn('&& ! -e "$pause_path"', low_level_start)
+        self.assertIn('&& ! -e "$stage_only_pause_marker_path"', low_level_start)
 
     def test_sigkill_never_leaves_live_buy_release_behind_unfinished_guard(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -553,7 +566,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             ("guard_on", "arm_activation_guard >>"),
             ("receipt_release_ready", "write_current_activation_receipt release_ready"),
             ("durable_off", 'sudo rm -- "$durable_buy_brake_path"'),
-            ("engine_guarded_start", "start_current_real_engine_while_api_paused"),
+            ("engine_guarded_start", "start_staged_current_real_engine_while_api_paused"),
             ("receipt_activated", "write_current_activation_receipt activated"),
             ("guard_off", "clear_activation_guard"),
             ("api_pause_off", "set_current_new_buys_pause false aws_deploy_verified"),

@@ -594,8 +594,8 @@ PY
 start_current_real_engine_while_api_paused() {
   local trading_container_id="$1"
   [[ -e "$activation_guard_path" \
-    && -e "$pause_path" \
-    && -e "$stage_only_pause_marker_path" ]] || return 1
+    && ! -e "$pause_path" \
+    && ! -e "$stage_only_pause_marker_path" ]] || return 1
   docker exec -i "$trading_container_id" python - <<'PY'
 import json
 import time
@@ -648,6 +648,33 @@ while time.monotonic() < deadline:
     time.sleep(2)
 raise SystemExit("guarded real engine did not become active within 90 seconds")
 PY
+}
+
+start_staged_current_real_engine_while_api_paused() {
+  local trading_container_id="$1" start_status=0 reclaim_status=0 release_result
+  if ! pause_owned_by_stage_only; then
+    echo "refusing final guarded start without a stage-owned scheduler pause" >&2
+    return 1
+  fi
+  release_result="$(release_stage_owned_pause)"
+  if [[ "$release_result" != "scheduler_pause=stage-only-released" ]]; then
+    echo "$release_result" >&2
+    return 1
+  fi
+  if start_current_real_engine_while_api_paused "$trading_container_id"; then
+    start_status=0
+  else
+    start_status=$?
+  fi
+  if ! claim_stage_only_pause || ! pause_owned_by_stage_only; then
+    reclaim_status=1
+  fi
+  if [[ "$reclaim_status" -ne 0 ]]; then
+    engage_file_brake "$pause_path"
+    echo "failed to restore the stage-owned scheduler pause after final guarded start" >&2
+    return 1
+  fi
+  return "$start_status"
 }
 
 private_container_ids_unchanged() {
@@ -1657,7 +1684,7 @@ if payload.get("durable_buy_brake_engaged") is not False:
       echo "deploy=failed phase=verify-activation-release-ready safety=fail-closed" >&2
       exit 1
     fi
-    if ! start_current_real_engine_while_api_paused \
+    if ! start_staged_current_real_engine_while_api_paused \
         "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
       exit 1
