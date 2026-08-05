@@ -1529,6 +1529,18 @@ PY
     exit 1
   fi
 
+  # A staged activation starts from a deliberately stopped engine, but the
+  # live audit requires existing positions to be actively monitored. Start
+  # the engine only after all current-session data/profile gates pass and
+  # while the scheduler pause, API BUY pause, and durable BUY brake are still
+  # engaged. It is stopped again immediately before the atomic release below.
+  if [[ "$activate_staged" -eq 1 ]]; then
+    if ! ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
+      exit 1
+    fi
+  fi
+
   audit_args=(audit)
   [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
   if ! ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
@@ -1564,6 +1576,16 @@ if [[ "$private_scope" -eq 1 ]]; then
     exit 1
   fi
   if [[ "$activate_staged" -eq 1 ]]; then
+    if ! stop_current_autotrade_engine \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=stop-staged-engine-for-atomic-release safety=brakes-retained" >&2
+      exit 1
+    fi
+    if ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
+      exit 1
+    fi
     arm_activation_guard >>"$LOG_PATH" 2>&1
     write_current_activation_receipt release_ready \
       "$activation_trading_container_id" "$activation_scheduler_container_id" \

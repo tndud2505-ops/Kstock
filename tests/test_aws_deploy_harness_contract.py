@@ -1009,6 +1009,32 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("today_real_trade_check.py", content)
         self.assertIn("run_real_kstock_harness.sh", content)
 
+    def test_staged_activation_monitors_positions_before_audit_then_stops_for_release(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        gated_activation = content.index(
+            'if [[ "$activate_staged" -eq 1 ]]; then\n'
+            '    if ! ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then'
+        )
+        paused_audit = content.index(
+            './scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1',
+            gated_activation,
+        )
+        atomic_stop = content.index(
+            'if ! stop_current_autotrade_engine \\\n'
+            '        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then',
+            paused_audit,
+        )
+        durable_release = content.index(
+            'sudo rm -- "$durable_buy_brake_path"',
+            atomic_stop,
+        )
+
+        self.assertLess(gated_activation, paused_audit)
+        self.assertLess(paused_audit, atomic_stop)
+        self.assertLess(atomic_stop, durable_release)
+
     def test_execution_authority_is_independent_of_public_research_policy(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
