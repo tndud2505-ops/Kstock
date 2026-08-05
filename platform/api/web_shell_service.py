@@ -4001,9 +4001,13 @@ class WebShellService:
         skipped_fresh = 0
         failed = 0
         refreshed_codes: list[str] = []
+        skipped_non_universe_codes: list[str] = []
         for code in target_codes:
             normalized = _normalize_symbol_code(code)
             if not normalized:
+                continue
+            if normalized not in meta_by_code:
+                skipped_non_universe_codes.append(normalized)
                 continue
             age = _daily_cache_age_minutes(getattr(collector, "client", None), normalized)
             if age is not None and age <= float(max_age_minutes):
@@ -4040,6 +4044,7 @@ class WebShellService:
             "skipped_fresh": skipped_fresh,
             "failed": failed,
             "codes": refreshed_codes,
+            "skipped_non_universe_codes": skipped_non_universe_codes,
             "target_codes": [
                 normalized
                 for normalized in (_normalize_symbol_code(code) for code in target_codes)

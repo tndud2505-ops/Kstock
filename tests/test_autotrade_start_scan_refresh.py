@@ -899,6 +899,50 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["targeted_daily_refresh"]["target_codes"], ["000004", "000003", "000001"])
         self.assertTrue(all(call["force_refresh"] for call in refresh_calls))
 
+    def test_targeted_daily_refresh_does_not_inject_position_outside_tradable_core(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        refresh_calls: list[str] = []
+
+        class _Collected:
+            code = "000001"
+            daily_df = {"code": "000001"}
+            ok = True
+
+        class _Collector:
+            client = object()
+
+            def collect_daily(self, code, **kwargs):
+                refresh_calls.append(str(code))
+                return _Collected()
+
+        class _ScanService:
+            collected_cache_all = {}
+            collected_cache_pass = {}
+            daily_cache_all = {}
+            daily_cache_pass = {}
+
+            def build_scan_item_result(self, collected):
+                return type("ScanItem", (), {"code": collected.code, "ok": True})()
+
+        with patch.object(
+            web_shell_service,
+            "_daily_cache_age_minutes",
+            return_value=90.0,
+        ):
+            result = web_shell_service.WebShellService._refresh_scan_daily_candidates_if_needed(
+                service,
+                collector=_Collector(),
+                scan_service=_ScanService(),
+                scan_items_by_code={},
+                target_codes=["444490", "000001"],
+                meta_by_code={"000001": object()},
+                max_age_minutes=45.0,
+            )
+
+        self.assertEqual(refresh_calls, ["000001"])
+        self.assertEqual(result["refreshed"], 1)
+        self.assertEqual(result["skipped_non_universe_codes"], ["444490"])
+
     def test_existing_session_scan_blocks_large_after_hours_refresh_without_cache(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
