@@ -702,6 +702,7 @@ def _prior_committed_buys(
 class LinuxTradingScheduler:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
+        previous_status = base._json_load(args.status_path)
         delegate_args = base.parse_args(
             [
                 "--project-root",
@@ -766,6 +767,17 @@ class LinuxTradingScheduler:
             "last_research_journal_close": None,
             "event_attempts": {},
         }
+        # The per-day success marker prevents duplicate premarket work after a
+        # container restart. Preserve the matching result evidence as well so
+        # deploy activation can still verify what the marker represents.
+        if (
+            isinstance(previous_status, dict)
+            and previous_status.get("scheduler") == "linux_trading_scheduler"
+            and isinstance(previous_status.get("last_premarket_weights"), dict)
+        ):
+            self.runtime_status["last_premarket_weights"] = dict(
+                previous_status["last_premarket_weights"]
+            )
 
     def _configured_path(
         self,

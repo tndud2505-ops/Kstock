@@ -33,6 +33,35 @@ def _scheduler(root: Path) -> scheduler_module.LinuxTradingScheduler:
 
 
 class LinuxTradingSchedulerTests(unittest.TestCase):
+    def test_restart_restores_premarket_result_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            status_path = root / "tmp" / "linux_trading_orchestrator.last.json"
+            status_path.parent.mkdir(parents=True)
+            prior_result = {
+                "ok": True,
+                "at": "2026-08-05T08:20:00+09:00",
+                "status": "ready",
+                "profile_fingerprint": "a" * 64,
+            }
+            status_path.write_text(
+                json.dumps(
+                    {
+                        "scheduler": "linux_trading_scheduler",
+                        "status": "running",
+                        "last_premarket_weights": prior_result,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            scheduler = _scheduler(root)
+
+            self.assertEqual(
+                scheduler.runtime_status["last_premarket_weights"],
+                prior_result,
+            )
+
     def test_weekly_cache_builds_fresh_input_before_running_harness(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
