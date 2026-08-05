@@ -921,6 +921,38 @@ raise SystemExit("guarded real engine did not become active within 90 seconds")
 PY
 }
 
+start_staged_guarded_position_monitoring() {
+  local start_status=0 reclaim_status=0 release_result
+  if ! pause_owned_by_stage_only; then
+    echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
+    return 1
+  fi
+
+  # The pause file stops both scheduler-driven starts and the API start used
+  # here. Release only the stage-owned pause for the guarded API call. The API
+  # BUY pause and durable BUY brake remain engaged throughout this interval.
+  release_result="$(release_stage_owned_pause)"
+  if [[ "$release_result" != "scheduler_pause=stage-only-released" ]]; then
+    echo "$release_result" >&2
+    return 1
+  fi
+
+  if ensure_guarded_position_monitoring; then
+    start_status=0
+  else
+    start_status=$?
+  fi
+  if ! claim_stage_only_pause || ! pause_owned_by_stage_only; then
+    reclaim_status=1
+  fi
+  if [[ "$reclaim_status" -ne 0 ]]; then
+    engage_file_brake "$pause_path"
+    echo "failed to restore the stage-owned scheduler pause" >&2
+    return 1
+  fi
+  return "$start_status"
+}
+
 capture_previous_private_runtime() {
   local trading_container scheduler_container old_commit rollback_source source_autocrlf
   local rollback_trading_image rollback_scheduler_image
@@ -1535,7 +1567,7 @@ PY
   # while the scheduler pause, API BUY pause, and durable BUY brake are still
   # engaged. It is stopped again immediately before the atomic release below.
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+    if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
       exit 1
     fi

@@ -1015,7 +1015,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         gated_activation = content.index(
             'if [[ "$activate_staged" -eq 1 ]]; then\n'
-            '    if ! ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then'
+            '    if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then'
         )
         paused_audit = content.index(
             './scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1',
@@ -1034,6 +1034,22 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(gated_activation, paused_audit)
         self.assertLess(paused_audit, atomic_stop)
         self.assertLess(atomic_stop, durable_release)
+
+        guarded_start = content.split(
+            "start_staged_guarded_position_monitoring() {", 1
+        )[1].split("\n}\n\ncapture_previous_private_runtime()", 1)[0]
+        self.assertIn("pause_owned_by_stage_only", guarded_start)
+        self.assertIn('release_result="$(release_stage_owned_pause)"', guarded_start)
+        self.assertIn("ensure_guarded_position_monitoring", guarded_start)
+        self.assertIn("claim_stage_only_pause", guarded_start)
+        self.assertLess(
+            guarded_start.index("release_stage_owned_pause"),
+            guarded_start.index("ensure_guarded_position_monitoring"),
+        )
+        self.assertLess(
+            guarded_start.index("ensure_guarded_position_monitoring"),
+            guarded_start.index("claim_stage_only_pause"),
+        )
 
     def test_execution_authority_is_independent_of_public_research_policy(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
