@@ -865,6 +865,7 @@ ensure_guarded_position_monitoring() {
 import json
 import time
 import urllib.request
+from datetime import datetime, timezone
 
 
 def read_json(url, body=None):
@@ -895,29 +896,43 @@ if gateway.get("durable_buy_brake_engaged") is not True:
     raise SystemExit("refusing engine start without the durable BUY brake")
 if state.get("new_buys_paused") is not True:
     raise SystemExit("refusing engine start without the API new-buy pause")
-if state.get("is_engine_active") is True:
-    print(json.dumps({"ok": True, "action": "already_active_guarded"}))
-    raise SystemExit(0)
-
-
-read_json(
-    "http://127.0.0.1:8200/api/autotrade/start",
-    {"mode": "real", "confirm_live": True},
-)
-deadline = time.monotonic() + 90
+observed_start_at = datetime.now(timezone.utc)
+action = "already_active_guarded"
+if state.get("is_engine_active") is not True:
+    read_json(
+        "http://127.0.0.1:8200/api/autotrade/start",
+        {"mode": "real", "confirm_live": True},
+    )
+    action = "started_guarded"
+deadline = time.monotonic() + 180
 while time.monotonic() < deadline:
     time.sleep(2)
     state = read_json("http://127.0.0.1:8200/api/autotrade/state")
-    if state.get("is_engine_active") is True and str(state.get("mode") or "").lower() == "real":
+    last_cycle_raw = str(state.get("last_cycle_at") or "").replace("Z", "+00:00")
+    try:
+        last_cycle_at = datetime.fromisoformat(last_cycle_raw)
+        if last_cycle_at.tzinfo is None:
+            last_cycle_at = last_cycle_at.replace(tzinfo=timezone.utc)
+        cycle_is_current = last_cycle_at.astimezone(timezone.utc) >= observed_start_at
+    except ValueError:
+        cycle_is_current = False
+    if (
+        state.get("is_engine_active") is True
+        and str(state.get("mode") or "").lower() == "real"
+        and str(state.get("last_cycle_status") or "").upper() == "OK"
+        and state.get("cycle_stalled") is not True
+        and cycle_is_current
+    ):
         print(json.dumps({
             "ok": True,
-            "action": "started_guarded",
+            "action": action,
             "engine_state": state.get("engine_state"),
+            "last_cycle_at": state.get("last_cycle_at"),
             "positions": count_value(state.get("live_positions_count"), state.get("positions_open")),
             "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
         }))
         raise SystemExit(0)
-raise SystemExit("guarded real engine did not become active within 90 seconds")
+raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 180 seconds")
 PY
 }
 

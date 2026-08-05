@@ -1115,6 +1115,9 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             'if gateway.get("durable_buy_brake_engaged") is not True:',
             content,
         )
+        self.assertIn('str(state.get("last_cycle_status") or "").upper() == "OK"', content)
+        self.assertIn("cycle_is_current", content)
+        self.assertIn("current position-monitoring cycle within 180 seconds", content)
         self.assertLess(
             content.index("ensure_guarded_position_monitoring >>"),
             content.index("verify-anomaly-v2"),
