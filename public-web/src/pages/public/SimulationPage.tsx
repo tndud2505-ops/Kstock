@@ -27,6 +27,8 @@ import { PageMeta } from "../../app/PageMeta";
 import { PUBLIC_API_IS_STATIC_ONLY } from "../../api/client";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
 import { loadStaticCandidateWeightPolicy, loadStaticParameterDefaults } from "../../api/staticFallback";
+import { fetchStaticShorttermSimulationBase } from "../../api/staticSimulationBase";
+import { summarizeStaticShorttermSimulation } from "../../simulation/shorttermSimulationWorkerClient";
 
 const DEFAULT_WINDOW = "1m";
 const DEFAULT_INDUSTRY = "all";
@@ -354,6 +356,12 @@ export function SimulationPage() {
     staleTime: Infinity,
     retry: false,
   });
+  const replayBaseQuery = useQuery({
+    queryKey: ["public", "simulation", "replay-base"],
+    queryFn: fetchStaticShorttermSimulationBase,
+    staleTime: Infinity,
+    retry: false,
+  });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const candidatePolicy = candidatePolicyQuery.data ?? null;
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
@@ -402,19 +410,13 @@ export function SimulationPage() {
       || candidatePolicyQuery.isPending
     ) return;
 
-    const appliedWeights: PublicUserScoreWeights = candidatePolicy
-        ? {
-            rs: candidatePolicy.selected_weights.rs,
-            chart: candidatePolicy.selected_weights.pattern,
-            quality: candidatePolicy.selected_weights.quality,
-          }
-      : parameterDefaults
-        ? {
-            rs: parameterDefaults.shortterm.score.outer.rs,
-            chart: parameterDefaults.shortterm.score.outer.pattern,
-            quality: parameterDefaults.shortterm.score.outer.quality,
-          }
-        : DEFAULT_MAIN_WEIGHTS;
+    const appliedWeights: PublicUserScoreWeights = parameterDefaults
+      ? {
+          rs: parameterDefaults.shortterm.score.outer.rs,
+          chart: parameterDefaults.shortterm.score.outer.pattern,
+          quality: parameterDefaults.shortterm.score.outer.quality,
+        }
+      : DEFAULT_MAIN_WEIGHTS;
     const appliedQualityWeights: PublicQualityDetailWeights = parameterDefaults
       ? {
           atr: parameterDefaults.shortterm.score.quality.component_weights.atr,
@@ -479,12 +481,12 @@ export function SimulationPage() {
     ].join("|"),
     [committedAnomalySettings, committedMainWeights, committedQualityWeights],
   );
-  const activeScorePreset: PublicUserScorePreset = candidatePolicy
-    ? "custom"
-    : isDefaultScoreConfig(committedMainWeights, committedQualityWeights)
-      ? "default"
-      : "custom";
-  const simulationAnomalySettings = PUBLIC_API_IS_STATIC_ONLY
+  const activeScorePreset: PublicUserScorePreset = isDefaultScoreConfig(
+    committedMainWeights,
+    committedQualityWeights,
+  ) ? "default" : "custom";
+  const replayBase = replayBaseQuery.data ?? null;
+  const simulationAnomalySettings = PUBLIC_API_IS_STATIC_ONLY && replayBase === null
     ? defaultAnomalySettings
     : committedAnomalySettings;
 
@@ -520,6 +522,22 @@ export function SimulationPage() {
     [activeScorePreset, committedMainWeights, committedQualityWeights, endDate, industry, minTotalScore, simulationAnomalySettings, startDate, topN, window],
   );
 
+  const staticReplayQuery = useQuery({
+    queryKey: [
+      "public", "simulation", "static-replay", replayBase?.base_id || "missing",
+      window, industry, topN, minTotalScore, startDate || "auto", endDate || "auto",
+      scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
+      JSON.stringify(committedQualityWeights), JSON.stringify(committedAnomalySettings),
+    ],
+    queryFn: () => summarizeStaticShorttermSimulation(replayBase!, simulationQuery),
+    enabled:
+      replayBase !== null
+      && scoreRevision > 0
+      && !candidatePolicyQuery.isPending
+      && !parameterDefaultsQuery.isPending,
+    placeholderData: (previousData) => previousData,
+  });
+
   const summaryQuery = useQuery({
     queryKey: [
       "public",
@@ -539,15 +557,20 @@ export function SimulationPage() {
     ],
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
     enabled:
-      scoreRevision > 0
+      !replayBaseQuery.isPending
+      && replayBase === null
+      && scoreRevision > 0
       && !candidatePolicyQuery.isPending
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
   });
 
-  const data = summaryQuery.data;
-  const isStaticFallback = data?.meta?.static_fallback === true;
-  const controlsDisabled = isStaticFallback;
+  const data = staticReplayQuery.data ?? summaryQuery.data;
+  const isStaticFallback = PUBLIC_API_IS_STATIC_ONLY && replayBase === null && data !== undefined;
+  const controlsDisabled = (
+    (PUBLIC_API_IS_STATIC_ONLY && replayBase === null)
+    || (replayBase !== null && !staticReplayQuery.data)
+  );
   const safeTopNMin = data?.filters.top_n_min ?? 1;
   const safeTopNMax = data?.filters.top_n_max ?? 30;
   const safeMinTotalScoreMin = data?.filters.min_total_score_min ?? 50;
@@ -560,7 +583,7 @@ export function SimulationPage() {
   const scoreSummaryText = `RS ${Math.round(normalizedMainWeights.rs)} / 차트 ${Math.round(normalizedMainWeights.chart)} / 품질 ${Math.round(normalizedMainWeights.quality)}`;
   const isScoreRecomputing =
     draftScoreSignature !== committedScoreSignature ||
-    summaryQuery.isFetching;
+    staticReplayQuery.isFetching || summaryQuery.isFetching;
   const activeRangeLabel = formatDateRange(resolvedStartDate, resolvedEndDate);
   const draftRangeStart = dateOptions[draftStartIndex] ?? resolvedStartDate ?? "";
   const draftRangeEnd = dateOptions[draftEndIndex] ?? resolvedEndDate ?? "";
@@ -568,19 +591,13 @@ export function SimulationPage() {
 
   useEffect(() => {
     if (!isStaticFallback) return;
-    const fallbackMainWeights: PublicUserScoreWeights = candidatePolicy
-        ? {
-            rs: candidatePolicy.selected_weights.rs,
-            chart: candidatePolicy.selected_weights.pattern,
-            quality: candidatePolicy.selected_weights.quality,
-          }
-      : parameterDefaults
-        ? {
-            rs: parameterDefaults.shortterm.score.outer.rs,
-            chart: parameterDefaults.shortterm.score.outer.pattern,
-            quality: parameterDefaults.shortterm.score.outer.quality,
-          }
-        : DEFAULT_MAIN_WEIGHTS;
+    const fallbackMainWeights: PublicUserScoreWeights = parameterDefaults
+      ? {
+          rs: parameterDefaults.shortterm.score.outer.rs,
+          chart: parameterDefaults.shortterm.score.outer.pattern,
+          quality: parameterDefaults.shortterm.score.outer.quality,
+        }
+      : DEFAULT_MAIN_WEIGHTS;
     const fallbackQualityWeights: PublicQualityDetailWeights = parameterDefaults
       ? {
           atr: parameterDefaults.shortterm.score.quality.component_weights.atr,
@@ -775,13 +792,7 @@ export function SimulationPage() {
   }
 
   function resetWeights() {
-    const appliedWeights: PublicUserScoreWeights = candidatePolicy
-        ? {
-            rs: candidatePolicy.selected_weights.rs,
-            chart: candidatePolicy.selected_weights.pattern,
-            quality: candidatePolicy.selected_weights.quality,
-          }
-      : parameterDefaults
+    const appliedWeights: PublicUserScoreWeights = parameterDefaults
       ? {
           rs: parameterDefaults.shortterm.score.outer.rs,
           chart: parameterDefaults.shortterm.score.outer.pattern,
@@ -818,13 +829,14 @@ export function SimulationPage() {
               {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 · ${formatNumber(minTotalScore, 0)}점 이상`}
             </p>
           ) : null}
+          {parameterDefaults ? (
+            <p className="simulation-v2-title-meta">
+              {`${parameterProfileLabel} · 화면 초기값 RS ${Math.round(parameterDefaults.shortterm.score.outer.rs)} / 차트 ${Math.round(parameterDefaults.shortterm.score.outer.pattern)} / 품질 ${Math.round(parameterDefaults.shortterm.score.outer.quality)}`}
+            </p>
+          ) : null}
           {candidatePolicy ? (
             <p className="simulation-v2-title-meta">
-              {`${parameterProfileLabel}과 별도 · 3개월 연구 재생값 · 실매매 미적용 · RS ${Math.round(candidatePolicy.selected_weights.rs)} / 차트 ${Math.round(candidatePolicy.selected_weights.pattern)} / 품질 ${Math.round(candidatePolicy.selected_weights.quality)}`}
-            </p>
-          ) : parameterDefaults ? (
-            <p className="simulation-v2-title-meta">
-              {`${parameterProfileLabel} · RS ${Math.round(parameterDefaults.shortterm.score.outer.rs)} / 차트 ${Math.round(parameterDefaults.shortterm.score.outer.pattern)} / 품질 ${Math.round(parameterDefaults.shortterm.score.outer.quality)}`}
+              {`별도 3개월 연구값 · 실매매 미적용 · RS ${Math.round(candidatePolicy.selected_weights.rs)} / 차트 ${Math.round(candidatePolicy.selected_weights.pattern)} / 품질 ${Math.round(candidatePolicy.selected_weights.quality)}`}
             </p>
           ) : null}
         </header>
@@ -968,7 +980,7 @@ export function SimulationPage() {
                       </p>
                       {isStaticFallback ? (
                         <p className="simulation-v2-score-note is-warning">
-                          현재 공개 스냅샷은 고정 결과만 제공합니다. 저장된 공매도·대차 후보값은 실제 API 시뮬레이션에서만 적용되며, 이 결과에는 적용되지 않습니다.
+                          이 배포본에는 재계산 원본이 없어 공매도·대차 설정을 포함한 점수 설정을 결과에 적용할 수 없습니다.
                         </p>
                       ) : null}
                       {data?.methodology.anomaly_history_mode !== "derived_unverified_scored" ? (
@@ -991,12 +1003,12 @@ export function SimulationPage() {
 
           {isStaticFallback ? (
             <p className="simulation-v2-static-notice" role="status">
-              현재 배포 스냅샷을 표시 중이라 산업군·기간·TOP N·점수 설정은 변경할 수 없습니다. 거래 정렬과 근거·종목 상세 확인은 사용할 수 있습니다.
+              현재 배포본은 저장된 결과만 표시합니다. 새 검증 번들이 배포되면 산업군·기간·TOP N·점수 설정을 다시 계산할 수 있습니다.
             </p>
           ) : null}
-          {summaryQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
+          {staticReplayQuery.isFetching || summaryQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
 
-          {summaryQuery.isLoading && !data ? (
+          {(replayBaseQuery.isLoading || staticReplayQuery.isLoading || summaryQuery.isLoading) && !data ? (
             <section className="simulation-v2-loading">
               <div />
               <div />
@@ -1004,7 +1016,7 @@ export function SimulationPage() {
             </section>
           ) : null}
 
-          {summaryQuery.isError && !data ? (
+          {(replayBaseQuery.isError || staticReplayQuery.isError || summaryQuery.isError) && !data ? (
             <EmptyState
               title="시뮬레이션 데이터를 불러오지 못했습니다."
               description="공개 API 또는 정적 데이터 상태를 확인한 뒤 다시 시도해 주세요."

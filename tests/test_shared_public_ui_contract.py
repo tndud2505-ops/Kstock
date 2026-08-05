@@ -1380,7 +1380,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "candidateMatchesSearch",
             "longterm-stock-mobile-toolbar",
             "longterm-stock-mobile-sort-controls",
-            "longterm-page-select",
+            "scanner-page-number-group",
             "totalItems: sortedFilteredCandidates.length",
             "window.history.pushState",
         ):

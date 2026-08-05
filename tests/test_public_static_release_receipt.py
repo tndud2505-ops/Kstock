@@ -31,19 +31,6 @@ def _static_tree(root: Path) -> None:
             }
         },
     )
-    _write_json(
-        root / "manifest.json",
-        {
-            "stock_exports": [
-                {
-                    "code": code,
-                    "detail": f"data/stocks/{code}.json",
-                    "chart": f"data/stocks/{code}-chart.json",
-                }
-                for code in codes
-            ]
-        },
-    )
     for name in (
         "candidate-weight-policy.json",
         "longterm-evidence.json",
@@ -57,6 +44,38 @@ def _static_tree(root: Path) -> None:
     for code in codes:
         _write_json(root / "stocks" / f"{code}.json", {"code": code, "close": 1000})
         _write_json(root / "stocks" / f"{code}-chart.json", {"code": code, "rows": []})
+    replay_path = root / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json"
+    _write_json(replay_path, {"schema_version": 4, "base_id": "a" * 64})
+
+    def descriptor(path: Path) -> dict[str, object]:
+        import hashlib
+
+        return {
+            "bytes": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+
+    _write_json(
+        root / "manifest.json",
+        {
+            "simulation_replay": {
+                "path": "data/simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json",
+                **descriptor(replay_path),
+            },
+            "stock_exports": [
+                {
+                    "code": code,
+                    "detail": f"data/stocks/{code}.json",
+                    "chart": f"data/stocks/{code}-chart.json",
+                    "detail_bytes": descriptor(root / "stocks" / f"{code}.json")["bytes"],
+                    "detail_sha256": descriptor(root / "stocks" / f"{code}.json")["sha256"],
+                    "chart_bytes": descriptor(root / "stocks" / f"{code}-chart.json")["bytes"],
+                    "chart_sha256": descriptor(root / "stocks" / f"{code}-chart.json")["sha256"],
+                }
+                for code in codes
+            ],
+        },
+    )
 
 
 def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) -> None:
@@ -69,7 +88,7 @@ def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) ->
     shutil.copytree(source, dist)
     observed = verify_receipt(dist, receipt)
 
-    assert written["file_count"] == 16
+    assert written["file_count"] == 17
     assert observed["tree_sha256"] == written["tree_sha256"]
     assert observed["universe_count"] == 3
 
@@ -81,7 +100,7 @@ def test_static_release_receipt_rejects_any_file_change_or_membership_drift(tmp_
     write_receipt(source, receipt)
 
     _write_json(source / "stocks" / "000002.json", {"code": "000002", "close": 1001})
-    with pytest.raises(RuntimeError, match="receipt mismatch"):
+    with pytest.raises(RuntimeError, match="hash mismatch|receipt mismatch"):
         verify_receipt(source, receipt)
 
 

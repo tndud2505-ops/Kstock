@@ -15862,6 +15862,79 @@ a.anomaly-hub-stock-link:hover strong {
   }
 }
 
+.longterm-stock-page-footer.scanner-pagination {
+  margin-top: 0.95rem;
+  padding: 0;
+  border-top: 0;
+}
+
+.longterm-stock-page-footer .longterm-list-pages.scanner-page-number-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  width: auto;
+}
+
+.scanner-page-number,
+.scanner-page-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.35rem;
+  min-height: 2.35rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.scanner-page-number:hover,
+.scanner-page-nav:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+}
+
+.scanner-page-number.active {
+  border-color: var(--accent);
+  background: rgba(165, 82, 58, 0.1);
+  color: var(--accent);
+}
+
+.scanner-page-number:disabled,
+.scanner-page-nav:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scanner-page-gap {
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+@media (max-width: 860px) {
+  .longterm-stock-page-footer.scanner-pagination {
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .longterm-stock-page-footer .longterm-list-pages.scanner-page-number-group {
+    justify-content: flex-start;
+  }
+
+  .longterm-stock-page-footer .scanner-page-number,
+  .longterm-stock-page-footer .scanner-page-nav {
+    min-height: 44px;
+  }
+}
+
 /* Compact table sorting and pagination shared by the RS and anomaly screens. */
 .rs-table-sort {
   display: inline-flex;

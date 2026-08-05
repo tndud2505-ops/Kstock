@@ -16,6 +16,7 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         css = CSS_PATH.read_text(encoding="utf-8")
+        cls.css = css
         cls.mobile_css = css[css.index(CSS_MARKER) :]
 
     def test_mobile_controls_and_lists_are_present_in_workspace_markup(self) -> None:
@@ -26,9 +27,13 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
             "longterm-stock-search-field",
             "longterm-stock-mobile-sort-controls",
             "longterm-stock-result-count",
-            "longterm-page-select",
+            "visibleListPageNumbers",
+            "scanner-page-number-group",
+            "scanner-page-number",
+            "scanner-page-nav",
         ):
             self.assertIn(token, longterm)
+        self.assertNotIn('aria-label="페이지 선택"', longterm)
         for token in (
             "anomaly-mobile-sort-controls",
             "anomaly-mobile-list",
@@ -51,8 +56,9 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
                 re.DOTALL,
             ),
         )
-        self.assertIn(".longterm-list-pages {", css)
-        self.assertIn("grid-template-columns: auto minmax(7.5rem, 1fr) auto;", css)
+        self.assertIn(".scanner-page-number-group {", self.css)
+        self.assertIn(".scanner-page-number,", self.css)
+        self.assertIn(".scanner-page-gap {", self.css)
 
     def test_anomaly_table_switches_to_divider_list_below_720px(self) -> None:
         css = self.mobile_css
@@ -74,7 +80,7 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
             ".anomaly-mobile-row-head {",
             ".anomaly-mobile-rank {",
             ".anomaly-mobile-data-status {",
-            ".anomaly-mobile-risk-summary,",
+            ".anomaly-mobile-risk-summary {",
             ".anomaly-observation-list {",
             "overflow-wrap: anywhere;",
             "word-break: break-word;",

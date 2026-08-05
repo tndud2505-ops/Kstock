@@ -13635,20 +13635,15 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .longterm-stock-page-footer {
-    align-items: stretch;
-    justify-content: space-between;
+    align-items: flex-start;
+    justify-content: flex-start;
   }
 
   .longterm-list-pages {
-    display: grid;
-    grid-template-columns: auto minmax(7.5rem, 1fr) auto;
-    width: 100%;
-    gap: 0.45rem;
-  }
-
-  .longterm-page-select,
-  .longterm-page-select select {
-    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    width: auto;
+    gap: 0.4rem;
   }
 }
 

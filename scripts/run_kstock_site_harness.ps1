@@ -4,7 +4,9 @@ param(
     [int]$Port = 4175,
     [string]$Route = "/methodology?view=loan",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
+    [string]$DeployedBundleBase = "https://www.kstockclock.com",
     [switch]$RefreshStaticSnapshots,
+    [switch]$SkipDeployedBundleSync,
     [switch]$VerifyRuntimeSimulation,
     [switch]$NoBrowser
 )
@@ -36,11 +38,39 @@ if (-not $Route.StartsWith("/")) {
 
 $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 $fastExportScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.py"
+$bundleSyncScript = Join-Path $ProjectRoot "scripts\sync_kstock_public_bundle.py"
+$qualityScript = Join-Path $ProjectRoot "scripts\verify_public_data_quality.py"
 $previewScript = Join-Path $ProjectRoot "scripts\preview_public_pages_bundle.ps1"
 $openScript = Join-Path $ProjectRoot "scripts\open_kiwoom_app_window.ps1"
-foreach ($requiredScript in @($buildScript, $fastExportScript, $previewScript, $openScript)) {
+foreach ($requiredScript in @($buildScript, $fastExportScript, $bundleSyncScript, $qualityScript, $previewScript, $openScript)) {
     if (-not (Test-Path -LiteralPath $requiredScript -PathType Leaf)) {
         throw "Required KSTOCK site harness script was not found: $requiredScript"
+    }
+}
+
+$pythonPath = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
+    throw "KSTOCK site harness requires the workspace Python: $pythonPath"
+}
+
+$publicDataRoot = Join-Path $ProjectRoot "public-web\public\data"
+$bundleSource = "existing_local_bundle"
+$bundleSyncWarning = $null
+if (-not $RefreshStaticSnapshots.IsPresent -and -not $SkipDeployedBundleSync.IsPresent) {
+    $bundleSyncOutput = & $pythonPath $bundleSyncScript `
+        --source-base $DeployedBundleBase `
+        --data-root $publicDataRoot
+    $bundleSyncExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($bundleSyncExitCode -eq 0) {
+        $bundleSource = "verified_deployed_bundle"
+    } else {
+        $bundleSyncWarning = [string]($bundleSyncOutput | Select-Object -Last 1)
+        $priorValidation = & $pythonPath $qualityScript --data-root $publicDataRoot
+        $priorValidationExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        if ($priorValidationExitCode -ne 0) {
+            throw "KSTOCK deployed bundle sync failed and no prior verified local bundle is available. sync=$bundleSyncWarning"
+        }
+        $bundleSource = "prior_verified_local_bundle"
     }
 }
 
@@ -52,10 +82,6 @@ if ($activeStockCount -le 0) {
 }
 
 if ($RefreshStaticSnapshots.IsPresent) {
-    $pythonPath = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
-    if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
-        throw "KSTOCK fast static exporter requires the workspace Python: $pythonPath"
-    }
     $fastExportOutput = & $pythonPath $fastExportScript `
         --project-root $ProjectRoot `
         --api-base $PublicApiBase `
@@ -72,6 +98,7 @@ if ($RefreshStaticSnapshots.IsPresent) {
         $lastExportLine = [string]($fastExportOutput | Select-Object -Last 1)
         throw "KSTOCK fast static export failed. exit_code=$fastExportExitCode detail=$lastExportLine"
     }
+    $bundleSource = "local_public_api_export"
 }
 
 # Build the same static bundle that is eligible for deployment, without deploying it.
@@ -89,10 +116,10 @@ if ($buildExitCode -ne 0) {
     throw "KSTOCK pre-deploy bundle build failed. exit_code=$buildExitCode"
 }
 
-$publicDataRoot = Join-Path $ProjectRoot "public-web\public\data"
 $manifest = Get-Content -LiteralPath (Join-Path $publicDataRoot "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 $simulationSummary = Get-Content -LiteralPath (Join-Path $publicDataRoot "shortterm-simulation-summary.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 $candidateWeightPolicy = Get-Content -LiteralPath (Join-Path $publicDataRoot "candidate-weight-policy.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$parameterDefaults = Get-Content -LiteralPath (Join-Path $publicDataRoot "parameter-defaults.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 $staticPolicy = [ordered]@{
     common_universe_id = [string]$manifest.common_universe_id
     common_universe_count = [int]$manifest.common_universe_count
@@ -100,7 +127,10 @@ $staticPolicy = [ordered]@{
     simulation_window = [string]$simulationSummary.filters.window
     weight_selection_window = [string]$candidateWeightPolicy.window
     weight_policy_id = [string]$candidateWeightPolicy.policy_id
-    selected_weights = $candidateWeightPolicy.selected_weights
+    site_initial_profile_id = [string]$parameterDefaults.selection.effective_profile_id
+    site_initial_profile_status = [string]$parameterDefaults.selection.status
+    site_initial_weights = $parameterDefaults.shortterm.score.outer
+    research_candidate_weights = $candidateWeightPolicy.selected_weights
     selection_mode = [string]$simulationSummary.meta.selection_mode
     membership_mode = [string]$simulationSummary.meta.membership_mode
     anomaly_history_mode = [string]$simulationSummary.meta.anomaly_history_mode
@@ -123,6 +153,14 @@ if ([string]$candidateWeightPolicy.meta.base_id -cne [string]$simulationSummary.
 }
 if ([int]$candidateWeightPolicy.meta.universe_count -ne [int]$manifest.common_universe_count) {
     throw "KSTOCK static candidate weight policy does not match the common universe count."
+}
+foreach ($field in @("rs", "pattern", "quality")) {
+    if ($null -eq $parameterDefaults.shortterm.score.outer.$field) {
+        throw "KSTOCK site initial parameter profile is missing weight: $field"
+    }
+}
+if ($null -eq $manifest.simulation_replay -or [string]$manifest.simulation_replay.base_id -cne [string]$simulationSummary.meta.base_id) {
+    throw "KSTOCK static bundle must publish the verified full-universe simulation replay."
 }
 $runtimePolicy = $null
 if ($VerifyRuntimeSimulation.IsPresent) {
@@ -245,6 +283,8 @@ $state = [ordered]@{
     git_commit = $gitCommit.Trim()
     workspace_dirty = $workspaceDirty
     built_at = (Get-Date).ToString("o")
+    bundle_source = $bundleSource
+    bundle_sync_warning = $bundleSyncWarning
     verified_routes = @($verifiedRoutes | Select-Object -Unique)
     static_policy = $staticPolicy
     runtime_policy = $runtimePolicy

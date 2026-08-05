@@ -24,6 +24,16 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         ):
             self.assertIn(token, source)
 
+    def test_legacy_static_simulation_cannot_present_inert_controls_as_active(self) -> None:
+        source = SIMULATION_PAGE.read_text(encoding="utf-8")
+        self.assertIn(
+            "PUBLIC_API_IS_STATIC_ONLY && replayBase === null && data !== undefined",
+            source,
+        )
+        self.assertIn("(PUBLIC_API_IS_STATIC_ONLY && replayBase === null)", source)
+        self.assertIn("이 배포본에는 재계산 원본이 없어", source)
+        self.assertIn("현재 배포본은 저장된 결과만 표시합니다.", source)
+
     def test_rs_mobile_lists_sorting_and_keyboard_selection_are_wired(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         for token in (

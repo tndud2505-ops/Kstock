@@ -41,6 +41,14 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def _file_descriptor(path: Path, public_path: str) -> dict[str, object]:
+    return {
+        "path": public_path,
+        "bytes": path.stat().st_size,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+
+
 def _anomaly_fixture(
     *,
     collected_age_hours: int = 0,
@@ -176,7 +184,14 @@ def _simulation_summary_fixture(
         "average_trade_return_pct": 0.0,
         "median_hold_days": 0,
         "trade_count": 0,
-        "equity_curve": [],
+        "equity_curve": [
+            {
+                "date": "20260701",
+                "daily_return_pct": 0.0,
+                "cumulative_return_pct": 0.0,
+                "open_position_count": 0,
+            }
+        ],
         "trade_rows": [],
     }
     return {
@@ -221,6 +236,77 @@ def _simulation_summary_fixture(
             "anomaly_history_mode": anomaly_history_mode,
         },
         "meta": meta,
+    }
+
+
+def _simulation_base_fixture(
+    scanned_at: str,
+    codes: tuple[str, ...] = ("000001", "000002"),
+    *,
+    anomaly_history_mode: str = "unavailable_not_scored",
+) -> dict[str, object]:
+    summary = _simulation_summary_fixture(
+        scanned_at,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
+    meta = dict(summary["meta"])
+    anomaly_history = []
+    if anomaly_history_mode == "derived_unverified_scored":
+        anomaly_history = [
+            {
+                "code": code,
+                "rows": [
+                    {
+                        "date": f"202607{day:02d}",
+                        "short_trade_ratio": 7.5,
+                        "short_trade_ratio_5d": 6.0,
+                        "short_trade_ratio_20d": 5.0,
+                        "loan_change_5d_pct": 4.2,
+                    }
+                    for day in range(1, 7)
+                ],
+            }
+            for code in codes
+        ]
+    return {
+        "schema_version": 4,
+        "base_id": meta["base_id"],
+        "max_window": "1y",
+        "meta": meta,
+        "symbol_meta": [
+            {"code": code, "name": f"Stock {index}", "group_key": "group", "rs_score": 70.0}
+            for index, code in enumerate(codes, start=1)
+        ],
+        "replays": [
+            {
+                "code": code,
+                "name": f"Stock {index}",
+                "rows": [
+                    {
+                        "date": "20260701",
+                        "open": 100.0,
+                        "high": 102.0,
+                        "low": 99.0,
+                        "close": 101.0,
+                        "trade_setup": "none",
+                        "trade_side": "avoid",
+                        "total_score": 50.0,
+                        "pattern_score": 40.0,
+                        "rs_score": 70.0,
+                        "quality_score": 60.0,
+                        "gap20": 1.5,
+                        "gap60": 2.0,
+                        "atr": 1.0,
+                        "vol_ratio": 1.2,
+                        "stop_loss": None,
+                        "target_1": None,
+                    }
+                ],
+            }
+            for index, code in enumerate(codes, start=1)
+        ],
+        "anomaly_history": anomaly_history,
     }
 
 
@@ -383,6 +469,8 @@ def _write_static_fixture(
                 2,
             ),
             "rs_score": 40 + index,
+            "rs_gap": float(index),
+            "similarity": 0.5,
             "quality_score": 30 + index,
             "pattern_score": 20 + index,
             "signal_reasons": ["validated fixture reason"],
@@ -426,6 +514,9 @@ def _write_static_fixture(
             "snapshot_scanned_at": longterm_as_of,
             "updated_at": longterm_as_of,
             "freshness_status": longterm_freshness_status,
+            "research_only": True,
+            "autotrade_eligible": False,
+            "order_enabled": False,
             "candidates": [
                 {"code": code, "return_3m_pct": 1.0, "return_6m_pct": 2.0, "linked_themes": []}
                 for code in codes
@@ -463,6 +554,25 @@ def _write_static_fixture(
         data_root / "parameter-defaults.json",
         build_public_parameter_defaults(),
     )
+    simulation_base = _simulation_base_fixture(
+        scanner_as_of,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
+    replay_public_path = f"data/simulation/shortterm-replay-{str(simulation_meta['base_id'])[:16]}.json"
+    replay_path = data_root / replay_public_path.removeprefix("data/")
+    _write_json(replay_path, simulation_base)
+    replay_descriptor = {
+        **_file_descriptor(replay_path, replay_public_path),
+        "schema_version": 4,
+        "base_id": simulation_meta["base_id"],
+        "membership_fingerprint": simulation_meta["membership_fingerprint"],
+        "universe_count": len(codes),
+        "snapshot_scanned_at": scanner_as_of,
+        "replay_count": len(codes),
+        "replay_row_count": len(codes),
+        "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
+    }
 
     stock_exports: list[dict[str, object]] = []
     for row in rows:
@@ -481,7 +591,14 @@ def _write_static_fixture(
         ]
         _write_json(
             data_root / "stocks" / f"{code}-chart.json",
-            {"code": code, "name": row["name"], "period": 120, "candles": candles},
+            {
+                "code": code,
+                "name": row["name"],
+                "period": 120,
+                "foreign_avg_source": "unavailable",
+                "foreign_avg": {"5d": None, "20d": None, "40d": None},
+                "candles": candles,
+            },
         )
         stock_exports.append(
             {
@@ -490,6 +607,8 @@ def _write_static_fixture(
                 "chart": f"data/stocks/{code}-chart.json",
                 "detail_bytes": (data_root / "stocks" / f"{code}.json").stat().st_size,
                 "chart_bytes": (data_root / "stocks" / f"{code}-chart.json").stat().st_size,
+                "detail_sha256": hashlib.sha256((data_root / "stocks" / f"{code}.json").read_bytes()).hexdigest(),
+                "chart_sha256": hashlib.sha256((data_root / "stocks" / f"{code}-chart.json").read_bytes()).hexdigest(),
             }
         )
 
@@ -537,6 +656,21 @@ def _write_static_fixture(
             "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
         },
     }
+    artifact_hashes = {
+        public_path: _file_descriptor(data_root / filename, public_path)
+        for filename, public_path in (
+            ("scan-snapshot.json", "data/scan-snapshot.json"),
+            ("anomaly-summary.json", "data/anomaly-summary.json"),
+            ("shortterm-simulation-summary.json", "data/shortterm-simulation-summary.json"),
+            ("candidate-weight-policy.json", "data/candidate-weight-policy.json"),
+            ("parameter-defaults.json", "data/parameter-defaults.json"),
+            ("longterm-summary.json", "data/longterm-summary.json"),
+            ("longterm-taxonomy.json", "data/longterm-taxonomy.json"),
+            ("longterm-theme-map.json", "data/longterm-theme-map.json"),
+            ("longterm-evidence.json", "data/longterm-evidence.json"),
+        )
+    }
+    artifact_hashes[replay_public_path] = _file_descriptor(replay_path, replay_public_path)
     _write_json(
         data_root / "manifest.json",
         {
@@ -560,6 +694,8 @@ def _write_static_fixture(
                 "score_weights": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
             },
             "candidate_weight_policy": candidate_weight_policy,
+            "simulation_replay": replay_descriptor,
+            "artifact_hashes": artifact_hashes,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
             "total_stock_count": 2,
@@ -752,6 +888,8 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "scanned_at": scanned_at,
             "total_score": 50 + index,
             "rs_score": 40 + index,
+            "rs_gap": float(index),
+            "similarity": 0.5,
             "quality_score": 30 + index,
             "pattern_score": 20 + index,
             "signal_reasons": ["validated fixture reason"],
@@ -763,6 +901,8 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "code": code,
             "name": row["name"],
             "period": 120,
+            "foreign_avg_source": "unavailable",
+            "foreign_avg": {"5d": None, "20d": None, "40d": None},
             "candles": [
                 {
                     "date": (now.date() - timedelta(days=19 - offset)).isoformat(),
@@ -780,7 +920,8 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     simulation_summary = _simulation_summary_fixture(scanned_at, codes)
     simulation_meta = simulation_summary["meta"]
     simulation_base = {
-        "schema_version": 2,
+        "schema_version": 4,
+        "base_id": simulation_meta["base_id"],
         "max_window": "1y",
         "meta": simulation_meta,
         "symbol_meta": [
@@ -815,8 +956,10 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             }
             for code, row in zip(codes, rows, strict=True)
         ],
+        "anomaly_history": [],
     }
     payloads: dict[str, object] = {
+        "/health": {"ok": True},
         "/api/scan/snapshot": {
             "snapshot": {
                 "scanned_at": scanned_at,
@@ -829,10 +972,14 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         },
         "/api/anomaly/summary": _anomaly_fixture(),
         "/api/simulation/shortterm/summary": simulation_summary,
+        "/api/simulation/shortterm/weight-grid": _weight_grid_fixture(scanned_at, codes),
         "/api/simulation/shortterm/replay-base": simulation_base,
         "/api/longterm/summary": {
             "snapshot_scanned_at": scanned_at,
             "freshness_status": "fresh",
+            "research_only": True,
+            "autotrade_eligible": False,
+            "order_enabled": False,
             "candidates": [
                 {"code": code, "return_3m_pct": 1.0, "return_6m_pct": 2.0, "linked_themes": []}
                 for code in codes
@@ -893,25 +1040,24 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     try:
         result = subprocess.run(
             [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                str(EXPORT_SCRIPT),
-                "-ProjectRoot",
+                sys.executable,
+                str(PYTHON_EXPORT_SCRIPT),
+                "--project-root",
                 str(tmp_path),
-                "-ApiBase",
+                "--api-base",
                 f"http://127.0.0.1:{server.server_port}",
-                "-DeploymentMode",
+                "--deployment-mode",
                 "preview",
-                "-ExpectedStockCount",
+                "--expected-stock-count",
                 "2",
-                "-MinScanRows",
+                "--min-scan-rows",
                 "2",
-                "-StockDetailLimit",
+                "--stock-detail-limit",
                 "2",
-                "-SkipApiEnsure",
+                "--chart-period",
+                "120",
+                "--max-workers",
+                "2",
             ],
             cwd=ROOT,
             capture_output=True,
@@ -929,7 +1075,7 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     published_anomaly = json.loads((public_data / "anomaly-summary.json").read_text(encoding="utf-8"))
     assert published_anomaly["snapshot"]["source"] == "kiwoom_rest"
     assert "news" not in published_anomaly
-    assert json.loads((public_data / "sentinel.json").read_text(encoding="utf-8")) == {"state": "keep"}
+    assert not (public_data / "sentinel.json").exists()
     manifest = json.loads((public_data / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["preserved_files"] == []
     assert manifest["data_as_of"]["anomaly"] == published_anomaly["snapshot"]["collected_at"]
@@ -958,7 +1104,8 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     )
     simulation_meta = simulation_summary["meta"]
     simulation_base = {
-        "schema_version": 2,
+        "schema_version": 4,
+        "base_id": simulation_meta["base_id"],
         "max_window": "1y",
         "meta": simulation_meta,
         "symbol_meta": [
@@ -993,6 +1140,11 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             }
             for index, code in enumerate(("000001", "000002"), start=1)
         ],
+        "anomaly_history": _simulation_base_fixture(
+            scanned_at,
+            codes,
+            anomaly_history_mode=anomaly_history_mode,
+        )["anomaly_history"],
     }
     scan_rows = [
         {"code": "000001", "name": "Stock 1", "group_key": "group"},
@@ -1049,10 +1201,12 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
         module._fetch_json = original_fetch
         module.validate_public_data = original_validate
 
-    assert "simulation_replay" not in result["manifest"]
-    assert not (tmp_path / "public-web" / "public" / "data" / "simulation").exists()
-    assert all(
-        item["path"] != "/api/simulation/shortterm/replay-base"
+    replay_descriptor = result["manifest"]["simulation_replay"]
+    replay_path = tmp_path / "public-web" / "public" / replay_descriptor["path"]
+    assert replay_path.is_file()
+    assert hashlib.sha256(replay_path.read_bytes()).hexdigest() == replay_descriptor["sha256"]
+    assert any(
+        item["path"] == "/api/simulation/shortterm/replay-base"
         for item in result["manifest"]["exports"]
     )
     candidate_policy = result["manifest"]["candidate_weight_policy"]
@@ -1299,6 +1453,8 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             return _simulation_summary_fixture(scanned_at, codes)
         if endpoint == "/api/simulation/shortterm/weight-grid?window=3m":
             return _weight_grid_fixture(scanned_at, codes)
+        if endpoint == "/api/simulation/shortterm/replay-base":
+            return _simulation_base_fixture(scanned_at, codes)
         if endpoint == "/api/longterm/summary":
             return {"snapshot_scanned_at": scanned_at, "candidates": []}
         if endpoint in {"/api/longterm/taxonomy", "/api/longterm/theme-map", "/api/longterm/evidence"}:
@@ -1372,8 +1528,10 @@ def test_validator_accepts_the_shared_short_loan_penalty_in_scan_score() -> None
                 "pattern_name": "WEAK_MIXED",
                 "primary_chart_state": "WEAK_MIXED",
                 "scanned_at": scanned_at,
-                "rs_score": 60.0,
-                "pattern_score": 50.0,
+                    "rs_score": 60.0,
+                    "rs_gap": 1.0,
+                    "similarity": 0.5,
+                    "pattern_score": 50.0,
                 "quality_score": 40.0,
                 "anomaly_risk_penalty": 8.0,
                 "total_score": 45.5,
@@ -1853,6 +2011,16 @@ def test_python_quality_validator_accepts_dynamic_common_count_below_stock_cap(t
             }
         ]
     _write_json(simulation_path, simulation)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for public_path in list(manifest["artifact_hashes"]):
+        artifact_path = data_root / public_path.removeprefix("data/")
+        manifest["artifact_hashes"][public_path] = _file_descriptor(artifact_path, public_path)
+    for export in manifest["stock_exports"]:
+        for kind in ("detail", "chart"):
+            artifact_path = data_root / str(export[kind]).removeprefix("data/")
+            export[f"{kind}_bytes"] = artifact_path.stat().st_size
+            export[f"{kind}_sha256"] = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    _write_json(manifest_path, manifest)
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location("dynamic_common_count_quality_test", validator_path)
     assert spec is not None and spec.loader is not None
@@ -1881,3 +2049,54 @@ def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    _write_static_fixture(source)
+    target.mkdir(parents=True)
+    _write_json(target / "sentinel.json", {"state": "old"})
+
+    sync_path = ROOT / "scripts" / "sync_kstock_public_bundle.py"
+    spec = importlib.util.spec_from_file_location("local_public_bundle_sync_test", sync_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def source_download(_base_url: str, public_path: str, _timeout: int) -> bytes:
+        return (source / public_path.removeprefix("data/")).read_bytes()
+
+    original_download = module._download
+    module._download = source_download
+    try:
+        result = module.sync_bundle(
+            base_url="https://bundle.test",
+            data_root=target,
+            timeout=10,
+            max_workers=2,
+        )
+        assert result["ok"] is True
+        assert result["universe_count"] == 2
+        assert not (target / "sentinel.json").exists()
+        installed_manifest = (target / "manifest.json").read_bytes()
+
+        def corrupt_download(base_url: str, public_path: str, timeout: int) -> bytes:
+            raw = source_download(base_url, public_path, timeout)
+            return raw + b"corrupt" if public_path == "data/scan-snapshot.json" else raw
+
+        module._download = corrupt_download
+        try:
+            module.sync_bundle(
+                base_url="https://bundle.test",
+                data_root=target,
+                timeout=10,
+                max_workers=2,
+            )
+        except RuntimeError as exc:
+            assert "byte count mismatch" in str(exc) or "SHA-256 mismatch" in str(exc)
+        else:
+            raise AssertionError("corrupt remote bundle was installed")
+        assert (target / "manifest.json").read_bytes() == installed_manifest
+    finally:
+        module._download = original_download

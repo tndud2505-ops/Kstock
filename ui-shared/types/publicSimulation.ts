@@ -223,6 +223,7 @@ export type PublicSimulationSymbolMeta = {
 
 export type PublicShorttermSimulationBase = {
   schema_version: number;
+  base_id: string;
   max_window: string;
   symbol_meta: PublicSimulationSymbolMeta[];
   replays: Array<{
@@ -253,5 +254,21 @@ export type PublicShorttermSimulationBase = {
     included_bullish_count: number;
     excluded_row_count: number;
     excluded_bullish_count: number;
+    base_id?: string;
+    simulation_logic_version?: string;
+    rs_scoring_version?: string;
+    universe_id?: string;
+    universe_count?: number;
+    membership_fingerprint?: string;
+    membership_mode?: string;
+    selection_mode?: string;
+    signal_price_cutoff?: string;
+    execution_price_basis?: string;
+    anomaly_history_mode?: string;
+    anomaly_scoring_version?: string;
+    anomaly_history_row_count?: number;
+    anomaly_snapshot_id?: string;
+    anomaly_snapshot_universe_fingerprint?: string;
+    anomaly_snapshot_artifact_fingerprint?: string;
   };
 };

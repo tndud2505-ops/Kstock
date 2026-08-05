@@ -13,6 +13,7 @@ const LONGTERM_SCORE_WEIGHTS = {
 } as const;
 
 const INDUSTRY_STOCK_PAGE_SIZE = 6;
+const PAGE_NUMBER_WINDOW = 5;
 const LONGTERM_QUERY_KEYS = {
   search: "stock_q",
   sort: "stock_sort",
@@ -62,6 +63,13 @@ function chunkItems<T>(items: T[], size: number) {
     pages.push(items.slice(index, index + size));
   }
   return pages;
+}
+
+function visibleListPageNumbers(activeIndex: number, pageCount: number) {
+  const currentPage = activeIndex + 1;
+  const windowStart = Math.max(1, Math.min(currentPage - Math.floor(PAGE_NUMBER_WINDOW / 2), pageCount - PAGE_NUMBER_WINDOW + 1));
+  const windowEnd = Math.min(pageCount, windowStart + PAGE_NUMBER_WINDOW - 1);
+  return Array.from({ length: windowEnd - windowStart + 1 }, (_, index) => windowStart + index);
 }
 
 function readLongTermSearchParam(key: string) {
@@ -754,33 +762,50 @@ function renderListPageButtons({
   if (pages.length <= 1) return null;
   const firstItem = activeIndex * INDUSTRY_STOCK_PAGE_SIZE + 1;
   const lastItem = Math.min(firstItem + INDUSTRY_STOCK_PAGE_SIZE - 1, totalItems);
+  const pageNumbers = visibleListPageNumbers(activeIndex, pages.length);
   return (
-    <div className="longterm-stock-page-footer" role="navigation" aria-label={label}>
-      <small>{`${firstItem}-${lastItem} / ${totalItems} · ${activeIndex + 1}/${pages.length}페이지`}</small>
-      <div className="longterm-list-pages">
+    <div className="longterm-stock-page-footer scanner-pagination" role="navigation" aria-label={label}>
+      <span className="sr-only">{`${firstItem}-${lastItem} / ${totalItems} · ${activeIndex + 1}/${pages.length}페이지`}</span>
+      <div className="longterm-list-pages scanner-page-number-group">
         <button
           type="button"
+          className="scanner-page-nav"
           disabled={activeIndex <= 0}
           onClick={() => onSelect(Math.max(activeIndex - 1, 0))}
         >
           이전
         </button>
-        <label className="longterm-page-select">
-          <span className="sr-only">페이지 선택</span>
-          <select
-            value={activeIndex}
-            aria-label="페이지 선택"
-            onChange={(event) => onSelect(Number(event.target.value))}
+        {pageNumbers[0] > 1 ? (
+          <>
+            <button type="button" className="scanner-page-number" onClick={() => onSelect(0)} aria-label="1페이지">
+              1
+            </button>
+            {pageNumbers[0] > 2 ? <span className="scanner-page-gap" aria-hidden="true">…</span> : null}
+          </>
+        ) : null}
+        {pageNumbers.map((page) => (
+          <button
+            key={`${label}-${page}`}
+            type="button"
+            className={`scanner-page-number${page === activeIndex + 1 ? " active" : ""}`}
+            aria-current={page === activeIndex + 1 ? "page" : undefined}
+            aria-label={`${page}페이지`}
+            onClick={() => onSelect(page - 1)}
           >
-            {pages.map((_, index) => (
-              <option key={`${label}-${index + 1}`} value={index}>
-                {`${index + 1}페이지`}
-              </option>
-            ))}
-          </select>
-        </label>
+            {page}
+          </button>
+        ))}
+        {pageNumbers[pageNumbers.length - 1] < pages.length ? (
+          <>
+            {pageNumbers[pageNumbers.length - 1] < pages.length - 1 ? <span className="scanner-page-gap" aria-hidden="true">…</span> : null}
+            <button type="button" className="scanner-page-number" onClick={() => onSelect(pages.length - 1)} aria-label={`${pages.length}페이지`}>
+              {pages.length}
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
+          className="scanner-page-nav"
           disabled={activeIndex >= pages.length - 1}
           onClick={() => onSelect(Math.min(activeIndex + 1, pages.length - 1))}
         >

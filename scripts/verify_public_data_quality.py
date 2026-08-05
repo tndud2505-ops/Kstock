@@ -43,6 +43,8 @@ REQUIRED_SCAN_FIELDS = {
     "quality_score",
     "pattern_score",
     "signal_reasons",
+    "rs_gap",
+    "similarity",
 }
 FORBIDDEN_PUBLIC_TRADING_FIELDS = {
     "trade_plan",
@@ -227,6 +229,11 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
             score = _finite_number(row[field], f"scan.rows[{index}].{field}")
             if score < 0 or score > 100:
                 raise QualityError(f"scan.rows[{index}].{field} is outside 0..100")
+        for field in ("rs_gap", "similarity"):
+            if row.get(field) is not None:
+                value = _finite_number(row[field], f"scan.rows[{index}].{field}")
+                if field == "similarity" and (value < -1 or value > 1):
+                    raise QualityError(f"scan.rows[{index}].similarity is outside -1..1")
         anomaly_penalty = _finite_number(
             row.get("anomaly_risk_penalty", 0.0),
             f"scan.rows[{index}].anomaly_risk_penalty",
@@ -658,6 +665,143 @@ def _validate_simulation(
             raise QualityError(f"simulation equity dates are not unique and ascending: {model_name}")
 
 
+def _sha256_path(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _validate_artifact_descriptor(
+    data_root: Path,
+    descriptor: Any,
+    *,
+    expected_public_path: str | None = None,
+) -> Path:
+    if not isinstance(descriptor, dict):
+        raise QualityError("public artifact descriptor is missing")
+    public_path = _required_text(descriptor.get("path"), "artifact.path")
+    if expected_public_path is not None and public_path != expected_public_path:
+        raise QualityError(f"public artifact path mismatch: {public_path} != {expected_public_path}")
+    if not public_path.startswith("data/") or ".." in Path(public_path).parts:
+        raise QualityError(f"public artifact path is invalid: {public_path}")
+    path = data_root / public_path.removeprefix("data/")
+    if not path.is_file():
+        raise QualityError(f"public artifact is missing: {public_path}")
+    expected_bytes = int(_finite_number(descriptor.get("bytes"), f"{public_path}.bytes"))
+    if path.stat().st_size != expected_bytes:
+        raise QualityError(f"public artifact byte count mismatch: {public_path}")
+    expected_hash = _required_text(descriptor.get("sha256"), f"{public_path}.sha256")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_hash) or _sha256_path(path) != expected_hash:
+        raise QualityError(f"public artifact SHA-256 mismatch: {public_path}")
+    return path
+
+
+def _validate_simulation_replay_base(
+    data_root: Path,
+    manifest: Any,
+    summary: Any,
+    *,
+    expected_codes: set[str],
+) -> dict[str, Any]:
+    if not isinstance(manifest, dict) or not isinstance(summary, dict):
+        raise QualityError("simulation replay manifest/summary is invalid")
+    descriptor = manifest.get("simulation_replay")
+    if not isinstance(descriptor, dict):
+        raise QualityError("manifest simulation_replay is missing")
+    public_path = _required_text(descriptor.get("path"), "manifest.simulation_replay.path")
+    if not re.fullmatch(r"data/simulation/shortterm-replay-[0-9a-f]{16}\.json", public_path):
+        raise QualityError("manifest simulation replay path is invalid")
+    base_path = _validate_artifact_descriptor(data_root, descriptor)
+    payload = _load_json(base_path)
+    if not isinstance(payload, dict) or payload.get("schema_version") != 4 or payload.get("max_window") != "1y":
+        raise QualityError("simulation replay base schema/window is unsupported")
+    base_id = _required_text(payload.get("base_id"), "simulation_replay.base_id")
+    if not re.fullmatch(r"[0-9a-f]{64}", base_id) or descriptor.get("base_id") != base_id:
+        raise QualityError("simulation replay base_id mismatch")
+    meta = payload.get("meta")
+    symbols = payload.get("symbol_meta")
+    replays = payload.get("replays")
+    anomaly_history = payload.get("anomaly_history")
+    if not isinstance(meta, dict) or not isinstance(symbols, list) or not isinstance(replays, list) or not isinstance(anomaly_history, list):
+        raise QualityError("simulation replay base sections are invalid")
+    summary_meta = summary.get("meta") if isinstance(summary.get("meta"), dict) else {}
+    for field in (
+        "base_id",
+        "membership_fingerprint",
+        "universe_count",
+        "snapshot_scanned_at",
+        "simulation_logic_version",
+        "rs_scoring_version",
+        "anomaly_history_mode",
+        "anomaly_scoring_version",
+        "anomaly_history_row_count",
+    ):
+        if meta.get(field) != summary_meta.get(field):
+            raise QualityError(f"simulation replay/summary metadata mismatch: {field}")
+    for field in ("schema_version", "membership_fingerprint", "universe_count", "snapshot_scanned_at"):
+        source_value = payload.get(field) if field == "schema_version" else meta.get(field)
+        if descriptor.get(field) != source_value:
+            raise QualityError(f"simulation replay descriptor mismatch: {field}")
+
+    symbol_codes = _codes_from_rows(symbols, "simulation_replay.symbol_meta")
+    if set(symbol_codes) != expected_codes or len(replays) != len(symbol_codes):
+        raise QualityError("simulation replay does not match the common scanner universe")
+    replay_codes: set[str] = set()
+    replay_row_count = 0
+    for replay_index, replay in enumerate(replays):
+        if not isinstance(replay, dict):
+            raise QualityError(f"simulation replay row is invalid: {replay_index}")
+        code = str(replay.get("code") or "")
+        rows = replay.get("rows")
+        if code not in expected_codes or code in replay_codes or not isinstance(rows, list) or not rows or len(rows) > 252:
+            raise QualityError(f"simulation replay metadata is invalid: {replay_index}")
+        replay_codes.add(code)
+        previous_date = ""
+        for row_index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise QualityError(f"simulation replay bar is invalid: {replay_index}:{row_index}")
+            date_value = str(row.get("date") or "")
+            if not re.fullmatch(r"\d{8}", date_value) or date_value <= previous_date:
+                raise QualityError(f"simulation replay date is invalid: {replay_index}:{row_index}")
+            previous_date = date_value
+            prices = [
+                _finite_number(row.get(field), f"simulation_replay[{replay_index}:{row_index}].{field}")
+                for field in ("open", "high", "low", "close")
+            ]
+            if min(prices) <= 0 or prices[2] > prices[1]:
+                raise QualityError(f"simulation replay price is invalid: {replay_index}:{row_index}")
+            replay_row_count += 1
+    if replay_codes != expected_codes:
+        raise QualityError("simulation replay code coverage is incomplete")
+
+    anomaly_row_count = 0
+    anomaly_codes: set[str] = set()
+    for history_index, history in enumerate(anomaly_history):
+        if not isinstance(history, dict):
+            raise QualityError(f"simulation anomaly history is invalid: {history_index}")
+        code = str(history.get("code") or "")
+        rows = history.get("rows")
+        if code not in expected_codes or code in anomaly_codes or not isinstance(rows, list):
+            raise QualityError(f"simulation anomaly history metadata is invalid: {history_index}")
+        anomaly_codes.add(code)
+        anomaly_row_count += len(rows)
+    if int(meta.get("anomaly_history_row_count") or 0) != anomaly_row_count:
+        raise QualityError("simulation anomaly history row count mismatch")
+    if int(descriptor.get("replay_count") or -1) != len(replays) or int(descriptor.get("replay_row_count") or -1) != replay_row_count:
+        raise QualityError("simulation replay descriptor counts mismatch")
+    if int(descriptor.get("anomaly_history_row_count", -1)) != anomaly_row_count:
+        raise QualityError("simulation anomaly descriptor row count mismatch")
+    return {
+        "path": str(base_path),
+        "base_id": base_id,
+        "symbol_count": len(symbol_codes),
+        "replay_row_count": replay_row_count,
+        "anomaly_history_row_count": anomaly_row_count,
+    }
+
+
 def _validate_candidate_weight_policy(
     payload: Any,
     *,
@@ -1056,9 +1200,40 @@ def validate_public_data(
     manifest_path = data_root / "manifest.json"
     if manifest_path.is_file():
         manifest = _load_json(manifest_path)
-        if "simulation_replay" in manifest:
-            raise QualityError("manifest must not publish the full simulation replay base")
-        simulation_delivery = {"mode": "server_summary", "raw_replay_published": False}
+        simulation_replay = _validate_simulation_replay_base(
+            data_root,
+            manifest,
+            simulation_summary,
+            expected_codes=set(codes),
+        )
+        simulation_delivery = {
+            "mode": "browser_worker_replay",
+            "raw_replay_published": True,
+            **simulation_replay,
+        }
+        artifact_hashes = manifest.get("artifact_hashes")
+        if not isinstance(artifact_hashes, dict):
+            raise QualityError("manifest artifact_hashes is missing")
+        expected_hashed_artifacts = {
+            "data/scan-snapshot.json",
+            "data/anomaly-summary.json",
+            "data/shortterm-simulation-summary.json",
+            "data/candidate-weight-policy.json",
+            "data/parameter-defaults.json",
+            "data/longterm-summary.json",
+            "data/longterm-taxonomy.json",
+            "data/longterm-theme-map.json",
+            "data/longterm-evidence.json",
+            str((manifest.get("simulation_replay") or {}).get("path") or ""),
+        }
+        if set(artifact_hashes) != expected_hashed_artifacts:
+            raise QualityError("manifest artifact_hashes inventory mismatch")
+        for public_path, descriptor in artifact_hashes.items():
+            _validate_artifact_descriptor(
+                data_root,
+                descriptor,
+                expected_public_path=public_path,
+            )
         if manifest.get("common_universe_id") != "public_scan_common_equity_v1":
             raise QualityError("manifest common_universe_id is unsupported")
         if int(manifest.get("common_universe_count") or 0) != len(codes):
@@ -1089,6 +1264,31 @@ def validate_public_data(
             raise QualityError("manifest simulation_provenance.score_weights mismatch")
         if manifest.get("candidate_weight_policy") != candidate_weight_policy:
             raise QualityError("manifest candidate_weight_policy mismatch")
+        stock_exports = manifest.get("stock_exports")
+        if not isinstance(stock_exports, list) or len(stock_exports) != len(codes):
+            raise QualityError("manifest stock_exports does not match scanner rows")
+        stock_export_codes: set[str] = set()
+        for export in stock_exports:
+            if not isinstance(export, dict):
+                raise QualityError("manifest stock_exports contains a non-object row")
+            code = str(export.get("code") or "")
+            if code not in set(codes) or code in stock_export_codes:
+                raise QualityError(f"manifest stock export code is invalid: {code}")
+            stock_export_codes.add(code)
+            for kind, suffix in (("detail", ".json"), ("chart", "-chart.json")):
+                public_path = f"data/stocks/{code}{suffix}"
+                descriptor = {
+                    "path": export.get(kind),
+                    "bytes": export.get(f"{kind}_bytes"),
+                    "sha256": export.get(f"{kind}_sha256"),
+                }
+                _validate_artifact_descriptor(
+                    data_root,
+                    descriptor,
+                    expected_public_path=public_path,
+                )
+        if stock_export_codes != set(codes):
+            raise QualityError("manifest stock export coverage is incomplete")
         contract = manifest.get("deployment_contract")
         if not isinstance(contract, dict):
             raise QualityError("manifest deployment_contract is missing")

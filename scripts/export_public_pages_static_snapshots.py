@@ -407,6 +407,15 @@ def _json_write(path: Path, payload: Any) -> None:
     temporary.replace(path)
 
 
+def _artifact_descriptor(path: Path, *, public_path: str) -> dict[str, Any]:
+    content = path.read_bytes()
+    return {
+        "path": public_path,
+        "bytes": len(content),
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+
+
 def _unwrap(payload: Any, endpoint: str) -> Any:
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise RuntimeError(f"public API returned failure for {endpoint}: {payload.get('message') or payload.get('error')}")
@@ -562,6 +571,57 @@ def export_bundle(
                 "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
             }
         )
+        simulation_replay_endpoint = "/api/simulation/shortterm/replay-base"
+        simulation_replay = _fetch_json(
+            api_base,
+            simulation_replay_endpoint,
+            max(timeout, 1800),
+        )
+        if not isinstance(simulation_replay, dict):
+            raise RuntimeError("public simulation replay base is missing")
+        replay_meta = simulation_replay.get("meta")
+        replay_base_id = str(simulation_replay.get("base_id") or "")
+        if (
+            int(simulation_replay.get("schema_version") or 0) != 4
+            or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
+            or not isinstance(replay_meta, dict)
+        ):
+            raise RuntimeError("public simulation replay base contract is invalid")
+        replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
+        replay_path = staging / replay_relative
+        _json_write(replay_path, simulation_replay)
+        replay_descriptor = _artifact_descriptor(
+            replay_path,
+            public_path=f"data/{replay_relative}",
+        )
+        replay_descriptor.update(
+            {
+                "schema_version": simulation_replay["schema_version"],
+                "base_id": replay_base_id,
+                "membership_fingerprint": replay_meta.get("membership_fingerprint"),
+                "universe_count": replay_meta.get("universe_count"),
+                "snapshot_scanned_at": replay_meta.get("snapshot_scanned_at"),
+                "replay_count": len(simulation_replay.get("replays") or []),
+                "replay_row_count": sum(
+                    len(item.get("rows") or [])
+                    for item in simulation_replay.get("replays") or []
+                    if isinstance(item, dict)
+                ),
+                "anomaly_history_row_count": sum(
+                    len(item.get("rows") or [])
+                    for item in simulation_replay.get("anomaly_history") or []
+                    if isinstance(item, dict)
+                ),
+            }
+        )
+        exported.append(
+            {
+                "path": simulation_replay_endpoint,
+                "output": replay_descriptor["path"],
+                "bytes": replay_descriptor["bytes"],
+                "sha256": replay_descriptor["sha256"],
+            }
+        )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         for endpoint, filename in endpoint_files.items():
             payload = _fetch_json(api_base, endpoint, timeout)
@@ -576,6 +636,21 @@ def export_bundle(
             raise RuntimeError("public simulation summary metadata is missing")
         if simulation_summary_meta.get("base_id") != candidate_weight_policy["meta"].get("base_id"):
             raise RuntimeError("public simulation summary and 3m weight policy base_id differ")
+        for field in (
+            "base_id",
+            "membership_fingerprint",
+            "universe_count",
+            "snapshot_scanned_at",
+            "simulation_logic_version",
+            "rs_scoring_version",
+            "anomaly_history_mode",
+            "anomaly_scoring_version",
+            "anomaly_history_row_count",
+        ):
+            if replay_meta.get(field) != simulation_summary_meta.get(field):
+                raise RuntimeError(
+                    f"public simulation replay/summary metadata differ: {field}"
+                )
         _assert_simulation_contract(
             simulation_summary,
             expected_universe_codes=expected_universe_codes,
@@ -606,12 +681,26 @@ def export_bundle(
                 detail = {**api_detail, **row} if isinstance(api_detail, dict) else dict(row)
                 detail_source = "api_refreshed"
             chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
-            _json_write(staging / "stocks" / f"{code}.json", detail)
-            _json_write(staging / "stocks" / f"{code}-chart.json", chart)
+            detail_path = staging / "stocks" / f"{code}.json"
+            chart_path = staging / "stocks" / f"{code}-chart.json"
+            _json_write(detail_path, detail)
+            _json_write(chart_path, chart)
+            detail_descriptor = _artifact_descriptor(
+                detail_path,
+                public_path=f"data/stocks/{code}.json",
+            )
+            chart_descriptor = _artifact_descriptor(
+                chart_path,
+                public_path=f"data/stocks/{code}-chart.json",
+            )
             return index, {
                 "code": code,
-                "detail": f"data/stocks/{code}.json",
-                "chart": f"data/stocks/{code}-chart.json",
+                "detail": detail_descriptor["path"],
+                "detail_bytes": detail_descriptor["bytes"],
+                "detail_sha256": detail_descriptor["sha256"],
+                "chart": chart_descriptor["path"],
+                "chart_bytes": chart_descriptor["bytes"],
+                "chart_sha256": chart_descriptor["sha256"],
                 "_detail_source": detail_source,
             }
 
@@ -660,6 +749,24 @@ def export_bundle(
             "longterm": longterm.get("snapshot_scanned_at"),
             "anomaly": json.loads((staging / "anomaly-summary.json").read_text(encoding="utf-8"))["snapshot"].get("collected_at"),
         }
+        artifact_hashes = {
+            public_path: _artifact_descriptor(staging / filename, public_path=public_path)
+            for filename, public_path in (
+                ("scan-snapshot.json", "data/scan-snapshot.json"),
+                ("anomaly-summary.json", "data/anomaly-summary.json"),
+                ("shortterm-simulation-summary.json", "data/shortterm-simulation-summary.json"),
+                ("candidate-weight-policy.json", "data/candidate-weight-policy.json"),
+                ("parameter-defaults.json", "data/parameter-defaults.json"),
+                ("longterm-summary.json", "data/longterm-summary.json"),
+                ("longterm-taxonomy.json", "data/longterm-taxonomy.json"),
+                ("longterm-theme-map.json", "data/longterm-theme-map.json"),
+                ("longterm-evidence.json", "data/longterm-evidence.json"),
+            )
+        }
+        artifact_hashes[replay_descriptor["path"]] = {
+            key: replay_descriptor[key]
+            for key in ("path", "bytes", "sha256")
+        }
         manifest = {
             "schema_version": 2,
             "common_universe_id": "public_scan_common_equity_v1",
@@ -685,6 +792,8 @@ def export_bundle(
                 "score_weights": simulation_summary.get("filters", {}).get("score_weights"),
             },
             "candidate_weight_policy": candidate_weight_policy,
+            "simulation_replay": replay_descriptor,
+            "artifact_hashes": artifact_hashes,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
             "total_stock_count": len(stock_exports),

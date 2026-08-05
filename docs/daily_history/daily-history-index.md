@@ -6,11 +6,13 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-08-06](2026-08-06.md): Fixed the narrow-screen local long-term
-  pagination so its previous, page-select, and next controls stay horizontally
-  aligned like the scanner and short-sale screens. Corrected RS terminology,
+- [2026-08-06](2026-08-06.md): Replaced the local long-term select pagination
+  with the scanner-style numbered page window, ellipses, last-page shortcut,
+  and previous/next controls. Corrected RS terminology,
   added exact metric explanations, and stopped manufacturing missing return-gap
-  data from stored score differences. No trading behavior changed.
+  data from stored score differences. Added a hashed full-universe public replay
+  bundle, browser-worker simulation, verified local bundle sync, and runtime-
+  profile-aligned simulation defaults. No order behavior changed.
 
 - [2026-08-04](2026-08-04.md): Removed approximately 1,142 MiB of
   regeneration-only workspace artifacts while preserving runtime cache,

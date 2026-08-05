@@ -84,6 +84,10 @@ $requiredFiles = @(
     "public-web\src\api\client.ts",
     "public-web\src\api\signalsApi.ts",
     "public-web\src\api\simulationApi.ts",
+    "public-web\src\api\staticSimulationBase.ts",
+    "public-web\src\simulation\shorttermSimulationEngine.ts",
+    "public-web\src\simulation\shorttermSimulation.worker.ts",
+    "public-web\src\simulation\shorttermSimulationWorkerClient.ts",
     "public-web\src\api\longtermApi.ts",
     "public-web\src\api\anomalyApi.ts",
     "public-web\src\api\stocksApi.ts",
@@ -905,13 +909,39 @@ if ($MinScanRows -le 0) { $MinScanRows = $scanRows.Count }
 $productionStockDetailLimit = $scanRows.Count
 Test-AnomalySummaryContract -Payload $anomalySummary -ExpectedUniverseCount $scanRows.Count
 $simulationReplayManifest = if ($null -ne $manifest) { $manifest.simulation_replay } else { $null }
-if ($null -ne $simulationReplayManifest) {
-    Add-Failure "manifest must not publish the full simulation replay base"
-}
-$simulationDataDirectory = Join-Path $dataDir "simulation"
-if (Test-Path -LiteralPath $simulationDataDirectory -PathType Container) {
-    if (@(Get-ChildItem -LiteralPath $simulationDataDirectory -File -Filter "*.json" -ErrorAction SilentlyContinue).Count -gt 0) {
-        Add-Failure "static data must not contain full simulation replay JSON"
+if ($null -eq $simulationReplayManifest) {
+    Add-Failure "manifest must publish the verified full-universe simulation replay base"
+} else {
+    $replayPublicPath = [string]$simulationReplayManifest.path
+    if ($replayPublicPath -notmatch '^data/simulation/shortterm-replay-[0-9a-f]{16}\.json$') {
+        Add-Failure "manifest simulation replay path is invalid"
+    } else {
+        $replayRelativePath = $replayPublicPath.Substring(5).Replace("/", [IO.Path]::DirectorySeparatorChar)
+        $replayPath = Join-Path $dataDir $replayRelativePath
+        if (-not (Test-Path -LiteralPath $replayPath -PathType Leaf)) {
+            Add-Failure "manifest simulation replay file is missing"
+        } else {
+            $replayFile = Get-Item -LiteralPath $replayPath
+            $replayHash = (Get-FileHash -LiteralPath $replayPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ([long]$simulationReplayManifest.bytes -ne [long]$replayFile.Length) {
+                Add-Failure "manifest simulation replay byte count mismatch"
+            }
+            if ([string]$simulationReplayManifest.sha256 -cne $replayHash) {
+                Add-Failure "manifest simulation replay SHA-256 mismatch"
+            }
+            $replayPayload = Read-JsonFile -Path $replayPath -Label "simulation replay base"
+            if ($null -ne $replayPayload) {
+                if ([int]$replayPayload.schema_version -ne 4 -or [string]$replayPayload.max_window -cne "1y") {
+                    Add-Failure "simulation replay schema/window is unsupported"
+                }
+                if ([string]$replayPayload.base_id -cne [string]$simulationReplayManifest.base_id) {
+                    Add-Failure "simulation replay base_id mismatch"
+                }
+                if (@($replayPayload.symbol_meta).Count -ne $scanRows.Count -or @($replayPayload.replays).Count -ne $scanRows.Count) {
+                    Add-Failure "simulation replay must cover every common-universe symbol"
+                }
+            }
+        }
     }
 }
 $manifestStockExports = if ($null -ne $manifest) { @($manifest.stock_exports) } else { @() }
@@ -952,6 +982,15 @@ if ($null -ne $scanSnapshot) {
         foreach ($field in @("total_score", "rs_score", "quality_score", "pattern_score")) {
             if (-not (Test-RequiredProperty -Payload $row -Field $field) -or -not (Test-JsonNumber $row.$field)) {
                 Add-Failure "static scanner snapshot row field '$field' must be numeric"
+                $rowReady = $false
+            }
+        }
+        foreach ($field in @("rs_gap", "similarity")) {
+            if (-not (Test-HasProperty -Payload $row -Field $field)) {
+                Add-Failure "static scanner snapshot row missing RS evidence field '$field'"
+                $rowReady = $false
+            } elseif ($null -ne $row.$field -and -not (Test-JsonNumber $row.$field)) {
+                Add-Failure "static scanner snapshot RS evidence field '$field' must be numeric or null"
                 $rowReady = $false
             }
         }

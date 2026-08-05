@@ -336,8 +336,11 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert 'fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json")' in static_fallback
     assert "parameterDefaults.shortterm.score.outer.rs" in simulation
     assert "parameterDefaults.shortterm.score.quality.component_weights.volume" in simulation
+    assert "const appliedWeights: PublicUserScoreWeights = parameterDefaults" in simulation
+    assert "const fallbackMainWeights: PublicUserScoreWeights = parameterDefaults" in simulation
     assert ": DEFAULT_MAIN_WEIGHTS" in simulation
-    assert "3개월 연구 재생값 · 실매매 미적용" in simulation
+    assert "화면 초기값 RS" in simulation
+    assert "별도 3개월 연구값 · 실매매 미적용" in simulation
     assert "화면 성과 1개월 · 가중치 선택 3개월" not in simulation
     assert "parameterDefaults.profile_id" in scanner
     assert "parameterDefaults.config_fingerprint" in scanner

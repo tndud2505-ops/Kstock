@@ -14,7 +14,7 @@ from domains.universe.tradable_core import tradable_core_membership_identity
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RECEIPT_VERSION = "public-static-release-v1"
+RECEIPT_VERSION = "public-static-release-v2"
 ROOT_DATA_FILES = {
     "anomaly-summary.json",
     "candidate-weight-policy.json",
@@ -98,6 +98,30 @@ def build_receipt(data_root: Path) -> dict[str, Any]:
             raise RuntimeError(f"static release manifest detail path is invalid: {code}")
         if row.get("chart") != f"data/stocks/{code}-chart.json":
             raise RuntimeError(f"static release manifest chart path is invalid: {code}")
+        for kind in ("detail", "chart"):
+            relative = str(row[kind]).removeprefix("data/")
+            path = root / relative
+            if not path.is_file():
+                raise RuntimeError(f"static release stock artifact is missing: {relative}")
+            if int(row.get(f"{kind}_bytes") or -1) != path.stat().st_size:
+                raise RuntimeError(f"static release stock artifact size mismatch: {relative}")
+            if str(row.get(f"{kind}_sha256") or "") != _sha256(path):
+                raise RuntimeError(f"static release stock artifact hash mismatch: {relative}")
+
+    replay = manifest.get("simulation_replay")
+    if not isinstance(replay, dict):
+        raise RuntimeError("static release manifest is missing simulation_replay")
+    replay_public_path = str(replay.get("path") or "")
+    if not replay_public_path.startswith("data/simulation/shortterm-replay-"):
+        raise RuntimeError("static release simulation replay path is invalid")
+    replay_relative_path = replay_public_path.removeprefix("data/")
+    replay_path = root / replay_relative_path
+    if not replay_path.is_file():
+        raise RuntimeError("static release simulation replay artifact is missing")
+    if int(replay.get("bytes") or -1) != replay_path.stat().st_size:
+        raise RuntimeError("static release simulation replay size mismatch")
+    if str(replay.get("sha256") or "") != _sha256(replay_path):
+        raise RuntimeError("static release simulation replay hash mismatch")
 
     file_rows: list[dict[str, Any]] = []
     tree_digest = hashlib.sha256()
@@ -107,6 +131,7 @@ def build_receipt(data_root: Path) -> dict[str, Any]:
     for code in membership["codes"]:
         expected_paths.add(f"stocks/{code}.json")
         expected_paths.add(f"stocks/{code}-chart.json")
+    expected_paths.add(replay_relative_path)
     if actual_paths != expected_paths:
         unexpected = sorted(actual_paths - expected_paths)
         missing = sorted(expected_paths - actual_paths)

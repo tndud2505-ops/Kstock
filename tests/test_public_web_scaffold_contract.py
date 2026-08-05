@@ -236,8 +236,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             'encoding="utf-8"',
         ):
             self.assertIn(token, export_script)
-        self.assertNotIn("/api/simulation/shortterm/replay-base", export_script)
-        self.assertNotIn("simulation_replay", export_script)
+        self.assertIn("/api/simulation/shortterm/replay-base", export_script)
+        self.assertIn("simulation_replay", export_script)
         refresh_script = (ROOT / "scripts" / "refresh_public_web_static_data.ps1").read_text(encoding="utf-8")
         self.assertIn("export_public_pages_static_snapshots.py", refresh_script)
         self.assertNotIn('export_public_pages_static_snapshots.ps1"', refresh_script)
