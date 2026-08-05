@@ -85,7 +85,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         self.assertIn(".artifacts\n", dockerignore)
 
         tracked = subprocess.run(
-            ["git", "ls-files", "--", ".artifacts/rabbitstock-js"],
+            ["git", "ls-files", "--", ".artifacts"],
             cwd=root,
             capture_output=True,
             text=True,
