@@ -77,6 +77,24 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
                 )
 
+    def test_runtime_artifact_cache_is_untracked_and_excluded_from_docker_source(
+        self,
+    ) -> None:
+        root = Path(__file__).resolve().parents[1]
+        dockerignore = (root / ".dockerignore").read_text(encoding="utf-8")
+        self.assertIn(".artifacts\n", dockerignore)
+
+        tracked = subprocess.run(
+            ["git", "ls-files", "--", ".artifacts/rabbitstock-js"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
+        self.assertEqual("", tracked.stdout.strip())
+
     def test_collection_membership_comes_from_reference_not_prior_release(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

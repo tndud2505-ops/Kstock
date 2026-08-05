@@ -13,6 +13,7 @@ tmp
 output
 outputs
 cache
+.artifacts
 public-web/public/data/stocks
 *.env
 *.env.*

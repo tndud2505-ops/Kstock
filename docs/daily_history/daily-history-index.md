@@ -12,7 +12,9 @@ Use this index before reading individual daily files.
   added exact metric explanations, and stopped manufacturing missing return-gap
   data from stored score differences. Added a hashed full-universe public replay
   bundle, browser-worker simulation, verified local bundle sync, and runtime-
-  profile-aligned simulation defaults. No order behavior changed.
+  profile-aligned simulation defaults. Removed tracked runtime-generated
+  RabbitStock JS cache from Git and the Docker context after it falsely blocked
+  the AWS public pipeline. No order behavior changed.
 
 - [2026-08-04](2026-08-04.md): Removed approximately 1,142 MiB of
   regeneration-only workspace artifacts while preserving runtime cache,
