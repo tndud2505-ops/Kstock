@@ -1,7 +1,7 @@
 services:
   public-api:
     build:
-      context: .
+      context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile
       args:
         KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
@@ -44,7 +44,7 @@ services:
         condition: service_healthy
     hostname: kstock-trading-api
     build:
-      context: .
+      context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile
       args:
         KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
@@ -110,7 +110,7 @@ services:
 
   morning-pipeline:
     build:
-      context: .
+      context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile
       args:
         KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
@@ -177,7 +177,7 @@ services:
 
   trading-scheduler:
     build:
-      context: .
+      context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile
       args:
         KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"

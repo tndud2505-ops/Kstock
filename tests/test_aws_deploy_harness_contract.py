@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import os
-import unittest
 import subprocess
+import tarfile
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -28,6 +29,93 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             cwd=ROOT,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_sealed_build_context_excludes_runtime_state(self) -> None:
+        harness = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+
+        self.assertIn(
+            'git archive --format=tar --output="$sealed_archive_path" "$deployed_commit"',
+            harness,
+        )
+        self.assertIn('KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context"', harness)
+        self.assertEqual(
+            compose.count('context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"'),
+            4,
+        )
+        prepare_body = harness.split("prepare_sealed_build_context() {", 1)[1].split(
+            "\n}", 1
+        )[0]
+        self.assertIn('if [[ ! -d "$sealed_build_parent" ]]; then', prepare_body)
+        self.assertIn('install -d -m 700 "$sealed_build_parent"', prepare_body)
+        self.assertIn('if [[ -L "$sealed_build_parent" ]]; then', prepare_body)
+        self.assertIn('if [[ ! -w "$sealed_build_parent" ]]; then', prepare_body)
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions are required")
+    def test_git_archive_does_not_visit_unreadable_runtime_cache(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "source.txt").write_text("sealed\n", encoding="utf-8")
+            unreadable = root / "cache" / "anomaly_point_in_time" / "receipt"
+            unreadable.mkdir(parents=True)
+            (unreadable / "runtime.json").write_text("{}\n", encoding="utf-8")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "source.txt"], cwd=root, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Kstock Test",
+                    "-c",
+                    "user.email=kstock-test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                ],
+                cwd=root,
+                check=True,
+            )
+            archive_path = root / "source.tar"
+            unreadable.chmod(0)
+            try:
+                with archive_path.open("wb") as archive:
+                    result = subprocess.run(
+                        ["git", "archive", "--format=tar", "HEAD"],
+                        cwd=root,
+                        stdout=archive,
+                        stderr=subprocess.PIPE,
+                        check=False,
+                    )
+            finally:
+                unreadable.chmod(0o700)
+
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            with tarfile.open(archive_path) as archive:
+                members = archive.getnames()
+            self.assertEqual(members, ["source.txt"])
+
+    def test_build_completes_before_any_runtime_mutation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        build_call = content.index('docker compose build "${services[@]}"')
+        safety_trap = content.index("trap cleanup EXIT")
+        capture_call = content.index(
+            'capture_previous_private_runtime >>"$LOG_PATH" 2>&1'
+        )
+        pause_call = content.index("aws_deploy_prebuild")
+        authority_mutation = content.index(
+            "python3 scripts/live_deploy_control.py freeze-execution-authority"
+        )
+        activation = content.index("initial_services=(trading-api)")
+
+        self.assertLess(build_call, safety_trap)
+        self.assertLess(build_call, capture_call)
+        self.assertLess(build_call, pause_call)
+        self.assertLess(build_call, authority_mutation)
+        self.assertLess(build_call, activation)
 
     def test_successful_deploy_removes_only_retired_runtime_debug_logs(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -318,12 +406,15 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('activate_staged=1', content)
         self.assertIn(
             'if [[ "$activate_staged" -eq 0 ]]; then\n'
-            '  # Live entry is fenced before any image build',
+            '  trap cleanup_sealed_build_context EXIT\n'
+            '  prepare_sealed_build_context',
             content,
         )
-        activate_body = content.split('if [[ "$activate_staged" -eq 1 ]]; then', 1)[
-            1
-        ].split('\nfi\n\nif [[ "$private_scope"', 1)[0]
+        activate_body = content.split(
+            'if [[ "$activate_staged" -eq 1 ]]; then\n'
+            '  if ! read -r activation_trading_container_id',
+            1,
+        )[1].split('\nfi\n\nif [[ "$private_scope"', 1)[0]
         self.assertNotIn("docker compose build", activate_body)
         self.assertNotIn("docker compose up", activate_body)
         self.assertIn("stop_current_autotrade_engine", activate_body)
@@ -350,7 +441,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             ),
         )
         self.assertIn(
-            "activation_trading_container_id activation_scheduler_container_id",
+            "activation_scheduler_container_id",
             activate_body,
         )
         self.assertIn(
@@ -648,8 +739,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             'if ! verify_stage_only_runtime >>"$LOG_PATH" 2>&1'
         )
 
+        self.assertLess(build_call, disable_call)
         self.assertLess(disable_call, capture_call)
-        self.assertLess(disable_call, build_call)
         self.assertLess(verify_call, install_call)
         self.assertIn(
             "systemctl disable --now kstock-staged-activation.timer",
@@ -685,7 +776,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('if ! persist_rollback_retry_marker', rollback_body)
         self.assertNotIn("$old_commit", rollback_body)
 
-    def test_private_mutation_arms_rollback_before_authority_env_and_build(self) -> None:
+    def test_private_mutation_arms_rollback_after_build_and_before_authority_env(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
@@ -699,9 +790,9 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         build_call = content.index('docker compose build "${services[@]}"')
 
+        self.assertLess(build_call, capture_call)
         self.assertLess(capture_call, rollback_arm)
         self.assertLess(rollback_arm, authority_mutation)
-        self.assertLess(rollback_arm, build_call)
 
     def test_retry_required_marker_has_durable_backup_and_is_not_ignored(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -876,8 +967,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertLess(pause_install, activation)
         self.assertLess(
-            content.index("aws_deploy_prebuild"),
             content.index('docker compose build "${services[@]}"'),
+            content.index("aws_deploy_prebuild"),
         )
         self.assertIn("safety=entry-brakes-retained", content)
         self.assertIn("live_deploy_control.py", content)

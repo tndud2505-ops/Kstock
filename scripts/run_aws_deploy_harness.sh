@@ -55,6 +55,10 @@ command -v flock >/dev/null 2>&1 || {
   echo "Deploy refused: flock is required for exclusive deployment control." >&2
   exit 1
 }
+command -v tar >/dev/null 2>&1 || {
+  echo "Deploy refused: tar is required for sealed source builds." >&2
+  exit 1
+}
 exec {deploy_lock_fd}>"$deploy_lock_path"
 if ! flock -n "$deploy_lock_fd"; then
   echo "Deploy refused: another AWS deploy harness is already running." >&2
@@ -200,6 +204,73 @@ rollback_succeeded=0
 activation_trading_container_id=""
 activation_scheduler_container_id=""
 activation_guard_armed=0
+sealed_build_root=""
+sealed_build_context=""
+sealed_archive_path=""
+sealed_build_parent="${KSTOCK_DEPLOY_BUILD_TMPDIR:-${TMPDIR:-/tmp}}"
+
+cleanup_sealed_build_context() {
+  if [[ -n "$sealed_archive_path" ]]; then
+    case "$sealed_archive_path" in
+      "$sealed_build_parent"/kstock-sealed-source."$STAMP".*.tar)
+        rm -f -- "$sealed_archive_path"
+        ;;
+      *)
+        echo "Refusing unexpected sealed archive cleanup: $sealed_archive_path" >&2
+        return 1
+        ;;
+    esac
+    sealed_archive_path=""
+  fi
+  if [[ -n "$sealed_build_root" ]]; then
+    case "$sealed_build_root" in
+      "$sealed_build_parent"/kstock-sealed-source."$STAMP".*)
+        rm -rf -- "$sealed_build_root"
+        ;;
+      *)
+        echo "Refusing unexpected sealed context cleanup: $sealed_build_root" >&2
+        return 1
+        ;;
+    esac
+    sealed_build_root=""
+    sealed_build_context=""
+  fi
+}
+
+prepare_sealed_build_context() {
+  if [[ -L "$sealed_build_parent" ]]; then
+    echo "Deploy refused: sealed build parent must not be a symlink: $sealed_build_parent" >&2
+    return 1
+  fi
+  if [[ ! -d "$sealed_build_parent" ]]; then
+    install -d -m 700 "$sealed_build_parent"
+  fi
+  sealed_build_parent="$(cd -- "$sealed_build_parent" && pwd -P)"
+  if [[ ! -w "$sealed_build_parent" ]]; then
+    echo "Deploy refused: sealed build parent is not writable: $sealed_build_parent" >&2
+    return 1
+  fi
+  sealed_build_root="$(
+    mktemp -d "$sealed_build_parent/kstock-sealed-source.${STAMP}.XXXXXX"
+  )"
+  sealed_build_context="$sealed_build_root/source"
+  sealed_archive_path="$(
+    mktemp "$sealed_build_parent/kstock-sealed-source.${STAMP}.XXXXXX.tar"
+  )"
+  install -d -m 700 "$sealed_build_context"
+  git archive --format=tar --output="$sealed_archive_path" "$deployed_commit"
+  tar --extract --file="$sealed_archive_path" \
+    --directory="$sealed_build_context" \
+    --no-same-owner --no-same-permissions
+  rm -f -- "$sealed_archive_path"
+  sealed_archive_path=""
+  [[ -f "$sealed_build_context/Dockerfile" \
+    && -f "$sealed_build_context/compose.yaml" \
+    && -f "$sealed_build_context/.dockerignore" ]]
+  [[ ! -e "$sealed_build_context/.git" \
+    && ! -e "$sealed_build_context/cache" \
+    && ! -e "$sealed_build_context/tmp" ]]
+}
 
 engage_file_brake() {
   local target="$1"
@@ -1107,6 +1178,26 @@ cleanup() {
   trap - EXIT
   exit "$exit_code"
 }
+if [[ "$activate_staged" -eq 0 ]]; then
+  trap cleanup_sealed_build_context EXIT
+  prepare_sealed_build_context
+  echo "deploy=${MODE} scope=${SCOPE} phase=build"
+  if ! KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context" \
+      docker compose config --quiet; then
+    echo "deploy=failed phase=build-config log=$LOG_PATH" >&2
+    exit 1
+  fi
+  if ! KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context" \
+      docker compose build "${services[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=build log=$LOG_PATH" >&2
+    exit 1
+  fi
+  cleanup_sealed_build_context
+  trap - EXIT
+else
+  docker compose config --quiet
+fi
+
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
@@ -1228,7 +1319,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   capture_previous_private_runtime >>"$LOG_PATH" 2>&1
   # From this point on, any failure must restore the captured runtime and its
   # exact old commit-pinned host configuration. The authority env is mutated
-  # below before the image build starts.
+  # below before runtime activation starts.
   rollback_needed=1
   if [[ "$stage_only" -eq 0 ]]; then
     if [[ "$pause_was_present" -eq 0 ]]; then
@@ -1269,16 +1360,6 @@ PY
     --output-env-path "$authority_env_path" \
     --commit "$deployed_commit" \
     >>"$LOG_PATH" 2>&1
-fi
-
-docker compose config --quiet
-
-if [[ "$activate_staged" -eq 0 ]]; then
-  # Live entry is fenced before any image build; position monitoring remains on the old service.
-  if ! docker compose build "${services[@]}" >>"$LOG_PATH" 2>&1; then
-    echo "deploy=failed phase=build log=$LOG_PATH" >&2
-    exit 1
-  fi
 fi
 
 echo "deploy=${MODE} scope=${SCOPE} phase=activate"
