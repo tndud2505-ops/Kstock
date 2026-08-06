@@ -244,6 +244,16 @@ source-lineage check. A failed stage still restores and verifies each service
 against its own saved prior image ID before rollback can be reported as
 successful.
 
+A recreated morning scheduler does not clear or relabel a same-session terminal
+startup failure. When the persisted failure came from the production source or
+deployment preflight, the new scheduler reruns the current production preflight.
+Only when that guard is now clean does it start a real startup pipeline, even
+though the normal Compose run-on-start switches remain off. While that attempt
+is active, health reports `pipeline_running`; its completed result then replaces
+the old failure. If the guard is still broken, the container remains unhealthy
+and fail-closed. This recovery path has no order authority and does not release
+any BUY brake.
+
 Execution cleanliness is content-based. A rollback mounts Git metadata from a
 separate checkout, so its read-only index stat cache can have different mtimes
 from byte-identical files in the saved image. Porcelain stat records are not an

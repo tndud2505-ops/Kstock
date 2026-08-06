@@ -419,7 +419,7 @@
             <div class="rule warn"><h3>배포만 실패</h3><p>검증된 <code>dist</code>가 남아 있으면 데이터 재수집 없이 Pages 업로드만 재시도할 수 있습니다.</p></div>
             <div class="rule ok"><h3>Cloudflare 기존본</h3><p>AWS와 새 배포가 실패해도 마지막 정상 정적 사이트는 계속 열립니다.</p></div>
           </div>
-          <div class="formula">성공 marker와 cooldown이 같은 이벤트의 중복 실행을 막습니다. 컨테이너 재생성으로 <code>dist</code>가 사라졌다면 영속 공개 JSON에서 다시 빌드합니다.</div>
+          <div class="formula">성공 marker와 cooldown이 같은 이벤트의 중복 실행을 막습니다. 컨테이너 재생성으로 <code>dist</code>가 사라졌다면 영속 공개 JSON에서 다시 빌드합니다. 이전 startup 실패가 production preflight 원인이었고 새 코드에서 그 검사가 정상화되면, 실패 기록을 지우지 않고 실제 공개 파이프라인을 다시 실행합니다. 실행 중에는 <code>pipeline_running</code>, 완료 후에는 새 결과로 판정하며 BUY brake는 계속 유지합니다.</div>
         </section>
 
         <section data-group="배포" data-tab="비밀과 권한">
@@ -637,7 +637,7 @@
           <div class="eyebrow">Scenarios 01–06 · Server</div>
           <h2>서버 시작과 스케줄</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>01</td><td>06:20 전 서버 첫 부팅</td><td>기본 Compose는 startup 실행을 끕니다. <code>KIWOM_LINUX_PIPELINE_RUN_ON_START=1</code> 또는 autotrade run-on-start가 있을 때만 startup 복구를 시도합니다.</td><td>env·systemd active·next_events</td></tr>
+            <tr><td>01</td><td>06:20 전 서버 첫 부팅</td><td>기본 Compose는 일반 startup 실행을 끕니다. 단, 같은 날 남은 production-preflight 실패가 있고 현재 검사가 정상이라면 실패 기록을 지우지 않고 공개 파이프라인을 실제 재실행합니다.</td><td>preflight·<code>pipeline_running</code>·새 완료 결과</td></tr>
             <tr><td>02</td><td>최신 데이터가 이미 존재</td><td>중복 전체 수집 없이 대기하거나 캐시 재사용</td><td><code>reused_count</code></td></tr>
             <tr><td>03</td><td>16:20 이후 서버 부팅</td><td>기본값은 지난 이벤트를 즉시 실행하지 않습니다. <code>KIWOM_LINUX_SCHEDULER_CATCH_UP=1</code>일 때만 post-close catch-up을 허용합니다.</td><td>catch-up env·post_close marker</td></tr>
             <tr><td>04</td><td>같은 날 서버 재시작</td><td>이벤트가 실행되면 유효 일봉은 재사용하고 결측 종목만 확인</td><td>해당 실행의 reused/refreshed 수치</td></tr>

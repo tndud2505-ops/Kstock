@@ -520,6 +520,28 @@ class LinuxAutotradeScheduler:
         while not stop_event.wait(interval):
             self._refresh_scheduler_heartbeat()
 
+    def _prior_startup_failure_is_recoverable(self, now: datetime) -> bool:
+        if self.args.deployment_mode != "production" or bool(self.args.skip_deploy):
+            return False
+        previous_pipeline = self.runtime_status.get("last_pipeline")
+        if (
+            not isinstance(previous_pipeline, dict)
+            or str(previous_pipeline.get("event") or "") != "startup"
+            or previous_pipeline.get("ok") is not False
+        ):
+            return False
+        startup_status = _json_load(self._event_status_path("startup")) or {}
+        if not _is_terminal_production_failure(startup_status, now=now):
+            return False
+        return (
+            _production_preflight_error(
+                self.root,
+                self.args.pipeline_env_file,
+                self.args.rest_env_file,
+            )
+            is None
+        )
+
     def _pipeline_due(self, event: str, now: datetime, *, allow_terminal_recovery: bool = False) -> bool:
         if now.astimezone(KST).weekday() >= 5:
             return False
@@ -1217,8 +1239,10 @@ class LinuxAutotradeScheduler:
         embedded_trading_events = _truthy(
             os.environ.get("KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED", "1")
         )
-        startup_pipeline_enabled = _truthy(os.environ.get("KIWOM_LINUX_PIPELINE_RUN_ON_START")) or _truthy(
-            os.environ.get("KIWOM_LINUX_AUTOTRADE_RUN_ON_START")
+        startup_pipeline_enabled = (
+            _truthy(os.environ.get("KIWOM_LINUX_PIPELINE_RUN_ON_START"))
+            or _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_RUN_ON_START"))
+            or self._prior_startup_failure_is_recoverable(current)
         )
         post_close_reached = self._event_reached(self.args.post_close_at, current)
         startup_result: bool | None = None
