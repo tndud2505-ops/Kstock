@@ -11,6 +11,7 @@ import type {
   PublicSimulationEquityPoint,
   PublicSimulationModelSummary,
   PublicSimulationQuery,
+  PublicRsScoreParameters,
   PublicSimulationReplayRow,
   PublicSimulationTradeRow,
   PublicSimulationSymbolMeta,
@@ -25,6 +26,11 @@ const SCORE_PRESET_WEIGHTS: Record<string, PublicUserScoreWeights> = {
   stability: { rs: 40, chart: 30, quality: 30 },
 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
+const DEFAULT_RS_SCORE_PARAMETERS: PublicRsScoreParameters = {
+  gap_weight: 70,
+  similarity_weight: 30,
+  score_max: 100,
+};
 const DEFAULT_ANOMALY_RISK_WEIGHTS: PublicAnomalyRiskWeights = { max_penalty: 10 };
 const DEFAULT_ANOMALY_SCORE_PARAMETERS: PublicAnomalyScoreParameters = {
   short_window_weights: { short_today: 50, short_5d: 30, short_20d: 20 },
@@ -47,6 +53,7 @@ type ScoreConfig = {
   preset: PublicUserScorePreset;
   mainWeights: PublicUserScoreWeights;
   qualityWeights: PublicQualityDetailWeights;
+  rsScoreParameters: PublicRsScoreParameters;
 };
 
 type Candidate = {
@@ -160,6 +167,19 @@ function resolveScoreConfig(query: PublicSimulationQuery): ScoreConfig {
       gap60: clampScore(query.quality_weights?.gap60 ?? DEFAULT_QUALITY_WEIGHTS.gap60),
       vol_ratio: clampScore(query.quality_weights?.vol_ratio ?? DEFAULT_QUALITY_WEIGHTS.vol_ratio),
     }),
+    rsScoreParameters: {
+      ...normalizeWeights({
+        gap_weight: clampScore(
+          query.rs_score_parameters?.gap_weight ?? DEFAULT_RS_SCORE_PARAMETERS.gap_weight,
+        ),
+        similarity_weight: clampScore(
+          query.rs_score_parameters?.similarity_weight ?? DEFAULT_RS_SCORE_PARAMETERS.similarity_weight,
+        ),
+      }),
+      score_max: clampScore(
+        query.rs_score_parameters?.score_max ?? DEFAULT_RS_SCORE_PARAMETERS.score_max,
+      ),
+    },
   };
 }
 
@@ -192,6 +212,21 @@ function customQualityScore(row: PublicSimulationReplayRow, weights: PublicQuali
   return observedWeight > 0 ? roundHalfEven(clamp(weighted / observedWeight), 2) : 0;
 }
 
+function rsFollowScore(row: PublicSimulationReplayRow, parameters: PublicRsScoreParameters) {
+  const gap = finiteOrNull(row.rs_gap);
+  const similarity = finiteOrNull(row.similarity);
+  if (gap === null || similarity === null) return finiteOrNull(row.rs_score) ?? 0;
+  const totalWeight = Math.max(0, parameters.gap_weight) + Math.max(0, parameters.similarity_weight);
+  const scoreMax = clampScore(parameters.score_max);
+  if (totalWeight <= 0 || scoreMax <= 0) return 0;
+  const similarityUnit = Math.abs(similarity) > 1 ? similarity / 100 : similarity;
+  const raw = (
+    clamp(gap) * Math.max(0, parameters.gap_weight)
+    + clamp(similarityUnit * 100) * Math.max(0, parameters.similarity_weight)
+  ) / totalWeight;
+  return roundHalfEven(clamp(raw, 0, scoreMax), 1);
+}
+
 function entryScore(row: PublicSimulationReplayRow, config: ScoreConfig) {
   const fractions = normalizedFractions(config.mainWeights);
   const quality = finiteOrNull(row.quality_score);
@@ -199,7 +234,7 @@ function entryScore(row: PublicSimulationReplayRow, config: ScoreConfig) {
     ? quality
     : customQualityScore(row, config.qualityWeights);
   return roundHalfEven(
-    (finiteOrNull(row.rs_score) ?? 0) * fractions.rs
+    rsFollowScore(row, config.rsScoreParameters) * fractions.rs
     + (finiteOrNull(row.pattern_score) ?? 0) * fractions.chart
     + resolvedQuality * fractions.quality,
   );
@@ -487,6 +522,13 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
   const dates = allDates(scoped);
   const rowsByCode = new Map(scoped.map((replay) => [replay.code, new Map(replay.rows.map((row) => [row.date, row]))]));
   const anomalyByCode = new Map((base.anomaly_history || []).map((item) => [item.code, new Map(item.rows.map((row) => [normalizeDate(row.date), row]))]));
+  const replayRows = scoped.reduce((sum, replay) => sum + replay.rows.length, 0);
+  const rsComponentRows = scoped.reduce(
+    (sum, replay) => sum + replay.rows.filter(
+      (row) => finiteOrNull(row.rs_gap) !== null && finiteOrNull(row.similarity) !== null,
+    ).length,
+    0,
+  );
   const selected = buildCandidates(scoped, metaByCode, anomalyByCode, industry, topN, minScore, config, query);
   const lifecycle = simulateTrades("recommendation_lifecycle", dates, rowsByCode, selected);
   const planGuard = simulateTrades("recommendation_plan_guard", dates, rowsByCode, selected);
@@ -517,6 +559,9 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
       date_options: datesBeforeRange, score_preset: config.preset,
       score_weights: Object.fromEntries(Object.entries(config.mainWeights).map(([key, value]) => [key, roundHalfEven(value)])) as PublicUserScoreWeights,
       quality_weights: Object.fromEntries(Object.entries(config.qualityWeights).map(([key, value]) => [key, roundHalfEven(value)])) as PublicQualityDetailWeights,
+      rs_score_parameters: Object.fromEntries(
+        Object.entries(config.rsScoreParameters).map(([key, value]) => [key, roundHalfEven(value)]),
+      ) as PublicRsScoreParameters,
       anomaly_risk_weights: { max_penalty: anomalyProfile.maxPenalty }, anomaly_score_parameters: anomalyScoreParameters,
       window_options: Object.entries(WINDOW_LABELS).map(([key, label]) => ({ key, label })), industry_options: industryOptions,
       top_n_min: TOP_N_MIN, top_n_max: TOP_N_MAX, min_total_score_min: MIN_SCORE_MIN, min_total_score_max: MIN_SCORE_MAX,
@@ -524,6 +569,8 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
     coverage: {
       source_symbols: base.symbol_meta.length, simulated_symbols: replays.length,
       recommendation_episodes: lifecycle.length, completed_trades: lifecycle.length,
+      replay_rows: replayRows, rs_component_rows: rsComponentRows,
+      rs_component_coverage_ratio: replayRows ? roundHalfEven(rsComponentRows / replayRows, 6) : 0,
       anomaly_history_rows: (base.anomaly_history || []).reduce((sum, item) => sum + item.rows.length, 0),
     },
     models: { recommendation_lifecycle: lifecycleSummary, recommendation_plan_guard: planGuardSummary },

@@ -5,6 +5,7 @@ import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
+import { PublicInfoHint } from "./PublicInfoHint";
 
 const LONGTERM_SCORE_WEIGHTS = {
   industryTurnaround: 60,
@@ -824,6 +825,8 @@ export function LongTermStockWorkspace({
   isLoading = false,
   selectedIndustry: selectedIndustryProp = null,
   showIndustryExplorer = true,
+  showSnapshotTimestamp = true,
+  publicControls = false,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
@@ -832,6 +835,8 @@ export function LongTermStockWorkspace({
   isLoading?: boolean;
   selectedIndustry?: string | null;
   showIndustryExplorer?: boolean;
+  showSnapshotTimestamp?: boolean;
+  publicControls?: boolean;
 }) {
   const [selectedIndustryPageIndex, setSelectedIndustryPageIndex] = useState(readLongTermPageIndex);
   const [candidateSearch, setCandidateSearch] = useState(() => readLongTermSearchParam(LONGTERM_QUERY_KEYS.search));
@@ -981,10 +986,16 @@ export function LongTermStockWorkspace({
   return (
     <section className="longterm-stock-workspace">
       <div className="longterm-workspace-shell">
-        {longTermDataAsOf ? (
+        {longTermDataAsOf || !showSnapshotTimestamp ? (
           <p className="workspace-context-stamp">
-            {`${formatDateTime(longTermDataAsOf)} 기준`}
-            <span> · 장기점수 산업 60 / 종목 25 / 안정성 15</span>
+            {showSnapshotTimestamp && longTermDataAsOf ? `${formatDateTime(longTermDataAsOf)} 기준 · ` : null}
+            {publicControls ? (
+              <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">
+                <span>장기점수 산업 60 / 종목 25 / 안정성 15</span>
+              </PublicInfoHint>
+            ) : (
+              <span>장기점수 산업 60 / 종목 25 / 안정성 15</span>
+            )}
             {longTermIsStale ? <span> · 지연 데이터</span> : null}
           </p>
         ) : null}

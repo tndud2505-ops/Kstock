@@ -34,6 +34,8 @@ class ReplayRow:
     bearish_score: float
     breakdown_score: float
     rs_score: float | None = None
+    rs_gap: float | None = None
+    similarity: float | None = None
     quality_score: float | None = None
     gap20: float | None = None
     gap60: float | None = None
@@ -56,7 +58,16 @@ class ReplayResult:
     rows: list[ReplayRow] = field(default_factory=list)
 
 
-def _build_main_row(*, code: str, name: str, group_key: str, rs_score: float, analysis) -> MainRowData:
+def _build_main_row(
+    *,
+    code: str,
+    name: str,
+    group_key: str,
+    rs_score: float,
+    rs_gap: float | None,
+    similarity: float | None,
+    analysis,
+) -> MainRowData:
     feature = dict(analysis.feature_dict or {})
     daily_df = getattr(analysis, "daily_df", None)
     bullish_score = compute_bullish_score(feature, analysis.ma_status, analysis.pattern_score)
@@ -76,6 +87,8 @@ def _build_main_row(*, code: str, name: str, group_key: str, rs_score: float, an
         bearish_score=bearish_score,
         breakdown_score=breakdown_score,
         rs_score=rs_score,
+        rs_gap=rs_gap,
+        similarity=similarity,
         ma5=feature.get("ma5"),
         ma20=feature.get("ma20"),
         ma60=feature.get("ma60"),
@@ -136,6 +149,8 @@ def replay_dataframe(
     group_key: str,
     rs_score: float = 60.0,
     rs_scores_by_date: Mapping[str, float | None] | None = None,
+    rs_gaps_by_date: Mapping[str, float | None] | None = None,
+    rs_similarities_by_date: Mapping[str, float | None] | None = None,
     warmup_bars: int = 60,
 ) -> ReplayResult:
     normalized = normalize_daily_df(df)
@@ -156,6 +171,22 @@ def replay_dataframe(
                 if point_in_time_value is not None and pd.notna(point_in_time_value)
                 else 0.0
             )
+        point_in_time_rs_gap = None
+        if rs_gaps_by_date is not None:
+            point_in_time_gap_value = rs_gaps_by_date.get(replay_date)
+            point_in_time_rs_gap = (
+                float(point_in_time_gap_value)
+                if point_in_time_gap_value is not None and pd.notna(point_in_time_gap_value)
+                else None
+            )
+        point_in_time_similarity = None
+        if rs_similarities_by_date is not None:
+            point_in_time_similarity_value = rs_similarities_by_date.get(replay_date)
+            point_in_time_similarity = (
+                float(point_in_time_similarity_value)
+                if point_in_time_similarity_value is not None and pd.notna(point_in_time_similarity_value)
+                else None
+            )
         meta = SymbolMeta(code=code, name=name, group_key=group_key)
         collected = CollectedSymbolData(code=code, name=name, meta=meta, daily_df=window, ok=True)
         analysis = analyze_collected(collected)
@@ -164,6 +195,8 @@ def replay_dataframe(
             name=name,
             group_key=group_key,
             rs_score=point_in_time_rs_score,
+            rs_gap=point_in_time_rs_gap,
+            similarity=point_in_time_similarity,
             analysis=analysis,
         )
         trade_plan = build_trade_plan(row)
@@ -199,6 +232,8 @@ def replay_dataframe(
                 bearish_score=row.bearish_score,
                 breakdown_score=row.breakdown_score,
                 rs_score=point_in_time_rs_score,
+                rs_gap=point_in_time_rs_gap,
+                similarity=point_in_time_similarity,
                 quality_score=quality_score,
                 gap20=row.gap20,
                 gap60=row.gap60,

@@ -17,7 +17,13 @@ Use this index before reading individual daily files.
   the AWS public pipeline. Added a fail-closed startup recovery that reruns the
   real public pipeline only after the previously failing production preflight is
   now clean; it never deletes the failure record or opens order authority. No
-  order behavior changed.
+  order behavior changed. Also tightened narrow scanner table gutters, capped
+  the table to its containing rail so the final action cannot be clipped, and
+  added intentional right-side whitespace after the detail action; no data or
+  recommendation behavior changed.
+  Public scanner and short-sale surfaces were brought to the cleaner RS search
+  rhythm, and public left/top navigation plus 이용안내 tabs now follow
+  종목검색 → RS → 공매도 → 시뮬레이션 → 산업군.
 
 - [2026-08-04](2026-08-04.md): Removed approximately 1,142 MiB of
   regeneration-only workspace artifacts while preserving runtime cache,
@@ -433,3 +439,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-30.md`
 - `docs/daily_history/2026-07-31.md`
 - `docs/daily_history/2026-08-01.md`
+- `docs/daily_history/2026-08-06.md`

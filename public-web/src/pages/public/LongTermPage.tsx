@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
-import { fetchScannerSnapshot } from "../../api/signalsApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
 // autoSelectFirst={false}
 
@@ -12,7 +12,7 @@ export function LongTermPage() {
   const requestedIndustry = String(params.industry || searchParams.get("industry") || "").trim();
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
-  const scannerQuery = useQuery({ queryKey: ["public", "scan", "snapshot"], queryFn: fetchScannerSnapshot });
+  const scannerQuery = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot });
   const isLoading = boardQuery.isLoading || taxonomyQuery.isLoading;
 
   return (
@@ -29,6 +29,8 @@ export function LongTermPage() {
           candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
           isLoading={isLoading}
           selectedIndustry={requestedIndustry || null}
+          showSnapshotTimestamp={false}
+          publicControls
         />
       </section>
     </div>

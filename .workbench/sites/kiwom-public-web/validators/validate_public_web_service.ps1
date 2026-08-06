@@ -931,7 +931,7 @@ if ($null -eq $simulationReplayManifest) {
             }
             $replayPayload = Read-JsonFile -Path $replayPath -Label "simulation replay base"
             if ($null -ne $replayPayload) {
-                if ([int]$replayPayload.schema_version -ne 4 -or [string]$replayPayload.max_window -cne "1y") {
+                if ([int]$replayPayload.schema_version -ne 5 -or [string]$replayPayload.max_window -cne "1y") {
                     Add-Failure "simulation replay schema/window is unsupported"
                 }
                 if ([string]$replayPayload.base_id -cne [string]$simulationReplayManifest.base_id) {
@@ -939,6 +939,32 @@ if ($null -eq $simulationReplayManifest) {
                 }
                 if (@($replayPayload.symbol_meta).Count -ne $scanRows.Count -or @($replayPayload.replays).Count -ne $scanRows.Count) {
                     Add-Failure "simulation replay must cover every common-universe symbol"
+                }
+                $replayRowCount = 0
+                $rsComponentRowCount = 0
+                foreach ($replay in @($replayPayload.replays)) {
+                    foreach ($row in @($replay.rows)) {
+                        $replayRowCount += 1
+                        foreach ($field in @("rs_gap", "similarity")) {
+                            if (-not (Test-HasProperty -Payload $row -Field $field)) {
+                                Add-Failure "simulation replay row missing RS evidence field '$field'"
+                            } elseif ($null -ne $row.$field -and -not (Test-JsonNumber $row.$field)) {
+                                Add-Failure "simulation replay RS evidence field '$field' must be numeric or null"
+                            }
+                        }
+                        if ($null -ne $row.rs_gap -and $null -ne $row.similarity) {
+                            $rsComponentRowCount += 1
+                        }
+                    }
+                }
+                if ([int]$replayPayload.meta.replay_row_count -ne $replayRowCount) {
+                    Add-Failure "simulation replay metadata row count mismatch"
+                }
+                if ([int]$replayPayload.meta.rs_component_row_count -ne $rsComponentRowCount) {
+                    Add-Failure "simulation replay metadata RS component count mismatch"
+                }
+                if ([int]$simulationReplayManifest.rs_component_row_count -ne $rsComponentRowCount) {
+                    Add-Failure "manifest simulation replay RS component count mismatch"
                 }
             }
         }

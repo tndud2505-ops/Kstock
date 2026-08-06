@@ -9,10 +9,10 @@ export type PublicAnomalySimulationSettings = {
   panelOpen: boolean;
   maxPenalty: number;
   shortFlowWeight: number;
+  loanBalanceWeight: number;
   shortTodayWeight: number;
   shortFiveDayWeight: number;
   shortTwentyDayWeight: number;
-  riskRangeScale: 0.8 | 1 | 1.2;
 };
 
 export type AnomalyPeriodWeightKey =
@@ -24,25 +24,11 @@ export const DEFAULT_ANOMALY_SIMULATION_SETTINGS: PublicAnomalySimulationSetting
   panelOpen: false,
   maxPenalty: 10,
   shortFlowWeight: 85,
+  loanBalanceWeight: 15,
   shortTodayWeight: 50,
   shortFiveDayWeight: 30,
   shortTwentyDayWeight: 20,
-  riskRangeScale: 1,
 };
-
-const ANOMALY_PERIOD_WEIGHT_VALUES = {
-  shortTodayWeight: [30, 40, 50, 60, 70],
-  shortFiveDayWeight: [20, 30, 40, 50],
-  shortTwentyDayWeight: [10, 20, 30, 40, 50],
-} as const;
-
-const VALID_ANOMALY_PERIOD_PROFILES = ANOMALY_PERIOD_WEIGHT_VALUES.shortTodayWeight.flatMap(
-  (shortTodayWeight) => ANOMALY_PERIOD_WEIGHT_VALUES.shortFiveDayWeight.flatMap(
-    (shortFiveDayWeight) => ANOMALY_PERIOD_WEIGHT_VALUES.shortTwentyDayWeight
-      .filter((shortTwentyDayWeight) => shortTodayWeight + shortFiveDayWeight + shortTwentyDayWeight === 100)
-      .map((shortTwentyDayWeight) => ({ shortTodayWeight, shortFiveDayWeight, shortTwentyDayWeight })),
-  ),
-);
 
 function finiteNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -52,31 +38,15 @@ function clamp(value: number, minimum: number, maximum: number) {
   return Math.max(minimum, Math.min(maximum, value));
 }
 
-function nearestAllowed(value: number, values: readonly number[]) {
-  return values.reduce((best, current) => (
-    Math.abs(current - value) < Math.abs(best - value) ? current : best
-  ));
-}
-
-function nearestPeriodProfile(
-  desired: Pick<PublicAnomalySimulationSettings, AnomalyPeriodWeightKey>,
-  fixedKey?: AnomalyPeriodWeightKey,
-) {
-  const fixedValue = fixedKey ? desired[fixedKey] : null;
-  const candidates = fixedKey
-    ? VALID_ANOMALY_PERIOD_PROFILES.filter((candidate) => candidate[fixedKey] === fixedValue)
-    : VALID_ANOMALY_PERIOD_PROFILES;
-  return candidates.reduce((best, candidate) => {
-    const score = (Object.keys(desired) as AnomalyPeriodWeightKey[]).reduce(
-      (total, key) => total + Math.abs(candidate[key] - desired[key]),
-      0,
-    );
-    const bestScore = (Object.keys(desired) as AnomalyPeriodWeightKey[]).reduce(
-      (total, key) => total + Math.abs(best[key] - desired[key]),
-      0,
-    );
-    return score < bestScore ? candidate : best;
-  });
+function normalizeWeights<T extends Record<string, number>>(weights: T): T {
+  const entries = Object.entries(weights) as Array<[keyof T, number]>;
+  const total = entries.reduce((sum, [, value]) => sum + Math.max(0, value), 0);
+  if (total <= 0) {
+    return Object.fromEntries(entries.map(([key]) => [key, 0])) as T;
+  }
+  return Object.fromEntries(
+    entries.map(([key, value]) => [key, (Math.max(0, value) / total) * 100]),
+  ) as T;
 }
 
 export function normalizeAnomalySimulationSettings(
@@ -84,35 +54,40 @@ export function normalizeAnomalySimulationSettings(
   fallback: PublicAnomalySimulationSettings = DEFAULT_ANOMALY_SIMULATION_SETTINGS,
 ): PublicAnomalySimulationSettings {
   const maxPenalty = clamp(finiteNumber(value?.maxPenalty, fallback.maxPenalty), 0, 10);
-  const shortFlowWeight = nearestAllowed(
-    finiteNumber(value?.shortFlowWeight, fallback.shortFlowWeight),
-    [75, 80, 85, 90],
-  );
-  const shortTodayWeight = nearestAllowed(
-    finiteNumber(value?.shortTodayWeight, fallback.shortTodayWeight),
-    ANOMALY_PERIOD_WEIGHT_VALUES.shortTodayWeight,
-  );
-  const shortFiveDayWeight = nearestAllowed(
-    finiteNumber(value?.shortFiveDayWeight, fallback.shortFiveDayWeight),
-    ANOMALY_PERIOD_WEIGHT_VALUES.shortFiveDayWeight,
-  );
-  const derivedTwentyDayWeight = 100 - shortTodayWeight - shortFiveDayWeight;
-  const shortTwentyDayWeight = nearestAllowed(
-    finiteNumber(value?.shortTwentyDayWeight, derivedTwentyDayWeight),
-    ANOMALY_PERIOD_WEIGHT_VALUES.shortTwentyDayWeight,
-  );
-  const periodProfile = nearestPeriodProfile({ shortTodayWeight, shortFiveDayWeight, shortTwentyDayWeight });
-  const riskRangeScale = nearestAllowed(
-    finiteNumber(value?.riskRangeScale, fallback.riskRangeScale),
-    [0.8, 1, 1.2],
-  ) as PublicAnomalySimulationSettings["riskRangeScale"];
+  const shortFlowWeight = clamp(finiteNumber(value?.shortFlowWeight, fallback.shortFlowWeight), 0, 100);
+  const legacyLoanBalanceWeight = value?.shortFlowWeight === undefined
+    ? fallback.loanBalanceWeight
+    : 100 - finiteNumber(value.shortFlowWeight, fallback.shortFlowWeight);
+  const loanBalanceWeight = clamp(finiteNumber(value?.loanBalanceWeight, legacyLoanBalanceWeight), 0, 100);
+  const shortTodayWeight = clamp(finiteNumber(value?.shortTodayWeight, fallback.shortTodayWeight), 0, 100);
+  const shortFiveDayWeight = clamp(finiteNumber(value?.shortFiveDayWeight, fallback.shortFiveDayWeight), 0, 100);
+  const shortTwentyDayWeight = clamp(finiteNumber(value?.shortTwentyDayWeight, fallback.shortTwentyDayWeight), 0, 100);
   return {
     panelOpen: Boolean(value?.panelOpen ?? fallback.panelOpen),
     maxPenalty,
     shortFlowWeight,
-    ...periodProfile,
-    riskRangeScale,
+    loanBalanceWeight,
+    shortTodayWeight,
+    shortFiveDayWeight,
+    shortTwentyDayWeight,
   };
+}
+
+export function normalizeAnomalyPeriodWeights(settings: PublicAnomalySimulationSettings) {
+  const normalized = normalizeAnomalySimulationSettings(settings);
+  return normalizeWeights({
+    short_today: normalized.shortTodayWeight,
+    short_5d: normalized.shortFiveDayWeight,
+    short_20d: normalized.shortTwentyDayWeight,
+  });
+}
+
+export function normalizeAnomalyCompositeWeights(settings: PublicAnomalySimulationSettings) {
+  const normalized = normalizeAnomalySimulationSettings(settings);
+  return normalizeWeights({
+    short_flow: normalized.shortFlowWeight,
+    loan_balance: normalized.loanBalanceWeight,
+  });
 }
 
 export function updateAnomalyPeriodWeight(
@@ -121,12 +96,7 @@ export function updateAnomalyPeriodWeight(
   value: number,
 ): PublicAnomalySimulationSettings {
   const normalized = normalizeAnomalySimulationSettings(settings);
-  const requestedValue = nearestAllowed(value, ANOMALY_PERIOD_WEIGHT_VALUES[key]);
-  const periodProfile = nearestPeriodProfile(
-    { ...normalized, [key]: requestedValue },
-    key,
-  );
-  return { ...normalized, ...periodProfile };
+  return { ...normalized, [key]: clamp(value, 0, 100) };
 }
 
 export function anomalySettingsProfileFingerprint(
@@ -157,20 +127,18 @@ export function anomalySettingsFromScoreParameters(
   const settings = "short_today_weight" in parameters
     ? {
         shortFlowWeight: parameters.short_flow_weight,
+        loanBalanceWeight: 100 - parameters.short_flow_weight,
         shortTodayWeight: parameters.short_today_weight,
         shortFiveDayWeight: parameters.short_5d_weight,
         shortTwentyDayWeight: parameters.short_20d_weight
           ?? 100 - parameters.short_today_weight - parameters.short_5d_weight,
-        riskRangeScale: parameters.risk_range_scale as 0.8 | 1 | 1.2,
       }
     : {
         shortFlowWeight: parameters.composite_weights.short_flow,
+        loanBalanceWeight: parameters.composite_weights.loan_balance,
         shortTodayWeight: parameters.short_window_weights.short_today,
         shortFiveDayWeight: parameters.short_window_weights.short_5d,
         shortTwentyDayWeight: parameters.short_window_weights.short_20d,
-        riskRangeScale: (
-          (parameters.short_ratio_risk_full_pct - parameters.short_ratio_risk_start_pct) / 30
-        ) as 0.8 | 1 | 1.2,
       };
   return normalizeAnomalySimulationSettings({
     ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -183,20 +151,15 @@ export function anomalySimulationScoreParameters(
   settings: PublicAnomalySimulationSettings,
 ): PublicAnomalyScoreParameters {
   const normalized = normalizeAnomalySimulationSettings(settings);
+  const periodWeights = normalizeAnomalyPeriodWeights(normalized);
+  const compositeWeights = normalizeAnomalyCompositeWeights(normalized);
   return {
-    short_window_weights: {
-      short_today: normalized.shortTodayWeight,
-      short_5d: normalized.shortFiveDayWeight,
-      short_20d: normalized.shortTwentyDayWeight,
-    },
-    composite_weights: {
-      short_flow: normalized.shortFlowWeight,
-      loan_balance: 100 - normalized.shortFlowWeight,
-    },
+    short_window_weights: periodWeights,
+    composite_weights: compositeWeights,
     short_ratio_risk_start_pct: 10,
-    short_ratio_risk_full_pct: 10 + 30 * normalized.riskRangeScale,
+    short_ratio_risk_full_pct: 40,
     loan_change_risk_start_pct: 10,
-    loan_change_risk_full_pct: 10 + 40 * normalized.riskRangeScale,
+    loan_change_risk_full_pct: 50,
     loan_requires_short_confirmation: true,
     net_short_balance_enabled: false,
   };
@@ -215,8 +178,8 @@ export type PublicAnomalyScoreObservation = {
   loan_change_5d_pct?: number | null;
 };
 
-export type PublicAnomalyRiskMetrics = {
-  score: number | null;
+export type PublicAnomalyPenaltyMetrics = {
+  penalty: number | null;
   coverageRatio: number;
   confidence: "high" | "partial" | "low" | "insufficient";
 };
@@ -226,15 +189,15 @@ function rounded(value: number, digits = 2) {
   return Math.round((value + Number.EPSILON) * scale) / scale;
 }
 
-function linearRisk(value: number, start: number, full: number) {
+function linearPressure(value: number, start: number, full: number) {
   return rounded(clamp(((value - start) / (full - start)) * 100, 0, 100));
 }
 
-/** Mirrors the reviewed Python score policy for browser-side candidate previews. */
-export function computePublicAnomalyRiskMetrics(
+/** Returns only the final public deduction; the intermediate pressure stays internal. */
+export function computePublicAnomalyPenaltyMetrics(
   observation: PublicAnomalyScoreObservation,
   settings: PublicAnomalySimulationSettings,
-): PublicAnomalyRiskMetrics {
+): PublicAnomalyPenaltyMetrics {
   const profile = anomalySimulationScoreParameters(settings);
   const shortStart = profile.short_ratio_risk_start_pct;
   const shortFull = profile.short_ratio_risk_full_pct;
@@ -246,9 +209,9 @@ export function computePublicAnomalyRiskMetrics(
     short_20d: finiteNumber(observation.short_trade_ratio_20d, Number.NaN),
   };
   const scores = {
-    short_today: Number.isFinite(values.short_today) ? linearRisk(values.short_today, shortStart, shortFull) : null,
-    short_5d: Number.isFinite(values.short_5d) ? linearRisk(values.short_5d, shortStart, shortFull) : null,
-    short_20d: Number.isFinite(values.short_20d) ? linearRisk(values.short_20d, shortStart, shortFull) : null,
+    short_today: Number.isFinite(values.short_today) ? linearPressure(values.short_today, shortStart, shortFull) : null,
+    short_5d: Number.isFinite(values.short_5d) ? linearPressure(values.short_5d, shortStart, shortFull) : null,
+    short_20d: Number.isFinite(values.short_20d) ? linearPressure(values.short_20d, shortStart, shortFull) : null,
   };
   const shortWeights = profile.short_window_weights;
   const observedWeight = (Object.keys(scores) as Array<keyof typeof scores>).reduce(
@@ -264,7 +227,7 @@ export function computePublicAnomalyRiskMetrics(
     1,
   ), 4);
   if (scores.short_today === null || observedWeight <= 0) {
-    return { score: null, coverageRatio, confidence: "insufficient" };
+    return { penalty: null, coverageRatio, confidence: "insufficient" };
   }
   const shortFlow = rounded(
     (Object.keys(scores) as Array<keyof typeof scores>).reduce(
@@ -272,23 +235,27 @@ export function computePublicAnomalyRiskMetrics(
       0,
     ) / 100,
   );
-  const loanScore = loanObserved
-    ? rounded(linearRisk(loanValue, loanStart, loanFull) * (shortFlow / 100))
+  const loanPressure = loanObserved
+    ? rounded(linearPressure(loanValue, loanStart, loanFull) * (shortFlow / 100))
     : null;
-  const score = rounded(clamp(
-    (shortFlow * composite.short_flow + (loanScore ?? 0) * composite.loan_balance) / 100,
+  const combinedPressure = rounded(clamp(
+    (shortFlow * composite.short_flow + (loanPressure ?? 0) * composite.loan_balance) / 100,
     0,
     100,
   ));
   const confidence = coverageRatio >= 0.85 ? "high" : coverageRatio >= 0.6 ? "partial" : "low";
-  return { score, coverageRatio, confidence };
+  return {
+    penalty: rounded(combinedPressure / 100 * normalizeAnomalySimulationSettings(settings).maxPenalty),
+    coverageRatio,
+    confidence,
+  };
 }
 
-export function computePublicAnomalyRiskScore(
+export function computePublicAnomalyPenalty(
   observation: PublicAnomalyScoreObservation,
   settings: PublicAnomalySimulationSettings,
 ) {
-  return computePublicAnomalyRiskMetrics(observation, settings).score;
+  return computePublicAnomalyPenaltyMetrics(observation, settings).penalty;
 }
 
 type StoredAnomalySimulationSettings = {

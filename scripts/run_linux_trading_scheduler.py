@@ -37,6 +37,12 @@ from domains.strategy_parameters.runtime_profile import (
     validate_runtime_profile,
     write_runtime_profile_atomic,
 )
+from domains.strategy_parameters.selection_artifact import (
+    current_scheduler_inputs as shared_current_scheduler_inputs,
+    file_fingerprint as shared_file_fingerprint,
+    harness_input_semantic_fingerprint as shared_harness_input_semantic_fingerprint,
+    load_reusable_weekly_report,
+)
 from domains.strategy_parameters.weekly_search_catchup import (
     WeeklySearchCatchupCoordinator,
     WeeklySearchCatchupPolicy,
@@ -1976,50 +1982,17 @@ class LinuxTradingScheduler:
 
     @staticmethod
     def _file_fingerprint(path: Path) -> str | None:
-        if not path.is_file():
-            return None
-        digest = hashlib.sha256()
-        try:
-            with path.open("rb") as source:
-                for chunk in iter(lambda: source.read(1024 * 1024), b""):
-                    digest.update(chunk)
-        except OSError as exc:
-            return f"unreadable:{type(exc).__name__}"
-        return digest.hexdigest()
+        return shared_file_fingerprint(path)
 
     @staticmethod
     def _harness_input_semantic_fingerprint(payload: Any) -> str | None:
-        if not isinstance(payload, dict):
-            return None
-        stable = deepcopy(payload)
-        stable.pop("generated_at", None)
-        return canonical_fingerprint(stable)
+        return shared_harness_input_semantic_fingerprint(payload)
 
     def _current_scheduler_inputs(self) -> dict[str, Any]:
-        harness_file_fingerprint = self._file_fingerprint(self.harness_input_path)
-        try:
-            harness_payload = self._read_object(self.harness_input_path)
-        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
-            harness_payload = None
-        harness_fingerprint = self._harness_input_semantic_fingerprint(
-            harness_payload
+        return shared_current_scheduler_inputs(
+            harness_input_path=self.harness_input_path,
+            shortterm_base_path=self.shortterm_base_path,
         )
-        shortterm_fingerprint = self._file_fingerprint(
-            self.shortterm_base_path
-        )
-        return {
-            "harness_input_used": harness_fingerprint is not None,
-            "shortterm_base_used": shortterm_fingerprint is not None,
-            "harness_input_fingerprint": harness_fingerprint,
-            "harness_input_file_fingerprint": harness_file_fingerprint,
-            "shortterm_base_fingerprint": shortterm_fingerprint,
-            "evidence_fingerprint": canonical_fingerprint(
-                {
-                    "harness_input": harness_fingerprint,
-                    "shortterm_base": shortterm_fingerprint,
-                }
-            ),
-        }
 
     def _existing_premarket_profile(
         self,
@@ -2125,42 +2098,19 @@ class LinuxTradingScheduler:
         now: datetime,
         scheduler_inputs: dict[str, Any],
     ) -> dict[str, Any] | None:
-        if not (
-            self.harness_report_path.is_file()
-            and self.promotion_artifact_path.is_file()
-        ):
+        report = load_reusable_weekly_report(
+            now=now,
+            harness_report_path=self.harness_report_path,
+            promotion_artifact_path=self.promotion_artifact_path,
+            harness_input_path=self.harness_input_path,
+            shortterm_base_path=self.shortterm_base_path,
+        )
+        if report is None:
             return None
-        try:
-            report = self._read_object(self.harness_report_path)
-            self._read_object(self.promotion_artifact_path)
-            weekly_search_date = datetime.fromisoformat(
-                str(
-                    report.get("scheduler_weekly_search_date")
-                    or report.get("scheduler_session_date")
-                    or ""
-                )
-            ).date()
-            age_days = (now.date() - weekly_search_date).days
-            prior_inputs = report.get("scheduler_inputs")
-            same_evidence = bool(
-                isinstance(prior_inputs, dict)
-                and str(prior_inputs.get("evidence_fingerprint") or "")
-                == str(scheduler_inputs.get("evidence_fingerprint") or "")
-            )
-            if (
-                age_days < 0
-                or age_days >= 7
-                or not same_evidence
-                or not isinstance(report.get("promotion_artifact"), dict)
-            ):
-                return None
-        except (
-            OSError,
-            UnicodeError,
-            json.JSONDecodeError,
-            TypeError,
-            ValueError,
-        ):
+        prior_inputs = report.get("scheduler_inputs")
+        if not isinstance(prior_inputs, dict) or str(
+            prior_inputs.get("evidence_fingerprint") or ""
+        ) != str(scheduler_inputs.get("evidence_fingerprint") or ""):
             return None
         return report
 

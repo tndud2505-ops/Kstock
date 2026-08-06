@@ -40,9 +40,10 @@ $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 $fastExportScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.py"
 $bundleSyncScript = Join-Path $ProjectRoot "scripts\sync_kstock_public_bundle.py"
 $qualityScript = Join-Path $ProjectRoot "scripts\verify_public_data_quality.py"
+$browserVerifyScript = Join-Path $ProjectRoot "scripts\verify_kstock_public_site_browser.py"
 $previewScript = Join-Path $ProjectRoot "scripts\preview_public_pages_bundle.ps1"
 $openScript = Join-Path $ProjectRoot "scripts\open_kiwoom_app_window.ps1"
-foreach ($requiredScript in @($buildScript, $fastExportScript, $bundleSyncScript, $qualityScript, $previewScript, $openScript)) {
+foreach ($requiredScript in @($buildScript, $fastExportScript, $bundleSyncScript, $qualityScript, $browserVerifyScript, $previewScript, $openScript)) {
     if (-not (Test-Path -LiteralPath $requiredScript -PathType Leaf)) {
         throw "Required KSTOCK site harness script was not found: $requiredScript"
     }
@@ -127,7 +128,12 @@ $staticPolicy = [ordered]@{
     simulation_window = [string]$simulationSummary.filters.window
     weight_selection_window = [string]$candidateWeightPolicy.window
     weight_policy_id = [string]$candidateWeightPolicy.policy_id
+    research_artifact_base_id = [string]$candidateWeightPolicy.meta.base_id
+    research_artifact_universe_count = [int]$candidateWeightPolicy.meta.universe_count
+    research_artifact_generated_at = [string]$candidateWeightPolicy.generated_at
     site_initial_profile_id = [string]$parameterDefaults.selection.effective_profile_id
+    site_shortterm_profile_fingerprint = [string]$parameterDefaults.selection.shortterm_profile_fingerprint
+    site_parameter_artifact_sha256 = [string]$manifest.deployment_contract.parameter_profile.public_artifact_sha256
     site_initial_profile_status = [string]$parameterDefaults.selection.status
     site_initial_weights = $parameterDefaults.shortterm.score.outer
     research_candidate_weights = $candidateWeightPolicy.selected_weights
@@ -148,73 +154,61 @@ if ([string]$candidateWeightPolicy.window -cne "3m" -or $candidateWeightPolicy.r
 if ($candidateWeightPolicy.live_authority -ne $false -or [string]$candidateWeightPolicy.candidate_score_source -cne "public_3m_research_replay") {
     throw "KSTOCK static candidate weight policy must not grant live trading authority."
 }
-if ([string]$candidateWeightPolicy.meta.base_id -cne [string]$simulationSummary.meta.base_id) {
-    throw "KSTOCK static candidate weight policy/simulation base_id mismatch."
-}
-if ([int]$candidateWeightPolicy.meta.universe_count -ne [int]$manifest.common_universe_count) {
-    throw "KSTOCK static candidate weight policy does not match the common universe count."
+if ([string]$candidateWeightPolicy.meta.base_id -notmatch '^[0-9a-f]{64}$' -or [int]$candidateWeightPolicy.meta.universe_count -le 0) {
+    throw "KSTOCK static candidate weight policy research evidence is invalid."
 }
 foreach ($field in @("rs", "pattern", "quality")) {
     if ($null -eq $parameterDefaults.shortterm.score.outer.$field) {
         throw "KSTOCK site initial parameter profile is missing weight: $field"
     }
 }
+$parameterProfile = $manifest.deployment_contract.parameter_profile
+$parameterArtifactPath = Join-Path $publicDataRoot "parameter-defaults.json"
+$parameterArtifactHash = (Get-FileHash -LiteralPath $parameterArtifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ([string]$parameterProfile.effective_profile_id -cne [string]$parameterDefaults.selection.effective_profile_id) {
+    throw "KSTOCK manifest/site effective parameter profile mismatch."
+}
+if ([string]$parameterProfile.shortterm_profile_fingerprint -cne [string]$parameterDefaults.selection.shortterm_profile_fingerprint) {
+    throw "KSTOCK manifest/site shortterm profile fingerprint mismatch."
+}
+if ([string]$parameterProfile.public_artifact_sha256 -cne $parameterArtifactHash) {
+    throw "KSTOCK manifest/site parameter artifact hash mismatch."
+}
 if ($null -eq $manifest.simulation_replay -or [string]$manifest.simulation_replay.base_id -cne [string]$simulationSummary.meta.base_id) {
     throw "KSTOCK static bundle must publish the verified full-universe simulation replay."
 }
 $runtimePolicy = $null
 if ($VerifyRuntimeSimulation.IsPresent) {
-    $runtimeSummaryEnvelope = Invoke-RestMethod `
-        -Uri ($PublicApiBase.TrimEnd("/") + "/api/simulation/shortterm/summary?window=1m&industry=all&top_n=5") `
-        -TimeoutSec 600
-    $runtimeGridEnvelope = Invoke-RestMethod `
-        -Uri ($PublicApiBase.TrimEnd("/") + "/api/simulation/shortterm/weight-grid?window=3m") `
-        -TimeoutSec 1800
+    $runtimeWeights = $parameterDefaults.shortterm.score.outer
+    $runtimeSummaryUri = ($PublicApiBase.TrimEnd("/") + "/api/simulation/shortterm/summary?window=1m&industry=all&top_n=5&score_preset=custom&rs_weight={0}&chart_weight={1}&quality_weight={2}") -f `
+        ([Convert]::ToString([double]$runtimeWeights.rs, [Globalization.CultureInfo]::InvariantCulture)), `
+        ([Convert]::ToString([double]$runtimeWeights.pattern, [Globalization.CultureInfo]::InvariantCulture)), `
+        ([Convert]::ToString([double]$runtimeWeights.quality, [Globalization.CultureInfo]::InvariantCulture))
+    $runtimeSummaryEnvelope = Invoke-RestMethod -Uri $runtimeSummaryUri -TimeoutSec 600
     $runtimeSummary = if ($null -ne $runtimeSummaryEnvelope.data) { $runtimeSummaryEnvelope.data } else { $runtimeSummaryEnvelope }
-    $runtimeGrid = if ($null -ne $runtimeGridEnvelope.data) { $runtimeGridEnvelope.data } else { $runtimeGridEnvelope }
-    if ([string]$runtimeSummary.meta.base_id -cne [string]$runtimeGrid.meta.base_id) {
-        throw "KSTOCK runtime simulation summary/grid base_id mismatch."
+    if ([string]$runtimeSummary.meta.base_id -cne [string]$simulationSummary.meta.base_id) {
+        throw "KSTOCK static/runtime daily simulation base_id mismatch."
     }
-    if ([string]$runtimeSummary.filters.window -cne "1m" -or [string]$runtimeGrid.window -cne "3m") {
-        throw "KSTOCK runtime must use 1m display summary and 3m automatic weight selection."
+    if ([string]$runtimeSummary.filters.window -cne "1m" -or [string]$runtimeSummary.filters.score_preset -cne "custom") {
+        throw "KSTOCK runtime simulation must use the current 1m effective profile."
     }
-    if ($runtimeGrid.promotion_eligible -ne $false) {
-        throw "KSTOCK runtime simulation must disclose that current-core replay is not promotion eligible."
-    }
-    if ([string]$runtimeGrid.meta.base_id -cne [string]$candidateWeightPolicy.meta.base_id) {
-        throw "KSTOCK static/runtime 3m weight policy base_id mismatch."
-    }
-    if ([int]$runtimeGrid.meta.universe_count -ne [int]$manifest.common_universe_count) {
-        throw "KSTOCK runtime 3m weight universe count does not match the common universe."
-    }
-    if ([string]$runtimeGrid.meta.membership_fingerprint -cne [string]$candidateWeightPolicy.meta.membership_fingerprint) {
-        throw "KSTOCK static/runtime 3m membership fingerprint mismatch."
-    }
-    $runtimeSelected = @(
-        $runtimeGrid.results | Sort-Object `
-            @{ Expression = { [double]$_.metrics.cumulative_return_pct }; Descending = $true }, `
-            @{ Expression = { [double]$_.metrics.max_drawdown_pct }; Descending = $true }, `
-            @{ Expression = { [double]$_.metrics.average_trade_return_pct }; Descending = $true }, `
-            @{ Expression = { [double]$_.metrics.win_rate_pct }; Descending = $true }, `
-            @{ Expression = { [double]$_.metrics.trade_count }; Descending = $true }
-    ) | Select-Object -First 1
-    if ($null -eq $runtimeSelected) {
-        throw "KSTOCK runtime 3m weight grid is empty."
+    if ([int]$runtimeSummary.meta.universe_count -ne [int]$manifest.common_universe_count) {
+        throw "KSTOCK runtime daily simulation universe count does not match the public bundle."
     }
     foreach ($field in @("rs", "pattern", "quality")) {
-        if ([double]$runtimeSelected.weights.$field -ne [double]$candidateWeightPolicy.selected_weights.$field) {
-            throw "KSTOCK static/runtime selected weight mismatch: $field"
+        $summaryField = if ($field -ceq "pattern") { "chart" } else { $field }
+        if ([double]$runtimeSummary.filters.score_weights.$summaryField -ne [double]$runtimeWeights.$field) {
+            throw "KSTOCK runtime simulation effective profile mismatch: $field"
         }
     }
     $runtimePolicy = [ordered]@{
-        base_id = [string]$runtimeGrid.meta.base_id
+        base_id = [string]$runtimeSummary.meta.base_id
         display_window = [string]$runtimeSummary.filters.window
-        weight_selection_window = [string]$runtimeGrid.window
-        universe_count = [int]$runtimeGrid.meta.universe_count
-        membership_fingerprint = [string]$runtimeGrid.meta.membership_fingerprint
-        selected_weights = $runtimeSelected.weights
-        promotion_eligible = [bool]$runtimeGrid.promotion_eligible
-        grid_result_count = @($runtimeGrid.results).Count
+        universe_count = [int]$runtimeSummary.meta.universe_count
+        membership_fingerprint = [string]$runtimeSummary.meta.membership_fingerprint
+        effective_profile_id = [string]$parameterDefaults.selection.effective_profile_id
+        effective_weights = $runtimeWeights
+        research_grid_requested = $false
     }
 }
 $previewUrl = "http://{0}:{1}" -f $HostAddress, $Port
@@ -259,6 +253,16 @@ foreach ($verifiedRoute in ($verifiedRoutes | Select-Object -Unique)) {
     }
 }
 
+$browserVerificationOutput = & $pythonPath $browserVerifyScript `
+    --base-url $previewUrl `
+    --data-root $publicDataRoot
+$browserVerificationExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($browserVerificationExitCode -ne 0) {
+    $browserVerificationError = [string]($browserVerificationOutput | Select-Object -Last 1)
+    throw "KSTOCK browser behavior verification failed. exit_code=$browserVerificationExitCode detail=$browserVerificationError"
+}
+$browserVerification = $browserVerificationOutput | Select-Object -Last 1 | ConvertFrom-Json
+
 $gitBranch = ""
 $gitCommit = ""
 $workspaceDirty = $false
@@ -286,6 +290,7 @@ $state = [ordered]@{
     bundle_source = $bundleSource
     bundle_sync_warning = $bundleSyncWarning
     verified_routes = @($verifiedRoutes | Select-Object -Unique)
+    browser_verification = $browserVerification
     static_policy = $staticPolicy
     runtime_policy = $runtimePolicy
 }

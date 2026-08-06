@@ -22,12 +22,20 @@ from domains.risk.premarket_parameter_policy import (  # noqa: E402
     load_premarket_parameter_config,
 )
 from domains.strategy_parameters.runtime_profile import (  # noqa: E402
+    build_runtime_profile_from_harness,
     validate_runtime_profile,
+)
+from domains.strategy_parameters.selection_artifact import (  # noqa: E402
+    load_reusable_weekly_report,
 )
 
 
 DEFAULT_OUTPUT = ROOT / "public-web" / "public" / "data" / "parameter-defaults.json"
 DEFAULT_RUNTIME_PROFILE = ROOT / "cache" / "active_trading_parameter_profile.json"
+DEFAULT_HARNESS_REPORT = ROOT / "cache" / "trading_parameter_harness_latest.json"
+DEFAULT_PROMOTION_ARTIFACT = ROOT / "cache" / "trading_parameter_promotion_latest.json"
+DEFAULT_HARNESS_INPUT = ROOT / "cache" / "trading_parameter_harness_input.json"
+DEFAULT_SHORTTERM_BASE = ROOT / "cache" / "public_shortterm_simulation_base.json"
 KST = ZoneInfo("Asia/Seoul")
 FORBIDDEN_PUBLIC_KEYS = {
     "account_equity_krw",
@@ -186,6 +194,52 @@ def _load_valid_runtime_profile(path: Path | None) -> dict[str, Any] | None:
         return None
 
 
+def _load_projected_weekly_profile(
+    *,
+    harness_report_path: Path | None,
+    promotion_artifact_path: Path | None,
+    harness_input_path: Path | None,
+    shortterm_base_path: Path | None,
+) -> dict[str, Any] | None:
+    paths = (
+        harness_report_path,
+        promotion_artifact_path,
+        harness_input_path,
+        shortterm_base_path,
+    )
+    if any(path is None for path in paths):
+        return None
+    now = datetime.now(KST)
+    report = load_reusable_weekly_report(
+        now=now,
+        harness_report_path=Path(harness_report_path),
+        promotion_artifact_path=Path(promotion_artifact_path),
+        harness_input_path=Path(harness_input_path),
+        shortterm_base_path=Path(shortterm_base_path),
+    )
+    if report is None:
+        return None
+    profile = build_runtime_profile_from_harness(
+        report,
+        session_date=now.date(),
+        generated_at=now,
+        source_report=str(Path(harness_report_path)),
+    )
+    profile["parameter_refresh_mode"] = "weekly_reused"
+    profile["weekly_search_date"] = str(
+        report.get("scheduler_weekly_search_date")
+        or report.get("scheduler_session_date")
+        or ""
+    )
+    try:
+        return validate_runtime_profile(
+            profile,
+            expected_session_date=now.date(),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
 def _apply_runtime_profile(
     payload: dict[str, Any],
     runtime_profile: dict[str, Any],
@@ -198,13 +252,22 @@ def _apply_runtime_profile(
     result["selection"] = {
         "requested_profile_id": str(shortterm.get("profile_id") or result["profile_id"]),
         "effective_profile_id": str(runtime_profile["profile_fingerprint"]),
+        "shortterm_profile_fingerprint": str(
+            runtime_profile["lanes"]["shortterm"]["profile_fingerprint"]
+        ),
+        "evidence_fingerprint": runtime_profile.get("evidence_fingerprint"),
+        "weekly_search_date": str(runtime_profile.get("weekly_search_date") or ""),
         "status": (
             "checked_in_fallback_automatically_applied"
             if runtime_profile.get("fallback_used")
             else "validated_runtime_profile_automatically_applied"
         ),
         "fallback_profile_id": result["profile_id"],
-        "source": "automatic_premarket_runtime_profile",
+        "source": (
+            "sealed_weekly_parameter_selection"
+            if runtime_profile.get("source_report")
+            else "automatic_premarket_runtime_profile"
+        ),
     }
     result["shortterm"]["score"] = {
         "rs": deepcopy(shortterm["rs_parameters"]),
@@ -253,9 +316,20 @@ def _apply_runtime_profile(
 def export_parameter_defaults(
     output_path: Path = DEFAULT_OUTPUT,
     runtime_profile_path: Path | None = None,
+    harness_report_path: Path | None = None,
+    promotion_artifact_path: Path | None = None,
+    harness_input_path: Path | None = None,
+    shortterm_base_path: Path | None = None,
 ) -> dict[str, Any]:
     payload = build_public_parameter_defaults()
     runtime_profile = _load_valid_runtime_profile(runtime_profile_path)
+    if runtime_profile is None:
+        runtime_profile = _load_projected_weekly_profile(
+            harness_report_path=harness_report_path,
+            promotion_artifact_path=promotion_artifact_path,
+            harness_input_path=harness_input_path,
+            shortterm_base_path=shortterm_base_path,
+        )
     if runtime_profile is not None:
         payload = _apply_runtime_profile(payload, runtime_profile)
     validate_public_parameter_defaults(payload)
@@ -273,11 +347,11 @@ def export_parameter_defaults(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument(
-        "--runtime-profile-path",
-        type=Path,
-        default=None,
-    )
+    parser.add_argument("--runtime-profile-path", type=Path, default=None)
+    parser.add_argument("--harness-report-path", type=Path, default=None)
+    parser.add_argument("--promotion-artifact-path", type=Path, default=None)
+    parser.add_argument("--harness-input-path", type=Path, default=None)
+    parser.add_argument("--shortterm-base-path", type=Path, default=None)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -293,6 +367,10 @@ def main() -> int:
         export_parameter_defaults(
             output_path,
             runtime_profile_path=args.runtime_profile_path,
+            harness_report_path=args.harness_report_path,
+            promotion_artifact_path=args.promotion_artifact_path,
+            harness_input_path=args.harness_input_path,
+            shortterm_base_path=args.shortterm_base_path,
         )
     print(output_path)
     return 0

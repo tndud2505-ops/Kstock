@@ -45,6 +45,7 @@ _PRESERVED_PUBLIC_EVENT_FIELDS = (
     "event_payload",
 )
 _PUBLIC_RESEARCH_SCORE_SOURCE = "public_3m_research_replay"
+_RUNTIME_PROFILE_SCORE_SOURCE = "sealed_trading_parameter_profile"
 _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
     "derived_unverified_scored",
@@ -131,6 +132,23 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
     payload = _fetch_json(api_base, _WEIGHT_GRID_ENDPOINT, max(timeout, 1800))
     if not isinstance(payload, dict) or payload.get("window") != "3m":
         raise RuntimeError("candidate weight grid API returned an invalid payload")
+    scan = _fetch_json(api_base, "/api/scan/snapshot", max(timeout, 60))
+    rows = scan.get("rows") if isinstance(scan, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("candidate weight grid validation scan is missing")
+    expected_universe_codes = {
+        str(row.get("code") or "")
+        for row in rows
+        if isinstance(row, dict) and str(row.get("code") or "")
+    }
+    if len(expected_universe_codes) != len(rows):
+        raise RuntimeError("candidate weight grid validation scan codes are invalid")
+    payload = dict(payload)
+    payload["artifact_generated_at"] = datetime.now(timezone.utc).isoformat()
+    policy = _build_candidate_weight_policy(
+        payload,
+        expected_universe_codes=expected_universe_codes,
+    )
     path = _weight_grid_cache_path(project_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
@@ -142,7 +160,15 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
-    return {"ok": True, "source": _WEIGHT_GRID_ENDPOINT, "output": str(path)}
+    return {
+        "ok": True,
+        "source": _WEIGHT_GRID_ENDPOINT,
+        "output": str(path),
+        "policy_id": policy["policy_id"],
+        "base_id": policy["meta"]["base_id"],
+        "universe_count": policy["meta"]["universe_count"],
+        "membership_fingerprint": policy["meta"]["membership_fingerprint"],
+    }
 
 
 def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[str, Any] | None:
@@ -197,16 +223,38 @@ def _normalized_policy_weights(policy: dict[str, Any]) -> dict[str, float]:
     }
 
 
-def _apply_candidate_weight_policy_to_scan(
+def _runtime_profile_weights(parameter_defaults: dict[str, Any]) -> dict[str, float]:
+    try:
+        outer = parameter_defaults["shortterm"]["score"]["outer"]
+        weights = {
+            "rs": float(outer["rs"]),
+            "pattern": float(outer["pattern"]),
+            "quality": float(outer["quality"]),
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("parameter defaults runtime score weights are invalid") from exc
+    if any(not math.isfinite(value) or value < 0 or value > 100 for value in weights.values()):
+        raise RuntimeError("parameter defaults runtime score weights are outside 0..100")
+    if abs(sum(weights.values()) - 100.0) > 0.001:
+        raise RuntimeError("parameter defaults runtime score weights must sum to 100")
+    return weights
+
+
+def _apply_runtime_profile_to_scan(
     scan: dict[str, Any],
-    policy: dict[str, Any],
+    parameter_defaults: dict[str, Any],
 ) -> dict[str, Any]:
     rows = scan.get("rows")
     if not isinstance(rows, list):
         raise RuntimeError("scan snapshot has no rows list")
-    weights = _normalized_policy_weights(policy)
+    weights = _runtime_profile_weights(parameter_defaults)
     weights_model = RecommendationWeights(**weights)
-    policy_id = str(policy.get("policy_id") or "")
+    selection = parameter_defaults.get("selection")
+    if not isinstance(selection, dict):
+        raise RuntimeError("parameter defaults selection is missing")
+    profile_id = str(selection.get("effective_profile_id") or "")
+    if not profile_id.strip():
+        raise RuntimeError("parameter defaults effective runtime profile ID is invalid")
     applied_at = datetime.now(timezone.utc).isoformat()
     applied_rows: list[dict[str, Any]] = []
     for raw_row in rows:
@@ -220,7 +268,6 @@ def _apply_candidate_weight_policy_to_scan(
             weights=weights_model,
             anomaly_risk_penalty=row.get("anomaly_risk_penalty"),
         )
-
         row["reason"] = build_reason(
             SimpleNamespace(
                 signal_state=str(row.get("signal_state") or ""),
@@ -235,10 +282,16 @@ def _apply_candidate_weight_policy_to_scan(
             )
         )
         row["signal_reasons"] = row["reason"].split(" / ")
-        row["candidate_score_weights"] = dict(weights)
-        row["candidate_score_source"] = _PUBLIC_RESEARCH_SCORE_SOURCE
-        row["candidate_weight_policy_id"] = policy_id
-        row["candidate_weight_window"] = "3m"
+        for stale_field in (
+            "candidate_score_weights",
+            "candidate_score_source",
+            "candidate_weight_policy_id",
+            "candidate_weight_window",
+        ):
+            row.pop(stale_field, None)
+        row["score_profile_weights"] = dict(weights)
+        row["score_profile_source"] = _RUNTIME_PROFILE_SCORE_SOURCE
+        row["score_profile_id"] = profile_id
         applied_rows.append(row)
     applied_rows.sort(key=lambda row: float(row.get("total_score") or 0.0), reverse=True)
     for rank, row in enumerate(applied_rows, start=1):
@@ -252,17 +305,23 @@ def _apply_candidate_weight_policy_to_scan(
         "snapshot_age_minutes",
         "snapshot_stale_delta_minutes",
         "snapshot_stale_guard_active",
+        "candidate_score_weights",
+        "candidate_score_weights_applied_at",
+        "candidate_score_source",
+        "candidate_weight_policy_id",
+        "candidate_weight_window",
     ):
         snapshot.pop(runtime_field, None)
     snapshot.update(
         {
             "weights": dict(weights),
-            "candidate_score_weights": dict(weights),
-            "candidate_score_weights_applied_at": applied_at,
-            "candidate_score_source": _PUBLIC_RESEARCH_SCORE_SOURCE,
-            "candidate_weight_policy_id": policy_id,
-            "candidate_weight_window": "3m",
-            "membership_fingerprint": policy.get("meta", {}).get("membership_fingerprint"),
+            "score_profile_weights": dict(weights),
+            "score_profile_applied_at": applied_at,
+            "score_profile_source": _RUNTIME_PROFILE_SCORE_SOURCE,
+            "score_profile_id": profile_id,
+            "membership_fingerprint": _membership_fingerprint(
+                {str(row.get("code") or "") for row in applied_rows}
+            ),
         }
     )
     applied_scan["snapshot"] = snapshot
@@ -347,14 +406,25 @@ def _assert_simulation_contract(
             raise RuntimeError("public simulation entry must occur after its signal date")
 
 
-def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set[str]) -> dict[str, Any]:
-    expected_universe_count = len(expected_universe_codes)
+def _build_candidate_weight_policy(
+    payload: Any,
+    *,
+    expected_universe_codes: set[str] | None,
+) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise RuntimeError("candidate weight grid must be an object")
     meta = payload.get("meta")
     results = payload.get("results")
     if payload.get("window") != "3m" or not isinstance(meta, dict) or not isinstance(results, list):
         raise RuntimeError("candidate weight grid must use the 3m window")
+    meta_universe_count = meta.get("universe_count")
+    if isinstance(meta_universe_count, bool) or not isinstance(meta_universe_count, int) or meta_universe_count <= 0:
+        raise RuntimeError("candidate weight grid metadata mismatch: universe_count")
+    expected_universe_count = (
+        len(expected_universe_codes)
+        if expected_universe_codes is not None
+        else meta_universe_count
+    )
     anomaly_history_mode = str(meta.get("anomaly_history_mode") or "")
     if anomaly_history_mode not in _SUPPORTED_ANOMALY_HISTORY_MODES:
         raise RuntimeError("candidate weight grid metadata mismatch: anomaly_history_mode")
@@ -397,7 +467,10 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
     }
     evaluated: list[dict[str, Any]] = []
     seen_keys: set[tuple[float, float, float]] = set()
-    if meta.get("membership_fingerprint") != _membership_fingerprint(expected_universe_codes):
+    if (
+        expected_universe_codes is not None
+        and meta.get("membership_fingerprint") != _membership_fingerprint(expected_universe_codes)
+    ):
         raise RuntimeError("candidate weight grid membership fingerprint does not match scanner codes")
     metric_fields = (
         "cumulative_return_pct",
@@ -450,7 +523,17 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
         reverse=True,
     )
     selected = evaluated[0]
-    generated_at_dt = datetime.now(timezone.utc)
+    artifact_generated_at = payload.get("artifact_generated_at")
+    if artifact_generated_at:
+        try:
+            generated_at_dt = datetime.fromisoformat(str(artifact_generated_at).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise RuntimeError("candidate weight grid artifact_generated_at is invalid") from exc
+        if generated_at_dt.tzinfo is None:
+            raise RuntimeError("candidate weight grid artifact_generated_at must be timezone-aware")
+        generated_at_dt = generated_at_dt.astimezone(timezone.utc)
+    else:
+        generated_at_dt = datetime.now(timezone.utc)
     generated_at = generated_at_dt.isoformat()
     session_date = generated_at_dt.astimezone(_KST).date().isoformat()
     identity = {
@@ -611,14 +694,8 @@ def export_bundle(
         weight_grid = load_weight_grid()
         candidate_weight_policy = _build_candidate_weight_policy(
             weight_grid,
-            expected_universe_codes=expected_universe_codes,
+            expected_universe_codes=None,
         )
-        scan = _apply_candidate_weight_policy_to_scan(
-            scan,
-            candidate_weight_policy,
-        )
-        rows = scan["rows"]
-        _json_write(staging / "scan-snapshot.json", scan)
         weight_policy_path = staging / "candidate-weight-policy.json"
         _json_write(weight_policy_path, candidate_weight_policy)
         parameter_defaults_path = staging / "parameter-defaults.json"
@@ -627,7 +704,22 @@ def export_bundle(
             runtime_profile_path=(
                 project_root / "cache" / "active_trading_parameter_profile.json"
             ),
+            harness_report_path=(
+                project_root / "cache" / "trading_parameter_harness_latest.json"
+            ),
+            promotion_artifact_path=(
+                project_root / "cache" / "trading_parameter_promotion_latest.json"
+            ),
+            harness_input_path=(
+                project_root / "cache" / "trading_parameter_harness_input.json"
+            ),
+            shortterm_base_path=(
+                project_root / "cache" / "public_shortterm_simulation_base.json"
+            ),
         )
+        scan = _apply_runtime_profile_to_scan(scan, parameter_defaults)
+        rows = scan["rows"]
+        _json_write(staging / "scan-snapshot.json", scan)
 
         endpoint_files = {
             "/api/anomaly/summary": "anomaly-summary.json",
@@ -648,7 +740,7 @@ def export_bundle(
                 "bytes": parameter_defaults_path.stat().st_size,
             },
         ]
-        selected_weights = _normalized_policy_weights(candidate_weight_policy)
+        selected_weights = _runtime_profile_weights(parameter_defaults)
         simulation_endpoint = "/api/simulation/shortterm/summary?" + urlencode(
             {
                 "window": "1m",
@@ -678,7 +770,7 @@ def export_bundle(
         replay_meta = simulation_replay.get("meta")
         replay_base_id = str(simulation_replay.get("base_id") or "")
         if (
-            int(simulation_replay.get("schema_version") or 0) != 4
+            int(simulation_replay.get("schema_version") or 0) != 5
             or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
             or not isinstance(replay_meta, dict)
         ):
@@ -698,6 +790,8 @@ def export_bundle(
                 "universe_count": replay_meta.get("universe_count"),
                 "snapshot_scanned_at": replay_meta.get("snapshot_scanned_at"),
                 "replay_count": len(simulation_replay.get("replays") or []),
+                "rs_component_row_count": replay_meta.get("rs_component_row_count"),
+                "rs_component_coverage_ratio": replay_meta.get("rs_component_coverage_ratio"),
                 "replay_row_count": sum(
                     len(item.get("rows") or [])
                     for item in simulation_replay.get("replays") or []
@@ -730,8 +824,6 @@ def export_bundle(
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
         if not isinstance(simulation_summary_meta, dict):
             raise RuntimeError("public simulation summary metadata is missing")
-        if simulation_summary_meta.get("base_id") != candidate_weight_policy["meta"].get("base_id"):
-            raise RuntimeError("public simulation summary and 3m weight policy base_id differ")
         for field in (
             "base_id",
             "membership_fingerprint",
@@ -752,13 +844,13 @@ def export_bundle(
             expected_universe_codes=expected_universe_codes,
             expected_weights=selected_weights,
             expected_anomaly_history_mode=str(
-                candidate_weight_policy["meta"]["anomaly_history_mode"]
+                simulation_summary_meta["anomaly_history_mode"]
             ),
             expected_anomaly_scoring_version=str(
-                candidate_weight_policy["meta"]["anomaly_scoring_version"]
+                simulation_summary_meta["anomaly_scoring_version"]
             ),
             expected_anomaly_history_row_count=int(
-                candidate_weight_policy["meta"]["anomaly_history_row_count"]
+                simulation_summary_meta["anomaly_history_row_count"]
             ),
         )
         if stock_detail_limit < len(rows):
@@ -957,7 +1049,10 @@ def export_bundle(
                     "fees_slippage_included": False,
                     "research_only": True,
                     "live_authority": False,
-                    "research_display_weights": selected_weights,
+                    "research_display_weights": _normalized_policy_weights(candidate_weight_policy),
+                    "research_artifact_base_id": candidate_weight_policy["meta"]["base_id"],
+                    "research_artifact_generated_at": candidate_weight_policy["generated_at"],
+                    "effective_profile_weights": selected_weights,
                     "candidate_score_source": _PUBLIC_RESEARCH_SCORE_SOURCE,
                     "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
                     "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
@@ -969,8 +1064,20 @@ def export_bundle(
                     "effective_profile_id": parameter_defaults["selection"][
                         "effective_profile_id"
                     ],
+                    "shortterm_profile_fingerprint": parameter_defaults[
+                        "selection"
+                    ].get("shortterm_profile_fingerprint"),
+                    "evidence_fingerprint": parameter_defaults["selection"].get(
+                        "evidence_fingerprint"
+                    ),
+                    "weekly_search_date": parameter_defaults["selection"].get(
+                        "weekly_search_date"
+                    ),
                     "selection_status": parameter_defaults["selection"]["status"],
                     "public_artifact": "data/parameter-defaults.json",
+                    "public_artifact_sha256": artifact_hashes[
+                        "data/parameter-defaults.json"
+                    ]["sha256"],
                     "account_values_included": False,
                     "live_order_controls_included": False,
                 },

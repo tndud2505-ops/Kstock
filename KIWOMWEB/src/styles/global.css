@@ -16028,7 +16028,7 @@ a.anomaly-hub-stock-link:hover strong {
 
 .anomaly-formula-editor {
   display: grid;
-  grid-template-columns: minmax(14rem, 1.15fr) minmax(11rem, 0.8fr) minmax(16rem, 1.2fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0;
 }
 
@@ -16072,6 +16072,19 @@ a.anomaly-hub-stock-link:hover strong {
 .anomaly-simulation-select-row strong { color: var(--text); font-size: 0.72rem; font-weight: 760; }
 .anomaly-period-total { padding-top: 0.48rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .anomaly-period-total strong { color: var(--accent-strong); font-size: 0.72rem; white-space: nowrap; }
+.anomaly-weight-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.48rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.anomaly-weight-total strong { color: var(--accent-strong); font-size: 0.72rem; text-align: right; }
 .anomaly-fixed-settings { display: grid; gap: 0; margin: 0; }
 .anomaly-fixed-settings > div {
   display: flex;
@@ -16084,6 +16097,14 @@ a.anomaly-hub-stock-link:hover strong {
 .anomaly-fixed-settings dt { color: var(--muted); }
 .anomaly-fixed-settings dd { margin: 0; color: var(--text); font-weight: 740; text-align: right; }
 .anomaly-section-note { margin: 0; }
+.anomaly-fixed-settings-inline {
+  margin: 0;
+  padding-top: 0.48rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
 .anomaly-simulation-select-row {
   display: grid;
   grid-template-columns: minmax(7.5rem, auto) minmax(7rem, 1fr);
@@ -16104,6 +16125,7 @@ a.anomaly-hub-stock-link:hover strong {
 .anomaly-formula-preview { display: grid; gap: 0.18rem; padding-top: 0.55rem; border-top: 1px solid var(--line); }
 .anomaly-formula-preview span { color: var(--muted); font-size: 0.66rem; }
 .anomaly-formula-preview strong { color: var(--text); font-size: 0.72rem; line-height: 1.5; }
+.anomaly-formula-preview small { color: var(--muted); font-size: 0.66rem; line-height: 1.45; }
 
 .anomaly-simulation-settings {
   margin-top: 0.35rem;
@@ -16158,5 +16180,7 @@ a.anomaly-hub-stock-link:hover strong {
     gap: 0.2rem;
   }
   .anomaly-simulation-select-row { grid-template-columns: 1fr; }
-  .anomaly-period-total { align-items: flex-start; flex-direction: column; gap: 0.15rem; }
+  .anomaly-period-total,
+  .anomaly-weight-total { align-items: flex-start; flex-direction: column; gap: 0.15rem; }
+  .anomaly-weight-total strong { text-align: left; }
 }

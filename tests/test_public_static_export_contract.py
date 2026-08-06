@@ -168,6 +168,9 @@ def _simulation_summary_fixture(
         "anomaly_history_row_count": (
             12 if anomaly_history_mode == "derived_unverified_scored" else 0
         ),
+        "replay_row_count": universe_count,
+        "rs_component_row_count": universe_count,
+        "rs_component_coverage_ratio": 1.0,
         "snapshot_scanned_at": scanned_at,
         "simulation_filter_version": 3,
         "raw_row_count": universe_count,
@@ -270,7 +273,7 @@ def _simulation_base_fixture(
             for code in codes
         ]
     return {
-        "schema_version": 4,
+        "schema_version": 5,
         "base_id": meta["base_id"],
         "max_window": "1y",
         "meta": meta,
@@ -294,6 +297,8 @@ def _simulation_base_fixture(
                         "total_score": 50.0,
                         "pattern_score": 40.0,
                         "rs_score": 70.0,
+                        "rs_gap": 10.0,
+                        "similarity": 0.5,
                         "quality_score": 60.0,
                         "gap20": 1.5,
                         "gap60": 2.0,
@@ -449,12 +454,13 @@ def _write_static_fixture(
     scanner_as_of = (now - timedelta(hours=scanner_age_hours)).isoformat()
     longterm_as_of = (now - timedelta(days=longterm_age_days)).isoformat()
     codes = ("000001", "000002")
+    parameter_defaults = build_public_parameter_defaults()
     candidate_weight_policy = _candidate_weight_policy_fixture(
         scanner_as_of,
         codes,
         anomaly_history_mode=anomaly_history_mode,
     )
-    applied_weights = dict(candidate_weight_policy["selected_weights"])
+    applied_weights = dict(parameter_defaults["shortterm"]["score"]["outer"])
     rows = [
         {
             "code": code,
@@ -475,10 +481,9 @@ def _write_static_fixture(
             "pattern_score": 20 + index,
             "signal_reasons": ["validated fixture reason"],
             "rank": index,
-            "candidate_score_weights": applied_weights,
-            "candidate_score_source": "public_3m_research_replay",
-            "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
-            "candidate_weight_window": "3m",
+            "score_profile_weights": applied_weights,
+            "score_profile_source": "sealed_trading_parameter_profile",
+            "score_profile_id": parameter_defaults["selection"]["effective_profile_id"],
         }
         for index, code in enumerate(codes, start=1)
     ]
@@ -497,11 +502,10 @@ def _write_static_fixture(
                 "universe_total": len(rows),
                 "snapshot_is_stale": scanner_is_stale,
                 "weights": applied_weights,
-                "candidate_score_weights": applied_weights,
-                "candidate_score_weights_applied_at": scanner_as_of,
-                "candidate_score_source": "public_3m_research_replay",
-                "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
-                "candidate_weight_window": "3m",
+                "score_profile_weights": applied_weights,
+                "score_profile_applied_at": scanner_as_of,
+                "score_profile_source": "sealed_trading_parameter_profile",
+                "score_profile_id": parameter_defaults["selection"]["effective_profile_id"],
                 "membership_fingerprint": candidate_weight_policy["meta"]["membership_fingerprint"],
             },
             "filters": {},
@@ -552,7 +556,7 @@ def _write_static_fixture(
     _write_json(data_root / "candidate-weight-policy.json", candidate_weight_policy)
     _write_json(
         data_root / "parameter-defaults.json",
-        build_public_parameter_defaults(),
+        parameter_defaults,
     )
     simulation_base = _simulation_base_fixture(
         scanner_as_of,
@@ -564,13 +568,15 @@ def _write_static_fixture(
     _write_json(replay_path, simulation_base)
     replay_descriptor = {
         **_file_descriptor(replay_path, replay_public_path),
-        "schema_version": 4,
+        "schema_version": 5,
         "base_id": simulation_meta["base_id"],
         "membership_fingerprint": simulation_meta["membership_fingerprint"],
         "universe_count": len(codes),
         "snapshot_scanned_at": scanner_as_of,
         "replay_count": len(codes),
         "replay_row_count": len(codes),
+        "rs_component_row_count": len(codes),
+        "rs_component_coverage_ratio": 1.0,
         "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
     }
 
@@ -651,6 +657,9 @@ def _write_static_fixture(
             "research_only": True,
             "live_authority": False,
             "research_display_weights": candidate_weight_policy["selected_weights"],
+            "research_artifact_base_id": candidate_weight_policy["meta"]["base_id"],
+            "research_artifact_generated_at": candidate_weight_policy["generated_at"],
+            "effective_profile_weights": applied_weights,
             "candidate_score_source": "public_3m_research_replay",
             "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
             "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
@@ -671,6 +680,31 @@ def _write_static_fixture(
         )
     }
     artifact_hashes[replay_public_path] = _file_descriptor(replay_path, replay_public_path)
+    parameter_defaults = json.loads(
+        (data_root / "parameter-defaults.json").read_text(encoding="utf-8")
+    )
+    deployment_contract["parameter_profile"] = {
+        "schema_version": parameter_defaults["schema_version"],
+        "profile_id": parameter_defaults["profile_id"],
+        "config_fingerprint": parameter_defaults["config_fingerprint"],
+        "effective_profile_id": parameter_defaults["selection"]["effective_profile_id"],
+        "shortterm_profile_fingerprint": parameter_defaults["selection"].get(
+            "shortterm_profile_fingerprint"
+        ),
+        "evidence_fingerprint": parameter_defaults["selection"].get(
+            "evidence_fingerprint"
+        ),
+        "weekly_search_date": parameter_defaults["selection"].get(
+            "weekly_search_date"
+        ),
+        "selection_status": parameter_defaults["selection"]["status"],
+        "public_artifact": "data/parameter-defaults.json",
+        "public_artifact_sha256": artifact_hashes["data/parameter-defaults.json"][
+            "sha256"
+        ],
+        "account_values_included": False,
+        "live_order_controls_included": False,
+    }
     _write_json(
         data_root / "manifest.json",
         {
@@ -920,7 +954,7 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     simulation_summary = _simulation_summary_fixture(scanned_at, codes)
     simulation_meta = simulation_summary["meta"]
     simulation_base = {
-        "schema_version": 4,
+        "schema_version": 5,
         "base_id": simulation_meta["base_id"],
         "max_window": "1y",
         "meta": simulation_meta,
@@ -944,6 +978,8 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
                         "total_score": 50.0,
                         "pattern_score": 40.0,
                         "rs_score": 70.0,
+                        "rs_gap": 10.0,
+                        "similarity": 0.5,
                         "quality_score": 60.0,
                         "gap20": 1.5,
                         "gap60": 2.0,
@@ -1110,7 +1146,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     )
     simulation_meta = simulation_summary["meta"]
     simulation_base = {
-        "schema_version": 4,
+        "schema_version": 5,
         "base_id": simulation_meta["base_id"],
         "max_window": "1y",
         "meta": simulation_meta,
@@ -1134,6 +1170,8 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
                         "total_score": 50.0,
                         "pattern_score": 40.0,
                         "rs_score": 70.0,
+                        "rs_gap": 10.0,
+                        "similarity": 0.5,
                         "quality_score": 60.0,
                         "gap20": 1.5,
                         "gap60": 2.0,
@@ -1178,6 +1216,13 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             return {"code": endpoint.rsplit("/", 1)[-1]}
         raise AssertionError(f"unexpected endpoint: {endpoint}")
 
+    research_grid = _weight_grid_fixture(
+        "2025-06-29T18:00:00+09:00",
+        ("100001", "100002", "100003"),
+        anomaly_history_mode=anomaly_history_mode,
+    )
+    research_grid["meta"]["base_id"] = "b" * 64
+
     original_fetch = module._fetch_json
     original_validate = module.validate_public_data
     module._fetch_json = fake_fetch
@@ -1196,11 +1241,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             progress_every=1,
             allow_in_place_fallback=False,
             simulation_replay_loader=lambda: simulation_base,
-            weight_grid_loader=lambda: _weight_grid_fixture(
-                scanned_at,
-                codes,
-                anomaly_history_mode=anomaly_history_mode,
-            ),
+            weight_grid_loader=lambda: research_grid,
         )
     finally:
         module._fetch_json = original_fetch
@@ -1216,6 +1257,8 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     )
     candidate_policy = result["manifest"]["candidate_weight_policy"]
     assert candidate_policy["meta"]["anomaly_history_mode"] == anomaly_history_mode
+    assert candidate_policy["meta"]["universe_count"] == 3
+    assert candidate_policy["meta"]["base_id"] != simulation_meta["base_id"]
     assert candidate_policy["limitations"]["historical_anomaly_scoring_included"] is True
     assert result["manifest"]["simulation_provenance"]["anomaly_history_mode"] == anomaly_history_mode
     assert (
@@ -1224,7 +1267,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     )
 
 
-def test_candidate_weight_policy_reweights_and_reranks_the_shared_scan() -> None:
+def test_runtime_profile_reweights_scan_without_applying_research_candidate() -> None:
     exporter_spec = importlib.util.spec_from_file_location("public_static_weight_application_test", PYTHON_EXPORT_SCRIPT)
     assert exporter_spec is not None and exporter_spec.loader is not None
     exporter = importlib.util.module_from_spec(exporter_spec)
@@ -1251,7 +1294,11 @@ def test_candidate_weight_policy_reweights_and_reranks_the_shared_scan() -> None
                     "trade_count": 5.0,
                 }
             )
-    policy = exporter._build_candidate_weight_policy(grid, expected_universe_codes=set(codes))
+    research_policy = exporter._build_candidate_weight_policy(
+        grid,
+        expected_universe_codes=set(codes),
+    )
+    parameter_defaults = build_public_parameter_defaults()
     scan = {
         "snapshot": {"scanned_at": scanned_at, "total_scanned": 2},
         "rows": [
@@ -1274,29 +1321,36 @@ def test_candidate_weight_policy_reweights_and_reranks_the_shared_scan() -> None
         ],
     }
 
-    applied = exporter._apply_candidate_weight_policy_to_scan(
-        scan,
-        policy,
-    )
+    applied = exporter._apply_runtime_profile_to_scan(scan, parameter_defaults)
 
-    assert policy["selected_weights"] == {"rs": 30.0, "pattern": 60.0, "quality": 10.0}
-    assert [row["code"] for row in applied["rows"]] == ["000002", "000001"]
-    assert [row["total_score"] for row in applied["rows"]] == [60.0, 30.0]
+    assert research_policy["selected_weights"] == {"rs": 30.0, "pattern": 60.0, "quality": 10.0}
+    assert parameter_defaults["shortterm"]["score"]["outer"] == {
+        "rs": 50.0,
+        "pattern": 35.0,
+        "quality": 15.0,
+    }
+    assert [row["code"] for row in applied["rows"]] == ["000001", "000002"]
+    assert [row["total_score"] for row in applied["rows"]] == [50.0, 35.0]
     for row in applied["rows"]:
-        assert "preclose_entry_score" not in row
-        assert "candidate_preclose_inputs" not in row
-        assert "candidate_preclose_context_source" not in row
-    assert applied["rows"][1]["reason"] == "NEUTRAL / TEST / RS 점수 100"
-    validator._validate_scan_weight_application(applied, candidate_weight_policy=policy, expected_universe_codes=set(codes))
+        assert "candidate_score_weights" not in row
+        assert row["score_profile_source"] == "sealed_trading_parameter_profile"
+    validator._validate_scan_weight_application(
+        applied,
+        parameter_defaults=parameter_defaults,
+        expected_universe_codes=set(codes),
+    )
 
     applied["rows"][0]["total_score"] = 69.0
     try:
-        validator._validate_scan_weight_application(applied, candidate_weight_policy=policy, expected_universe_codes=set(codes))
+        validator._validate_scan_weight_application(
+            applied,
+            parameter_defaults=parameter_defaults,
+            expected_universe_codes=set(codes),
+        )
     except validator.QualityError as exc:
-        assert "does not use the candidate policy" in str(exc)
+        assert "does not use the effective runtime profile" in str(exc)
     else:
-        raise AssertionError("candidate-policy score drift was not rejected")
-
+        raise AssertionError("runtime-profile score drift was not rejected")
 
 def test_weight_grid_cache_is_precomputed_and_loaded_without_export_api_call(tmp_path: Path) -> None:
     spec = importlib.util.spec_from_file_location("public_static_weight_grid_cache_test", PYTHON_EXPORT_SCRIPT)
@@ -1310,6 +1364,8 @@ def test_weight_grid_cache_is_precomputed_and_loaded_without_export_api_call(tmp
 
     def fake_fetch(_base: str, endpoint: str, _timeout: int):
         calls.append(endpoint)
+        if endpoint == "/api/scan/snapshot":
+            return {"rows": [{"code": code} for code in codes]}
         return payload
 
     original_fetch = module._fetch_json
@@ -1324,8 +1380,14 @@ def test_weight_grid_cache_is_precomputed_and_loaded_without_export_api_call(tmp
         module._fetch_json = original_fetch
 
     assert result["ok"] is True
-    assert calls == ["/api/simulation/shortterm/weight-grid?window=3m"]
-    assert module._load_cached_weight_grid(tmp_path) == payload
+    assert calls == [
+        "/api/simulation/shortterm/weight-grid?window=3m",
+        "/api/scan/snapshot",
+    ]
+    cached = module._load_cached_weight_grid(tmp_path)
+    artifact_generated_at = cached.pop("artifact_generated_at")
+    assert datetime.fromisoformat(artifact_generated_at).tzinfo is not None
+    assert cached == payload
 
 def test_public_research_weight_grid_is_stable_and_complete() -> None:
     spec = importlib.util.spec_from_file_location(
@@ -1408,7 +1470,7 @@ def test_candidate_weight_policy_id_is_stable_across_generation_times() -> None:
         simulation_summary=_simulation_summary_fixture(scanned_at, codes),
     )
 
-def test_candidate_weight_policy_requires_current_kst_session() -> None:
+def test_candidate_weight_policy_is_reusable_until_research_retention_expires() -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location("public_static_policy_freshness_test", validator_path)
     assert spec is not None and spec.loader is not None
@@ -1417,18 +1479,25 @@ def test_candidate_weight_policy_requires_current_kst_session() -> None:
     scanned_at = _iso_now()
     codes = ("000001", "000002")
     policy = _candidate_weight_policy_fixture(scanned_at, codes)
-    policy["session_date"] = (datetime.now(timezone(timedelta(hours=9))).date() - timedelta(days=1)).isoformat()
+    retained_at = datetime.now(timezone.utc) - timedelta(days=6)
+    policy["generated_at"] = retained_at.isoformat()
+    policy["session_date"] = retained_at.astimezone(
+        timezone(timedelta(hours=9))
+    ).date().isoformat()
 
+    validator._validate_candidate_weight_policy(policy)
+
+    expired_at = datetime.now(timezone.utc) - timedelta(hours=193)
+    policy["generated_at"] = expired_at.isoformat()
+    policy["session_date"] = expired_at.astimezone(
+        timezone(timedelta(hours=9))
+    ).date().isoformat()
     try:
-        validator._validate_candidate_weight_policy(
-            policy,
-            expected_universe_codes=set(codes),
-            simulation_summary=_simulation_summary_fixture(scanned_at, codes),
-        )
+        validator._validate_candidate_weight_policy(policy)
     except validator.QualityError as exc:
-        assert "current KST session" in str(exc)
+        assert "older than the research retention window" in str(exc)
     else:
-        raise AssertionError("stale KST candidate policy was accepted")
+        raise AssertionError("expired research policy was accepted")
 
 def test_public_refresh_wrapper_only_invokes_the_canonical_python_writer() -> None:
     refresh_script = REFRESH_SCRIPT.read_text(encoding="utf-8")

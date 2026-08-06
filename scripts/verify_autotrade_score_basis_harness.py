@@ -8,6 +8,7 @@ live orders, submit orders, or mutate broker/risk state.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -68,6 +69,94 @@ def fetch_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = N
 def fetch_text(url: str, *, timeout: int = 10) -> str:
     with urlopen(url, timeout=timeout) as response:
         return response.read().decode("utf-8", errors="replace")
+
+
+def _read_json_object(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"JSON object required: {path}")
+    return payload
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _unwrap_api_data(payload: dict[str, Any]) -> dict[str, Any]:
+    data = payload.get("data")
+    return data if isinstance(data, dict) else payload
+
+
+def verify_profile_parity(
+    *,
+    api_state: dict[str, Any],
+    active_profile_path: Path,
+    public_data_root: Path,
+) -> dict[str, Any]:
+    profile = _read_json_object(active_profile_path)
+    defaults_path = public_data_root / "parameter-defaults.json"
+    manifest_path = public_data_root / "manifest.json"
+    defaults = _read_json_object(defaults_path)
+    manifest = _read_json_object(manifest_path)
+    state = _unwrap_api_data(api_state)
+
+    runtime_fingerprint = str(profile.get("profile_fingerprint") or "")
+    shortterm_lane = ((profile.get("lanes") or {}).get("shortterm") or {})
+    shortterm_profile_fingerprint = str(
+        shortterm_lane.get("profile_fingerprint") or ""
+    )
+    expected_weights = ((shortterm_lane.get("profile") or {}).get("outer_weights") or {})
+    consumer_fingerprint = str(
+        state.get("runtime_parameter_profile_fingerprint") or ""
+    )
+    consumer_weights = state.get("candidate_score_weights") or {}
+    selection = defaults.get("selection") or {}
+    public_weights = ((defaults.get("shortterm") or {}).get("score") or {}).get("outer") or {}
+    parameter_profile = ((manifest.get("deployment_contract") or {}).get("parameter_profile") or {})
+    artifact_hash = _sha256(defaults_path)
+
+    fingerprints = {
+        "runtime": runtime_fingerprint,
+        "consumer": consumer_fingerprint,
+        "site": str(selection.get("effective_profile_id") or ""),
+        "manifest": str(parameter_profile.get("effective_profile_id") or ""),
+    }
+    if not runtime_fingerprint or len(set(fingerprints.values())) != 1:
+        raise ValueError(f"runtime/consumer/site profile fingerprint mismatch: {fingerprints}")
+    lane_fingerprints = {
+        "runtime": shortterm_profile_fingerprint,
+        "site": str(selection.get("shortterm_profile_fingerprint") or ""),
+        "manifest": str(parameter_profile.get("shortterm_profile_fingerprint") or ""),
+    }
+    if not shortterm_profile_fingerprint or len(set(lane_fingerprints.values())) != 1:
+        raise ValueError(f"shortterm profile fingerprint mismatch: {lane_fingerprints}")
+    normalized_expected = {
+        key: float(expected_weights.get(key) or 0.0)
+        for key in ("rs", "pattern", "quality")
+    }
+    normalized_consumer = {
+        key: float(consumer_weights.get(key) or 0.0)
+        for key in ("rs", "pattern", "quality")
+    }
+    normalized_public = {
+        key: float(public_weights.get(key) or 0.0)
+        for key in ("rs", "pattern", "quality")
+    }
+    if normalized_expected != normalized_consumer or normalized_expected != normalized_public:
+        raise ValueError(
+            "runtime/consumer/site outer weights mismatch: "
+            f"runtime={normalized_expected} consumer={normalized_consumer} site={normalized_public}"
+        )
+    if str(parameter_profile.get("public_artifact_sha256") or "") != artifact_hash:
+        raise ValueError("manifest parameter-defaults hash mismatch")
+    return {
+        "profile_fingerprint": runtime_fingerprint,
+        "shortterm_profile_fingerprint": shortterm_profile_fingerprint,
+        "weights": normalized_expected,
+        "parameter_artifact_sha256": artifact_hash,
+        "orders_authorized": False,
+        "orders_submitted": 0,
+    }
 
 
 def wait_until(name: str, probe, *, timeout_sec: int, interval_sec: float = 1.0) -> tuple[bool, Any]:
@@ -218,7 +307,7 @@ def run_browser_checks(ui_url: str, result: HarnessResult) -> None:
             )
             result.add(
                 "integrated_short_loan_risk_present",
-                "공매도·대차 통합 위험점수" in body_text,
+                "공매도·대차 감점 한도" in body_text,
             )
             result.add("no_json_parse_toast", "Unexpected end of JSON input" not in body_text)
 
@@ -266,6 +355,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--start-api", action="store_true", help="Start the local API with ensure_api_server.ps1 if needed.")
     parser.add_argument("--start-web", action="store_true", help="Start the KIWOMWEB Vite dev server if needed.")
     parser.add_argument("--skip-browser", action="store_true", help="Only verify API/UI reachability.")
+    parser.add_argument("--active-profile-path", type=Path)
+    parser.add_argument("--public-data-root", type=Path)
+    parser.add_argument("--require-profile-parity", action="store_true")
     parser.add_argument("--output", default=str(OUTPUT_PATH))
     return parser.parse_args()
 
@@ -276,6 +368,27 @@ def main() -> int:
     spawned: list[subprocess.Popen[str]] = []
     try:
         ensure_api(args.api_url, start_api=args.start_api, result=result)
+        if args.require_profile_parity:
+            try:
+                if args.active_profile_path is None or args.public_data_root is None:
+                    raise ValueError(
+                        "--require-profile-parity needs --active-profile-path and --public-data-root"
+                    )
+                parity = verify_profile_parity(
+                    api_state=fetch_json(
+                        f"{args.api_url.rstrip('/')}/api/autotrade/state",
+                        timeout=15,
+                    ),
+                    active_profile_path=args.active_profile_path.resolve(),
+                    public_data_root=args.public_data_root.resolve(),
+                )
+                result.add("site_trading_profile_parity", True, parity)
+            except Exception as exc:  # noqa: BLE001 - preserve exact parity failure.
+                result.add(
+                    "site_trading_profile_parity",
+                    False,
+                    f"{type(exc).__name__}: {exc}",
+                )
         web_proc = ensure_ui(args.ui_url, start_web=args.start_web, result=result)
         if web_proc is not None:
             spawned.append(web_proc)

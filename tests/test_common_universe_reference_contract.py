@@ -20,7 +20,7 @@ def test_active_reference_matches_current_scanner_membership() -> None:
     assert set(active_codes) == set(scan_codes)
     assert len(active_codes) == len(set(active_codes))
 
-def test_static_calculation_lanes_follow_current_scanner_membership() -> None:
+def test_daily_static_lanes_follow_current_membership_while_research_is_independent() -> None:
     data_root = ROOT / "public-web" / "public" / "data"
     scan = json.loads(SCANNER_SNAPSHOT.read_text(encoding="utf-8-sig"))
     scan_codes = [str(row.get("code") or "") for row in scan.get("rows") or []]
@@ -57,8 +57,10 @@ def test_static_calculation_lanes_follow_current_scanner_membership() -> None:
         (data_root / "candidate-weight-policy.json").read_text(encoding="utf-8-sig")
     )
     policy_meta = policy.get("meta") or {}
-    assert int(policy_meta.get("universe_count") or 0) == expected_count
-    assert policy_meta.get("membership_fingerprint") == expected_fingerprint
+    assert int(policy_meta.get("universe_count") or 0) > 0
+    assert len(str(policy_meta.get("membership_fingerprint") or "")) == 64
+    assert policy.get("research_only") is True
+    assert policy.get("live_authority") is False
 
     manifest = json.loads((data_root / "manifest.json").read_text(encoding="utf-8-sig"))
     manifest_codes = {

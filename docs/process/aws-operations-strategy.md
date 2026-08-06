@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-01
+Last updated: 2026-08-06
 
 ## Purpose
 
@@ -12,7 +12,8 @@ rollback policy. Trading meaning and strategy clocks belong in
 
 | Owner | Responsibility | Must not do |
 |---|---|---|
-| `morning-pipeline` | 06:20 and 16:20 public collection, validation, static build, Cloudflare Pages deployment | Own private trading clocks or submit orders |
+| `morning-pipeline` | 06:20 and 16:20 public collection, validation, static build, Cloudflare Pages deployment | Run the weight-grid research loop or submit orders |
+| `public-research-scheduler` | Weekly preparation of the sealed 3-month, 26-combination public weight-research artifact | Deploy the site, mutate the effective trading profile, or submit orders |
 | `trading-scheduler` | Private 08:20, 08:40, 09:01, 13:50, 14:40, 18:05, and 20:30 events | Run the multi-hour public pipeline |
 | `trading-api` | Private account, position, order, strategy, and broker adapter state | Export private state into public JSON |
 | `public-api` | Read-only public projections | Load broker credentials or execution services |
@@ -20,6 +21,23 @@ rollback policy. Trading meaning and strategy clocks belong in
 `KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED=0` keeps the public scheduler
 from duplicating private trading events.
 
+### Public weight-research schedule
+
+- `public-research-scheduler` runs independently from site deployment. Its
+  default window is Sunday 04:30-06:00 KST, with a 192-hour maximum artifact
+  age and a process lock that prevents duplicate research runs.
+- The current grid evaluates 26 three-month RS/pattern/quality combinations and
+  writes `cache/public_shortterm_weight_grid_3m.json` atomically. The selection
+  remains research-only; it is not automatic promotion to live trading.
+- `morning-pipeline` and the KSTOCK site harness consume that file read-only.
+  They do not invoke `/api/simulation/shortterm/weight-grid`, do not require its
+  base ID or universe to equal the daily replay, and do not apply its candidate
+  weights as the effective site or trading profile.
+- An operator may force an out-of-band refresh with
+  `docker compose exec public-research-scheduler python -m
+  scripts.run_public_research_scheduler --project-root /app
+  --public-api-base http://127.0.0.1:8100 --prepare-now`. This is a research
+  action, not a deploy action.
 ## Snapshot Policy
 
 - `cache/latest_scan.json` is the canonical recommendation snapshot.
@@ -214,7 +232,7 @@ output remains at the reported host log path.
 Deployment uses one of two explicit harness modes:
 
 ```bash
-# Full: tests, all four images/services, systemd registration, reconciliation,
+# Full: tests, all five images/services, systemd registration, reconciliation,
 # and final audit.
 ./scripts/run_aws_deploy_harness.sh full --require-live-orders
 
@@ -229,12 +247,12 @@ the full regression suite, but keeps credential, Compose, exact-commit, pause,
 health, reconciliation, and final-audit gates. A failed private deployment
 leaves the pause marker in place.
 
-`stage-only` rebuilds and force-recreates all four Python runtimes because the
-public API, trading API, collection scheduler, and trading scheduler share the
-same baked source tree. The engine and every new-BUY brake remain stopped or
+`stage-only` rebuilds and force-recreates all five Python runtimes because the
+public API, trading API, collection scheduler, public research scheduler, and
+trading scheduler share the same baked source tree. The engine and every new-BUY brake remain stopped or
 engaged. The morning scheduler remains active: it may collect evidence and run
 the separately quality-gated public deployment path, but it has no order
-authority. The staged postcheck requires all four healthy containers to use
+authority. The staged postcheck requires all five healthy containers to use
 the exact deployed Git commit recorded in the OCI image revision label and the
 image-owned `/opt/kstock/source-commit` file outside `/app`'s Git worktree.
 This keeps clean-worktree verification exact without a provenance-file exclude.
@@ -270,7 +288,7 @@ treating index metadata as source changes.
 
 Before any new `stage-only` runtime mutation or build, the staged-activation
 timer and service are disabled. They are installed and enabled again only after
-the new four-service stage passes all source, health, engine, order, and brake
+the new five-service stage passes all source, health, engine, order, and brake
 checks. Any failed restage leaves automatic activation disabled.
 
 The first production `quick private --require-live-orders` run completed on

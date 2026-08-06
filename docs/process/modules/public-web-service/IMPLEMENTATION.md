@@ -69,7 +69,21 @@ the public long-term product.
 ## Data Rules
 
 - Prefer precomputed rows and snapshots for common-core market work.
-- Public web may filter, sort, and render already-prepared data in the browser.
+- `parameter-defaults.json` is the effective runtime-profile contract shared by
+  the public scanner, initial simulation controls, and the private 08:20
+  trading consumer. Public scan totals and the daily simulation summary use
+  this profile; a browser user may change only their local comparison inputs.
+- `candidate-weight-policy.json` is separate research evidence. The default
+  26-combination three-month grid is prepared by
+  `public-research-scheduler`, normally once per week, and retained for at most
+  192 hours. Its evidence date, base ID, and membership may differ from the
+  current daily bundle. It is research-only and has no live authority.
+- Daily collection/export/deploy must load the sealed research artifact
+  read-only. It must never call the weight-grid endpoint, require the research
+  base ID to equal the daily replay base ID, or apply research-candidate weights
+  to scanner totals or simulation defaults. A manual research refresh uses
+  `python -m scripts.run_public_research_scheduler --prepare-now` outside the
+  deploy transaction.- Public web may filter, sort, and render already-prepared data in the browser.
 - Backend owns collection, scan calculation, score generation, long-term
   research projection, cache generation, and public read-only API responses.
 - `domains/universe/tradable_core.py` owns
@@ -161,13 +175,11 @@ the public long-term product.
     period in 10-point increments. Lending remains the fixed observed
     5-session balance change; the public UI does not invent unsupported lending
     windows.
-  - A static-only Pages build has no same-origin simulation API. Its deployed
-    simulation summary is valid only for the artifact's exact score and anomaly
-    profile. The page must request that deployed profile so browser-stored
-    anomaly candidates cannot turn the view into a 404; it must also disclose
-    that the fixed historical result did not apply the browser candidate.
-    Dynamic candidate replay requires a configured read-only `VITE_API_BASE`
-    or a newly exported and parity-tested replay base with anomaly history.
+  - A static-only Pages build publishes schema-v5 full-universe replay data.
+    The browser Web Worker recalculates the replay when RS, score, anomaly,
+    date-range, or TOP-N controls change; it must not call a same-origin
+    simulation API. The replay descriptor, byte length, and SHA-256 are sealed
+    in `manifest.json`, and Python/Worker parity is a release contract.
   - The collector source policy and an older checked-in static artifact may
     still identify v1. They do not prove v2 publication; a fresh full-universe
     export must pass the v2 validator before being described as current.

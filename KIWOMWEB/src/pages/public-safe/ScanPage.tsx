@@ -785,9 +785,9 @@ export function ScanPage() {
                     <div className="cell-stack">
                       <strong className="table-emphasis">화면 종합 {formatNumber(displayTotalScoreByCode.get(row.code), 1)}</strong>
                       <span className="cell-subtle">RS {formatNumber(rsDisplayScoreByCode.get(row.code), 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
-                      {typeof row.anomaly_risk_score === "number" ? (
+                      {typeof row.anomaly_risk_penalty === "number" && Number.isFinite(row.anomaly_risk_penalty) ? (
                         <span className="cell-subtle">
-                          공매도·대차 위험 {formatNumber(row.anomaly_risk_score, 1)}/100 · -{formatNumber(row.anomaly_risk_penalty, 1)}점
+                          공매도·대차 감점 -{formatNumber(row.anomaly_risk_penalty, 1)}점
                         </span>
                       ) : null}
                     </div>

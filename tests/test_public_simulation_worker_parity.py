@@ -41,6 +41,8 @@ def _base_fixture() -> dict[str, object]:
                     "total_score": 0.0,
                     "pattern_score": 40.0 if code_index == 0 else 90.0,
                     "rs_score": 85.0 if code_index == 0 else 45.0,
+                    "rs_gap": 80.0 if code_index == 0 else 20.0,
+                    "similarity": 0.1 if code_index == 0 else 0.9,
                     "quality_score": 60.0,
                     "gap20": 1.5,
                     "gap60": 2.0,
@@ -63,7 +65,7 @@ def _base_fixture() -> dict[str, object]:
         replays.append({"code": code, "name": symbol_meta[code_index]["name"], "rows": rows})
         anomaly_history.append({"code": code, "rows": anomaly_rows})
     return {
-        "schema_version": 4,
+        "schema_version": 5,
         "base_id": "a" * 64,
         "max_window": "1y",
         "symbol_meta": symbol_meta,
@@ -83,6 +85,9 @@ def _base_fixture() -> dict[str, object]:
             "anomaly_history_mode": "derived_unverified_scored",
             "anomaly_scoring_version": "short-loan-composite-risk-v2",
             "anomaly_history_row_count": 50,
+            "replay_row_count": 50,
+            "rs_component_row_count": 50,
+            "rs_component_coverage_ratio": 1.0,
             "snapshot_scanned_at": "2026-01-25T06:00:00+09:00",
             "simulation_filter_version": 1,
         },
@@ -139,6 +144,7 @@ def test_browser_worker_matches_canonical_python_simulation(tmp_path: Path) -> N
         "score_preset": "custom",
         "score_weights": {"rs": 70.0, "chart": 20.0, "quality": 10.0},
         "quality_weights": {"atr": 20.0, "gap20": 30.0, "gap60": 30.0, "vol_ratio": 20.0},
+        "rs_score_parameters": {"gap_weight": 65.0, "similarity_weight": 35.0, "score_max": 100.0},
         "anomaly_risk_weights": {"max_penalty": 8.0},
     }
     expected = summarize_shortterm_simulation_base(
@@ -150,6 +156,7 @@ def test_browser_worker_matches_canonical_python_simulation(tmp_path: Path) -> N
         score_preset="custom",
         score_weights=query["score_weights"],
         quality_weights=query["quality_weights"],
+        rs_score_parameters=query["rs_score_parameters"],
         anomaly_risk_weights=query["anomaly_risk_weights"],
     )
     observed = _browser_summary(tmp_path, base, query)
@@ -173,3 +180,24 @@ def test_browser_worker_recomputes_when_rs_weight_changes(tmp_path: Path) -> Non
     rs_summary = _browser_summary(tmp_path / "rs", base, rs_query)
     chart_summary = _browser_summary(tmp_path / "chart", base, chart_query)
     assert rs_summary["trade_rows"] != chart_summary["trade_rows"]
+
+def test_browser_worker_recomputes_when_rs_formula_weights_change(tmp_path: Path) -> None:
+    base = _base_fixture()
+    gap_query = {
+        "window": "1m",
+        "top_n": 1,
+        "min_total_score": 50.0,
+        "score_preset": "custom",
+        "score_weights": {"rs": 100.0, "chart": 0.0, "quality": 0.0},
+        "rs_score_parameters": {"gap_weight": 90.0, "similarity_weight": 10.0, "score_max": 100.0},
+    }
+    similarity_query = {
+        **gap_query,
+        "rs_score_parameters": {"gap_weight": 10.0, "similarity_weight": 90.0, "score_max": 100.0},
+    }
+    gap_summary = _browser_summary(tmp_path / "gap", base, gap_query)
+    similarity_summary = _browser_summary(tmp_path / "similarity", base, similarity_query)
+    assert gap_summary["trade_rows"]
+    assert similarity_summary["trade_rows"]
+    assert gap_summary["trade_rows"][0]["code"] == "000001"
+    assert similarity_summary["trade_rows"][0]["code"] == "000002"

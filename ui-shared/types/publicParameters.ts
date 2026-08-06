@@ -6,6 +6,9 @@ export type PublicParameterDefaults = {
   selection: {
     requested_profile_id: string;
     effective_profile_id: string;
+    shortterm_profile_fingerprint?: string;
+    evidence_fingerprint?: string | null;
+    weekly_search_date?: string;
     status:
       | "validated_runtime_profile_automatically_applied"
       | "checked_in_fallback_automatically_applied";

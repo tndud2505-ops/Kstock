@@ -91,12 +91,19 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         self.assertIn("primaryNavItems", layout_content)
+        self.assertNotIn('className="public-nav"', layout_content)
         self.assertIn("\\uC885\\uBAA9\\uAC80\\uC0C9", layout_content)
         self.assertNotIn("메인", layout_content)
-        self.assertLess(layout_content.index('{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"'), layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'))
-        self.assertLess(layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'), layout_content.index('{ to: "/rs", label: "RS"'))
-        self.assertLess(layout_content.index('{ to: "/rs", label: "RS"'), layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'))
-        self.assertLess(layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'), layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'))
+        nav_order = [
+            '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
+            '{ to: "/rs", label: "RS"',
+            '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
+            '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
+            '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
+            '{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"',
+        ]
+        nav_positions = [layout_content.index(token) for token in nav_order]
+        self.assertEqual(nav_positions, sorted(nav_positions))
         self.assertLess(layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
         primary_nav = layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")]
         for retired_path in ('"/news"', '"/scanner"', '"/manual"'):
@@ -231,7 +238,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "/api/longterm/evidence",
             'f"/api/stocks/{code}"',
             'f"/api/stocks/{code}/chart?period={chart_period}"',
-            "_apply_candidate_weight_policy_to_scan",
+            "_apply_runtime_profile_to_scan",
             "candidate-weight-policy.json",
             'encoding="utf-8"',
         ):
@@ -337,8 +344,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             const oldPayload = {{ filters: {{ ...filters, anomaly_score_parameters: undefined }}, meta: {{}} }};
             if (!mark(oldPayload, defaultQuery)?.meta?.static_fallback) throw new Error("old default artifact must remain compatible");
             if (mark(oldPayload, changedQuery) !== null) throw new Error("old artifact cannot represent a custom anomaly profile");
-            const invalidTwentyDay = defaultQuery.replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=70");
-            if (mark(payload, invalidTwentyDay) !== null) throw new Error("20d weight below 10 must be rejected");
+            const invalidWindowTotal = defaultQuery.replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=80");
+            if (mark(payload, invalidWindowTotal) !== null) throw new Error("window weights over 100 must be rejected");
             """
         )
         completed = subprocess.run(
@@ -375,6 +382,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         signals_api = (PUBLIC_WEB / "src" / "api" / "signalsApi.ts").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", signals_api)
+        self.assertIn("PUBLIC_SCAN_SNAPSHOT_QUERY_KEY", signals_api)
 
         simulation_api = (PUBLIC_WEB / "src" / "api" / "simulationApi.ts").read_text(encoding="utf-8")
         self.assertIn("fetchShorttermSimulationSummary", simulation_api)
@@ -406,6 +414,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("isSimulationRoute", layout_content)
         self.assertNotIn("is-simulation-route", layout_content)
         self.assertNotIn(".public-body.is-simulation-route", global_css)
+        self.assertIn(".scanner-topic-map:not([open])", global_css)
+        self.assertIn(".scanner-topic-map:not([open]) .scanner-topic-heading", global_css)
+        self.assertIn(".scanner-advanced-panel summary", global_css)
+        self.assertIn(".public-control-shell > .scanner-topic-map > .scanner-topic-heading,", global_css)
+        self.assertIn(".public-control-shell > .scanner-advanced-panel > summary", global_css)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
@@ -429,6 +442,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, scanner_page)
         self.assertNotIn("setQuery(industry);", scanner_page)
+        self.assertIn('isQuickExploreOpen ? "-" : "+"', scanner_page)
+        self.assertIn('aria-label={`빠른 탐색 ${isQuickExploreOpen ? "접기" : "펼치기"}`}', scanner_page)
+        self.assertNotIn("scan-route-shortcuts", scanner_page)
+        self.assertNotIn("시뮬레이션", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
@@ -448,6 +465,18 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertNotIn(token, longterm_page)
+
+        layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        self.assertIn("PublicParameterSettings", layout_content)
+        self.assertNotIn("시장 기준", layout_content)
+
+        for page_name in ("ScannerPage.tsx", "RsLeaderboardPage.tsx", "LongTermPage.tsx", "AnomalyPage.tsx"):
+            page_content = (PUBLIC_WEB / "src" / "pages" / "public" / page_name).read_text(encoding="utf-8")
+            self.assertIn("PUBLIC_SCAN_SNAPSHOT_QUERY_KEY", page_content)
+
+        rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("showSnapshotTimestamp={false}", rs_page)
+        self.assertIn("showSnapshotTimestamp={false}", longterm_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
         expected_files = [

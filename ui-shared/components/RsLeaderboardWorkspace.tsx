@@ -1,5 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import { buildRsGroupMembers } from "../lib/rsLeaderboard";
 import type { RsFollowerEntry } from "../lib/rsLeaderboard";
@@ -7,14 +6,16 @@ import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
-  clampRsWeight,
   normalizeRsScoreSettings,
   readSharedRsScoreSettings,
   writeSharedRsScoreSettings,
 } from "../utils/rsScoreSettings";
 import type { PublicRsScoreSettings } from "../utils/rsScoreSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "../utils/publicParameterSettings";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
+import { PublicControlShell } from "./PublicControlShell";
+import { PublicInfoHint } from "./PublicInfoHint";
 
 type RsDisplayRow = RsFollowerEntry & {
   groupLabel: string;
@@ -137,53 +138,7 @@ function similarityPercent(value: number | null | undefined) {
 }
 
 function RsMetricHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
-  const tooltipId = useId();
-  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const updatePoint = (event: ReactMouseEvent<HTMLButtonElement>) => setPoint({ x: event.clientX, y: event.clientY });
-  const showFromElement = (element: HTMLButtonElement) => {
-    const rect = element.getBoundingClientRect();
-    setPoint({ x: rect.left + Math.min(rect.width / 2, 110), y: rect.bottom });
-  };
-  const tooltip = point && typeof document !== "undefined"
-    ? createPortal(
-        <div
-          id={tooltipId}
-          className="rs-metric-tooltip"
-          role="tooltip"
-          style={{
-            left: `${Math.min(point.x + 12, Math.max(12, window.innerWidth - 420))}px`,
-            ...(point.y > window.innerHeight * 0.58
-              ? { bottom: `${Math.max(12, window.innerHeight - point.y + 12)}px` }
-              : { top: `${point.y + 12}px` }),
-          }}
-        >
-          <strong className="rs-metric-tooltip-title">{label}</strong>
-          <div>{detail}</div>
-        </div>,
-        document.body,
-      )
-    : null;
-  return (
-    <>
-      <button
-        type="button"
-        className="rs-metric-hint"
-        aria-label={`${label} 상세`}
-        aria-describedby={point ? tooltipId : undefined}
-        onClick={(event) => event.stopPropagation()}
-        onMouseEnter={updatePoint}
-        onMouseMove={updatePoint}
-        onMouseLeave={(event) => {
-          if (document.activeElement !== event.currentTarget) setPoint(null);
-        }}
-        onFocus={(event) => showFromElement(event.currentTarget)}
-        onBlur={() => setPoint(null)}
-      >
-        {children}
-      </button>
-      {tooltip}
-    </>
-  );
+  return <PublicInfoHint label={label} detail={detail}>{children}</PublicInfoHint>;
 }
 
 function rsScoreDetail(row: RsDisplayRow, settings: PublicRsScoreSettings) {
@@ -250,6 +205,8 @@ export function RsLeaderboardWorkspace({
   initialSearch = "",
   defaultRsSettings,
   detailHrefBuilder,
+  showSnapshotTimestamp = true,
+  publicControls = false,
 }: {
   rows: PublicSignalRow[];
   snapshotMeta?: PublicSnapshotMeta | null;
@@ -257,6 +214,8 @@ export function RsLeaderboardWorkspace({
   initialSearch?: string;
   defaultRsSettings?: PublicRsScoreSettings | null;
   detailHrefBuilder: (row: Pick<PublicSignalRow, "code">) => string;
+  showSnapshotTimestamp?: boolean;
+  publicControls?: boolean;
 }) {
   const [search, setSearch] = useState(initialSearch);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
@@ -280,8 +239,18 @@ export function RsLeaderboardWorkspace({
     )).length,
     [rows],
   );
-  const canAdjustRsFormula = rows.length > 0 && rsRawComponentCount === rows.length;
+  const canAdjustRsFormula = rsRawComponentCount > 0;
   const effectiveRsSettings = canAdjustRsFormula ? rsSettings : resolvedDefaultRsSettings;
+
+  useEffect(() => {
+    const syncSharedParameterSettings = () => setRsSettings(readSharedRsScoreSettings());
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+    window.addEventListener("storage", syncSharedParameterSettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+      window.removeEventListener("storage", syncSharedParameterSettings);
+    };
+  }, []);
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -348,17 +317,6 @@ export function RsLeaderboardWorkspace({
     }
   }, [filteredGroups, selectedGroupKey]);
 
-  const resetRsSettings = () => {
-    setRsSettings((prev) => ({ ...resolvedDefaultRsSettings, panelOpen: prev.panelOpen }));
-  };
-
-  const updateRsSetting = (key: "gapWeight" | "similarityWeight", value: number) => {
-    setRsSettings((prev) => ({
-      ...prev,
-      [key]: clampRsWeight(value),
-    }));
-  };
-
   function selectGroup(groupKey: string) {
     setSelectedGroupKey(groupKey);
     if (typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches) return;
@@ -385,6 +343,41 @@ export function RsLeaderboardWorkspace({
     setMemberSortDirection(nextKey === "name" ? "asc" : "desc");
   }
 
+  const rsSettingsPanel = (
+    <details
+      className="scanner-user-score-panel rs-score-panel"
+      open={rsSettings.panelOpen}
+      onToggle={(event) => {
+        const panelOpen = event.currentTarget.open;
+        setRsSettings((prev) => ({ ...prev, panelOpen }));
+      }}
+    >
+      <summary>
+        <div className="scanner-user-score-summary">
+          <span>설정</span>
+        </div>
+      </summary>
+      <div className="scanner-user-score-body">
+        <PublicInfoHint label="공통 RS 기준" detail="이 기준은 종목검색과 RS 화면에서 함께 사용합니다. 원자료가 없는 종목은 기존 저장 점수를 유지합니다.">
+          <span className="scanner-user-score-copy">상단 ‘기준 설정’에서 RS 산식 비중을 변경합니다.</span>
+        </PublicInfoHint>
+        <div className="scanner-user-score-actions">
+          <span>{`현재 · 격차 ${Math.round(effectiveRsSettings.gapWeight)}% / 상관 ${Math.round(effectiveRsSettings.similarityWeight)}%`}</span>
+        </div>
+      </div>
+    </details>
+  );
+
+  const rsDataStatus = (
+    <p className={`rs-data-status${canAdjustRsFormula ? " is-applied" : " is-unavailable"}`} role="status">
+      {canAdjustRsFormula
+        ? `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 재계산 적용`
+        : rsRawComponentCount === 0
+          ? "RS 원자료가 없어 저장된 추종점수를 표시합니다. 산식 설정은 현재 결과에 적용하지 않습니다."
+          : `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 일부 누락으로 저장된 추종점수를 표시합니다.`}
+    </p>
+  );
+
   if (isLoading) {
     return (
       <Panel title="" hideHeader className="rs-page-panel">
@@ -407,77 +400,47 @@ export function RsLeaderboardWorkspace({
   return (
     <Panel title="" hideHeader className="rs-page-panel">
       <section className="rs-board-shell">
-        <div className="rs-toolbar">
-          <label className="rs-search-field">
-            <span>검색</span>
-            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="업종 또는 종목명 검색" />
-          </label>
-          <div className="rs-toolbar-meta">
-            <span>{settingSummary(effectiveRsSettings)}</span>
-            <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
-            {scannedAtLabel ? <span>{`스캔 ${scannedAtLabel}`}</span> : null}
-          </div>
-        </div>
-
-        <details
-          className="scanner-user-score-panel rs-score-panel"
-          open={rsSettings.panelOpen}
-          onToggle={(event) => {
-            const panelOpen = event.currentTarget.open;
-            setRsSettings((prev) => ({ ...prev, panelOpen }));
-          }}
-        >
-          <summary>
-            <div className="scanner-user-score-summary">
-              <span>리더 추종 산식 설정</span>
-              <strong>{settingSummary(effectiveRsSettings)}</strong>
+        {publicControls ? (
+          <PublicControlShell
+            className="rs-public-control-shell"
+            search={(
+              <label className="rs-search-field">
+                <span>검색</span>
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="업종 또는 종목명 검색" />
+              </label>
+            )}
+            meta={(
+              <div className="rs-toolbar-meta">
+                <PublicInfoHint
+                  label="리더 추종 기준"
+                  detail="리더 대비 20일 수익률 격차와 일간수익률 상관을 함께 반영합니다. 시장 대비 상대강도나 상승확률은 아닙니다."
+                >
+                  <span>{settingSummary(effectiveRsSettings)}</span>
+                </PublicInfoHint>
+                <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
+                {showSnapshotTimestamp && scannedAtLabel ? <span>{`스캔 ${scannedAtLabel}`}</span> : null}
+              </div>
+            )}
+            notices={rsDataStatus}
+            settings={rsSettingsPanel}
+          />
+        ) : (
+          <>
+            <div className="rs-toolbar">
+              <label className="rs-search-field">
+                <span>검색</span>
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="업종 또는 종목명 검색" />
+              </label>
+              <div className="rs-toolbar-meta">
+                <span>{settingSummary(effectiveRsSettings)}</span>
+                <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
+                {showSnapshotTimestamp && scannedAtLabel ? <span>{`스캔 ${scannedAtLabel}`}</span> : null}
+              </div>
             </div>
-          </summary>
-          <div className="scanner-user-score-body">
-            <div className="scanner-user-score-copy">
-              <p>시장 대비 강도가 아니라 리더 대비 20일 수익률 격차와 일간수익률 상관을 반영합니다.</p>
-              <span>이 설정은 종목검색 화면과 공유됩니다.</span>
-            </div>
-            <div className="scanner-slider-group">
-              {([
-                ["gapWeight", "20일 수익률 격차", effectiveRsSettings.gapWeight, 0, 100, 1],
-                ["similarityWeight", "리더 일간수익률 상관", effectiveRsSettings.similarityWeight, 0, 100, 1],
-              ] as Array<["gapWeight" | "similarityWeight", string, number, number, number, number]>).map(
-                ([key, label, value, min, max, step]) => (
-                  <label key={key} className="scanner-slider-row">
-                    <div>
-                      <strong>{label}</strong>
-                      <span>{`${Math.round(value)}%`}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      step={step}
-                      value={value}
-                      disabled={!canAdjustRsFormula}
-                      onChange={(event) => updateRsSetting(key, Number(event.target.value || 0))}
-                    />
-                  </label>
-                ),
-              )}
-            </div>
-            <div className="scanner-user-score-actions">
-              <button type="button" className="scanner-user-score-reset" disabled={!canAdjustRsFormula} onClick={resetRsSettings}>
-                초기화
-              </button>
-              <span>{`배포 기본값: 20일 수익률 격차 ${Math.round(resolvedDefaultRsSettings.gapWeight)}%, 일간수익률 상관 ${Math.round(resolvedDefaultRsSettings.similarityWeight)}%`}</span>
-            </div>
-          </div>
-        </details>
-
-        {!canAdjustRsFormula ? (
-          <p className="rs-data-status is-unavailable" role="status">
-            {rsRawComponentCount === 0
-              ? "20일 수익률 격차 원자료가 없어 저장된 추종점수를 표시합니다. 산식 설정은 적용하지 않습니다."
-              : `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 일부 누락으로 저장된 추종점수를 표시합니다.`}
-          </p>
-        ) : null}
+            {rsSettingsPanel}
+            {rsDataStatus}
+          </>
+        )}
 
         {!filteredGroups.length ? (
           <div className="rs-empty-block">검색 조건에 맞는 업종이나 종목이 없습니다.</div>

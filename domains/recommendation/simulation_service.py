@@ -47,6 +47,11 @@ DEFAULT_QUALITY_WEIGHTS: dict[str, float] = {
     "gap60": 25.0,
     "vol_ratio": 25.0,
 }
+DEFAULT_RS_SCORE_PARAMETERS: dict[str, float] = {
+    "gap_weight": 70.0,
+    "similarity_weight": 30.0,
+    "score_max": 100.0,
+}
 DEFAULT_SCORE_PRESET = "default"
 ACTIONABLE_MIN_TOTAL_SCORE = 55.0
 MIN_TOTAL_SCORE_LOWER_BOUND = 50.0
@@ -56,7 +61,7 @@ _ACTIONABLE_SETUPS = {"pullback", "breakout", "rebound"}
 _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
-_BASE_SCHEMA_VERSION = 4
+_BASE_SCHEMA_VERSION = 5
 _SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v1"
 _RS_SCORING_VERSION = "group-laggard-follow-pit-v1"
 _UNIVERSE_ID = "public_scan_common_equity_v1"
@@ -126,6 +131,7 @@ class _ScoreConfig:
     preset: str
     main_weights: dict[str, float]
     quality_weights: dict[str, float]
+    rs_score_parameters: dict[str, float]
 
 
 def _safe_float(value: Any) -> float | None:
@@ -214,6 +220,7 @@ def _resolve_score_config(
     score_preset: str | None,
     main_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
 ) -> _ScoreConfig:
     safe_preset = _normalize_score_preset(score_preset)
     preset_weights = SCORE_PRESET_WEIGHTS.get(safe_preset, SCORE_PRESET_WEIGHTS[DEFAULT_SCORE_PRESET])
@@ -228,10 +235,26 @@ def _resolve_score_config(
         "gap60": _clamp_score((quality_weights or {}).get("gap60", DEFAULT_QUALITY_WEIGHTS["gap60"])),
         "vol_ratio": _clamp_score((quality_weights or {}).get("vol_ratio", DEFAULT_QUALITY_WEIGHTS["vol_ratio"])),
     }
+    resolved_rs = {
+        "gap_weight": _clamp_score(
+            (rs_score_parameters or {}).get("gap_weight", DEFAULT_RS_SCORE_PARAMETERS["gap_weight"])
+        ),
+        "similarity_weight": _clamp_score(
+            (rs_score_parameters or {}).get(
+                "similarity_weight",
+                DEFAULT_RS_SCORE_PARAMETERS["similarity_weight"],
+            )
+        ),
+    }
+    normalized_rs = _normalize_weight_map(resolved_rs)
+    normalized_rs["score_max"] = _clamp_score(
+        (rs_score_parameters or {}).get("score_max", DEFAULT_RS_SCORE_PARAMETERS["score_max"])
+    )
     return _ScoreConfig(
         preset=safe_preset,
         main_weights=_normalize_weight_map(resolved_main),
         quality_weights=_normalize_weight_map(resolved_quality),
+        rs_score_parameters=normalized_rs,
     )
 
 
@@ -274,13 +297,13 @@ def _normalized_close_series(df: pd.DataFrame) -> pd.Series:
     return normalized.sort_values("date").set_index("date")["close"]
 
 
-def _point_in_time_rs_scores(
+def _point_in_time_rs_components(
     *,
     daily_frames: dict[str, pd.DataFrame],
     symbol_meta: dict[str, _SymbolMeta],
     rs_window: int = 20,
     corr_lookback: int = 60,
-) -> dict[str, dict[str, float]]:
+) -> dict[str, dict[str, dict[str, float | None]]]:
     """Rebuild the existing group/laggard RS score at every historical close."""
     groups: dict[str, list[str]] = {}
     for code in daily_frames:
@@ -289,7 +312,7 @@ def _point_in_time_rs_scores(
             continue
         groups.setdefault(meta.group_key or "other", []).append(code)
 
-    scores_by_code: dict[str, dict[str, float]] = {code: {} for code in daily_frames}
+    components_by_code: dict[str, dict[str, dict[str, float | None]]] = {code: {} for code in daily_frames}
     for codes in groups.values():
         if len(codes) < 2:
             continue
@@ -365,8 +388,34 @@ def _point_in_time_rs_scores(
                     similarity=similarity,
                     is_leader=is_leader,
                 )
-                scores_by_code.setdefault(safe_code, {})[date_token] = score
-    return scores_by_code
+                components_by_code.setdefault(safe_code, {})[date_token] = {
+                    "score": score,
+                    "rs_gap": gap,
+                    "similarity": similarity,
+                }
+    return components_by_code
+
+
+def _point_in_time_rs_scores(
+    *,
+    daily_frames: dict[str, pd.DataFrame],
+    symbol_meta: dict[str, _SymbolMeta],
+    rs_window: int = 20,
+    corr_lookback: int = 60,
+) -> dict[str, dict[str, float]]:
+    components = _point_in_time_rs_components(
+        daily_frames=daily_frames,
+        symbol_meta=symbol_meta,
+        rs_window=rs_window,
+        corr_lookback=corr_lookback,
+    )
+    return {
+        code: {
+            date: float(values.get("score") or 0.0)
+            for date, values in rows.items()
+        }
+        for code, rows in components.items()
+    }
 
 
 def _slice_window_rows(rows: list[ReplayRow], *, bars: int) -> list[ReplayRow]:
@@ -403,7 +452,7 @@ def _load_replays(
         if df is None or len(df) == 0:
             continue
         daily_frames[code] = _slice_daily_history(df, bars=bars)
-    rs_scores_by_code = _point_in_time_rs_scores(
+    rs_components_by_code = _point_in_time_rs_components(
         daily_frames=daily_frames,
         symbol_meta=symbol_meta,
     )
@@ -412,13 +461,25 @@ def _load_replays(
         sliced_df = daily_frames.get(code)
         if sliced_df is None or len(sliced_df) == 0:
             continue
+        components_by_date = rs_components_by_code.get(code, {})
         replay = replay_dataframe(
             df=sliced_df,
             code=code,
             name=meta.name,
             group_key=meta.group_key,
             rs_score=meta.rs_score,
-            rs_scores_by_date=rs_scores_by_code.get(code),
+            rs_scores_by_date={
+                date: values.get("score")
+                for date, values in components_by_date.items()
+            },
+            rs_gaps_by_date={
+                date: values.get("rs_gap")
+                for date, values in components_by_date.items()
+            },
+            rs_similarities_by_date={
+                date: values.get("similarity")
+                for date, values in components_by_date.items()
+            },
             warmup_bars=_SIMULATION_WARMUP_BARS,
         )
         window_rows = _slice_window_rows(list(replay.rows), bars=bars)
@@ -457,7 +518,19 @@ def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
 
 def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _ScoreConfig) -> float:
     fractions = _normalize_weight_fractions(score_config.main_weights)
-    rs_score = _safe_float(row.rs_score)
+    rs_gap = _safe_float(row.rs_gap)
+    similarity = _safe_float(row.similarity)
+    rs_score = (
+        compute_rs_follow_score(
+            rs_gap=rs_gap,
+            similarity=similarity,
+            gap_weight=score_config.rs_score_parameters["gap_weight"],
+            similarity_weight=score_config.rs_score_parameters["similarity_weight"],
+            score_max=score_config.rs_score_parameters["score_max"],
+        )
+        if rs_gap is not None and similarity is not None
+        else _safe_float(row.rs_score)
+    )
     quality_score = _safe_float(row.quality_score)
     resolved_quality_score = (
         quality_score
@@ -1029,6 +1102,8 @@ def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
         "total_score": round(float(row.total_score or 0.0), 4),
         "pattern_score": round(float(row.pattern_score or 0.0), 4),
         "rs_score": _safe_float(row.rs_score),
+        "rs_gap": _safe_float(row.rs_gap),
+        "similarity": _safe_float(row.similarity),
         "quality_score": _safe_float(row.quality_score),
         "gap20": _safe_float(row.gap20),
         "gap60": _safe_float(row.gap60),
@@ -1096,6 +1171,8 @@ def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
         bearish_score=0.0,
         breakdown_score=0.0,
         rs_score=_safe_float(payload.get("rs_score")),
+        rs_gap=_safe_float(payload.get("rs_gap")),
+        similarity=_safe_float(payload.get("similarity")),
         quality_score=_safe_float(payload.get("quality_score")),
         gap20=_safe_float(payload.get("gap20")),
         gap60=_safe_float(payload.get("gap60")),
@@ -1153,6 +1230,13 @@ def build_shortterm_simulation_base(
         if anomaly_history_payload
         else "unavailable_not_scored"
     )
+    replay_row_count = sum(len(replay.rows) for replay in replays.values())
+    rs_component_row_count = sum(
+        1
+        for replay in replays.values()
+        for row in replay.rows
+        if row.rs_gap is not None and row.similarity is not None
+    )
     payload = {
         "schema_version": _BASE_SCHEMA_VERSION,
         "max_window": safe_window,
@@ -1191,6 +1275,12 @@ def build_shortterm_simulation_base(
             "anomaly_history_row_count": sum(
                 len(item["rows"]) for item in anomaly_history_payload
             ),
+            "replay_row_count": replay_row_count,
+            "rs_component_row_count": rs_component_row_count,
+            "rs_component_coverage_ratio": round(
+                rs_component_row_count / replay_row_count,
+                6,
+            ) if replay_row_count else 0.0,
         },
     }
     payload["base_id"] = _simulation_base_id(payload)
@@ -1265,6 +1355,7 @@ def _build_shortterm_simulation_summary_from_replays(
     score_preset: str = DEFAULT_SCORE_PRESET,
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
     min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
@@ -1279,6 +1370,7 @@ def _build_shortterm_simulation_summary_from_replays(
         score_preset=score_preset,
         main_weights=score_weights,
         quality_weights=quality_weights,
+        rs_score_parameters=rs_score_parameters,
     )
     normalized_anomaly_weights = normalize_anomaly_risk_weights(
         anomaly_risk_weights
@@ -1325,6 +1417,13 @@ def _build_shortterm_simulation_summary_from_replays(
 
     lifecycle_summary = _summarize_model(trades=lifecycle_trades, dates=dates, row_maps=row_maps)
     plan_guard_summary = _summarize_model(trades=plan_guard_trades, dates=dates, row_maps=row_maps)
+    scoped_replay_row_count = sum(len(replay.rows) for replay in scoped_replays.values())
+    scoped_rs_component_row_count = sum(
+        1
+        for replay in scoped_replays.values()
+        for row in replay.rows
+        if row.rs_gap is not None and row.similarity is not None
+    )
 
     return {
         "filters": {
@@ -1340,6 +1439,10 @@ def _build_shortterm_simulation_summary_from_replays(
             "score_preset": score_config.preset,
             "score_weights": {key: round(value, 4) for key, value in score_config.main_weights.items()},
             "quality_weights": {key: round(value, 4) for key, value in score_config.quality_weights.items()},
+            "rs_score_parameters": {
+                key: round(value, 4)
+                for key, value in score_config.rs_score_parameters.items()
+            },
             "anomaly_risk_weights": normalized_anomaly_weights,
             "anomaly_score_parameters": normalized_anomaly_parameters,
             "window_options": [{"key": key, "label": WINDOW_LABELS[key]} for key in WINDOW_BARS],
@@ -1354,6 +1457,12 @@ def _build_shortterm_simulation_summary_from_replays(
             "simulated_symbols": len(replays),
             "recommendation_episodes": len(lifecycle_trades),
             "completed_trades": len(lifecycle_trades),
+            "replay_rows": scoped_replay_row_count,
+            "rs_component_rows": scoped_rs_component_row_count,
+            "rs_component_coverage_ratio": round(
+                scoped_rs_component_row_count / scoped_replay_row_count,
+                6,
+            ) if scoped_replay_row_count else 0.0,
             "anomaly_history_rows": sum(
                 len(rows) for rows in (anomaly_history or {}).values()
             ),
@@ -1381,6 +1490,7 @@ def summarize_shortterm_simulation_base(
     score_preset: str = DEFAULT_SCORE_PRESET,
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
     min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
@@ -1402,6 +1512,7 @@ def summarize_shortterm_simulation_base(
         score_preset=score_preset,
         score_weights=score_weights,
         quality_weights=quality_weights,
+        rs_score_parameters=rs_score_parameters,
         min_total_score=min_total_score,
         anomaly_risk_weights=anomaly_risk_weights,
         anomaly_score_parameters=anomaly_score_parameters,
@@ -1422,6 +1533,7 @@ def build_shortterm_simulation_summary(
     score_preset: str = DEFAULT_SCORE_PRESET,
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
     min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
@@ -1443,6 +1555,7 @@ def build_shortterm_simulation_summary(
         score_preset=score_preset,
         score_weights=score_weights,
         quality_weights=quality_weights,
+        rs_score_parameters=rs_score_parameters,
         min_total_score=min_total_score,
         anomaly_risk_weights=anomaly_risk_weights,
         anomaly_score_parameters=anomaly_score_parameters,

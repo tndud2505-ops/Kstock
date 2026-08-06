@@ -32,8 +32,8 @@ _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
-_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 4
-_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {3, 4}
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 5
+_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5}
 _PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
 _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
@@ -1105,24 +1105,24 @@ def _public_anomaly_score_parameters(
     composite = dict(profile["composite_weights"])
 
     if short_today_weight is not None:
-        if short_today_weight not in {30.0, 40.0, 50.0, 60.0, 70.0}:
-            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_today_weight is unsupported")
+        if not math.isfinite(short_today_weight) or not 0.0 <= short_today_weight <= 100.0:
+            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_today_weight must be between 0 and 100")
         windows["short_today"] = short_today_weight
     if short_5d_weight is not None:
-        if short_5d_weight not in {20.0, 30.0, 40.0, 50.0}:
-            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_5d_weight is unsupported")
+        if not math.isfinite(short_5d_weight) or not 0.0 <= short_5d_weight <= 100.0:
+            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_5d_weight must be between 0 and 100")
         windows["short_5d"] = short_5d_weight
     windows["short_20d"] = 100.0 - windows["short_today"] - windows["short_5d"]
-    if windows["short_20d"] < 10.0:
+    if windows["short_20d"] < 0.0:
         raise ApiError(
             422,
             "invalid_anomaly_parameter",
-            "anomaly short 20d weight must be at least 10",
+            "anomaly short window weights must not exceed 100 in total",
         )
 
     if short_flow_weight is not None:
-        if short_flow_weight not in {75.0, 80.0, 85.0, 90.0}:
-            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_flow_weight is unsupported")
+        if not math.isfinite(short_flow_weight) or not 0.0 <= short_flow_weight <= 100.0:
+            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_flow_weight must be between 0 and 100")
         composite["short_flow"] = short_flow_weight
         composite["loan_balance"] = 100.0 - short_flow_weight
 
@@ -1277,7 +1277,25 @@ def _serialize_public_shortterm_simulation_base(
                 "total_score": round(_public_simulation_base_number(raw_row.get("total_score"), field="replay.total_score") or 0.0, 4),
                 "pattern_score": round(_public_simulation_base_number(raw_row.get("pattern_score"), field="replay.pattern_score") or 0.0, 4),
             }
-            for field in ("rs_score", "quality_score", "gap20", "gap60", "atr", "vol_ratio", "stop_loss", "target_1"):
+            for required_raw_field in ("rs_gap", "similarity"):
+                if required_raw_field not in raw_row:
+                    raise ApiError(
+                        503,
+                        "invalid_simulation_base",
+                        f"simulation base replay is missing {required_raw_field}",
+                    )
+            for field in (
+                "rs_score",
+                "rs_gap",
+                "similarity",
+                "quality_score",
+                "gap20",
+                "gap60",
+                "atr",
+                "vol_ratio",
+                "stop_loss",
+                "target_1",
+            ):
                 numeric = _public_simulation_base_number(raw_row.get(field), field=f"replay.{field}", allow_none=True)
                 row[field] = round(numeric, 4) if numeric is not None else None
             rows.append(row)
@@ -1360,6 +1378,9 @@ def _serialize_public_shortterm_simulation_base(
                     "anomaly_history_mode",
                     "anomaly_scoring_version",
                     "anomaly_history_row_count",
+                    "replay_row_count",
+                    "rs_component_row_count",
+                    "rs_component_coverage_ratio",
                     "anomaly_snapshot_id",
                     "anomaly_snapshot_universe_fingerprint",
                     "anomaly_snapshot_artifact_fingerprint",
@@ -1468,6 +1489,7 @@ def _load_static_public_shortterm_simulation_summary(
     score_preset: str = "default",
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
@@ -1476,6 +1498,7 @@ def _load_static_public_shortterm_simulation_summary(
     has_custom_weights = (
         bool(score_weights)
         or bool(quality_weights)
+        or bool(rs_score_parameters)
         or bool(anomaly_risk_weights)
         or bool(anomaly_score_parameters)
         or str(score_preset or "default") != "default"
@@ -1533,6 +1556,7 @@ def _public_shortterm_simulation_payload(
     score_preset: str = "default",
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1563,6 +1587,7 @@ def _public_shortterm_simulation_payload(
         str(end_date or ""),
         json.dumps(score_weights or {}, sort_keys=True, ensure_ascii=False),
         json.dumps(quality_weights or {}, sort_keys=True, ensure_ascii=False),
+        json.dumps(rs_score_parameters or {}, sort_keys=True, ensure_ascii=False),
         json.dumps(anomaly_risk_weights or {}, sort_keys=True, ensure_ascii=False),
         json.dumps(anomaly_score_parameters or {}, sort_keys=True, ensure_ascii=False),
         str(score_preset or "default"),
@@ -1619,6 +1644,7 @@ def _public_shortterm_simulation_payload(
         score_preset=score_preset,
         score_weights=score_weights,
         quality_weights=quality_weights,
+        rs_score_parameters=rs_score_parameters,
         anomaly_risk_weights=anomaly_risk_weights,
         anomaly_score_parameters=anomaly_score_parameters,
     )
@@ -1641,6 +1667,7 @@ def _public_shortterm_simulation_payload(
             score_preset=score_preset,
             score_weights=score_weights,
             quality_weights=quality_weights,
+            rs_score_parameters=rs_score_parameters,
             anomaly_risk_weights=anomaly_risk_weights,
             anomaly_score_parameters=anomaly_score_parameters,
         )
@@ -1683,6 +1710,7 @@ def _public_shortterm_simulation_payload(
             score_preset=score_preset,
             score_weights=score_weights,
             quality_weights=quality_weights,
+            rs_score_parameters=rs_score_parameters,
             anomaly_risk_weights=anomaly_risk_weights,
             anomaly_score_parameters=anomaly_score_parameters,
         )
@@ -1710,6 +1738,9 @@ def _public_shortterm_simulation_payload(
                 "anomaly_history_mode",
                 "anomaly_scoring_version",
                 "anomaly_history_row_count",
+                    "replay_row_count",
+                    "rs_component_row_count",
+                    "rs_component_coverage_ratio",
                 "anomaly_snapshot_id",
                 "anomaly_snapshot_universe_fingerprint",
                 "anomaly_snapshot_artifact_fingerprint",
@@ -2268,6 +2299,9 @@ def shortterm_simulation_summary(
     end_date: Optional[str] = Query(None),
     score_preset: str = Query("default"),
     rs_weight: Optional[float] = Query(None, ge=0, le=100),
+    rs_gap_weight: Optional[float] = Query(None, ge=0, le=100),
+    rs_similarity_weight: Optional[float] = Query(None, ge=0, le=100),
+    rs_score_max: Optional[float] = Query(None, ge=0, le=100),
     chart_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_atr_weight: Optional[float] = Query(None, ge=0, le=100),
@@ -2315,6 +2349,15 @@ def shortterm_simulation_summary(
                     "gap20": quality_gap20_weight,
                     "gap60": quality_gap60_weight,
                     "vol_ratio": quality_vol_ratio_weight,
+                }.items()
+                if value is not None
+            },
+            rs_score_parameters={
+                key: value
+                for key, value in {
+                    "gap_weight": rs_gap_weight,
+                    "similarity_weight": rs_similarity_weight,
+                    "score_max": rs_score_max,
                 }.items()
                 if value is not None
             },

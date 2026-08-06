@@ -36,12 +36,21 @@ function isReplayBase(value: unknown): value is PublicShorttermSimulationBase {
   if (!value || typeof value !== "object") return false;
   const base = value as Partial<PublicShorttermSimulationBase>;
   return (
-    base.schema_version === 4
+    base.schema_version === 5
     && base.max_window === "1y"
     && typeof base.base_id === "string"
     && SHA256.test(base.base_id)
     && Array.isArray(base.symbol_meta)
     && Array.isArray(base.replays)
+    && base.replays.every((replay) =>
+      Array.isArray(replay.rows)
+      && replay.rows.every((row) =>
+        Object.prototype.hasOwnProperty.call(row, "rs_gap")
+        && Object.prototype.hasOwnProperty.call(row, "similarity")
+        && (row.rs_gap === null || (typeof row.rs_gap === "number" && Number.isFinite(row.rs_gap)))
+        && (row.similarity === null || (typeof row.similarity === "number" && Number.isFinite(row.similarity)))
+      )
+    )
     && Array.isArray(base.anomaly_history)
     && Boolean(base.meta)
     && typeof base.meta?.simulation_filter_version === "number"

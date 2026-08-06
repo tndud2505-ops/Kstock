@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
-import { fetchScannerSnapshot } from "../../api/signalsApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { RsLeaderboardWorkspace } from "@shared/components/RsLeaderboardWorkspace";
 import {
@@ -14,7 +14,7 @@ export function RsLeaderboardPage() {
   const [searchParams] = useSearchParams();
   const initialSearch = String(searchParams.get("q") || "").trim();
   const snapshotQuery = useQuery({
-    queryKey: ["public", "rs", "snapshot"],
+    queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
     queryFn: fetchScannerSnapshot,
   });
   const parameterDefaultsQuery = useQuery({
@@ -49,6 +49,8 @@ export function RsLeaderboardPage() {
         initialSearch={initialSearch}
         defaultRsSettings={deployedRsDefaults}
         detailHrefBuilder={(row) => `/stocks/${row.code}`}
+        showSnapshotTimestamp={false}
+        publicControls
       />
     </div>
   );

@@ -124,6 +124,7 @@ class RecommendationService:
                 bearish_score=r.bearish_score,
                 breakdown_score=r.breakdown_score,
                 similarity=r.similarity,
+                rs_gap=r.rs_gap,
                 gap20=r.gap20,
                 gap60=r.gap60,
                 ma120=r.ma120,

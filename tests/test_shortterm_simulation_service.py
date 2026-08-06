@@ -66,6 +66,8 @@ def _row(
     target_1: float | None = None,
     stop_loss: float | None = None,
     rs_score: float = 60.0,
+    rs_gap: float | None = None,
+    similarity: float | None = None,
     pattern_score: float = 60.0,
     quality_score: float = 50.0,
     gap20: float | None = 1.5,
@@ -90,6 +92,8 @@ def _row(
         bearish_score=10.0,
         breakdown_score=5.0,
         rs_score=rs_score,
+        rs_gap=rs_gap,
+        similarity=similarity,
         quality_score=quality_score,
         gap20=gap20,
         gap60=gap60,
@@ -739,6 +743,80 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(default_summary["trade_rows"][0]["code"], "SIM001")
         self.assertEqual(chart_focus_summary["trade_rows"][0]["code"], "SIM002")
 
+    def test_rs_component_weights_recompute_same_day_ranking(self) -> None:
+        replay_by_code = {
+            "SIM001": ReplayResult(
+                code="SIM001",
+                name="Gap Candidate",
+                rows=[
+                    _row(
+                        "20250101", 100.0,
+                        signal_state="BULLISH_CANDIDATE", setup="breakout",
+                        total_score=60.0, group_key="semiconductor",
+                        rs_score=1.0, rs_gap=80.0, similarity=0.1,
+                        pattern_score=60.0, quality_score=60.0,
+                    ),
+                    _row(
+                        "20250102", 101.0, signal_state="NEUTRAL",
+                        setup="none", total_score=30.0, group_key="semiconductor",
+                    ),
+                ],
+            ),
+            "SIM002": ReplayResult(
+                code="SIM002",
+                name="Similarity Candidate",
+                rows=[
+                    _row(
+                        "20250101", 100.0,
+                        signal_state="BULLISH_CANDIDATE", setup="breakout",
+                        total_score=60.0, group_key="semiconductor",
+                        rs_score=99.0, rs_gap=20.0, similarity=0.9,
+                        pattern_score=60.0, quality_score=60.0,
+                    ),
+                    _row(
+                        "20250102", 101.0, signal_state="NEUTRAL",
+                        setup="none", total_score=30.0, group_key="semiconductor",
+                    ),
+                ],
+            ),
+        }
+        with patch(
+            "domains.recommendation.simulation_service.replay_dataframe",
+            side_effect=lambda df, code, name, group_key, rs_score, **kwargs: replay_by_code[code],
+        ):
+            base = build_shortterm_simulation_base(
+                snapshot_rows=[
+                    {"code": "SIM001", "name": "Gap Candidate", "group_key": "semiconductor"},
+                    {"code": "SIM002", "name": "Similarity Candidate", "group_key": "semiconductor"},
+                ],
+                load_daily_df=lambda code: _df(),
+                max_window="3m",
+            )
+        baseline = summarize_shortterm_simulation_base(
+            base, window="3m", top_n=1, min_total_score=50.0,
+            score_preset="custom",
+            score_weights={"rs": 100.0, "chart": 0.0, "quality": 0.0},
+        )
+        similarity_focus = summarize_shortterm_simulation_base(
+            base, window="3m", top_n=1, min_total_score=50.0,
+            score_preset="custom",
+            score_weights={"rs": 100.0, "chart": 0.0, "quality": 0.0},
+            rs_score_parameters={
+                "gap_weight": 10.0, "similarity_weight": 90.0, "score_max": 100.0,
+            },
+        )
+
+        first_rows = {item["code"]: item["rows"][0] for item in base["replays"]}
+        self.assertEqual(base["schema_version"], 5)
+        self.assertEqual(first_rows["SIM001"]["rs_gap"], 80.0)
+        self.assertEqual(first_rows["SIM002"]["similarity"], 0.9)
+        self.assertEqual(baseline["trade_rows"][0]["code"], "SIM001")
+        self.assertEqual(similarity_focus["trade_rows"][0]["code"], "SIM002")
+        self.assertEqual(
+            similarity_focus["filters"]["rs_score_parameters"],
+            {"gap_weight": 10.0, "similarity_weight": 90.0, "score_max": 100.0},
+        )
+
     def test_min_total_score_can_be_varied_without_changing_score_weights(self) -> None:
         replay = ReplayResult(
             code="SIM001",
@@ -880,7 +958,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(base["schema_version"], 4)
+        self.assertEqual(base["schema_version"], 5)
         self.assertEqual(base["meta"]["anomaly_history_mode"], "derived_unverified_scored")
         self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
         self.assertEqual(

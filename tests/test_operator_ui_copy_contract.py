@@ -178,7 +178,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             'has_text="최대 감점 저장"',
             '"선택 프로필" in body_text',
             '"주간 탐색·장전 적용" in body_text',
-            '"공매도·대차 통합 위험점수" in body_text',
+            '"공매도·대차 감점 한도" in body_text',
             'inputs.nth(0).fill("11")',
             'inputs.nth(0).fill("8")',
         ):

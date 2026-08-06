@@ -114,13 +114,17 @@ function requestedStaticAnomalyProfile(params: URLSearchParams): StaticAnomalyPr
     || riskRangeScale === null
     || maxPenalty < 0
     || maxPenalty > 10
-    || ![30, 40, 50, 60, 70].includes(shortTodayWeight)
-    || ![20, 30, 40, 50].includes(shortFiveDayWeight)
-    || ![75, 80, 85, 90].includes(shortFlowWeight)
+    || shortTodayWeight < 0
+    || shortTodayWeight > 100
+    || shortFiveDayWeight < 0
+    || shortFiveDayWeight > 100
+    || shortFlowWeight < 0
+    || shortFlowWeight > 100
+    || shortTodayWeight + shortFiveDayWeight > 100
     || ![0.8, 1, 1.2].includes(riskRangeScale)
   ) return null;
   const shortTwentyDayWeight = 100 - shortTodayWeight - shortFiveDayWeight;
-  if (shortTwentyDayWeight < 10) return null;
+  if (shortTwentyDayWeight < 0) return null;
   return {
     maxPenalty,
     shortTodayWeight,

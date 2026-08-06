@@ -782,8 +782,8 @@ function candidateReasonLine(row: DerivedCandidate) {
 }
 
 function candidateReasonDetail(row: DerivedCandidate) {
-  const anomalyPenalty = typeof row.anomaly_risk_score === "number"
-    ? `공매도·대차 위험 ${formatNumber(row.anomaly_risk_score, 1)}/100 · -${formatNumber(row.anomaly_risk_penalty, 1)}점`
+  const anomalyPenalty = typeof row.anomaly_risk_penalty === "number" && Number.isFinite(row.anomaly_risk_penalty)
+    ? `공매도·대차 감점 -${formatNumber(row.anomaly_risk_penalty, 1)}점`
     : null;
   return joinDistinctLabels(candidateReasonLine(row), compactReason(row.group_live_reason, ""), anomalyPenalty);
 }
@@ -3305,7 +3305,7 @@ export function AutoTradePage() {
 
                   <div className="autotrade-score-basis-simulation">
                     <p className="autotrade-section-meta-line">
-                      <small>공매도·대차 통합 위험점수</small>
+                      <small>공매도·대차 감점 한도</small>
                       <strong>-{formatNumber(appliedAnomalyRiskWeights.max_penalty, 1)}점</strong>
                       <span>사용자 조절값</span>
                     </p>
@@ -3324,7 +3324,7 @@ export function AutoTradePage() {
                       </label>
                     </div>
                     <p className="autotrade-section-meta-support">
-                      통합 위험점수의 최대 감점만 조절합니다. 이 점수만으로 매도하지 않습니다.
+                      공매도·대차 감점의 최대치만 조절합니다. 이 값만으로 매도하지 않습니다.
                     </p>
                     <div className="autotrade-score-basis-actions">
                       <button type="button" className="soft-button" onClick={resetAnomalyRiskWeight} disabled={anomalyRiskWeightControlDisabled}>

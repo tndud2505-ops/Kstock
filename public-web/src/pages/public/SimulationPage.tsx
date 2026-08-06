@@ -3,11 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { EmptyState } from "@shared/components/EmptyState";
 import { InformationRail } from "@shared/components/InformationRail";
-import { AnomalySimulationSettingsEditor } from "@shared/components/AnomalySimulationSettingsEditor";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScoreWeights } from "@shared/types/publicSignals";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type {
-  PublicCandidateWeightPolicy,
   PublicSimulationEquityPoint,
   PublicSimulationTradeRow,
 } from "@shared/types/publicSimulation";
@@ -18,15 +17,23 @@ import {
   anomalySimulationScoreParameters,
   anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
-  normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
   writeAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
+import {
+  DEFAULT_RS_SCORE_SETTINGS,
+  normalizeRsScoreSettings,
+  readSharedRsScoreSettings,
+  RS_SCORE_STORAGE_KEY,
+  type PublicRsScoreSettings,
+} from "@shared/utils/rsScoreSettings";
+import { readSharedUserScoreState } from "@shared/utils/userScore";
 import { PageMeta } from "../../app/PageMeta";
 import { PUBLIC_API_IS_STATIC_ONLY } from "../../api/client";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
-import { loadStaticCandidateWeightPolicy, loadStaticParameterDefaults } from "../../api/staticFallback";
+import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { fetchStaticShorttermSimulationBase } from "../../api/staticSimulationBase";
 import { summarizeStaticShorttermSimulation } from "../../simulation/shorttermSimulationWorkerClient";
 
@@ -37,21 +44,12 @@ const DEFAULT_MIN_TOTAL_SCORE = 55;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
 
-function parameterEvidenceLabel(status?: string | null) {
-  return status === "validated_runtime_profile_automatically_applied"
-    ? "주간 검증값"
-    : "검증 기본값";
-}
 const RANGE_PRESET_CONFIG = [
   { key: "1m", label: "1M", span: 20 },
   { key: "3m", label: "3M", span: 60 },
   { key: "6m", label: "6M", span: 120 },
   { key: "all", label: "전체", span: null },
 ] as const;
-
-function clampWeight(value: number) {
-  return Math.min(100, Math.max(0, value));
-}
 
 function normalizeWeightMap<T extends Record<string, number>>(weights: T): T {
   const entries = Object.entries(weights) as Array<[keyof T, number]>;
@@ -153,17 +151,6 @@ function findLastDateIndexOnOrBefore(dateOptions: string[], targetDate: string) 
     if (dateOptions[index] <= targetDate) return index;
   }
   return 0;
-}
-
-function formatSnapshotStamp(value: string | null | undefined) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${month}/${day}, ${hours}:${minutes} 기준`;
 }
 
 function buildEquityPath(points: PublicSimulationEquityPoint[], width: number, height: number, padding: number) {
@@ -350,12 +337,6 @@ export function SimulationPage() {
     staleTime: Infinity,
     retry: false,
   });
-  const candidatePolicyQuery = useQuery<PublicCandidateWeightPolicy | null>({
-    queryKey: ["public", "simulation", "candidate-weight-policy"],
-    queryFn: loadStaticCandidateWeightPolicy,
-    staleTime: Infinity,
-    retry: false,
-  });
   const replayBaseQuery = useQuery({
     queryKey: ["public", "simulation", "replay-base"],
     queryFn: fetchStaticShorttermSimulationBase,
@@ -363,7 +344,6 @@ export function SimulationPage() {
     retry: false,
   });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
-  const candidatePolicy = candidatePolicyQuery.data ?? null;
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
     parameterDefaults?.config_fingerprint,
@@ -374,7 +354,6 @@ export function SimulationPage() {
       ?? parameterDefaults?.shortterm.score.anomaly_max_penalty
       ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
   );
-  const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const policyAppliedRef = useRef(false);
   const [window] = useState(DEFAULT_WINDOW);
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
@@ -398,26 +377,57 @@ export function SimulationPage() {
   );
   const [committedMainWeights, setCommittedMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
   const [committedQualityWeights, setCommittedQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
+  const [committedRsSettings, setCommittedRsSettings] = useState<PublicRsScoreSettings>(
+    () => readSharedRsScoreSettings(),
+  );
   const [committedAnomalySettings, setCommittedAnomalySettings] = useState<PublicAnomalySimulationSettings>(
     () => readAnomalySimulationSettings(),
   );
   const [scoreRevision, setScoreRevision] = useState(0);
 
   useEffect(() => {
+    const syncSharedParameterSettings = () => {
+      const sharedUserScore = readSharedUserScoreState();
+      const sharedRsSettings = readSharedRsScoreSettings();
+      const sharedAnomalySettings = readAnomalySimulationSettings();
+      setMainWeights(sharedUserScore.mainWeights);
+      setCommittedMainWeights(sharedUserScore.mainWeights);
+      setQualityWeights(sharedUserScore.qualityWeights);
+      setCommittedQualityWeights(sharedUserScore.qualityWeights);
+      setCommittedRsSettings(sharedRsSettings);
+      setAnomalySettings(sharedAnomalySettings);
+      setCommittedAnomalySettings(sharedAnomalySettings);
+      setScoreRevision((previous) => previous + 1);
+    };
+    globalThis.window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+    globalThis.window.addEventListener("storage", syncSharedParameterSettings);
+    return () => {
+      globalThis.window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+      globalThis.window.removeEventListener("storage", syncSharedParameterSettings);
+    };
+  }, []);
+
+  useEffect(() => {
     if (
       policyAppliedRef.current
       || parameterDefaultsQuery.isPending
-      || candidatePolicyQuery.isPending
     ) return;
 
-    const appliedWeights: PublicUserScoreWeights = parameterDefaults
+    const sharedUserScore = readSharedUserScoreState();
+    const sharedRsSettings = readSharedRsScoreSettings();
+    const hasStoredRsSettings = globalThis.window.localStorage.getItem(RS_SCORE_STORAGE_KEY) !== null;
+    const appliedWeights: PublicUserScoreWeights = sharedUserScore.customActive
+      ? sharedUserScore.mainWeights
+      : parameterDefaults
       ? {
           rs: parameterDefaults.shortterm.score.outer.rs,
           chart: parameterDefaults.shortterm.score.outer.pattern,
           quality: parameterDefaults.shortterm.score.outer.quality,
         }
       : DEFAULT_MAIN_WEIGHTS;
-    const appliedQualityWeights: PublicQualityDetailWeights = parameterDefaults
+    const appliedQualityWeights: PublicQualityDetailWeights = sharedUserScore.customActive
+      ? sharedUserScore.qualityWeights
+      : parameterDefaults
       ? {
           atr: parameterDefaults.shortterm.score.quality.component_weights.atr,
           gap20: parameterDefaults.shortterm.score.quality.component_weights.gap20,
@@ -425,6 +435,15 @@ export function SimulationPage() {
           vol_ratio: parameterDefaults.shortterm.score.quality.component_weights.volume,
         }
       : DEFAULT_QUALITY_WEIGHTS;
+    const appliedRsSettings = hasStoredRsSettings
+      ? sharedRsSettings
+      : normalizeRsScoreSettings({
+          panelOpen: false,
+          gapWeight: parameterDefaults?.shortterm.score.rs?.gap_weight
+            ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
+          similarityWeight: parameterDefaults?.shortterm.score.rs?.similarity_weight
+            ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
+        });
     const appliedAnomalySettings = readAnomalySimulationSettings(
       deployedAnomalySettings,
       anomalyProfileFingerprint,
@@ -437,14 +456,13 @@ export function SimulationPage() {
     setCommittedMainWeights(appliedWeights);
     setQualityWeights(appliedQualityWeights);
     setCommittedQualityWeights(appliedQualityWeights);
+    setCommittedRsSettings(appliedRsSettings);
     setAnomalySettings(appliedAnomalySettings);
     setCommittedAnomalySettings(appliedAnomalySettings);
     setDraftMinTotalScore(String(appliedMinimumScore));
     setMinTotalScore(appliedMinimumScore);
     setScoreRevision((previous) => previous + 1);
   }, [
-    candidatePolicy,
-    candidatePolicyQuery.isPending,
     parameterDefaults,
     parameterDefaultsQuery.isPending,
   ]);
@@ -516,10 +534,15 @@ export function SimulationPage() {
       score_preset: activeScorePreset,
       score_weights: activeScorePreset === "custom" ? committedMainWeights : undefined,
       quality_weights: activeScorePreset === "custom" ? committedQualityWeights : undefined,
+      rs_score_parameters: {
+        gap_weight: committedRsSettings.gapWeight,
+        similarity_weight: committedRsSettings.similarityWeight,
+        score_max: 100,
+      },
       anomaly_risk_weights: anomalySimulationRiskWeights(simulationAnomalySettings),
       anomaly_score_parameters: anomalySimulationScoreParameters(simulationAnomalySettings),
     }),
-    [activeScorePreset, committedMainWeights, committedQualityWeights, endDate, industry, minTotalScore, simulationAnomalySettings, startDate, topN, window],
+    [activeScorePreset, committedMainWeights, committedQualityWeights, committedRsSettings, endDate, industry, minTotalScore, simulationAnomalySettings, startDate, topN, window],
   );
 
   const staticReplayQuery = useQuery({
@@ -527,13 +550,13 @@ export function SimulationPage() {
       "public", "simulation", "static-replay", replayBase?.base_id || "missing",
       window, industry, topN, minTotalScore, startDate || "auto", endDate || "auto",
       scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
-      JSON.stringify(committedQualityWeights), JSON.stringify(committedAnomalySettings),
+      JSON.stringify(committedQualityWeights), JSON.stringify(committedRsSettings),
+      JSON.stringify(committedAnomalySettings),
     ],
     queryFn: () => summarizeStaticShorttermSimulation(replayBase!, simulationQuery),
     enabled:
       replayBase !== null
       && scoreRevision > 0
-      && !candidatePolicyQuery.isPending
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
   });
@@ -553,6 +576,7 @@ export function SimulationPage() {
       activeScorePreset,
       JSON.stringify(committedMainWeights),
       JSON.stringify(committedQualityWeights),
+      JSON.stringify(committedRsSettings),
       JSON.stringify(committedAnomalySettings),
     ],
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
@@ -560,7 +584,6 @@ export function SimulationPage() {
       !replayBaseQuery.isPending
       && replayBase === null
       && scoreRevision > 0
-      && !candidatePolicyQuery.isPending
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
   });
@@ -621,7 +644,7 @@ export function SimulationPage() {
     setQualityWeights(fallbackQualityWeights);
     setCommittedMainWeights(fallbackMainWeights);
     setCommittedQualityWeights(fallbackQualityWeights);
-  }, [candidatePolicy, isStaticFallback, parameterDefaults]);
+  }, [isStaticFallback, parameterDefaults]);
 
   const selectedRows = useMemo(
     () =>
@@ -634,7 +657,6 @@ export function SimulationPage() {
   const snapshotSummary = useMemo(() => {
     if (!data || !activeModelSummary) return "";
     const parts = [
-      formatSnapshotStamp(data.meta?.snapshot_scanned_at) || "최근 데이터 기준",
       `시뮬레이션 대상 ${formatInteger(data.coverage.simulated_symbols)}종목`,
       `완료 거래 ${formatInteger(activeModelSummary.trade_count)}건`,
     ];
@@ -779,42 +801,6 @@ export function SimulationPage() {
     commitDateRangeImmediately(startIndex, endIndex);
   }
 
-  function updateMainWeight(key: keyof PublicUserScoreWeights, value: number) {
-    setMainWeights((prev) => ({ ...prev, [key]: clampWeight(value) }));
-  }
-
-  function updateQualityWeight(key: keyof PublicQualityDetailWeights, value: number) {
-    setQualityWeights((prev) => ({ ...prev, [key]: clampWeight(value) }));
-  }
-
-  function updateAnomalySettings(nextValue: Partial<PublicAnomalySimulationSettings>) {
-    setAnomalySettings((previous) => normalizeAnomalySimulationSettings({ ...previous, ...nextValue }));
-  }
-
-  function resetWeights() {
-    const appliedWeights: PublicUserScoreWeights = parameterDefaults
-      ? {
-          rs: parameterDefaults.shortterm.score.outer.rs,
-          chart: parameterDefaults.shortterm.score.outer.pattern,
-          quality: parameterDefaults.shortterm.score.outer.quality,
-        }
-      : DEFAULT_MAIN_WEIGHTS;
-    const appliedQualityWeights: PublicQualityDetailWeights = parameterDefaults
-      ? {
-          atr: parameterDefaults.shortterm.score.quality.component_weights.atr,
-          gap20: parameterDefaults.shortterm.score.quality.component_weights.gap20,
-          gap60: parameterDefaults.shortterm.score.quality.component_weights.gap60,
-          vol_ratio: parameterDefaults.shortterm.score.quality.component_weights.volume,
-        }
-      : DEFAULT_QUALITY_WEIGHTS;
-    setMainWeights(appliedWeights);
-    setQualityWeights(appliedQualityWeights);
-    setAnomalySettings({
-      ...defaultAnomalySettings,
-      panelOpen: anomalySettings.panelOpen,
-    });
-  }
-
   return (
     <div className="page-grid">
       <PageMeta
@@ -829,16 +815,14 @@ export function SimulationPage() {
               {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 · ${formatNumber(minTotalScore, 0)}점 이상`}
             </p>
           ) : null}
-          {parameterDefaults ? (
-            <p className="simulation-v2-title-meta">
-              {`${parameterProfileLabel} · 화면 초기값 RS ${Math.round(parameterDefaults.shortterm.score.outer.rs)} / 차트 ${Math.round(parameterDefaults.shortterm.score.outer.pattern)} / 품질 ${Math.round(parameterDefaults.shortterm.score.outer.quality)}`}
-            </p>
-          ) : null}
-          {candidatePolicy ? (
-            <p className="simulation-v2-title-meta">
-              {`별도 3개월 연구값 · 실매매 미적용 · RS ${Math.round(candidatePolicy.selected_weights.rs)} / 차트 ${Math.round(candidatePolicy.selected_weights.pattern)} / 품질 ${Math.round(candidatePolicy.selected_weights.quality)}`}
-            </p>
-          ) : null}
+          <p className="simulation-v2-title-meta simulation-v2-boundary">
+            <PublicInfoHint
+              label="시뮬레이션 기준"
+              detail="화면의 점수와 공매도·대차 설정은 공개 연구용 결과에만 적용합니다. 실매매·주문 설정은 바뀌지 않습니다."
+            >
+              <span>연구용 · 실매매 미적용</span>
+            </PublicInfoHint>
+          </p>
         </header>
 
         <section className="simulation-v2-workspace">
@@ -902,85 +886,36 @@ export function SimulationPage() {
               >
                 <summary>
                   <div className="scanner-user-score-summary">
-                    <span>점수 가중치</span>
+                    <span>설정</span>
                     <div className="simulation-v2-score-summary-meta">
                       {isScoreRecomputing ? <em>재계산 중</em> : null}
-                      <strong>{scoreSummaryText}</strong>
+                      <PublicInfoHint label="점수 가중치" detail="RS·차트·품질 비중과 품질 세부 기준을 바꿔 시뮬레이션 후보 순서를 다시 계산합니다.">
+                        <strong>{`점수 ${scoreSummaryText}`}</strong>
+                      </PublicInfoHint>
                     </div>
                   </div>
                 </summary>
 
                 <div className="scanner-user-score-body simulation-v2-score-body">
                   <div className="simulation-v2-score-sliders">
-                    <div className="simulation-v2-slider-group">
-                      {([
-                        ["rs", "RS", mainWeights.rs],
-                        ["chart", "차트", mainWeights.chart],
-                        ["quality", "품질", mainWeights.quality],
-                      ] as Array<[keyof PublicUserScoreWeights, string, number]>).map(([key, label, value]) => (
-                        <label key={key} className="scanner-slider-row">
-                          <div>
-                            <strong>{label}</strong>
-                            <span>{`${Math.round(value)}%`}</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            step="1"
-                            disabled={controlsDisabled}
-                            value={Math.round(value)}
-                            onChange={(event) => updateMainWeight(key, Number(event.target.value || 0))}
-                          />
-                        </label>
-                      ))}
+                    <p className="simulation-v2-score-note">
+                      공통 기준은 상단 ‘기준 설정’에서 변경합니다. 현재 시뮬레이션에는 {scoreSummaryText} 기준이 준비되어 있습니다.
+                    </p>
+                    <div className="simulation-v2-slider-group is-compact">
+                      <div className="simulation-v2-score-note">품질 세부 기준 · ATR {Math.round(normalizedQualityWeights.atr)} / 20일선 {Math.round(normalizedQualityWeights.gap20)} / 60일선 {Math.round(normalizedQualityWeights.gap60)} / 거래량 {Math.round(normalizedQualityWeights.vol_ratio)}</div>
                     </div>
-
-                    <details className="scanner-quality-detail">
-                      <summary>품질 세부 기준</summary>
-                      <div className="simulation-v2-slider-group is-compact">
-                        {([
-                          ["atr", "변동성(ATR)", qualityWeights.atr],
-                          ["gap20", "20일선 간격", qualityWeights.gap20],
-                          ["gap60", "60일선 간격", qualityWeights.gap60],
-                          ["vol_ratio", "거래량 비율", qualityWeights.vol_ratio],
-                        ] as Array<[keyof PublicQualityDetailWeights, string, number]>).map(([key, label, value]) => (
-                          <label key={key} className="scanner-slider-row">
-                            <div>
-                              <strong>{label}</strong>
-                              <span>{`${Math.round(value)}%`}</span>
-                            </div>
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              disabled={controlsDisabled}
-                              value={Math.round(value)}
-                              onChange={(event) => updateQualityWeight(key, Number(event.target.value || 0))}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    </details>
-
                     <section className="anomaly-simulation-settings" aria-labelledby="anomaly-simulation-settings-title">
                       <div className="anomaly-simulation-settings-heading">
-                        <strong id="anomaly-simulation-settings-title">공매도·대차 산식 설정</strong>
-                        <span>공매도 화면·종목검색과 공유</span>
+                        <PublicInfoHint label="공매도·대차 설정" detail="종목검색과 공매도 화면에서 공유하는 연구용 감점 설정입니다. 실매매에는 적용하지 않습니다.">
+                          <strong id="anomaly-simulation-settings-title">공매도·대차</strong>
+                        </PublicInfoHint>
                       </div>
-                      <AnomalySimulationSettingsEditor
-                        idPrefix="simulation-page"
-                        settings={anomalySettings}
-                        onChange={updateAnomalySettings}
-                        disabled={controlsDisabled}
-                      />
                       <p className="simulation-v2-score-note">
-                        연구용 수급 관찰점수와 제한 감점만 바뀝니다. 순보유잔고·대차 단독 신호와 실매매·주문 설정에는 적용하지 않습니다.
+                        상단 ‘기준 설정’에서 변경합니다. 최대 감점 {formatNumber(committedAnomalySettings.maxPenalty, 1)}점.
                       </p>
                       {isStaticFallback ? (
                         <p className="simulation-v2-score-note is-warning">
-                          이 배포본에는 재계산 원본이 없어 공매도·대차 설정을 포함한 점수 설정을 결과에 적용할 수 없습니다.
+                          이 배포본에는 재계산 원본이 없어 공매도·대차 감점 설정을 결과에 적용할 수 없습니다.
                         </p>
                       ) : null}
                       {data?.methodology.anomaly_history_mode !== "derived_unverified_scored" ? (
@@ -992,9 +927,7 @@ export function SimulationPage() {
                   </div>
 
                   <div className="scanner-user-score-actions">
-                    <button type="button" className="scanner-user-score-reset" disabled={controlsDisabled} onClick={resetWeights}>
-                      배포 기본값으로 초기화
-                    </button>
+                    <span>공매도·대차 설정은 연구용 방어적 감점이며 실매매에는 적용하지 않습니다.</span>
                   </div>
                 </div>
               </details>

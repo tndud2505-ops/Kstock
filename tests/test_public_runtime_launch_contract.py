@@ -276,11 +276,14 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'build_public_pages_bundle.ps1',
             'export_public_pages_static_snapshots.py',
             'sync_kstock_public_bundle.py',
+            'verify_kstock_public_site_browser.py',
             'https://www.kstockclock.com',
             'verified_deployed_bundle',
             'prior_verified_local_bundle',
             'site_initial_weights',
             'research_candidate_weights',
+            'research_artifact_base_id',
+            'research_grid_requested = $false',
             'DeploymentMode = "preview"',
             'StaticOnly = $true',
             'preview_public_pages_bundle.ps1',
@@ -293,11 +296,26 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ):
             self.assertIn(token, harness)
 
+        self.assertNotIn("/api/simulation/shortterm/weight-grid", harness)
+        self.assertNotIn("candidate weight policy/simulation base_id mismatch", harness)
         self.assertIn("run_kstock_site_harness.ps1", launcher)
         self.assertIn("KSTOCK pre-deploy site harness", agents)
         self.assertIn("run_kstock_site_harness.ps1", workbench)
         self.assertIn("http://127.0.0.1:4175/methodology?view=loan", workbench)
 
+    def test_kstock_site_browser_harness_checks_real_search_rs_and_worker_recompute(self) -> None:
+        content = self._read(ROOT / "scripts" / "verify_kstock_public_site_browser.py")
+
+        for token in (
+            'input[aria-label="종목명 또는 코드 검색"]',
+            'rs_parameter_recompute',
+            'replayCount',
+            'simulation_worker_recompute',
+            'anomaly_parameter_recompute',
+            'static_replay_network_contract',
+            '"/api/simulation/"',
+        ):
+            self.assertIn(token, content)
     def test_public_web_dependency_ensure_script_can_reuse_operator_install(self) -> None:
         content = self._read(ROOT / "scripts" / "ensure_public_web_dependencies.ps1")
 

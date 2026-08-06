@@ -149,6 +149,7 @@ class PublicApiContractTest(unittest.TestCase):
             score_preset: str = "default",
             score_weights: dict[str, object] | None = None,
             quality_weights: dict[str, object] | None = None,
+            rs_score_parameters: dict[str, object] | None = None,
             anomaly_risk_weights: dict[str, object] | None = None,
             anomaly_score_parameters: dict[str, object] | None = None,
         ):
@@ -163,6 +164,7 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_preset": score_preset,
                     "score_weights": score_weights,
                     "quality_weights": quality_weights,
+                    "rs_score_parameters": rs_score_parameters,
                     "anomaly_risk_weights": anomaly_risk_weights,
                     "anomaly_score_parameters": anomaly_score_parameters,
                 }
@@ -180,6 +182,9 @@ class PublicApiContractTest(unittest.TestCase):
             end_date="20250630",
             score_preset="custom",
             rs_weight=70,
+            rs_gap_weight=65,
+            rs_similarity_weight=35,
+            rs_score_max=100,
             chart_weight=20,
             quality_weight=10,
             quality_atr_weight=40,
@@ -206,6 +211,11 @@ class PublicApiContractTest(unittest.TestCase):
                 "score_preset": "custom",
                 "score_weights": {"rs": 70, "chart": 20, "quality": 10},
                 "quality_weights": {"atr": 40, "gap20": 20, "gap60": 20, "vol_ratio": 20},
+                "rs_score_parameters": {
+                    "gap_weight": 65,
+                    "similarity_weight": 35,
+                    "score_max": 100,
+                },
                 "anomaly_risk_weights": {"max_penalty": 6},
                 "anomaly_score_parameters": {
                     "short_window_weights": {
@@ -243,11 +253,32 @@ class PublicApiContractTest(unittest.TestCase):
         with self.assertRaises(module.ApiError) as raised:
             module._public_anomaly_score_parameters(
                 short_today_weight=70,
-                short_5d_weight=30,
+                short_5d_weight=40,
             )
 
         self.assertEqual(raised.exception.status_code, 422)
         self.assertEqual(raised.exception.error, "invalid_anomaly_parameter")
+
+    def test_public_shortterm_simulation_normalizes_arbitrary_anomaly_weights(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_normalized_anomaly_weights",
+            PUBLIC_API_PATH,
+        )
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        parameters = module._public_anomaly_score_parameters(
+            short_today_weight=33.3,
+            short_5d_weight=33.3,
+            short_flow_weight=41.0,
+        )
+
+        self.assertAlmostEqual(parameters["short_window_weights"]["short_20d"], 33.4)
+        self.assertEqual(parameters["composite_weights"], {"short_flow": 41.0, "loan_balance": 59.0})
 
     def test_public_one_month_summary_builds_only_a_one_month_replay_base(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_window", PUBLIC_API_PATH)
@@ -304,7 +335,7 @@ class PublicApiContractTest(unittest.TestCase):
             captured["anomaly_history_by_code"] = anomaly_history_by_code
             identity = module._public_simulation_membership_identity(snapshot_rows)
             return {
-                "schema_version": 3,
+                "schema_version": 5,
                 "max_window": max_window,
                 "symbol_meta": [{"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 50.0}],
                 "replays": [
@@ -382,7 +413,7 @@ class PublicApiContractTest(unittest.TestCase):
             "excluded_bullish_count": 0,
         }
         payload = {
-            "schema_version": 3,
+            "schema_version": 5,
             "max_window": "1y",
             "symbol_meta": [
                 {"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 72.5, "account_id": "private"},
@@ -404,6 +435,8 @@ class PublicApiContractTest(unittest.TestCase):
                             "total_score": 80,
                             "pattern_score": 75,
                             "rs_score": 72.5,
+                            "rs_gap": 10.0,
+                            "similarity": 0.5,
                             "quality_score": 68,
                             "gap20": 1.5,
                             "gap60": 2.0,
@@ -430,6 +463,8 @@ class PublicApiContractTest(unittest.TestCase):
                             "total_score": 45,
                             "pattern_score": 40,
                             "rs_score": 65,
+                            "rs_gap": 10.0,
+                            "similarity": 0.5,
                             "quality_score": 55,
                             "gap20": -0.5,
                             "gap60": 1.0,
@@ -522,7 +557,7 @@ class PublicApiContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             cache_path = Path(temp_dir) / "simulation-base.json"
             cached_payload = {
-                "schema_version": 4,
+                "schema_version": 5,
                 "max_window": "1y",
                 **payload,
                 "meta": {

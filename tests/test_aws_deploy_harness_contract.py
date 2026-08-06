@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "run bash syntax validation on the Linux deployment host")
     def test_deploy_harness_has_valid_bash_syntax(self) -> None:
         result = subprocess.run(
             ["bash", "-n", "scripts/run_aws_deploy_harness.sh"],
@@ -43,7 +44,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context"', harness)
         self.assertEqual(
             compose.count('context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"'),
-            4,
+            5,
         )
         prepare_body = harness.split("prepare_sealed_build_context() {", 1)[1].split(
             "\n}", 1
@@ -150,10 +151,11 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertIn("scripts/run_linux_trading_scheduler.py", content)
         self.assertIn(
-            "docker compose build --pull public-api trading-api morning-pipeline trading-scheduler",
+            "docker compose build --pull public-api trading-api morning-pipeline public-research-scheduler trading-scheduler",
             content,
         )
         self.assertIn("docker compose ps --format json trading-scheduler", content)
+        self.assertIn("docker compose ps --format json public-research-scheduler", content)
 
     def test_full_and_quick_modes_have_distinct_scopes(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -163,10 +165,10 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('if [[ "$MODE" == "full" ]]', content)
         self.assertIn('elif [[ "$MODE" == "quick" ]]', content)
         self.assertIn(
-            "services=(public-api trading-api morning-pipeline trading-scheduler)",
+            "services=(public-api trading-api morning-pipeline public-research-scheduler trading-scheduler)",
             content,
         )
-        self.assertIn("services=(public-api morning-pipeline)", content)
+        self.assertIn("services=(public-api morning-pipeline public-research-scheduler)", content)
         self.assertIn("services=(trading-api trading-scheduler)", content)
         self.assertIn("python3 -m unittest", content)
 
@@ -198,7 +200,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
 
         self.assertIn(
-            "services=(public-api trading-api morning-pipeline trading-scheduler)",
+            "services=(public-api trading-api morning-pipeline public-research-scheduler trading-scheduler)",
             content,
         )
         morning_activation = content.index(
@@ -210,7 +212,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertLess(morning_activation, stage_postcheck)
         self.assertIn(
-            'for service in trading-api trading-scheduler public-api morning-pipeline; do',
+            'for service in trading-api trading-scheduler public-api morning-pipeline public-research-scheduler; do',
             content,
         )
         stage_verify = content[
@@ -248,6 +250,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertIn('image: "$rollback_public_image"', content)
         self.assertIn('image: "$rollback_morning_image"', content)
+        self.assertIn('public-research-scheduler.absent', content)
+        self.assertIn('image: "$rollback_research_image"', content)
         self.assertIn(
             "rollback_services=(public-api trading-api trading-scheduler morning-pipeline)",
             content,
@@ -273,7 +277,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertEqual(content.count('["git", "diff", "--quiet", "--", *scope]'), 2)
         self.assertEqual(
             compose.count('KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"'),
-            4,
+            5,
         )
         self.assertIn(
             "stage_public_runtime=active collection_and_gated_public_deploy=enabled",

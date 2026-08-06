@@ -6,6 +6,7 @@ import { formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
+import { PublicInfoHint } from "./PublicInfoHint";
 import { StatusBadge } from "./StatusBadge";
 import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
@@ -150,6 +151,7 @@ export function PublicStockDetailWorkspace({
   onPeriodChange,
   availableWindows = [60, 120, 240],
   showEventEvidence = false,
+  publicControls = false,
   actions,
 }: {
   code: string;
@@ -160,6 +162,7 @@ export function PublicStockDetailWorkspace({
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
   showEventEvidence?: boolean;
+  publicControls?: boolean;
   actions?: ReactNode;
 }) {
   const detail = normalizePublicStockDetail(detailData);
@@ -268,11 +271,13 @@ export function PublicStockDetailWorkspace({
               ].filter(Boolean).join(" · ") || "추가 안정성 자료 미관측",
             }
           : null,
-        numberValue(detail.anomaly_risk_penalty) !== null || numberValue(detail.anomaly_risk_score) !== null
+        numberValue(detail.anomaly_risk_penalty) !== null
           ? {
               key: "anomaly",
               label: "공매도·대차",
-              value: numberValue(detail.anomaly_risk_score) !== null ? `${formatNumber(detail.anomaly_risk_score, 1)}/100` : "미관측",
+              value: numberValue(detail.anomaly_risk_penalty) !== null
+                ? `-${formatNumber(detail.anomaly_risk_penalty, 1)}점`
+                : "미관측",
               detail: (numberValue(detail.anomaly_risk_penalty) ?? 0) > 0
                 ? `적용 감점 -${formatNumber(detail.anomaly_risk_penalty, 1)}점${detail.anomaly_as_of_date ? ` · 기준일 ${detail.anomaly_as_of_date}` : ""}`
                 : "원자료 미관측 · 감점 미적용",
@@ -319,7 +324,15 @@ export function PublicStockDetailWorkspace({
                 <div className="stock-detail-calculation-list">
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
-                      <strong>{row.label}</strong>
+                      {publicControls && row.key === "score" ? (
+                        <PublicInfoHint label="종합 점수" detail="리더 추종과 안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
+                      ) : publicControls && row.key === "stability" ? (
+                        <PublicInfoHint label="안정성" detail="14일 ATR, 거래량 등 공개 가격·거래 지표로 본 변동성 부담입니다."><strong>{row.label}</strong></PublicInfoHint>
+                      ) : publicControls && row.key === "anomaly" ? (
+                        <PublicInfoHint label="공매도·대차" detail="공매도 거래비중과 대차잔고 변화로 계산한 연구용 감점입니다. 실매매에는 적용하지 않습니다."><strong>{row.label}</strong></PublicInfoHint>
+                      ) : (
+                        <strong>{row.label}</strong>
+                      )}
                       <div>
                         <strong className="stock-detail-calculation-value">{row.value}</strong>
                         {row.detail ? <p>{row.detail}</p> : null}

@@ -33,6 +33,8 @@ def _row() -> RecommendationRowData:
         rs_score=72.0,
         quality_score=70.0,
         reason="context contract fixture",
+        similarity=0.72,
+        rs_gap=12.5,
         group_leader_weakness_score=86.0,
         group_breadth_weakness_score=64.0,
         market_risk_off_score=51.0,
@@ -62,6 +64,8 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(payload["items"][0]["group_breadth_weakness_score"], 64.0)
         self.assertEqual(payload["items"][0]["market_risk_off_score"], 51.0)
         self.assertEqual(payload["items"][0]["preclose_entry_score"], 55.5)
+        self.assertEqual(payload["items"][0]["rs_gap"], 12.5)
+        self.assertEqual(payload["items"][0]["similarity"], 0.72)
         self.assertEqual(payload["items"][0]["ma120"], 120000.0)
         self.assertEqual(payload["items"][0]["foreign_avg_5"], 118000.0)
         self.assertEqual(payload["items"][0]["foreign_avg_20"], 119500.0)
@@ -71,6 +75,8 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(restored.group_breadth_weakness_score, 64.0)
         self.assertEqual(restored.market_risk_off_score, 51.0)
         self.assertEqual(restored.preclose_entry_score, 55.5)
+        self.assertEqual(restored.rs_gap, 12.5)
+        self.assertEqual(restored.similarity, 0.72)
         self.assertEqual(restored.ma120, 120000.0)
         self.assertEqual(restored.foreign_avg_5, 118000.0)
         self.assertEqual(restored.foreign_avg_20, 119500.0)

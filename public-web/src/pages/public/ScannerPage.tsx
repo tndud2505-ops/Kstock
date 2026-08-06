@@ -1,31 +1,26 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
-import { fetchScannerSnapshot } from "../../api/signalsApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { Panel } from "@shared/components/Panel";
+import { PublicControlShell } from "@shared/components/PublicControlShell";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import type {
   PublicQualityDetailWeights,
   PublicSignalRow,
-  PublicUserScorePreset,
   PublicUserScoreState,
   PublicUserScoreWeights,
 } from "@shared/types/publicSignals";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
 import {
-  SCANNER_FILTER_HELP_MENU_LABEL,
-  SCANNER_FILTER_HELP_TOPICS,
-  type ScannerFilterHelpTopicId,
-} from "@shared/utils/scannerFilterHelp";
-import {
   DEFAULT_QUALITY_WEIGHTS,
+  SHARED_USER_SCORE_STORAGE_KEY,
   USER_SCORE_PRESETS,
-  clampScore,
   computeUserQualityScore,
   computeUserScore,
   createDefaultUserScoreState,
@@ -36,8 +31,8 @@ import {
 } from "@shared/utils/userScore";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
+  RS_SCORE_STORAGE_KEY,
   buildRsDisplayScoreMap,
-  clampRsWeight,
   normalizeRsScoreSettings,
   readSharedRsScoreSettings,
   writeSharedRsScoreSettings,
@@ -46,12 +41,13 @@ import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
 import {
   anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
-  computePublicAnomalyRiskScore,
-  normalizeAnomalySimulationSettings,
+  ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY,
+  computePublicAnomalyPenalty,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
   writeAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
 
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
@@ -92,13 +88,8 @@ type NumericRule = {
   value: number;
 };
 
-type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_risk_score";
+type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
 type SortDirection = "asc" | "desc";
-type ScannerHelpContextMenuState = {
-  topicId: ScannerFilterHelpTopicId;
-  x: number;
-  y: number;
-};
 type ScannerRouteState = {
   query: string;
   groupKey: string;
@@ -233,7 +224,7 @@ const SORT_LABELS: Record<string, string> = {
   rs_score: "리더 추종 비교점수",
   quality_score: "품질값",
   pattern_score: "차트 유형 점수",
-  anomaly_risk_score: "공매도·대차 관찰점수",
+  anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
   gap20: "20일선 거리",
   gap60: "60일선 거리",
@@ -270,7 +261,7 @@ const ROUTE_SORT_KEYS = new Set<SortKey>([
   "breakdown_score",
   "scanned_at",
   "user_score",
-  "anomaly_risk_score",
+  "anomaly_penalty",
 ]);
 
 function parseRouteRule(value: string): NumericRule | null {
@@ -401,23 +392,22 @@ function weightedCompositeScore(
     (rsScore ?? 0) * rsWeight +
     (row.pattern_score ?? 0) * chartWeight +
     (row.quality_score ?? 0) * qualityWeight;
-  const integratedRiskScore = displayAnomalyRiskScore(row, anomalySettings);
-  const appliedRiskPenalty = anomalyRiskPenalty(integratedRiskScore, anomalySettings);
+  const appliedRiskPenalty = anomalyPenalty(displayAnomalyPenalty(row, anomalySettings));
   return Math.round(Math.max(0, score / totalWeight - appliedRiskPenalty) * 10) / 10;
 }
 
-function displayAnomalyRiskScore(row: PublicSignalRow, settings: PublicAnomalySimulationSettings) {
-  return computePublicAnomalyRiskScore(row, settings);
+function displayAnomalyPenalty(row: PublicSignalRow, settings: PublicAnomalySimulationSettings) {
+  return computePublicAnomalyPenalty(row, settings);
 }
 
-function anomalyRiskPenalty(score: number | null | undefined, settings: PublicAnomalySimulationSettings) {
-  return score == null ? 0 : Math.max(0, score / 100 * settings.maxPenalty);
+function anomalyPenalty(penalty: number | null | undefined) {
+  return penalty == null ? 0 : Math.max(0, penalty);
 }
 
-function anomalyRiskTone(score: number | null | undefined): "danger" | "warning" | "muted" {
-  if (score == null) return "muted";
-  if (score >= 70) return "danger";
-  if (score >= 40) return "warning";
+function anomalyPenaltyTone(penalty: number | null | undefined, maxPenalty: number): "danger" | "warning" | "muted" {
+  if (penalty == null || maxPenalty <= 0) return "muted";
+  if (penalty >= maxPenalty * 0.7) return "danger";
+  if (penalty > 0) return "warning";
   return "muted";
 }
 
@@ -490,47 +480,7 @@ function weightedScoreDetail(score: number | null | undefined, weight: number) {
 }
 
 function ScannerHoverHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
-  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const updatePoint = (event: ReactMouseEvent<HTMLDivElement>) => setPoint({ x: event.clientX, y: event.clientY });
-  const showForKeyboard = (element: HTMLDivElement) => {
-    const rect = element.getBoundingClientRect();
-    setPoint({ x: rect.left + Math.min(rect.width / 2, 120), y: rect.bottom });
-  };
-  const tooltip = point && typeof document !== "undefined"
-    ? createPortal(
-        <div
-          className="scanner-tooltip"
-          role="tooltip"
-          style={{
-            left: `${Math.min(point.x + 14, Math.max(12, window.innerWidth - 388))}px`,
-            ...(point.y > window.innerHeight * 0.56
-              ? { bottom: `${Math.max(12, window.innerHeight - point.y + 14)}px` }
-              : { top: `${point.y + 16}px` }),
-          }}
-        >
-          {detail}
-        </div>,
-        document.body,
-      )
-    : null;
-
-  return (
-    <>
-      <div
-        className="scanner-hover-target"
-        aria-label={label}
-        tabIndex={0}
-        onMouseEnter={updatePoint}
-        onMouseMove={updatePoint}
-        onMouseLeave={() => setPoint(null)}
-        onFocus={(event) => showForKeyboard(event.currentTarget)}
-        onBlur={() => setPoint(null)}
-      >
-        {children}
-      </div>
-      {tooltip}
-    </>
-  );
+  return <PublicInfoHint label={label} detail={detail}>{children}</PublicInfoHint>;
 }
 
 function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, displayScores?: DisplayScoreContext) {
@@ -619,21 +569,32 @@ export function ScannerPage() {
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [metricDraft, setMetricDraft] = useState<NumericRule>({ field: "rs_score", operator: ">=", value: 60 });
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
-  const [helpMenu, setHelpMenu] = useState<ScannerHelpContextMenuState | null>(null);
-  const [activeHelpTopic, setActiveHelpTopic] = useState<ScannerFilterHelpTopicId | null>(null);
   const [userScore, setUserScore] = useState<PublicUserScoreState>(() => readSharedUserScoreState());
   const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
   const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
     () => readAnomalySimulationSettings(),
   );
-  const anomalyMaxPenalty = anomalySettings.maxPenalty;
   const [parameterProfileVersion, setParameterProfileVersion] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const compactQuery = useMemo(() => normalizeSearchToken(deferredQuery), [deferredQuery]);
   const queryVariants = useMemo(() => buildSearchQueries(deferredQuery), [deferredQuery]);
 
+  useEffect(() => {
+    const syncSharedParameterSettings = () => {
+      setUserScore(readSharedUserScoreState());
+      setRsSettings(readSharedRsScoreSettings());
+      setAnomalySettings(readAnomalySimulationSettings());
+    };
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+    window.addEventListener("storage", syncSharedParameterSettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+      window.removeEventListener("storage", syncSharedParameterSettings);
+    };
+  }, []);
+
   const snapshotQuery = useQuery({
-    queryKey: ["public", "scanner", "snapshot"],
+    queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
     queryFn: fetchScannerSnapshot,
   });
   const parameterDefaultsQuery = useQuery({
@@ -702,9 +663,20 @@ export function ScannerPage() {
     parameterDefaults?.config_fingerprint,
   );
   const rsDisplayScoreByCode = useMemo(() => buildRsDisplayScoreMap(rows, rsSettings), [rows, rsSettings]);
-  const anomalyRiskScoreByCode = useMemo(
-    () => new Map(rows.map((row) => [row.code, displayAnomalyRiskScore(row, anomalySettings)])),
+  const anomalyPenaltyByCode = useMemo(
+    () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
     [anomalySettings, rows],
+  );
+  const scannerRsRawComponentCount = useMemo(
+    () => rows.filter((row) => (
+      typeof row.rs_gap === "number" && Number.isFinite(row.rs_gap)
+      && typeof row.similarity === "number" && Number.isFinite(row.similarity)
+    )).length,
+    [rows],
+  );
+  const scannerAnomalyAppliedCount = useMemo(
+    () => Array.from(anomalyPenaltyByCode.values()).filter((penalty) => typeof penalty === "number" && Number.isFinite(penalty)).length,
+    [anomalyPenaltyByCode],
   );
   const displayTotalScoreByCode = useMemo(
     () =>
@@ -736,7 +708,7 @@ export function ScannerPage() {
               },
               userScore,
             ) - (
-              anomalyRiskPenalty(displayAnomalyRiskScore(row, anomalySettings), anomalySettings)
+              anomalyPenalty(displayAnomalyPenalty(row, anomalySettings))
             ),
           ) * 10,
         ) / 10,
@@ -748,7 +720,7 @@ export function ScannerPage() {
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
-  const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_risk_score"] as SortKey[], [includeUserScore]);
+  const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty"] as SortKey[], [includeUserScore]);
 
   useEffect(() => {
     const currentSearch = searchParams.toString();
@@ -830,15 +802,25 @@ export function ScannerPage() {
 
     const storedProfileVersion = window.localStorage.getItem(SCANNER_PARAMETER_PROFILE_STORAGE_KEY);
     if (storedProfileVersion !== nextProfileVersion) {
-      setUserScore((previous) => ({
-        ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights),
-        panelOpen: previous.panelOpen,
-      }));
+      const hasStoredUserScore = window.localStorage.getItem(SHARED_USER_SCORE_STORAGE_KEY) !== null;
+      const hasStoredRsSettings = window.localStorage.getItem(RS_SCORE_STORAGE_KEY) !== null;
+      const hasStoredAnomalySettings = window.localStorage.getItem(ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY) !== null;
+      setUserScore((previous) => hasStoredUserScore
+        ? readSharedUserScoreState(baselineWeights)
+        : {
+            ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights),
+            panelOpen: previous.panelOpen,
+          });
       setAnomalySettings(readAnomalySimulationSettings(baselineAnomalySettings, anomalyProfileFingerprint));
-      setRsSettings((previous) => ({
-        ...baselineRsSettings,
-        panelOpen: previous.panelOpen,
-      }));
+      setRsSettings((previous) => hasStoredRsSettings
+        ? readSharedRsScoreSettings()
+        : {
+            ...baselineRsSettings,
+            panelOpen: previous.panelOpen,
+          });
+      if (!hasStoredAnomalySettings) {
+        setAnomalySettings({ ...baselineAnomalySettings });
+      }
     } else {
       setAnomalySettings(readAnomalySimulationSettings(baselineAnomalySettings, anomalyProfileFingerprint));
     }
@@ -889,13 +871,13 @@ export function ScannerPage() {
           if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
           return left.code.localeCompare(right.code);
         }
-        if (sortBy === "anomaly_risk_score") {
-          const leftRisk = anomalyRiskScoreByCode.get(left.code);
-          const rightRisk = anomalyRiskScoreByCode.get(right.code);
-          if (leftRisk == null && rightRisk == null) return left.code.localeCompare(right.code);
-          if (leftRisk == null) return 1;
-          if (rightRisk == null) return -1;
-          const delta = rightRisk - leftRisk;
+        if (sortBy === "anomaly_penalty") {
+          const leftPenalty = anomalyPenaltyByCode.get(left.code);
+          const rightPenalty = anomalyPenaltyByCode.get(right.code);
+          if (leftPenalty == null && rightPenalty == null) return left.code.localeCompare(right.code);
+          if (leftPenalty == null) return 1;
+          if (rightPenalty == null) return -1;
+          const delta = rightPenalty - leftPenalty;
           const directedDelta = sortDirection === "asc" ? -delta : delta;
           return directedDelta || left.code.localeCompare(right.code);
         }
@@ -916,7 +898,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyRiskScoreByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [anomalyPenaltyByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1016,7 +998,6 @@ export function ScannerPage() {
        sortDirection !== "desc" ||
        userScore.customActive,
   );
-  const activeHelpEntry = activeHelpTopic ? SCANNER_FILTER_HELP_TOPICS[activeHelpTopic] : null;
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
     : hasDataConnectionIssue
@@ -1028,12 +1009,6 @@ export function ScannerPage() {
     isKnownEmptyIndustry && matchedIndustryLabel
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
-  const helpMenuStyle = helpMenu
-    ? ({
-        left: `${Math.max(12, Math.min(helpMenu.x, (typeof window !== "undefined" ? window.innerWidth : helpMenu.x) - 196))}px`,
-        top: `${Math.max(12, Math.min(helpMenu.y, (typeof window !== "undefined" ? window.innerHeight : helpMenu.y) - 68))}px`,
-      } as CSSProperties)
-    : undefined;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
 
   const clearAllFilters = () => {
@@ -1045,87 +1020,6 @@ export function ScannerPage() {
     setSortDirection("desc");
     setMetricRules([]);
   };
-
-  const resetUserScore = () => {
-    setUserScore((prev) => ({ ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights), panelOpen: prev.panelOpen }));
-    setAnomalySettings(normalizeAnomalySimulationSettings(baselineAnomalySettings));
-    setSortBy("total_score");
-    setSortDirection("desc");
-  };
-
-  const resetRsSettings = () => {
-    setRsSettings((prev) => ({ ...baselineRsSettings, panelOpen: prev.panelOpen }));
-    setSortBy("total_score");
-    setSortDirection("desc");
-  };
-
-  const updateRsSetting = (key: "gapWeight" | "similarityWeight", value: number) => {
-    setRsSettings((prev) => ({
-      ...prev,
-      [key]: clampRsWeight(value),
-    }));
-    setSortBy("total_score");
-    setSortDirection("desc");
-  };
-
-  const activatePreset = (preset: PublicUserScorePreset) => {
-    if (preset === "default") {
-      resetUserScore();
-      return;
-    }
-    const presetConfig = USER_SCORE_PRESETS.find((item) => item.value === preset);
-    setUserScore((prev) => ({
-      ...prev,
-      preset,
-      customActive: true,
-      mainWeights: presetConfig?.weights ?? prev.mainWeights,
-    }));
-    setSortBy("user_score");
-    setSortDirection("desc");
-  };
-
-  const updateMainWeight = (key: keyof PublicUserScoreWeights, value: number) => {
-    setUserScore((prev) => ({
-      ...prev,
-      preset: "custom",
-      customActive: true,
-      mainWeights: { ...(prev.customActive ? prev.mainWeights : activeMainWeights), [key]: clampScore(value) },
-    }));
-    setSortBy("user_score");
-    setSortDirection("desc");
-  };
-
-  const updateQualityWeight = (key: keyof PublicQualityDetailWeights, value: number) => {
-    setUserScore((prev) => ({
-      ...prev,
-      preset: "custom",
-      customActive: true,
-      qualityWeights: { ...(prev.customActive ? prev.qualityWeights : activeQualityWeights), [key]: clampScore(value) },
-    }));
-    setSortBy("user_score");
-    setSortDirection("desc");
-  };
-
-  const openHelpContextMenu = (event: ReactMouseEvent<HTMLElement>, topicId: ScannerFilterHelpTopicId) => {
-    event.preventDefault();
-    setHelpMenu({ topicId, x: event.clientX, y: event.clientY });
-  };
-
-  const openHelpTopic = (topicId: ScannerFilterHelpTopicId) => {
-    setActiveHelpTopic(topicId);
-    setHelpMenu(null);
-  };
-
-  useEffect(() => {
-    if (!helpMenu && !activeHelpTopic) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setHelpMenu(null);
-      setActiveHelpTopic(null);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeHelpTopic, helpMenu]);
 
   const handleNameColumnResizeStart = (event: ReactPointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -1176,42 +1070,59 @@ export function ScannerPage() {
         title="종목검색 | K Stock"
         description="한국 주식 종목을 코드, 이름, 산업군, 차트 유형, 변동성 필터로 검색하고 공개 스냅샷 기준으로 비교합니다."
       />
-      <Panel title="검색 결과" className="scanner-page-panel">
-        <section className="scanner-command" aria-label="종목 빠른 검색">
-          <div className="scanner-command-main">
-            <label className="field-block scanner-search-field">
-              <span>종목명 또는 코드</span>
-              <div className="scanner-search-input-row">
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="예: 삼성전자, 005930, 조선"
-                  aria-label="종목명 또는 코드 검색"
-                  autoComplete="off"
-                />
-                {hasResettableState ? (
-                  <button type="button" onClick={clearAllFilters}>
-                    초기화
-                  </button>
-                ) : null}
+      <Panel title="" hideHeader className="scanner-page-panel">
+        <PublicControlShell
+          className="scanner-public-control-shell"
+          search={(
+            <section className="scanner-command" aria-label="종목 빠른 검색">
+              <div className="scanner-command-main">
+                <label className="field-block scanner-search-field">
+                  <span>종목명 또는 코드</span>
+                  <div className="scanner-search-input-row">
+                    <input
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="예: 삼성전자, 005930, 조선"
+                      aria-label="종목명 또는 코드 검색"
+                      autoComplete="off"
+                    />
+                    {hasResettableState ? (
+                      <button type="button" onClick={clearAllFilters}>
+                        초기화
+                      </button>
+                    ) : null}
+                  </div>
+                </label>
               </div>
-            </label>
-            <div className="inline-actions scan-route-shortcuts">
-              <Link to="/simulation" className="soft-button">
-                시뮬레이션
-              </Link>
+            </section>
+          )}
+          meta={(
+            <div className="scanner-toolbar-meta" aria-live="polite">
+              <PublicInfoHint
+                label="리더 추종 기준"
+                detail="리더 대비 20일 수익률 격차와 일간수익률 상관을 함께 반영합니다. 시장 대비 상대강도나 상승확률은 아닙니다."
+              >
+                <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)} · 일간 상관 ${Math.round(rsSettings.similarityWeight)}`}</span>
+              </PublicInfoHint>
+              <span>{`${formatInteger(filteredRows.length)}종목 검색 결과`}</span>
+              <span>{`${formatInteger(rows.length)}종목 공통 표`}</span>
+              <span>{parameterProfileLabel}</span>
             </div>
-          </div>
-        </section>
+          )}
+          notices={hasDataConnectionIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
+        >
 
         <details
           className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`}
           open={isQuickExploreOpen}
           onToggle={(event) => setIsQuickExploreOpen(event.currentTarget.open)}
         >
-          <summary className="scanner-topic-heading">
+          <summary
+            className="scanner-topic-heading"
+            aria-label={`빠른 탐색 ${isQuickExploreOpen ? "접기" : "펼치기"}`}
+          >
             <strong>빠른 탐색</strong>
-            <span className="scanner-topic-disclosure">{isQuickExploreOpen ? "접기" : "펼치기"}</span>
+            <span className="scanner-topic-disclosure" aria-hidden="true">{isQuickExploreOpen ? "-" : "+"}</span>
           </summary>
           <div className="scanner-topic-content">
             <div className="scanner-topic-group">
@@ -1279,8 +1190,10 @@ export function ScannerPage() {
           {activeWorkbenchTab === "filters" ? (
             <div className="scanner-workbench-panel">
               <section className="scanner-condition-filter" aria-label="차트 유형">
-                <div className="scanner-help-target scanner-condition-filter-head" onContextMenu={(event) => openHelpContextMenu(event, "pattern")}>
-                  <strong>차트 유형</strong>
+                <div className="scanner-condition-filter-head">
+                  <PublicInfoHint label="차트 유형" detail="최근 가격 흐름을 분류한 유형입니다. 매수 신호나 확정 예측은 아닙니다.">
+                    <strong>차트 유형</strong>
+                  </PublicInfoHint>
                 </div>
                 <div className="scanner-condition-buttons">
                   <button type="button" className={!patternName ? "is-active" : ""} onClick={() => setPatternName("")}>
@@ -1298,8 +1211,10 @@ export function ScannerPage() {
               </section>
 
               <section className="scanner-condition-filter" aria-label="보조 조건">
-                <div className="scanner-help-target scanner-condition-filter-head" onContextMenu={(event) => openHelpContextMenu(event, "condition")}>
-                  <strong>보조 조건</strong>
+                <div className="scanner-condition-filter-head">
+                  <PublicInfoHint label="보조 조건" detail="차트 유형과 함께 확인할 거래량·변동성·추세 조건입니다.">
+                    <strong>보조 조건</strong>
+                  </PublicInfoHint>
                 </div>
                 <div className="scanner-condition-buttons">
                   {chartConditionOptions.map((condition) => {
@@ -1323,8 +1238,10 @@ export function ScannerPage() {
               </section>
 
               <section className="scanner-condition-filter" aria-label="수치 조건">
-                <div className="scanner-help-target scanner-condition-filter-head" onContextMenu={(event) => openHelpContextMenu(event, "metric")}>
-                  <strong>수치 조건</strong>
+                <div className="scanner-condition-filter-head">
+                  <PublicInfoHint label="수치 조건" detail="선택한 수치가 현재 공개 스냅샷의 조건을 만족하는 종목만 남깁니다.">
+                    <strong>수치 조건</strong>
+                  </PublicInfoHint>
                 </div>
                 <div className="scanner-rule-builder">
                   <label className="field-block">
@@ -1362,174 +1279,40 @@ export function ScannerPage() {
               <section className="scanner-user-score-panel">
                 <div className="scanner-user-score-body">
                   <div className="scanner-score-header">
-                    <strong>리더 추종 산식</strong>
-                    <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)} / 일간수익률 상관 ${Math.round(rsSettings.similarityWeight)}`}</span>
+                    <PublicInfoHint
+                      label="리더 추종 산식"
+                      detail="리더 대비 20일 수익률 격차와 일간수익률 상관을 반영합니다. 이 값은 종목검색과 RS 화면에서 공유됩니다."
+                    >
+                      <strong>리더 추종 산식</strong>
+                    </PublicInfoHint>
+                    <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)}% · 상관 ${Math.round(rsSettings.similarityWeight)}%`}</span>
                   </div>
-                  <div className="scanner-user-score-copy">
-                    <p>시장 대비 강도가 아니라 리더 대비 20일 수익률 격차와 일간수익률 상관을 사용합니다.</p>
-                    <span>이 설정은 /rs 화면과 공유됩니다.</span>
-                  </div>
-                  <div className="scanner-slider-group">
-                    {([
-                      ["gapWeight", "갭", rsSettings.gapWeight, 0, 100, 1],
-                      ["similarityWeight", "리더 일간수익률 상관", rsSettings.similarityWeight, 0, 100, 1],
-                    ] as Array<["gapWeight" | "similarityWeight", string, number, number, number, number]>).map(([key, label, value, min, max, step]) => (
-                      <label key={key} className="scanner-slider-row">
-                        <div>
-                          <strong>{label}</strong>
-                          <span>{`${Math.round(value)}%`}</span>
-                        </div>
-                        <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => updateRsSetting(key, Number(event.target.value || 0))} />
-                      </label>
-                    ))}
-                  </div>
-                  <div className="scanner-user-score-actions">
-                    <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
-                      초기화
-                    </button>
-                    <span>{`${parameterProfileLabel}: 리더 격차 ${Math.round(baselineRsSettings.gapWeight)}%, 일간수익률 상관 ${Math.round(baselineRsSettings.similarityWeight)}%`}</span>
-                  </div>
+                  <p className="scanner-user-score-copy">공통 기준은 상단 ‘기준 설정’에서 변경합니다. 현재값은 이 화면과 RS 화면에 함께 적용됩니다.</p>
+                  <p className={`scanner-user-score-copy scanner-criteria-status${scannerRsRawComponentCount > 0 ? " is-applied" : " is-unavailable"}`} role="status">
+                    {scannerRsRawComponentCount > 0 ? "RS 재계산 적용" : "RS 저장 점수 유지"}
+                    {" · "}
+                    {scannerAnomalyAppliedCount > 0 ? `${formatInteger(scannerAnomalyAppliedCount)}종목 공매도·대차 감점 적용` : "공매도·대차 감점 미적용"}
+                  </p>
                 </div>
               </section>
               <section className="scanner-user-score-panel">
                 <div className="scanner-user-score-body">
-                  <div className="scanner-help-target scanner-score-header" onContextMenu={(event) => openHelpContextMenu(event, "score")}>
-                    <strong>점수 기준</strong>
+                  <div className="scanner-score-header">
+                    <PublicInfoHint label="점수 기준" detail="RS·차트·품질 비중과 품질 세부 기준을 바꿔 검색 결과의 정렬 기준을 조정합니다.">
+                      <strong>점수 기준</strong>
+                    </PublicInfoHint>
                     <span>{`${currentSortDisplayLabel} · ${sortDirection === "desc" ? "높은 순" : "낮은 순"}`}</span>
                   </div>
                   <div className="scanner-user-score-copy">
                     <p>{userScore.customActive ? "사용자 기준 점수 순서로 다시 보고 있습니다." : "기본 점수 순서를 그대로 보고 있습니다."}</p>
-                    <span>{`${parameterProfileLabel} · 현재 기준: ${currentPrimaryScoreLabel}`}</span>
+                    <span>{`현재 기준: ${currentPrimaryScoreLabel} · RS ${Math.round(activeMainWeights.rs)} / 차트 ${Math.round(activeMainWeights.chart)} / 품질 ${Math.round(activeMainWeights.quality)}`}</span>
                   </div>
-                  <div className="scanner-preset-row" aria-label="사용자 기준 프리셋">
-                    {USER_SCORE_PRESETS.map((preset) => {
-                      const active = userScore.customActive ? userScore.preset === preset.value : preset.value === "default";
-                      return (
-                        <button key={preset.value} type="button" className={active ? "is-active" : ""} onClick={() => activatePreset(preset.value)}>
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="scanner-slider-group">
-                    {([
-                      ["rs", "RS", activeMainWeights.rs],
-                      ["chart", "차트", activeMainWeights.chart],
-                      ["quality", "품질", activeMainWeights.quality],
-                    ] as Array<[keyof PublicUserScoreWeights, string, number]>).map(([key, label, value]) => (
-                      <label key={key} className="scanner-slider-row">
-                        <div>
-                          <strong>{label}</strong>
-                          <span>{`${Math.round(value)}%`}</span>
-                        </div>
-                        <input type="range" min="0" max="100" step="1" value={Math.round(value)} onChange={(event) => updateMainWeight(key, Number(event.target.value || 0))} />
-                      </label>
-                    ))}
-                  </div>
-                  <div className="scanner-slider-group">
-                    <label className="scanner-slider-row">
-                      <div>
-                        <strong>공매도·대차 최대 감점</strong>
-                        <span>{`${formatNumber(anomalyMaxPenalty, 1)}점`}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max="10"
-                        step="1"
-                        value={anomalyMaxPenalty}
-                        aria-label="공매도·대차 최대 감점"
-                        aria-valuetext={`${formatNumber(anomalyMaxPenalty, 1)}점`}
-                        onChange={(event) => setAnomalySettings((previous) => normalizeAnomalySimulationSettings({
-                          ...previous,
-                          maxPenalty: Number(event.target.value || 0),
-                        }))}
-                      />
-                    </label>
-                  </div>
-                  <p className="scanner-user-score-copy">연구 화면 계산에만 적용되며 실매매 설정은 바뀌지 않습니다.</p>
-                  <details className="scanner-quality-detail" open={userScore.qualityDetailOpen} onToggle={(event) => setUserScore((prev) => ({ ...prev, qualityDetailOpen: (event.currentTarget as HTMLDetailsElement).open }))}>
-                    <summary>품질 세부 기준</summary>
-                    <div className="scanner-slider-group is-compact">
-                      {([
-                        ["atr", "14일 ATR(종가 대비, %)", activeQualityWeights.atr],
-                        ["gap20", "20일선 이격", activeQualityWeights.gap20],
-                        ["gap60", "60일선 이격", activeQualityWeights.gap60],
-                        ["vol_ratio", "거래량 비율", activeQualityWeights.vol_ratio],
-                      ] as Array<[keyof PublicQualityDetailWeights, string, number]>).map(([key, label, value]) => (
-                        <label key={key} className="scanner-slider-row">
-                          <div>
-                            <strong>{label}</strong>
-                            <span>{`${Math.round(value)}%`}</span>
-                          </div>
-                          <input type="range" min="0" max="100" step="1" value={Math.round(value)} onChange={(event) => updateQualityWeight(key, Number(event.target.value || 0))} />
-                        </label>
-                      ))}
-                    </div>
-                  </details>
-                  <div className="scanner-user-score-actions">
-                    <button type="button" className="scanner-user-score-reset" onClick={resetUserScore}>
-                      초기화
-                    </button>
-                    <span>이 비중은 종목검색 화면의 사용자 기준 점수에만 적용됩니다.</span>
-                  </div>
+                  <p className="scanner-user-score-copy">공통 기준은 상단 ‘기준 설정’에서 변경합니다. 공매도·대차는 연구용 방어적 감점이며 실매매에는 적용하지 않습니다.</p>
                 </div>
               </section>
             </div>
           )}
         </details>
-
-        {helpMenu ? (
-          <div className="scanner-help-context-shell">
-            <button type="button" className="scanner-help-context-backdrop" aria-label="도움말 메뉴 닫기" onClick={() => setHelpMenu(null)} />
-            <div className="scanner-help-context-menu" style={helpMenuStyle}>
-              <button type="button" onClick={() => openHelpTopic(helpMenu.topicId)}>
-                {SCANNER_FILTER_HELP_MENU_LABEL}
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {activeHelpEntry ? (
-          <div className="scanner-help-dialog-shell" role="presentation">
-            <button type="button" className="scanner-help-dialog-backdrop" aria-label="도움말 닫기" onClick={() => setActiveHelpTopic(null)} />
-            <div className="scanner-help-dialog" role="dialog" aria-modal="true" aria-labelledby={`scanner-help-title-${activeHelpEntry.id}`}>
-              <div className="scanner-help-dialog-head">
-                <div>
-                  <span>도움말</span>
-                  <h3 id={`scanner-help-title-${activeHelpEntry.id}`}>{activeHelpEntry.title}</h3>
-                </div>
-                <button type="button" className="scanner-user-score-reset" onClick={() => setActiveHelpTopic(null)}>
-                  닫기
-                </button>
-              </div>
-              <div className="scanner-help-dialog-body">
-                <p>{activeHelpEntry.summary}</p>
-                <div>
-                  <strong>이렇게 씁니다</strong>
-                  <ul>
-                    {activeHelpEntry.quickTips.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-                <div>
-                  <strong>주의할 점</strong>
-                  <ul>
-                    {activeHelpEntry.watchouts.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-              <div className="scanner-help-dialog-foot">
-                <Link to={`/methodology?filter=${activeHelpEntry.methodologyFilter}`} onClick={() => setActiveHelpTopic(null)}>
-                  매뉴얼에서 이어보기
-                </Link>
-              </div>
-            </div>
-          </div>
-        ) : null}
 
         {activeChips.length ? (
           <div className="scanner-chip-row" aria-label="적용된 검색 조건">
@@ -1542,11 +1325,12 @@ export function ScannerPage() {
           </div>
         ) : null}
 
+        </PublicControlShell>
+
         <ScannerPublicOverview
           rows={visibleRows}
           snapshotMeta={snapshotMeta}
           showStateColumn={false}
-          contextLabel={snapshotQuery.isLoading ? "불러오는 중" : "검색 자료"}
           showSnapshotStrip
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
@@ -1565,8 +1349,7 @@ export function ScannerPage() {
             const finalScore = userScore.customActive
               ? derivedScoreByCode.get(row.code)
               : displayTotalScoreByCode.get(row.code);
-            const riskScore = anomalyRiskScoreByCode.get(row.code);
-            const appliedDeduction = anomalyRiskPenalty(riskScore, anomalySettings);
+            const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
             const baseRecommendationScore = finalScore != null
               ? finalScore + appliedDeduction
               : null;
@@ -1651,15 +1434,14 @@ export function ScannerPage() {
             );
           }}
           renderMobileBadge={(row) => {
-            const riskScore = anomalyRiskScoreByCode.get(row.code);
-            const appliedDeduction = anomalyRiskPenalty(riskScore, anomalySettings);
+            const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
             return (
               <>
                 <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>
-                <StatusBadge tone={anomalyRiskTone(riskScore)}>
-                  {riskScore == null
+                <StatusBadge tone={anomalyPenaltyTone(anomalyPenaltyByCode.get(row.code), anomalySettings.maxPenalty)}>
+                  {anomalyPenaltyByCode.get(row.code) == null
                     ? "공매도 — · 미관측"
-                    : `공매도 ${formatNumber(riskScore, 1)}/100 · -${formatNumber(appliedDeduction, 1)}점`}
+                    : `공매도·대차 -${formatNumber(appliedDeduction, 1)}점`}
                 </StatusBadge>
               </>
             );
@@ -1679,8 +1461,7 @@ export function ScannerPage() {
             const finalScore = userScore.customActive
               ? derivedScoreByCode.get(row.code)
               : displayTotalScoreByCode.get(row.code);
-            const riskScore = anomalyRiskScoreByCode.get(row.code);
-            const appliedDeduction = anomalyRiskPenalty(riskScore, anomalySettings);
+            const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
             const baseRecommendationScore = finalScore != null
               ? finalScore + appliedDeduction
               : null;
@@ -1743,11 +1524,11 @@ export function ScannerPage() {
               ),
             },
             {
-              header: renderSortHeader("anomaly_risk_score", "수급 관찰"),
-              dataLabel: "공매도·대차 관찰점수",
+              header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
+              dataLabel: "공매도·대차 감점",
               renderCell: (row) => {
-                const riskScore = anomalyRiskScoreByCode.get(row.code);
-                if (riskScore == null) {
+                const penalty = anomalyPenaltyByCode.get(row.code);
+                if (penalty == null) {
                   return (
                     <div className="cell-stack">
                       <strong>—</strong>
@@ -1757,8 +1538,8 @@ export function ScannerPage() {
                 }
                 return (
                   <div className="cell-stack">
-                    <strong>{`${formatNumber(riskScore, 1)}/100`}</strong>
-                    <span className="cell-subtle">{`-${formatNumber(anomalyRiskPenalty(riskScore, anomalySettings), 1)}점`}</span>
+                    <strong>{`-${formatNumber(penalty, 1)}점`}</strong>
+                    <span className="cell-subtle">종합점수 반영값</span>
                   </div>
                 );
               },

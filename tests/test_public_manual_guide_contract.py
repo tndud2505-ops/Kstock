@@ -38,6 +38,19 @@ class PublicManualGuideContractTest(unittest.TestCase):
         ):
             self.assertIn(token, methodology_page)
 
+        tabs_start = methodology_page.index("const methodologyTabs")
+        tabs_end = methodology_page.index("function MethodologyTabs", tabs_start)
+        methodology_tabs = methodology_page[tabs_start:tabs_end]
+        tab_order = [
+            '{ view: "scanner", label: "종목검색"',
+            '{ view: "rs", label: "RS"',
+            '{ view: "short-sale", label: "공매도"',
+            '{ view: "simulation", label: "시뮬레이션"',
+            '{ view: "industry", label: "산업군"',
+        ]
+        tab_positions = [methodology_tabs.index(token) for token in tab_order]
+        self.assertEqual(tab_positions, sorted(tab_positions))
+
         self.assertNotIn('{ view: "loan", label: "대차잔고", to: "/methodology?view=loan" }', methodology_page)
         self.assertNotIn('{ view: "short-sale", label: "공매도 거래", to: "/methodology?view=short-sale" }', methodology_page)
 
@@ -85,7 +98,7 @@ class PublicManualGuideContractTest(unittest.TestCase):
             "대차잔고 상위 200종목 중",
             "methodology-flow-step-nav",
             "methodology-flow-layout",
-            "공매도 → 대차 → 수급 관찰",
+            "공매도 → 대차 → 감점",
         ):
             self.assertIn(token, methodology_page)
 

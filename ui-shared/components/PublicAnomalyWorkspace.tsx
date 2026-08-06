@@ -1,19 +1,21 @@
-import { useEffect, useId, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import type {
   PublicAnomalyRiskRow,
   PublicAnomalySummary,
 } from "../types/publicAnomaly";
-import { AnomalySimulationSettingsEditor } from "./AnomalySimulationSettingsEditor";
+import { PublicControlShell } from "./PublicControlShell";
+import { PublicInfoHint } from "./PublicInfoHint";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
-  computePublicAnomalyRiskMetrics,
+  computePublicAnomalyPenaltyMetrics,
+  normalizeAnomalyCompositeWeights,
+  normalizeAnomalyPeriodWeights,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
-  writeAnomalySimulationSettings,
 } from "../utils/anomalySimulationSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "../utils/publicParameterSettings";
 
 const LABEL_NOT_COLLECTED = "미관측";
 const ANOMALY_PAGE_SIZE = 25;
@@ -26,7 +28,6 @@ const ANOMALY_QUERY_KEYS = {
 
 type SortKey =
   | "name"
-  | "score"
   | "penalty"
   | "shortRatio"
   | "shortRatio5d"
@@ -35,7 +36,7 @@ type SortKey =
 type SortDirection = "asc" | "desc";
 type RankedRiskRow = {
   row: PublicAnomalyRiskRow;
-  score: number | null;
+  penalty: number | null;
 };
 type AnomalyUniverseRow = {
   code: string;
@@ -71,14 +72,13 @@ function readAnomalySearchParam(key: string) {
 function readAnomalySort(): SortKey {
   const value = readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort);
   return value === "name"
-    || value === "score"
     || value === "penalty"
     || value === "shortRatio"
     || value === "shortRatio5d"
     || value === "shortRatio20d"
     || value === "loanChange"
     ? value
-    : "score";
+    : "penalty";
 }
 
 function readAnomalySortDirection(): SortDirection {
@@ -99,8 +99,8 @@ function clamp(value: number, minimum = 0, maximum = 100) {
 }
 
 function riskMetrics(row: PublicAnomalyRiskRow, settings: PublicAnomalySimulationSettings) {
-  const computed = computePublicAnomalyRiskMetrics(row, settings);
-  return { score: computed.score };
+  const computed = computePublicAnomalyPenaltyMetrics(row, settings);
+  return { penalty: computed.penalty };
 }
 
 function mergeRiskRows(
@@ -187,12 +187,8 @@ function formatSignedPercent(value: number) {
   return `${value > 0 ? "+" : ""}${formatNumber(value, 1)}%`;
 }
 
-function riskScoreLabel(score: number | null) {
-  return formatOptional(score, (value) => `${formatNumber(value, 1)}/100`);
-}
-
-function penaltyLabel(score: number | null, maxPenalty: number) {
-  return score === null ? "미적용" : `-${formatNumber(score / 100 * maxPenalty, 1)}점`;
+function penaltyLabel(penalty: number | null) {
+  return penalty === null ? "미적용" : `-${formatNumber(penalty, 1)}점`;
 }
 
 function percentLabel(value: number | null | undefined, digits = 1) {
@@ -235,52 +231,7 @@ function metricDetail(value: string, explanation: string) {
 }
 
 function AnomalyMetricHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
-  const tooltipId = useId();
-  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const updatePoint = (event: ReactMouseEvent<HTMLButtonElement>) => setPoint({ x: event.clientX, y: event.clientY });
-  const showFromElement = (element: HTMLButtonElement) => {
-    const rect = element.getBoundingClientRect();
-    setPoint({ x: rect.left + Math.min(rect.width / 2, 110), y: rect.bottom });
-  };
-  const tooltip = point && typeof document !== "undefined"
-    ? createPortal(
-        <div
-          id={tooltipId}
-          className="anomaly-metric-tooltip"
-          role="tooltip"
-          style={{
-            left: `${Math.min(point.x + 12, Math.max(12, window.innerWidth - 404))}px`,
-            ...(point.y > window.innerHeight * 0.58
-              ? { bottom: `${Math.max(12, window.innerHeight - point.y + 12)}px` }
-              : { top: `${point.y + 12}px` }),
-          }}
-        >
-          <strong className="anomaly-metric-tooltip-title">{label}</strong>
-          <div>{detail}</div>
-        </div>,
-        document.body,
-      )
-    : null;
-  return (
-    <>
-      <button
-        type="button"
-        className="anomaly-metric-hint"
-        aria-label={`${label} 상세`}
-        aria-describedby={point ? tooltipId : undefined}
-        onMouseEnter={updatePoint}
-        onMouseMove={updatePoint}
-        onMouseLeave={(event) => {
-          if (document.activeElement !== event.currentTarget) setPoint(null);
-        }}
-        onFocus={(event) => showFromElement(event.currentTarget)}
-        onBlur={() => setPoint(null)}
-      >
-        {children}
-      </button>
-      {tooltip}
-    </>
-  );
+  return <PublicInfoHint label={label} detail={detail}>{children}</PublicInfoHint>;
 }
 
 function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
@@ -470,6 +421,7 @@ export function PublicAnomalyWorkspace({
   isError = false,
   errorDescription,
   renderStockLink,
+  publicControls = false,
 }: {
   summary?: PublicAnomalySummary | null;
   universeRows?: AnomalyUniverseRow[];
@@ -480,6 +432,7 @@ export function PublicAnomalyWorkspace({
   isError?: boolean;
   errorDescription: string;
   renderStockLink: (props: { to: string; className: string; children: ReactNode }) => ReactNode;
+  publicControls?: boolean;
 }) {
   const [search, setSearch] = useState(() => readAnomalySearchParam(ANOMALY_QUERY_KEYS.search));
   const [sortKey, setSortKey] = useState<SortKey>(readAnomalySort);
@@ -498,6 +451,8 @@ export function PublicAnomalyWorkspace({
   );
   const [hasResolvedInitialSort, setHasResolvedInitialSort] = useState(() => Boolean(readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort)));
   const normalizedMaxPenalty = displaySettings.maxPenalty;
+  const displayPeriodWeights = normalizeAnomalyPeriodWeights(displaySettings);
+  const displayCompositeWeights = normalizeAnomalyCompositeWeights(displaySettings);
   const snapshot = summary?.snapshot;
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
@@ -506,7 +461,7 @@ export function PublicAnomalyWorkspace({
   const normalizedSearch = normalizeSearch(search);
   const rankedRows = useMemo<RankedRiskRow[]>(() => {
     const rows = mergedRows
-      .map((row) => ({ row, ...riskMetrics(row, displaySettings) }))
+        .map((row) => ({ row, ...riskMetrics(row, displaySettings) }))
       .filter(({ row }) => {
         if (!normalizedSearch) return true;
         return normalizeSearch(row.name).includes(normalizedSearch)
@@ -518,11 +473,7 @@ export function PublicAnomalyWorkspace({
         return sortDirection === "asc" ? compared : -compared;
       }
       const values: Record<Exclude<SortKey, "name">, [number | null | undefined, number | null | undefined]> = {
-        score: [left.score, right.score],
-        penalty: [
-          left.score === null ? null : left.score / 100 * normalizedMaxPenalty,
-          right.score === null ? null : right.score / 100 * normalizedMaxPenalty,
-        ],
+        penalty: [left.penalty, right.penalty],
         shortRatio: [left.row.short_trade_ratio, right.row.short_trade_ratio],
         shortRatio5d: [left.row.short_trade_ratio_5d, right.row.short_trade_ratio_5d],
         shortRatio20d: [left.row.short_trade_ratio_20d, right.row.short_trade_ratio_20d],
@@ -535,9 +486,21 @@ export function PublicAnomalyWorkspace({
 
   const pageCount = Math.max(1, Math.ceil(rankedRows.length / ANOMALY_PAGE_SIZE));
   const visibleRows = rankedRows.slice(pageIndex * ANOMALY_PAGE_SIZE, (pageIndex + 1) * ANOMALY_PAGE_SIZE);
-  const scoreAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).score !== null).length;
+  const penaltyAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).penalty !== null).length;
   const observedShortCount = mergedRows.filter((row) => row.short_component_status === "observed").length;
   const observedLoanCount = mergedRows.filter((row) => row.loan_component_status === "observed").length;
+
+  useEffect(() => {
+    const syncSharedParameterSettings = () => {
+      setDisplaySettings(readAnomalySimulationSettings(configuredSettings, profileFingerprint));
+    };
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+    window.addEventListener("storage", syncSharedParameterSettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+      window.removeEventListener("storage", syncSharedParameterSettings);
+    };
+  }, [configuredSettings, profileFingerprint]);
 
   useEffect(() => {
     setDisplaySettings(readAnomalySimulationSettings(configuredSettings, profileFingerprint));
@@ -550,19 +513,19 @@ export function PublicAnomalyWorkspace({
 
   useEffect(() => {
     if (isLoading || hasResolvedInitialSort) return;
-    if (scoreAvailableCount === 0 && observedShortCount > 0) {
+    if (penaltyAvailableCount === 0 && observedShortCount > 0) {
       setSortKey("shortRatio");
       setSortDirection("desc");
     }
     setHasResolvedInitialSort(true);
-  }, [hasResolvedInitialSort, isLoading, observedShortCount, scoreAvailableCount]);
+  }, [hasResolvedInitialSort, isLoading, observedShortCount, penaltyAvailableCount]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     if (search.trim()) url.searchParams.set(ANOMALY_QUERY_KEYS.search, search.trim());
     else url.searchParams.delete(ANOMALY_QUERY_KEYS.search);
-    if (sortKey !== "score") url.searchParams.set(ANOMALY_QUERY_KEYS.sort, sortKey);
+    if (sortKey !== "penalty") url.searchParams.set(ANOMALY_QUERY_KEYS.sort, sortKey);
     else url.searchParams.delete(ANOMALY_QUERY_KEYS.sort);
     if (sortDirection !== "desc") url.searchParams.set(ANOMALY_QUERY_KEYS.direction, sortDirection);
     else url.searchParams.delete(ANOMALY_QUERY_KEYS.direction);
@@ -595,19 +558,36 @@ export function PublicAnomalyWorkspace({
     setSortDirection(nextKey === "name" ? "asc" : "desc");
   };
 
-  const updateDisplaySettings = (nextValue: Partial<PublicAnomalySimulationSettings>) => {
-    setDisplaySettings((previous) => {
-      const nextSettings = normalizeAnomalySimulationSettings({ ...previous, ...nextValue });
-      writeAnomalySimulationSettings(nextSettings, profileFingerprint);
-      return nextSettings;
-    });
-  };
+  const anomalySettingsPanel = (
+    <details
+      className="scanner-user-score-panel rs-score-panel anomaly-policy-panel"
+    >
+      <summary>
+        <div className="scanner-user-score-summary">
+          <span>공통 기준</span>
+        </div>
+      </summary>
+      <div className="scanner-user-score-body anomaly-policy-body">
+        <PublicInfoHint label="공매도·대차 기준" detail="이 기준은 종목검색과 시뮬레이션에도 함께 사용합니다. 관측자료가 없으면 감점을 적용하지 않습니다.">
+          <span className="scanner-user-score-copy">상단 ‘기준 설정’에서 공매도·대차 감점 비중을 변경합니다.</span>
+        </PublicInfoHint>
+        <div className="scanner-user-score-actions">
+          <span>{`현재 · 공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</span>
+        </div>
+      </div>
+    </details>
+  );
 
-  const resetDisplaySettings = () => {
-    const nextSettings = { ...configuredSettings, panelOpen: displaySettings.panelOpen };
-    setDisplaySettings(nextSettings);
-    writeAnomalySimulationSettings(nextSettings, profileFingerprint);
-  };
+  const anomalyCollectionNotes = (
+    <p className="anomaly-collection-status" role="note">
+      체결 공매도 비중과 대차잔고는 관측값이며, 순공매도 잔고·예정 매도물량·하락확률이 아닙니다.
+      <span className={penaltyAvailableCount > 0 ? "is-applied" : "is-unavailable"}>
+        {penaltyAvailableCount > 0
+          ? ` ${formatInteger(penaltyAvailableCount)}종목 재계산 적용`
+          : " 원자료 미관측 · 감점 미적용"}
+      </span>
+    </p>
+  );
 
   if (isLoading && !mergedRows.length) {
     return (
@@ -635,98 +615,99 @@ export function PublicAnomalyWorkspace({
 
   return (
     <section className="anomaly-hub">
-      <div className="anomaly-toolbar">
-        <label className="anomaly-search-field">
-          <span>검색</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPageIndex(0);
-            }}
-            placeholder="종목명 또는 코드 검색"
-          />
-        </label>
-        <div className="anomaly-mobile-sort-controls">
-          <span className="anomaly-mobile-sort-label">정렬</span>
-          {([
-            ["score", "수급 관찰점수"],
-            ["shortRatio", "당일 공매도"],
-            ["shortRatio5d", "5일 공매도"],
-            ["shortRatio20d", "20일 공매도"],
-            ["loanChange", "대차 5일"],
-          ] as Array<[SortKey, string]>).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`anomaly-mobile-sort-button${sortKey === key ? " is-active" : ""}`}
-              aria-pressed={sortKey === key}
-              onClick={() => handleSort(key)}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="anomaly-mobile-sort-direction"
-            aria-label={sortDirection === "desc" ? "오름차순으로 변경" : "내림차순으로 변경"}
-            onClick={() => {
-              setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
-              setPageIndex(0);
-            }}
-          >
-            {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
-          </button>
-        </div>
-        <div className="anomaly-toolbar-meta" aria-live="polite">
-          <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
-          <span>{scoreAvailableCount
-            ? `${formatInteger(scoreAvailableCount)}종목 점수 집계`
-            : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-          <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
-        </div>
-      </div>
-
-      <details
-        className="scanner-user-score-panel rs-score-panel anomaly-policy-panel"
-        open={displaySettings.panelOpen}
-        onToggle={(event) => updateDisplaySettings({ panelOpen: event.currentTarget.open })}
-      >
-        <summary>
-          <div className="scanner-user-score-summary">
-            <span>공매도·대차 산식 설정</span>
-            <strong>{`공매도 ${displaySettings.shortTodayWeight}/${displaySettings.shortFiveDayWeight}/${displaySettings.shortTwentyDayWeight} · 통합 ${displaySettings.shortFlowWeight}/${100 - displaySettings.shortFlowWeight} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</strong>
+      {publicControls ? (
+        <PublicControlShell
+          className="anomaly-public-control-shell"
+          search={(
+            <label className="anomaly-search-field">
+              <span>검색</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPageIndex(0);
+                }}
+                placeholder="종목명 또는 코드 검색"
+              />
+            </label>
+          )}
+          meta={(
+            <div className="anomaly-toolbar-meta" aria-live="polite">
+              <PublicInfoHint
+                label="공매도·대차 감점 기준"
+                detail="당일·5거래일·20거래일 공매도 흐름과 대차잔고 최근 5거래일 변화를 연구용 종합점수 감점에 반영합니다. 실매매에는 적용하지 않습니다."
+              >
+                <span>{`공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 공매도 ${Math.round(displayCompositeWeights.short_flow)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</span>
+              </PublicInfoHint>
+              <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
+              <span>{penaltyAvailableCount
+                ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
+                : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
+              <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
+            </div>
+          )}
+          notices={anomalyCollectionNotes}
+          settings={anomalySettingsPanel}
+        />
+      ) : (
+        <>
+          <div className="anomaly-toolbar">
+            <label className="anomaly-search-field">
+              <span>검색</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPageIndex(0);
+                }}
+                placeholder="종목명 또는 코드 검색"
+              />
+            </label>
+            <div className="anomaly-mobile-sort-controls">
+              <span className="anomaly-mobile-sort-label">정렬</span>
+              {([
+                ["penalty", "적용 감점"],
+                ["shortRatio", "당일 공매도"],
+                ["shortRatio5d", "5일 공매도"],
+                ["shortRatio20d", "20일 공매도"],
+                ["loanChange", "대차 5일"],
+              ] as Array<[SortKey, string]>).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`anomaly-mobile-sort-button${sortKey === key ? " is-active" : ""}`}
+                  aria-pressed={sortKey === key}
+                  onClick={() => handleSort(key)}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="anomaly-mobile-sort-direction"
+                aria-label={sortDirection === "desc" ? "오름차순으로 변경" : "내림차순으로 변경"}
+                onClick={() => {
+                  setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+                  setPageIndex(0);
+                }}
+              >
+                {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
+              </button>
+            </div>
+            <div className="anomaly-toolbar-meta" aria-live="polite">
+              <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
+              <span>{penaltyAvailableCount
+                ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
+                : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
+              <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
+            </div>
           </div>
-        </summary>
-        <div className="scanner-user-score-body anomaly-policy-body">
-          <div className="scanner-user-score-copy">
-            <p>기간별 중요도로 수급 관찰점수 0~100을 다시 계산합니다.</p>
-            <span>종목검색·시뮬레이션과 공유 · 실매매 미적용</span>
-          </div>
-          <AnomalySimulationSettingsEditor
-            idPrefix="anomaly-page"
-            settings={displaySettings}
-            onChange={updateDisplaySettings}
-          />
-          <div className="scanner-user-score-actions">
-            <button type="button" className="scanner-user-score-reset" onClick={resetDisplaySettings}>
-              배포 기본값으로 초기화
-            </button>
-            <span>{`기본 ${configuredSettings.shortTodayWeight}/${configuredSettings.shortFiveDayWeight}/${configuredSettings.shortTwentyDayWeight} · 공매도 ${configuredSettings.shortFlowWeight} / 대차 ${100 - configuredSettings.shortFlowWeight}`}</span>
-          </div>
-        </div>
-      </details>
-
-      <p className="anomaly-collection-status" role="note">
-        공매도 거래비중은 체결 비중이며 현재 순공매도 잔고·예정 매도물량·하락확률이 아닙니다. 대차잔고에는 공매도 외 목적과 재대차가 포함될 수 있습니다.
-      </p>
-
-      {scoreAvailableCount === 0 ? (
-        <p className="anomaly-collection-status is-unavailable" role="status">
-          공매도 당일 원자료가 없어 관찰점수와 감점을 적용하지 않습니다. 아래 값은 0점이 아닌 미관측 상태입니다.
-        </p>
-      ) : null}
+          {anomalySettingsPanel}
+          {anomalyCollectionNotes}
+        </>
+      )}
 
       {!rankedRows.length ? (
         <div className="anomaly-table-empty">검색 결과가 없습니다.</div>
@@ -738,7 +719,6 @@ export function PublicAnomalyWorkspace({
                 <tr>
                   <th scope="col" className="is-rank">순위</th>
                   <th scope="col"><SortButton sortKey="name" activeKey={sortKey} direction={sortDirection} label="종목" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="score" activeKey={sortKey} direction={sortDirection} label="수급 관찰점수" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="penalty" activeKey={sortKey} direction={sortDirection} label="적용 감점" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 공매도" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio5d" activeKey={sortKey} direction={sortDirection} label="5일 공매도" onSort={handleSort} /></th>
@@ -747,24 +727,16 @@ export function PublicAnomalyWorkspace({
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map(({ row, score }, index) => (
+                {visibleRows.map(({ row, penalty }, index) => (
                   <tr key={row.code}>
                     <td className="is-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</td>
                     <td><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} /></td>
-                    <td className={`is-numeric is-emphasis${score === null ? " is-unavailable" : ""}`}>
-                      <AnomalyMetricHint
-                        label="수급 관찰점수"
-                        detail={metricDetail(riskScoreLabel(score), "기간별 공매도 비중과 대차잔고 변화를 설정 가중치로 합산한 관찰점수. 하락 확률이 아님")}
-                      >
-                        {riskScoreLabel(score)}
-                      </AnomalyMetricHint>
-                    </td>
-                    <td className={`is-numeric${score === null ? " is-unavailable" : ""}`}>
+                    <td className={`is-numeric is-emphasis${penalty === null ? " is-unavailable" : ""}`}>
                       <AnomalyMetricHint
                         label="적용 감점"
-                        detail={metricDetail(penaltyLabel(score, normalizedMaxPenalty), "관찰점수를 추천점수에서 제한적으로 차감한 값")}
+                        detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
                       >
-                        {penaltyLabel(score, normalizedMaxPenalty)}
+                        {penaltyLabel(penalty)}
                       </AnomalyMetricHint>
                     </td>
                     <td className="is-numeric anomaly-raw-cell">
@@ -801,7 +773,7 @@ export function PublicAnomalyWorkspace({
             </table>
           </div>
           <div className="anomaly-mobile-list" role="list" aria-label="공매도·대차 모바일 종목 목록">
-            {visibleRows.map(({ row, score }, index) => (
+            {visibleRows.map(({ row, penalty }, index) => (
               <article className="anomaly-mobile-row" role="listitem" key={row.code}>
                 <header className="anomaly-mobile-row-head">
                   <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
@@ -810,24 +782,13 @@ export function PublicAnomalyWorkspace({
                 </header>
                 <dl className="anomaly-mobile-risk-summary">
                   <div>
-                    <dt>수급 관찰점수</dt>
-                    <dd className={score === null ? "is-unavailable" : undefined}>
-                      <AnomalyMetricHint
-                        label="수급 관찰점수"
-                        detail={metricDetail(riskScoreLabel(score), "기간별 공매도 비중과 대차잔고 변화를 설정 가중치로 합산한 관찰점수. 하락 확률이 아님")}
-                      >
-                        {riskScoreLabel(score)}
-                      </AnomalyMetricHint>
-                    </dd>
-                  </div>
-                  <div>
                     <dt>적용 감점</dt>
-                    <dd className={score === null ? "is-unavailable" : undefined}>
+                    <dd className={penalty === null ? "is-unavailable" : undefined}>
                       <AnomalyMetricHint
                         label="적용 감점"
-                        detail={metricDetail(penaltyLabel(score, normalizedMaxPenalty), "관찰점수를 추천점수에서 제한적으로 차감한 값")}
+                        detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
                       >
-                        {penaltyLabel(score, normalizedMaxPenalty)}
+                        {penaltyLabel(penalty)}
                       </AnomalyMetricHint>
                     </dd>
                   </div>

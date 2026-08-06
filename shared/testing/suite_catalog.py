@@ -142,6 +142,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_morning_opening_chain_contract",
         "test_public_gateway_refresh_contract",
         "test_public_rest_refresh_contract",
+        "test_public_research_scheduler",
         "test_public_runtime_launch_contract",
         "test_production_source_guard_stat_contract",
         "test_real_scan_script",

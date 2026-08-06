@@ -844,7 +844,7 @@ const methodologyScreenGuides: Record<MethodologyScreenGuideView, MethodologyScr
   "short-sale": {
     id: "short-sale",
     label: "공매도",
-    summary: "기간별 공매도 흐름과 대차 변화를 수급 관찰점수로 바꿔 비교합니다.",
+    summary: "기간별 공매도 흐름과 최근 5거래일 대차 변화를 종합점수 감점에 반영합니다.",
   },
 };
 
@@ -979,12 +979,12 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "when",
       label: "표 의미",
-      headline: "기간별 공매도 흐름과 대차 변화를 하나의 방어적 수급 관찰점수로 비교합니다.",
-      setting: "전체 공통 종목군을 수급 관찰점수 순으로 보고 설정한 최대 감점 안에서만 종합점수에 반영합니다.",
+      headline: "기간별 공매도 흐름과 대차 변화를 종합점수 감점 기준으로 반영합니다.",
+      setting: "전체 공통 종목군에 공매도 기간별 비중과 공매도·대차 반영 비중을 적용하고 최대 감점 안에서만 차감합니다.",
       chartExample: "공매도 거래비중은 체결 비중이며 현재 순공매도 잔고·예정 매도물량·하락확률이 아닙니다.",
-      startValues: ["수급 관찰점수: 0~100", "적용 감점: 최대 감점 안의 차감값", "당일·5일·20일: 기간별 공매도 비중", "대차 5일: 보조 확인값"],
-      combine: ["기간별 공매도", "대차 변화", "관찰점수", "제한 감점"],
-      avoid: ["대차잔고에는 공매도 외 목적과 재대차가 포함될 수 있습니다.", "관찰점수 상승이 주가 하락을 보장하지 않습니다."],
+      startValues: ["적용 감점: 최대 감점 안의 차감값", "당일·5일·20일: 기간별 공매도 비중", "공매도·대차: 통합 반영 비중", "대차 5일: 보조 확인값"],
+      combine: ["기간별 공매도", "대차 변화", "적용 감점"],
+      avoid: ["대차잔고에는 공매도 외 목적과 재대차가 포함될 수 있습니다.", "감점이 주가 하락이나 매도를 보장하지 않습니다."],
     },
     {
       idSuffix: "first",
@@ -999,21 +999,21 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "action",
       label: "열 읽는 법",
-      headline: "수급 관찰점수와 적용 감점을 먼저 보고 기간별 원자료를 확인합니다.",
-      setting: "수급 관찰점수를 정렬 기준으로 삼고 당일·5일·20일 공매도 비중과 대차 변화를 같은 행에서 봅니다.",
+      headline: "적용 감점을 먼저 보고 기간별 원자료를 확인합니다.",
+      setting: "적용 감점을 정렬 기준으로 삼고 당일·5일·20일 공매도 비중과 대차 변화를 같은 행에서 봅니다.",
       chartExample: "원자료가 없으면 미관측으로 표시되고 감점은 적용되지 않습니다.",
-      startValues: ["수급 관찰점수: 비교 순위", "적용 감점: 실제 차감", "기간별 공매도: 계산 원자료"],
-      combine: ["관찰점수", "적용 감점", "기간별 원자료"],
-      avoid: ["미관측을 낮은 위험으로 해석하지 않습니다.", "높은 관찰점수 하나만으로 매매를 판단하지 않습니다."],
+      startValues: ["적용 감점: 실제 차감", "기간별 공매도: 계산 원자료", "대차 5일: 보조 원자료"],
+      combine: ["적용 감점", "기간별 원자료"],
+      avoid: ["미관측을 낮은 감점으로 해석하지 않습니다.", "큰 감점 하나만으로 매매를 판단하지 않습니다."],
     },
     {
       idSuffix: "next",
       label: "다음 화면",
-      headline: "종목검색의 공매도·대차 관찰 열에서 같은 점수와 감점을 확인합니다.",
-      setting: "종합점수 안에 묻힌 문구 대신 독립 열의 관찰점수·감점과 종목상세 가격 위치를 이어서 비교합니다.",
+      headline: "종목검색의 공매도·대차 감점 열에서 같은 감점과 원자료를 확인합니다.",
+      setting: "종합점수 안에 묻힌 문구 대신 독립 열의 감점과 종목상세 가격 위치를 이어서 비교합니다.",
       chartExample: "브라우저 가중치를 바꾸면 공매도 화면과 종목검색의 연구 비교값이 함께 바뀝니다.",
-      startValues: ["공매도·대차 관찰점수: 0~100", "적용 감점", "종합점수", "종목상세: 가격 위치"],
-      combine: ["수급 관찰 열", "종합점수", "종목상세"],
+      startValues: ["공매도·대차 감점", "종합점수", "종목상세: 가격 위치"],
+      combine: ["감점 열", "종합점수", "종목상세"],
       avoid: ["연구 비교값을 주문 설정으로 읽지 않습니다.", "이 화면에는 주문 기능이 없습니다."],
     },
   ],
@@ -1571,8 +1571,8 @@ const shortSaleGuideSteps: readonly MethodologyFlowStep[] = [
   {
     id: 1,
     label: "설정 구조",
-    title: "공매도 → 대차 → 수급 관찰",
-    description: "접힌 설정을 열면 공매도 기간, 대차 기준, 수급 관찰점수·감점 순서로 확인할 수 있습니다.",
+    title: "공매도 → 대차 → 감점",
+    description: "접힌 설정을 열면 공매도 기간과 공매도·대차 감점 설정을 확인할 수 있습니다.",
     note: "설정은 브라우저 비교값만 바꾸며 서버 프로파일이나 주문에는 반영되지 않습니다.",
   },
   {
@@ -1580,20 +1580,20 @@ const shortSaleGuideSteps: readonly MethodologyFlowStep[] = [
     label: "기간 가중치",
     title: "50 / 30 / 20의 의미",
     description: "당일·최근 5일·최근 20일 공매도 거래비중의 중요도를 합계 100으로 조절합니다.",
-    note: "50 / 30 / 20은 감점이 아니라 관찰점수를 만들기 위한 기간 가중치입니다.",
+    note: "50 / 30 / 20은 종합점수에서 차감할 최대 감점이 아니라 기간별 반영 비중입니다.",
   },
   {
     id: 3,
-    label: "관찰·감점",
-    title: "수급 관찰점수와 제한 감점",
-    description: "기간별 흐름과 대차 변화를 0~100 관찰점수로 바꾼 뒤 설정한 최대 감점 안에서만 차감합니다.",
+    label: "통합 감점",
+    title: "공매도·대차 감점",
+    description: "기간별 공매도 흐름과 대차 변화를 설정 비중으로 반영한 뒤 최대 감점 안에서만 차감합니다.",
     note: "현재 순공매도 잔고·예정 매도물량·하락확률이나 직접 매도 신호가 아닙니다.",
   },
   {
     id: 4,
     label: "종목검색 확인",
     title: "검색 결과에서 다시 확인",
-    description: "종목검색의 수급 관찰 열에서 같은 관찰점수와 실제 적용 감점을 독립적으로 확인합니다.",
+    description: "종목검색의 공매도·대차 감점 열에서 실제 적용 감점을 확인합니다.",
     note: "미관측은 0점이 아니며 감점을 적용하지 않습니다.",
   },
 ];
@@ -1622,7 +1622,7 @@ function ShortSaleGuidePanel() {
       <div className="methodology-flow-layout">
         <div className="methodology-flow-mock" aria-label="설명용 공매도 화면">
           <div className="methodology-flow-mock-head">
-            <span>공매도·대차 관찰</span>
+            <span>공매도·대차 감점</span>
             <strong>기준일 · 배포 기본값</strong>
           </div>
 
@@ -1637,17 +1637,17 @@ function ShortSaleGuidePanel() {
           <section ref={(element) => { sectionRefs.current[2] = element; }} className={`methodology-flow-section is-short-loan ${activeStep === 2 ? "is-active" : ""}`}>
             <div className="methodology-flow-section-head"><strong>기간 가중치</strong><span>합계 100</span></div>
             <div className="methodology-flow-table is-short-loan" role="table" aria-label="설명용 공매도 기간 가중치">
-              <div role="row" className="is-head"><span>구분</span><span>당일</span><span>최근 5일</span><span>최근 20일</span><span>공매도/대차</span><span>반응 속도</span></div>
-              <div role="row"><span>배포 기본값</span><strong>50%</strong><span>30%</span><b>20%</b><span>85 / 15</span><span>기본</span></div>
+              <div role="row" className="is-head"><span>구분</span><span>당일</span><span>최근 5일</span><span>최근 20일</span><span>공매도/대차</span></div>
+              <div role="row"><span>배포 기본값</span><strong>50%</strong><span>30%</span><b>20%</b><span>85 / 15</span></div>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[3] = element; }} className={`methodology-flow-section is-short-trade ${activeStep === 3 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>수급 관찰점수</strong><span>관찰점수 높은 순</span></div>
-            <div className="methodology-flow-table is-short-trade" role="table" aria-label="설명용 수급 관찰 표">
-              <div role="row" className="is-head"><span>순위</span><span>종목</span><span>관찰점수</span><span>적용 감점</span><span>당일</span></div>
-              <div role="row"><span>01</span><strong>가상 A · 000000</strong><span>67.2/100</span><b>-1.3점</b><span>32.08%</span></div>
-              <div role="row"><span>02</span><strong>가상 B · 000001</strong><span>57.8/100</span><b>-1.2점</b><span>33.59%</span></div>
+            <div className="methodology-flow-section-head"><strong>공매도·대차 감점</strong><span>감점 큰 순</span></div>
+            <div className="methodology-flow-table is-short-trade" role="table" aria-label="설명용 공매도·대차 감점 표">
+              <div role="row" className="is-head"><span>순위</span><span>종목</span><span>적용 감점</span><span>당일</span></div>
+              <div role="row"><span>01</span><strong>가상 A · 000000</strong><b>-1.3점</b><span>32.08%</span></div>
+              <div role="row"><span>02</span><strong>가상 B · 000001</strong><b>-1.2점</b><span>33.59%</span></div>
               <div role="row"><span>03</span><strong>가상 C · 000002</strong><span>—</span><b>미적용</b><span>미관측</span></div>
             </div>
           </section>
@@ -1655,7 +1655,6 @@ function ShortSaleGuidePanel() {
           <section ref={(element) => { sectionRefs.current[4] = element; }} className={`methodology-flow-section is-short-compare ${activeStep === 4 ? "is-active" : ""}`}>
             <div className="methodology-flow-section-head"><strong>종목검색</strong><span>가상 A</span></div>
             <div className="methodology-flow-compare-grid">
-              <div><small>수급 관찰점수</small><strong>67.2/100</strong></div>
               <div><small>적용 감점</small><strong>-1.3점</strong></div>
               <div><small>종합 반영</small><strong className="is-negative">제한 감점</strong></div>
             </div>
@@ -1665,7 +1664,7 @@ function ShortSaleGuidePanel() {
         <MethodologyFlowExplanation step={selectedStep} />
       </div>
 
-      <p className="methodology-flow-caption">설명용 가상 화면입니다. 관찰점수는 방어적 연구 비교값이며 현재 순공매도 잔고·하락확률 또는 직접 매도 권한이 아닙니다.</p>
+      <p className="methodology-flow-caption">설명용 가상 화면입니다. 적용 감점은 방어적 연구 비교값이며 현재 순공매도 잔고·하락확률 또는 직접 매도 권한이 아닙니다.</p>
     </section>
   );
 }
@@ -1814,10 +1813,10 @@ function NativeGuideVisual({ item }: { item: FilterManualItem }) {
 
 const methodologyTabs: Array<{ view: MethodologyView; label: string; to: string }> = [
   { view: "scanner", label: "종목검색", to: "/methodology" },
-  { view: "simulation", label: "시뮬레이션", to: "/methodology?view=simulation" },
   { view: "rs", label: "RS", to: "/methodology?view=rs" },
-  { view: "industry", label: "산업군", to: "/methodology?view=industry" },
   { view: "short-sale", label: "공매도", to: "/methodology?view=short-sale" },
+  { view: "simulation", label: "시뮬레이션", to: "/methodology?view=simulation" },
+  { view: "industry", label: "산업군", to: "/methodology?view=industry" },
 ];
 
 function MethodologyTabs({ active }: { active: MethodologyView }) {
@@ -2238,7 +2237,7 @@ export function MethodologyPage() {
     <div className="page-grid">
       <PageMeta
         title="이용안내 | K Stock"
-        description="K Stock 종목검색, 시뮬레이션, RS, 산업군, 공매도 이용안내."
+        description="K Stock 종목검색, RS, 공매도, 시뮬레이션, 산업군 이용안내."
       />
 
       <section className="page-intro methodology-intro">

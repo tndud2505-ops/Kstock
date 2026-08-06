@@ -1,6 +1,11 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
+import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
+import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useAdFitVariant } from "./KakaoAdFitBanner";
+import { loadStaticParameterDefaults } from "../api/staticFallback";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -17,10 +22,10 @@ function isAdEligibleRoute(pathname: string) {
 
 const primaryNavItems = [
   { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
-  { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/rs", label: "RS", short: "R" },
-  { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
   { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
+  { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
+  { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
   { to: "/methodology", label: "\uC774\uC6A9\uC548\uB0B4", short: "M" },
 ];
 
@@ -48,6 +53,21 @@ export function AppLayout() {
   const previousLocationRef = useRef(location);
   const adVariant = useAdFitVariant();
   const showAd = isAdEligibleRoute(location.pathname);
+  const parameterDefaultsQuery = useQuery({
+    queryKey: ["public", "parameter-defaults"],
+    queryFn: loadStaticParameterDefaults,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const parameterDefaults = parameterDefaultsQuery.data ?? null;
+  const deployedParameterSettings = useMemo(
+    () => publicParameterSettingsFromDefaults(parameterDefaults),
+    [parameterDefaults],
+  );
+  const parameterProfileFingerprint = anomalySettingsProfileFingerprint(
+    parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
+    parameterDefaults?.config_fingerprint,
+  );
   const isScannerRoute = location.pathname === "/";
   const activeNavItems = primaryNavItems;
   const bodyClassName = [
@@ -100,18 +120,10 @@ export function AppLayout() {
             <span>Stock</span>
           </Link>
         </div>
-        <nav className="public-nav" aria-label="Top menu">
-          {activeNavItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/"}
-              className={({ isActive }) => (isActive ? "is-active" : undefined)}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        <PublicParameterSettings
+          defaults={deployedParameterSettings}
+          profileFingerprint={parameterProfileFingerprint}
+        />
       </header>
       {showAd && adVariant === "mobile" ? (
         <KakaoAdFitBanner key={`mobile:${location.pathname}`} pageKey={location.pathname} variant="mobile" />

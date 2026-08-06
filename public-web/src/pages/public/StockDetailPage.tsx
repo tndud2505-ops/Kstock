@@ -56,6 +56,7 @@ export function StockDetailPage() {
           chart={chartQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
+          publicControls
           actions={returnAction}
         />
       </>
@@ -78,6 +79,7 @@ export function StockDetailPage() {
           chart={chartQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
+          publicControls
           actions={returnAction}
         />
       </>
@@ -99,6 +101,7 @@ export function StockDetailPage() {
         chart={chartQuery.data}
         activePeriod={period}
         onPeriodChange={setPeriod}
+        publicControls
         actions={returnAction}
       />
     </>

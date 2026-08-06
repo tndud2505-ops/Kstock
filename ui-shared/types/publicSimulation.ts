@@ -40,6 +40,12 @@ export type PublicSimulationModelSummary = {
   trade_rows: PublicSimulationTradeRow[];
 };
 
+export type PublicRsScoreParameters = {
+  gap_weight: number;
+  similarity_weight: number;
+  score_max: number;
+};
+
 export type PublicAnomalyRiskWeights = {
   max_penalty: number;
 };
@@ -76,6 +82,7 @@ export type PublicShorttermSimulationSummary = {
     score_preset: PublicUserScorePreset;
     score_weights: PublicUserScoreWeights;
     quality_weights: PublicQualityDetailWeights;
+    rs_score_parameters: PublicRsScoreParameters;
     anomaly_risk_weights: PublicAnomalyRiskWeights;
     anomaly_score_parameters: PublicAnomalyScoreParameters;
     window_options: PublicSimulationOption[];
@@ -91,6 +98,9 @@ export type PublicShorttermSimulationSummary = {
     excluded_symbols?: number;
     recommendation_episodes: number;
     completed_trades: number;
+    replay_rows?: number;
+    rs_component_rows?: number;
+    rs_component_coverage_ratio?: number;
     anomaly_history_rows?: number;
   };
   models: {
@@ -138,6 +148,9 @@ export type PublicShorttermSimulationSummary = {
     anomaly_history_mode?: string;
     anomaly_scoring_version?: string;
     anomaly_history_row_count?: number;
+    replay_row_count?: number;
+    rs_component_row_count?: number;
+    rs_component_coverage_ratio?: number;
   };
 };
 
@@ -190,6 +203,7 @@ export type PublicSimulationQuery = {
   score_preset?: PublicUserScorePreset;
   score_weights?: Partial<PublicUserScoreWeights>;
   quality_weights?: Partial<PublicQualityDetailWeights>;
+  rs_score_parameters?: Partial<PublicRsScoreParameters>;
   anomaly_risk_weights?: Partial<PublicAnomalyRiskWeights>;
   anomaly_score_parameters?: PublicAnomalyScoreParameters;
 };
@@ -205,6 +219,8 @@ export type PublicSimulationReplayRow = {
   total_score: number;
   pattern_score: number;
   rs_score: number | null;
+  rs_gap: number | null;
+  similarity: number | null;
   quality_score: number | null;
   gap20: number | null;
   gap60: number | null;
@@ -267,6 +283,9 @@ export type PublicShorttermSimulationBase = {
     anomaly_history_mode?: string;
     anomaly_scoring_version?: string;
     anomaly_history_row_count?: number;
+    replay_row_count?: number;
+    rs_component_row_count?: number;
+    rs_component_coverage_ratio?: number;
     anomaly_snapshot_id?: string;
     anomaly_snapshot_universe_fingerprint?: string;
     anomaly_snapshot_artifact_fingerprint?: string;

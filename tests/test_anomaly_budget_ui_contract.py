@@ -24,24 +24,23 @@ def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade()
     assert "profileFingerprint" in settings
     assert "schemaVersion: 3" in settings
     assert "legacyPenaltyRaw === null" in settings
-    assert "computePublicAnomalyRiskScore" in settings
+    assert "computePublicAnomalyPenalty" in settings
     assert "shortTwentyDayWeight" in settings
     assert "updateAnomalyPeriodWeight" in settings
-    assert "displayAnomalyRiskScore(row, anomalySettings)" in content
-    assert "computePublicAnomalyRiskScore(" in content
+    assert "displayAnomalyPenalty(row, anomalySettings)" in content
+    assert "computePublicAnomalyPenalty(" in content
     assert "net_short_balance_weight" not in content
-    assert "실매매 미적용" in workspace
+    assert "실매매에는 적용하지 않습니다." in workspace
     assert "/api/autotrade/" not in content
     for query_key in (
         "anomaly_short_today_weight",
         "anomaly_short_5d_weight",
         "anomaly_short_flow_weight",
-        "anomaly_risk_range_scale",
     ):
         assert query_key in simulation_api
 
 
-def test_anomaly_period_weights_stay_independently_selectable_and_total_100() -> None:
+def test_anomaly_weights_are_independent_and_normalized_only_for_calculation() -> None:
     settings_path = ROOT / "ui-shared" / "utils" / "anomalySimulationSettings.ts"
     typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
     script = f"""
@@ -53,16 +52,21 @@ const compiled = ts.transpileModule(source, {{
 }}).outputText;
 const moduleValue = {{ exports: {{}} }};
 new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
-const {{ DEFAULT_ANOMALY_SIMULATION_SETTINGS: defaults, updateAnomalyPeriodWeight: update }} = moduleValue.exports;
+const {{ DEFAULT_ANOMALY_SIMULATION_SETTINGS: defaults, updateAnomalyPeriodWeight: update, anomalySimulationScoreParameters: toParameters, computePublicAnomalyPenalty: penalty }} = moduleValue.exports;
 for (const [key, value] of [["shortTodayWeight", 70], ["shortFiveDayWeight", 50], ["shortTwentyDayWeight", 50]]) {{
   const next = update(defaults, key, value);
-  const total = next.shortTodayWeight + next.shortFiveDayWeight + next.shortTwentyDayWeight;
   if (next[key] !== value) throw new Error(`${{key}} was not independently selected`);
-  if (total !== 100) throw new Error(`${{key}} total was ${{total}}`);
-  if (next.shortTodayWeight < 30 || next.shortTodayWeight > 70) throw new Error("today out of range");
-  if (next.shortFiveDayWeight < 20 || next.shortFiveDayWeight > 50) throw new Error("5d out of range");
-  if (next.shortTwentyDayWeight < 10 || next.shortTwentyDayWeight > 50) throw new Error("20d out of range");
+  if (next.shortTodayWeight < 0 || next.shortTodayWeight > 100) throw new Error("today out of range");
+  if (next.shortFiveDayWeight < 0 || next.shortFiveDayWeight > 100) throw new Error("5d out of range");
+  if (next.shortTwentyDayWeight < 0 || next.shortTwentyDayWeight > 100) throw new Error("20d out of range");
 }}
+const parameters = toParameters({{ ...defaults, shortTodayWeight: 60, shortFiveDayWeight: 60, shortTwentyDayWeight: 60, shortFlowWeight: 40, loanBalanceWeight: 60 }});
+const periodTotal = Object.values(parameters.short_window_weights).reduce((sum, value) => sum + value, 0);
+const compositeTotal = Object.values(parameters.composite_weights).reduce((sum, value) => sum + value, 0);
+if (Math.abs(periodTotal - 100) > 0.001) throw new Error(`period total was ${{periodTotal}}`);
+if (Math.abs(compositeTotal - 100) > 0.001) throw new Error(`composite total was ${{compositeTotal}}`);
+const appliedPenalty = penalty({{ short_trade_ratio: 40, short_trade_ratio_5d: 40, short_trade_ratio_20d: 40, loan_change_5d_pct: 50 }}, {{ ...defaults, maxPenalty: 2 }});
+if (appliedPenalty !== 2) throw new Error(`penalty was ${{appliedPenalty}}`);
 """
     completed = subprocess.run(
         ["node", "-e", script],
@@ -84,9 +88,8 @@ def test_static_only_simulation_uses_the_deployed_anomaly_profile_instead_of_fai
     assert ": committedAnomalySettings" in simulation
     assert "anomalySimulationRiskWeights(simulationAnomalySettings)" in simulation
     assert "anomalySimulationScoreParameters(simulationAnomalySettings)" in simulation
-    assert "|| candidatePolicyQuery.isPending" in simulation
+    assert "candidatePolicyQuery" not in simulation
     assert "scoreRevision > 0" in simulation
-    assert "&& !candidatePolicyQuery.isPending" in simulation
     assert "&& !parameterDefaultsQuery.isPending" in simulation
 
 
@@ -96,7 +99,8 @@ def test_local_scanner_preserves_the_backend_anomaly_penalty() -> None:
 
     assert "anomaly_risk_penalty?: number | null" in scan_type
     assert "baseScore - Math.max(0, row.anomaly_risk_penalty ?? 0)" in scan_page
-    assert "공매도·대차 위험" in scan_page
+    assert "공매도·대차 감점" in scan_page
+    assert "/100" not in scan_page
 
 
 def test_operator_surface_keeps_anomaly_risk_and_daily_cash_budget_separate() -> None:
@@ -108,7 +112,8 @@ def test_operator_surface_keeps_anomaly_risk_and_daily_cash_budget_separate() ->
     assert "max_penalty: number" in types
     assert "AutoTradeDailyBuyBudget" in types
     assert "anomaly_risk_weights: options?.anomalyRiskWeights" in api
-    assert "공매도·대차 통합 위험점수" in page
+    assert "공매도·대차 감점 한도" in page
+    assert "통합 위험점수" not in page
     assert "구성 비중" not in page
     assert "오늘 신규매수 예산 상한" in page
     assert "장세 강도와 계좌자산에 따라 자동 설정되는 집행 상한" in page

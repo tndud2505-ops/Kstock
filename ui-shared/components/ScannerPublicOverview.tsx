@@ -9,7 +9,6 @@ type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "
 export function ScannerPublicOverview<T extends SignalRowLike>({
   rows,
   snapshotMeta,
-  contextLabel,
   showStateColumn = true,
   renderCodeCell,
   renderNameCell,
@@ -39,7 +38,6 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
 }: {
   rows: T[];
   snapshotMeta?: PublicSnapshotMeta | null;
-  contextLabel: string;
   showStateColumn?: boolean;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
@@ -78,7 +76,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   return (
     <section className="shared-overview-block">
       {showSnapshotStrip ? (
-        <SignalSnapshotStrip rows={rows} snapshotMeta={snapshotMeta} contextLabel={contextLabel} />
+        <SignalSnapshotStrip rows={rows} snapshotMeta={snapshotMeta} />
       ) : null}
       {!visibleRows.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />

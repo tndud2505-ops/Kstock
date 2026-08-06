@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
 from datetime import datetime
@@ -26,6 +27,8 @@ from scripts.export_trading_parameter_defaults import (
     export_parameter_defaults,
     validate_public_parameter_defaults,
 )
+from domains.strategy_parameters.selection_artifact import current_scheduler_inputs
+from scripts.verify_autotrade_score_basis_harness import verify_profile_parity
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +179,163 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     }
     validate_public_parameter_defaults(exported)
 
+
+def test_weekly_selection_artifact_drives_site_before_same_day_runtime_exists(
+    tmp_path: Path,
+) -> None:
+    config = load_premarket_parameter_config()
+    shortterm = build_default_shortterm_profile(config)
+    longterm = build_default_longterm_profile(config)
+    shortterm["profile_id"] = "weekly-shared-shortterm"
+    shortterm["outer_weights"] = {
+        "rs": 55.0,
+        "pattern": 15.0,
+        "quality": 30.0,
+    }
+    longterm["profile_id"] = "weekly-shared-longterm"
+    promotion = {
+        "status": "accepted",
+        "live_apply_allowed": True,
+        "blockers": [],
+        "config_fingerprint": config_fingerprint(config),
+        "evidence_fingerprint": "a" * 64,
+        **build_shared_promotion_metadata(shortterm, longterm),
+        "lanes": {
+            "shortterm": {
+                "eligible": True,
+                "selected_profile": shortterm,
+                "selected_profile_fingerprint": profile_fingerprint(shortterm),
+                "blockers": [],
+            },
+            "longterm": {
+                "eligible": True,
+                "selected_profile": longterm,
+                "selected_profile_fingerprint": profile_fingerprint(longterm),
+                "blockers": [],
+            },
+        },
+    }
+    harness_input_path = tmp_path / "trading_parameter_harness_input.json"
+    shortterm_base_path = tmp_path / "public_shortterm_simulation_base.json"
+    harness_report_path = tmp_path / "trading_parameter_harness_latest.json"
+    promotion_path = tmp_path / "trading_parameter_promotion_latest.json"
+    harness_input_path.write_text(
+        json.dumps({"generated_at": "ignored", "evidence": [1, 2, 3]}),
+        encoding="utf-8",
+    )
+    shortterm_base_path.write_text('{"base": "fixture"}', encoding="utf-8")
+    scheduler_inputs = current_scheduler_inputs(
+        harness_input_path=harness_input_path,
+        shortterm_base_path=shortterm_base_path,
+    )
+    sealed_promotion = {"schema_version": 1, "fingerprint": "b" * 64}
+    now = datetime.now(KST)
+    report = {
+        "automatic_promotion": promotion,
+        "promotion_artifact": sealed_promotion,
+        "scheduler_inputs": scheduler_inputs,
+        "scheduler_weekly_search_date": now.date().isoformat(),
+    }
+    harness_report_path.write_text(json.dumps(report), encoding="utf-8")
+    promotion_path.write_text(json.dumps(sealed_promotion), encoding="utf-8")
+
+    exported = export_parameter_defaults(
+        tmp_path / "parameter-defaults.json",
+        runtime_profile_path=tmp_path / "missing-runtime-profile.json",
+        harness_report_path=harness_report_path,
+        promotion_artifact_path=promotion_path,
+        harness_input_path=harness_input_path,
+        shortterm_base_path=shortterm_base_path,
+    )
+    expected_profile = build_runtime_profile_from_harness(
+        report,
+        config=config,
+        session_date=now.date(),
+        generated_at=now,
+        source_report=str(harness_report_path),
+    )
+
+    assert exported["selection"]["effective_profile_id"] == expected_profile["profile_fingerprint"]
+    assert exported["shortterm"]["score"]["outer"] == {
+        "rs": 55.0,
+        "pattern": 15.0,
+        "quality": 30.0,
+    }
+
+def test_existing_trading_harness_verifies_runtime_consumer_and_site_parity(
+    tmp_path: Path,
+) -> None:
+    config = load_premarket_parameter_config()
+    shortterm = build_default_shortterm_profile(config)
+    longterm = build_default_longterm_profile(config)
+    shortterm["profile_id"] = "parity-shortterm"
+    shortterm["outer_weights"] = {"rs": 55.0, "pattern": 15.0, "quality": 30.0}
+    longterm["profile_id"] = "parity-longterm"
+    promotion = {
+        "status": "accepted",
+        "live_apply_allowed": True,
+        "blockers": [],
+        "config_fingerprint": config_fingerprint(config),
+        "evidence_fingerprint": "c" * 64,
+        **build_shared_promotion_metadata(shortterm, longterm),
+        "lanes": {
+            "shortterm": {
+                "eligible": True,
+                "selected_profile": shortterm,
+                "selected_profile_fingerprint": profile_fingerprint(shortterm),
+                "blockers": [],
+            },
+            "longterm": {
+                "eligible": True,
+                "selected_profile": longterm,
+                "selected_profile_fingerprint": profile_fingerprint(longterm),
+                "blockers": [],
+            },
+        },
+    }
+    now = datetime.now(KST)
+    runtime = build_runtime_profile_from_harness(
+        {"automatic_promotion": promotion},
+        config=config,
+        session_date=now.date(),
+        generated_at=now,
+    )
+    active_profile_path = tmp_path / "active_trading_parameter_profile.json"
+    write_runtime_profile_atomic(runtime, path=active_profile_path, config=config)
+    data_root = tmp_path / "data"
+    data_root.mkdir()
+    defaults_path = data_root / "parameter-defaults.json"
+    defaults = export_parameter_defaults(
+        defaults_path,
+        runtime_profile_path=active_profile_path,
+    )
+    artifact_hash = hashlib.sha256(defaults_path.read_bytes()).hexdigest()
+    manifest = {
+        "deployment_contract": {
+            "parameter_profile": {
+                "effective_profile_id": defaults["selection"]["effective_profile_id"],
+                "shortterm_profile_fingerprint": defaults["selection"]["shortterm_profile_fingerprint"],
+                "public_artifact_sha256": artifact_hash,
+            }
+        }
+    }
+    (data_root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    api_state = {
+        "data": {
+            "runtime_parameter_profile_fingerprint": runtime["profile_fingerprint"],
+            "candidate_score_weights": shortterm["outer_weights"],
+        }
+    }
+
+    parity = verify_profile_parity(
+        api_state=api_state,
+        active_profile_path=active_profile_path,
+        public_data_root=data_root,
+    )
+
+    assert parity["profile_fingerprint"] == runtime["profile_fingerprint"]
+    assert parity["weights"] == shortterm["outer_weights"]
+    assert parity["orders_submitted"] == 0
 
 def test_same_config_with_different_runtime_profiles_changes_public_version(
     tmp_path: Path,
@@ -332,15 +492,22 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     rs_workspace = (
         ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
     ).read_text(encoding="utf-8")
+    app_layout = (
+        ROOT / "public-web" / "src" / "app" / "AppLayout.tsx"
+    ).read_text(encoding="utf-8")
+    common_settings = (
+        ROOT / "ui-shared" / "components" / "PublicParameterSettings.tsx"
+    ).read_text(encoding="utf-8")
+    common_settings_store = (
+        ROOT / "ui-shared" / "utils" / "publicParameterSettings.ts"
+    ).read_text(encoding="utf-8")
 
     assert 'fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json")' in static_fallback
     assert "parameterDefaults.shortterm.score.outer.rs" in simulation
     assert "parameterDefaults.shortterm.score.quality.component_weights.volume" in simulation
-    assert "const appliedWeights: PublicUserScoreWeights = parameterDefaults" in simulation
+    assert "const appliedWeights: PublicUserScoreWeights = sharedUserScore.customActive" in simulation
     assert "const fallbackMainWeights: PublicUserScoreWeights = parameterDefaults" in simulation
     assert ": DEFAULT_MAIN_WEIGHTS" in simulation
-    assert "화면 초기값 RS" in simulation
-    assert "별도 3개월 연구값 · 실매매 미적용" in simulation
     assert "화면 성과 1개월 · 가중치 선택 3개월" not in simulation
     assert "parameterDefaults.profile_id" in scanner
     assert "parameterDefaults.config_fingerprint" in scanner
@@ -349,11 +516,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "parameterDefaults?.shortterm.score.rs?.gap_weight" in scanner
     assert "parameterDefaults?.shortterm.score.rs?.similarity_weight" in scanner
     assert "...baselineRsSettings" in scanner
-    assert "주간 검증값" in scanner
-    assert "검증 기본값" in scanner
     assert "기본값은 갭 70%, 유사도 30%입니다." not in scanner
-    assert "주간 검증값" in simulation
-    assert "검증 기본값" in simulation
     assert "validated_runtime_profile_automatically_applied" in public_parameter_types
     assert "gap_weight: number;" in public_parameter_types
     assert "similarity_weight: number;" in public_parameter_types
@@ -361,11 +524,45 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight" in rs_page
     assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
     assert "defaultRsSettings={deployedRsDefaults}" in rs_page
-    assert "...resolvedDefaultRsSettings" in rs_workspace
-    assert "배포 기본값: 20일 수익률 격차" in rs_workspace
+    assert "const canAdjustRsFormula = rsRawComponentCount > 0" in rs_workspace
+    assert "PublicInfoHint" in rs_workspace
+    assert "배포 기본값: 20일 수익률 격차" not in rs_workspace
     assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" in scanner
     assert "?? snapshotMeta?.weights?.rs ?? 50" in scanner
+    assert "loadStaticParameterDefaults" in app_layout
+    assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
+    assert "defaults={deployedParameterSettings}" in app_layout
+    assert "resetPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
+    assert "readPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
+    assert "publicParameterSettingsFromDefaults" in common_settings_store
+
+
+def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() -> None:
+    common_settings = (
+        ROOT / "ui-shared" / "components" / "PublicParameterSettings.tsx"
+    ).read_text(encoding="utf-8")
+
+    group_titles = [
+        'title="후보 종합점수"',
+        'title="품질 세부 기준"',
+        'title="RS 산식"',
+        'title="공매도·대차 감점"',
+    ]
+    positions = [common_settings.index(title) for title in group_titles]
+    assert positions == sorted(positions)
+
+    for token in (
+        "PARAMETER_SCOPES",
+        "scannerSimulation",
+        "scannerRsSimulation",
+        "scannerAnomalySimulation",
+        'aria-label={`적용 화면:',
+        "RS 원자료가 있으면 재계산하고",
+        "공매도·대차 관측값이 있으면 감점을 적용하고",
+        "원자료가 없으면 현재 표시값을 유지합니다.",
+    ):
+        assert token in common_settings
 
 
 def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
@@ -384,7 +581,8 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "stockRecovery: 25" in longterm
     assert "liquidityStability: 15" in longterm
     assert "stockRecovery: 45" not in longterm
-    assert "수급 관찰점수" in anomaly
+    assert "공매도·대차 감점" in anomaly
+    assert "수급 관찰점수" not in anomaly
     assert "적용 감점" in anomaly
     assert "최대 감점" in anomaly_editor
     assert 'label="오늘"' not in anomaly

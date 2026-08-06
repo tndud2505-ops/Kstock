@@ -8,7 +8,7 @@ import {
 import { Link } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
-import { fetchScannerSnapshot } from "../../api/signalsApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 
 const LABEL_PAGE_TITLE = "\uACF5\uB9E4\uB3C4 | K Stock";
@@ -22,7 +22,7 @@ export function AnomalyPage() {
     queryFn: fetchAnomalySummary,
   });
   const scannerQuery = useQuery({
-    queryKey: ["public", "scan", "snapshot"],
+    queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
     queryFn: fetchScannerSnapshot,
   });
   const parameterDefaultsQuery = useQuery({
@@ -57,6 +57,7 @@ export function AnomalyPage() {
         isLoading={summaryQuery.isLoading}
         isError={summaryQuery.isError}
         errorDescription={LABEL_ERROR_DESCRIPTION}
+        publicControls
         renderStockLink={({ to, className, children }) => {
           const code = to.split("/").filter(Boolean).slice(-1)[0] || "";
           return detailCodes.has(code) ? (

@@ -45,7 +45,7 @@ def _static_tree(root: Path) -> None:
         _write_json(root / "stocks" / f"{code}.json", {"code": code, "close": 1000})
         _write_json(root / "stocks" / f"{code}-chart.json", {"code": code, "rows": []})
     replay_path = root / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json"
-    _write_json(replay_path, {"schema_version": 4, "base_id": "a" * 64})
+    _write_json(replay_path, {"schema_version": 5, "base_id": "a" * 64})
 
     def descriptor(path: Path) -> dict[str, object]:
         import hashlib

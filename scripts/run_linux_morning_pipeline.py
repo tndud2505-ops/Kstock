@@ -614,7 +614,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "rest_scan_core",
         "rest_anomaly_core",
         "longterm_research",
-        "public_weight_grid_cache",
         "public_simulation_replay_cache",
         "public_static_export",
     ]
@@ -892,20 +891,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             str(expected_scan_count),
                             "--min-return-coverage",
                             str(max(1, expected_scan_count - 10)),
-                        ],
-                    ),
-                    (
-                        "public_weight_grid_cache",
-                        [
-                            python,
-                            script("export_public_pages_static_snapshots.py"),
-                            "--project-root",
-                            str(project_root),
-                            "--api-base",
-                            args.public_api_base,
-                            "--timeout",
-                            str(stage_timeout_seconds),
-                            "--prepare-weight-grid-cache-only",
                         ],
                     ),
                     (
