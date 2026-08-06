@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 ## Purpose
 
@@ -54,6 +54,28 @@ intentional immediate retry after the underlying failure has been fixed.
   scripts.run_public_research_scheduler --project-root /app
   --public-api-base http://127.0.0.1:8100 --prepare-now`. This is a research
   action, not a deploy action.
+
+### Shared daily parameter profile
+
+- The weekly research result and the daily effective profile are separate
+  artifacts. Weekly research remains research-only until its promotion gates
+  pass; site deployment must never apply the public research candidate merely
+  because it has the best three-month replay score.
+- Before the 06:20 public export, the exporter resolves one current-session
+  `cache/active_trading_parameter_profile.json`. It projects a reusable sealed
+  weekly selection when available; otherwise it atomically materializes the
+  complete checked-in safe fallback for that session.
+- `parameter-defaults.json`, the simulation summary, the 08:20 trading
+  scheduler, and the trading API consumer must use that exact profile and lane
+  fingerprints. The scheduler reuses the same-session artifact instead of
+  rebuilding an equivalent profile with a different generated-at fingerprint.
+- If valid weekly evidence appears after a fallback was materialized, the
+  scheduler may replace the fallback with the validated weekly projection. A
+  fallback must not mask newly reusable weekly evidence.
+- The parity harness compares the active artifact, API consumer, public
+  parameter artifact, manifest hash, lane fingerprint, and effective weights.
+  Numeric weight equality alone is not sufficient evidence of shared origin.
+
 ## Snapshot Policy
 
 - `cache/latest_scan.json` is the canonical recommendation snapshot.

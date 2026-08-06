@@ -181,6 +181,30 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     validate_public_parameter_defaults(exported)
 
 
+def test_missing_same_day_profile_is_materialized_once_for_site_and_trading(
+    tmp_path: Path,
+) -> None:
+    runtime_path = tmp_path / "active_trading_parameter_profile.json"
+    output_path = tmp_path / "parameter-defaults.json"
+
+    exported = export_parameter_defaults(
+        output_path,
+        runtime_profile_path=runtime_path,
+    )
+    runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
+
+    assert runtime["session_date"] == datetime.now(KST).date().isoformat()
+    assert runtime["parameter_refresh_mode"] == "premarket_safe_fallback"
+    assert runtime["fallback_used"] is True
+    assert exported["selection"]["effective_profile_id"] == runtime["profile_fingerprint"]
+    assert exported["selection"]["shortterm_profile_fingerprint"] == (
+        runtime["lanes"]["shortterm"]["profile_fingerprint"]
+    )
+    assert exported["shortterm"]["score"]["outer"] == (
+        runtime["lanes"]["shortterm"]["profile"]["outer_weights"]
+    )
+
+
 def test_weekly_selection_artifact_drives_site_before_same_day_runtime_exists(
     tmp_path: Path,
 ) -> None:
@@ -323,8 +347,14 @@ def test_existing_trading_harness_verifies_runtime_consumer_and_site_parity(
     (data_root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     api_state = {
         "data": {
-            "runtime_parameter_profile_fingerprint": runtime["profile_fingerprint"],
             "candidate_score_weights": shortterm["outer_weights"],
+            "premarket_parameter_policy": {
+                "effective": {
+                    "runtime_profile_fingerprint": runtime[
+                        "profile_fingerprint"
+                    ],
+                }
+            },
         }
     }
 

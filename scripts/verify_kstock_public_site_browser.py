@@ -75,7 +75,7 @@ def _wait_for(
     last_value: Any = None
     while time.monotonic() < deadline:
         last_value = predicate()
-        if last_value:
+        if last_value is not None:
             return last_value
         time.sleep(0.1)
     raise RuntimeError(f"timed out waiting for {detail}; last={last_value!r}")
@@ -89,14 +89,7 @@ def _number_from_text(value: str) -> float:
 
 
 def _set_range(locator: Any, value: float) -> None:
-    locator.evaluate(
-        """(element, nextValue) => {
-          element.value = String(nextValue);
-          element.dispatchEvent(new Event('input', { bubbles: true }));
-          element.dispatchEvent(new Event('change', { bubbles: true }));
-        }""",
-        value,
-    )
+    locator.fill(str(value))
 
 
 WORKER_TRACE_SCRIPT = r"""
@@ -118,6 +111,8 @@ WORKER_TRACE_SCRIPT = r"""
           symbolCount: message.source?.universe_count ?? null,
           universeCount: message.source?.universe_count ?? null,
           encoding: message.source?.encoding ?? null,
+          artifactEncoding: message.source?.artifact_encoding ?? null,
+          transportDecoded: message.source?.transport_decoded ?? null,
           compressedBytes: message.source?.compressed_bytes ?? null,
           uncompressedBytes: message.source?.uncompressed_bytes ?? null,
         });
@@ -231,7 +226,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             else None,
         )
         try:
-            page.goto(urljoin(base_url.rstrip("/") + "/", "scanner"), wait_until="domcontentloaded")
+            page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
             search = page.locator('input[aria-label="종목명 또는 코드 검색"]')
             search.wait_for(state="visible")
             page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
@@ -260,6 +255,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             initial_rs = _number_from_text(rs_display.inner_text())
 
             page.get_by_role("button", name="기준 설정").click()
+            page.locator("details.public-parameter-group", has_text="RS 산식").locator("summary").click()
             gap_control = page.locator('input[aria-label="20일 수익률 격차"]')
             similarity_control = page.locator('input[aria-label="일간수익률 상관"]')
             gap_control.wait_for(state="visible")
@@ -348,6 +344,8 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
                 raise RuntimeError(f"simulation Worker initialization time is invalid: {initialization_ms}")
             checks["simulation_replay_initialization"] = {
                 "encoding": initialize.get("encoding"),
+                "artifact_encoding": initialize.get("artifactEncoding"),
+                "transport_decoded": initialize.get("transportDecoded"),
                 "compressed_bytes": initialize.get("compressedBytes"),
                 "uncompressed_bytes": initialize.get("uncompressedBytes"),
                 "duration_ms": round(initialization_ms, 2),
@@ -409,6 +407,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             }
 
             page.get_by_role("button", name="기준 설정").click()
+            page.locator("details.public-parameter-group", has_text="공매도·대차 감점").locator("summary").click()
             maximum_penalty = page.locator('input[aria-label="최대 감점"]')
             maximum_penalty.wait_for(state="visible")
             old_penalty = float(maximum_penalty.input_value())

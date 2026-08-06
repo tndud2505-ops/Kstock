@@ -8,6 +8,8 @@ export type StaticSimulationReplaySource = {
   replay_count: number;
   snapshot_scanned_at: string | null;
   encoding: "identity" | "gzip";
+  artifact_encoding: "identity" | "gzip";
+  transport_decoded: boolean;
   bytes: ArrayBuffer;
   compressed_bytes: number;
   uncompressed_bytes: number;
@@ -42,11 +44,14 @@ async function fetchText(path: string): Promise<string | null> {
   }
 }
 
-async function fetchBytes(path: string): Promise<ArrayBuffer | null> {
+async function fetchBytes(path: string): Promise<{ bytes: ArrayBuffer; contentEncoding: string } | null> {
   try {
     const response = await fetch(path, { cache: "no-store" });
     if (!response.ok) return null;
-    return await response.arrayBuffer();
+    return {
+      bytes: await response.arrayBuffer(),
+      contentEncoding: response.headers.get("content-encoding")?.toLowerCase() ?? "",
+    };
   } catch {
     return null;
   }
@@ -111,11 +116,19 @@ export async function fetchStaticShorttermSimulationBase(): Promise<StaticSimula
     || (encoding === "gzip" && !path.endsWith(".json.gz"))
     || (encoding === "identity" && path.endsWith(".gz"))
   ) return null;
-  const bytes = await fetchBytes(`/${path}`);
-  if (!bytes || bytes.byteLength !== descriptor.bytes) return null;
-  if ((await sha256Hex(bytes)) !== descriptor.sha256) return null;
+  const fetched = await fetchBytes(`/${path}`);
+  if (!fetched) return null;
   const uncompressedBytes = encoding === "gzip" ? descriptor.uncompressed_bytes : descriptor.bytes;
   if (typeof uncompressedBytes !== "number" || uncompressedBytes <= 0) return null;
+  const transportDecoded = (
+    encoding === "gzip"
+    && fetched.contentEncoding.includes("gzip")
+    && fetched.bytes.byteLength === uncompressedBytes
+  );
+  if (!transportDecoded) {
+    if (fetched.bytes.byteLength !== descriptor.bytes) return null;
+    if ((await sha256Hex(fetched.bytes)) !== descriptor.sha256) return null;
+  }
   return {
     schema_version: descriptor.schema_version,
     base_id: descriptor.base_id,
@@ -123,8 +136,10 @@ export async function fetchStaticShorttermSimulationBase(): Promise<StaticSimula
     universe_count: descriptor.universe_count,
     replay_count: descriptor.replay_count,
     snapshot_scanned_at: descriptor.snapshot_scanned_at ?? null,
-    encoding,
-    bytes,
+    encoding: transportDecoded ? "identity" : encoding,
+    artifact_encoding: encoding,
+    transport_decoded: transportDecoded,
+    bytes: fetched.bytes,
     compressed_bytes: descriptor.bytes,
     uncompressed_bytes: uncompressedBytes,
   };

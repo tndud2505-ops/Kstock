@@ -385,7 +385,43 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(applied["last_premarket_weights"]["status"], "ready")
             self.assertTrue(marker_after_ready)
             self.assertFalse(
+                staged["last_premarket_weights"]["runtime_profile"]["reused"]
+            )
+            self.assertTrue(
                 applied["last_premarket_weights"]["runtime_profile"]["reused"]
+            )
+
+    def test_public_export_fallback_profile_is_reused_at_premarket(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            profile = scheduler_module.build_checked_in_runtime_profile(
+                session_date=now.date(),
+                generated_at=now - timedelta(hours=2),
+                fallback_reasons=[
+                    "weekly_parameter_cache_missing_stale_or_changed"
+                ],
+            )
+            profile["parameter_refresh_mode"] = "premarket_safe_fallback"
+            profile["weekly_search_date"] = ""
+            scheduler_module.write_runtime_profile_atomic(
+                profile,
+                path=scheduler.active_profile_path,
+            )
+
+            prepared = scheduler._prepare_premarket_runtime_profile(now)
+            persisted = json.loads(
+                scheduler.active_profile_path.read_text(encoding="utf-8")
+            )
+
+            self.assertTrue(prepared["reused"])
+            self.assertEqual(
+                prepared["profile_fingerprint"],
+                profile["profile_fingerprint"],
+            )
+            self.assertEqual(
+                persisted["profile_fingerprint"],
+                profile["profile_fingerprint"],
             )
 
     def test_premarket_never_runs_expensive_harness_when_weekly_cache_is_missing(

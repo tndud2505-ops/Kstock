@@ -2000,22 +2000,51 @@ class LinuxTradingScheduler:
         *,
         scheduler_inputs: dict[str, Any],
     ) -> dict[str, Any] | None:
-        if not (
-            self.active_profile_path.is_file()
-            and self.harness_report_path.is_file()
-            and self.promotion_artifact_path.is_file()
-        ):
+        if not self.active_profile_path.is_file():
             return None
         try:
             profile = validate_runtime_profile(
                 self._read_object(self.active_profile_path),
                 expected_session_date=now.date(),
             )
+            source_report = str(profile.get("source_report") or "").strip()
+            if not source_report:
+                if (
+                    not bool(profile.get("fallback_used"))
+                    or str(profile.get("parameter_refresh_mode") or "")
+                    not in {
+                        "premarket_safe_fallback",
+                        "same_session_safe_fallback",
+                    }
+                    or self._reusable_weekly_report(
+                        now=now,
+                        scheduler_inputs=scheduler_inputs,
+                    )
+                    is not None
+                ):
+                    return None
+                return self._profile_preparation_summary(
+                    report={
+                        "status": "needs_evidence",
+                        "scheduler_simulation_status": (
+                            "skipped_no_reusable_weekly_cache"
+                        ),
+                        "scheduler_inputs": scheduler_inputs,
+                    },
+                    profile=profile,
+                    reused=True,
+                    refresh_mode=str(profile["parameter_refresh_mode"]),
+                )
+            if not (
+                self.harness_report_path.is_file()
+                and self.promotion_artifact_path.is_file()
+            ):
+                return None
             report = self._read_object(self.harness_report_path)
             self._read_object(self.promotion_artifact_path)
             report_inputs = report.get("scheduler_inputs")
             if (
-                Path(str(profile.get("source_report") or "")).resolve()
+                Path(source_report).resolve()
                 != self.harness_report_path.resolve()
                 or not isinstance(report_inputs, dict)
                 or str(

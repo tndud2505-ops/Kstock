@@ -242,7 +242,7 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-02 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-07 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>전 기능 공통</strong><small>단기·장기·RS·공매도·시뮬레이션</small></div>
@@ -279,11 +279,11 @@
           <div class="eyebrow">03 · Daily Clock</div>
           <h2>하루 운영은 데이터 준비, 거래, 장후 정리 순서로 반복된다</h2>
           <div class="clock">
-            <div class="clock-time">06:20</div><div class="clock-event"><strong>아침 파이프라인</strong>최신 장 데이터·공개 스냅샷 확인, 부족하면 수집·계산·배포</div>
+            <div class="clock-time">06:20</div><div class="clock-event"><strong>아침 파이프라인</strong>당일 공용 파라미터 profile을 한 번 확정한 뒤 최신 장 데이터·공개 스냅샷을 수집·검증·배포한다.</div>
             <div class="clock-time">일 07:00</div><div class="clock-event"><strong>주간 제한공간 탐색</strong>정해진 범위의 단기·장기 점수와 매매 후보를 워크포워드로 비교해 주간 캐시를 만든다. 승격 증거가 부족하면 전체 checked-in fallback을 선택한다.</div>
             <div class="clock-time">주 첫 장 05:40</div><div class="clock-event"><strong>주간 탐색 보충 실행</strong>일요일 결과가 없을 때 그 주 첫 KRX 거래일에만 한 번 보충 탐색한다. 07:20을 넘기면 종료하고 fallback을 유지하며 주문·브로커·엔진 권한은 없다.</div>
             <div class="clock-time">08:10</div><div class="clock-event"><strong>장전 계좌 연구 anchor</strong>전체 동적 후보·순자산·보유·미체결·정책·직전 overlay를 읽기 전용으로 고정한다. 불완전하면 성공 표식을 만들지 않고 08:20 자동 적용과 실주문 권한을 열지 않는다.</div>
-            <div class="clock-time">08:20</div><div class="clock-event"><strong>장전 자동 적용</strong>7일 미만이고 증거 fingerprint가 같은 주간 결과만 즉시 적용한다. 캐시가 없거나 오래됐거나 입력이 바뀌면 장 시작을 긴 탐색으로 지연하지 않고 전체 fallback을 적용한다. 어느 경우도 주문 권한을 단독으로 열지 않는다.</div>
+            <div class="clock-time">08:20</div><div class="clock-event"><strong>장전 자동 적용</strong>06:20에 확정한 동일 profile fingerprint를 매매 API에 적용한다. 유효한 주간 결과가 새로 생긴 경우만 검증된 profile로 교체하며, 어느 경우도 파라미터 적용만으로 주문 권한을 열지 않는다.</div>
             <div class="clock-time">08:40</div><div class="clock-event"><strong>단기 엔진 시작</strong>계좌·잔고·미체결 동기화와 실행 준비 확인</div>
             <div class="clock-time">09:01</div><div class="clock-event"><strong>장기 다음 세션 실행</strong>별도 이중 승인 시에만 현재가 지정가·계획 ID·중복방지 게이트로 제출</div>
             <div class="clock-time">09:15</div><div class="clock-event"><strong>단기 신규매수 시작</strong>당일 신선 데이터와 live quote가 있어야 신규매수 허용</div>
@@ -473,6 +473,7 @@
             <div class="flow-step"><strong>주간 이상징후</strong>공매도 창 30~70/20~50/10~50 합계 100, 공매도 몫 75/80/85/90, 위험점수 반응 속도 0.8/1/1.2, 최대 감점 0~10을 검증. 사이트 UI는 같은 범위를 브라우저 연구값으로 노출</div>
             <div class="flow-step"><strong>매일 진입 강도 계산</strong>시장·breadth·CTX, 순자산, 보유·미체결, 연속 배분곡선을 반영. 약세는 즉시 강화하고 강세 완화는 하루씩 제한</div>
           </div>
+          <div class="rule ok"><strong>하나의 당일 profile</strong><p>06:20 공개 export가 주간 봉인 결과 또는 전체 checked-in fallback으로 당일 profile을 원자 생성합니다. 사이트 기본값·시뮬레이션·08:20 매매 적용은 같은 파일과 fingerprint를 사용합니다. 숫자가 같아도 fingerprint가 다르면 동일 산출물로 인정하지 않습니다.</p></div>
           <div class="split">
             <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. training·validation 근접 후보를 안정적으로 선택하고 개발 fold에서 합의 프로필을 정한 뒤, 마지막 봉인 구간에서 그 프로필을 한 번만 평가합니다. 일요일 실행 전에 입력을 자동 생성하고 실패하면 과거 입력을 재사용하지 않습니다. 직전 429/396개 프로필·단기 237,214행 산출물은 봉인 final holdout 도입 전 결과라 새 OOS 증거로 인정하지 않습니다. 장기 결과도 0건이므로 현재 승격은 <code>rejected</code>입니다.</p></div>
             <div class="rule stop"><strong>평가 기준과 차단</strong><p>하네스는 마지막 test 구간을 모든 개발 fold에서 먼저 제외하고, 개발 fold에서 고른 단기·장기 프로필과 공동 배분 프로필의 정확한 조합을 봉인 구간에서 한 번만 평가합니다. 공동 탐색은 시장·breadth·CTX 비중, 목표곡선, 단기·장기 몫, 20/40/60/80세션 ramp, 일별 점수·건수 반응을 후보별 통합 계좌 원장으로 검증합니다. 장전 스냅샷과 장후 실현값은 불변 지문으로 연결되고 현금·예약금·미체결·동시 포지션·비용·stop·부분익절·target 2·trailing, 다음 날 시작자산과 rolling cap까지 이어집니다. 불완전하거나 끊긴 일별 창은 사용하지 않습니다. 제한 탐색의 내부 coverage·regret 상한·별도 holdout·기존값 대비 수익 개선·낙폭 한계를 모두 통과해야 원자적으로 승격됩니다. 장기 +21·+63·+126세션 관측은 아직 축적 중이므로 실제 최적수익 주장은 금지합니다. 실패 시 checked-in fallback을 사용하되 파라미터 적용 자체는 주문 권한을 만들지 않습니다.</p></div>
@@ -741,26 +742,26 @@
           <div class="flow four">
             <div class="flow-step"><strong>1. 범위</strong>공통 이미지·compose 변경인지 private API 변경인지 구분</div>
             <div class="flow-step"><strong>2. 안전</strong>신규 매수만 일시중지하고 상태·env·이전 커밋 백업</div>
-            <div class="flow-step"><strong>3. 배포</strong>full은 4개, quick은 변경 파일을 실행하는 서비스만 교체</div>
+            <div class="flow-step"><strong>3. 배포</strong>full은 공용 이미지로 5개 서비스를 맞추고, quick은 변경 파일을 실행하는 서비스만 교체</div>
             <div class="flow-step"><strong>4. 판정</strong>계좌·사이클·주문 저널·커밋·AWS 차단을 함께 감사</div>
           </div>
           <div class="split">
-            <div class="rule warn"><h3>Full deployment</h3><p>Dockerfile, compose, 공통 의존성, 여러 서비스 계약이 바뀔 때 4개 서비스를 다시 빌드합니다. 재기동 뒤 계좌 재동기화와 단기·장기 엔진을 모두 확인합니다.</p></div>
+            <div class="rule warn"><h3>Full deployment</h3><p>Dockerfile, compose, 공통 의존성, 여러 서비스 계약이 바뀔 때 이미지는 한 번 빌드하고 5개 서비스를 같은 커밋으로 맞춥니다. 재기동 뒤 계좌 재동기화와 단기·장기 엔진을 모두 확인합니다.</p></div>
             <div class="rule ok"><h3>Quick private</h3><p>private API만 바뀌고 다른 이미지의 소스가 그대로면 <code>trading-api</code>만 교체합니다. 변경 파일이 다른 이미지에도 복사되면 그 서비스도 다시 빌드하며, strict audit critical 0이 아니면 완료가 아닙니다.</p></div>
           </div>
           <p class="lead">Docker의 <code>healthy</code>만으로는 충분하지 않습니다. <code>cycle_stalled</code>, 실계좌 동기화 시각, 보유·미체결 수, 주문 저널, configured/deployed commit까지 한 하네스에서 대조합니다.</p>
         </section>
 
-        <section data-group="운영" data-tab="2026-08-02 AWS 점검">
+        <section data-group="운영" data-tab="2026-08-07 AWS 점검">
           <div class="eyebrow">26 · Current AWS Inspection</div>
-          <h2>동적 수급 데이터와 자동 주간 계산은 검증됐고, 다음 장의 08:20 실행 증거가 남아 있다</h2>
+          <h2>공개 replay와 5개 서비스는 정상이며, 다음 운영일의 당일 profile 연속성을 확인한다</h2>
           <div class="metric-row">
-            <div class="metric"><span>AWS 네 서비스</span><strong>healthy</strong><small>1de63fdf 정확한 소스 일치</small></div>
-            <div class="metric"><span>Private API</span><strong>healthy</strong><small>엔진 STOPPED</small></div>
-            <div class="metric"><span>동적 수급 v2</span><strong>완료</strong><small>이번 실행 946개·고정값 아님</small></div>
-            <div class="metric"><span>공개 사이트</span><strong>배포 완료</strong><small>v2 해시 일치·HTTP 200</small></div>
+            <div class="metric"><span>AWS 5개 서비스</span><strong>healthy</strong><small>동일 e6defc55 소스</small></div>
+            <div class="metric"><span>Private API</span><strong>ready</strong><small>장외 단기 PAUSED · 장기 RUNNING</small></div>
+            <div class="metric"><span>공통 데이터</span><strong>946종목</strong><small>RS·수급 v2·replay 동일 membership</small></div>
+            <div class="metric"><span>공개 replay</span><strong>13.69MB gzip</strong><small>238,178행 · Worker 초기화 809.7ms</small></div>
           </div>
-          <div class="rule stop"><strong>현재 경계</strong><p>AWS는 <code>1de63fdf</code>로 네 서비스가 healthy이고, 엔진 STOPPED·scheduler pause·durable file BUY brake·API BUY pause가 유지되며 주문은 0건입니다. 수급 수집은 이번 실행에서 동적으로 정한 946개 전부를 같은 membership fingerprint로 처리했고, 공개·내부 v2 파일과 해시 receipt·불변 보관본을 원자적으로 게시했습니다. 공개 사이트도 검증된 v2 해시로 배포됐습니다. 일요일 07:00 주간 계산은 실행됐지만 장기 성숙 관측치가 0이라 <code>needs_evidence</code>로 승격을 거부했습니다. 수동 파라미터 승인 스위치 없이 다음 거래일 08:20에 검증 결과 또는 완전한 기본값을 자동 적용하지만, OAuth·membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 주문은 열리지 않습니다.</p></div>
+          <div class="rule stop"><strong>현재 경계</strong><p>2026-08-07 장외 점검에서 5개 컨테이너는 healthy, 계좌 인증은 ready, 보유 3건·미체결 0건·당일 주문 0건이었습니다. 공개 사이트는 946종목 replay를 한 gzip 파일로 제공하고 검색·RS 조절·시뮬레이션 재계산이 통과했습니다. 숫자 가중치는 사이트와 엔진 모두 50/35/15였지만 기존 artifact fingerprint는 달랐으므로, 다음 06:20부터 당일 공용 profile을 먼저 만들고 08:20에 같은 파일을 재사용합니다. OAuth·membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 주문은 열리지 않습니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">
