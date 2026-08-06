@@ -102,6 +102,9 @@ else
   fi
 fi
 
+runtime_audit_scope="all"
+[[ "$SCOPE" == "private" ]] && runtime_audit_scope="private"
+
 deployed_commit="$(git rev-parse HEAD)"
 if [[ ! "$deployed_commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Deploy refused: HEAD is not an exact Git commit." >&2
@@ -1668,7 +1671,7 @@ PY
 
   audit_args=(audit)
   [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-  if ! KSTOCK_AUDIT_SCOPE="$([[ "$activate_staged" -eq 1 ]] && echo private || echo all)" \
+  if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
       ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=paused-live-audit log=$LOG_PATH" >&2
     exit 1
@@ -1690,7 +1693,7 @@ fi
 
 audit_args=(audit)
 [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-if ! KSTOCK_AUDIT_SCOPE="$([[ "$activate_staged" -eq 1 ]] && echo private || echo all)" \
+if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
     ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
   exit 1
 fi

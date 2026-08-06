@@ -268,7 +268,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertIn('--force-recreate --no-deps --wait "$service"', content)
         self.assertIn("staged_runtime_source_identity_matches", content)
-        self.assertIn('KSTOCK_AUDIT_SCOPE="$([[ "$activate_staged" -eq 1 ]] && echo private || echo all)"', content)
+        self.assertIn('[[ "$SCOPE" == "private" ]] && runtime_audit_scope="private"', content)
+        self.assertEqual(content.count('KSTOCK_AUDIT_SCOPE="$runtime_audit_scope"'), 2)
         self.assertNotIn("staged_runtime_image_identity_matches", content)
         self.assertIn('export KSTOCK_SOURCE_COMMIT="$deployed_commit"', content)
         self.assertLess(

@@ -264,7 +264,7 @@ Deployment uses one of two explicit harness modes:
 `quick` is not a weaker safety mode. It skips unrelated service rebuilds and
 the full regression suite, but keeps credential, Compose, exact-commit, pause,
 health, reconciliation, and final-audit gates. A failed private deployment
-leaves the pause marker in place. `activate-staged` uses the private audit
+leaves the pause marker in place. `quick private` and `activate-staged` use the private audit
 scope: trading API/scheduler, account, journal, source commit, and brakes remain
 hard gates, while a separate public collection or Pages failure is a warning
 and cannot prevent the already staged trading runtime from being activated.
