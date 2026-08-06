@@ -137,6 +137,7 @@ $staticPolicy = [ordered]@{
     site_initial_profile_status = [string]$parameterDefaults.selection.status
     site_initial_weights = $parameterDefaults.shortterm.score.outer
     research_candidate_weights = $candidateWeightPolicy.selected_weights
+    research_weight_timing = $candidateWeightPolicy.research_timing
     selection_mode = [string]$simulationSummary.meta.selection_mode
     membership_mode = [string]$simulationSummary.meta.membership_mode
     anomaly_history_mode = [string]$simulationSummary.meta.anomaly_history_mode
@@ -156,6 +157,25 @@ if ($candidateWeightPolicy.live_authority -ne $false -or [string]$candidateWeigh
 }
 if ([string]$candidateWeightPolicy.meta.base_id -notmatch '^[0-9a-f]{64}$' -or [int]$candidateWeightPolicy.meta.universe_count -le 0) {
     throw "KSTOCK static candidate weight policy research evidence is invalid."
+}
+$researchTiming = $candidateWeightPolicy.research_timing
+if ($null -eq $researchTiming -or [int]$researchTiming.combination_count -ne [int]$candidateWeightPolicy.evaluated_count) {
+    throw "KSTOCK research timing combination count is invalid."
+}
+if ([string]$researchTiming.status -ceq "complete") {
+    if (
+        [string]$researchTiming.clock -cne "monotonic" -or
+        [int]$researchTiming.completed_count -ne [int]$candidateWeightPolicy.evaluated_count -or
+        @($researchTiming.combinations).Count -ne [int]$candidateWeightPolicy.evaluated_count
+    ) {
+        throw "KSTOCK completed research timing is incomplete."
+    }
+} elseif ([string]$researchTiming.status -ceq "not_recorded_legacy_artifact") {
+    if ([int]$researchTiming.completed_count -ne 0 -or @($researchTiming.combinations).Count -ne 0) {
+        throw "KSTOCK legacy research timing marker is invalid."
+    }
+} else {
+    throw "KSTOCK research timing status is invalid."
 }
 foreach ($field in @("rs", "pattern", "quality")) {
     if ($null -eq $parameterDefaults.shortterm.score.outer.$field) {
@@ -297,7 +317,7 @@ $state = [ordered]@{
 
 $statePath = Join-Path $ProjectRoot "tmp\kstock_site_harness.json"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $statePath) | Out-Null
-$stateJson = $state | ConvertTo-Json -Depth 4
+$stateJson = $state | ConvertTo-Json -Depth 8
 [System.IO.File]::WriteAllText($statePath, $stateJson + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
 
 if (-not $NoBrowser) {

@@ -29,6 +29,16 @@ from duplicating private trading events.
 - The current grid evaluates 26 three-month RS/pattern/quality combinations and
   writes `cache/public_shortterm_weight_grid_3m.json` atomically. The selection
   remains research-only; it is not automatic promotion to live trading.
+- Research calls the existing short-term summary calculation once per
+  combination. After each row it atomically updates
+  `tmp/public_shortterm_weight_grid_3m.progress.json` with weights, elapsed
+  seconds, completed/total count, attempt count, and total/average/min/max/
+  projected duration. The scheduler status and KSTOCK site harness surface the
+  same timing contract.
+- The one-hour scheduler limit is an attempt budget, not a reason to discard
+  completed research. The exporter stops between combinations before that
+  limit, and the next attempt resumes the remaining combinations only when the
+  same-day scanner timestamp and universe fingerprint still match.
 - `morning-pipeline` and the KSTOCK site harness consume that file read-only.
   They do not invoke `/api/simulation/shortterm/weight-grid`, do not require its
   base ID or universe to equal the daily replay, and do not apply its candidate

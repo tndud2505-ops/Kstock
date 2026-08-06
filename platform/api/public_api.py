@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
+import time
 from typing import Any, Optional
 import uuid
 
@@ -1782,7 +1783,9 @@ def _public_shortterm_weight_grid_payload(
 ) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     shared_meta: dict[str, Any] = {}
-    for weights in _candidate_weight_grid():
+    grid_started = time.perf_counter()
+    for combination_index, weights in enumerate(_candidate_weight_grid(), start=1):
+        combination_started = time.perf_counter()
         summary = _public_shortterm_simulation_payload(
             window=window,
             industry="all",
@@ -1826,8 +1829,15 @@ def _public_shortterm_weight_grid_payload(
                         "anomaly_risk_weights",
                     )
                 },
+                "combination_index": combination_index,
+                "duration_seconds": round(
+                    time.perf_counter() - combination_started,
+                    6,
+                ),
             }
         )
+    durations = [float(item["duration_seconds"]) for item in results]
+    total_duration_seconds = round(time.perf_counter() - grid_started, 6)
     return {
         "grid_version": _PUBLIC_WEIGHT_GRID_VERSION,
         "window": window,
@@ -1838,6 +1848,22 @@ def _public_shortterm_weight_grid_payload(
             if results
             else None
         ),
+        "timing": {
+            "clock": "monotonic",
+            "combination_count": len(results),
+            "completed_count": len(results),
+            "total_duration_seconds": total_duration_seconds,
+            "sum_combination_duration_seconds": round(sum(durations), 6),
+            "average_combination_duration_seconds": (
+                round(sum(durations) / len(durations), 6) if durations else 0.0
+            ),
+            "min_combination_duration_seconds": (
+                round(min(durations), 6) if durations else 0.0
+            ),
+            "max_combination_duration_seconds": (
+                round(max(durations), 6) if durations else 0.0
+            ),
+        },
         "promotion_eligible": bool(
             shared_meta.get("membership_mode") == "point_in_time_membership"
             and shared_meta.get("fees_slippage_included") is True

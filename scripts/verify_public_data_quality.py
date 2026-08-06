@@ -862,6 +862,7 @@ def _validate_candidate_weight_policy(
         "selected_weights",
         "selected_metrics",
         "evaluated_count",
+        "research_timing",
         "promotion_eligible",
         "evidence_status",
         "limitations",
@@ -887,6 +888,90 @@ def _validate_candidate_weight_policy(
     expected_grid = _expected_candidate_weight_grid()
     if int(_finite_number(payload.get("evaluated_count"), "candidate_weight_policy.evaluated_count")) != len(expected_grid):
         raise QualityError("candidate weight policy evaluated_count does not match the public research grid")
+    research_timing = payload.get("research_timing")
+    timing_fields = {
+        "status",
+        "clock",
+        "combination_count",
+        "completed_count",
+        "attempt_count",
+        "total_duration_seconds",
+        "sum_combination_duration_seconds",
+        "average_combination_duration_seconds",
+        "min_combination_duration_seconds",
+        "max_combination_duration_seconds",
+        "projected_total_duration_seconds",
+        "combinations",
+    }
+    if not isinstance(research_timing, dict) or set(research_timing) != timing_fields:
+        raise QualityError("candidate weight policy research_timing is invalid")
+    if int(_finite_number(research_timing.get("combination_count"), "candidate_weight_policy.research_timing.combination_count")) != len(expected_grid):
+        raise QualityError("candidate weight policy research_timing combination_count mismatch")
+    timing_status = str(research_timing.get("status") or "")
+    if timing_status == "not_recorded_legacy_artifact":
+        if (
+            research_timing.get("clock") != "not_recorded"
+            or int(_finite_number(research_timing.get("completed_count"), "candidate_weight_policy.research_timing.completed_count")) != 0
+            or int(_finite_number(research_timing.get("attempt_count"), "candidate_weight_policy.research_timing.attempt_count")) != 0
+            or research_timing.get("combinations") != []
+        ):
+            raise QualityError("candidate weight policy legacy research_timing is invalid")
+        for field in (
+            "total_duration_seconds",
+            "sum_combination_duration_seconds",
+            "average_combination_duration_seconds",
+            "min_combination_duration_seconds",
+            "max_combination_duration_seconds",
+            "projected_total_duration_seconds",
+        ):
+            if research_timing.get(field) is not None:
+                raise QualityError("candidate weight policy legacy research_timing durations must be null")
+    elif timing_status == "complete":
+        if research_timing.get("clock") != "monotonic":
+            raise QualityError("candidate weight policy research_timing clock mismatch")
+        if int(_finite_number(research_timing.get("completed_count"), "candidate_weight_policy.research_timing.completed_count")) != len(expected_grid):
+            raise QualityError("candidate weight policy research_timing completed_count mismatch")
+        if int(_finite_number(research_timing.get("attempt_count"), "candidate_weight_policy.research_timing.attempt_count")) < 1:
+            raise QualityError("candidate weight policy research_timing attempt_count is invalid")
+        combinations = research_timing.get("combinations")
+        if not isinstance(combinations, list) or len(combinations) != len(expected_grid):
+            raise QualityError("candidate weight policy research_timing combinations are incomplete")
+        durations: list[float] = []
+        for index, (combination, expected_weights) in enumerate(zip(combinations, expected_grid, strict=True), start=1):
+            if not isinstance(combination, dict) or set(combination) != {"combination_index", "weights", "duration_seconds"}:
+                raise QualityError("candidate weight policy research_timing combination is invalid")
+            if int(_finite_number(combination.get("combination_index"), "candidate_weight_policy.research_timing.combination_index")) != index:
+                raise QualityError("candidate weight policy research_timing combination_index mismatch")
+            if combination.get("weights") != expected_weights:
+                raise QualityError("candidate weight policy research_timing weights mismatch")
+            duration = _finite_number(
+                combination.get("duration_seconds"),
+                "candidate_weight_policy.research_timing.duration_seconds",
+            )
+            if duration < 0.0:
+                raise QualityError("candidate weight policy research_timing duration is negative")
+            durations.append(duration)
+        duration_sum = sum(durations)
+        average_duration = duration_sum / len(durations)
+        expected_aggregates = {
+            "sum_combination_duration_seconds": duration_sum,
+            "average_combination_duration_seconds": average_duration,
+            "min_combination_duration_seconds": min(durations),
+            "max_combination_duration_seconds": max(durations),
+            "projected_total_duration_seconds": average_duration * len(expected_grid),
+        }
+        for field, expected in expected_aggregates.items():
+            actual = _finite_number(research_timing.get(field), f"candidate_weight_policy.research_timing.{field}")
+            if abs(actual - expected) > 0.01:
+                raise QualityError(f"candidate weight policy research_timing {field} mismatch")
+        total_duration = _finite_number(
+            research_timing.get("total_duration_seconds"),
+            "candidate_weight_policy.research_timing.total_duration_seconds",
+        )
+        if total_duration < 0.0 or total_duration + 0.01 < duration_sum:
+            raise QualityError("candidate weight policy research_timing total_duration_seconds mismatch")
+    else:
+        raise QualityError("candidate weight policy research_timing status mismatch")
     generated_at = _parse_timestamp(payload.get("generated_at"), "candidate_weight_policy.generated_at")
     if generated_at.utcoffset() != timezone.utc.utcoffset(generated_at):
         raise QualityError("candidate weight policy generated_at must use UTC")

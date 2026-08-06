@@ -51,6 +51,11 @@ def test_prepare_writes_verified_status_and_has_no_deploy_or_order_authority() -
         scheduler.cache_path.parent.mkdir(parents=True)
         payload = {
             "window": "3m",
+            "timing": {
+                "status": "complete",
+                "combination_count": 26,
+                "completed_count": 26,
+            },
             "meta": {
                 "base_id": "a" * 64,
                 "membership_fingerprint": "b" * 64,
@@ -61,6 +66,11 @@ def test_prepare_writes_verified_status_and_has_no_deploy_or_order_authority() -
 
         def run_command(*args, **kwargs):
             scheduler.cache_path.write_text(json.dumps(payload), encoding="utf-8")
+            scheduler.progress_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.progress_path.write_text(
+                json.dumps({"status": "complete", "completed_count": 26}),
+                encoding="utf-8",
+            )
             return mock.Mock(returncode=0, stdout="{}", stderr="")
 
         with mock.patch.object(research.subprocess, "run", side_effect=run_command) as runner:
@@ -74,6 +84,8 @@ def test_prepare_writes_verified_status_and_has_no_deploy_or_order_authority() -
         assert result["orders_sent"] is False
         assert result["broker_write_authority"] is False
         assert result["deployment_performed"] is False
+        assert result["research_timing"]["completed_count"] == 26
+        assert result["grid_progress"]["status"] == "complete"
 
 
 def test_scheduler_lock_is_exclusive_and_released_without_stale_linux_lock_state() -> None:

@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 KST = timezone(timedelta(hours=9))
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "public_research_scheduler.last.json"
 DEFAULT_CACHE_PATH = ROOT / "cache" / "public_shortterm_weight_grid_3m.json"
+DEFAULT_PROGRESS_PATH = ROOT / "tmp" / "public_shortterm_weight_grid_3m.progress.json"
 
 
 def _parse_clock(value: str) -> tuple[int, int]:
@@ -89,6 +90,7 @@ class PublicResearchScheduler:
         self.root = args.project_root.resolve()
         self.status_path = args.status_path.resolve()
         self.cache_path = self.root / "cache" / "public_shortterm_weight_grid_3m.json"
+        self.progress_path = self.root / "tmp" / "public_shortterm_weight_grid_3m.progress.json"
         self.lock_path = self.root / "tmp" / "public_research_scheduler.lock"
 
     def _acquire_lock(self) -> int | None:
@@ -194,6 +196,7 @@ class PublicResearchScheduler:
                     exit_code=result.returncode,
                     error=(result.stderr or result.stdout or "weight research failed")[-2000:],
                     duration_seconds=round(time.monotonic() - started, 3),
+                    grid_progress=_read_object(self.progress_path),
                 )
             payload = _read_object(self.cache_path)
             meta = payload.get("meta") if isinstance(payload, dict) else None
@@ -211,6 +214,8 @@ class PublicResearchScheduler:
                 membership_fingerprint=meta.get("membership_fingerprint"),
                 universe_count=meta.get("universe_count"),
                 snapshot_scanned_at=meta.get("snapshot_scanned_at"),
+                research_timing=payload.get("timing"),
+                grid_progress=_read_object(self.progress_path),
             )
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             return self._status(
@@ -219,6 +224,7 @@ class PublicResearchScheduler:
                 status="failed",
                 error=f"{type(exc).__name__}: {str(exc)[:1800]}",
                 duration_seconds=round(time.monotonic() - started, 3),
+                grid_progress=_read_object(self.progress_path),
             )
         finally:
             self._release_lock(descriptor)
@@ -232,6 +238,10 @@ class PublicResearchScheduler:
             ok=True,
             status="idle",
             artifact_age_hours=_artifact_age_hours(self.cache_path, now),
+            research_timing=(
+                (_read_object(self.cache_path) or {}).get("timing")
+            ),
+            grid_progress=_read_object(self.progress_path),
         )
 
     def run_forever(self) -> int:

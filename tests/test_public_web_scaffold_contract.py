@@ -231,7 +231,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in (
             "/api/scan/snapshot",
             "/api/simulation/shortterm/summary?",
-            "/api/simulation/shortterm/weight-grid?window=3m",
+            '_WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"',
+            'public_shortterm_weight_grid_3m.progress.json',
             "/api/longterm/summary",
             "/api/longterm/taxonomy",
             "/api/longterm/theme-map",

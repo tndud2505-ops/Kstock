@@ -16,6 +16,7 @@ import math
 import re
 import shutil
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,8 +54,10 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
 _KST = ZoneInfo("Asia/Seoul")
 _SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
 _SIMULATION_REPLAY_CACHE_NAME = "public_shortterm_simulation_replay_export.json"
-_WEIGHT_GRID_ENDPOINT = "/api/simulation/shortterm/weight-grid?window=3m"
+_WEIGHT_GRID_VERSION = "candidate-main-v1"
+_WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
 _WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
+_WEIGHT_GRID_PROGRESS_NAME = "public_shortterm_weight_grid_3m.progress.json"
 _WEIGHT_GRID_INTERNAL_SOURCE = "cache:public_shortterm_weight_grid_3m"
 
 
@@ -115,6 +118,10 @@ def _weight_grid_cache_path(project_root: Path) -> Path:
     return project_root / "cache" / _WEIGHT_GRID_CACHE_NAME
 
 
+def _weight_grid_progress_path(project_root: Path) -> Path:
+    return project_root / "tmp" / _WEIGHT_GRID_PROGRESS_NAME
+
+
 def _load_cached_weight_grid(project_root: Path) -> dict[str, Any]:
     path = _weight_grid_cache_path(project_root)
     try:
@@ -128,10 +135,142 @@ def _load_cached_weight_grid(project_root: Path) -> dict[str, Any]:
     return payload
 
 
+def _load_weight_grid_progress(project_root: Path) -> dict[str, Any] | None:
+    path = _weight_grid_progress_path(project_root)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _weight_grid_key(weights: dict[str, Any]) -> tuple[float, float, float]:
+    return tuple(round(float(weights[field]), 4) for field in ("rs", "pattern", "quality"))
+
+
+def _weight_grid_timing(
+    results: list[dict[str, Any]],
+    *,
+    expected_count: int,
+    attempt_count: int,
+    status: str,
+) -> dict[str, Any]:
+    durations = [float(item["duration_seconds"]) for item in results]
+    duration_sum = sum(durations)
+    average = duration_sum / len(durations) if durations else 0.0
+    return {
+        "clock": "monotonic",
+        "status": status,
+        "combination_count": expected_count,
+        "completed_count": len(results),
+        "attempt_count": attempt_count,
+        "total_duration_seconds": round(duration_sum, 6),
+        "sum_combination_duration_seconds": round(duration_sum, 6),
+        "average_combination_duration_seconds": round(average, 6),
+        "min_combination_duration_seconds": round(min(durations), 6) if durations else 0.0,
+        "max_combination_duration_seconds": round(max(durations), 6) if durations else 0.0,
+        "projected_total_duration_seconds": round(average * expected_count, 6),
+        "combinations": [
+            {
+                "combination_index": int(item["combination_index"]),
+                "weights": dict(item["weights"]),
+                "duration_seconds": float(item["duration_seconds"]),
+            }
+            for item in results
+        ],
+    }
+
+
+def _weight_grid_row_from_summary(
+    summary: dict[str, Any],
+    *,
+    weights: dict[str, float],
+    combination_index: int,
+    duration_seconds: float,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    plan_guard = dict((summary.get("models") or {}).get("recommendation_plan_guard") or {})
+    filters = dict(summary.get("filters") or {})
+    meta = dict(summary.get("meta") or {})
+    methodology = dict(summary.get("methodology") or {})
+    if not plan_guard or not meta or filters.get("window") != "3m":
+        raise RuntimeError(f"candidate weight combination {combination_index} returned an invalid summary")
+    meta["fees_slippage_included"] = bool(methodology.get("fees_slippage_included"))
+    meta["price_basis"] = str(methodology.get("price_basis") or "")
+    row = {
+        "weights": dict(weights),
+        "metrics": {
+            key: plan_guard.get(key)
+            for key in (
+                "cumulative_return_pct",
+                "max_drawdown_pct",
+                "win_rate_pct",
+                "average_trade_return_pct",
+                "trade_count",
+            )
+        },
+        "filters": {
+            key: filters.get(key)
+            for key in (
+                "window",
+                "start_date",
+                "end_date",
+                "top_n",
+                "anomaly_risk_weights",
+            )
+        },
+        "combination_index": combination_index,
+        "duration_seconds": round(duration_seconds, 6),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return row, meta
+
+
+def _resumable_weight_grid_rows(
+    progress: dict[str, Any] | None,
+    *,
+    expected_grid: list[dict[str, float]],
+    membership_fingerprint: str,
+    scan_scanned_at: str,
+    session_date: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
+    if not isinstance(progress, dict):
+        return [], {}, 1
+    if (
+        progress.get("schema_version") != 1
+        or progress.get("grid_version") != _WEIGHT_GRID_VERSION
+        or progress.get("window") != "3m"
+        or progress.get("membership_fingerprint") != membership_fingerprint
+        or progress.get("scan_scanned_at") != scan_scanned_at
+        or progress.get("session_date") != session_date
+    ):
+        return [], {}, 1
+    expected_keys = {_weight_grid_key(weights) for weights in expected_grid}
+    completed: dict[tuple[float, float, float], dict[str, Any]] = {}
+    for item in progress.get("results") or []:
+        try:
+            key = _weight_grid_key(item["weights"])
+            duration = float(item["duration_seconds"])
+            combination_index = int(item["combination_index"])
+        except (KeyError, TypeError, ValueError):
+            return [], {}, 1
+        if (
+            key not in expected_keys
+            or key in completed
+            or not math.isfinite(duration)
+            or duration < 0.0
+            or combination_index < 1
+            or combination_index > len(expected_grid)
+        ):
+            return [], {}, 1
+        completed[key] = dict(item)
+    ordered = [completed[_weight_grid_key(weights)] for weights in expected_grid if _weight_grid_key(weights) in completed]
+    meta = progress.get("meta")
+    if ordered and not isinstance(meta, dict):
+        return [], {}, 1
+    return ordered, dict(meta or {}), int(progress.get("attempt_count") or 0) + 1
+
+
 def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int) -> dict[str, Any]:
-    payload = _fetch_json(api_base, _WEIGHT_GRID_ENDPOINT, max(timeout, 1800))
-    if not isinstance(payload, dict) or payload.get("window") != "3m":
-        raise RuntimeError("candidate weight grid API returned an invalid payload")
     scan = _fetch_json(api_base, "/api/scan/snapshot", max(timeout, 60))
     rows = scan.get("rows") if isinstance(scan, dict) else None
     if not isinstance(rows, list) or not rows:
@@ -143,33 +282,154 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
     }
     if len(expected_universe_codes) != len(rows):
         raise RuntimeError("candidate weight grid validation scan codes are invalid")
-    payload = dict(payload)
-    payload["artifact_generated_at"] = datetime.now(timezone.utc).isoformat()
+
+    expected_grid = _expected_candidate_weight_grid()
+    membership_fingerprint = _membership_fingerprint(expected_universe_codes)
+    scan_meta = (
+        scan.get("snapshot")
+        if isinstance(scan.get("snapshot"), dict)
+        else scan.get("meta")
+        if isinstance(scan.get("meta"), dict)
+        else {}
+    )
+    scan_scanned_at = str(scan.get("scanned_at") or scan_meta.get("scanned_at") or "")
+    session_date = datetime.now(_KST).date().isoformat()
+    progress_path = _weight_grid_progress_path(project_root)
+    progress = _load_weight_grid_progress(project_root)
+    results, shared_meta, attempt_count = _resumable_weight_grid_rows(
+        progress,
+        expected_grid=expected_grid,
+        membership_fingerprint=membership_fingerprint,
+        scan_scanned_at=scan_scanned_at,
+        session_date=session_date,
+    )
+    completed_by_key = {_weight_grid_key(item["weights"]): item for item in results}
+    attempt_started = time.perf_counter()
+    attempt_budget_seconds = max(300.0, float(timeout) - 120.0)
+
+    def persist_progress(status: str, *, error: str | None = None) -> dict[str, Any]:
+        ordered_results = [
+            completed_by_key[_weight_grid_key(weights)]
+            for weights in expected_grid
+            if _weight_grid_key(weights) in completed_by_key
+        ]
+        timing = _weight_grid_timing(
+            ordered_results,
+            expected_count=len(expected_grid),
+            attempt_count=attempt_count,
+            status=status,
+        )
+        payload = {
+            "schema_version": 1,
+            "grid_version": _WEIGHT_GRID_VERSION,
+            "window": "3m",
+            "status": status,
+            "session_date": session_date,
+            "membership_fingerprint": membership_fingerprint,
+            "scan_scanned_at": scan_scanned_at,
+            "attempt_count": attempt_count,
+            "attempt_duration_seconds": round(time.perf_counter() - attempt_started, 6),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "results": ordered_results,
+            "meta": shared_meta,
+            "timing": timing,
+        }
+        if error:
+            payload["error"] = error
+        _json_write(progress_path, payload)
+        return payload
+
+    try:
+        for combination_index, weights in enumerate(expected_grid, start=1):
+            key = _weight_grid_key(weights)
+            if key in completed_by_key:
+                continue
+            completed_durations = [float(item["duration_seconds"]) for item in completed_by_key.values()]
+            average_duration = (
+                sum(completed_durations) / len(completed_durations)
+                if completed_durations
+                else 0.0
+            )
+            remaining_budget = attempt_budget_seconds - (time.perf_counter() - attempt_started)
+            if completed_durations and remaining_budget < max(60.0, average_duration * 1.25):
+                persist_progress("partial_budget_reached")
+                raise RuntimeError(
+                    "candidate weight research attempt budget reached; progress was saved for automatic resume"
+                )
+            endpoint = _WEIGHT_SUMMARY_ENDPOINT + "?" + urlencode(
+                {
+                    "window": "3m",
+                    "industry": "all",
+                    "top_n": 5,
+                    "score_preset": "custom",
+                    "rs_weight": weights["rs"],
+                    "chart_weight": weights["pattern"],
+                    "quality_weight": weights["quality"],
+                }
+            )
+            combination_started = time.perf_counter()
+            summary = _fetch_json(api_base, endpoint, max(600, min(timeout, 1800)))
+            if not isinstance(summary, dict):
+                raise RuntimeError(f"candidate weight combination {combination_index} returned an invalid payload")
+            row, combination_meta = _weight_grid_row_from_summary(
+                summary,
+                weights=weights,
+                combination_index=combination_index,
+                duration_seconds=time.perf_counter() - combination_started,
+            )
+            if shared_meta:
+                for field in ("base_id", "membership_fingerprint", "universe_count", "snapshot_scanned_at"):
+                    if combination_meta.get(field) != shared_meta.get(field):
+                        raise RuntimeError(
+                            f"candidate weight research identity changed during combination {combination_index}: {field}"
+                        )
+            else:
+                shared_meta = combination_meta
+            completed_by_key[key] = row
+            persist_progress("running")
+    except Exception as exc:
+        persist_progress("failed", error=f"{type(exc).__name__}: {str(exc)[:1200]}")
+        raise
+
+    ordered_results = [completed_by_key[_weight_grid_key(weights)] for weights in expected_grid]
+    timing = _weight_grid_timing(
+        ordered_results,
+        expected_count=len(expected_grid),
+        attempt_count=attempt_count,
+        status="complete",
+    )
+    payload = {
+        "grid_version": _WEIGHT_GRID_VERSION,
+        "window": "3m",
+        "results": ordered_results,
+        "meta": shared_meta,
+        "anomaly_risk_weights": (
+            (ordered_results[0].get("filters") or {}).get("anomaly_risk_weights")
+            if ordered_results
+            else None
+        ),
+        "timing": timing,
+        "promotion_eligible": False,
+        "artifact_generated_at": datetime.now(timezone.utc).isoformat(),
+    }
     policy = _build_candidate_weight_policy(
         payload,
         expected_universe_codes=expected_universe_codes,
     )
     path = _weight_grid_cache_path(project_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-    try:
-        temporary.write_text(
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _json_write(path, payload)
+    persist_progress("complete")
     return {
         "ok": True,
-        "source": _WEIGHT_GRID_ENDPOINT,
+        "source": _WEIGHT_SUMMARY_ENDPOINT,
         "output": str(path),
+        "progress_output": str(progress_path),
         "policy_id": policy["policy_id"],
         "base_id": policy["meta"]["base_id"],
         "universe_count": policy["meta"]["universe_count"],
         "membership_fingerprint": policy["meta"]["membership_fingerprint"],
+        "timing": timing,
     }
-
 
 def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[str, Any] | None:
     if not path.is_file():
@@ -467,6 +727,8 @@ def _build_candidate_weight_policy(
     }
     evaluated: list[dict[str, Any]] = []
     seen_keys: set[tuple[float, float, float]] = set()
+    timing_payload = payload.get("timing")
+    timing_recorded = isinstance(timing_payload, dict)
     if (
         expected_universe_codes is not None
         and meta.get("membership_fingerprint") != _membership_fingerprint(expected_universe_codes)
@@ -509,9 +771,89 @@ def _build_candidate_weight_policy(
             raise RuntimeError(f"candidate weight grid row {index} metrics are incomplete") from exc
         if any(not math.isfinite(value) for value in metrics.values()):
             raise RuntimeError(f"candidate weight grid row {index} metrics contain a non-finite value")
-        evaluated.append({"weights": normalized, "metrics": metrics})
+        duration_seconds: float | None = None
+        combination_index = index + 1
+        if timing_recorded:
+            try:
+                duration_seconds = float(item["duration_seconds"])
+                combination_index = int(item["combination_index"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError(f"candidate weight grid row {index} timing is incomplete") from exc
+            if not math.isfinite(duration_seconds) or duration_seconds < 0.0:
+                raise RuntimeError(f"candidate weight grid row {index} duration is invalid")
+            if combination_index != index + 1:
+                raise RuntimeError(f"candidate weight grid row {index} combination_index is invalid")
+        evaluated.append(
+            {
+                "weights": normalized,
+                "metrics": metrics,
+                "combination_index": combination_index,
+                "duration_seconds": duration_seconds,
+            }
+        )
     if len(results) != len(expected_grid) or seen_keys != expected_keys or len(evaluated) != len(expected_grid):
         raise RuntimeError("candidate weight grid does not contain the exact public research combinations")
+    if timing_recorded:
+        assert isinstance(timing_payload, dict)
+        if timing_payload.get("clock") != "monotonic":
+            raise RuntimeError("candidate weight grid timing clock must be monotonic")
+        for field in ("combination_count", "completed_count"):
+            try:
+                count = int(timing_payload[field])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError(f"candidate weight grid timing {field} is invalid") from exc
+            if count != len(expected_grid):
+                raise RuntimeError(f"candidate weight grid timing {field} is incomplete")
+        try:
+            attempt_count = int(timing_payload.get("attempt_count") or 1)
+            total_duration_seconds = float(
+                timing_payload.get("total_duration_seconds")
+                if timing_payload.get("total_duration_seconds") is not None
+                else sum(float(item["duration_seconds"]) for item in evaluated)
+            )
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("candidate weight grid timing summary is invalid") from exc
+        if attempt_count < 1 or not math.isfinite(total_duration_seconds) or total_duration_seconds < 0.0:
+            raise RuntimeError("candidate weight grid timing summary is invalid")
+        durations = [float(item["duration_seconds"]) for item in evaluated]
+        duration_sum = sum(durations)
+        average_duration = duration_sum / len(durations)
+        research_timing = {
+            "status": "complete",
+            "clock": "monotonic",
+            "combination_count": len(expected_grid),
+            "completed_count": len(expected_grid),
+            "attempt_count": attempt_count,
+            "total_duration_seconds": round(total_duration_seconds, 6),
+            "sum_combination_duration_seconds": round(duration_sum, 6),
+            "average_combination_duration_seconds": round(average_duration, 6),
+            "min_combination_duration_seconds": round(min(durations), 6),
+            "max_combination_duration_seconds": round(max(durations), 6),
+            "projected_total_duration_seconds": round(average_duration * len(expected_grid), 6),
+            "combinations": [
+                {
+                    "combination_index": int(item["combination_index"]),
+                    "weights": dict(item["weights"]),
+                    "duration_seconds": float(item["duration_seconds"]),
+                }
+                for item in evaluated
+            ],
+        }
+    else:
+        research_timing = {
+            "status": "not_recorded_legacy_artifact",
+            "clock": "not_recorded",
+            "combination_count": len(expected_grid),
+            "completed_count": 0,
+            "attempt_count": 0,
+            "total_duration_seconds": None,
+            "sum_combination_duration_seconds": None,
+            "average_combination_duration_seconds": None,
+            "min_combination_duration_seconds": None,
+            "max_combination_duration_seconds": None,
+            "projected_total_duration_seconds": None,
+            "combinations": [],
+        }
     evaluated.sort(
         key=lambda item: (
             item["metrics"]["cumulative_return_pct"],
@@ -556,6 +898,7 @@ def _build_candidate_weight_policy(
         "selected_weights": selected["weights"],
         "selected_metrics": selected["metrics"],
         "evaluated_count": len(evaluated),
+        "research_timing": research_timing,
         "promotion_eligible": False,
         "evidence_status": "needs_evidence",
         "limitations": {

@@ -428,6 +428,20 @@ def _candidate_weight_policy_fixture(
         "selected_weights": selected_weights,
         "selected_metrics": dict(grid["results"][0]["metrics"]),
         "evaluated_count": len(_candidate_grid_weights()),
+        "research_timing": {
+            "status": "not_recorded_legacy_artifact",
+            "clock": "not_recorded",
+            "combination_count": len(_candidate_grid_weights()),
+            "completed_count": 0,
+            "attempt_count": 0,
+            "total_duration_seconds": None,
+            "sum_combination_duration_seconds": None,
+            "average_combination_duration_seconds": None,
+            "min_combination_duration_seconds": None,
+            "max_combination_duration_seconds": None,
+            "projected_total_duration_seconds": None,
+            "combinations": [],
+        },
         "promotion_eligible": False,
         "evidence_status": "needs_evidence",
         "limitations": {
@@ -1352,21 +1366,23 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
     else:
         raise AssertionError("runtime-profile score drift was not rejected")
 
-def test_weight_grid_cache_is_precomputed_and_loaded_without_export_api_call(tmp_path: Path) -> None:
+def test_weight_grid_cache_is_precomputed_per_combination_with_timing(tmp_path: Path) -> None:
     spec = importlib.util.spec_from_file_location("public_static_weight_grid_cache_test", PYTHON_EXPORT_SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     scanned_at = _iso_now()
     codes = ("000001", "000002")
-    payload = _weight_grid_fixture(scanned_at, codes)
     calls: list[str] = []
 
     def fake_fetch(_base: str, endpoint: str, _timeout: int):
         calls.append(endpoint)
         if endpoint == "/api/scan/snapshot":
-            return {"rows": [{"code": code} for code in codes]}
-        return payload
+            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
+        summary = _simulation_summary_fixture(scanned_at, codes)
+        summary["filters"]["window"] = "3m"
+        summary["filters"]["top_n"] = 5
+        return summary
 
     original_fetch = module._fetch_json
     module._fetch_json = fake_fetch
@@ -1380,14 +1396,81 @@ def test_weight_grid_cache_is_precomputed_and_loaded_without_export_api_call(tmp
         module._fetch_json = original_fetch
 
     assert result["ok"] is True
-    assert calls == [
-        "/api/simulation/shortterm/weight-grid?window=3m",
-        "/api/scan/snapshot",
-    ]
+    assert calls[0] == "/api/scan/snapshot"
+    assert len(calls) == 1 + len(_candidate_grid_weights())
+    assert all(call.startswith("/api/simulation/shortterm/summary?") for call in calls[1:])
     cached = module._load_cached_weight_grid(tmp_path)
-    artifact_generated_at = cached.pop("artifact_generated_at")
-    assert datetime.fromisoformat(artifact_generated_at).tzinfo is not None
-    assert cached == payload
+    assert datetime.fromisoformat(cached["artifact_generated_at"]).tzinfo is not None
+    assert cached["timing"]["status"] == "complete"
+    assert cached["timing"]["combination_count"] == len(_candidate_grid_weights())
+    assert cached["timing"]["completed_count"] == len(_candidate_grid_weights())
+    assert len(cached["timing"]["combinations"]) == len(_candidate_grid_weights())
+    assert all(float(row["duration_seconds"]) >= 0.0 for row in cached["results"])
+    progress = json.loads((tmp_path / "tmp" / "public_shortterm_weight_grid_3m.progress.json").read_text(encoding="utf-8"))
+    assert progress["status"] == "complete"
+    assert progress["timing"]["completed_count"] == len(_candidate_grid_weights())
+
+
+def test_weight_grid_progress_resumes_after_a_failed_combination(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("public_static_weight_grid_resume_test", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at = _iso_now()
+    codes = ("000001", "000002")
+    first_summary_calls = 0
+
+    def summary_payload() -> dict[str, object]:
+        summary = _simulation_summary_fixture(scanned_at, codes)
+        summary["filters"]["window"] = "3m"
+        summary["filters"]["top_n"] = 5
+        return summary
+
+    def failing_fetch(_base: str, endpoint: str, _timeout: int):
+        nonlocal first_summary_calls
+        if endpoint == "/api/scan/snapshot":
+            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
+        first_summary_calls += 1
+        if first_summary_calls == 3:
+            raise RuntimeError("synthetic combination failure")
+        return summary_payload()
+
+    module._fetch_json = failing_fetch
+    try:
+        module.refresh_weight_grid_cache(
+            project_root=tmp_path,
+            api_base="http://public-api.test",
+            timeout=1,
+        )
+    except RuntimeError as exc:
+        assert str(exc) == "synthetic combination failure"
+    else:
+        raise AssertionError("synthetic weight combination failure was not raised")
+
+    progress_path = tmp_path / "tmp" / "public_shortterm_weight_grid_3m.progress.json"
+    failed_progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    assert failed_progress["status"] == "failed"
+    assert failed_progress["timing"]["completed_count"] == 2
+
+    resumed_calls: list[str] = []
+
+    def resumed_fetch(_base: str, endpoint: str, _timeout: int):
+        resumed_calls.append(endpoint)
+        if endpoint == "/api/scan/snapshot":
+            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
+        return summary_payload()
+
+    module._fetch_json = resumed_fetch
+    result = module.refresh_weight_grid_cache(
+        project_root=tmp_path,
+        api_base="http://public-api.test",
+        timeout=1,
+    )
+    assert result["ok"] is True
+    assert len(resumed_calls) == 1 + len(_candidate_grid_weights()) - 2
+    completed_progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    assert completed_progress["attempt_count"] == 2
+    assert completed_progress["timing"]["completed_count"] == len(_candidate_grid_weights())
 
 def test_public_research_weight_grid_is_stable_and_complete() -> None:
     spec = importlib.util.spec_from_file_location(
@@ -1399,6 +1482,45 @@ def test_public_research_weight_grid_is_stable_and_complete() -> None:
     spec.loader.exec_module(exporter)
 
     assert exporter._expected_candidate_weight_grid() == _candidate_grid_weights()
+
+def test_candidate_weight_policy_keeps_per_combination_research_timing() -> None:
+    spec = importlib.util.spec_from_file_location("public_static_weight_grid_timing_policy_test", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    exporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exporter)
+    codes = ("000001", "000002")
+    grid = _weight_grid_fixture(_iso_now(), codes)
+    durations = []
+    for index, row in enumerate(grid["results"], start=1):
+        duration = float(index)
+        row["combination_index"] = index
+        row["duration_seconds"] = duration
+        durations.append(duration)
+    grid["timing"] = {
+        "clock": "monotonic",
+        "status": "complete",
+        "combination_count": len(durations),
+        "completed_count": len(durations),
+        "attempt_count": 2,
+        "total_duration_seconds": sum(durations) + 1.0,
+    }
+
+    policy = exporter._build_candidate_weight_policy(
+        grid,
+        expected_universe_codes=set(codes),
+    )
+
+    timing = policy["research_timing"]
+    assert timing["status"] == "complete"
+    assert timing["attempt_count"] == 2
+    assert timing["total_duration_seconds"] == sum(durations) + 1.0
+    assert timing["average_combination_duration_seconds"] == sum(durations) / len(durations)
+    assert len(timing["combinations"]) == len(_candidate_grid_weights())
+    assert timing["combinations"][0] == {
+        "combination_index": 1,
+        "weights": _candidate_grid_weights()[0],
+        "duration_seconds": 1.0,
+    }
 
 def test_candidate_weight_grid_rejects_partial_duplicate_unexpected_and_nonfinite_rows() -> None:
     spec = importlib.util.spec_from_file_location("public_static_weight_grid_contract_test", PYTHON_EXPORT_SCRIPT)

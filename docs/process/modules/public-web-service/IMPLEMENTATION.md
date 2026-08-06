@@ -77,13 +77,22 @@ the public long-term product.
   26-combination three-month grid is prepared by
   `public-research-scheduler`, normally once per week, and retained for at most
   192 hours. Its evidence date, base ID, and membership may differ from the
-  current daily bundle. It is research-only and has no live authority.
+  current daily bundle. It is research-only and has no live authority. Each
+  combination records its index, weights, and elapsed seconds; the artifact and
+  site harness also retain total, average, minimum, maximum, and projected grid
+  duration.
+- Research preparation requests one simulation combination at a time and writes
+  `tmp/public_shortterm_weight_grid_3m.progress.json` after every completed
+  combination. A timeout or process restart resumes only the remaining rows
+  when the session date, scanner timestamp, and universe fingerprint still
+  match. A changed identity invalidates the checkpoint and starts a new grid.
 - Daily collection/export/deploy must load the sealed research artifact
   read-only. It must never call the weight-grid endpoint, require the research
   base ID to equal the daily replay base ID, or apply research-candidate weights
   to scanner totals or simulation defaults. A manual research refresh uses
   `python -m scripts.run_public_research_scheduler --prepare-now` outside the
-  deploy transaction.- Public web may filter, sort, and render already-prepared data in the browser.
+  deploy transaction.
+- Public web may filter, sort, and render already-prepared data in the browser.
 - Backend owns collection, scan calculation, score generation, long-term
   research projection, cache generation, and public read-only API responses.
 - `domains/universe/tradable_core.py` owns

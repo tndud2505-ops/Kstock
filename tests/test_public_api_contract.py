@@ -238,6 +238,63 @@ class PublicApiContractTest(unittest.TestCase):
         )
         self.assertEqual(response["data"]["filters"]["top_n"], 7)
 
+    def test_public_weight_grid_records_each_combination_duration_and_aggregates(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_weight_grid_timing",
+            PUBLIC_API_PATH,
+        )
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        module._candidate_weight_grid = lambda: [
+            {"rs": 50.0, "chart": 35.0, "quality": 15.0},
+            {"rs": 55.0, "chart": 30.0, "quality": 15.0},
+        ]
+        module._public_shortterm_simulation_payload = lambda **kwargs: {
+            "models": {
+                "recommendation_plan_guard": {
+                    "cumulative_return_pct": 1.0,
+                    "max_drawdown_pct": -0.5,
+                    "win_rate_pct": 50.0,
+                    "average_trade_return_pct": 0.1,
+                    "trade_count": 2,
+                }
+            },
+            "filters": {
+                "window": "3m",
+                "start_date": "20260501",
+                "end_date": "20260731",
+                "top_n": 5,
+                "anomaly_risk_weights": {},
+            },
+            "meta": {},
+            "methodology": {
+                "fees_slippage_included": False,
+                "price_basis": "next_session_open",
+            },
+        }
+        clock_values = iter((0.0, 1.0, 3.0, 4.0, 7.0, 8.0))
+        original_perf_counter = module.time.perf_counter
+        module.time.perf_counter = lambda: next(clock_values)
+        try:
+            payload = module._public_shortterm_weight_grid_payload(window="3m")
+        finally:
+            module.time.perf_counter = original_perf_counter
+
+        self.assertEqual([1, 2], [row["combination_index"] for row in payload["results"]])
+        self.assertEqual([2.0, 3.0], [row["duration_seconds"] for row in payload["results"]])
+        self.assertEqual(payload["timing"]["combination_count"], 2)
+        self.assertEqual(payload["timing"]["completed_count"], 2)
+        self.assertEqual(payload["timing"]["total_duration_seconds"], 8.0)
+        self.assertEqual(payload["timing"]["sum_combination_duration_seconds"], 5.0)
+        self.assertEqual(payload["timing"]["average_combination_duration_seconds"], 2.5)
+        self.assertEqual(payload["timing"]["min_combination_duration_seconds"], 2.0)
+        self.assertEqual(payload["timing"]["max_combination_duration_seconds"], 3.0)
+
     def test_public_shortterm_simulation_rejects_invalid_anomaly_grid(self) -> None:
         spec = spec_from_file_location(
             "kiwom_public_api_contract_invalid_anomaly_grid",
