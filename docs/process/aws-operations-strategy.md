@@ -74,6 +74,17 @@ intentional immediate retry after the underlying failure has been fixed.
   count is a deployment contract.
 - Anomaly v2 publication is a paired contract. A partial public/private write
   is not usable and keeps automatic BUY blocked.
+- After a successful AWS deploy, the harness keeps the newest three timestamped
+  rollback image tags per service, removes older rollback tags and dangling
+  images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
+  the deploy log records before/after Docker usage, reclaimed disk bytes, and
+  cleanup duration. Running container images are never force-removed.
+- A full-universe replay larger than 24 MiB is deterministically gzip-packaged
+  as one hashed artifact before upload. Cache-only release first verifies the
+  prior sealed tree, atomically swaps only the packaged tree, writes a new
+  receipt, and then reruns strict quality validation. Browser decompression and
+  JSON parsing occur inside the replay Worker; no symbols or observations are
+  removed. Any public artifact still above 24 MiB fails before Wrangler starts.
 
 ## Kiwoom REST Token Policy
 

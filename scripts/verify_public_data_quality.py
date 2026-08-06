@@ -9,6 +9,7 @@ JSON files.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -29,6 +30,7 @@ SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
     "derived_unverified_scored",
 }
+PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
 MOJIBAKE_MARKERS = ("\ufffd", "???", chr(0x80), chr(0xC3), chr(0xC2), chr(0xE2), chr(0xF0), chr(0x17D))
 REQUIRED_SCAN_FIELDS = {
     "code",
@@ -690,6 +692,11 @@ def _validate_artifact_descriptor(
     expected_bytes = int(_finite_number(descriptor.get("bytes"), f"{public_path}.bytes"))
     if path.stat().st_size != expected_bytes:
         raise QualityError(f"public artifact byte count mismatch: {public_path}")
+    if expected_bytes > PUBLIC_ARTIFACT_MAX_BYTES:
+        raise QualityError(
+            f"public artifact exceeds the Cloudflare Pages per-file limit: "
+            f"{public_path}={expected_bytes}>{PUBLIC_ARTIFACT_MAX_BYTES}"
+        )
     expected_hash = _required_text(descriptor.get("sha256"), f"{public_path}.sha256")
     if not re.fullmatch(r"[0-9a-f]{64}", expected_hash) or _sha256_path(path) != expected_hash:
         raise QualityError(f"public artifact SHA-256 mismatch: {public_path}")
@@ -709,10 +716,29 @@ def _validate_simulation_replay_base(
     if not isinstance(descriptor, dict):
         raise QualityError("manifest simulation_replay is missing")
     public_path = _required_text(descriptor.get("path"), "manifest.simulation_replay.path")
-    if not re.fullmatch(r"data/simulation/shortterm-replay-[0-9a-f]{16}\.json", public_path):
+    if not re.fullmatch(r"data/simulation/shortterm-replay-[0-9a-f]{16}\.json(?:\.gz)?", public_path):
         raise QualityError("manifest simulation replay path is invalid")
     base_path = _validate_artifact_descriptor(data_root, descriptor)
-    payload = _load_json(base_path)
+    encoding = str(descriptor.get("encoding") or "identity")
+    if encoding == "gzip":
+        if not public_path.endswith(".json.gz"):
+            raise QualityError("gzip simulation replay path must end with .json.gz")
+        try:
+            raw_payload = gzip.decompress(base_path.read_bytes())
+        except (OSError, EOFError) as exc:
+            raise QualityError("gzip simulation replay could not be decompressed") from exc
+        if int(descriptor.get("uncompressed_bytes") or -1) != len(raw_payload):
+            raise QualityError("gzip simulation replay uncompressed byte count mismatch")
+        try:
+            payload = json.loads(raw_payload.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise QualityError("gzip simulation replay contains invalid JSON") from exc
+    elif encoding == "identity":
+        if public_path.endswith(".gz"):
+            raise QualityError("compressed simulation replay is missing gzip encoding metadata")
+        payload = _load_json(base_path)
+    else:
+        raise QualityError(f"simulation replay encoding is unsupported: {encoding}")
     if not isinstance(payload, dict) or payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
         raise QualityError("simulation replay base schema/window is unsupported")
     base_id = _required_text(payload.get("base_id"), "simulation_replay.base_id")
@@ -829,6 +855,10 @@ def _validate_simulation_replay_base(
     return {
         "path": str(base_path),
         "base_id": base_id,
+        "encoding": encoding,
+        "compressed_bytes": base_path.stat().st_size if encoding == "gzip" else None,
+        "uncompressed_bytes": int(descriptor.get("uncompressed_bytes") or base_path.stat().st_size),
+        "compression_ratio": descriptor.get("compression_ratio") if encoding == "gzip" else 1.0,
         "symbol_count": len(symbol_codes),
         "replay_row_count": replay_row_count,
         "rs_component_row_count": rs_component_row_count,

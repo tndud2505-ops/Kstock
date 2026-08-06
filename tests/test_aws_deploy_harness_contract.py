@@ -151,8 +151,11 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertIn("cleanup_legacy_runtime_debug()", content)
         self.assertIn("scripts/cleanup_legacy_runtime_logs.py", content)
-        self.assertIn("cleanup_legacy_runtime_debug\n    deploy_succeeded=1", content)
-        self.assertIn("cleanup_legacy_runtime_debug\ndeploy_succeeded=1", content)
+        self.assertIn("cleanup_docker_artifacts_after_success()", content)
+        self.assertIn("scripts/prune_kstock_docker_artifacts.py", content)
+        self.assertEqual(content.count("cleanup_docker_artifacts_after_success >>"), 2)
+        self.assertIn("--rollback-keep", content)
+        self.assertIn("--build-cache-keep-storage", content)
 
     def test_docker_smoke_tracks_and_health_checks_private_scheduler(self) -> None:
         content = (ROOT / ".github" / "workflows" / "docker-smoke.yml").read_text(

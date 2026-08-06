@@ -481,6 +481,28 @@ class LinuxAutotradeScheduler:
             previous_pipeline = previous_status.get("last_pipeline")
             if isinstance(previous_pipeline, dict):
                 self.runtime_status["last_pipeline"] = dict(previous_pipeline)
+                event = str(previous_pipeline.get("event") or "").strip()
+                event_status = _json_load(self._event_status_path(event)) if event else None
+                if isinstance(event_status, dict) and isinstance(event_status.get("ok"), bool):
+                    previous_finished = _parse_timestamp(previous_pipeline.get("finished_at"))
+                    event_finished = _parse_timestamp(
+                        event_status.get("finished_at") or event_status.get("scheduler_finished_at")
+                    )
+                    if event_finished is not None and (
+                        previous_finished is None or event_finished >= previous_finished
+                    ):
+                        self.runtime_status["last_pipeline"] = {
+                            "event": event,
+                            "ok": bool(event_status.get("ok")),
+                            "status": event_status.get("status"),
+                            "finished_at": event_finished.isoformat(),
+                            "status_path": str(self._event_status_path(event)),
+                            "error": event_status.get("error"),
+                            "terminal_production_failure": _is_terminal_production_failure(
+                                event_status,
+                                now=self.now(),
+                            ),
+                        }
         self.started_at = self.now()
         self._status_lock = threading.Lock()
 

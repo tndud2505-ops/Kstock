@@ -295,6 +295,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 payload["planned_stages"],
                 [
                     "public_release_receipt_source_verify",
+                    "public_simulation_replay_packaging",
                     "public_source_quality",
                     "public_web_build",
                     "public_bundle_quality",
@@ -345,6 +346,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "anomaly_snapshot_id": "snapshot",
                     "anomaly_as_of_date": "2026-07-17",
                     "tree_sha256": "tree",
+                    "file_count": 17,
                 },
             ), mock.patch.object(
                 pipeline, "_run_stage"
@@ -358,6 +360,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 called_stages,
                 [
                     "public_release_receipt_source_verify",
+                    "public_simulation_replay_packaging",
                     "public_source_quality",
                     "public_web_build",
                     "public_bundle_quality",

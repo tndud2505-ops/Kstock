@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import gzip
 import shutil
 from pathlib import Path
 
 import pytest
 
 from scripts.public_static_release_receipt import verify_receipt, write_receipt
+from scripts.package_public_simulation_replay import package_replay
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -158,4 +160,59 @@ def test_static_release_receipt_rejects_manifest_path_or_duplicate_drift(tmp_pat
     manifest["stock_exports"].append(dict(manifest["stock_exports"][0]))
     _write_json(manifest_path, manifest)
     with pytest.raises(RuntimeError, match="duplicate"):
+        write_receipt(source, receipt)
+
+
+def test_cache_only_packaging_gzips_oversized_replay_and_reseals_tree(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _static_tree(source)
+    replay_path = source / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json"
+    _write_json(
+        replay_path,
+        {"schema_version": 5, "base_id": "a" * 64, "padding": "x" * 10_000},
+    )
+    import hashlib
+
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    public_path = "data/simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json"
+    descriptor = {
+        "path": public_path,
+        "bytes": replay_path.stat().st_size,
+        "sha256": hashlib.sha256(replay_path.read_bytes()).hexdigest(),
+    }
+    manifest["simulation_replay"].update(descriptor)
+    manifest["artifact_hashes"] = {public_path: descriptor}
+    _write_json(manifest_path, manifest)
+    write_receipt(source, receipt)
+
+    result = package_replay(data_root=source, receipt_path=receipt, max_bytes=512)
+
+    assert result["changed"] is True
+    assert result["encoding"] == "gzip"
+    assert result["bytes"] < 512
+    assert not replay_path.exists()
+    gzip_path = replay_path.with_suffix(".json.gz")
+    assert gzip_path.is_file()
+    assert json.loads(gzip.decompress(gzip_path.read_bytes()))["base_id"] == "a" * 64
+    packaged_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert packaged_manifest["simulation_replay"]["path"].endswith(".json.gz")
+    assert packaged_manifest["simulation_replay"]["encoding"] == "gzip"
+    assert set(packaged_manifest["artifact_hashes"]) == {
+        "data/simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
+    }
+    verify_receipt(source, receipt)
+
+
+def test_static_release_receipt_rejects_artifact_over_public_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _static_tree(source)
+    monkeypatch.setattr("scripts.public_static_release_receipt.PUBLIC_ARTIFACT_MAX_BYTES", 10)
+
+    with pytest.raises(RuntimeError, match="per-file limit"):
         write_receipt(source, receipt)

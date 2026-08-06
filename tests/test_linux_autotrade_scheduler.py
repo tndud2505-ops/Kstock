@@ -631,6 +631,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertFalse(scheduler.runtime_status["last_pipeline"]["ok"])
 
+    def test_boot_reconciles_newer_successful_event_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            failed_at = datetime(2026, 7, 20, 0, 0, tzinfo=KST)
+            succeeded_at = failed_at + timedelta(hours=1)
+            args = _args(root)
+            args.status_path.parent.mkdir(parents=True, exist_ok=True)
+            args.status_path.write_text(
+                json.dumps(
+                    {
+                        "scheduler": "linux_autotrade_scheduler",
+                        "status": "running",
+                        "ok": True,
+                        "last_pipeline": {
+                            "event": "startup",
+                            "ok": False,
+                            "status": "failed",
+                            "finished_at": failed_at.isoformat(),
+                            "error": "old deploy failure",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            event_path = root / "tmp" / "linux_pipeline_startup.last.json"
+            event_path.write_text(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "status": "ok",
+                        "finished_at": succeeded_at.isoformat(),
+                        "cache_only_contract": {"external_market_calls": 0},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+
+            self.assertTrue(scheduler.runtime_status["last_pipeline"]["ok"])
+            self.assertEqual(scheduler.runtime_status["last_pipeline"]["event"], "startup")
+            self.assertIsNone(scheduler.runtime_status["last_pipeline"]["error"])
+
     def test_boot_keeps_prior_startup_source_failure_when_preflight_is_still_broken(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import errno
+import gzip
 import json
 import math
 import re
@@ -54,6 +55,7 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
 _KST = ZoneInfo("Asia/Seoul")
 _SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
 _SIMULATION_REPLAY_CACHE_NAME = "public_shortterm_simulation_replay_export.json"
+_PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
 _WEIGHT_GRID_VERSION = "candidate-main-v1"
 _WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
 _WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
@@ -927,6 +929,44 @@ def _json_write(path: Path, payload: Any) -> None:
     temporary.replace(path)
 
 
+def _write_simulation_replay_artifact(
+    *,
+    staging: Path,
+    replay_relative: str,
+    payload: dict[str, Any],
+) -> tuple[Path, dict[str, Any]]:
+    raw_path = staging / replay_relative
+    _json_write(raw_path, payload)
+    raw_bytes = raw_path.stat().st_size
+    if raw_bytes <= _PUBLIC_ARTIFACT_MAX_BYTES:
+        return raw_path, {}
+
+    gzip_path = raw_path.with_suffix(raw_path.suffix + ".gz")
+    temporary = gzip_path.parent / f".{gzip_path.name}.{uuid.uuid4().hex}.tmp"
+    gzip_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with raw_path.open("rb") as source, temporary.open("wb") as target:
+            with gzip.GzipFile(fileobj=target, mode="wb", compresslevel=6, mtime=0) as compressed:
+                shutil.copyfileobj(source, compressed, length=1024 * 1024)
+        temporary.replace(gzip_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    compressed_bytes = gzip_path.stat().st_size
+    if compressed_bytes > _PUBLIC_ARTIFACT_MAX_BYTES:
+        gzip_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            "public simulation replay exceeds the Cloudflare Pages per-file limit "
+            f"after gzip compression: {compressed_bytes} > {_PUBLIC_ARTIFACT_MAX_BYTES}"
+        )
+    raw_path.unlink()
+    return gzip_path, {
+        "encoding": "gzip",
+        "uncompressed_bytes": raw_bytes,
+        "compression_ratio": round(compressed_bytes / raw_bytes, 6),
+        "public_artifact_max_bytes": _PUBLIC_ARTIFACT_MAX_BYTES,
+    }
+
+
 def _artifact_descriptor(path: Path, *, public_path: str) -> dict[str, Any]:
     content = path.read_bytes()
     return {
@@ -1119,11 +1159,14 @@ def export_bundle(
         ):
             raise RuntimeError("public simulation replay base contract is invalid")
         replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
-        replay_path = staging / replay_relative
-        _json_write(replay_path, simulation_replay)
+        replay_path, replay_delivery = _write_simulation_replay_artifact(
+            staging=staging,
+            replay_relative=replay_relative,
+            payload=simulation_replay,
+        )
         replay_descriptor = _artifact_descriptor(
             replay_path,
-            public_path=f"data/{replay_relative}",
+            public_path=f"data/{replay_path.relative_to(staging).as_posix()}",
         )
         replay_descriptor.update(
             {
@@ -1145,6 +1188,7 @@ def export_bundle(
                     for item in simulation_replay.get("anomaly_history") or []
                     if isinstance(item, dict)
                 ),
+                **replay_delivery,
             }
         )
         exported.append(

@@ -15,6 +15,7 @@ from domains.universe.tradable_core import tradable_core_membership_identity
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT_VERSION = "public-static-release-v2"
+PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
 ROOT_DATA_FILES = {
     "anomaly-summary.json",
     "candidate-weight-policy.json",
@@ -142,6 +143,11 @@ def build_receipt(data_root: Path) -> dict[str, Any]:
     for path in files:
         relative = path.relative_to(root).as_posix()
         size = path.stat().st_size
+        if size > PUBLIC_ARTIFACT_MAX_BYTES:
+            raise RuntimeError(
+                "static release artifact exceeds the Cloudflare Pages per-file limit: "
+                f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"
+            )
         digest = _sha256(path)
         file_rows.append({"path": relative, "size": size, "sha256": digest})
         tree_digest.update(f"{relative}\0{size}\0{digest}\n".encode("utf-8"))

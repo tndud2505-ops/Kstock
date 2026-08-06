@@ -197,6 +197,14 @@ cleanup_legacy_runtime_debug() {
     echo "runtime_event_cleanup=warning log=$LOG_PATH" >&2
   fi
 }
+
+cleanup_docker_artifacts_after_success() {
+  python3 scripts/prune_kstock_docker_artifacts.py \
+    --project-root "$PROJECT_ROOT" \
+    --rollback-keep "${KSTOCK_DOCKER_ROLLBACK_KEEP:-3}" \
+    --build-cache-keep-storage "${KSTOCK_DOCKER_BUILD_CACHE_KEEP_STORAGE:-4GB}" \
+    --execute
+}
 deploy_succeeded=0
 new_buys_pause_engaged=0
 backup_path=""
@@ -1580,6 +1588,9 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     rm -f -- "$rollback_retry_marker_path"
     cleanup_legacy_runtime_debug
     deploy_succeeded=1
+    if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
+      echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
+    fi
     echo "deploy=${MODE} scope=${SCOPE} result=staged orders_submitted=0 engine_active=false brakes=retained backup=$backup_path log=$LOG_PATH"
     exit 0
   fi
@@ -1801,4 +1812,7 @@ fi
 
 cleanup_legacy_runtime_debug
 deploy_succeeded=1
+if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
+  echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
+fi
 echo "deploy=${MODE} scope=${SCOPE} result=ok backup=$backup_path log=$LOG_PATH"

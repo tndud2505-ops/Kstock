@@ -112,10 +112,14 @@ WORKER_TRACE_SCRIPT = r"""
           direction: "to",
           id: message.id,
           type: message.type,
-          baseId: message.base?.base_id,
-          replayCount: message.base?.replays?.length ?? null,
-          symbolCount: message.base?.symbol_meta?.length ?? null,
-          universeCount: message.base?.meta?.universe_count ?? null,
+          at: performance.now(),
+          baseId: message.source?.base_id,
+          replayCount: message.source?.replay_count ?? null,
+          symbolCount: message.source?.universe_count ?? null,
+          universeCount: message.source?.universe_count ?? null,
+          encoding: message.source?.encoding ?? null,
+          compressedBytes: message.source?.compressed_bytes ?? null,
+          uncompressedBytes: message.source?.uncompressed_bytes ?? null,
         });
       } else if (message?.type === "summarize") {
         window.__kstockHarnessWorkerTrace.push({
@@ -135,6 +139,10 @@ WORKER_TRACE_SCRIPT = r"""
           id: message.id,
           type: message.type,
           ok: message.ok,
+          at: performance.now(),
+          replayCount: message.replayCount ?? null,
+          symbolCount: message.symbolCount ?? null,
+          universeCount: message.universeCount ?? null,
         });
       } else if (message?.type === "summary") {
         window.__kstockHarnessWorkerTrace.push({
@@ -318,6 +326,32 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             for field in ("replayCount", "symbolCount", "universeCount"):
                 if int(initialize.get(field) or 0) != universe_count:
                     raise RuntimeError(f"Worker {field} does not cover full universe")
+            initialized = _wait_for(
+                lambda: next(
+                    (
+                        row
+                        for row in reversed(_trace(page))
+                        if row.get("direction") == "from"
+                        and row.get("type") == "initialized"
+                        and row.get("id") == initialize.get("id")
+                    ),
+                    None,
+                ),
+                detail="simulation Worker replay initialization",
+                timeout_seconds=30,
+            )
+            for field in ("replayCount", "symbolCount", "universeCount"):
+                if int(initialized.get(field) or 0) != universe_count:
+                    raise RuntimeError(f"initialized Worker {field} does not cover full universe")
+            initialization_ms = float(initialized.get("at") or 0) - float(initialize.get("at") or 0)
+            if initialization_ms <= 0 or initialization_ms > 30_000:
+                raise RuntimeError(f"simulation Worker initialization time is invalid: {initialization_ms}")
+            checks["simulation_replay_initialization"] = {
+                "encoding": initialize.get("encoding"),
+                "compressed_bytes": initialize.get("compressedBytes"),
+                "uncompressed_bytes": initialize.get("uncompressedBytes"),
+                "duration_ms": round(initialization_ms, 2),
+            }
             if int(initial_response.get("simulatedSymbols") or 0) != universe_count:
                 raise RuntimeError("initial Worker response does not cover full universe")
             if f"시뮬레이션 대상 {universe_count:,}종목" not in title_meta.inner_text():

@@ -708,9 +708,21 @@ def run_pipeline(args: argparse.Namespace) -> int:
             str(release_receipt_path),
         ],
     )
+    replay_packaging = (
+        "public_simulation_replay_packaging",
+        [
+            python,
+            "-m",
+            "scripts.package_public_simulation_replay",
+            "--data-root",
+            str(public_data_root),
+            "--receipt",
+            str(release_receipt_path),
+        ],
+    )
     source_quality = ("public_source_quality", quality_command(public_data_root, expected_scan_count))
     commands = (
-        [receipt_source_verify, source_quality]
+        [receipt_source_verify, replay_packaging, source_quality]
         if args.reuse_current_cache
         else list(initial_collection_commands)
     )
@@ -958,6 +970,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "universe_count": receipt["universe_count"],
                 "universe_fingerprint": receipt["universe_fingerprint"],
             }
+        if name == "public_simulation_replay_packaging":
+            packaged_release = verify_static_release_receipt(public_data_root, release_receipt_path)
+            cache_contract = status.get("cache_only_contract")
+            if isinstance(cache_contract, dict):
+                cache_contract["packaged_release_tree_sha256"] = packaged_release["tree_sha256"]
+                cache_contract["packaged_release_file_count"] = packaged_release["file_count"]
         status.pop("current_stage", None)
         status.pop("current_stage_started_at", None)
         _write_status(status_path, status)

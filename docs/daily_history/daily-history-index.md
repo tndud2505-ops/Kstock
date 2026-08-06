@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-07](2026-08-07.md): Stopped prior public-pipeline failures from
+  overriding the explicit no-run-on-restart policy, added bounded Docker image
+  and build-cache retention to the AWS deploy harness, and replaced the
+  Cloudflare-rejected 92.7MiB replay with one hashed gzip artifact that is
+  decompressed and validated inside the browser Worker without dropping any of
+  the 946 symbols.
 
 - [2026-08-06](2026-08-06.md): Replaced the local long-term select pagination
   with the scanner-style numbered page window, ellipses, last-page shortcut,

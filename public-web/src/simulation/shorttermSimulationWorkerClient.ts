@@ -1,8 +1,8 @@
 import type {
-  PublicShorttermSimulationBase,
   PublicShorttermSimulationSummary,
   PublicSimulationQuery,
 } from "@shared/types/publicSimulation";
+import type { StaticSimulationReplaySource } from "../api/staticSimulationBase";
 
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -15,8 +15,8 @@ let initializedBaseKey = "";
 let initialization: Promise<void> | null = null;
 const pending = new Map<number, PendingRequest>();
 
-function replayBaseKey(base: PublicShorttermSimulationBase) {
-  return [base.schema_version, base.base_id, base.meta.membership_fingerprint, base.replays.length].join(":");
+function replayBaseKey(source: StaticSimulationReplaySource) {
+  return [source.schema_version, source.base_id, source.membership_fingerprint, source.replay_count].join(":");
 }
 
 function getWorker() {
@@ -42,19 +42,23 @@ function getWorker() {
   return worker;
 }
 
-function post<T>(message: Record<string, unknown>): Promise<T> {
+function post<T>(message: Record<string, unknown>, transfer: Transferable[] = []): Promise<T> {
   const id = nextRequestId++;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: (value) => resolve(value as T), reject });
-    getWorker().postMessage({ ...message, id });
+    getWorker().postMessage({ ...message, id }, transfer);
   });
 }
 
-async function ensureInitialized(base: PublicShorttermSimulationBase) {
-  const nextKey = replayBaseKey(base);
+async function ensureInitialized(source: StaticSimulationReplaySource) {
+  const nextKey = replayBaseKey(source);
   if (initializedBaseKey === nextKey && initialization) return initialization;
   initializedBaseKey = nextKey;
-  initialization = post<void>({ type: "initialize", base }).then(() => undefined);
+  const transferredBytes = source.bytes.slice(0);
+  initialization = post<void>(
+    { type: "initialize", source: { ...source, bytes: transferredBytes } },
+    [transferredBytes],
+  ).then(() => undefined);
   try {
     await initialization;
   } catch (error) {
@@ -65,9 +69,9 @@ async function ensureInitialized(base: PublicShorttermSimulationBase) {
 }
 
 export async function summarizeStaticShorttermSimulation(
-  base: PublicShorttermSimulationBase,
+  source: StaticSimulationReplaySource,
   query: PublicSimulationQuery,
 ): Promise<PublicShorttermSimulationSummary> {
-  await ensureInitialized(base);
+  await ensureInitialized(source);
   return post<PublicShorttermSimulationSummary>({ type: "summarize", query });
 }
