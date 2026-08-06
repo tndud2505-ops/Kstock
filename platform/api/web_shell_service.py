@@ -42,7 +42,7 @@ from domains.execution.preclose_rerank_contract import (
     save_preclose_rerank_decision,
 )
 from domains.execution.kiwoom_session_port import KiwoomSessionPort, ensure_kiwoom_session_port
-from domains.execution.order_store_infra import OrderStore
+from domains.execution.order_store_infra import OrderStore, summarize_operational_orders
 from domains.longterm.execution_policy_domain import (
     SHORTTERM_STRATEGY_SCOPE,
     is_shortterm_owned,
@@ -2541,6 +2541,23 @@ def _safe_list_recent_orders(order_store: Any, limit: int = 1000) -> list[dict[s
     if not isinstance(rows, list):
         return []
     return [row for row in rows if isinstance(row, dict)]
+
+
+def _safe_list_orders_for_date(order_store: Any, date_prefix: str) -> list[dict[str, Any]]:
+    if order_store is None:
+        return []
+    if hasattr(order_store, "list_for_date"):
+        try:
+            rows = order_store.list_for_date(date_prefix)
+        except Exception:
+            rows = []
+        if isinstance(rows, list):
+            return [row for row in rows if isinstance(row, dict)]
+    return [
+        row
+        for row in _safe_list_recent_orders(order_store, 5000)
+        if str(row.get("ts") or "").startswith(date_prefix)
+    ]
 
 
 def _preclose_readiness_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -10607,11 +10624,7 @@ class WebShellService:
 
         current_positions = self.position_service.list_positions()
         today_prefix = _now_kst().date().isoformat()
-        orders_today = [
-            row
-            for row in _safe_list_recent_orders(self.order_store, 1000)
-            if str(row.get("ts") or "").startswith(today_prefix)
-        ]
+        orders_today = _safe_list_orders_for_date(self.order_store, today_prefix)
         regime_name = str(market_regime.name or "defensive")
         daily_buy_target_krw = float(market_regime.daily_new_buy_target_krw)
         daily_buy_cap_krw = float(market_regime.daily_new_buy_cap_krw)
@@ -11857,11 +11870,12 @@ class WebShellService:
         cycle_stall_context = _autotrade_cycle_stall_context(state)
         has_active_work = bool(positions or pending_orders)
         today_prefix = _now_kst().date().isoformat()
-        orders_today = [
-            row
-            for row in _safe_list_recent_orders(self.order_store, 1000)
-            if str(row.get("ts") or "").startswith(today_prefix)
-        ]
+        orders_today = _safe_list_orders_for_date(self.order_store, today_prefix)
+        operational_order_summary = summarize_operational_orders(orders_today, broker_mode=mode)
+        operational_order_summary["pending"] = max(
+            int(operational_order_summary.get("pending") or 0),
+            len(live_pending_orders),
+        )
         last_cycle_at = _parse_iso_datetime(state.get("last_cycle_at"))
         last_cycle_is_today = bool(
             last_cycle_at is not None
@@ -12323,6 +12337,7 @@ class WebShellService:
             "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
             "live_order_history_count": int(state.get("live_order_history_count", 0) or 0),
             "live_chejan_events_count": int(state.get("live_chejan_events_count", 0) or 0),
+            "operational_order_summary": operational_order_summary,
             "positions_open": len(positions),
             "orders_today_realized_pnl": round(self.order_store.realized_pnl_today(), 4),
             "buy_window_open": buy_window_open,

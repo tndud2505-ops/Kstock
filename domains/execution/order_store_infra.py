@@ -8,6 +8,71 @@ from common.json_store_utils import load_json_dict, save_json_dict
 
 _KST = timezone(timedelta(hours=9))
 _WORKING_STATUSES = {"SUBMITTED", "PARTIAL", "ACCEPTED"}
+_PRE_SUBMISSION_STATUSES = {
+    "PREVIEW_BLOCKED",
+    "LIVE_SUBMIT_BLOCKED",
+    "ORDER_NOT_AUTHORIZED",
+    "RISK_BLOCKED",
+    "BLOCKED",
+}
+
+
+def is_broker_order_record(row: dict[str, Any]) -> bool:
+    """Return true only for a broker-facing order, not a blocked intent row."""
+    status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
+    if status in _PRE_SUBMISSION_STATUSES or status.endswith("_BLOCKED"):
+        return False
+    order_no = str(row.get("order_no") or "").strip()
+    if order_no and order_no != "0000000":
+        return True
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    if metadata.get("submitted") is True or metadata.get("accepted") is True:
+        return True
+    broker_mode = str(row.get("broker_mode") or row.get("mode") or "").strip().lower()
+    return broker_mode == "real" and status in {
+        "SUBMITTED",
+        "PARTIAL",
+        "ACCEPTED",
+        "FILLED",
+        "REJECTED",
+        "CANCELLED",
+        "CANCELED",
+        "EXPIRED",
+    }
+
+
+def summarize_operational_orders(
+    rows: list[dict[str, Any]],
+    *,
+    broker_mode: str | None = None,
+) -> dict[str, int]:
+    target_mode = str(broker_mode or "").strip().lower()
+    scoped_rows = [
+        row
+        for row in rows
+        if not target_mode
+        or str(row.get("broker_mode") or row.get("mode") or "").strip().lower() == target_mode
+    ]
+    broker_rows = [row for row in scoped_rows if is_broker_order_record(row)]
+    summary = {
+        "record_total": len(scoped_rows),
+        "broker_order_total": len(broker_rows),
+        "filled": 0,
+        "pending": 0,
+        "rejected_or_failed": 0,
+        "blocked_attempts": len(scoped_rows) - len(broker_rows),
+    }
+    terminal_failures = {"REJECTED", "FAILED", "ERROR", "CANCELLED", "CANCELED", "EXPIRED"}
+    for row in broker_rows:
+        status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
+        remaining_qty = _to_float(row.get("remaining_qty")) or 0.0
+        if status in terminal_failures:
+            summary["rejected_or_failed"] += 1
+        elif bool(row.get("fill_pending")) or remaining_qty > 0 or status in _WORKING_STATUSES:
+            summary["pending"] += 1
+        elif status == "FILLED" or (_to_float(row.get("filled_qty")) or 0.0) > 0:
+            summary["filled"] += 1
+    return summary
 
 
 def _now_iso() -> str:
@@ -26,16 +91,33 @@ def _to_float(value: Any) -> float | None:
 class OrderStore:
     def __init__(self, path: str | Path = "cache/orders.json") -> None:
         self._path = Path(path)
+        self._cached_data: dict[str, Any] | None = None
+        self._cached_signature: tuple[int, int] | None = None
+
+    def _signature(self) -> tuple[int, int] | None:
+        try:
+            stat = self._path.stat()
+        except FileNotFoundError:
+            return None
+        return stat.st_mtime_ns, stat.st_size
 
     def _load(self) -> dict[str, Any]:
-        return load_json_dict(
+        signature = self._signature()
+        if self._cached_data is not None and signature == self._cached_signature:
+            return self._cached_data
+        loaded = load_json_dict(
             self._path,
             default={"orders": []},
             module_name="order_store",
         )
+        self._cached_data = loaded
+        self._cached_signature = self._signature()
+        return loaded
 
     def _save(self, data: dict[str, Any]) -> None:
         save_json_dict(self._path, data, module_name="order_store")
+        self._cached_data = data
+        self._cached_signature = self._signature()
 
     def _normalize_code(self, value: Any) -> str:
         text = str(value or "").strip().upper()
@@ -131,10 +213,20 @@ class OrderStore:
 
     def list_recent(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = self._load().get("orders", [])
-        return list(rows[-max(1, int(limit)):])
+        return [dict(row) for row in rows[-max(1, int(limit)):] if isinstance(row, dict)]
+
+    def list_for_date(self, date_prefix: str) -> list[dict[str, Any]]:
+        target = str(date_prefix or "").strip()
+        if not target:
+            return []
+        return [
+            dict(row)
+            for row in self._load().get("orders", [])
+            if isinstance(row, dict) and str(row.get("ts") or "").startswith(target)
+        ]
 
     def list_all(self) -> list[dict[str, Any]]:
-        return list(self._load().get("orders", []))
+        return [dict(row) for row in self._load().get("orders", []) if isinstance(row, dict)]
 
     def find_by_intent_idempotency_key(self, idempotency_key: str) -> dict[str, Any] | None:
         target = str(idempotency_key or "").strip()

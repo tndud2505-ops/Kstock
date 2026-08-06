@@ -432,6 +432,7 @@ def _run_stage(
 ) -> None:
     print(json.dumps({"stage": name, "command": command}, ensure_ascii=False), flush=True)
     started = datetime.now(timezone.utc).isoformat()
+    started_monotonic = time.monotonic()
     _append_stage_log(log_path, f"\n[{started}] START {name}\nCOMMAND {json.dumps(command, ensure_ascii=False)}\n")
     status["progress"] = {
         "progress": True,
@@ -504,7 +505,12 @@ def _run_stage(
             f"[{datetime.now(timezone.utc).isoformat()}] END {name} exit_code={return_code}\n"
             f"OUTPUT_TAIL\n{combined_output}\n",
         )
-        stage_payload = {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(), "exit_code": return_code}
+        stage_payload = {
+            "started_at": started,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "duration_seconds": round(time.monotonic() - started_monotonic, 3),
+            "exit_code": return_code,
+        }
         if combined_output:
             stage_payload["stdout_tail"] = combined_output
         status.setdefault("stages", {})[name] = stage_payload
@@ -533,7 +539,12 @@ def _run_stage(
             process.stdout.close()
         status.setdefault("stages", {}).setdefault(
             name,
-            {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat()},
+            {
+                "started_at": started,
+                "finished_at": datetime.now(timezone.utc).isoformat(),
+                "duration_seconds": round(time.monotonic() - started_monotonic, 3),
+                "exit_code": process.poll() if process is not None else None,
+            },
         )
         _write_status(status_path, status)
 

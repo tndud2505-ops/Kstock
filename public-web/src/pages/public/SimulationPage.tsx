@@ -920,7 +920,7 @@ export function SimulationPage() {
                       ) : null}
                       {data?.methodology.anomaly_history_mode !== "derived_unverified_scored" ? (
                         <p className="simulation-v2-score-note is-warning">
-                          선택 기간의 과거 공매도·대차 이력이 아직 검증 가능한 형태로 등록되지 않아, 현재 결과에는 이 감점이 적용되지 않습니다.
+                          공매도·대차 과거 이력 없음 · 감점 미적용
                         </p>
                       ) : null}
                     </section>
@@ -1138,7 +1138,7 @@ export function SimulationPage() {
               <p>
                 {data?.methodology.anomaly_history_mode === "derived_unverified_scored"
                   ? "종가 신호 다음 거래일 시가 진입·청산 · 공매도·대차 재구성 이력 반영 · 수수료·슬리피지 미반영"
-                  : "종가 신호 다음 거래일 시가 진입·청산 · 수수료·슬리피지 및 공매도·대차 과거치 미반영"}
+                  : "종가 신호 다음 거래일 시가 진입·청산 · 공매도·대차 과거 이력 없음 · 감점 미적용 · 수수료·슬리피지 미반영"}
               </p>
             </section>
           </>

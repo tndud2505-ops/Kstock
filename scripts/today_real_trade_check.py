@@ -167,13 +167,16 @@ def _is_real_order(row: dict[str, Any]) -> bool:
 
 
 def inspect_orders(rows: list[dict[str, Any]]) -> tuple[dict[str, int], list[str], list[str]]:
-    real_orders = [row for row in rows if _is_real_order(row)]
+    from domains.execution.order_store_infra import is_broker_order_record
+
+    real_orders = [row for row in rows if _is_real_order(row) and is_broker_order_record(row)]
     summary = {
         "total": len(rows),
         "real_total": len(real_orders),
         "filled": 0,
         "pending": 0,
         "rejected_or_failed": 0,
+        "blocked_attempts": len(rows) - len(real_orders),
     }
     blockers: list[str] = []
     warnings: list[str] = []
@@ -1016,12 +1019,27 @@ def build_report(
     blockers.extend(position_blockers)
     warnings.extend(position_warnings)
 
-    orders, order_error = _read_cache_rows(cache_path, "orders.json", "orders")
-    if order_error:
-        warnings.append(order_error)
-    order_summary, order_blockers, order_warnings = inspect_orders(orders)
-    blockers.extend(order_blockers)
-    warnings.extend(order_warnings)
+    operational_order_summary = (
+        state.get("operational_order_summary")
+        if isinstance(state.get("operational_order_summary"), dict)
+        else None
+    )
+    if operational_order_summary is not None:
+        order_summary = {
+            "total": int(operational_order_summary.get("record_total") or 0),
+            "real_total": int(operational_order_summary.get("broker_order_total") or 0),
+            "filled": int(operational_order_summary.get("filled") or 0),
+            "pending": int(operational_order_summary.get("pending") or 0),
+            "rejected_or_failed": int(operational_order_summary.get("rejected_or_failed") or 0),
+            "blocked_attempts": int(operational_order_summary.get("blocked_attempts") or 0),
+        }
+    else:
+        orders, order_error = _read_cache_rows(cache_path, "orders.json", "orders")
+        if order_error:
+            warnings.append(order_error)
+        order_summary, order_blockers, order_warnings = inspect_orders(orders)
+        blockers.extend(order_blockers)
+        warnings.extend(order_warnings)
 
     candidate_summary = summarize_candidates([])
     try:
@@ -1092,7 +1110,7 @@ def render_report(report: TradeReadinessReport) -> str:
             "",
             "Cache checks:",
             f"- positions: total={report.position_summary['total']} open={report.position_summary['open']} missing_risk={report.position_summary['missing_risk']}",
-            f"- real orders: total={report.order_summary['real_total']} filled={report.order_summary['filled']} pending={report.order_summary['pending']} rejected_or_failed={report.order_summary['rejected_or_failed']}",
+            f"- today's broker orders: total={report.order_summary['real_total']} filled={report.order_summary['filled']} pending={report.order_summary['pending']} rejected_or_failed={report.order_summary['rejected_or_failed']} blocked_attempts={report.order_summary.get('blocked_attempts', 0)}",
             "",
             "Candidate checks:",
             (

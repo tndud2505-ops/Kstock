@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -551,6 +552,10 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     ]
     positions = [common_settings.index(title) for title in group_titles]
     assert positions == sorted(positions)
+    assert "const [isOpen, setIsOpen] = useState(false);" in common_settings
+    assert '<details className="public-parameter-group">' in common_settings
+    assert '<details className="public-parameter-group" open>' not in common_settings
+    assert "각 그룹 합계는 100%로 자동 조정됩니다." in common_settings
 
     for token in (
         "PARAMETER_SCOPES",
@@ -560,9 +565,82 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
         'aria-label={`적용 화면:',
         "RS 원자료가 있으면 재계산하고",
         "공매도·대차 관측값이 있으면 감점을 적용하고",
-        "원자료가 없으면 현재 표시값을 유지합니다.",
+        "그룹 합계는 100%로 자동 조정됩니다.",
     ):
         assert token in common_settings
+
+
+def test_public_parameter_changes_reach_every_affected_screen_and_simulation_query() -> None:
+    common_store = (
+        ROOT / "ui-shared" / "utils" / "publicParameterSettings.ts"
+    ).read_text(encoding="utf-8")
+    scanner = (
+        ROOT / "public-web" / "src" / "pages" / "public" / "ScannerPage.tsx"
+    ).read_text(encoding="utf-8")
+    rs_workspace = (
+        ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+    ).read_text(encoding="utf-8")
+    anomaly_workspace = (
+        ROOT / "ui-shared" / "components" / "PublicAnomalyWorkspace.tsx"
+    ).read_text(encoding="utf-8")
+    simulation = (
+        ROOT / "public-web" / "src" / "pages" / "public" / "SimulationPage.tsx"
+    ).read_text(encoding="utf-8")
+
+    assert "PUBLIC_PARAMETER_SETTINGS_EVENT" in common_store
+    assert "announcePublicParameterSettingsChange" in common_store
+    assert "window.dispatchEvent(new Event(PUBLIC_PARAMETER_SETTINGS_EVENT))" in common_store
+
+    for screen in (scanner, rs_workspace, anomaly_workspace, simulation):
+        assert "PUBLIC_PARAMETER_SETTINGS_EVENT" in screen
+        assert "addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT" in screen
+
+    for token in (
+        "setCommittedRsSettings(sharedRsSettings)",
+        "setCommittedAnomalySettings(sharedAnomalySettings)",
+        "committedRsSettings",
+        "committedAnomalySettings",
+        "JSON.stringify(committedRsSettings)",
+        "JSON.stringify(committedAnomalySettings)",
+    ):
+        assert token in simulation
+    assert "공매도·대차 과거 이력 없음 · 감점 미적용" in simulation
+
+
+def test_public_parameter_weight_groups_rebalance_to_one_hundred_percent() -> None:
+    settings_path = ROOT / "ui-shared" / "utils" / "userScore.ts"
+    typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
+    script = f"""
+const fs = require("fs");
+const ts = require({json.dumps(str(typescript_path))});
+const source = fs.readFileSync({json.dumps(str(settings_path))}, "utf8");
+const compiled = ts.transpileModule(source, {{
+  compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
+}}).outputText;
+const moduleValue = {{ exports: {{}} }};
+new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
+const {{ rebalanceWeightMap: rebalance }} = moduleValue.exports;
+function assertGroup(group, expected, label) {{
+  const total = Object.values(group).reduce((sum, value) => sum + value, 0);
+  if (total !== 100) throw new Error(`${{label}} total was ${{total}}`);
+  if (JSON.stringify(group) !== JSON.stringify(expected)) {{
+    throw new Error(`${{label}} was ${{JSON.stringify(group)}}`);
+  }}
+}}
+assertGroup(rebalance({{ rs: 50, chart: 35, quality: 15 }}, "rs", 70), {{ rs: 70, chart: 21, quality: 9 }}, "main");
+assertGroup(rebalance({{ atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 }}, "atr", 50), {{ atr: 50, gap20: 17, gap60: 17, vol_ratio: 16 }}, "quality");
+assertGroup(rebalance({{ gapWeight: 70, similarityWeight: 30 }}, "gapWeight", 80), {{ gapWeight: 80, similarityWeight: 20 }}, "rs");
+assertGroup(rebalance({{ shortTodayWeight: 50, shortFiveDayWeight: 30, shortTwentyDayWeight: 20 }}, "shortTodayWeight", 70), {{ shortTodayWeight: 70, shortFiveDayWeight: 18, shortTwentyDayWeight: 12 }}, "period");
+assertGroup(rebalance({{ shortFlowWeight: 85, loanBalanceWeight: 15 }}, "shortFlowWeight", 60), {{ shortFlowWeight: 60, loanBalanceWeight: 40 }}, "composite");
+"""
+    completed = subprocess.run(
+        ["node", "-e", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:

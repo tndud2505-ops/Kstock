@@ -19,7 +19,11 @@ rollback policy. Trading meaning and strategy clocks belong in
 | `public-api` | Read-only public projections | Load broker credentials or execution services |
 
 `KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED=0` keeps the public scheduler
-from duplicating private trading events.
+from duplicating private trading events. `morning-pipeline` also overrides both
+`KIWOM_LINUX_PIPELINE_RUN_ON_START=0` and
+`KIWOM_LINUX_AUTOTRADE_RUN_ON_START=0`; a container recreation waits for the
+next 06:20/16:20 schedule instead of launching an expensive public replay at
+startup.
 
 ### Public weight-research schedule
 
@@ -235,6 +239,11 @@ Windows equivalent:
 The audit is a readiness and consistency report. It is not proof that an order
 was submitted or filled. Order proof requires a current journal row, broker
 order identifier, and reconciliation result from the same execution session.
+Pre-submission blocks such as `PREVIEW_BLOCKED`, `LIVE_SUBMIT_BLOCKED`, and
+`ORDER_NOT_AUTHORIZED` are reported separately and are never counted as broker
+orders or fills. Operational checks consume the API's date-scoped summary;
+the legacy JSON store is parsed once per unchanged file and reused in-process,
+while all records for the current date remain included in buy-budget checks.
 The harness prints only a compact secret-free operator summary by default.
 The complete JSON remains at the reported container path and the full command
 output remains at the reported host log path.
@@ -255,7 +264,11 @@ Deployment uses one of two explicit harness modes:
 `quick` is not a weaker safety mode. It skips unrelated service rebuilds and
 the full regression suite, but keeps credential, Compose, exact-commit, pause,
 health, reconciliation, and final-audit gates. A failed private deployment
-leaves the pause marker in place.
+leaves the pause marker in place. `activate-staged` uses the private audit
+scope: trading API/scheduler, account, journal, source commit, and brakes remain
+hard gates, while a separate public collection or Pages failure is a warning
+and cannot prevent the already staged trading runtime from being activated.
+The normal/full audit keeps those public findings critical.
 
 `stage-only` rebuilds and force-recreates all five Python runtimes because the
 public API, trading API, collection scheduler, public research scheduler, and
@@ -340,6 +353,11 @@ The first production `quick private --require-live-orders` run completed on
   guard, `SUBMITTING` ledger row, and 09:01-09:10 KST window
 - a real protective SELL attempt outside the 09:00-15:20 KST safety window
 - public bundle/data contract failure before deployment
+
+Every morning-pipeline stage records `started_at`, `finished_at`,
+`duration_seconds`, and `exit_code` in `tmp/linux_pipeline.last.json`. This is
+the capacity baseline for increasing the universe or replay window; weekly
+weight research keeps its separate per-combination timing artifact.
 
 ## Verification
 

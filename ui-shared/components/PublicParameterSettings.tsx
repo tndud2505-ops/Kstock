@@ -118,7 +118,7 @@ function ParameterGroup({
   children: ReactNode;
 }) {
   return (
-    <details className="public-parameter-group" open>
+    <details className="public-parameter-group">
       <summary>
         <span>
           <strong>{title}</strong>
@@ -205,7 +205,7 @@ export function PublicParameterSettings({
           <div className="public-parameter-settings-heading">
             <div>
               <strong>공통 기준</strong>
-              <p>관련 화면에 함께 전달됩니다. 원자료가 없으면 현재 표시값을 유지합니다.</p>
+              <p>관련 화면에 함께 전달됩니다. 각 그룹 합계는 100%로 자동 조정됩니다.</p>
             </div>
             <button type="button" className="public-parameter-settings-close" onClick={() => setIsOpen(false)}>
               닫기

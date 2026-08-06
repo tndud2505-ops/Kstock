@@ -1044,5 +1044,62 @@ class TodayRealTradeCheckTests(unittest.TestCase):
         self.assertIn("elevated logon task 'KIWOM Auto Prepare Elevated' is missing", " ".join(warnings))
 
 
+
+    def test_operational_order_summary_skips_full_history_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_dir = Path(temp_dir)
+            (cache_dir / "positions.json").write_text(json.dumps({"positions": []}), encoding="utf-8")
+            (cache_dir / "orders.json").write_text("{must not be read", encoding="utf-8")
+            report = today_real_trade_check.build_report(
+                base_url="http://example.test",
+                cache_dir=cache_dir,
+                http_request=lambda method, path, timeout: {
+                    "/health": {"ok": True},
+                    "/api/account/prepare": {"ok": True},
+                    "/api/account/auth-status": {
+                        "connected": True,
+                        "server_mode": "real",
+                        "auth_status": "ready",
+                        "resolved_account_no": "masked",
+                        "password_configured": True,
+                    },
+                    "/api/autotrade/state": {
+                        "mode": "real",
+                        "engine_state": "STOPPED",
+                        "start_available": True,
+                        "live_trading_available": True,
+                        "readiness": {"live_ready": True, "live_blockers": []},
+                        "operational_order_summary": {
+                            "record_total": 4,
+                            "broker_order_total": 1,
+                            "filled": 1,
+                            "pending": 0,
+                            "rejected_or_failed": 0,
+                            "blocked_attempts": 3,
+                        },
+                    },
+                }[path],
+            )
+        self.assertTrue(report.trade_available)
+        self.assertEqual(report.order_summary["real_total"], 1)
+        self.assertEqual(report.order_summary["blocked_attempts"], 3)
+        self.assertFalse(any("orders.json" in warning for warning in report.warnings))
+
+    def test_blocked_intents_are_not_reported_as_filled_broker_orders(self) -> None:
+        summary, blockers, warnings = today_real_trade_check.inspect_orders(
+            [
+                {"broker_mode": "real", "status": "PREVIEW_BLOCKED"},
+                {"broker_mode": "real", "status": "LIVE_SUBMIT_BLOCKED"},
+                {"broker_mode": "real", "status": "ORDER_NOT_AUTHORIZED"},
+                {"broker_mode": "real", "status": "FILLED", "filled_qty": 1},
+            ]
+        )
+        self.assertEqual(summary["real_total"], 1)
+        self.assertEqual(summary["filled"], 1)
+        self.assertEqual(summary["blocked_attempts"], 3)
+        self.assertEqual(blockers, [])
+        self.assertEqual(warnings, [])
+
+
 if __name__ == "__main__":
     unittest.main()

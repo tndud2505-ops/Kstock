@@ -56,6 +56,7 @@ if [[ "$EVENT" == "audit" ]]; then
     --project-root /app
     --public-api-base http://public-api:8100
     --trading-api-base http://trading-api:8200
+    --scope "${KSTOCK_AUDIT_SCOPE:-all}"
     --output "$STATUS_PATH"
   )
   if [[ "$DEPLOY" == "--require-live-orders" || "$LIVE_CHECK" == "--require-live-orders" ]]; then

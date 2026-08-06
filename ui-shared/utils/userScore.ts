@@ -48,6 +48,56 @@ export function normalizeWeightMap<T extends Record<string, number>>(weights: T)
   return Object.fromEntries(entries.map(([key, value]) => [key, (Math.max(0, value) / total) * 100])) as T;
 }
 
+/**
+ * Keep a percentage group at 100 while the user changes one member.
+ * The remaining members preserve their current relative proportions.
+ */
+export function rebalanceWeightMap<T extends Record<string, number>>(
+  weights: T,
+  changedKey: keyof T,
+  requestedValue: number,
+): T {
+  const keys = Object.keys(weights) as Array<keyof T>;
+  const normalized = normalizeWeightMap(weights);
+  const otherKeys = keys.filter((key) => key !== changedKey);
+  const safeRequestedValue = Number.isFinite(requestedValue)
+    ? requestedValue
+    : Number(normalized[changedKey] ?? 0);
+  const changedValue = Math.round(clampScore(safeRequestedValue));
+  const result = { ...normalized } as T;
+
+  if (otherKeys.length === 0) {
+    result[changedKey] = 100 as T[keyof T];
+    return result;
+  }
+
+  const remaining = 100 - changedValue;
+  const currentOtherTotal = otherKeys.reduce(
+    (sum, key) => sum + Math.max(0, Number(normalized[key] ?? 0)),
+    0,
+  );
+  const shares = otherKeys.map((key) => currentOtherTotal > 0
+    ? remaining * Math.max(0, Number(normalized[key] ?? 0)) / currentOtherTotal
+    : remaining / otherKeys.length);
+  let allocated = 0;
+  shares.forEach((share, index) => {
+    const value = Math.floor(share + Number.EPSILON);
+    result[otherKeys[index]] = value as T[keyof T];
+    allocated += value;
+  });
+
+  let remainder = remaining - allocated;
+  let remainderIndex = 0;
+  while (remainder > 0) {
+    const key = otherKeys[remainderIndex % otherKeys.length];
+    result[key] = (Number(result[key] ?? 0) + 1) as T[keyof T];
+    remainder -= 1;
+    remainderIndex += 1;
+  }
+  result[changedKey] = changedValue as T[keyof T];
+  return result;
+}
+
 export function normalizedWeightFractions<T extends Record<string, number>>(weights: T): Record<keyof T, number> {
   const normalized = normalizeWeightMap(weights);
   return Object.fromEntries(

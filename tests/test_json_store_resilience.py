@@ -9,10 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from common.debug_utils import append_jsonl_debug
+from common.json_store_utils import load_json_dict
 from scripts.cleanup_legacy_runtime_logs import cleanup_legacy_runtime_logs
 from scripts.search_runtime_events import search_runtime_events
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
-from domains.execution.order_store_infra import OrderStore
+from domains.execution.order_store_infra import OrderStore, summarize_operational_orders
 from domains.position.position_store_infra import PositionStore
 from shared.models import RecommendationRowData, RecommendationSnapshot, RecommendationWeights
 from storage.snapshot_store import load_snapshot_json, save_snapshot_json
@@ -267,6 +268,70 @@ class JsonStoreResilienceTests(unittest.TestCase):
             self.assertEqual(payload["engine_state"], "RUNNING")
             self.assertEqual(payload["mode"], "real")
             self.assertEqual(len(replace_calls), 2)
+
+
+
+    def test_order_store_caches_unchanged_json_and_separates_blocked_intents(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "orders.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "orders": [
+                            {"broker_mode": "real", "status": "PREVIEW_BLOCKED"},
+                            {"broker_mode": "real", "status": "LIVE_SUBMIT_BLOCKED"},
+                            {"broker_mode": "real", "status": "FILLED", "filled_qty": 1},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = OrderStore(path)
+            with patch("domains.execution.order_store_infra.load_json_dict", wraps=load_json_dict) as loader:
+                self.assertEqual(len(store.list_recent(10)), 3)
+                self.assertEqual(len(store.list_recent(10)), 3)
+            self.assertEqual(loader.call_count, 1)
+            summary = summarize_operational_orders(store.list_recent(10))
+            self.assertEqual(summary["record_total"], 3)
+            self.assertEqual(summary["broker_order_total"], 1)
+            self.assertEqual(summary["filled"], 1)
+            self.assertEqual(summary["blocked_attempts"], 2)
+
+    def test_order_store_lists_complete_date_without_recent_record_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "orders.json"
+            old_fill = {
+                "ts": "2026-08-06T09:01:00+09:00",
+                "broker_mode": "real",
+                "status": "FILLED",
+                "filled_qty": 1,
+            }
+            blocked = [
+                {
+                    "ts": "2026-08-06T09:02:00+09:00",
+                    "broker_mode": "real",
+                    "status": "PREVIEW_BLOCKED",
+                }
+                for _ in range(1100)
+            ]
+            previous_day = {
+                "ts": "2026-08-05T15:00:00+09:00",
+                "broker_mode": "real",
+                "status": "FILLED",
+                "filled_qty": 1,
+            }
+            path.write_text(
+                json.dumps({"orders": [previous_day, old_fill, *blocked]}),
+                encoding="utf-8",
+            )
+            store = OrderStore(path)
+
+            today = store.list_for_date("2026-08-06")
+
+            self.assertEqual(len(today), 1101)
+            self.assertEqual(summarize_operational_orders(today)["filled"], 1)
+            today[0]["status"] = "MUTATED"
+            self.assertEqual(store.list_for_date("2026-08-06")[0]["status"], "FILLED")
 
 
 if __name__ == "__main__":

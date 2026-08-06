@@ -165,6 +165,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             payload = json.loads(status_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["progress"]["processed"], 200)
             self.assertEqual(payload["progress"]["status"], "completed")
+            self.assertGreaterEqual(payload["stages"]["test_stage"]["duration_seconds"], 0)
             self.assertIn('"processed": 100', log_path.read_text(encoding="utf-8"))
 
     def test_runtime_validation_requires_official_rest_origin_and_deploy_token(self) -> None:

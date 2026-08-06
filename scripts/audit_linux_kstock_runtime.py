@@ -419,12 +419,15 @@ def build_report(
     max_public_age_hours: float,
     max_live_sync_age_minutes: float = 15.0,
     require_live_orders: bool = False,
+    audit_scope: str = "all",
     fetch: Callable[[str, int], Any] = _fetch_json,
     now: datetime | None = None,
     environment: Mapping[str, str] | None = None,
     git_probe: Callable[[Path], dict[str, Any]] = _git_summary,
     journal_probe: Callable[[Path, Mapping[str, str], datetime], dict[str, Any]] = _journal_summary,
 ) -> tuple[int, dict[str, Any]]:
+    if audit_scope not in {"all", "private"}:
+        raise ValueError("audit_scope must be all or private")
     current = (now or datetime.now(KST)).astimezone(KST)
     strategy_runtime_phase = _strategy_runtime_phase(current)
     runtime_environment = dict(os.environ if environment is None else environment)
@@ -512,10 +515,11 @@ def build_report(
 
     critical_failures: list[str] = []
     warnings: list[str] = []
+    public_lane_findings: list[str] = []
     if not public_scheduler_liveness["status_running"]:
-        critical_failures.append("scheduler_not_running")
+        public_lane_findings.append("scheduler_not_running")
     elif not public_scheduler_liveness["heartbeat_fresh"]:
-        critical_failures.append("scheduler_heartbeat_stale")
+        public_lane_findings.append("scheduler_heartbeat_stale")
     if not trading_scheduler_liveness["owner_matches"]:
         critical_failures.append("trading_scheduler_owner_invalid")
     if not trading_scheduler_liveness["status_running"]:
@@ -523,15 +527,19 @@ def build_report(
     elif not trading_scheduler_liveness["heartbeat_fresh"]:
         critical_failures.append("trading_scheduler_heartbeat_stale")
     if not public_api_ok:
-        critical_failures.append("public_api_unhealthy")
+        public_lane_findings.append("public_api_unhealthy")
     if not trading_api_ok:
         critical_failures.append("trading_api_unhealthy")
     if not (pipeline_ok or pipeline_running or recovery_active):
-        critical_failures.append("pipeline_not_healthy_or_recovering")
+        public_lane_findings.append("pipeline_not_healthy_or_recovering")
     if not site_ok:
-        critical_failures.append("public_site_snapshot_unavailable")
+        public_lane_findings.append("public_site_snapshot_unavailable")
     elif not site_fresh:
         warnings.append("public_site_snapshot_stale")
+    if audit_scope == "all":
+        critical_failures.extend(public_lane_findings)
+    else:
+        warnings.extend(public_lane_findings)
     if not public_deploy["proven"]:
         warnings.append("public_deploy_not_proven")
     elif not public_deploy["fresh"]:
@@ -932,6 +940,7 @@ def build_report(
     report = {
         "schema_version": 3,
         "generated_at": current.isoformat(timespec="seconds"),
+        "audit_scope": audit_scope,
         "verdict": "failed" if critical_failures else ("degraded" if warnings else "ok"),
         "critical_failures": critical_failures,
         "warnings": warnings,
@@ -1246,6 +1255,7 @@ def main() -> int:
     parser.add_argument("--max-public-age-hours", type=float, default=96.0)
     parser.add_argument("--max-live-sync-age-minutes", type=float, default=15.0)
     parser.add_argument("--require-live-orders", action="store_true")
+    parser.add_argument("--scope", choices=("all", "private"), default="all")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     exit_code, report = build_report(
@@ -1256,6 +1266,7 @@ def main() -> int:
         max_public_age_hours=max(1.0, args.max_public_age_hours),
         max_live_sync_age_minutes=max(1.0, args.max_live_sync_age_minutes),
         require_live_orders=args.require_live_orders,
+        audit_scope=args.scope,
     )
     body = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:

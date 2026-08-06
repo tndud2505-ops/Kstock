@@ -949,5 +949,36 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertEqual(result["session_status_counts"], {"REJECTED": 1, "SUBMITTED": 1})
 
 
+
+    def test_private_scope_downgrades_public_lane_failures(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+
+        def fetch(url: str, timeout: int):
+            del url, timeout
+            raise OSError("unreachable")
+
+        _, report = build_report(
+            project_root=root,
+            public_api_base="http://public",
+            trading_api_base="http://trading",
+            public_origin="https://site",
+            max_public_age_hours=96,
+            audit_scope="private",
+            fetch=fetch,
+            now=datetime(2026, 7, 22, 2, 0, tzinfo=timezone.utc),
+        )
+
+        for finding in (
+            "scheduler_not_running",
+            "public_api_unhealthy",
+            "pipeline_not_healthy_or_recovering",
+            "public_site_snapshot_unavailable",
+        ):
+            self.assertNotIn(finding, report["critical_failures"])
+            self.assertIn(finding, report["warnings"])
+        self.assertEqual(report["audit_scope"], "private")
+
+
 if __name__ == "__main__":
     unittest.main()

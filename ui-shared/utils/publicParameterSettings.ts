@@ -17,12 +17,12 @@ import {
 import {
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
+  rebalanceWeightMap,
   readSharedUserScoreState,
   writeSharedUserScoreState,
 } from "./userScore";
 import type {
   PublicQualityDetailWeights,
-  PublicUserScoreState,
   PublicUserScoreWeights,
 } from "../types/publicSignals";
 import type { PublicParameterDefaults } from "../types/publicParameters";
@@ -54,25 +54,6 @@ function announcePublicParameterSettingsChange() {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(PUBLIC_PARAMETER_SETTINGS_EVENT));
   }
-}
-
-function writeUserScoreSettings(
-  current: PublicUserScoreState,
-  patch: PublicParameterSettingsPatch,
-) {
-  const hasScorePatch = patch.mainWeights || patch.qualityWeights;
-  writeSharedUserScoreState({
-    ...current,
-    ...(hasScorePatch ? { preset: "custom", customActive: true } : {}),
-    mainWeights: {
-      ...current.mainWeights,
-      ...patch.mainWeights,
-    },
-    qualityWeights: {
-      ...current.qualityWeights,
-      ...patch.qualityWeights,
-    },
-  });
 }
 
 function hasStoredRsSettings() {
@@ -127,6 +108,19 @@ export function readPublicParameterSettings(
   };
 }
 
+function rebalancePatchedWeights<T extends Record<string, number>>(
+  current: T,
+  patch: Partial<T> | undefined,
+): T {
+  const entries = Object.entries(patch || {}).filter(([, value]) => (
+    typeof value === "number" && Number.isFinite(value)
+  )) as Array<[keyof T, number]>;
+  return entries.reduce(
+    (next, [key, value]) => rebalanceWeightMap(next, key, value),
+    current,
+  );
+}
+
 export function updatePublicParameterSettings(
   patch: PublicParameterSettingsPatch,
   defaults: PublicParameterSettings = DEFAULT_PUBLIC_PARAMETER_SETTINGS,
@@ -134,27 +128,63 @@ export function updatePublicParameterSettings(
 ): PublicParameterSettings {
   const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
   const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
+  const nextMainWeights = rebalancePatchedWeights(currentSettings.mainWeights, patch.mainWeights);
+  const nextQualityWeights = rebalancePatchedWeights(currentSettings.qualityWeights, patch.qualityWeights);
+  const nextRsWeights = rebalancePatchedWeights(
+    {
+      gapWeight: currentSettings.rs.gapWeight,
+      similarityWeight: currentSettings.rs.similarityWeight,
+    },
+    {
+      gapWeight: patch.rs?.gapWeight,
+      similarityWeight: patch.rs?.similarityWeight,
+    },
+  );
+  const nextPeriodWeights = rebalancePatchedWeights(
+    {
+      shortTodayWeight: currentSettings.anomaly.shortTodayWeight,
+      shortFiveDayWeight: currentSettings.anomaly.shortFiveDayWeight,
+      shortTwentyDayWeight: currentSettings.anomaly.shortTwentyDayWeight,
+    },
+    {
+      shortTodayWeight: patch.anomaly?.shortTodayWeight,
+      shortFiveDayWeight: patch.anomaly?.shortFiveDayWeight,
+      shortTwentyDayWeight: patch.anomaly?.shortTwentyDayWeight,
+    },
+  );
+  const nextCompositeWeights = rebalancePatchedWeights(
+    {
+      shortFlowWeight: currentSettings.anomaly.shortFlowWeight,
+      loanBalanceWeight: currentSettings.anomaly.loanBalanceWeight,
+    },
+    {
+      shortFlowWeight: patch.anomaly?.shortFlowWeight,
+      loanBalanceWeight: patch.anomaly?.loanBalanceWeight,
+    },
+  );
   try {
     if (patch.rs) {
       writeSharedRsScoreSettings({
         ...currentSettings.rs,
         ...patch.rs,
+        ...nextRsWeights,
       });
     }
     if (patch.mainWeights || patch.qualityWeights) {
-      writeUserScoreSettings(
-        {
-          ...currentUserScore,
-          mainWeights: currentSettings.mainWeights,
-          qualityWeights: currentSettings.qualityWeights,
-        },
-        patch,
-      );
+      writeSharedUserScoreState({
+        ...currentUserScore,
+        preset: "custom",
+        customActive: true,
+        mainWeights: nextMainWeights,
+        qualityWeights: nextQualityWeights,
+      });
     }
     if (patch.anomaly) {
       writeAnomalySimulationSettings({
         ...currentSettings.anomaly,
         ...patch.anomaly,
+        ...nextPeriodWeights,
+        ...nextCompositeWeights,
       }, profileFingerprint);
     }
   } finally {

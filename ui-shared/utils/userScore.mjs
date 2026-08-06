@@ -35,6 +35,48 @@ export function normalizeWeightMap(weights) {
   return Object.fromEntries(entries.map(([key, value]) => [key, (Math.max(0, value) / total) * 100]));
 }
 
+export function rebalanceWeightMap(weights, changedKey, requestedValue) {
+  const keys = Object.keys(weights);
+  const normalized = normalizeWeightMap(weights);
+  const otherKeys = keys.filter((key) => key !== changedKey);
+  const safeRequestedValue = Number.isFinite(requestedValue)
+    ? requestedValue
+    : Number(normalized[changedKey] ?? 0);
+  const changedValue = Math.round(clampScore(safeRequestedValue));
+  const result = { ...normalized };
+
+  if (otherKeys.length === 0) {
+    result[changedKey] = 100;
+    return result;
+  }
+
+  const remaining = 100 - changedValue;
+  const currentOtherTotal = otherKeys.reduce(
+    (sum, key) => sum + Math.max(0, Number(normalized[key] ?? 0)),
+    0,
+  );
+  const shares = otherKeys.map((key) => currentOtherTotal > 0
+    ? remaining * Math.max(0, Number(normalized[key] ?? 0)) / currentOtherTotal
+    : remaining / otherKeys.length);
+  let allocated = 0;
+  shares.forEach((share, index) => {
+    const value = Math.floor(share + Number.EPSILON);
+    result[otherKeys[index]] = value;
+    allocated += value;
+  });
+
+  let remainder = remaining - allocated;
+  let remainderIndex = 0;
+  while (remainder > 0) {
+    const key = otherKeys[remainderIndex % otherKeys.length];
+    result[key] = Number(result[key] ?? 0) + 1;
+    remainder -= 1;
+    remainderIndex += 1;
+  }
+  result[changedKey] = changedValue;
+  return result;
+}
+
 export function normalizedWeightFractions(weights) {
   const normalized = normalizeWeightMap(weights);
   return Object.fromEntries(Object.entries(normalized).map(([key, value]) => [key, value / 100]));

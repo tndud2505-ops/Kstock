@@ -67,6 +67,8 @@ if (Math.abs(periodTotal - 100) > 0.001) throw new Error(`period total was ${{pe
 if (Math.abs(compositeTotal - 100) > 0.001) throw new Error(`composite total was ${{compositeTotal}}`);
 const appliedPenalty = penalty({{ short_trade_ratio: 40, short_trade_ratio_5d: 40, short_trade_ratio_20d: 40, loan_change_5d_pct: 50 }}, {{ ...defaults, maxPenalty: 2 }});
 if (appliedPenalty !== 2) throw new Error(`penalty was ${{appliedPenalty}}`);
+const missingPenalty = penalty({{}}, {{ ...defaults, maxPenalty: 2 }});
+if (missingPenalty !== null) throw new Error(`missing raw data must not apply a penalty: ${{missingPenalty}}`);
 """
     completed = subprocess.run(
         ["node", "-e", script],
