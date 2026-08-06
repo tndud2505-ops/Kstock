@@ -51,6 +51,9 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
 }
 _KST = ZoneInfo("Asia/Seoul")
 _SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
+_WEIGHT_GRID_ENDPOINT = "/api/simulation/shortterm/weight-grid?window=3m"
+_WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
+_WEIGHT_GRID_INTERNAL_SOURCE = "cache:public_shortterm_weight_grid_3m"
 
 
 def _load_internal_simulation_replay_base(project_root: Path) -> dict[str, Any]:
@@ -75,6 +78,41 @@ def _load_internal_simulation_replay_base(project_root: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise RuntimeError("public simulation replay projector returned an invalid payload")
     return payload
+
+
+def _weight_grid_cache_path(project_root: Path) -> Path:
+    return project_root / "cache" / _WEIGHT_GRID_CACHE_NAME
+
+
+def _load_cached_weight_grid(project_root: Path) -> dict[str, Any]:
+    path = _weight_grid_cache_path(project_root)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"candidate weight grid cache is missing: {path}") from exc
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"candidate weight grid cache is invalid: {path}") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"candidate weight grid cache is invalid: {path}")
+    return payload
+
+
+def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int) -> dict[str, Any]:
+    payload = _fetch_json(api_base, _WEIGHT_GRID_ENDPOINT, max(timeout, 1800))
+    if not isinstance(payload, dict) or payload.get("window") != "3m":
+        raise RuntimeError("candidate weight grid API returned an invalid payload")
+    path = _weight_grid_cache_path(project_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {"ok": True, "source": _WEIGHT_GRID_ENDPOINT, "output": str(path)}
 
 
 def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[str, Any] | None:
@@ -515,6 +553,7 @@ def export_bundle(
     progress_every: int,
     allow_in_place_fallback: bool,
     simulation_replay_loader: Callable[[], Any] | None = None,
+    weight_grid_loader: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc).isoformat()
     data_root = project_root / "public-web" / "public" / "data"
@@ -536,8 +575,10 @@ def export_bundle(
                 f"scan row count mismatch: actual={len(rows)} expected_max={expected_stock_count} min={min_scan_rows}"
             )
         expected_universe_codes = {str(row.get("code") or "") for row in rows}
-        weight_grid_endpoint = "/api/simulation/shortterm/weight-grid?window=3m"
-        weight_grid = _fetch_json(api_base, weight_grid_endpoint, max(timeout, 1800))
+        load_weight_grid = weight_grid_loader or (
+            lambda: _load_cached_weight_grid(project_root)
+        )
+        weight_grid = load_weight_grid()
         candidate_weight_policy = _build_candidate_weight_policy(
             weight_grid,
             expected_universe_codes=expected_universe_codes,
@@ -567,7 +608,7 @@ def export_bundle(
         }
         exported: list[dict[str, Any]] = [
             {
-                "path": weight_grid_endpoint,
+                "path": _WEIGHT_GRID_INTERNAL_SOURCE,
                 "output": "data/candidate-weight-policy.json",
                 "bytes": weight_policy_path.stat().st_size,
             },
@@ -1038,6 +1079,11 @@ def main() -> int:
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
+        "--prepare-weight-grid-cache-only",
+        action="store_true",
+        help="Compute and persist the scheduled weight-grid artifact, then exit.",
+    )
+    parser.add_argument(
         "--snapshot-retries",
         type=int,
         default=1,
@@ -1049,6 +1095,18 @@ def main() -> int:
         help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
     )
     args = parser.parse_args()
+    if args.prepare_weight_grid_cache_only:
+        try:
+            result = refresh_weight_grid_cache(
+                project_root=args.project_root.resolve(),
+                api_base=args.api_base,
+                timeout=args.timeout,
+            )
+        except (RuntimeError, OSError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if int(args.expected_stock_count) <= 0:
         parser.error("--expected-stock-count must be the positive count resolved from the active scanner snapshot")
     if int(args.stock_detail_limit) <= 0:

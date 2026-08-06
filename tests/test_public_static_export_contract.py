@@ -972,7 +972,6 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         },
         "/api/anomaly/summary": _anomaly_fixture(),
         "/api/simulation/shortterm/summary": simulation_summary,
-        "/api/simulation/shortterm/weight-grid": _weight_grid_fixture(scanned_at, codes),
         "/api/longterm/summary": {
             "snapshot_scanned_at": scanned_at,
             "freshness_status": "fresh",
@@ -1034,6 +1033,10 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         cache_path.write_bytes(b"fixture")
     replay_fixture_path = tmp_path / "cache" / "public_replay_fixture.json"
     _write_json(replay_fixture_path, simulation_base)
+    _write_json(
+        tmp_path / "cache" / "public_shortterm_weight_grid_3m.json",
+        _weight_grid_fixture(scanned_at, codes),
+    )
     replay_module_path = tmp_path / "platform" / "api" / "public_api.py"
     replay_module_path.parent.mkdir(parents=True, exist_ok=True)
     replay_module_path.write_text(
@@ -1170,12 +1173,6 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             return {"snapshot": {"collected_at": scanned_at}}
         if endpoint.startswith("/api/simulation/shortterm/summary?"):
             return simulation_summary
-        if endpoint == "/api/simulation/shortterm/weight-grid?window=3m":
-            return _weight_grid_fixture(
-                scanned_at,
-                codes,
-                anomaly_history_mode=anomaly_history_mode,
-            )
 
         if endpoint == "/api/longterm/summary":
             return {"snapshot_scanned_at": scanned_at, "candidates": [{"code": "000001"}]}
@@ -1206,6 +1203,11 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             progress_every=1,
             allow_in_place_fallback=False,
             simulation_replay_loader=lambda: simulation_base,
+            weight_grid_loader=lambda: _weight_grid_fixture(
+                scanned_at,
+                codes,
+                anomaly_history_mode=anomaly_history_mode,
+            ),
         )
     finally:
         module._fetch_json = original_fetch
@@ -1302,6 +1304,35 @@ def test_candidate_weight_policy_reweights_and_reranks_the_shared_scan() -> None
     else:
         raise AssertionError("candidate-policy score drift was not rejected")
 
+
+def test_weight_grid_cache_is_precomputed_and_loaded_without_export_api_call(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("public_static_weight_grid_cache_test", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at = _iso_now()
+    codes = ("000001", "000002")
+    payload = _weight_grid_fixture(scanned_at, codes)
+    calls: list[str] = []
+
+    def fake_fetch(_base: str, endpoint: str, _timeout: int):
+        calls.append(endpoint)
+        return payload
+
+    original_fetch = module._fetch_json
+    module._fetch_json = fake_fetch
+    try:
+        result = module.refresh_weight_grid_cache(
+            project_root=tmp_path,
+            api_base="http://public-api.test",
+            timeout=1,
+        )
+    finally:
+        module._fetch_json = original_fetch
+
+    assert result["ok"] is True
+    assert calls == ["/api/simulation/shortterm/weight-grid?window=3m"]
+    assert module._load_cached_weight_grid(tmp_path) == payload
 
 def test_public_research_weight_grid_is_stable_and_complete() -> None:
     spec = importlib.util.spec_from_file_location(
@@ -1461,8 +1492,6 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             return {"snapshot": {"collected_at": scanned_at}}
         if endpoint.startswith("/api/simulation/shortterm/summary?"):
             return _simulation_summary_fixture(scanned_at, codes)
-        if endpoint == "/api/simulation/shortterm/weight-grid?window=3m":
-            return _weight_grid_fixture(scanned_at, codes)
 
         if endpoint == "/api/longterm/summary":
             return {"snapshot_scanned_at": scanned_at, "candidates": []}
@@ -1493,6 +1522,7 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             progress_every=1,
             allow_in_place_fallback=False,
             simulation_replay_loader=lambda: _simulation_base_fixture(scanned_at, codes),
+            weight_grid_loader=lambda: _weight_grid_fixture(scanned_at, codes),
         )
     finally:
         module._fetch_json = original_fetch
