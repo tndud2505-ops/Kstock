@@ -973,7 +973,6 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         "/api/anomaly/summary": _anomaly_fixture(),
         "/api/simulation/shortterm/summary": simulation_summary,
         "/api/simulation/shortterm/weight-grid": _weight_grid_fixture(scanned_at, codes),
-        "/api/simulation/shortterm/replay-base": simulation_base,
         "/api/longterm/summary": {
             "snapshot_scanned_at": scanned_at,
             "freshness_status": "fresh",
@@ -1033,6 +1032,17 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         cache_path = tmp_path / "cache" / "daily" / f"{code}.pkl"
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_bytes(b"fixture")
+    replay_fixture_path = tmp_path / "cache" / "public_replay_fixture.json"
+    _write_json(replay_fixture_path, simulation_base)
+    replay_module_path = tmp_path / "platform" / "api" / "public_api.py"
+    replay_module_path.parent.mkdir(parents=True, exist_ok=True)
+    replay_module_path.write_text(
+        "import json\n"
+        "from pathlib import Path\n"
+        "def _public_shortterm_simulation_replay_base_payload():\n"
+        "    return json.loads((Path(__file__).resolve().parents[2] / 'cache' / 'public_replay_fixture.json').read_text(encoding='utf-8'))\n",
+        encoding="utf-8",
+    )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -1166,8 +1176,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
                 codes,
                 anomaly_history_mode=anomaly_history_mode,
             )
-        if endpoint == "/api/simulation/shortterm/replay-base":
-            return simulation_base
+
         if endpoint == "/api/longterm/summary":
             return {"snapshot_scanned_at": scanned_at, "candidates": [{"code": "000001"}]}
         if endpoint in {"/api/longterm/taxonomy", "/api/longterm/theme-map", "/api/longterm/evidence"}:
@@ -1196,6 +1205,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             max_workers=1,
             progress_every=1,
             allow_in_place_fallback=False,
+            simulation_replay_loader=lambda: simulation_base,
         )
     finally:
         module._fetch_json = original_fetch
@@ -1206,7 +1216,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     assert replay_path.is_file()
     assert hashlib.sha256(replay_path.read_bytes()).hexdigest() == replay_descriptor["sha256"]
     assert any(
-        item["path"] == "/api/simulation/shortterm/replay-base"
+        item["path"] == "internal:public_shortterm_simulation_replay_base"
         for item in result["manifest"]["exports"]
     )
     candidate_policy = result["manifest"]["candidate_weight_policy"]
@@ -1453,8 +1463,7 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             return _simulation_summary_fixture(scanned_at, codes)
         if endpoint == "/api/simulation/shortterm/weight-grid?window=3m":
             return _weight_grid_fixture(scanned_at, codes)
-        if endpoint == "/api/simulation/shortterm/replay-base":
-            return _simulation_base_fixture(scanned_at, codes)
+
         if endpoint == "/api/longterm/summary":
             return {"snapshot_scanned_at": scanned_at, "candidates": []}
         if endpoint in {"/api/longterm/taxonomy", "/api/longterm/theme-map", "/api/longterm/evidence"}:
@@ -1483,6 +1492,7 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             max_workers=2,
             progress_every=1,
             allow_in_place_fallback=False,
+            simulation_replay_loader=lambda: _simulation_base_fixture(scanned_at, codes),
         )
     finally:
         module._fetch_json = original_fetch

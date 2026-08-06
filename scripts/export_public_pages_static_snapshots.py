@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import errno
 import json
@@ -19,7 +20,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -49,6 +50,31 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "derived_unverified_scored",
 }
 _KST = ZoneInfo("Asia/Seoul")
+_SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
+
+
+def _load_internal_simulation_replay_base(project_root: Path) -> dict[str, Any]:
+    """Load the allowlisted replay projection without exposing a public route."""
+    public_api_path = project_root / "platform" / "api" / "public_api.py"
+    if not public_api_path.is_file():
+        raise RuntimeError(f"public API module is missing: {public_api_path}")
+    module_name = f"kiwom_public_replay_export_{uuid.uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(module_name, public_api_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"public API module could not be loaded: {public_api_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+        loader = getattr(module, "_public_shortterm_simulation_replay_base_payload", None)
+        if not callable(loader):
+            raise RuntimeError("public simulation replay projector is missing")
+        payload = loader()
+    finally:
+        sys.modules.pop(module_name, None)
+    if not isinstance(payload, dict):
+        raise RuntimeError("public simulation replay projector returned an invalid payload")
+    return payload
 
 
 def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[str, Any] | None:
@@ -488,6 +514,7 @@ def export_bundle(
     max_workers: int,
     progress_every: int,
     allow_in_place_fallback: bool,
+    simulation_replay_loader: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc).isoformat()
     data_root = project_root / "public-web" / "public" / "data"
@@ -571,12 +598,10 @@ def export_bundle(
                 "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
             }
         )
-        simulation_replay_endpoint = "/api/simulation/shortterm/replay-base"
-        simulation_replay = _fetch_json(
-            api_base,
-            simulation_replay_endpoint,
-            max(timeout, 1800),
+        replay_loader = simulation_replay_loader or (
+            lambda: _load_internal_simulation_replay_base(project_root)
         )
+        simulation_replay = replay_loader()
         if not isinstance(simulation_replay, dict):
             raise RuntimeError("public simulation replay base is missing")
         replay_meta = simulation_replay.get("meta")
@@ -616,7 +641,7 @@ def export_bundle(
         )
         exported.append(
             {
-                "path": simulation_replay_endpoint,
+                "path": _SIMULATION_REPLAY_INTERNAL_SOURCE,
                 "output": replay_descriptor["path"],
                 "bytes": replay_descriptor["bytes"],
                 "sha256": replay_descriptor["sha256"],
