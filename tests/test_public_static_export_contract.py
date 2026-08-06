@@ -1031,20 +1031,13 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         cache_path = tmp_path / "cache" / "daily" / f"{code}.pkl"
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_bytes(b"fixture")
-    replay_fixture_path = tmp_path / "cache" / "public_replay_fixture.json"
-    _write_json(replay_fixture_path, simulation_base)
+    _write_json(
+        tmp_path / "cache" / "public_shortterm_simulation_replay_export.json",
+        simulation_base,
+    )
     _write_json(
         tmp_path / "cache" / "public_shortterm_weight_grid_3m.json",
         _weight_grid_fixture(scanned_at, codes),
-    )
-    replay_module_path = tmp_path / "platform" / "api" / "public_api.py"
-    replay_module_path.parent.mkdir(parents=True, exist_ok=True)
-    replay_module_path.write_text(
-        "import json\n"
-        "from pathlib import Path\n"
-        "def _public_shortterm_simulation_replay_base_payload():\n"
-        "    return json.loads((Path(__file__).resolve().parents[2] / 'cache' / 'public_replay_fixture.json').read_text(encoding='utf-8'))\n",
-        encoding="utf-8",
     )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)

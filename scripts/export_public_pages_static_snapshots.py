@@ -51,17 +51,36 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
 }
 _KST = ZoneInfo("Asia/Seoul")
 _SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
+_SIMULATION_REPLAY_CACHE_NAME = "public_shortterm_simulation_replay_export.json"
 _WEIGHT_GRID_ENDPOINT = "/api/simulation/shortterm/weight-grid?window=3m"
 _WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
 _WEIGHT_GRID_INTERNAL_SOURCE = "cache:public_shortterm_weight_grid_3m"
 
 
+def _simulation_replay_cache_path(project_root: Path) -> Path:
+    return project_root / "cache" / _SIMULATION_REPLAY_CACHE_NAME
+
+
 def _load_internal_simulation_replay_base(project_root: Path) -> dict[str, Any]:
-    """Load the allowlisted replay projection without exposing a public route."""
+    """Load the scheduled allowlisted replay artifact without recomputing it."""
+    path = _simulation_replay_cache_path(project_root)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"public simulation replay cache is missing: {path}") from exc
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"public simulation replay cache is invalid: {path}") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"public simulation replay cache is invalid: {path}")
+    return payload
+
+
+def prepare_simulation_replay_cache(*, project_root: Path) -> dict[str, Any]:
+    """Compute the replay during the scheduled research stage, then seal it."""
     public_api_path = project_root / "platform" / "api" / "public_api.py"
     if not public_api_path.is_file():
         raise RuntimeError(f"public API module is missing: {public_api_path}")
-    module_name = f"kiwom_public_replay_export_{uuid.uuid4().hex}"
+    module_name = f"kiwom_public_replay_prepare_{uuid.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, public_api_path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"public API module could not be loaded: {public_api_path}")
@@ -77,7 +96,18 @@ def _load_internal_simulation_replay_base(project_root: Path) -> dict[str, Any]:
         sys.modules.pop(module_name, None)
     if not isinstance(payload, dict):
         raise RuntimeError("public simulation replay projector returned an invalid payload")
-    return payload
+    path = _simulation_replay_cache_path(project_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {"ok": True, "source": _SIMULATION_REPLAY_INTERNAL_SOURCE, "output": str(path)}
 
 
 def _weight_grid_cache_path(project_root: Path) -> Path:
@@ -1084,6 +1114,11 @@ def main() -> int:
         help="Compute and persist the scheduled weight-grid artifact, then exit.",
     )
     parser.add_argument(
+        "--prepare-simulation-replay-cache-only",
+        action="store_true",
+        help="Compute and persist the scheduled 1y replay artifact, then exit.",
+    )
+    parser.add_argument(
         "--snapshot-retries",
         type=int,
         default=1,
@@ -1095,6 +1130,16 @@ def main() -> int:
         help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
     )
     args = parser.parse_args()
+    if args.prepare_simulation_replay_cache_only:
+        try:
+            result = prepare_simulation_replay_cache(
+                project_root=args.project_root.resolve(),
+            )
+        except (RuntimeError, OSError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if args.prepare_weight_grid_cache_only:
         try:
             result = refresh_weight_grid_cache(

@@ -615,6 +615,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "rest_anomaly_core",
         "longterm_research",
         "public_weight_grid_cache",
+        "public_simulation_replay_cache",
         "public_static_export",
     ]
 
@@ -905,6 +906,16 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             "--timeout",
                             str(stage_timeout_seconds),
                             "--prepare-weight-grid-cache-only",
+                        ],
+                    ),
+                    (
+                        "public_simulation_replay_cache",
+                        [
+                            python,
+                            script("export_public_pages_static_snapshots.py"),
+                            "--project-root",
+                            str(project_root),
+                            "--prepare-simulation-replay-cache-only",
                         ],
                     ),
                     (

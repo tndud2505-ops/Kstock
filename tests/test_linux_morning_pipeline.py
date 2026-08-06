@@ -257,6 +257,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "rest_anomaly_core",
                     "longterm_research",
                     "public_weight_grid_cache",
+                    "public_simulation_replay_cache",
                     "public_static_export",
                     "public_source_quality",
                     "public_release_receipt_write",
