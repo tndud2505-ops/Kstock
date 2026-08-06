@@ -2,9 +2,6 @@
 # This image intentionally excludes the Windows-only Kiwoom OpenAPI/COM stack.
 FROM node:22-bookworm-slim
 
-ARG KSTOCK_SOURCE_COMMIT=unknown
-LABEL org.opencontainers.image.revision="${KSTOCK_SOURCE_COMMIT}"
-
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -44,6 +41,8 @@ RUN cd public-web && npm ci --no-audit --no-fund
 
 COPY . .
 
+ARG KSTOCK_SOURCE_COMMIT=unknown
+LABEL org.opencontainers.image.revision="${KSTOCK_SOURCE_COMMIT}"
 RUN install -d /opt/kstock \
     && printf '%s\n' "$KSTOCK_SOURCE_COMMIT" > /opt/kstock/source-commit
 

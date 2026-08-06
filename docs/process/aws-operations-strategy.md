@@ -79,6 +79,10 @@ intentional immediate retry after the underlying failure has been fixed.
   images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
   the deploy log records before/after Docker usage, reclaimed disk bytes, and
   cleanup duration. Running container images are never force-removed.
+- The immutable source revision label is applied after dependency installation
+  in the Dockerfile. A source commit change must rebuild copied application
+  code and the receipt, but must not invalidate apt, pip, or npm dependency
+  layers.
 - A full-universe replay larger than 24 MiB is deterministically gzip-packaged
   as one hashed artifact before upload. Cache-only release first verifies the
   prior sealed tree, atomically swaps only the packaged tree, writes a new

@@ -284,6 +284,14 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             'LABEL org.opencontainers.image.revision="${KSTOCK_SOURCE_COMMIT}"',
             dockerfile,
         )
+        self.assertGreater(
+            dockerfile.index("ARG KSTOCK_SOURCE_COMMIT=unknown"),
+            dockerfile.index("RUN cd public-web && npm ci --no-audit --no-fund"),
+        )
+        self.assertGreater(
+            dockerfile.index('LABEL org.opencontainers.image.revision="${KSTOCK_SOURCE_COMMIT}"'),
+            dockerfile.index("COPY . ."),
+        )
         self.assertIn('/opt/kstock/source-commit', dockerfile)
         self.assertNotIn('/app/.kstock-source-commit', dockerfile)
         self.assertNotIn('/app/.kstock-source-commit', content)

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -59,7 +60,11 @@ def _static_files(data_root: Path) -> list[Path]:
     return files
 
 
-def build_receipt(data_root: Path) -> dict[str, Any]:
+def build_receipt(
+    data_root: Path,
+    *,
+    allow_oversized_legacy_replay: bool = False,
+) -> dict[str, Any]:
     root = data_root.resolve()
     scan = _read_json(root / "scan-snapshot.json")
     rows = scan.get("rows") if isinstance(scan, dict) else None
@@ -143,7 +148,11 @@ def build_receipt(data_root: Path) -> dict[str, Any]:
     for path in files:
         relative = path.relative_to(root).as_posix()
         size = path.stat().st_size
-        if size > PUBLIC_ARTIFACT_MAX_BYTES:
+        legacy_replay_allowed = bool(
+            allow_oversized_legacy_replay
+            and re.fullmatch(r"simulation/shortterm-replay-[0-9a-f]{16}\.json", relative)
+        )
+        if size > PUBLIC_ARTIFACT_MAX_BYTES and not legacy_replay_allowed:
             raise RuntimeError(
                 "static release artifact exceeds the Cloudflare Pages per-file limit: "
                 f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"
@@ -174,11 +183,19 @@ def write_receipt(data_root: Path, receipt_path: Path) -> dict[str, Any]:
     return payload
 
 
-def verify_receipt(data_root: Path, receipt_path: Path) -> dict[str, Any]:
+def verify_receipt(
+    data_root: Path,
+    receipt_path: Path,
+    *,
+    allow_oversized_legacy_replay: bool = False,
+) -> dict[str, Any]:
     expected = _read_json(receipt_path.resolve())
     if not isinstance(expected, dict) or expected.get("version") != RECEIPT_VERSION:
         raise RuntimeError("static release receipt version is invalid")
-    observed = build_receipt(data_root)
+    observed = build_receipt(
+        data_root,
+        allow_oversized_legacy_replay=allow_oversized_legacy_replay,
+    )
     for field in (
         "file_count",
         "tree_sha256",
@@ -202,11 +219,16 @@ def main() -> int:
         type=Path,
         default=ROOT / "cache" / "public_static_release_receipt.json",
     )
+    parser.add_argument("--allow-oversized-legacy-replay", action="store_true")
     args = parser.parse_args()
     payload = (
         write_receipt(args.data_root, args.receipt)
         if args.action == "write"
-        else verify_receipt(args.data_root, args.receipt)
+        else verify_receipt(
+            args.data_root,
+            args.receipt,
+            allow_oversized_legacy_replay=bool(args.allow_oversized_legacy_replay),
+        )
     )
     print(
         json.dumps(

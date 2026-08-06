@@ -693,6 +693,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             str(public_data_root),
             "--receipt",
             str(release_receipt_path),
+            "--allow-oversized-legacy-replay",
         ],
     )
     receipt_source_verify = (
@@ -779,7 +780,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
             }
         if anomaly_reuse is None:
             raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
-        sealed_release = verify_static_release_receipt(public_data_root, release_receipt_path)
+        sealed_release = verify_static_release_receipt(
+            public_data_root,
+            release_receipt_path,
+            allow_oversized_legacy_replay=True,
+        )
         sealed_identity = {
             "universe_count": sealed_release["universe_count"],
             "universe_fingerprint": sealed_release["universe_fingerprint"],
