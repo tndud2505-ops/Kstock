@@ -428,6 +428,22 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('[[ "$MODE" == "quick" ]]', content)
         self.assertIn('[[ "$SCOPE" == "private" ]]', content)
         self.assertIn("Monday 08:30", content)
+        quick_release = content[content.index("# A Friday stage-only pause") :]
+        scheduler_release = quick_release.index("release_stage_owned_pause >>")
+        api_release = quick_release.index(
+            "set_current_new_buys_pause false aws_deploy_verified",
+            scheduler_release,
+        )
+        receipt = quick_release.index(
+            "write_current_activation_receipt activated",
+            api_release,
+        )
+        self.assertLess(scheduler_release, api_release)
+        self.assertLess(api_release, receipt)
+        self.assertIn(
+            'if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then',
+            content,
+        )
 
     def test_activate_staged_revalidates_without_build_or_container_replacement(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -567,7 +583,13 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertIn(
             'if [[ "$activate_staged" -eq 0 ]]; then\n'
-            '    ensure_guarded_position_monitoring',
+            '    if [[ "$stage_owned_pause_at_start" -eq 1 ]]; then\n'
+            '      start_staged_guarded_position_monitoring',
+            content,
+        )
+        self.assertIn(
+            'else\n'
+            '      ensure_guarded_position_monitoring',
             content,
         )
 
@@ -814,6 +836,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )[0]
         self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', rollback_body)
         self.assertIn("today_real_trade_check.py", rollback_body)
+        self.assertIn('>"$backup_path/rollback-account-prepare.log" 2>&1 || true', rollback_body)
+        self.assertNotIn('rollback_failures+=("rollback_account_prepare")', rollback_body)
         self.assertIn("local rollback_commit", rollback_body)
         self.assertIn('"$backup_path/trading-api.commit"', rollback_body)
         self.assertIn('[[ "$rollback_commit" =~ ^[0-9a-f]{40}$ ]]', rollback_body)

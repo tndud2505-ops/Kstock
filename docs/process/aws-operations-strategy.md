@@ -269,6 +269,7 @@ scope: trading API/scheduler, account, journal, source commit, and brakes remain
 hard gates, while a separate public collection or Pages failure is a warning
 and cannot prevent the already staged trading runtime from being activated.
 The normal/full audit keeps those public findings critical.
+When `quick private` inherits an old stage-owned scheduler pause, it releases only that provenance-matched pause long enough to complete a current engine monitoring cycle behind the API and durable BUY brakes, then reclaims it. After all audits it removes the durable brake, releases the scheduler pause, and releases the API BUY pause last. A manual pause never follows this path.
 
 `stage-only` rebuilds and force-recreates all five Python runtimes because the
 public API, trading API, collection scheduler, public research scheduler, and

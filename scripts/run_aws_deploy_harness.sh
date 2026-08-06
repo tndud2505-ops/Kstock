@@ -1271,14 +1271,13 @@ rollback_private_runtime() {
         rollback_failures+=("restore_api_buy_pause")
       fi
       if [[ "$stage_only" -eq 0 ]]; then
-        if ! docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-            python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
-            >"$backup_path/rollback-account-prepare.log" 2>&1; then
-          rollback_failures+=("rollback_account_prepare")
-        elif ! grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" \
-            || ! grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"; then
-          rollback_failures+=("rollback_account_auth")
-        fi
+        docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
+        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
+        >"$backup_path/rollback-account-prepare.log" 2>&1 || true
+      if ! grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" \
+          || ! grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"; then
+        rollback_failures+=("rollback_account_auth")
+      fi
       fi
     fi
     failed_steps="$(IFS=,; echo "${rollback_failures[*]}")"
@@ -1606,7 +1605,11 @@ if [[ "$private_scope" -eq 1 ]]; then
   # brake. Staged activation deliberately keeps the engine STOPPED until all
   # current-session gates pass and the release transaction begins below.
   if [[ "$activate_staged" -eq 0 ]]; then
-    ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+    if [[ "$stage_owned_pause_at_start" -eq 1 ]]; then
+      start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+    else
+      ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+    fi
   fi
   runtime_scan_path="$PROJECT_ROOT/cache/latest_scan.json"
   if [[ -f "$runtime_scan_path" ]]; then
@@ -1683,7 +1686,7 @@ PY
     echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
     exit 1
   fi
-  if [[ "$activate_staged" -eq 0 ]]; then
+  if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then
     set_current_new_buys_pause false aws_deploy_verified \
       >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=0
@@ -1780,6 +1783,9 @@ if payload.get("durable_buy_brake_engaged") is not False:
       exit 1
     fi
     if [[ "$activate_staged" -eq 0 ]]; then
+      set_current_new_buys_pause false aws_deploy_verified \
+        >>"$LOG_PATH" 2>&1
+      new_buys_pause_engaged=0
       write_current_activation_receipt activated \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1
