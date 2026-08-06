@@ -133,7 +133,17 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(build_call, capture_call)
         self.assertIn('docker image tag "$image_id" "$image_tag"', content)
         self.assertIn("cleanup_prebuild_image_pins || true", cleanup_body)
-
+        self.assertIn("compose_service_container_id()", content)
+        self.assertIn("com.docker.compose.oneoff", content)
+        self.assertIn("com.docker.compose.container-number", content)
+        self.assertIn(
+            'container_id="$(compose_service_container_id "$service" || true)"',
+            content,
+        )
+        self.assertIn(
+            'morning_container="$(compose_service_container_id morning-pipeline || true)"',
+            content,
+        )
     def test_successful_deploy_removes_only_retired_runtime_debug_logs(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

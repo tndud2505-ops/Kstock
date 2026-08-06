@@ -260,7 +260,10 @@ BuildKit may assign different image IDs to
 service-specific builds, so cross-service image-ID equality is not a valid
 source-lineage check. A failed stage still restores and verifies each service
 against its own saved prior image ID before rollback can be reported as
-successful.
+successful. Rollback image capture must select only the primary Compose
+container (`com.docker.compose.oneoff=False`, container number 1). Exited
+`docker compose run` research or repair containers may remain as evidence and
+must never be interpreted as the service runtime.
 
 A recreated morning scheduler does not clear or relabel a same-session terminal
 startup failure. When the persisted failure came from the production source or

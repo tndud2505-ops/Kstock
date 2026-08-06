@@ -210,6 +210,24 @@ sealed_archive_path=""
 sealed_build_parent="${KSTOCK_DEPLOY_BUILD_TMPDIR:-${TMPDIR:-/tmp}}"
 prebuild_pinned_image_tags=()
 
+compose_service_container_id() {
+  local service="$1" candidate oneoff container_number selected=""
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    oneoff="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.oneoff"}}' "$candidate" 2>/dev/null || true)"
+    container_number="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.container-number"}}' "$candidate" 2>/dev/null || true)"
+    if [[ "${oneoff,,}" == "false" && "$container_number" == "1" ]]; then
+      if [[ -n "$selected" ]]; then
+        echo "Deploy refused: multiple primary containers found for $service." >&2
+        return 1
+      fi
+      selected="$candidate"
+    fi
+  done < <(docker compose ps -aq "$service" 2>/dev/null || true)
+  [[ -n "$selected" ]] || return 1
+  printf '%s\n' "$selected"
+}
+
 cleanup_prebuild_image_pins() {
   local image_tag
   for image_tag in "${prebuild_pinned_image_tags[@]}"; do
@@ -229,7 +247,7 @@ pin_previous_runtime_images_for_build() {
     rollback_services=(public-api trading-api morning-pipeline trading-scheduler)
   fi
   for service in "${rollback_services[@]}"; do
-    container_id="$(docker compose ps -aq "$service")"
+    container_id="$(compose_service_container_id "$service" || true)"
     [[ -n "$container_id" ]] || {
       echo "Deploy refused: prior $service container is required for rollback." >&2
       return 1
@@ -1003,8 +1021,8 @@ capture_previous_private_runtime() {
   local public_container old_public_image_id rollback_public_image
   local morning_container old_morning_image_id rollback_morning_image
   local research_container="" old_research_image_id="" rollback_research_image=""
-  trading_container="$(docker compose ps -aq trading-api)"
-  scheduler_container="$(docker compose ps -aq trading-scheduler)"
+  trading_container="$(compose_service_container_id trading-api || true)"
+  scheduler_container="$(compose_service_container_id trading-scheduler || true)"
   [[ -n "$trading_container" && -n "$scheduler_container" ]] || {
     echo "Private deploy refused: prior private containers are required for rollback." >&2
     return 1
@@ -1031,8 +1049,8 @@ capture_previous_private_runtime() {
   docker image tag "$old_trading_image_id" "$rollback_trading_image"
   docker image tag "$old_scheduler_image_id" "$rollback_scheduler_image"
   if [[ "$stage_only" -eq 1 ]]; then
-    public_container="$(docker compose ps -aq public-api)"
-    morning_container="$(docker compose ps -aq morning-pipeline)"
+    public_container="$(compose_service_container_id public-api || true)"
+    morning_container="$(compose_service_container_id morning-pipeline || true)"
     [[ -n "$public_container" && -n "$morning_container" ]] || {
       echo "Private deploy refused: prior public runtime containers are required for rollback." >&2
       return 1
@@ -1051,7 +1069,7 @@ capture_previous_private_runtime() {
     rollback_morning_image="kstock-rollback-morning:${STAMP}"
     docker image tag "$old_public_image_id" "$rollback_public_image"
     docker image tag "$old_morning_image_id" "$rollback_morning_image"
-    research_container="$(docker compose ps -aq public-research-scheduler)"
+    research_container="$(compose_service_container_id public-research-scheduler || true)"
     if [[ -n "$research_container" ]]; then
       docker inspect "$research_container" >"$backup_path/public-research-scheduler.inspect.json"
       old_research_image_id="$(docker inspect --format '{{.Image}}' "$research_container")"
@@ -1144,7 +1162,7 @@ write_rollback_retry_marker() {
       if [[ -f "$backup_path/$service.image-id" ]]; then
         expected_image="$(tr -d '[:space:]' <"$backup_path/$service.image-id")"
       fi
-      container="$(docker compose ps -aq "$service" 2>/dev/null || true)"
+      container="$(compose_service_container_id "$service" || true)"
       if [[ -n "$container" ]]; then
         actual_image="$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)"
       fi
