@@ -365,11 +365,30 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
     for raw_line in status_result.stdout.splitlines():
         if len(raw_line) < 4:
             continue
+        status_code = raw_line[:2]
         path = raw_line[3:].strip()
         if " -> " in path:
             path = path.rsplit(" -> ", 1)[-1]
-        if not path.replace("\\", "/").startswith(allowed_prefix):
-            violations.append(path)
+        if path.replace("\\", "/").startswith(allowed_prefix):
+            continue
+        if status_code == " M":
+            # The production container mounts the host .git directory read-only.
+            # Git cannot refresh index stat metadata there, so files copied into
+            # the image can appear modified even when their content is identical.
+            # Keep the guard fail-closed, but reject only a real content diff.
+            diff_result = subprocess.run(
+                ["git", "diff", "--quiet", "--no-ext-diff", "--", path],
+                cwd=project_root,
+                capture_output=True,
+                check=False,
+            )
+            if diff_result.returncode == 0:
+                continue
+            if diff_result.returncode != 1:
+                raise RuntimeError(
+                    f"production Pages deploy could not verify Git content for {path}"
+                )
+        violations.append(path)
     if violations:
         sample = ", ".join(violations[:10])
         raise RuntimeError(
