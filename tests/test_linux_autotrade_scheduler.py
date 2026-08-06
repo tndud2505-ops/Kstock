@@ -557,6 +557,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 {
                     "KIWOM_LINUX_PIPELINE_RUN_ON_START": "0",
                     "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "0",
+                    "KIWOM_LINUX_PIPELINE_RECOVER_ON_START": "1",
                     "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
                 },
                 clear=False,
@@ -573,6 +574,62 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertEqual(events, ["startup"])
             self.assertTrue(scheduler.runtime_status["last_pipeline"]["ok"])
+
+    def test_boot_does_not_retry_prior_startup_failure_without_explicit_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            failed_at = datetime(2026, 7, 20, 0, 0, tzinfo=KST)
+            now = failed_at + timedelta(hours=2)
+            args = _args(root)
+            args.skip_deploy = False
+            startup_status_path = root / "tmp" / "linux_pipeline_startup.last.json"
+            startup_status_path.parent.mkdir(parents=True, exist_ok=True)
+            failed_status = {
+                "ok": False,
+                "status": "failed",
+                "finished_at": failed_at.isoformat(),
+                "failed_stage": "production_preflight",
+                "error": "production Pages deploy found source changes outside generated public data",
+            }
+            startup_status_path.write_text(json.dumps(failed_status), encoding="utf-8")
+            args.status_path.write_text(
+                json.dumps(
+                    {
+                        "scheduler": "linux_autotrade_scheduler",
+                        "status": "running",
+                        "ok": True,
+                        "last_pipeline": {
+                            "event": "startup",
+                            **failed_status,
+                            "terminal_production_failure": True,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_PIPELINE_RUN_ON_START": "0",
+                    "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "0",
+                    "KIWOM_LINUX_PIPELINE_RECOVER_ON_START": "0",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_production_preflight_error",
+                return_value=None,
+            ), mock.patch.object(
+                scheduler_module,
+                "_run_pipeline",
+                side_effect=AssertionError("container restart must not launch the full pipeline"),
+            ):
+                scheduler.run_once(now)
+
+            self.assertFalse(scheduler.runtime_status["last_pipeline"]["ok"])
 
     def test_boot_keeps_prior_startup_source_failure_when_preflight_is_still_broken(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -133,6 +133,7 @@ services:
       KIWOM_PUBLIC_API_BASE: "http://127.0.0.1:8100"
       KIWOM_LINUX_PIPELINE_RUN_ON_START: "0"
       KIWOM_LINUX_AUTOTRADE_RUN_ON_START: "0"
+      KIWOM_LINUX_PIPELINE_RECOVER_ON_START: "0"
       # Trading clocks run in the independent trading-scheduler service so a
       # multi-hour public collection cannot delay 08:20/09:01/14:40 events.
       KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED: "0"

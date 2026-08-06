@@ -21,9 +21,11 @@ rollback policy. Trading meaning and strategy clocks belong in
 `KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED=0` keeps the public scheduler
 from duplicating private trading events. `morning-pipeline` also overrides both
 `KIWOM_LINUX_PIPELINE_RUN_ON_START=0` and
-`KIWOM_LINUX_AUTOTRADE_RUN_ON_START=0`; a container recreation waits for the
-next 06:20/16:20 schedule instead of launching an expensive public replay at
-startup.
+`KIWOM_LINUX_AUTOTRADE_RUN_ON_START=0`. Prior failures do not override those
+settings because `KIWOM_LINUX_PIPELINE_RECOVER_ON_START=0`; a container
+recreation waits for the next 06:20/16:20 schedule instead of launching an
+expensive public replay at startup. Set the recovery flag to `1` only for an
+intentional immediate retry after the underlying failure has been fixed.
 
 ### Public weight-research schedule
 

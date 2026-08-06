@@ -521,6 +521,11 @@ class LinuxAutotradeScheduler:
             self._refresh_scheduler_heartbeat()
 
     def _prior_startup_failure_is_recoverable(self, now: datetime) -> bool:
+        # Container recreation must stay cheap by default. A failed public
+        # pipeline is retried at the normal 06:20/16:20 windows; operators can
+        # explicitly opt into an immediate startup recovery when required.
+        if not _truthy(os.environ.get("KIWOM_LINUX_PIPELINE_RECOVER_ON_START")):
+            return False
         if self.args.deployment_mode != "production" or bool(self.args.skip_deploy):
             return False
         previous_pipeline = self.runtime_status.get("last_pipeline")

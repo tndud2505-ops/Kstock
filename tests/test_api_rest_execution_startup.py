@@ -41,6 +41,7 @@ class ApiRestExecutionStartupTests(unittest.TestCase):
         self.assertIn('KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED: "0"', morning_block)
         self.assertIn('KIWOM_LINUX_PIPELINE_RUN_ON_START: "0"', morning_block)
         self.assertIn('KIWOM_LINUX_AUTOTRADE_RUN_ON_START: "0"', morning_block)
+        self.assertIn('KIWOM_LINUX_PIPELINE_RECOVER_ON_START: "0"', morning_block)
         self.assertNotIn('KIWOM_PIPELINE_RUN_ON_START:', morning_block)
         self.assertIn("scripts/check_linux_pipeline_health.py", scheduler_block)
         self.assertIn("/app/tmp/linux_trading_orchestrator.last.json", scheduler_block)
