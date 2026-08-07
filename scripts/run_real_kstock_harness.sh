@@ -10,6 +10,8 @@ if [[ "$EVENT" != "morning" && "$EVENT" != "post_close" && "$EVENT" != "deploy_c
 fi
 CACHE_ONLY=false
 if [[ "$EVENT" == "deploy_cached" ]]; then CACHE_ONLY=true; fi
+PIPELINE_EVENT="$EVENT"
+if [[ "$CACHE_ONLY" == "true" ]]; then PIPELINE_EVENT="manual"; fi
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
@@ -154,6 +156,7 @@ pipeline_args=(
   --public-api-base http://127.0.0.1:8100
   --deployment-mode production
   --status-path "$STATUS_PATH"
+  --event "$PIPELINE_EVENT"
 )
 compose_file_args=()
 if [[ "$CACHE_ONLY" == "true" ]]; then

@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $cacheOnly = $Event -eq "deploy_cached"
+$pipelineEvent = if ($cacheOnly) { "manual" } else { $Event }
 Push-Location $projectRoot
 try {
     $configHome = if ($env:KSTOCK_CONFIG_HOME) {
@@ -136,7 +137,8 @@ try {
         "--pipeline-env-file", "/app/public_pipeline.env",
         "--public-api-base", "http://127.0.0.1:8100",
         "--deployment-mode", "production",
-        "--status-path", $statusPath
+        "--status-path", $statusPath,
+        "--event", $pipelineEvent
     )
     $composeFileArgs = @()
     if ($cacheOnly) {

@@ -446,6 +446,9 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 "write_anomaly_premarket_receipt",
                 return_value={
                     "as_of_date": "2026-07-17",
+                    "expected_as_of_date": "2026-07-17",
+                    "session_lag": 0,
+                    "trading_session_ready": True,
                     "snapshot_id": "snapshot",
                     "universe_count": 937,
                     "universe_fingerprint": "fingerprint",
@@ -567,6 +570,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 pipeline_env_file=pipeline_env,
                 public_api_base="http://127.0.0.1:8100",
                 deployment_mode="production",
+                event="post_close",
                 status_path=root / "status.json",
                 reuse_current_cache=False,
                 skip_deploy=True,
@@ -604,14 +608,19 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 "write_anomaly_premarket_receipt",
                 return_value={
                     "as_of_date": "2026-07-17",
+                    "expected_as_of_date": "2026-07-17",
+                    "session_lag": 0,
+                    "trading_session_ready": True,
                     "snapshot_id": "snapshot",
                     "universe_count": 2,
                     "universe_fingerprint": "fingerprint",
                 },
-            ), mock.patch.object(
+            ) as write_receipt, mock.patch.object(
                 pipeline, "_run_stage", side_effect=stage_side_effect
             ) as run_stage:
                 self.assertEqual(pipeline.run_pipeline(args), 0)
+
+            self.assertEqual(write_receipt.call_args.kwargs["max_as_of_session_lag"], 1)
 
             commands = {call.args[0]: call.args[1] for call in run_stage.call_args_list}
             for stage in (

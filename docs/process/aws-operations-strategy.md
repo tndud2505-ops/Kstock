@@ -74,6 +74,17 @@ intentional immediate retry after the underlying failure has been fixed.
   count is a deployment contract.
 - Anomaly v2 publication is a paired contract. A partial public/private write
   is not usable and keeps automatic BUY blocked.
+- Kiwoom `ka90012` lending data can publish one completed KRX session behind
+  the daily/scan close. The `post_close` public pipeline may publish that exact
+  paired snapshot only when the lag is at most one KRX session and the receipt
+  records `trading_session_ready=false`. This bounded publication exception
+  prevents deterministic after-close retry loops; it grants no trading
+  authority.
+- Startup, morning, cache-only, and trading-scheduler readiness remain strict:
+  anomaly `as_of_date` must equal the latest completed KRX session, the paired
+  hashes and membership must match, and `trading_session_ready` must be true.
+  A lagged post-close receipt must therefore be refreshed before the next
+  session can authorize a BUY.
 - After a successful AWS deploy, the harness keeps the newest three timestamped
   rollback image tags per service, removes older rollback tags and dangling
   images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in

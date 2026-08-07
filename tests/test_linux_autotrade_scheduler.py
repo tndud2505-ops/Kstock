@@ -11,7 +11,10 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest import mock
 
-from domains.anomaly.premarket_readiness import write_anomaly_premarket_receipt
+from domains.anomaly.premarket_readiness import (
+    validate_anomaly_premarket_data,
+    write_anomaly_premarket_receipt,
+)
 from scripts import run_linux_autotrade_scheduler as scheduler_module
 from scripts.market_data_lifecycle import latest_completed_session_date
 
@@ -154,6 +157,26 @@ def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple
         ],
     }
     return public, scoring
+
+
+def _write_anomaly_pair(
+    root: Path,
+    *,
+    codes: list[str],
+    now: datetime,
+    as_of_date: str,
+) -> None:
+    public, scoring = _valid_v2_anomaly_artifacts(codes, now)
+    for payload in (public, scoring):
+        payload["snapshot"]["as_of_date"] = as_of_date
+    cache = root / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "public_anomaly_summary.json").write_text(
+        json.dumps(public), encoding="utf-8"
+    )
+    (cache / "anomaly_scoring_latest.json").write_text(
+        json.dumps(scoring), encoding="utf-8"
+    )
 
 
 def _write_ready_pipeline(
@@ -881,12 +904,134 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     status_path=status_path,
                     deployment_mode="production",
                     skip_deploy=True,
+                    event="post_close",
                 )
 
             command = run_mock.call_args.args[0]
             module_index = command.index("-m")
             self.assertEqual(command[module_index + 1], "scripts.run_linux_morning_pipeline")
             self.assertNotIn("run_linux_morning_pipeline.py", command)
+            self.assertEqual(command[command.index("--event") + 1], "post_close")
+
+    def test_post_close_receipt_allows_one_provider_session_lag_without_live_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-06"
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "session_lag=1 allowed=0"):
+                write_anomaly_premarket_receipt(root, active_codes=codes, now=now)
+
+            receipt = write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+                max_as_of_session_lag=1,
+            )
+
+            self.assertEqual(receipt["as_of_date"], "2026-08-06")
+            self.assertEqual(receipt["expected_as_of_date"], "2026-08-07")
+            self.assertEqual(receipt["session_lag"], 1)
+            self.assertFalse(receipt["trading_session_ready"])
+            with self.assertRaisesRegex(RuntimeError, "session_lag=1 allowed=0"):
+                validate_anomaly_premarket_data(root, active_codes=codes, now=now)
+            validated = validate_anomaly_premarket_data(
+                root,
+                active_codes=codes,
+                now=now,
+                max_as_of_session_lag=1,
+            )
+            self.assertFalse(validated["trading_session_ready"])
+
+    def test_post_close_receipt_rejects_two_session_provider_lag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-05"
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "session_lag=2 allowed=1"):
+                write_anomaly_premarket_receipt(
+                    root,
+                    active_codes=codes,
+                    now=now,
+                    max_as_of_session_lag=1,
+                )
+
+    def test_one_session_lag_skips_weekend_and_configured_closure(self) -> None:
+        cases = (
+            (
+                datetime(2026, 8, 10, 8, 0, tzinfo=KST),
+                "2026-08-06",
+                (),
+                "2026-08-07",
+            ),
+            (
+                datetime(2026, 8, 10, 18, 0, tzinfo=KST),
+                "2026-08-06",
+                ("20260807",),
+                "2026-08-10",
+            ),
+        )
+        for now, actual, closed_dates, expected in cases:
+            with self.subTest(now=now, closed_dates=closed_dates), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                codes = ["000001"]
+                _write_anomaly_pair(root, codes=codes, now=now, as_of_date=actual)
+
+                receipt = write_anomaly_premarket_receipt(
+                    root,
+                    active_codes=codes,
+                    now=now,
+                    closed_dates=closed_dates,
+                    max_as_of_session_lag=1,
+                )
+
+                self.assertEqual(receipt["expected_as_of_date"], expected)
+                self.assertEqual(receipt["session_lag"], 1)
+                self.assertFalse(receipt["trading_session_ready"])
+
+    def test_receipt_rejects_as_of_date_on_configured_market_closure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 10, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-07"
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "is not a KRX session"):
+                write_anomaly_premarket_receipt(
+                    root,
+                    active_codes=codes,
+                    now=now,
+                    closed_dates=("20260807",),
+                    max_as_of_session_lag=1,
+                )
+
+    def test_schema_v1_premarket_receipt_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-07"
+            )
+            receipt = write_anomaly_premarket_receipt(
+                root, active_codes=codes, now=now
+            )
+            receipt["schema_version"] = 1
+            (root / "cache" / "premarket_data_ready.json").write_text(
+                json.dumps(receipt), encoding="utf-8"
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "schema_version"):
+                validate_anomaly_premarket_data(root, active_codes=codes, now=now)
 
     def test_terminal_production_guard_failure_does_not_retry_same_kst_day(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -816,6 +816,24 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn("run --no-build --rm --no-deps", shell)
         self.assertNotIn("run --build --rm --no-deps", shell)
 
+    def test_real_harness_propagates_post_close_event_to_pipeline(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        powershell = (root / "scripts" / "run_real_kstock_harness.ps1").read_text(
+            encoding="utf-8"
+        )
+        shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('$pipelineEvent = if ($cacheOnly) { "manual" } else { $Event }', powershell)
+        self.assertIn('"--event", $pipelineEvent', powershell)
+        self.assertIn('PIPELINE_EVENT="$EVENT"', shell)
+        self.assertIn(
+            'if [[ "$CACHE_ONLY" == "true" ]]; then PIPELINE_EVENT="manual"; fi',
+            shell,
+        )
+        self.assertIn('--event "$PIPELINE_EVENT"', shell)
+
     def test_public_release_compose_is_cache_only_and_standalone(self) -> None:
         root = Path(__file__).resolve().parents[1]
         compose = (root / "compose.public-release.yaml").read_text(encoding="utf-8")

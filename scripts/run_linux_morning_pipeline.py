@@ -551,6 +551,8 @@ def _run_stage(
 
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
+    pipeline_event = str(getattr(args, "event", "manual") or "manual")
+    anomaly_max_session_lag = 1 if pipeline_event == "post_close" else 0
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
     pipeline_env_path = args.pipeline_env_file.resolve()
@@ -597,6 +599,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "started_at": datetime.now(KST).isoformat(),
         "project_root": str(project_root),
         "deployment_mode": args.deployment_mode,
+        "event": pipeline_event,
         "skip_deploy": skip_deploy,
         "stage_timeout_seconds": stage_timeout_seconds,
         "log_path": str(log_path),
@@ -961,11 +964,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 active_codes=active_codes,
                 now=datetime.now(KST),
                 closed_dates=closed_dates,
+                max_as_of_session_lag=anomaly_max_session_lag,
             )
             status["anomaly_reuse"] = {
                 "ready": True,
                 "created": True,
                 "as_of_date": receipt["as_of_date"],
+                "expected_as_of_date": receipt["expected_as_of_date"],
+                "session_lag": receipt["session_lag"],
+                "trading_session_ready": receipt["trading_session_ready"],
                 "snapshot_id": receipt["snapshot_id"],
                 "universe_count": receipt["universe_count"],
                 "universe_fingerprint": receipt["universe_fingerprint"],
@@ -1102,6 +1109,7 @@ def main() -> int:
     parser.add_argument("--public-api-base", default="")
     parser.add_argument("--deployment-mode", choices=("preview", "production"), default="production")
     parser.add_argument("--status-path", type=Path, default=ROOT / "tmp" / "linux_morning_pipeline.last.json")
+    parser.add_argument("--event", choices=("manual", "startup", "morning", "post_close"), default="manual")
     parser.add_argument("--reuse-current-cache", action="store_true")
     parser.add_argument("--skip-deploy", action="store_true")
     parser.add_argument("--dry-run", action="store_true")

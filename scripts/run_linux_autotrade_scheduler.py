@@ -373,6 +373,7 @@ def _run_pipeline(
     status_path: Path,
     deployment_mode: str,
     skip_deploy: bool,
+    event: str = "manual",
 ) -> tuple[bool, dict[str, Any]]:
     command = [
         sys.executable,
@@ -388,6 +389,8 @@ def _run_pipeline(
         deployment_mode,
         "--status-path",
         str(status_path),
+        "--event",
+        event,
     ]
     if skip_deploy:
         command.append("--skip-deploy")
@@ -682,6 +685,7 @@ class LinuxAutotradeScheduler:
                     status_path=self._event_status_path(event),
                     deployment_mode=self.args.deployment_mode,
                     skip_deploy=bool(self.args.skip_deploy),
+                    event=event,
                 )
         finally:
             self.runtime_status["active_event"] = None

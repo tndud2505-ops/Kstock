@@ -1,6 +1,6 @@
 # Autotrade Premarket Readiness and Auto-Start
 
-Last updated: 2026-05-19
+Last updated: 2026-08-07
 
 This is the operator runbook for the next trading day. It is intentionally
 strict: if any blocker remains, do not start real autotrade.
@@ -24,6 +24,8 @@ strict: if any blocker remains, do not start real autotrade.
 - Account auth status is not `ready`.
 - `financial_snapshot_ready=false`.
 - Candidate scan is stale for real buys.
+- The anomaly pair or receipt is missing, has mismatched membership/hashes, or
+  its `as_of_date` is not the latest completed KRX session.
 - Latest live account sync is missing, stale, or failed.
 - Any live working order remains open or has a cancel request that is not yet
   confirmed by live sync.
@@ -112,6 +114,10 @@ Key fields:
 
 - If readiness fails, fix the blocker and re-run the check.
 - If the scan is stale, let the start workflow refresh it or run a fresh scan.
+- A `post_close` public receipt with `session_lag=1` and
+  `trading_session_ready=false` is a valid public publication result, not a
+  premarket trading approval. Let the next morning pipeline refresh it; do not
+  bypass the exact-session gate or manually flip the readiness field.
 - If account readiness fails, run account prepare again and inspect
   `scripts/search_runtime_events.py --module account_service --severity ERROR`.
 - If live working orders remain, use explicit cancel only when the operator
