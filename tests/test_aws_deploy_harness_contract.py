@@ -548,6 +548,9 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             encoding="utf-8"
         )
 
+        pin_body = content.split("pin_previous_runtime_images_for_build() {", 1)[1].split(
+            "cleanup_prebuild_artifacts() {", 1
+        )[0]
         capture_body = content.split("capture_previous_private_runtime() {", 1)[1].split(
             "write_rollback_retry_marker() {", 1
         )[0]
@@ -557,6 +560,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         full_scope_guard = '[[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]'
         self.assertIn(full_scope_guard, capture_body)
         self.assertIn(full_scope_guard, rollback_body)
+        self.assertIn("rollback_services+=(public-research-scheduler)", pin_body)
         for service in (
             "public-api",
             "trading-api",

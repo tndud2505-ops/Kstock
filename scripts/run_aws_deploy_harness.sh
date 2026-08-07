@@ -263,14 +263,19 @@ cleanup_prebuild_image_pins() {
 }
 
 pin_previous_runtime_images_for_build() {
-  local service container_id image_id image_tag
+  local service container_id image_id image_tag research_container
   local -a rollback_services=()
   [[ "$private_scope" -eq 1 ]] || return 0
   rollback_services=(trading-api trading-scheduler)
   if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
-    # public-research-scheduler is optional on its first deployment; an existing
-    # container is captured later, while absence is recorded for rollback.
     rollback_services=(public-api trading-api morning-pipeline trading-scheduler)
+    # Preserve an existing optional research scheduler before the shared image
+    # tag is replaced. Without this pin, BuildKit may remove the exact old
+    # image before the full rollback snapshot is captured.
+    research_container="$(compose_service_container_id public-research-scheduler || true)"
+    if [[ -n "$research_container" ]]; then
+      rollback_services+=(public-research-scheduler)
+    fi
   fi
   for service in "${rollback_services[@]}"; do
     container_id="$(compose_service_container_id "$service" || true)"
