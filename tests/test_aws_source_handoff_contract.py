@@ -187,12 +187,31 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         durable_postcheck = content.index(
             "Source handoff postcheck failed: staged durable BUY brake changed."
         )
-        retire_adoption = content.index('rm -f -- "$durable_adoption_marker"')
+        retire_adoption = content.index(
+            "retire_owned_adoption_marker \\\n"
+            '    "$durable_adoption_marker"'
+        )
         self.assertIn('! -L "$durable_adoption_marker"', content)
         self.assertIn('! -L "$durable_brake"', content)
         self.assertIn('cmp -s "$durable_brake" "$durable_adoption_marker"', content)
+        self.assertIn("RENAME_NOREPLACE = 1", content)
+        self.assertIn("os.path.lexists(retired_path)", content)
+        self.assertNotIn('rm -f -- "$durable_adoption_marker"', content)
         self.assertLess(staged_postcheck, retire_adoption)
         self.assertLess(durable_postcheck, retire_adoption)
+
+    def test_handoff_can_execute_from_pinned_descriptors(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("KSTOCK_SOURCE_HANDOFF_PROJECT_ROOT", content)
+        self.assertIn("KSTOCK_SOURCE_HANDOFF_BUNDLE_FD", content)
+        self.assertIn('resolved_bundle="/proc/$$/fd/', content)
+        self.assertIn(
+            "Source handoff inherited bundle descriptor is not a regular file.",
+            content,
+        )
 
     def test_handoff_holds_deploy_lock_through_child_harness(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(

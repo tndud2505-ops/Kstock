@@ -52,7 +52,15 @@ if [[ -n "$EXPECTED_TARGET_COMMIT" \
   exit 2
 fi
 
-PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -n "${KSTOCK_SOURCE_HANDOFF_PROJECT_ROOT:-}" ]]; then
+  PROJECT_ROOT="$(readlink -f -- "$KSTOCK_SOURCE_HANDOFF_PROJECT_ROOT")"
+  [[ -d "$PROJECT_ROOT" && ! -L "$KSTOCK_SOURCE_HANDOFF_PROJECT_ROOT" ]] || {
+    echo "Source handoff refused: explicit project root is invalid." >&2
+    exit 1
+  }
+else
+  PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 cd "$PROJECT_ROOT"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
@@ -112,18 +120,27 @@ export KSTOCK_RUNTIME_RECREATION_LOCK_FD="$runtime_recreation_lock_fd"
   exit 1
 }
 
-resolved_bundle="$(readlink -f -- "$BUNDLE_PATH")"
-case "$resolved_bundle" in
+case "$BUNDLE_PATH" in
   /tmp/kstock-*.bundle) ;;
   *)
     echo "Source handoff accepts only /tmp/kstock-*.bundle." >&2
     exit 1
     ;;
 esac
-[[ -f "$resolved_bundle" && ! -L "$BUNDLE_PATH" ]] || {
-  echo "Source handoff bundle must be a regular non-symlink file." >&2
-  exit 1
-}
+if [[ "${KSTOCK_SOURCE_HANDOFF_BUNDLE_FD:-}" =~ ^[0-9]+$ ]] \
+  && [[ -e "/proc/$$/fd/$KSTOCK_SOURCE_HANDOFF_BUNDLE_FD" ]]; then
+  resolved_bundle="/proc/$$/fd/$KSTOCK_SOURCE_HANDOFF_BUNDLE_FD"
+  [[ -f "$resolved_bundle" ]] || {
+    echo "Source handoff inherited bundle descriptor is not a regular file." >&2
+    exit 1
+  }
+else
+  resolved_bundle="$(readlink -f -- "$BUNDLE_PATH")"
+  [[ -f "$resolved_bundle" && ! -L "$BUNDLE_PATH" ]] || {
+    echo "Source handoff bundle must be a regular non-symlink file." >&2
+    exit 1
+  }
+fi
 [[ "$(stat -c '%U' "$resolved_bundle")" == "$(id -un)" ]] || {
   echo "Source handoff bundle must be owned by the deploy user." >&2
   exit 1
@@ -266,12 +283,84 @@ fi
 durable_brake="$PROJECT_ROOT/tmp/live_new_buys.paused"
 durable_adoption_marker="$PROJECT_ROOT/tmp/live_new_buys.paused.source-handoff-owned"
 durable_adoption_token=""
-[[ ! -e "$pause_path" \
-  && ! -e "$deploy_pause_marker" \
-  && ! -e "$stage_pause_marker" ]] || {
+[[ ! -e "$pause_path" && ! -L "$pause_path" \
+  && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
+  && ! -e "$stage_pause_marker" && ! -L "$stage_pause_marker" ]] || {
     echo "Source handoff refused: a manual or prior scheduler brake already exists." >&2
     exit 1
   }
+retire_owned_adoption_marker() {
+  local marker_path="$1" expected_token="$2" retired_path="$3"
+  python3 - "$marker_path" "$expected_token" "$retired_path" <<'PY'
+import ctypes
+import errno
+import os
+import stat
+import sys
+
+marker_path, expected_token, retired_path = sys.argv[1:]
+libc = ctypes.CDLL(None, use_errno=True)
+renameat2 = libc.renameat2
+renameat2.argtypes = [
+    ctypes.c_int,
+    ctypes.c_char_p,
+    ctypes.c_int,
+    ctypes.c_char_p,
+    ctypes.c_uint,
+]
+renameat2.restype = ctypes.c_int
+AT_FDCWD = -100
+RENAME_NOREPLACE = 1
+
+
+def rename_noreplace(source: str, target: str) -> None:
+    result = renameat2(
+        AT_FDCWD,
+        os.fsencode(source),
+        AT_FDCWD,
+        os.fsencode(target),
+        RENAME_NOREPLACE,
+    )
+    if result != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number, os.strerror(error_number), source, target)
+
+
+if os.path.lexists(retired_path):
+    raise SystemExit("refused: adoption-marker retirement target already exists")
+try:
+    rename_noreplace(marker_path, retired_path)
+except FileNotFoundError:
+    raise SystemExit("refused: adoption marker disappeared before retirement")
+
+valid = False
+try:
+    marker_stat = os.lstat(retired_path)
+    valid = (
+        stat.S_ISREG(marker_stat.st_mode)
+        and marker_stat.st_uid == os.getuid()
+        and open(retired_path, "r", encoding="utf-8").read().strip()
+        == expected_token
+    )
+except (OSError, UnicodeError):
+    valid = False
+
+if valid:
+    print(f"source_handoff=adoption_marker_retired evidence={retired_path}")
+    raise SystemExit(0)
+
+try:
+    rename_noreplace(retired_path, marker_path)
+except OSError as exc:
+    if exc.errno == errno.EEXIST:
+        raise SystemExit(
+            "refused: foreign adoption marker retained and active marker changed"
+        )
+    raise
+raise SystemExit("refused: adoption marker changed before retirement and was restored")
+PY
+}
+
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
   if ! [[ -f "$durable_brake" && ! -L "$durable_brake" \
     && -f "$durable_adoption_marker" && ! -L "$durable_adoption_marker" \
@@ -285,7 +374,8 @@ if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
   fi
   durable_adoption_token="$(tr -d '\r\n' <"$durable_adoption_marker")"
 else
-  [[ ! -e "$durable_brake" && ! -e "$durable_adoption_marker" ]] || {
+  [[ ! -e "$durable_brake" && ! -L "$durable_brake" \
+    && ! -e "$durable_adoption_marker" && ! -L "$durable_adoption_marker" ]] || {
     echo "Source handoff refused: a manual or prior durable BUY brake already exists." >&2
     exit 1
   }
@@ -476,17 +566,17 @@ for service in public-api trading-api morning-pipeline public-research-scheduler
   }
 done
 if [[ "$MODE" == "full" ]]; then
-  [[ ! -e "$pause_path" \
-    && ! -e "$deploy_pause_marker" \
-    && ! -e "$stage_pause_marker" \
-    && ! -e "$durable_brake" ]] || {
+  [[ ! -e "$pause_path" && ! -L "$pause_path" \
+    && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
+    && ! -e "$stage_pause_marker" && ! -L "$stage_pause_marker" \
+    && ! -e "$durable_brake" && ! -L "$durable_brake" ]] || {
     echo "Source handoff postcheck failed: deployment brakes were not released." >&2
     exit 1
   }
 else
   [[ -f "$pause_path" \
     && -f "$stage_pause_marker" \
-    && ! -e "$deploy_pause_marker" \
+    && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
     && -f "$durable_brake" ]] \
     && cmp -s "$pause_path" "$stage_pause_marker" \
     && grep -q '^kstock-stage-only-pause-v1:' "$pause_path" || {
@@ -511,9 +601,13 @@ if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
   fi
   # Adoption ownership exists only for the source transition. A full release
   # has removed the brake; stage-only deliberately leaves it engaged under
-  # the stage pause contract. Retire the temporary marker only after all final
-  # runtime and brake postchecks succeed.
-  rm -f -- "$durable_adoption_marker"
+  # the stage pause contract. Atomically move the exact owned marker into the
+  # handoff evidence directory. Never unlink a path that another operator may
+  # have replaced after the provenance check.
+  retire_owned_adoption_marker \
+    "$durable_adoption_marker" \
+    "$durable_adoption_token" \
+    "$handoff_dir/durable_adoption_marker.retired"
 fi
 handoff_succeeded=1
 printf '%s\n' "source_handoff=ok target_commit=$target_commit evidence=$handoff_dir"
