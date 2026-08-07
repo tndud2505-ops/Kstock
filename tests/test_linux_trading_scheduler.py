@@ -341,6 +341,10 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             current = datetime(2026, 7, 20, 13, 50, tzinfo=KST)
+            scheduler.delegate.runtime_status["last_account_refresh"] = {
+                "action": "refreshed",
+                "at": current.isoformat(),
+            }
 
             with mock.patch.dict(
                 os.environ,
@@ -357,6 +361,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertTrue(payload["autotrade_enabled"])
             self.assertFalse(payload["live_confirmation_enabled"])
             self.assertFalse(payload["longterm_live_execution_enabled"])
+            self.assertEqual(payload["last_account_refresh"]["action"], "refreshed")
             self.assertEqual(
                 payload["next_events"]["preclose_prepare"],
                 "2026-07-21T13:50:00+09:00",
