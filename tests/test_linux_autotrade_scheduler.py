@@ -1343,6 +1343,87 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "paused")
 
+    def test_public_pipeline_failure_does_not_block_private_account_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            first = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            second = first + timedelta(seconds=30)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                route = url.removeprefix("http://trading-api:8200/")
+                calls.append(f"{method} {route}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "account_resolved": True,
+                            "financial_snapshot_ready": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            env = {
+                "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+            }
+            with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=fake_http
+            ):
+                scheduler._autotrade_tick(first)
+
+                self.assertEqual(
+                    scheduler.runtime_status["last_account_refresh"]["action"],
+                    "refreshed",
+                )
+                self.assertEqual(
+                    scheduler.runtime_status["last_autotrade"]["action"],
+                    "blocked_by_pipeline",
+                )
+                self.assertEqual(
+                    scheduler.runtime_status["last_autotrade"][
+                        "account_refresh_action"
+                    ],
+                    "refreshed",
+                )
+                self.assertEqual(
+                    calls,
+                    [
+                        "GET health",
+                        "GET api/gateway/status",
+                        "POST api/account/refresh",
+                    ],
+                )
+
+                _write_ready_pipeline(root, second)
+                scheduler._autotrade_tick(second)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                scheduler.runtime_status["last_account_refresh"]["action"],
+                "already_done",
+            )
+            self.assertEqual(
+                calls[3:],
+                [
+                    "GET health",
+                    "GET api/gateway/status",
+                    "GET api/autotrade/state",
+                    "POST api/autotrade/start",
+                ],
+            )
+
     def test_autotrade_starts_only_after_pipeline_and_live_capability_are_ready(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1384,6 +1465,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual([item[0] for item in calls], ["GET", "GET", "GET", "POST", "POST"])
             self.assertTrue(calls[1][1].endswith("/api/gateway/status"))
             self.assertTrue(calls[2][1].endswith("/api/autotrade/state"))
+            self.assertTrue(calls[3][1].endswith("/api/account/refresh"))
             self.assertTrue(calls[-1][2]["confirm_live"])
             self.assertEqual(calls[-1][3], scheduler_module.DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS)
 

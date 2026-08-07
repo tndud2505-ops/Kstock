@@ -49,6 +49,11 @@ Code and explicit user-approved decisions win when a document disagrees.
   `docs/strategy_memory/trading-operations-strategy.md` and
   `docs/process/aws-operations-strategy.md`. `morning-pipeline` owns public data
   collection/deployment; `trading-scheduler` owns the private trading clock.
+  At the autotrade start clock, a failed public pipeline no longer prevents
+  the confirmed private scheduler from connecting the gateway and refreshing
+  account/order/position caches. Public readiness remains a hard gate for
+  engine start and every new BUY, and a scheduler pause prevents even the
+  private readiness calls.
 - The active recent-window rule evaluates the configured short-term outer-weight
   grid on the latest 63 completed trading sessions. A candidate may replace the
   checked-in RS/pattern/quality fallback 50/35/15 only when that exact fallback

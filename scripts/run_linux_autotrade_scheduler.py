@@ -970,7 +970,14 @@ class LinuxAutotradeScheduler:
             return False
 
 
-    def _refresh_private_account(self, now: datetime, *, pipeline_ok: bool) -> None:
+    def _refresh_private_account(
+        self,
+        now: datetime,
+        *,
+        pipeline_ok: bool,
+        health_checked: bool = False,
+        gateway_snapshot: Mapping[str, Any] | None = None,
+    ) -> None:
         """Refresh private account/order/position caches without persisting payloads here."""
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
             self.runtime_status["last_account_refresh"] = {
@@ -994,11 +1001,15 @@ class LinuxAutotradeScheduler:
         marker = _account_refresh_marker_path(self.root, now)
         if marker.is_file():
             try:
-                gateway = _response_data(
-                    _http_json(
-                        "GET",
-                        self._trading_api_url("api/gateway/status"),
-                        timeout_seconds=15,
+                gateway = (
+                    dict(gateway_snapshot)
+                    if isinstance(gateway_snapshot, Mapping)
+                    else _response_data(
+                        _http_json(
+                            "GET",
+                            self._trading_api_url("api/gateway/status"),
+                            timeout_seconds=15,
+                        )
                     )
                 )
                 account_resolved = bool(
@@ -1026,9 +1037,16 @@ class LinuxAutotradeScheduler:
                 self.runtime_status["ok"] = bool(pipeline_ok)
                 return
         try:
-            health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
-            if health.get("ok") is False:
-                raise RuntimeError("private trading API health is not ready")
+            if not health_checked:
+                health = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("health"),
+                        timeout_seconds=15,
+                    )
+                )
+                if health.get("ok") is False:
+                    raise RuntimeError("private trading API health is not ready")
             refreshed = _http_json(
                 "POST",
                 self._trading_api_url("api/account/refresh"),
@@ -1190,14 +1208,6 @@ class LinuxAutotradeScheduler:
             now=now,
             max_age_minutes=float(self.args.pipeline_max_age_minutes),
         )
-        if not ready:
-            self.runtime_status["last_autotrade"] = {
-                "action": "blocked_by_pipeline",
-                "at": now.isoformat(timespec="seconds"),
-                "reason": reason,
-                "pipeline_status": pipeline_status.get("status"),
-            }
-            return
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE")):
             self.runtime_status["last_autotrade"] = {
                 "action": "blocked_by_confirmation",
@@ -1206,11 +1216,19 @@ class LinuxAutotradeScheduler:
             }
             return
         attempts = self.runtime_status.setdefault("autotrade_attempts", {})
-        last_attempt = attempts.get("start") if isinstance(attempts, dict) else None
-        if _age_minutes(last_attempt, now=now) is not None and _age_minutes(last_attempt, now=now) < float(self.args.autotrade_retry_seconds) / 60.0:
-            return
-        if isinstance(attempts, dict):
-            attempts["start"] = now.isoformat(timespec="seconds")
+        if ready:
+            last_attempt = (
+                attempts.get("start") if isinstance(attempts, dict) else None
+            )
+            last_attempt_age = _age_minutes(last_attempt, now=now)
+            if (
+                last_attempt_age is not None
+                and last_attempt_age
+                < float(self.args.autotrade_retry_seconds) / 60.0
+            ):
+                return
+            if isinstance(attempts, dict):
+                attempts["start"] = now.isoformat(timespec="seconds")
         try:
             health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
             if health.get("ok") is False:
@@ -1240,14 +1258,56 @@ class LinuxAutotradeScheduler:
                 )
             if self._record_autotrade_pause(now):
                 return
-            state = _response_data(_http_json("GET", self._trading_api_url("api/autotrade/state"), timeout_seconds=30))
-            if bool(state.get("is_engine_active")):
+            state: dict[str, Any] | None = None
+            if ready:
+                state = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("api/autotrade/state"),
+                        timeout_seconds=30,
+                    )
+                )
+                if bool(state.get("is_engine_active")):
+                    self.runtime_status["last_autotrade"] = {
+                        "action": "already_active",
+                        "at": now.isoformat(timespec="seconds"),
+                        "engine_state": state.get("engine_state"),
+                    }
+                    return
+            self._refresh_private_account(
+                now,
+                pipeline_ok=ready,
+                health_checked=True,
+                gateway_snapshot=gateway,
+            )
+            if self._record_autotrade_pause(now):
+                return
+            account_refresh = self.runtime_status.get("last_account_refresh")
+            account_refresh_action = (
+                account_refresh.get("action")
+                if isinstance(account_refresh, Mapping)
+                else None
+            )
+            if account_refresh_action not in {"refreshed", "already_done"}:
+                account_refresh_reason = (
+                    account_refresh.get("reason")
+                    if isinstance(account_refresh, Mapping)
+                    else None
+                )
+                raise RuntimeError(
+                    str(account_refresh_reason or "private account refresh is not ready")
+                )
+            if not ready:
                 self.runtime_status["last_autotrade"] = {
-                    "action": "already_active",
+                    "action": "blocked_by_pipeline",
                     "at": now.isoformat(timespec="seconds"),
-                    "engine_state": state.get("engine_state"),
+                    "reason": reason,
+                    "pipeline_status": pipeline_status.get("status"),
+                    "account_refresh_action": account_refresh_action,
                 }
                 return
+            if state is None:
+                raise RuntimeError("private autotrade state is not ready")
             if now > end_at:
                 positions = state.get("positions") if isinstance(state.get("positions"), list) else []
                 pending_orders = state.get("pending_orders") if isinstance(state.get("pending_orders"), list) else []
@@ -1275,9 +1335,6 @@ class LinuxAutotradeScheduler:
             buy_submit = bool(capabilities.get("buy_submit") or capabilities.get("order_submit"))
             if not live_orders_enabled or not buy_submit:
                 raise RuntimeError("Kiwoom REST live order capability is not enabled")
-            if self._record_autotrade_pause(now):
-                return
-            _http_json("POST", self._trading_api_url("api/account/refresh"), payload={}, timeout_seconds=120)
             if self._record_autotrade_pause(now):
                 return
             _http_json(

@@ -3068,6 +3068,9 @@ class LinuxTradingScheduler:
             **self.runtime_status,
             "now": current.isoformat(timespec="seconds"),
             "last_autotrade": self.delegate.runtime_status.get("last_autotrade"),
+            "last_account_refresh": self.delegate.runtime_status.get(
+                "last_account_refresh"
+            ),
             "last_preclose": self.delegate.runtime_status.get("last_preclose"),
             "pause_path": str(self.delegate.pause_path),
             "autotrade_enabled": base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")),
