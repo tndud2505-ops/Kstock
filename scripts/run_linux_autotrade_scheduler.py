@@ -337,6 +337,28 @@ def _marker_path(root: Path, event: str, now: datetime) -> Path:
     return root / "tmp" / f"linux_orchestrator_{event}_{now.astimezone(KST):%Y-%m-%d}.done"
 
 
+def _post_close_reconciliation_due(
+    project_root: Path,
+    *,
+    now: datetime,
+    reconcile_at: str,
+) -> bool:
+    current = now.astimezone(KST)
+    if current.weekday() >= 5 or current < _kst_clock(current, reconcile_at):
+        return False
+    if not _marker_path(project_root, "post_close", current).is_file():
+        return False
+    if _marker_path(project_root, "post_close_reconcile", current).is_file():
+        return False
+    receipt = _json_load(project_root / "cache" / "premarket_data_ready.json") or {}
+    return bool(
+        receipt.get("schema_version") == 2
+        and receipt.get("status") == "ready"
+        and receipt.get("trading_session_ready") is False
+        and int(receipt.get("session_lag") or 0) == 1
+    )
+
+
 def _is_terminal_production_failure(status: Mapping[str, Any], *, now: datetime) -> bool:
     """Avoid repeating a full collection for a deterministic deploy guard failure."""
     if str(status.get("status") or "") != "failed" or status.get("ok") is not False:
@@ -588,6 +610,20 @@ class LinuxAutotradeScheduler:
             )
             if ready:
                 return False
+            if event == "post_close":
+                receipt = _json_load(
+                    self.root / "cache" / "premarket_data_ready.json"
+                ) or {}
+                if bool(
+                    receipt.get("schema_version") == 2
+                    and receipt.get("status") == "ready"
+                    and receipt.get("trading_session_ready") is False
+                    and int(receipt.get("session_lag") or 0) == 1
+                ):
+                    # A bounded-lag post-close publication is complete for the
+                    # public lane. It is still rejected by the strict trading
+                    # readiness path and gets only one 19:00 exact-data retry.
+                    return False
         event_status = _json_load(self._event_status_path(event)) or {}
         if _is_terminal_production_failure(event_status, now=now):
             if not allow_terminal_recovery:
@@ -628,7 +664,14 @@ class LinuxAutotradeScheduler:
         age = _age_minutes(previous, now=now)
         return age is None or age >= float(self.args.pipeline_retry_seconds) / 60.0
 
-    def _run_scheduled_pipeline(self, event: str, now: datetime, *, allow_terminal_recovery: bool = False) -> bool | None:
+    def _run_scheduled_pipeline(
+        self,
+        event: str,
+        now: datetime,
+        *,
+        allow_terminal_recovery: bool = False,
+        force: bool = False,
+    ) -> bool | None:
         reused_startup = self._reuse_startup_as_post_close(event, now)
         if reused_startup is not None:
             return reused_startup
@@ -650,7 +693,11 @@ class LinuxAutotradeScheduler:
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
             return bool(deploy_retry)
-        if not self._pipeline_due(event, now, allow_terminal_recovery=allow_terminal_recovery):
+        if not force and not self._pipeline_due(
+            event,
+            now,
+            allow_terminal_recovery=allow_terminal_recovery,
+        ):
             return None
         attempts = self.runtime_status.setdefault("pipeline_attempts", {})
         if isinstance(attempts, dict):
@@ -946,12 +993,38 @@ class LinuxAutotradeScheduler:
                 return
         marker = _account_refresh_marker_path(self.root, now)
         if marker.is_file():
-            self.runtime_status["last_account_refresh"] = {
-                "action": "already_done",
-                "at": now.isoformat(timespec="seconds"),
-            }
-            self.runtime_status["ok"] = bool(pipeline_ok)
-            return
+            try:
+                gateway = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("api/gateway/status"),
+                        timeout_seconds=15,
+                    )
+                )
+                account_resolved = bool(
+                    gateway.get("account_resolved") is True
+                    or str(gateway.get("resolved_account_no") or "").strip()
+                )
+                gateway_ready = bool(
+                    gateway.get("connected") is True
+                    and account_resolved
+                    and gateway.get("financial_snapshot_ready") is True
+                    and not (
+                        gateway.get("last_gateway_error")
+                        or gateway.get("last_error")
+                        or gateway.get("error")
+                    )
+                )
+            except Exception:
+                gateway_ready = False
+            if gateway_ready:
+                self.runtime_status["last_account_refresh"] = {
+                    "action": "already_done",
+                    "at": now.isoformat(timespec="seconds"),
+                    "gateway_revalidated": True,
+                }
+                self.runtime_status["ok"] = bool(pipeline_ok)
+                return
         try:
             health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
             if health.get("ok") is False:
@@ -1245,6 +1318,10 @@ class LinuxAutotradeScheduler:
         next_events = {
             "morning_pipeline": _next_kst_clock(now, self.args.pipeline_at).isoformat(timespec="seconds"),
             "post_close_pipeline": _next_kst_clock(now, self.args.post_close_at).isoformat(timespec="seconds"),
+            "post_close_reconcile": _next_kst_clock(
+                now,
+                self.args.post_close_reconcile_at,
+            ).isoformat(timespec="seconds"),
             "autotrade_start": _next_kst_clock(now, self.args.autotrade_start_at).isoformat(timespec="seconds"),
             "preclose_prepare": _next_kst_clock(now, self.args.preclose_prepare_at).isoformat(timespec="seconds"),
             "preclose_rerank": _next_kst_clock(now, self.args.preclose_rerank_at).isoformat(timespec="seconds"),
@@ -1304,7 +1381,34 @@ class LinuxAutotradeScheduler:
         ):
             self._run_preclose_event("rerank", current)
         if post_close_reached:
-            self._run_scheduled_pipeline("post_close", current, allow_terminal_recovery=True)
+            reconcile_due = _post_close_reconciliation_due(
+                self.root,
+                now=current,
+                reconcile_at=self.args.post_close_reconcile_at,
+            )
+            if reconcile_due:
+                reconcile_marker = _marker_path(
+                    self.root,
+                    "post_close_reconcile",
+                    current,
+                )
+                reconcile_marker.parent.mkdir(parents=True, exist_ok=True)
+                reconcile_marker.write_text(
+                    f"attempted_at={current.isoformat(timespec='seconds')}\n",
+                    encoding="utf-8",
+                )
+                self._run_scheduled_pipeline(
+                    "post_close",
+                    current,
+                    allow_terminal_recovery=True,
+                    force=True,
+                )
+            else:
+                self._run_scheduled_pipeline(
+                    "post_close",
+                    current,
+                    allow_terminal_recovery=True,
+                )
             post_close_status = _json_load(self._event_status_path("post_close")) or {}
             if embedded_trading_events:
                 self._refresh_private_account(current, pipeline_ok=bool(post_close_status.get("ok")))
@@ -1350,6 +1454,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--deployment-mode", choices=("preview", "production"), default="production")
     parser.add_argument("--pipeline-at", default=os.environ.get("KIWOM_LINUX_PIPELINE_AT", "06:20"))
     parser.add_argument("--post-close-at", default=os.environ.get("KIWOM_LINUX_POST_CLOSE_PIPELINE_AT", "16:20"))
+    parser.add_argument(
+        "--post-close-reconcile-at",
+        default=os.environ.get("KIWOM_LINUX_POST_CLOSE_RECONCILE_AT", "19:00"),
+    )
     parser.add_argument("--autotrade-start-at", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40"))
     parser.add_argument("--autotrade-start-window-end", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45"))
     parser.add_argument("--preclose-prepare-at", default=os.environ.get("KIWOM_LINUX_PRECLOSE_PREPARE_AT", "13:50"))
@@ -1369,6 +1477,7 @@ def main(argv: list[str] | None = None) -> int:
     for clock in (
         args.pipeline_at,
         args.post_close_at,
+        args.post_close_reconcile_at,
         args.autotrade_start_at,
         args.autotrade_start_window_end,
         args.preclose_prepare_at,

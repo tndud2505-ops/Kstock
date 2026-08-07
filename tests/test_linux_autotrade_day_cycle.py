@@ -40,6 +40,7 @@ def _args(root: Path) -> Namespace:
         deployment_mode="production",
         pipeline_at="06:20",
         post_close_at="16:20",
+        post_close_reconcile_at="19:00",
         autotrade_start_at="08:40",
         autotrade_start_window_end="15:45",
         preclose_prepare_at="13:50",

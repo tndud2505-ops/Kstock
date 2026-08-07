@@ -169,6 +169,11 @@ if [[ -e "$prebuild_tag_restore_marker_path" ]]; then
     exit 1
   fi
 fi
+source_handoff_allows_degraded_public_scheduler=0
+if [[ "$source_handoff_marker_owned" -eq 1 \
+  && "${KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER:-0}" == "1" ]]; then
+  source_handoff_allows_degraded_public_scheduler=1
+fi
 # Every service is built separately by BuildKit and can therefore have a
 # different image ID even when all five images contain the same source. Stamp
 # and verify the immutable source revision instead of comparing image IDs.
@@ -335,6 +340,52 @@ print(image)
 ' "$service"
 }
 
+degraded_public_scheduler_is_safe() {
+  local service="$1" container="$2" health="$3"
+  [[ "$source_handoff_allows_degraded_public_scheduler" -eq 1 \
+    && "$service" == "morning-pipeline" \
+    && "$health" == "unhealthy" ]] || return 1
+  if docker top "$container" -eo pid,args \
+    | grep -Fq 'scripts.run_linux_morning_pipeline'; then
+    return 1
+  fi
+  python3 - "$PROJECT_ROOT/tmp/linux_orchestrator.last.json" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+heartbeat_raw = str(payload.get("heartbeat_at") or payload.get("now") or "")
+heartbeat = datetime.fromisoformat(heartbeat_raw.replace("Z", "+00:00"))
+if heartbeat.tzinfo is None:
+    heartbeat = heartbeat.replace(tzinfo=timezone.utc)
+age_seconds = (datetime.now(timezone.utc) - heartbeat.astimezone(timezone.utc)).total_seconds()
+last_pipeline = payload.get("last_pipeline")
+last_account_refresh = payload.get("last_account_refresh")
+safe = bool(
+    payload.get("status") == "running"
+    and payload.get("active_event") in (None, "")
+    and 0 <= age_seconds <= 180
+    and isinstance(last_pipeline, dict)
+    and last_pipeline.get("ok") is False
+    and last_pipeline.get("event") in {"startup", "morning", "post_close"}
+    and str(last_pipeline.get("error") or "").strip()
+    and not (
+        isinstance(last_account_refresh, dict)
+        and last_account_refresh.get("action") in {"failed", "retry_wait"}
+    )
+)
+raise SystemExit(0 if safe else 1)
+PY
+}
+
+prebuild_runtime_health_is_acceptable() {
+  local service="$1" container="$2" health="$3"
+  [[ "$health" == "healthy" ]] \
+    || degraded_public_scheduler_is_safe "$service" "$container" "$health"
+}
+
 restore_prebuild_service_image_refs() {
   local index image_tag image_ref expected_image_id actual_image_id service
   local retain_marker="${1:-0}" restore_failed=0 marker_tmp
@@ -419,8 +470,9 @@ rollback_prebuild_runtime_from_restored_refs() {
     [[ -n "$container_id" ]] || return 1
     current_image="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
-    [[ "$current_image" == "${prebuild_original_image_ids[$index]}" \
-      && "$health" == "healthy" ]] || return 1
+    [[ "$current_image" == "${prebuild_original_image_ids[$index]}" ]] \
+      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+      || return 1
   done
 }
 
@@ -460,8 +512,9 @@ verify_prebuild_runtime_coherence() {
     image_ref="$(compose_image_ref_for_service "$service")"
     tagged_image_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
     [[ "$runtime_revision" =~ ^[0-9a-f]{40}$ \
-      && "$embedded_revision" == "$runtime_revision" \
-      && "$health" == "healthy" ]] || {
+      && "$embedded_revision" == "$runtime_revision" ]] \
+      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+      || {
       echo "Deploy refused: $service runtime source identity is invalid." >&2
       return 1
     }
@@ -505,7 +558,9 @@ verify_prebuild_containers_unchanged() {
     }
     current_image="$(docker inspect --format '{{.Image}}' "$current_container")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$current_container")"
-    [[ "$current_image" == "$expected_image" && "$health" == "healthy" ]] || {
+    [[ "$current_image" == "$expected_image" ]] \
+      && prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
+      || {
       echo "Deploy refused: $service runtime changed or became unhealthy during the image build." >&2
       return 1
     }

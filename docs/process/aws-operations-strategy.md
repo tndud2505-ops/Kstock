@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 ## Purpose
 
@@ -12,7 +12,7 @@ rollback policy. Trading meaning and strategy clocks belong in
 
 | Owner | Responsibility | Must not do |
 |---|---|---|
-| `morning-pipeline` | 06:20 and 16:20 public collection, validation, static build, Cloudflare Pages deployment | Run the weight-grid research loop or submit orders |
+| `morning-pipeline` | 06:20 and 16:20 public collection, validation, static build, Cloudflare Pages deployment; one conditional 19:00 exact-session reconcile | Run the weight-grid research loop or submit orders |
 | `public-research-scheduler` | Weekly preparation of the sealed 3-month, 26-combination public weight-research artifact | Deploy the site, mutate the effective trading profile, or submit orders |
 | `trading-scheduler` | Private 08:20, 08:40, 09:01, 13:50, 14:40, 18:05, and 20:30 events | Run the multi-hour public pipeline |
 | `trading-api` | Private account, position, order, strategy, and broker adapter state | Export private state into public JSON |
@@ -85,6 +85,11 @@ intentional immediate retry after the underlying failure has been fixed.
   hashes and membership must match, and `trading_session_ready` must be true.
   A lagged post-close receipt must therefore be refreshed before the next
   session can authorize a BUY.
+- A successful lagged 16:20 publication is complete for the public lane and
+  must not trigger a full retry every 15 minutes. At 19:00 KST the scheduler
+  makes one bounded same-evening reconciliation attempt. Exact data is
+  republished when available; otherwise the next 06:20 run remains the strict
+  premarket recovery point.
 - After a successful AWS deploy, the harness keeps the newest three timestamped
   rollback image tags per service, removes older rollback tags and dangling
   images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
@@ -110,6 +115,10 @@ expiry timestamp says otherwise.
   durable order journal.
 - Authentication endpoints return a structured fail-closed response; token
   failure must not become an unclassified HTTP 500.
+- The daily account-refresh marker is only a rate-limit hint. The scheduler
+  revalidates passive gateway connectivity, resolved account, and financial
+  snapshot readiness before accepting it; token/account degradation forces a
+  new refresh even when that day's marker already exists.
 - A successful HTTP status with an empty, HTML, or otherwise non-JSON token
   body is an authentication protocol failure. Read-only OAuth retries are
   bounded and diagnostics record only status/content type/body byte count,
@@ -225,6 +234,23 @@ source-owned marker; only the parent handoff may remove it after the previous
 env, `main`, and worktree are restored and verified. A postcheck failure after
 a successful child keeps the coherent target source/runtime and re-engages all
 new-BUY brakes instead of mixing target containers with prior source.
+An explicit recovery handoff may accept only `morning-pipeline` as degraded
+when its heartbeat is fresh, no collection child is active, the last failure
+is a recorded public event, private account refresh is not failed, and the
+handoff has provenance-owned both the durable and API BUY brakes. All other
+services and source identities remain hard gates. The target commit and
+bootstrap SHA are verified before source mutation.
+
+The same ownership handoff is valid for `stage-only`: success must retain the
+durable BUY brake and stage-owned scheduler pause, then retire only the
+temporary source-transition adoption marker. Failure restores the adopted
+brake token from the handoff evidence directory.
+
+Public pipeline success and process health are separate signals. A completed
+public failure is reported as `degraded_public_pipeline`; it blocks public
+promotion and live BUY readiness but does not by itself mark private account
+refresh, private deployment, or the scheduler process as failed. Private
+authentication or account-refresh failure remains unhealthy.
 
 ## External Credential Store Deployment Evidence
 

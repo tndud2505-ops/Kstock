@@ -136,6 +136,33 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertLess(api_claim, rewrite)
         self.assertLess(adoption_gate, rewrite)
 
+    def test_degraded_public_scheduler_recovery_is_narrow_and_braked(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            "Degraded public-scheduler recovery requires owned durable "
+            "BUY-brake adoption.",
+            content,
+        )
+        self.assertIn('service" == "morning-pipeline"', content)
+        self.assertIn('health" == "unhealthy"', content)
+        self.assertIn("scripts.run_linux_morning_pipeline", content)
+        self.assertIn("0 <= age_seconds <= 180", content)
+        self.assertIn(
+            'last_pipeline.get("event") in {"startup", "morning", "post_close"}',
+            content,
+        )
+        self.assertIn(
+            'last_account_refresh.get("action") in {"failed", "retry_wait"}',
+            content,
+        )
+        self.assertIn(
+            "KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER=1",
+            content,
+        )
+
     def test_stage_only_handoff_uses_stage_owned_pause_provenance(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
@@ -152,6 +179,13 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn('! -e "$stage_pause_marker"', content)
         self.assertIn('cmp -s "$pause_path" "$stage_pause_marker"', content)
         self.assertIn("staged brake provenance is invalid", content)
+        self.assertNotIn(
+            "Durable BUY-brake adoption is supported only for a full deployment.",
+            content,
+        )
+        staged_postcheck = content.index("staged brake provenance is invalid")
+        retire_adoption = content.index('rm -f -- "$durable_adoption_marker"')
+        self.assertLess(staged_postcheck, retire_adoption)
 
     def test_handoff_holds_deploy_lock_through_child_harness(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(

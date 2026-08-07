@@ -247,26 +247,33 @@ def evaluate_health(
                     "age_hours": round(age_hours, 2),
                 }
             )
-        if payload.get("ok") is False:
-            return 1, {
-                "ok": False,
-                "status": "scheduler_failed",
-                "age_hours": round(age_hours, 2),
-                "error": payload.get("last_error") or "scheduler reported failure",
-            }
-        if last_failure:
-            return 1, {
-                "ok": False,
-                "status": "pipeline_failed",
-                "age_hours": round(age_hours, 2),
-                "last_pipeline_failure": last_failure,
-            }
         if account_failure:
             return 1, {
                 "ok": False,
                 "status": "account_refresh_failed",
                 "age_hours": round(age_hours, 2),
                 "last_account_refresh": account_failure,
+            }
+        if last_failure:
+            # Public collection/publication failure is a degraded data-product
+            # state, not proof that the scheduler process or private account
+            # runtime is broken. Live BUY authorization still checks the
+            # pipeline result separately and remains fail-closed.
+            return authenticated_result(
+                {
+                    "ok": True,
+                    "status": "degraded_public_pipeline",
+                    "age_hours": round(age_hours, 2),
+                    "pipeline_ready": False,
+                    "last_pipeline_failure": last_failure,
+                }
+            )
+        if payload.get("ok") is False:
+            return 1, {
+                "ok": False,
+                "status": "scheduler_failed",
+                "age_hours": round(age_hours, 2),
+                "error": payload.get("last_error") or "scheduler reported failure",
             }
         return authenticated_result({"ok": True, "status": status, "age_hours": round(age_hours, 2)})
 

@@ -116,8 +116,9 @@ Key fields:
 - If the scan is stale, let the start workflow refresh it or run a fresh scan.
 - A `post_close` public receipt with `session_lag=1` and
   `trading_session_ready=false` is a valid public publication result, not a
-  premarket trading approval. Let the next morning pipeline refresh it; do not
-  bypass the exact-session gate or manually flip the readiness field.
+  premarket trading approval. The scheduler retries it once at 19:00 KST and,
+  if the exact close is still unavailable, again in the next 06:20 pipeline.
+  Do not bypass the exact-session gate or manually flip the readiness field.
 - If account readiness fails, run account prepare again and inspect
   `scripts/search_runtime_events.py --module account_service --severity ERROR`.
 - If live working orders remain, use explicit cancel only when the operator

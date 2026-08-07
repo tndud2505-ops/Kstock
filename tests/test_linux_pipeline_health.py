@@ -302,7 +302,7 @@ class LinuxPipelineHealthTests(unittest.TestCase):
         self.assertEqual(result["status"], "authenticated_autotrade_failed")
         self.assertIn("autotrade_start_failed", result["failures"])
 
-    def test_running_scheduler_with_failed_pipeline_is_unhealthy(self) -> None:
+    def test_running_scheduler_with_failed_public_pipeline_is_degraded(self) -> None:
         code, result = evaluate_health(
             {
                 "status": "running",
@@ -315,8 +315,36 @@ class LinuxPipelineHealthTests(unittest.TestCase):
             now=self.now,
         )
 
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "degraded_public_pipeline")
+        self.assertFalse(result["pipeline_ready"])
+
+    def test_failed_public_pipeline_does_not_mask_private_runtime_failure(self) -> None:
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": False,
+                "started_at": (self.now - timedelta(minutes=5)).isoformat(),
+                "now": self.now.isoformat(),
+                "autotrade_enabled": True,
+                "last_pipeline": {
+                    "ok": False,
+                    "event": "post_close",
+                    "error": "public DNS failure",
+                },
+            },
+            max_age_hours=96,
+            now=self.now,
+            private_runtime={
+                "gateway_status": None,
+                "gateway_status_error": "timeout",
+                "strategy_state": None,
+                "strategy_state_error": "timeout",
+            },
+        )
+
         self.assertEqual(code, 1)
-        self.assertEqual(result["status"], "pipeline_failed")
+        self.assertEqual(result["status"], "authenticated_autotrade_failed")
 
     def test_running_scheduler_recovery_ignores_previous_pipeline_failure(self) -> None:
         active_started = self.now - timedelta(minutes=2)
@@ -356,7 +384,7 @@ class LinuxPipelineHealthTests(unittest.TestCase):
         )
 
         self.assertEqual(code, 1)
-        self.assertEqual(result["status"], "scheduler_failed")
+        self.assertEqual(result["status"], "account_refresh_failed")
 
     def test_completed_success_is_healthy(self) -> None:
         code, result = evaluate_health(

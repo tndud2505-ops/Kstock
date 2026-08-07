@@ -162,7 +162,11 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("running services contain mixed source revisions", content)
         self.assertIn("current $service image is unavailable for rollback", content)
         self.assertIn("mutable Compose tag for $service differs from the running image", content)
-        self.assertIn('&& "$health" == "healthy"', content)
+        self.assertIn("prebuild_runtime_health_is_acceptable()", content)
+        self.assertIn(
+            'prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health"',
+            content,
+        )
         self.assertIn("compose_image_ref_for_service()", content)
         self.assertIn('image = f"{project}-{service}:latest"', content)
         self.assertIn('prebuild_compose_image_refs+=("$image_ref")', content)
@@ -184,6 +188,29 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(
             build_call,
             content.index('if ! verify_prebuild_containers_unchanged >>"$LOG_PATH"'),
+        )
+
+    def test_source_handoff_can_recover_only_a_known_public_scheduler_degradation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            '"${KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER:-0}" == "1"',
+            content,
+        )
+        self.assertIn('source_handoff_marker_owned" -eq 1', content)
+        self.assertIn('service" == "morning-pipeline"', content)
+        self.assertIn('health" == "unhealthy"', content)
+        self.assertIn("scripts.run_linux_morning_pipeline", content)
+        self.assertIn("0 <= age_seconds <= 180", content)
+        self.assertIn(
+            'last_account_refresh.get("action") in {"failed", "retry_wait"}',
+            content,
+        )
+        self.assertGreaterEqual(
+            content.count("prebuild_runtime_health_is_acceptable"),
+            4,
         )
 
     @unittest.skipIf(os.name == "nt", "fault injection requires Bash")

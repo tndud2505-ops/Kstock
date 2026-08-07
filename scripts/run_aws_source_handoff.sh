@@ -7,9 +7,10 @@ MODE="${3:-}"
 LIVE_REQUIREMENT=""
 EXPECTED_TARGET_COMMIT=""
 ADOPT_DURABLE_BUY_BRAKE=0
+ALLOW_DEGRADED_PUBLIC_SCHEDULER=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
-  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake]" >&2
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--allow-degraded-public-scheduler]" >&2
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
@@ -27,6 +28,9 @@ for option in "${@:4}"; do
     --adopt-durable-buy-brake)
       ADOPT_DURABLE_BUY_BRAKE=1
       ;;
+    --allow-degraded-public-scheduler)
+      ALLOW_DEGRADED_PUBLIC_SCHEDULER=1
+      ;;
     *)
       echo "Unknown option: $option" >&2
       exit 2
@@ -37,8 +41,9 @@ if [[ "$MODE" == "stage-only" && -n "$LIVE_REQUIREMENT" ]]; then
   echo "stage-only does not accept a live-order requirement." >&2
   exit 2
 fi
-if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 && "$MODE" != "full" ]]; then
-  echo "Durable BUY-brake adoption is supported only for a full deployment." >&2
+if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 \
+  && "$ADOPT_DURABLE_BUY_BRAKE" -ne 1 ]]; then
+  echo "Degraded public-scheduler recovery requires owned durable BUY-brake adoption." >&2
   exit 2
 fi
 if [[ -n "$EXPECTED_TARGET_COMMIT" \
@@ -137,6 +142,53 @@ previous_main_commit="$(git rev-parse "refs/heads/$production_branch")"
   echo "Source handoff refused: detached HEAD and local main do not identify the same deployed commit." >&2
   exit 1
 }
+
+degraded_public_scheduler_is_safe() {
+  local service="$1" container="$2" health="$3"
+  [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 \
+    && "$service" == "morning-pipeline" \
+    && "$health" == "unhealthy" ]] || return 1
+  if docker top "$container" -eo pid,args \
+    | grep -Fq 'scripts.run_linux_morning_pipeline'; then
+    return 1
+  fi
+  python3 - "$PROJECT_ROOT/tmp/linux_orchestrator.last.json" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+heartbeat_raw = str(payload.get("heartbeat_at") or payload.get("now") or "")
+heartbeat = datetime.fromisoformat(heartbeat_raw.replace("Z", "+00:00"))
+if heartbeat.tzinfo is None:
+    heartbeat = heartbeat.replace(tzinfo=timezone.utc)
+age_seconds = (datetime.now(timezone.utc) - heartbeat.astimezone(timezone.utc)).total_seconds()
+last_pipeline = payload.get("last_pipeline")
+last_account_refresh = payload.get("last_account_refresh")
+safe = bool(
+    payload.get("status") == "running"
+    and payload.get("active_event") in (None, "")
+    and 0 <= age_seconds <= 180
+    and isinstance(last_pipeline, dict)
+    and last_pipeline.get("ok") is False
+    and last_pipeline.get("event") in {"startup", "morning", "post_close"}
+    and str(last_pipeline.get("error") or "").strip()
+    and not (
+        isinstance(last_account_refresh, dict)
+        and last_account_refresh.get("action") in {"failed", "retry_wait"}
+    )
+)
+raise SystemExit(0 if safe else 1)
+PY
+}
+
+current_runtime_health_is_acceptable() {
+  local service="$1" container="$2" health="$3"
+  [[ "$health" == "healthy" ]] \
+    || degraded_public_scheduler_is_safe "$service" "$container" "$health"
+}
+
 for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
   container="$(docker compose ps -q "$service")"
   [[ -n "$container" ]] || {
@@ -151,7 +203,8 @@ for service in public-api trading-api morning-pipeline public-research-scheduler
     echo "Source handoff refused: current HEAD and $service revision differ." >&2
     exit 1
   }
-  [[ "$embedded_revision" == "$current_commit" && "$health" == "healthy" ]] || {
+  [[ "$embedded_revision" == "$current_commit" ]] \
+    && current_runtime_health_is_acceptable "$service" "$container" "$health" || {
     echo "Source handoff refused: $service runtime identity or health is invalid." >&2
     exit 1
   }
@@ -279,6 +332,9 @@ printf '%s\n' \
 chmod 600 "$source_marker_tmp"
 mv -f -- "$source_marker_tmp" "$prebuild_tag_restore_marker"
 export KSTOCK_SOURCE_HANDOFF_TOKEN="$token"
+if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 ]]; then
+  export KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER=1
+fi
 install -m 600 "$handoff_dir/pause-token" "$pause_path"
 install -m 600 "$handoff_dir/pause-token" "$pause_marker"
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 0 ]]; then
@@ -413,14 +469,6 @@ if [[ "$MODE" == "full" ]]; then
     echo "Source handoff postcheck failed: deployment brakes were not released." >&2
     exit 1
   }
-  if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
-    [[ -f "$durable_adoption_marker" \
-      && "$(tr -d '\r\n' <"$durable_adoption_marker")" == "$durable_adoption_token" ]] || {
-        echo "Source handoff postcheck failed: adopted durable BUY-brake provenance changed." >&2
-        exit 1
-      }
-    rm -f -- "$durable_adoption_marker"
-  fi
 else
   [[ -f "$pause_path" \
     && -f "$stage_pause_marker" \
@@ -431,6 +479,18 @@ else
       echo "Source handoff postcheck failed: staged brake provenance is invalid." >&2
       exit 1
     }
+fi
+if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
+  [[ -f "$durable_adoption_marker" \
+    && "$(tr -d '\r\n' <"$durable_adoption_marker")" == "$durable_adoption_token" ]] || {
+      echo "Source handoff postcheck failed: adopted durable BUY-brake provenance changed." >&2
+      exit 1
+    }
+  # Adoption ownership exists only for the source transition. A full release
+  # has removed the brake; stage-only deliberately leaves it engaged under
+  # the stage pause contract. Retire the temporary marker only after all final
+  # runtime and brake postchecks succeed.
+  rm -f -- "$durable_adoption_marker"
 fi
 handoff_succeeded=1
 printf '%s\n' "source_handoff=ok target_commit=$target_commit evidence=$handoff_dir"

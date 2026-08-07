@@ -32,6 +32,7 @@ def _args(root: Path) -> Namespace:
         deployment_mode="production",
         pipeline_at="06:20",
         post_close_at="16:20",
+        post_close_reconcile_at="19:00",
         autotrade_start_at="08:40",
         autotrade_start_window_end="15:45",
         preclose_prepare_at="13:50",
@@ -1698,6 +1699,90 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertTrue(scheduler._pipeline_due("post_close", now))
 
+    def test_lagged_post_close_publication_waits_for_one_1900_reconcile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            friday = datetime(2026, 8, 7, 17, 0, tzinfo=KST)
+            post_close_marker = scheduler_module._marker_path(
+                root,
+                "post_close",
+                friday,
+            )
+            post_close_marker.parent.mkdir(parents=True, exist_ok=True)
+            post_close_marker.write_text("published\n", encoding="utf-8")
+            receipt = root / "cache" / "premarket_data_ready.json"
+            receipt.parent.mkdir(parents=True, exist_ok=True)
+            receipt.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "status": "ready",
+                        "session_lag": 1,
+                        "trading_session_ready": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertFalse(
+                scheduler._pipeline_due(
+                    "post_close",
+                    friday,
+                    allow_terminal_recovery=True,
+                )
+            )
+            reconcile_at = friday.replace(hour=19)
+            self.assertTrue(
+                scheduler_module._post_close_reconciliation_due(
+                    root,
+                    now=reconcile_at,
+                    reconcile_at="19:00",
+                )
+            )
+            reconcile_marker = scheduler_module._marker_path(
+                root,
+                "post_close_reconcile",
+                reconcile_at,
+            )
+            reconcile_marker.write_text("attempted\n", encoding="utf-8")
+            self.assertFalse(
+                scheduler_module._post_close_reconciliation_due(
+                    root,
+                    now=reconcile_at,
+                    reconcile_at="19:00",
+                )
+            )
+
+    def test_exact_post_close_receipt_needs_no_evening_reconcile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            friday = datetime(2026, 8, 7, 19, 0, tzinfo=KST)
+            marker = scheduler_module._marker_path(root, "post_close", friday)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("published\n", encoding="utf-8")
+            receipt = root / "cache" / "premarket_data_ready.json"
+            receipt.parent.mkdir(parents=True, exist_ok=True)
+            receipt.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "status": "ready",
+                        "session_lag": 0,
+                        "trading_session_ready": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertFalse(
+                scheduler_module._post_close_reconciliation_due(
+                    root,
+                    now=friday,
+                    reconcile_at="19:00",
+                )
+            )
+
     def test_post_close_refreshes_private_account_without_storing_payload(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1713,6 +1798,16 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             }
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                if url.endswith("/api/gateway/status"):
+                    self.assertEqual(method, "GET")
+                    return {
+                        "data": {
+                            "connected": True,
+                            "account_resolved": True,
+                            "financial_snapshot_ready": True,
+                            "last_gateway_error": None,
+                        }
+                    }
                 self.assertEqual(method, "GET" if url.endswith("/health") else "POST")
                 return {"ok": True} if url.endswith("/health") else sensitive_payload
 
@@ -1720,13 +1815,61 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 scheduler_module, "_http_json", side_effect=fake_http
             ):
                 scheduler._refresh_private_account(now, pipeline_ok=True)
+                scheduler._refresh_private_account(now, pipeline_ok=True)
             refresh = scheduler.runtime_status["last_account_refresh"]
-            self.assertEqual(refresh["action"], "refreshed")
             self.assertNotIn("holdings", refresh)
             self.assertNotIn("orders", refresh)
-            with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}, clear=False):
-                scheduler._refresh_private_account(now, pipeline_ok=True)
             self.assertEqual(scheduler.runtime_status["last_account_refresh"]["action"], "already_done")
+            self.assertTrue(
+                scheduler.runtime_status["last_account_refresh"]["gateway_revalidated"]
+            )
+
+    def test_daily_account_marker_does_not_suppress_recovery_when_gateway_is_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            now = datetime(2026, 7, 20, 16, 30, tzinfo=KST)
+            marker = scheduler_module._account_refresh_marker_path(root, now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("prior refresh\n", encoding="utf-8")
+            calls: list[tuple[str, str]] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append((method, url))
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": False,
+                            "account_resolved": False,
+                            "financial_snapshot_ready": False,
+                            "last_gateway_error": "token expired",
+                        }
+                    }
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._refresh_private_account(now, pipeline_ok=False)
+
+            self.assertEqual(
+                scheduler.runtime_status["last_account_refresh"]["action"],
+                "refreshed",
+            )
+            self.assertIn(
+                ("POST", "http://trading-api:8200/api/account/refresh"),
+                calls,
+            )
 
     def test_failed_private_account_refresh_marks_scheduler_unhealthy_and_retries_after_cooldown(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
