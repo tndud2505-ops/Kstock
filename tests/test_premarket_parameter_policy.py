@@ -23,6 +23,9 @@ from domains.strategy_parameters.runtime_profile import (
     lane_profile,
     profile_fingerprint,
 )
+from domains.strategy_parameters.profile_search import (
+    build_default_shortterm_profile,
+)
 
 
 def _validated_runtime_profile(
@@ -99,6 +102,9 @@ def _validated_runtime_profile(
             "window_sessions": 63,
             "post_selection_validation": False,
             "promotion_baseline": "checked_in_shortterm_default",
+            "promotion_baseline_profile_fingerprint": profile_fingerprint(
+                build_default_shortterm_profile(config)
+            ),
             "strict_objective_improvement_required": True,
             "minimum_objective_improvement": 0.0,
         }

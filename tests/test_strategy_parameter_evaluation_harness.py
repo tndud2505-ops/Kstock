@@ -95,6 +95,7 @@ def test_recent_window_search_uses_only_latest_sessions_without_post_validation(
     result = run_recent_window_search(
         observations=observations,
         profiles=profiles,
+        baseline_profile=profiles[0],
         evaluator=evaluator,
         window_sessions=63,
     )
@@ -137,6 +138,7 @@ def test_recent_window_search_requires_strict_improvement_over_fallback() -> Non
     result = run_recent_window_search(
         observations=observations,
         profiles=profiles,
+        baseline_profile=profiles[0],
         evaluator=evaluator,
         window_sessions=63,
     )
@@ -187,6 +189,7 @@ def test_recent_window_search_blocks_non_finite_fallback_comparison() -> None:
     result = run_recent_window_search(
         observations=observations,
         profiles=profiles,
+        baseline_profile=profiles[0],
         evaluator=evaluator,
         window_sessions=63,
     )
@@ -211,9 +214,11 @@ def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() 
         for index in range(1, 63)
     ]
 
+    baseline = {"profile_id": "baseline", "mutation_paths": []}
     result = run_recent_window_search(
         observations=observations,
-        profiles=[{"profile_id": "baseline", "mutation_paths": []}],
+        profiles=[baseline],
+        baseline_profile=baseline,
         evaluator=lambda rows, _profile: {
             "objective": 1.0,
             "trade_count": len(rows),
@@ -230,6 +235,48 @@ def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() 
             "required_sessions": 63,
         }
     ]
+
+
+def test_recent_window_search_fails_closed_when_exact_fallback_is_missing() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    expected_baseline = {
+        "profile_id": "checked-in-50-35-15",
+        "mutation_paths": [],
+        "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+    }
+    profiles = [
+        {
+            "profile_id": "55-30-15",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+            "outer_weights": {"rs": 55, "pattern": 30, "quality": 15},
+        },
+        {
+            "profile_id": "60-25-15",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+            "outer_weights": {"rs": 60, "pattern": 25, "quality": 15},
+        },
+    ]
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        baseline_profile=expected_baseline,
+        evaluator=lambda rows, profile: {
+            "objective": 2.0 if profile["profile_id"] == "60-25-15" else 1.0,
+            "trade_count": len(rows),
+        },
+        window_sessions=63,
+    )
+
+    assert result["status"] == "needs_evidence"
+    assert result["promotion_eligible"] is False
+    assert result["selected_profile_id"] is None
+    assert result["blockers"][0]["code"] == (
+        "recent_window_fallback_profile_missing"
+    )
 
 
 def _seal_overlay_source(window: dict, prior_session_date: str) -> dict:
