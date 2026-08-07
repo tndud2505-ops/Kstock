@@ -314,7 +314,7 @@ need post-market review evidence.
 
 ## Strategy: Weekly Parameter Research And Continuous Daily Allocation
 
-- Status: `recent_63_weight_rule_implemented_local_not_deployed`
+- Status: `recent_63_strict_fallback_gate_implemented_local_not_deployed`
 - Purpose: Select short outer weights from the latest 63 completed sessions,
   then use checked-in continuous market strength and account net equity each
   morning to choose gradual short/long exposure without manufacturing a daily
@@ -347,6 +347,12 @@ need post-market review evidence.
     RS/pattern/quality outer-weight profiles on the latest 63 completed trading
     sessions. Score internals, anomaly, entry/activity controls, long-term,
     allocation, risk, and order settings remain checked-in defaults.
+  - Research selection and live promotion are separate. The selected profile's
+    existing objective must be strictly greater than the same-window objective
+    of the checked-in 50/35/15 short-term default. A tie, lower value, missing
+    baseline, or non-finite comparison keeps the complete checked-in fallback
+    and records a promotion blocker. There is no epsilon or minimum uplift
+    beyond strict `candidate objective > fallback objective`.
   - At 08:20, a weekly result younger than seven days is reused only when its
     evidence fingerprint is unchanged. If it is stale or a midweek evidence
     fingerprint changes, daily preparation immediately applies the complete
@@ -417,8 +423,9 @@ need post-market review evidence.
   - `scripts/run_trading_parameter_harness.py`
   - `platform/api/web_shell_service.py`
 - Required next evidence:
-  - A separate explicit operator decision before deploying the selected losing
-    replay profile to AWS/live trading.
+  - Deploying this comparison gate does not promote the historical losing
+    55/15/30 replay. A future dated result must pass the strict same-window
+    fallback comparison before it can become live-eligible.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:

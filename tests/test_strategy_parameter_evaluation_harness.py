@@ -106,6 +106,103 @@ def test_recent_window_search_uses_only_latest_sessions_without_post_validation(
     assert result["validation_sessions"] == []
     assert result["test_sessions"] == []
     assert result["consensus_required"] is False
+    assert result["promotion_eligible"] is True
+    assert result["baseline_objective"] == 0.0
+    assert result["selected_objective"] == 63.0
+    assert result["objective_improvement"] == 63.0
+
+
+def test_recent_window_search_requires_strict_improvement_over_fallback() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": []},
+        {
+            "profile_id": "tie-break-winner",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+        },
+    ]
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        is_candidate = profile["profile_id"] == "tie-break-winner"
+        return {
+            "objective": 5.0,
+            "cumulative_return_pct": 2.0 if is_candidate else 1.0,
+            "max_drawdown_pct": -1.0,
+            "trade_count": len(rows),
+        }
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        evaluator=evaluator,
+        window_sessions=63,
+    )
+
+    assert result["status"] == "selected"
+    assert result["selected_profile_id"] == "tie-break-winner"
+    assert result["promotion_eligible"] is False
+    assert result["baseline_objective"] == 5.0
+    assert result["selected_objective"] == 5.0
+    assert result["objective_improvement"] == 0.0
+    assert result["blockers"] == [
+        {
+            "code": "recent_window_selected_not_better_than_fallback",
+            "baseline_objective": 5.0,
+            "selected_objective": 5.0,
+            "objective_improvement": 0.0,
+            "minimum_objective_improvement": 0.0,
+            "strict_improvement_required": True,
+        }
+    ]
+
+
+def test_recent_window_search_blocks_non_finite_fallback_comparison() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": []},
+        {
+            "profile_id": "finite-candidate",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+        },
+    ]
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        return {
+            "objective": (
+                float("nan")
+                if profile["profile_id"] == "baseline"
+                else 5.0
+            ),
+            "cumulative_return_pct": 1.0,
+            "max_drawdown_pct": -1.0,
+            "trade_count": len(rows),
+        }
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        evaluator=evaluator,
+        window_sessions=63,
+    )
+
+    assert result["selected_profile_id"] == "finite-candidate"
+    assert result["promotion_eligible"] is False
+    assert result["baseline_objective"] is None
+    assert result["selected_objective"] == 5.0
+    assert result["objective_improvement"] is None
+    assert result["blockers"] == [
+        {
+            "code": "recent_window_fallback_comparison_invalid",
+            "baseline_objective": None,
+            "selected_objective": 5.0,
+        }
+    ]
 
 
 def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() -> None:

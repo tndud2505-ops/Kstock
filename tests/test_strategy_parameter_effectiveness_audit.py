@@ -353,6 +353,9 @@ def test_harness_fails_closed_without_observations() -> None:
         "validation_sessions": 0,
         "test_sessions": 0,
         "consensus_required": False,
+        "promotion_baseline": "checked_in_shortterm_default",
+        "strict_objective_improvement_required": True,
+        "minimum_objective_improvement": 0.0,
         "longterm_policy": "checked_in_default_retained",
     }
     blocker_codes = {
@@ -412,11 +415,75 @@ def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> Non
     assert report["live_apply_allowed"] is True
     assert report["selected_weights"] == winner["outer_weights"]
     assert report["shortterm"]["post_selection_validation_performed"] is False
+    assert report["shortterm"]["promotion_eligible"] is True
+    assert report["shortterm"]["objective_improvement"] == 9.0
     assert runtime["status"] == "recent_window_best_applied"
     assert lane_profile(runtime, "shortterm")["outer_weights"] == winner[
         "outer_weights"
     ]
     assert runtime["selection_contract"]["post_selection_validation"] is False
+
+
+def test_recent_63_day_weight_candidate_must_beat_fallback_objective(
+    monkeypatch,
+) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    baseline = build_default_shortterm_profile(config)
+    candidate = deepcopy(baseline)
+    candidate["profile_id"] = "tied-weight-candidate"
+    candidate["mutation_paths"] = ["shortterm.scoring.final.outer_weights"]
+    candidate["outer_weights"] = {
+        "rs": 65.0,
+        "pattern": 15.0,
+        "quality": 20.0,
+    }
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: [deepcopy(baseline), deepcopy(candidate)],
+    )
+
+    def evaluate_tie(rows, profile, **_kwargs):
+        is_candidate = profile["profile_id"] == "tied-weight-candidate"
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 1.0,
+            "cumulative_return_pct": 2.0 if is_candidate else 1.0,
+            "max_drawdown_pct": -2.0,
+            "trade_count": len(rows),
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_profile",
+        evaluate_tie,
+    )
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+
+    report = run_harness({"shortterm_observations": observations})
+    runtime = build_runtime_profile_from_harness(
+        report,
+        config=config,
+        session_date="2026-08-07",
+        generated_at="2026-08-07T08:20:00+09:00",
+    )
+
+    assert report["status"] == "needs_evidence"
+    assert report["live_apply_allowed"] is False
+    assert report["shortterm"]["selected_profile_id"] == (
+        "tied-weight-candidate"
+    )
+    assert report["shortterm"]["promotion_eligible"] is False
+    assert {
+        row["code"] for row in report["promotion_blockers"]
+    } >= {"recent_window_selected_not_better_than_fallback"}
+    assert runtime["status"] == "fallback_applied"
+    assert lane_profile(runtime, "shortterm")["outer_weights"] == baseline[
+        "outer_weights"
+    ]
 
 
 def test_harness_cli_bootstraps_repository_imports_without_pythonpath() -> None:
