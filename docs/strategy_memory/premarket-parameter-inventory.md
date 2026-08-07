@@ -1,8 +1,8 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-08-03 KST
+Last updated: 2026-08-08 KST
 
-status: `recent_63_weight_rule_implemented_local_not_deployed`
+status: `strict_recent_63_fallback_comparison_staged_on_aws`
 
 ## Operating Meaning
 
@@ -34,23 +34,28 @@ The config and builder emit `mode=automatic`, `shadow_only=false`, and
 complete checked-in fallback. WebShell loads the selected profile, activates it
 when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
-minimum RR, and WAIT tolerance. Under the 2026-08-03 rule, only the short-term
-RS/pattern/quality outer weights are selected from the configured grid on the
-latest 63 completed sessions. Long-term, allocation, risk, and order settings
-retain their checked-in defaults. Parameter application reports
-`orders_authorized=false` and does not grant broker authority. This rule is
-implemented and locally verified but has not been deployed to AWS.
+minimum RR, and WAIT tolerance. Under the active recent-window rule, only the
+short-term RS/pattern/quality outer weights are compared on the latest 63
+completed sessions. A candidate may replace the exact checked-in 50/35/15
+profile only when its objective is strictly greater on the same sessions and
+the checked-in fallback fingerprint matches. Long-term, allocation, risk, and
+order settings retain their checked-in defaults. Parameter application reports
+`orders_authorized=false` and does not grant broker authority. The strict
+comparison contract is staged on AWS; current effective weights remain the
+checked-in fallback.
 
 ## Current Automatic Authority And Remaining Evidence Gap
 
 The 2026-08-03 operator decision supersedes the earlier manual
 `operator_approved_auto_3m` switch and walk-forward/holdout promotion rule. The
-Sunday harness selects one short-term outer-weight profile from the latest 63
+Sunday harness evaluates the short-term outer-weight grid on the latest 63
 completed sessions. No later validation window, test window, fold consensus,
-or long-term-evidence gate is used for that weight selection. The 08:20
-scheduler packages those exact weights with the checked-in long-term/shared
-defaults. Missing or invalid evidence uses the complete checked-in fallback.
-Parameter application itself never grants broker or order authority.
+or long-term-evidence gate is used. Live selection is nevertheless conditional:
+the exact checked-in 50/35/15 profile must be included and fingerprinted, and a
+candidate objective must be strictly greater on the same sessions. The 08:20
+scheduler packages the winning candidate only after that comparison; otherwise
+it packages the checked-in fallback with the checked-in long-term/shared
+defaults. Parameter application itself never grants broker or order authority.
 
 Candidate ranking and candidate-level entry thresholds consume the profile.
 WebShell calls `ExecutionService.apply_runtime_parameters`, which forwards the
@@ -129,7 +134,7 @@ market strength does not refit score weights or anomaly coefficients.
 | 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
 | 2. Candidate generation | The checked-in profile plus all 35 other configured short outer-weight combinations are evaluated | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
 | 3. Recent window | Exactly the latest 63 completed trading sessions are used | No following validation or test period is reserved |
-| 4. Selection | The highest short objective wins; ties use return, drawdown, evidence count, and stable profile ID | No fold consensus or post-selection validation gate is applied |
+| 4. Selection | The highest short objective is the research winner, but live promotion also requires it to be strictly greater than the exact checked-in 50/35/15 objective on the same sessions | Ties, lower/invalid comparisons, or missing/substituted fallback identity apply the complete fallback; no fold consensus or later validation gate is applied |
 | 5. Runtime packaging | The winner's exact weights are packaged with checked-in long-term/shared defaults | A weight mismatch or profile-fingerprint mismatch is rejected before deployment verification succeeds |
 | 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
 
@@ -180,8 +185,11 @@ the optimizer every day.
 
 The active weekly search covers only the 36 configured short-term
 RS/pattern/quality outer-weight profiles. It evaluates them on exactly the
-latest 63 completed sessions and records the selected and baseline objectives.
-There is no following validation/test window or fold-consensus requirement.
+latest 63 completed sessions and records the selected and exact checked-in
+50/35/15 objectives. The candidate must be strictly better for live promotion;
+a tie, lower/invalid comparison, missing exact baseline profile, or baseline
+fingerprint mismatch applies the complete fallback. There is no following
+validation/test window or fold-consensus requirement.
 Long-term parameters, shared allocation, daily overlay, anomaly, thresholds,
 and activity/risk/order limits retain their checked-in defaults. The older
 walk-forward, sealed-holdout, and combined-ledger evaluator remains available
@@ -313,15 +321,17 @@ The 2026-08-03 local recent-window harness used
 - selected RS 55 / pattern 15 / quality 30
 - 130 modeled trades and 11 no-trade sessions
 - objective -128.312359, cumulative return -52.9218%, maximum drawdown -66.6604%
-- runtime status `recent_window_best_applied`; selected, runtime, and deployment
-  verification weights are required to match exactly
+- research winner 55/15/30; the historical artifact did not satisfy the later
+  strict checked-in-fallback comparison contract, so current AWS runtime uses
+  `fallback_applied` at 50/35/15
 - no AWS deployment and no live order occurred
 
-This result proves the requested selection and deployment-parity mechanism, not
-that the strategy is profitable. Even the best configured weight profile lost
-heavily in this replay, so actual live deployment requires a separate explicit
-operator decision. The following 2026-08-01 result is retained as historical
-evidence from the superseded walk-forward rule.
+This result proves the research selection mechanism, not profitability or live
+promotion. Even the best configured weight profile lost heavily in this replay.
+The strict relative comparison gate can accept a less-negative candidate when
+both profiles lose, so it must not be described as an absolute safety or profit
+gate. The following 2026-08-01 result is retained as historical evidence from
+the superseded walk-forward rule.
 
 The 2026-08-01 harness used
 `cache/public_shortterm_simulation_base.json` and the final config fingerprint
@@ -369,11 +379,13 @@ every raw scoring input, signal close/date, and selected benchmark. This enables
 future evidence to mature without making existing legacy reviews eligible
 retroactively.
 
-## AWS Staged Runtime And Automatic Recovery At 2026-08-02
+## AWS Staged Runtime And Automatic Recovery At 2026-08-08
 
-- Exact commit `1de63fdf` is staged on all four AWS services. OCI revision and
+- Exact commit `cdf5f55f` is staged on all five AWS services. OCI revision and
   `/opt/kstock/source-commit` match; the containers are healthy, the private
-  engine is `STOPPED`, all three BUY brakes remain engaged, and orders are zero.
+  engine is `STOPPED`, API/stage-owned/durable BUY brakes remain engaged, three
+  positions and zero open orders are reconciled, and the effective profile is
+  the checked-in 50/35/15 fallback.
 - The active common universe is never authorized by a fixed count. Canonical
   reference starts collection; its validated scan, anomaly pair,
   recommendation/simulation inputs, static release, and execution allowlist
@@ -391,10 +403,12 @@ retroactively.
   simulation API, or stock-detail API export. A complete static-tree SHA-256
   receipt must match source data and `dist/data` before upload.
 - Staged activation uses a two-state receipt. It keeps the engine stopped and
-  every BUY path blocked through validation, starts the real engine only while
-  the API BUY pause is still engaged, records `activated`, clears the unfinished
-  guard, and releases the API pause last. systemd `OOMPolicy=stop` and
-  `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
+  every BUY path blocked through initial validation, starts the real engine only
+  while API and stage-owned pauses fence new BUYs, then reruns the strict live
+  audit after startup. Exact container/source identity is rechecked, the
+  stage-owned scheduler pause is released next, and the API BUY pause is the
+  final authority released. systemd `OOMPolicy=stop` and `ExecStopPost` restore
+  the durable brake if SIGKILL/OOM leaves the guard.
 - The earlier OAuth maintenance failures published no partial data. The later
   read-only retry completed the full v2 pair and archive. Sunday precompute ran
   as `needs_evidence`; the next KRX session still must prove automatic 08:20
@@ -412,11 +426,14 @@ Selection and application require:
 1. exactly the latest 63 completed short-term replay sessions
 2. all 36 configured RS/pattern/quality outer-weight profiles evaluated under
    the same fixed replay contract
-3. no later validation, test, holdout, or fold-consensus gate
-4. checked-in long-term, shared allocation, daily overlay, anomaly, threshold,
+3. exact presence and checked-in fingerprint identity of the 50/35/15 fallback
+4. candidate objective strictly greater than that fallback objective on the
+   same sessions; tie, lower, missing, or invalid comparison applies fallback
+5. no later validation, test, holdout, or fold-consensus gate
+6. checked-in long-term, shared allocation, daily overlay, anomaly, threshold,
    activity, risk, and order settings retained
-5. a valid selected profile and artifact fingerprint
-6. exact RS/pattern/quality equality between the selected harness result, dated
+7. a valid selected profile and artifact fingerprint
+8. exact RS/pattern/quality equality between the selected harness result, dated
    runtime profile, 08:20 consumer response, and deployment verification
 
 Rollback is the checked-in fallback plus current live order gates: outer

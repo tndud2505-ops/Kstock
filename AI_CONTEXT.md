@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-03
+Last updated: 2026-08-08
 
 ## Purpose
 
@@ -49,15 +49,18 @@ Code and explicit user-approved decisions win when a document disagrees.
   `docs/strategy_memory/trading-operations-strategy.md` and
   `docs/process/aws-operations-strategy.md`. `morning-pipeline` owns public data
   collection/deployment; `trading-scheduler` owns the private trading clock.
-- The 2026-08-03 operator rule supersedes the earlier walk-forward promotion
-  gate. The Sunday harness now evaluates the configured short-term outer-weight
-  grid on the latest 63 completed trading sessions and selects the highest
-  existing net-return/drawdown/activity objective without a later validation,
-  test, or consensus gate. Long-term, allocation, risk, and order defaults stay
-  checked in. The private scheduler prepares the dated `runtime_profile:*` at
-  08:20 and deployment verification requires the consumer's RS/pattern/quality
-  weights and profile fingerprint to match that selected profile exactly.
-  Parameter application never grants broker or order authority.
+- The active recent-window rule evaluates the configured short-term outer-weight
+  grid on the latest 63 completed trading sessions. A candidate may replace the
+  checked-in RS/pattern/quality fallback 50/35/15 only when that exact fallback
+  profile is present with its checked-in fingerprint and the candidate objective
+  is strictly greater on the same sessions. Ties, lower/invalid objectives,
+  missing fallback identity, or a stale comparison contract fail closed to the
+  complete fallback. There is no later validation/test window, so this is a
+  relative comparison rather than proof of profitability. Long-term, allocation,
+  risk, and order defaults stay checked in. The private scheduler prepares the
+  dated `runtime_profile:*` at 08:20 and deployment verification requires the
+  consumer's weights, comparison evidence, and profile fingerprint to match
+  exactly. Parameter application never grants broker or order authority.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime
@@ -65,8 +68,9 @@ Code and explicit user-approved decisions win when a document disagrees.
   WAIT, allocation, execution, and risk inputs. WebShell calls
   `ExecutionService.apply_runtime_parameters`, which forwards to RiskService;
   parameter application reports `orders_authorized=false` and submits no order.
-  `recent_window_best_applied` identifies the new selected-weight profile;
-  `fallback_applied` remains the missing/invalid-input rollback. A readiness failure
+  `recent_window_best_applied` identifies a candidate that passed the exact
+  fallback comparison; `fallback_applied` remains the missing, invalid, tied, or
+  non-improving rollback. A readiness failure
   zeroes BUY caps, clears the premarket policy and consumer-current marker, and
   makes real start/restart fail closed; the activated candidate profile remains
   stored, so state rollback is not whole-snapshot. The preview now reports
@@ -230,11 +234,12 @@ debug JSONL files must not be loaded into model context.
   evidence before claiming broader simulation promotion quality.
 - Collect enough long-term and short-term out-of-sample outcomes before
   promoting broad parameter profiles or continuous allocation.
-- AWS stage-only state was directly inspected on 2026-08-02: four containers
-  healthy on exact commit `1de63fdfe89cca63083d6448d984ebf9c2cc4035`, trading
-  engine inactive, three BUY brakes retained, and zero orders. The next real
-  08:20 automatic profile application remains future evidence and must not be
-  reported as proven yet.
+- AWS stage-only state was directly inspected on 2026-08-08: five containers
+  were healthy on exact commit `cdf5f55ffcf84b5a3a6981046a7f337ae5b44b61`,
+  the trading engine was inactive, API/stage-owned/durable BUY brakes were
+  retained, three positions and zero open orders were reconciled, and the
+  effective weights remained 50/35/15. The next real 08:20 application and
+  08:30 activation remain future evidence and must not be reported as proven.
 
 ## Preferred Workflow
 
