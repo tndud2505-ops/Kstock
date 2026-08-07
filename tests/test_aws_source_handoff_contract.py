@@ -87,6 +87,54 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn('embedded_revision" == "$target_commit"', content)
         self.assertIn('health" == "healthy"', content)
         self.assertIn('docker image inspect "$image_id"', content)
+        self.assertIn('EXPECTED_TARGET_COMMIT="${option#*=}"', content)
+        expected_check = content.index(
+            'target_commit" != "$EXPECTED_TARGET_COMMIT"'
+        )
+        source_transition = content.index('"status=source_transition_in_progress"')
+        self.assertLess(expected_check, source_transition)
+
+    def test_handoff_adopts_only_owned_durable_brake_without_a_gap(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('ADOPT_DURABLE_BUY_BRAKE=1', content)
+        self.assertIn(
+            'durable_adoption_marker="$PROJECT_ROOT/tmp/'
+            'live_new_buys.paused.source-handoff-owned"',
+            content,
+        )
+        self.assertIn('cmp -s "$durable_brake" "$durable_adoption_marker"', content)
+        self.assertIn(
+            "grep -q '^kstock-source-handoff-durable-v1:' \"$durable_brake\"",
+            content,
+        )
+        self.assertIn(
+            'install -m 600 "$durable_brake" '
+            '"$handoff_dir/adopted-durable-buy-brake"',
+            content,
+        )
+        self.assertIn(
+            'install -m 600 "$handoff_dir/adopted-durable-buy-brake" '
+            '"$durable_brake"',
+            content,
+        )
+        self.assertIn("claim_current_api_buy_pause", content)
+        self.assertIn(
+            'payload.get("new_buys_paused_reason") != reason', content
+        )
+        self.assertIn(
+            'payload.get("new_buys_paused_updated_by") != source', content
+        )
+        adoption_gate = content.index(
+            'Source handoff refused: durable BUY-brake adoption provenance is invalid.'
+        )
+        api_claim = content.index("claim_current_api_buy_pause\nfi")
+        rewrite = content.index("rewrite-env-commit")
+        self.assertLess(adoption_gate, api_claim)
+        self.assertLess(api_claim, rewrite)
+        self.assertLess(adoption_gate, rewrite)
 
     def test_stage_only_handoff_uses_stage_owned_pause_provenance(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(

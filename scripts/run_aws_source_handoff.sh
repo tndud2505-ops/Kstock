@@ -4,22 +4,46 @@ set -euo pipefail
 BUNDLE_PATH="${1:-}"
 TARGET_REF="${2:-}"
 MODE="${3:-}"
-LIVE_REQUIREMENT="${4:-}"
+LIVE_REQUIREMENT=""
+EXPECTED_TARGET_COMMIT=""
+ADOPT_DURABLE_BUY_BRAKE=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
-  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders]" >&2
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake]" >&2
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
   echo "Source handoff supports only full or stage-only five-service deployment." >&2
   exit 2
 fi
+for option in "${@:4}"; do
+  case "$option" in
+    --require-live-orders)
+      LIVE_REQUIREMENT="$option"
+      ;;
+    --expected-target-commit=*)
+      EXPECTED_TARGET_COMMIT="${option#*=}"
+      ;;
+    --adopt-durable-buy-brake)
+      ADOPT_DURABLE_BUY_BRAKE=1
+      ;;
+    *)
+      echo "Unknown option: $option" >&2
+      exit 2
+      ;;
+  esac
+done
 if [[ "$MODE" == "stage-only" && -n "$LIVE_REQUIREMENT" ]]; then
   echo "stage-only does not accept a live-order requirement." >&2
   exit 2
 fi
-if [[ -n "$LIVE_REQUIREMENT" && "$LIVE_REQUIREMENT" != "--require-live-orders" ]]; then
-  echo "Unknown option: $LIVE_REQUIREMENT" >&2
+if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 && "$MODE" != "full" ]]; then
+  echo "Durable BUY-brake adoption is supported only for a full deployment." >&2
+  exit 2
+fi
+if [[ -n "$EXPECTED_TARGET_COMMIT" \
+  && ! "$EXPECTED_TARGET_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Expected target commit must be a full lowercase SHA-1." >&2
   exit 2
 fi
 
@@ -144,6 +168,11 @@ target_commit="$(git rev-parse 'FETCH_HEAD^{commit}')"
   echo "Source handoff refused: target commit is invalid." >&2
   exit 1
 }
+if [[ -n "$EXPECTED_TARGET_COMMIT" \
+  && "$target_commit" != "$EXPECTED_TARGET_COMMIT" ]]; then
+  echo "Source handoff refused: bundle target differs from the expected commit." >&2
+  exit 1
+fi
 git merge-base --is-ancestor "$current_commit" "$target_commit" || {
   echo "Source handoff refused: target is not a fast-forward descendant." >&2
   exit 1
@@ -168,18 +197,74 @@ else
   pause_token_prefix="kstock-deploy-pause-v1"
 fi
 durable_brake="$PROJECT_ROOT/tmp/live_new_buys.paused"
+durable_adoption_marker="$PROJECT_ROOT/tmp/live_new_buys.paused.source-handoff-owned"
+durable_adoption_token=""
 [[ ! -e "$pause_path" \
   && ! -e "$deploy_pause_marker" \
-  && ! -e "$stage_pause_marker" \
-  && ! -e "$durable_brake" ]] || {
-  echo "Source handoff refused: a manual or prior deployment brake already exists." >&2
-  exit 1
+  && ! -e "$stage_pause_marker" ]] || {
+    echo "Source handoff refused: a manual or prior scheduler brake already exists." >&2
+    exit 1
+  }
+if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
+  if ! [[ -f "$durable_brake" && ! -L "$durable_brake" \
+    && -f "$durable_adoption_marker" && ! -L "$durable_adoption_marker" \
+    && "$(stat -c '%U' "$durable_brake")" == "$(id -un)" \
+    && "$(stat -c '%U' "$durable_adoption_marker")" == "$(id -un)" \
+    && -s "$durable_brake" ]] \
+    || ! cmp -s "$durable_brake" "$durable_adoption_marker" \
+    || ! grep -q '^kstock-source-handoff-durable-v1:' "$durable_brake"; then
+      echo "Source handoff refused: durable BUY-brake adoption provenance is invalid." >&2
+      exit 1
+  fi
+  durable_adoption_token="$(tr -d '\r\n' <"$durable_adoption_marker")"
+else
+  [[ ! -e "$durable_brake" && ! -e "$durable_adoption_marker" ]] || {
+    echo "Source handoff refused: a manual or prior durable BUY brake already exists." >&2
+    exit 1
+  }
+fi
+
+claim_current_api_buy_pause() {
+  docker compose exec -T trading-api python - "$durable_adoption_token" <<'PY'
+import json
+import sys
+import urllib.request
+
+token = sys.argv[1]
+reason = f"aws_source_handoff_adoption:{token}"
+source = "aws_source_handoff"
+body = json.dumps(
+    {"enabled": True, "reason": reason, "source": source}
+).encode("utf-8")
+request = urllib.request.Request(
+    "http://127.0.0.1:8200/api/autotrade/new-buys-pause",
+    data=body,
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=30) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+payload = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+if payload.get("new_buys_paused") is not True:
+    raise SystemExit("trading API did not confirm adopted BUY pause")
+if payload.get("new_buys_paused_reason") != reason:
+    raise SystemExit("trading API BUY-pause reason does not match adoption token")
+if payload.get("new_buys_paused_updated_by") != source:
+    raise SystemExit("trading API BUY-pause owner does not match source handoff")
+PY
 }
+
+if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
+  claim_current_api_buy_pause
+fi
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 handoff_dir="$PROJECT_ROOT/tmp/source-handoff.$stamp"
 install -d -m 700 "$handoff_dir"
 install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
+if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
+  install -m 600 "$durable_brake" "$handoff_dir/adopted-durable-buy-brake"
+fi
 printf '%s\n' "$current_commit" >"$handoff_dir/previous-commit"
 printf '%s\n' "$previous_main_commit" >"$handoff_dir/previous-main-commit"
 printf '%s\n' "$target_commit" >"$handoff_dir/target-commit"
@@ -196,7 +281,9 @@ mv -f -- "$source_marker_tmp" "$prebuild_tag_restore_marker"
 export KSTOCK_SOURCE_HANDOFF_TOKEN="$token"
 install -m 600 "$handoff_dir/pause-token" "$pause_path"
 install -m 600 "$handoff_dir/pause-token" "$pause_marker"
-install -m 600 /dev/null "$durable_brake"
+if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 0 ]]; then
+  install -m 600 /dev/null "$durable_brake"
+fi
 
 handoff_succeeded=0
 child_deploy_completed=0
@@ -239,7 +326,11 @@ restore_handoff() {
   if [[ "$handoff_succeeded" -eq 0 ]]; then
     install -m 600 "$handoff_dir/pause-token" "$pause_path" || true
     install -m 600 "$handoff_dir/pause-token" "$pause_marker" || true
-    install -m 600 /dev/null "$durable_brake" || true
+    if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
+      install -m 600 "$handoff_dir/adopted-durable-buy-brake" "$durable_brake" || true
+    else
+      install -m 600 /dev/null "$durable_brake" || true
+    fi
     pause_current_new_buys || true
     if [[ "$child_deploy_completed" -eq 1 ]]; then
       write_source_failure_marker source_postcheck_failed_target_retained || true
@@ -322,6 +413,14 @@ if [[ "$MODE" == "full" ]]; then
     echo "Source handoff postcheck failed: deployment brakes were not released." >&2
     exit 1
   }
+  if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
+    [[ -f "$durable_adoption_marker" \
+      && "$(tr -d '\r\n' <"$durable_adoption_marker")" == "$durable_adoption_token" ]] || {
+        echo "Source handoff postcheck failed: adopted durable BUY-brake provenance changed." >&2
+        exit 1
+      }
+    rm -f -- "$durable_adoption_marker"
+  fi
 else
   [[ -f "$pause_path" \
     && -f "$stage_pause_marker" \
