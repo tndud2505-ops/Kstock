@@ -481,11 +481,20 @@ else
     }
 fi
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
-  [[ -f "$durable_adoption_marker" \
+  [[ -f "$durable_adoption_marker" && ! -L "$durable_adoption_marker" \
+    && "$(stat -c '%U' "$durable_adoption_marker")" == "$(id -un)" \
     && "$(tr -d '\r\n' <"$durable_adoption_marker")" == "$durable_adoption_token" ]] || {
       echo "Source handoff postcheck failed: adopted durable BUY-brake provenance changed." >&2
       exit 1
     }
+  if [[ "$MODE" == "stage-only" ]]; then
+    [[ -f "$durable_brake" && ! -L "$durable_brake" \
+      && "$(stat -c '%U' "$durable_brake")" == "$(id -un)" ]] \
+      && cmp -s "$durable_brake" "$durable_adoption_marker" || {
+        echo "Source handoff postcheck failed: staged durable BUY brake changed." >&2
+        exit 1
+      }
+  fi
   # Adoption ownership exists only for the source transition. A full release
   # has removed the brake; stage-only deliberately leaves it engaged under
   # the stage pause contract. Retire the temporary marker only after all final

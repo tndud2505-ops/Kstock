@@ -184,8 +184,15 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             content,
         )
         staged_postcheck = content.index("staged brake provenance is invalid")
+        durable_postcheck = content.index(
+            "Source handoff postcheck failed: staged durable BUY brake changed."
+        )
         retire_adoption = content.index('rm -f -- "$durable_adoption_marker"')
+        self.assertIn('! -L "$durable_adoption_marker"', content)
+        self.assertIn('! -L "$durable_brake"', content)
+        self.assertIn('cmp -s "$durable_brake" "$durable_adoption_marker"', content)
         self.assertLess(staged_postcheck, retire_adoption)
+        self.assertLess(durable_postcheck, retire_adoption)
 
     def test_handoff_holds_deploy_lock_through_child_harness(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
