@@ -702,7 +702,10 @@ def _run_recent_window_weight_harness(
         evaluator=short_evaluator,
         window_sessions=window_sessions,
     )
-    selection_ready = recent.get("status") == "selected"
+    selection_completed = recent.get("status") == "selected"
+    selection_ready = bool(
+        selection_completed and recent.get("promotion_eligible") is True
+    )
     shortterm_base = (
         deepcopy(recent["selected_profile_payload"])
         if selection_ready
@@ -728,6 +731,9 @@ def _run_recent_window_weight_harness(
         "test_sessions": 0,
         "consensus_required": False,
         "longterm_policy": "checked_in_default_retained",
+        "promotion_baseline": "checked_in_shortterm_default",
+        "strict_objective_improvement_required": True,
+        "minimum_objective_improvement": 0.0,
     }
     recent_sessions = set((recent.get("window") or {}).get("sessions") or [])
     evidence_rows = [
@@ -785,6 +791,11 @@ def _run_recent_window_weight_harness(
                     "window": deepcopy(recent.get("window") or {}),
                     "selected_result": deepcopy(
                         recent.get("selected_result") or {}
+                    ),
+                    "baseline_objective": recent.get("baseline_objective"),
+                    "selected_objective": recent.get("selected_objective"),
+                    "objective_improvement": recent.get(
+                        "objective_improvement"
                     ),
                     "post_selection_validation_performed": False,
                 }
