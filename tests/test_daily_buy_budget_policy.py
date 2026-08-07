@@ -79,6 +79,22 @@ def test_rejected_and_cancelled_unfilled_buys_release_budget_but_partial_fill_do
     assert committed_buy_notional_today(rows, now=NOW) == 49_000.0
 
 
+def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget() -> None:
+    rows = [
+        {
+            "ts": "2026-07-30T09:40:00+09:00",
+            "action": "BUY",
+            "status": status,
+            "qty": 10,
+            "submitted_price": 100_000,
+            "broker_mode": "real",
+        }
+        for status in ("ORDER_NOT_AUTHORIZED", "RISK_BLOCKED", "BLOCKED")
+    ]
+
+    assert committed_buy_notional_today(rows, now=NOW) == 0.0
+
+
 def test_budget_qty_cap_never_rounds_above_remaining_won_budget() -> None:
     capped = cap_buy_qty_to_remaining_budget(
         requested_qty=5,

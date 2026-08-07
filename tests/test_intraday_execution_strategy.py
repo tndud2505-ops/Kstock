@@ -152,29 +152,28 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
         self.assertFalse(closed_at_1521)
         self.assertEqual(reason_at_1521, "New buys stop at 15:20 KST.")
 
-    def test_preview_blocked_buy_does_not_consume_daily_buy_limits(self) -> None:
+    def test_pre_submission_blocks_do_not_consume_daily_buy_limits(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             service = self._make_service(root)
             today = datetime.now(_KST).date().isoformat()
-            service.order_store.add(
-                {
-                    "action": "BUY",
-                    "code": "003650",
-                    "qty": 19,
-                    "price": 123100.0,
-                    "reason": "rule_engine_buy",
-                    "status": "PREVIEW_BLOCKED",
-                    "broker_mode": "real",
-                    "fill_pending": False,
-                    "metadata": {
-                        "accepted": False,
-                        "submitted": False,
-                        "status": "PREVIEW_BLOCKED",
-                    },
-                    "ts": f"{today}T09:31:33+09:00",
-                }
-            )
+            for minute, status in enumerate(
+                ("PREVIEW_BLOCKED", "ORDER_NOT_AUTHORIZED", "RISK_BLOCKED", "BLOCKED"),
+                start=31,
+            ):
+                service.order_store.add(
+                    {
+                        "action": "BUY",
+                        "code": "003650",
+                        "qty": 19,
+                        "price": 123100.0,
+                        "reason": "rule_engine_buy",
+                        "status": status,
+                        "broker_mode": "real",
+                        "fill_pending": False,
+                        "ts": f"{today}T09:{minute}:33+09:00",
+                    }
+                )
 
             self.assertEqual(service._buy_count_today(code="003650"), 0)
             self.assertEqual(service._buy_count_today_total(), 0)

@@ -26,14 +26,15 @@ elif [[ "$MODE" == "stage-only" ]]; then
   stage_only=1
   SCOPE="private"
 elif [[ "$MODE" == "activate-staged" ]]; then
-  if [[ -n "$SCOPE" || -n "$LIVE_REQUIREMENT" ]]; then
-    echo "Usage: $0 activate-staged" >&2
+  if [[ "$SCOPE" != "--require-live-orders" || -n "$LIVE_REQUIREMENT" ]]; then
+    echo "Usage: $0 activate-staged --require-live-orders" >&2
     exit 2
   fi
+  LIVE_REQUIREMENT="$SCOPE"
   activate_staged=1
   SCOPE="private"
 else
-  echo "Usage: $0 {full [--require-live-orders]|quick {public|private} [--require-live-orders]|stage-only|activate-staged}" >&2
+  echo "Usage: $0 {full [--require-live-orders]|quick {public|private} [--require-live-orders]|stage-only|activate-staged --require-live-orders}" >&2
   exit 2
 fi
 if [[ -n "$LIVE_REQUIREMENT" && "$LIVE_REQUIREMENT" != "--require-live-orders" ]]; then
@@ -1468,7 +1469,9 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     install -m 600 "$RUNTIME_ENV_FILE" "$backup_path/runtime.env"
   fi
   if [[ -e "$pause_path" ]]; then
-    pause_was_present=1
+    if ! transient_pause_owned_by_deploy; then
+      pause_was_present=1
+    fi
   fi
   if pause_owned_by_stage_only; then
     stage_owned_pause_at_start=1

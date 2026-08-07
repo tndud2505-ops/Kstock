@@ -501,6 +501,18 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             activate_body,
         )
 
+    def test_activate_staged_requires_strict_live_order_audit(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        activate_parse = content.split(
+            'elif [[ "$MODE" == "activate-staged" ]]', 1
+        )[1].split("else", 1)[0]
+        self.assertIn('"$SCOPE" != "--require-live-orders"', activate_parse)
+        self.assertIn('LIVE_REQUIREMENT="$SCOPE"', activate_parse)
+        self.assertIn("Usage: $0 activate-staged --require-live-orders", activate_parse)
+
     def test_deploy_is_exclusive_and_activation_rechecks_captured_container_ids(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

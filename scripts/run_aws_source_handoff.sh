@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BUNDLE_PATH="${1:-}"
+TARGET_REF="${2:-}"
+MODE="${3:-}"
+LIVE_REQUIREMENT="${4:-}"
+
+if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders]" >&2
+  exit 2
+fi
+if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
+  echo "Source handoff supports only full or stage-only five-service deployment." >&2
+  exit 2
+fi
+if [[ "$MODE" == "stage-only" && -n "$LIVE_REQUIREMENT" ]]; then
+  echo "stage-only does not accept a live-order requirement." >&2
+  exit 2
+fi
+if [[ -n "$LIVE_REQUIREMENT" && "$LIVE_REQUIREMENT" != "--require-live-orders" ]]; then
+  echo "Unknown option: $LIVE_REQUIREMENT" >&2
+  exit 2
+fi
+
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$PROJECT_ROOT"
+CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
+RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+[[ -f "$RUNTIME_ENV_FILE" ]] || {
+  echo "Missing runtime env: $RUNTIME_ENV_FILE" >&2
+  exit 1
+}
+set -a
+# shellcheck disable=SC1090
+source "$RUNTIME_ENV_FILE"
+set +a
+
+command -v flock >/dev/null 2>&1 || {
+  echo "Source handoff requires flock." >&2
+  exit 1
+}
+exec {handoff_lock_fd}>"$PROJECT_ROOT/tmp/aws_source_handoff.lock"
+flock -n "$handoff_lock_fd" || {
+  echo "Source handoff refused: another handoff is running." >&2
+  exit 1
+}
+if [[ -e "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" ]]   && flock -n "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" -c true 2>/dev/null; then
+  :
+elif [[ -e "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" ]]; then
+  echo "Source handoff refused: deployment harness is already running." >&2
+  exit 1
+fi
+
+resolved_bundle="$(readlink -f -- "$BUNDLE_PATH")"
+case "$resolved_bundle" in
+  /tmp/kstock-*.bundle) ;;
+  *)
+    echo "Source handoff accepts only /tmp/kstock-*.bundle." >&2
+    exit 1
+    ;;
+esac
+[[ -f "$resolved_bundle" && ! -L "$BUNDLE_PATH" ]] || {
+  echo "Source handoff bundle must be a regular non-symlink file." >&2
+  exit 1
+}
+[[ "$(stat -c '%U' "$resolved_bundle")" == "$(id -un)" ]] || {
+  echo "Source handoff bundle must be owned by the deploy user." >&2
+  exit 1
+}
+
+scope=(
+  .
+  ':(exclude)docs'
+  ':(exclude).workbench'
+  ':(exclude)tests'
+  ':(exclude)public-web/public/data'
+)
+git diff --quiet -- "${scope[@]}"   && git diff --cached --quiet HEAD -- "${scope[@]}" || {
+    echo "Source handoff refused: execution source is dirty." >&2
+    exit 1
+}
+if git ls-files --others --exclude-standard -- "${scope[@]}" | grep -q .; then
+  echo "Source handoff refused: untracked execution source exists." >&2
+  exit 1
+fi
+
+current_commit="$(git rev-parse HEAD)"
+[[ "$current_commit" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "Source handoff refused: current HEAD is invalid." >&2
+  exit 1
+}
+for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
+  container="$(docker compose ps -q "$service")"
+  [[ -n "$container" ]] || {
+    echo "Source handoff refused: $service is not running." >&2
+    exit 1
+  }
+  revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
+  [[ "$revision" == "$current_commit" ]] || {
+    echo "Source handoff refused: current HEAD and $service revision differ." >&2
+    exit 1
+  }
+done
+
+git bundle verify "$resolved_bundle" >/dev/null
+git fetch --quiet "$resolved_bundle" "$TARGET_REF"
+target_commit="$(git rev-parse 'FETCH_HEAD^{commit}')"
+[[ "$target_commit" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "Source handoff refused: target commit is invalid." >&2
+  exit 1
+}
+git merge-base --is-ancestor "$current_commit" "$target_commit" || {
+  echo "Source handoff refused: target is not a fast-forward descendant." >&2
+  exit 1
+}
+git diff --quiet "$current_commit" "$target_commit" -- public-web/public/data || {
+  echo "Source handoff refused: target commit changes generated public data." >&2
+  exit 1
+}
+
+pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
+if [[ "$MODE" == "stage-only" ]]; then
+  pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"
+  pause_token_prefix="kstock-stage-only-pause-v1"
+else
+  pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
+  pause_token_prefix="kstock-deploy-pause-v1"
+fi
+durable_brake="$PROJECT_ROOT/tmp/live_new_buys.paused"
+[[ ! -e "$pause_path" && ! -e "$pause_marker" && ! -e "$durable_brake" ]] || {
+  echo "Source handoff refused: a manual or prior deployment brake already exists." >&2
+  exit 1
+}
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+handoff_dir="$PROJECT_ROOT/tmp/source-handoff.$stamp"
+install -d -m 700 "$handoff_dir"
+install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
+printf '%s\n' "$current_commit" >"$handoff_dir/previous-commit"
+printf '%s\n' "$target_commit" >"$handoff_dir/target-commit"
+token="$pause_token_prefix:$target_commit:$stamp"
+printf '%s\n' "$token" >"$handoff_dir/pause-token"
+install -m 600 "$handoff_dir/pause-token" "$pause_path"
+install -m 600 "$handoff_dir/pause-token" "$pause_marker"
+install -m 600 /dev/null "$durable_brake"
+
+handoff_succeeded=0
+restore_handoff() {
+  exit_code=$?
+  if [[ "$handoff_succeeded" -eq 0 ]]; then
+    install -m 600 "$handoff_dir/kiwoom.rest.execution.env"       "$PROJECT_ROOT/kiwoom.rest.execution.env" || true
+    git checkout --quiet --detach "$current_commit" || true
+    echo "source_handoff=failed previous_commit=$current_commit brakes=retained evidence=$handoff_dir" >&2
+  fi
+  trap - EXIT
+  exit "$exit_code"
+}
+trap restore_handoff EXIT
+trap 'exit 130' HUP INT TERM
+
+python3 scripts/live_deploy_control.py rewrite-env-commit   --source-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --output-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --key KIWOOM_REST_TRADING_COMMIT_HASH   --commit "$target_commit"
+git checkout --quiet --detach "$target_commit"
+[[ "$(git rev-parse HEAD)" == "$target_commit" ]]
+
+if [[ "$MODE" == "full" ]]; then
+  ./scripts/run_aws_deploy_harness.sh full "$LIVE_REQUIREMENT"
+else
+  ./scripts/run_aws_deploy_harness.sh stage-only
+fi
+
+[[ "$(git rev-parse HEAD)" == "$target_commit" ]]
+for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
+  container="$(docker compose ps -q "$service")"
+  revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
+  [[ "$revision" == "$target_commit" ]] || {
+    echo "Source handoff postcheck failed: $service revision mismatch." >&2
+    exit 1
+  }
+done
+if [[ "$MODE" == "full" ]]; then
+  [[ ! -e "$pause_path" && ! -e "$pause_marker" && ! -e "$durable_brake" ]] || {
+    echo "Source handoff postcheck failed: deployment brakes were not released." >&2
+    exit 1
+  }
+fi
+handoff_succeeded=1
+printf '%s\n' "source_handoff=ok target_commit=$target_commit evidence=$handoff_dir"
