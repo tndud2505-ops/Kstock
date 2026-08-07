@@ -45,12 +45,13 @@ flock -n "$handoff_lock_fd" || {
   echo "Source handoff refused: another handoff is running." >&2
   exit 1
 }
-if [[ -e "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" ]]   && flock -n "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" -c true 2>/dev/null; then
-  :
-elif [[ -e "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" ]]; then
+deploy_lock_path="$PROJECT_ROOT/tmp/aws_deploy_harness.lock"
+exec {deploy_lock_fd}>"$deploy_lock_path"
+flock -n "$deploy_lock_fd" || {
   echo "Source handoff refused: deployment harness is already running." >&2
   exit 1
-fi
+}
+export KSTOCK_DEPLOY_LOCK_FD="$deploy_lock_fd"
 
 resolved_bundle="$(readlink -f -- "$BUNDLE_PATH")"
 case "$resolved_bundle" in
@@ -120,15 +121,20 @@ git diff --quiet "$current_commit" "$target_commit" -- public-web/public/data ||
 }
 
 pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
+deploy_pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
+stage_pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"
 if [[ "$MODE" == "stage-only" ]]; then
-  pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"
+  pause_marker="$stage_pause_marker"
   pause_token_prefix="kstock-stage-only-pause-v1"
 else
-  pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
+  pause_marker="$deploy_pause_marker"
   pause_token_prefix="kstock-deploy-pause-v1"
 fi
 durable_brake="$PROJECT_ROOT/tmp/live_new_buys.paused"
-[[ ! -e "$pause_path" && ! -e "$pause_marker" && ! -e "$durable_brake" ]] || {
+[[ ! -e "$pause_path" \
+  && ! -e "$deploy_pause_marker" \
+  && ! -e "$stage_pause_marker" \
+  && ! -e "$durable_brake" ]] || {
   echo "Source handoff refused: a manual or prior deployment brake already exists." >&2
   exit 1
 }
@@ -179,10 +185,23 @@ for service in public-api trading-api morning-pipeline public-research-scheduler
   }
 done
 if [[ "$MODE" == "full" ]]; then
-  [[ ! -e "$pause_path" && ! -e "$pause_marker" && ! -e "$durable_brake" ]] || {
+  [[ ! -e "$pause_path" \
+    && ! -e "$deploy_pause_marker" \
+    && ! -e "$stage_pause_marker" \
+    && ! -e "$durable_brake" ]] || {
     echo "Source handoff postcheck failed: deployment brakes were not released." >&2
     exit 1
   }
+else
+  [[ -f "$pause_path" \
+    && -f "$stage_pause_marker" \
+    && ! -e "$deploy_pause_marker" \
+    && -f "$durable_brake" ]] \
+    && cmp -s "$pause_path" "$stage_pause_marker" \
+    && grep -q '^kstock-stage-only-pause-v1:' "$pause_path" || {
+      echo "Source handoff postcheck failed: staged brake provenance is invalid." >&2
+      exit 1
+    }
 fi
 handoff_succeeded=1
 printf '%s\n' "source_handoff=ok target_commit=$target_commit evidence=$handoff_dir"

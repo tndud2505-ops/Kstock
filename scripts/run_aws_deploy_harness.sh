@@ -60,10 +60,24 @@ command -v tar >/dev/null 2>&1 || {
   echo "Deploy refused: tar is required for sealed source builds." >&2
   exit 1
 }
-exec {deploy_lock_fd}>"$deploy_lock_path"
-if ! flock -n "$deploy_lock_fd"; then
-  echo "Deploy refused: another AWS deploy harness is already running." >&2
-  exit 1
+if [[ "${KSTOCK_DEPLOY_LOCK_FD:-}" =~ ^[0-9]+$ ]] \
+  && [[ -e "/proc/$$/fd/$KSTOCK_DEPLOY_LOCK_FD" ]]; then
+  deploy_lock_fd="$KSTOCK_DEPLOY_LOCK_FD"
+  inherited_lock_path="$(readlink -f -- "/proc/$$/fd/$deploy_lock_fd")"
+  [[ "$inherited_lock_path" == "$(readlink -f -- "$deploy_lock_path")" ]] || {
+    echo "Deploy refused: inherited deployment lock does not match the harness lock." >&2
+    exit 1
+  }
+  flock -n "$deploy_lock_fd" || {
+    echo "Deploy refused: inherited deployment lock is not held." >&2
+    exit 1
+  }
+else
+  exec {deploy_lock_fd}>"$deploy_lock_path"
+  if ! flock -n "$deploy_lock_fd"; then
+    echo "Deploy refused: another AWS deploy harness is already running." >&2
+    exit 1
+  fi
 fi
 
 if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
@@ -1060,7 +1074,7 @@ capture_previous_private_runtime() {
   rollback_scheduler_image="kstock-rollback-scheduler:${STAMP}"
   docker image tag "$old_trading_image_id" "$rollback_trading_image"
   docker image tag "$old_scheduler_image_id" "$rollback_scheduler_image"
-  if [[ "$stage_only" -eq 1 ]]; then
+  if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     public_container="$(compose_service_container_id public-api || true)"
     morning_container="$(compose_service_container_id morning-pipeline || true)"
     [[ -n "$public_container" && -n "$morning_container" ]] || {
@@ -1116,7 +1130,7 @@ services:
       - path: "$backup_path/trading-scheduler.container.env"
         required: true
 EOF
-  if [[ "$stage_only" -eq 1 ]]; then
+  if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     cat >>"$rollback_override_path" <<EOF
   public-api:
     image: "$rollback_public_image"
@@ -1150,7 +1164,7 @@ write_rollback_retry_marker() {
   local marker_path="${4:-$rollback_retry_marker_path}"
   local service container actual_image expected_image marker_tmp marker_dir marker_name
   local -a marker_services=(trading-api trading-scheduler)
-  if [[ "$stage_only" -eq 1 ]]; then
+  if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     marker_services=(public-api trading-api trading-scheduler morning-pipeline)
     if [[ -f "$backup_path/public-research-scheduler.image-id" ]]; then
       marker_services+=(public-research-scheduler)
@@ -1216,7 +1230,7 @@ rollback_private_runtime() {
     return 1
   }
   rollback_services=(trading-api trading-scheduler)
-  if [[ "$stage_only" -eq 1 ]]; then
+  if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     rollback_services=(public-api trading-api trading-scheduler morning-pipeline)
     if [[ -f "$backup_path/public-research-scheduler.image-id" ]]; then
       rollback_services+=(public-research-scheduler)
@@ -1700,19 +1714,6 @@ PY
     echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
     exit 1
   fi
-  if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then
-    set_current_new_buys_pause false aws_deploy_verified \
-      >>"$LOG_PATH" 2>&1
-    new_buys_pause_engaged=0
-    sleep 35
-  fi
-fi
-
-audit_args=(audit)
-[[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-    ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
-  exit 1
 fi
 
 if [[ "$private_scope" -eq 1 ]]; then
@@ -1774,6 +1775,12 @@ if payload.get("durable_buy_brake_engaged") is not False:
       "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=0
   fi
+  if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then
+    set_current_new_buys_pause false aws_deploy_verified \
+      >>"$LOG_PATH" 2>&1
+    new_buys_pause_engaged=0
+    sleep 35
+  fi
   # A Friday stage-only pause may be released by Monday 08:30 quick private
   # only after account, profile, universe, audit, and both BUY-brake gates pass.
   if [[ "$stage_owned_pause_at_start" -eq 1 ]] \
@@ -1811,6 +1818,13 @@ if payload.get("durable_buy_brake_engaged") is not False:
       fi
     fi
   fi
+fi
+
+audit_args=(audit)
+[[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
+if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+    ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
+  exit 1
 fi
 
 cleanup_legacy_runtime_debug

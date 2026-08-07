@@ -16,7 +16,7 @@ OOMPolicy=stop
 # The root-run morning pipeline atomically replaces this bind-mounted scan.
 # Restore private host ownership before the unprivileged activation verifier reads it.
 ExecStartPre=+/usr/bin/chown ubuntu:ubuntu /home/ubuntu/Kstock/cache/latest_scan.json
-ExecStart=/bin/bash ./scripts/run_aws_deploy_harness.sh activate-staged
+ExecStart=/bin/bash ./scripts/run_aws_deploy_harness.sh activate-staged --require-live-orders
 # An abnormal service death cannot run the shell EXIT trap. If the activation
 # guard still exists, restore the adapter-level BUY brake before systemd marks
 # the attempt finished. A completed activation clears the guard first, so this

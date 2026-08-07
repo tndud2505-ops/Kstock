@@ -80,6 +80,25 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         )
         self.assertIn('pause_token_prefix="kstock-stage-only-pause-v1"', content)
         self.assertIn('token="$pause_token_prefix:$target_commit:$stamp"', content)
+        self.assertIn('! -e "$deploy_pause_marker"', content)
+        self.assertIn('! -e "$stage_pause_marker"', content)
+        self.assertIn('cmp -s "$pause_path" "$stage_pause_marker"', content)
+        self.assertIn("staged brake provenance is invalid", content)
+
+    def test_handoff_holds_deploy_lock_through_child_harness(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        lock = content.index('exec {deploy_lock_fd}>"$deploy_lock_path"')
+        inherited = content.index('export KSTOCK_DEPLOY_LOCK_FD="$deploy_lock_fd"')
+        deploy = content.index("./scripts/run_aws_deploy_harness.sh full")
+        self.assertLess(lock, inherited)
+        self.assertLess(inherited, deploy)
+        self.assertNotIn(
+            'flock -n "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" -c true',
+            content,
+        )
 
     def test_deploy_harness_releases_owned_transition_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

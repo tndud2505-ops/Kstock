@@ -512,6 +512,59 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('"$SCOPE" != "--require-live-orders"', activate_parse)
         self.assertIn('LIVE_REQUIREMENT="$SCOPE"', activate_parse)
         self.assertIn("Usage: $0 activate-staged --require-live-orders", activate_parse)
+        service = (
+            ROOT / "deployment" / "systemd" / "kstock-staged-activation.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "run_aws_deploy_harness.sh activate-staged --require-live-orders",
+            service,
+        )
+
+    def test_harness_reuses_source_handoff_deploy_lock(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('"${KSTOCK_DEPLOY_LOCK_FD:-}" =~ ^[0-9]+$', content)
+        self.assertIn('inherited_lock_path="$(readlink -f --', content)
+        self.assertIn("inherited deployment lock does not match", content)
+
+    def test_full_release_removes_durable_brake_before_api_buy_pause(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        durable_release = content.index('sudo rm -- "$durable_buy_brake_path"')
+        normal_api_release = content.index(
+            "set_current_new_buys_pause false aws_deploy_verified",
+            durable_release,
+        )
+        final_audit = content.index("audit_args=(audit)", normal_api_release)
+        self.assertLess(durable_release, normal_api_release)
+        self.assertLess(normal_api_release, final_audit)
+
+    def test_full_rollback_captures_and_restores_all_five_services(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        capture_body = content.split("capture_previous_private_runtime() {", 1)[1].split(
+            "write_rollback_retry_marker() {", 1
+        )[0]
+        rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
+            "cleanup() {", 1
+        )[0]
+        full_scope_guard = '[[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]'
+        self.assertIn(full_scope_guard, capture_body)
+        self.assertIn(full_scope_guard, rollback_body)
+        for service in (
+            "public-api",
+            "trading-api",
+            "trading-scheduler",
+            "morning-pipeline",
+            "public-research-scheduler",
+        ):
+            self.assertIn(service, rollback_body)
 
     def test_deploy_is_exclusive_and_activation_rechecks_captured_container_ids(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
