@@ -238,7 +238,7 @@ debug JSONL files must not be loaded into model context.
 - Collect enough long-term and short-term out-of-sample outcomes before
   promoting broad parameter profiles or continuous allocation.
 - AWS stage-only state was directly inspected on 2026-08-08: five containers
-  were healthy on exact commit `6a6c2c95956726296db5498632c6ceab1b14c5f3`,
+  were healthy on exact commit `75a094e479faf002bff4b98e0479f2290e37b9b6`,
   the trading engine was inactive, API/stage-owned/durable BUY brakes were
   retained, three positions and zero open orders were reconciled, and the
   effective weights remained 50/35/15. A server-safe manual cache run evaluated

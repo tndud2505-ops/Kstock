@@ -414,13 +414,17 @@ retroactively.
 
 ## AWS Staged Runtime And Automatic Recovery At 2026-08-08
 
-- Exact commit `6a6c2c95` is staged on all five AWS services. OCI revision and
+- Exact commit `75a094e4` is staged on all five AWS services. OCI revision and
   `/opt/kstock/source-commit` match; the containers are healthy, the private
   engine is `STOPPED`, API/stage-owned/durable BUY brakes remain engaged, three
   positions and zero open orders are reconciled, and the effective profile is
   the checked-in 50/35/15 fallback. The reusable 40/45/15 cache is research
   input for the next 08:20 profile build; it is not yet the active consumer
   profile.
+- Deployed-code verification invoked the Sunday path's non-forced preparation
+  directly and received `status=reused` without changing the input, report,
+  promotion, or active-profile hashes or mtimes. The unsafe pre-created marker
+  is absent; the real Sunday tick must validate reuse before writing its marker.
 - The active common universe is never authorized by a fixed count. Canonical
   reference starts collection; its validated scan, anomaly pair,
   recommendation/simulation inputs, static release, and execution allowlist
