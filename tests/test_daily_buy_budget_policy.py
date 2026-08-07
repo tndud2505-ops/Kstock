@@ -6,6 +6,7 @@ from domains.risk.daily_buy_budget_policy import (
     buy_budget_usage_for_recent_sessions,
     cap_buy_qty_to_remaining_budget,
     committed_buy_notional_today,
+    daily_buy_budget_usage_today,
     shared_buy_budget_limits,
 )
 from domains.risk.risk_service_application import RiskService
@@ -190,6 +191,31 @@ def test_rolling_20_session_cap_blocks_new_buy_but_ignores_sell_and_cancelled_bu
         price=50_000,
         remaining_budget_krw=limits["effective_remaining_krw"],
     ) == 0
+
+
+def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget() -> None:
+    rows = [
+        {
+            "ts": "2026-07-30T09:40:00+09:00",
+            "action": "BUY",
+            "status": "ORDER_NOT_AUTHORIZED",
+            "qty": 10,
+            "submitted_price": 100_000,
+            "broker_mode": "real",
+        },
+        {
+            "ts": "2026-07-30T09:41:00+09:00",
+            "action": "BUY",
+            "status": "RISK_BLOCKED",
+            "qty": 10,
+            "submitted_price": 100_000,
+            "broker_mode": "real",
+        },
+    ]
+
+    usage = daily_buy_budget_usage_today(rows, now=NOW)
+
+    assert usage == {"filled_krw": 0.0, "reserved_krw": 0.0, "committed_krw": 0.0}
 
 
 def test_strategy_lane_usage_does_not_double_count_other_lane() -> None:

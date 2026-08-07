@@ -89,6 +89,8 @@ def _to_float(value: Any) -> float | None:
 
 
 class OrderStore:
+    _PRE_SUBMISSION_COMPACT_STATUSES = frozenset(_PRE_SUBMISSION_STATUSES)
+
     def __init__(self, path: str | Path = "cache/orders.json") -> None:
         self._path = Path(path)
         self._cached_data: dict[str, Any] | None = None
@@ -140,6 +142,16 @@ class OrderStore:
         if bool(row.get("fill_pending")):
             return True
         return status in _WORKING_STATUSES
+
+    def _pre_submission_key(self, row: dict[str, Any]) -> tuple[str, str, str, str]:
+        status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
+        reason = str(row.get("reason") or "").strip()
+        return (
+            self._normalize_code(row.get("code")),
+            self._normalize_action(row.get("action")),
+            status,
+            reason,
+        )
 
     def _status_from_quantities(
         self,
@@ -208,12 +220,78 @@ class OrderStore:
         item["code"] = self._normalize_code(item.get("code"))
         if item.get("action") is not None:
             item["action"] = self._normalize_action(item.get("action"))
-        db.setdefault("orders", []).append(item)
+        rows = db.setdefault("orders", [])
+        status = str(item.get("normalized_status") or item.get("status") or "").strip().upper()
+        if status in self._PRE_SUBMISSION_COMPACT_STATUSES:
+            key = self._pre_submission_key(item)
+            for index in range(len(rows) - 1, -1, -1):
+                existing = rows[index]
+                if not isinstance(existing, dict) or self._pre_submission_key(existing) != key:
+                    continue
+                merged = dict(existing)
+                merged["attempt_count"] = max(1, int(existing.get("attempt_count") or 1)) + 1
+                merged["last_attempt_at"] = item["ts"]
+                rows[index] = merged
+                self._save(db)
+                return
+        rows.append(item)
         self._save(db)
 
     def list_recent(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = self._load().get("orders", [])
         return [dict(row) for row in rows[-max(1, int(limit)):] if isinstance(row, dict)]
+
+    def list_recent_sessions(self, session_count: int = 20) -> list[dict[str, Any]]:
+        """Return rows from the latest distinct dated sessions only."""
+        target = max(1, int(session_count))
+        rows = self._load().get("orders", [])
+        seen_dates: set[str] = set()
+        selected: list[dict[str, Any]] = []
+        for raw in reversed(rows):
+            if not isinstance(raw, dict):
+                continue
+            date_key = str(raw.get("ts") or "")[:10]
+            if date_key:
+                seen_dates.add(date_key)
+                if len(seen_dates) > target:
+                    break
+            selected.append(dict(raw))
+        selected.reverse()
+        return selected
+
+    def compact_pre_submission_attempts(self) -> dict[str, int]:
+        """Collapse repeated pre-submit blocks without touching broker records."""
+        db = self._load()
+        rows = db.setdefault("orders", [])
+        compacted: list[dict[str, Any]] = []
+        positions: dict[tuple[str, str, str, str], int] = {}
+        merged_rows = 0
+        for raw in rows:
+            if not isinstance(raw, dict):
+                continue
+            row = dict(raw)
+            status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
+            if status not in self._PRE_SUBMISSION_COMPACT_STATUSES:
+                compacted.append(row)
+                continue
+            key = self._pre_submission_key(row)
+            position = positions.get(key)
+            if position is None:
+                row["attempt_count"] = max(1, int(row.get("attempt_count") or 1))
+                positions[key] = len(compacted)
+                compacted.append(row)
+                continue
+            current = compacted[position]
+            current["attempt_count"] = max(1, int(current.get("attempt_count") or 1)) + max(
+                1, int(row.get("attempt_count") or 1)
+            )
+            current["last_attempt_at"] = row.get("last_attempt_at") or row.get("ts")
+            compacted[position] = current
+            merged_rows += 1
+        if merged_rows:
+            db["orders"] = compacted
+            self._save(db)
+        return {"rows": len(compacted), "merged_rows": merged_rows}
 
     def list_for_date(self, date_prefix: str) -> list[dict[str, Any]]:
         target = str(date_prefix or "").strip()

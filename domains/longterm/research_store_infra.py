@@ -46,6 +46,9 @@ class LongTermResearchStore:
 
 
 class LongTermReviewJournal:
+    _MAX_REVIEWS = 120
+    _MAX_BYTES = 48 * 1024 * 1024
+
     def __init__(self, path: str | Path = DEFAULT_LONGTERM_REVIEW_LOG_PATH) -> None:
         self.path = Path(path)
 
@@ -68,9 +71,50 @@ class LongTermReviewJournal:
         payload = self.load()
         reviews = [item for item in payload.get("reviews", []) if isinstance(item, dict)]
         reviews.insert(0, entry)
-        payload = {"schema_version": 1, "reviews": reviews[:120]}
+        payload = self._bounded_payload(reviews)
         self.save(payload)
         return payload
+
+    def replace_evidence_session(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """Replace a repeated scheduled capture for the same evidence session."""
+        session_date = str(entry.get("evidence_session_date") or "").strip()
+        review_mode = str(entry.get("review_mode") or "").strip()
+        payload = self.load()
+        reviews = [
+            item
+            for item in payload.get("reviews", [])
+            if isinstance(item, dict)
+            and not (
+                session_date
+                and str(item.get("evidence_session_date") or "").strip() == session_date
+                and str(item.get("review_mode") or "").strip() == review_mode
+            )
+        ]
+        reviews.insert(0, entry)
+        bounded = self._bounded_payload(reviews)
+        self.save(bounded)
+        return bounded
+
+    def compact(self) -> dict[str, Any]:
+        """Rewrite the journal under its count and byte bounds."""
+        bounded = self._bounded_payload(
+            [item for item in self.load().get("reviews", []) if isinstance(item, dict)]
+        )
+        self.save(bounded)
+        return bounded
+
+    @classmethod
+    def _bounded_payload(cls, reviews: list[dict[str, Any]]) -> dict[str, Any]:
+        kept: list[dict[str, Any]] = []
+        for item in reviews[: cls._MAX_REVIEWS]:
+            candidate = {"schema_version": 1, "reviews": [*kept, item]}
+            encoded_size = len(
+                json.dumps(candidate, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            )
+            if kept and encoded_size > cls._MAX_BYTES:
+                break
+            kept.append(item)
+        return {"schema_version": 1, "reviews": kept}
 
     def save(self, payload: dict[str, Any]) -> Path:
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -1309,7 +1309,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("스캔", signal_strip)
         self.assertIn('className="scanner-result-meta-status"', signal_strip)
         self.assertIn('className="workspace-context-stamp"', longterm_workspace)
-        self.assertIn('className="workspace-context-stamp"', anomaly_workspace)
+        self.assertNotIn('className="workspace-context-stamp"', anomaly_workspace)
         self.assertIn("formatDateTime(scannedAt)", rs_workspace)
         self.assertIn('`스캔 ${scannedAtLabel}`', rs_workspace)
         self.assertNotIn('toLocaleString("ko-KR")', rs_workspace)
@@ -1358,8 +1358,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("publicControls", anomaly_page)
         self.assertIn("const rsDataStatus", rs_workspace)
         self.assertIn("notices={rsDataStatus}", rs_workspace)
-        self.assertIn("const anomalyCollectionNotes", anomaly_workspace)
-        self.assertIn("notices={anomalyCollectionNotes}", anomaly_workspace)
+        self.assertNotIn("const anomalyCollectionNotes", anomaly_workspace)
+        self.assertNotIn("notices={anomalyCollectionNotes}", anomaly_workspace)
         for token in (".public-control-shell", ".public-control-header", ".public-control-notices", ".public-control-settings"):
             self.assertIn(token, public_css)
 
@@ -1506,10 +1506,25 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for content, tokens in (
             (scanner, ("scannerRsRawComponentCount", "scannerAnomalyAppliedCount", "RS 저장 점수 유지", "공매도·대차 감점 미적용")),
             (rs, ("is-applied", "재계산 적용", "저장된 추종점수를 표시합니다")),
-            (anomaly, ("is-applied", "재계산 적용", "원자료 미관측 · 감점 미적용")),
+            (anomaly, ("감점 적용", "원자료 미관측 · 감점 미적용", "penaltyAvailableCount")),
         ):
             for token in tokens:
                 self.assertIn(token, content)
+        self.assertNotIn("anomalyCollectionNotes", anomaly)
+        self.assertNotIn("재계산 적용", anomaly)
+
+    def test_public_header_uses_one_manifest_freshness_label(self) -> None:
+        layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        metadata = (PUBLIC_WEB / "src" / "api" / "publicDataMeta.ts").read_text(encoding="utf-8")
+        stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+
+        for token in ("fetchPublicDataManifest", "latestPublicDataTimestamp", "최근 데이터", "brand-recent-data"):
+            self.assertIn(token, layout)
+        self.assertIn("data_as_of", metadata)
+        self.assertIn(".brand-recent-data", stylesheet)
+        self.assertNotIn("collected_at", anomaly)
+        self.assertNotIn("수집시각", anomaly)
 
 
 if __name__ == "__main__":

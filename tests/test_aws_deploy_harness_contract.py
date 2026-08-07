@@ -151,6 +151,9 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertIn("cleanup_legacy_runtime_debug()", content)
         self.assertIn("scripts/cleanup_legacy_runtime_logs.py", content)
+        self.assertIn("cleanup_longterm_review_log()", content)
+        self.assertIn("cleanup_order_attempt_log()", content)
+        self.assertIn("compact_pre_submission_attempts", content)
         self.assertIn("cleanup_docker_artifacts_after_success()", content)
         self.assertIn("scripts/prune_kstock_docker_artifacts.py", content)
         self.assertEqual(content.count("cleanup_docker_artifacts_after_success >>"), 2)

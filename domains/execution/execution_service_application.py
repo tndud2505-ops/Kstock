@@ -1024,7 +1024,7 @@ class ExecutionService:
             ),
         )
         budget_limits = shared_buy_budget_limits(
-            self.order_store.list_recent(2000),
+            self.order_store.list_recent_sessions(20),
             daily_cap_krw=daily_buy_cap_krw,
             rolling_5_session_cap_krw=(
                 self.risk_service.config.runtime_rolling_5_session_buy_cap_krw

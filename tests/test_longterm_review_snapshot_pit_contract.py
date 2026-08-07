@@ -10,6 +10,7 @@ from domains.longterm.research_service_application import (
     LONGTERM_POINT_IN_TIME_RAW_FIELDS,
     LongTermResearchService,
 )
+from domains.longterm.research_store_infra import LongTermReviewJournal
 from shared.models.recommendation import RecommendationRowData
 from domains.strategy_parameters.evidence_adapters import (
     build_longterm_point_in_time_evidence,
@@ -346,6 +347,30 @@ def test_scheduled_capture_uses_full_dynamic_eligible_membership_and_deduplicate
     assert original["provenance"]["lookahead_free"] is True
     assert len(journal.entries) == 1
     assert second["deduplicated"] is True
+
+
+def test_incomplete_scheduled_capture_replaces_same_session_and_stays_bounded(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    journal = LongTermReviewJournal(tmp_path / "longterm_review_log.json")
+    monkeypatch.setattr(LongTermReviewJournal, "_MAX_BYTES", 500)
+    old = {
+        "evidence_session_date": "2026-08-06",
+        "review_mode": "scheduled_daily_close_evidence",
+        "payload": "old",
+    }
+    new = {
+        "evidence_session_date": "2026-08-06",
+        "review_mode": "scheduled_daily_close_evidence",
+        "payload": "new",
+    }
+
+    journal.append(old)
+    journal.replace_evidence_session(new)
+
+    reviews = journal.load()["reviews"]
+    assert reviews == [new]
 
 
 def test_missing_position_or_engine_context_blocks_candidate_evidence(

@@ -797,14 +797,29 @@ select {
   border-bottom: 1px solid var(--line);
 }
 
+.brand-block {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.7rem;
+  min-width: 0;
+}
+
 .brand-mark {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
   width: fit-content;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0;
   color: var(--text);
   font-weight: 900;
+}
+
+.brand-recent-data {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .brand-symbol {
@@ -9631,7 +9646,7 @@ a:focus-visible {
   }
 
   .brand-mark {
-    margin-bottom: 0.35rem;
+    margin-bottom: 0;
   }
 
   .brand-block h1 {

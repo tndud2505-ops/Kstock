@@ -5,7 +5,9 @@ import { PublicParameterSettings } from "@shared/components/PublicParameterSetti
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useAdFitVariant } from "./KakaoAdFitBanner";
+import { fetchPublicDataManifest, latestPublicDataTimestamp } from "../api/publicDataMeta";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
+import { formatDateOnly, formatDateTime } from "@shared/utils/formatters";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -59,7 +61,14 @@ export function AppLayout() {
     staleTime: Infinity,
     retry: false,
   });
+  const publicDataManifestQuery = useQuery({
+    queryKey: ["public", "data-manifest"],
+    queryFn: fetchPublicDataManifest,
+    staleTime: Infinity,
+    retry: false,
+  });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
+  const recentDataAt = latestPublicDataTimestamp(publicDataManifestQuery.data);
   const deployedParameterSettings = useMemo(
     () => publicParameterSettingsFromDefaults(parameterDefaults),
     [parameterDefaults],
@@ -119,6 +128,14 @@ export function AppLayout() {
             </span>
             <span>Stock</span>
           </Link>
+          {recentDataAt ? (
+            <span
+              className="brand-recent-data"
+              title={`최신 공개 데이터 기준 ${formatDateTime(recentDataAt)}`}
+            >
+              최근 데이터 {formatDateOnly(recentDataAt)}
+            </span>
+          ) : null}
         </div>
         <PublicParameterSettings
           defaults={deployedParameterSettings}

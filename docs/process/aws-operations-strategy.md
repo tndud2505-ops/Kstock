@@ -129,6 +129,18 @@ expiry timestamp says otherwise.
   body is an authentication protocol failure. Read-only OAuth retries are
   bounded and diagnostics record only status/content type/body byte count,
   never response content or credentials.
+- Docker restart is not the normal token-renewal path. The API process owns
+  ordinary OAuth renewal and read-only retry.
+- The container health guard may terminate only `trading-api` after three
+  consecutive `8005` observations within four minutes when the engine is
+  `STOPPED`, `PAUSED`, or `ERROR`, working orders are zero, and no scheduler
+  pause or durable BUY brake exists. Docker's `unless-stopped` policy then
+  recreates the process with the same image and external credential file.
+- Self-restart has a 15-minute cooldown and a rolling maximum of four attempts
+  per 24 hours. Missing engine/order state, an active engine, a working order,
+  a brake, or an exhausted limit fails closed without restart.
+- This recovery must never become a daily restart schedule and must never retry
+  order submit or cancel.
 
 ## Credential Persistence Policy
 
@@ -155,6 +167,25 @@ checkout.
 This prevents accidental loss during source replacement or deployment. It does
 not prevent Kiwoom from revoking or expiring an App Key; an operator-provided
 replacement is still required in that case.
+
+## Atomic Source Handoff
+
+Never run a manual `git checkout` on the active AWS checkout while containers
+still execute another commit. A new Git bundle is activated only through:
+
+```bash
+./scripts/run_aws_source_handoff.sh /tmp/kstock-COMMIT.bundle \
+  refs/heads/codex/aws-autotrade-recovery \
+  full --require-live-orders
+```
+
+The handoff verifies the bundle, fast-forward relationship, clean
+execution-critical paths, current HEAD, and all five running image revisions.
+It then writes the deploy-owned scheduler pause and durable BUY brake before
+changing the execution commit pin or checkout. The official five-service
+`full` or `stage-only` harness owns build, reconciliation, audit, and brake
+release. Failure restores the prior checkout and execution environment while
+retaining the brakes for operator inspection.
 
 ## Deployment Sequence
 
@@ -286,6 +317,11 @@ while all records for the current date remain included in buy-budget checks.
 The harness prints only a compact secret-free operator summary by default.
 The complete JSON remains at the reported container path and the full command
 output remains at the reported host log path.
+Repeated pre-submission blocks are compacted by code/action/status/reason with
+an attempt count; they are not broker orders and do not reserve buy budget.
+Budget calculation receives only the latest 20 dated sessions. Successful
+deploys compact both this order journal and the long-term review journal while
+retaining broker-facing rows and the newest review evidence.
 
 Deployment uses one of two explicit harness modes:
 
@@ -299,6 +335,11 @@ Deployment uses one of two explicit harness modes:
 ./scripts/run_aws_deploy_harness.sh quick public
 ./scripts/run_aws_deploy_harness.sh quick private --require-live-orders
 ```
+
+A new source commit must enter AWS through `run_aws_source_handoff.sh`. Direct
+`run_aws_deploy_harness.sh` use is only for an already checked-out source whose
+execution pin and running revisions already agree. `quick public` must not
+advance the shared checkout while private services still run an older commit.
 
 `quick` is not a weaker safety mode. It skips unrelated service rebuilds and
 the full regression suite, but keeps credential, Compose, exact-commit, pause,
