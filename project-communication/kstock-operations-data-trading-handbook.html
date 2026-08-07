@@ -242,7 +242,7 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-02 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-08 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>전 기능 공통</strong><small>단기·장기·RS·공매도·시뮬레이션</small></div>
@@ -751,16 +751,16 @@
           <p class="lead">Docker의 <code>healthy</code>만으로는 충분하지 않습니다. <code>cycle_stalled</code>, 실계좌 동기화 시각, 보유·미체결 수, 주문 저널, configured/deployed commit까지 한 하네스에서 대조합니다.</p>
         </section>
 
-        <section data-group="운영" data-tab="2026-08-02 AWS 점검">
+        <section data-group="운영" data-tab="2026-08-08 AWS 점검">
           <div class="eyebrow">26 · Current AWS Inspection</div>
-          <h2>동적 수급 데이터와 자동 주간 계산은 검증됐고, 다음 장의 08:20 실행 증거가 남아 있다</h2>
+          <h2>공개·계좌 준비 분리와 최근 가중치 캐시를 배포했고, 다음 장 실증이 남아 있다</h2>
           <div class="metric-row">
-            <div class="metric"><span>AWS 네 서비스</span><strong>healthy</strong><small>1de63fdf 정확한 소스 일치</small></div>
+            <div class="metric"><span>AWS 다섯 서비스</span><strong>healthy</strong><small>a334b2cc 정확한 소스 일치</small></div>
             <div class="metric"><span>Private API</span><strong>healthy</strong><small>엔진 STOPPED</small></div>
             <div class="metric"><span>동적 수급 v2</span><strong>완료</strong><small>이번 실행 946개·고정값 아님</small></div>
             <div class="metric"><span>공개 사이트</span><strong>배포 완료</strong><small>v2 해시 일치·HTTP 200</small></div>
           </div>
-          <div class="rule stop"><strong>현재 경계</strong><p>AWS는 <code>1de63fdf</code>로 네 서비스가 healthy이고, 엔진 STOPPED·scheduler pause·durable file BUY brake·API BUY pause가 유지되며 주문은 0건입니다. 수급 수집은 이번 실행에서 동적으로 정한 946개 전부를 같은 membership fingerprint로 처리했고, 공개·내부 v2 파일과 해시 receipt·불변 보관본을 원자적으로 게시했습니다. 공개 사이트도 검증된 v2 해시로 배포됐습니다. 일요일 07:00 주간 계산은 실행됐지만 장기 성숙 관측치가 0이라 <code>needs_evidence</code>로 승격을 거부했습니다. 수동 파라미터 승인 스위치 없이 다음 거래일 08:20에 검증 결과 또는 완전한 기본값을 자동 적용하지만, OAuth·membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 주문은 열리지 않습니다.</p></div>
+          <div class="rule stop"><strong>현재 경계</strong><p>2026-08-08 stage-only 증거에서 AWS 다섯 서비스는 동일 커밋으로 healthy이고, 엔진 STOPPED·scheduler pause·durable file BUY brake·API BUY pause가 유지되며 배포 주문은 0건입니다. 공개 수집 실패는 확인된 private Gateway·계좌 캐시 준비를 더 이상 막지 않지만, 공개 readiness가 복구되기 전에는 엔진 시작과 신규 BUY를 열지 않습니다. 가중치 적용도 주문 권한을 만들지 않으며 OAuth·membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 주문은 계속 닫힙니다. 실시간 상태는 최신 AWS 감사와 일별 기록을 우선합니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">

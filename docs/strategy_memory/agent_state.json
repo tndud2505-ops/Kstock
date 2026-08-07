@@ -1,8 +1,8 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-08",
-  "last_run_status": "aws_stage_only_manual_weight_cache_ready_monday_proof_pending",
-  "review_run_count": 26,
+  "last_run_status": "aws_stage_only_account_readiness_decoupled_monday_proof_pending",
+  "review_run_count": 27,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
     "premarket": "The active Sunday 07:00 harness evaluates the 36 configured short-term RS/pattern/quality outer-weight profiles on exactly the latest 63 completed trading sessions. The exact checked-in 50/35/15 profile and fingerprint must be present, and a candidate is promotion-eligible only when its objective is strictly greater on the same sessions; ties, lower/invalid values, or baseline substitution fail closed. The automatic Sunday tick checks a matching less-than-seven-day cache before rebuilding inputs or rerunning the optimizer; only explicit force bypasses reuse. Long-term, allocation, daily-overlay, anomaly, threshold, activity, risk, and order settings retain checked-in defaults. The 08:20 path applies reusable selected weights only when current-session identity, fingerprints, and consumer-reported weights match exactly; otherwise it uses the complete fallback. Parameter application grants no broker or order authority.",
@@ -11,8 +11,9 @@
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. A failed public pipeline no longer blocks confirmed private gateway/account readiness, but it remains a hard stop before engine start or any new BUY; scheduler pause blocks the private readiness calls too. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "On Monday 2026-08-10, first audit the Sunday 07:00 cache reuse, marker ordering, unchanged evidence hashes/mtimes, and absence of optimizer/OOM. Then verify the 08:20 profile result, strict staged activation at 08:30/08:38/08:50, current account and scan readiness, candidate conversion, corrected BUY-budget capacity, and actual order outcomes. Do not manufacture an order or bypass any brake; retain fail-closed state on any mismatch. The reusable cache selects 40/45/15, but current active weights remain 50/35/15 until current-session application proves otherwise.",
+  "active_review_task": "On Monday 2026-08-10, first audit the Sunday 07:00 cache reuse, marker ordering, unchanged evidence hashes/mtimes, and absence of optimizer/OOM. Then verify the 08:20 profile result, strict staged activation at 08:30/08:38/08:50, the new last_account_refresh evidence, current account and scan readiness, candidate conversion, corrected BUY-budget capacity, and actual order outcomes. Do not manufacture an order or bypass any brake; retain fail-closed state on any mismatch. The reusable cache selects 40/45/15, but current active weights remain 50/35/15 until current-session application proves otherwise.",
   "completed_review_tasks": [
+    "Removed the remaining public/private readiness coupling: a failed public pipeline can no longer suppress confirmed private gateway/account cache preparation, while engine start and new BUY remain fail-closed. Deployed exact a334b2cc stage-only across five healthy services with all three BUY brakes retained, engine STOPPED, three positions, zero working orders, and zero deployment orders.",
     "Verified Friday production-site freshness, fixed the staged-activation release order after an independent BLOCK review, deployed 6a6c2c95 and the final recent-cache reuse commit 75a094e4 stage-only across five healthy services, and retained engine STOPPED, all three BUY brakes, three positions, zero open orders, and zero deployment orders.",
     "Rejected the stale August 1 weekly artifact, completed a server-safe off-host manual 63-session/36-profile cache from exact AWS evidence, selected 40/45/15 over exact fallback by objective, kept the active runtime at 50/35/15, and made automatic Sunday work reuse a matching recent cache before rebuilding inputs or rerunning the optimizer.",
     "Confirmed the August 4 zero-trade session was operational fail-closed: the engine never started because the August 3 private deploy left a retry-required rollback and durable pause; the current account token, scan, sync, and candidate preflight were also invalid or stale. No live state was changed.",
@@ -54,6 +55,7 @@
     "kiwom-trading-review-agent"
   ],
   "watch_items_for_next_session": [
+    "Verify the first eligible trading-scheduler tick records last_account_refresh as refreshed or already_done even if public readiness is temporarily unavailable, while last_autotrade remains blocked_by_pipeline and no engine start/order occurs until public readiness recovers.",
     "Keep the manual parameter approval switch retired; verify Monday 08:20 consumes the reusable 2026-08-08 cache and either applies exact 40/45/15 with matching consumer fingerprint or fails closed to exact 50/35/15 without bypassing broker safety.",
     "Verify Sunday 07:00 validates and reuses the completed manual cache before writing its normal success marker, without launching another optimizer run when the evidence fingerprint is unchanged.",
     "Require exactly 63 completed sessions and all 36 configured outer-weight results before accepting the active recent-window selection.",
@@ -67,7 +69,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-08",
-      "summary": "Verified the Friday production site at 946 rows, deployed exact 75a094e4 stage-only after fixing activation audit order and recent-cache reuse, and retained engine STOPPED, three BUY brakes, three positions, and zero open orders. Rejected the stale old weekly artifact and completed a server-safe off-host run from exact AWS input/base hashes: all 36 profiles over 63 sessions selected 40/45/15 with objective -164.943859 versus fallback -184.666810. Both profiles lost heavily. Deployed-code verification returned status=reused with no cache or active-profile mutation; active weights remain 50/35/15 until Monday 08:20.",
+      "summary": "Verified the Friday production site at 946 rows, completed a server-safe 63-session/36-profile off-host cache that selected 40/45/15 only as a deeply loss-making relative winner, deployed exact a334b2cc stage-only, and retained five healthy services, engine STOPPED, all three BUY brakes, three positions, and zero working/deployment orders. Public pipeline failure no longer blocks confirmed private gateway/account readiness, but still blocks engine start and new BUY. Active weights remain 50/35/15 until Monday 08:20 current-session application.",
       "review_path": "docs/daily_history/2026-08-08.md"
     },
     {
@@ -113,11 +115,11 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-08.md",
-    "last_entry": "Completed a server-safe manual recent-window cache, prevented duplicate Sunday recomputation, and retained all live BUY brakes and the active 50/35/15 profile pending Monday proof."
+    "last_entry": "Deployed public/private account-readiness decoupling as exact a334b2cc stage-only, retained all live BUY brakes and active 50/35/15, and left Monday current-session activation/order proof pending."
   },
   "critic_verification": {
-    "last_task_answered": "Verify and deploy trading normalization, strict fallback-relative weight promotion, Friday site freshness, and a server-safe recent weekly cache without manufacturing orders.",
-    "last_critique": "Operational staging and the relative comparison contract are now verified, but Monday current-session activation and order-funnel behavior remain future evidence. The selected 40/45/15 profile is less bad than fallback under the approved objective, yet its -76.4560% replay and -79.7577% drawdown do not establish a live edge."
+    "last_task_answered": "Verify and deploy trading normalization, strict fallback-relative weight promotion, Friday site freshness, a server-safe recent weekly cache, and public/private account-readiness decoupling without manufacturing orders.",
+    "last_critique": "The remaining account-readiness coupling is removed and staged safely, but Monday current-session activation and order-funnel behavior remain future evidence. The selected 40/45/15 profile is less bad than fallback under the approved objective, yet its -76.4560% replay and -79.7577% drawdown do not establish a live edge."
   },
   "last_review_path": "docs/daily_history/2026-08-08.md",
   "last_memory_update_date": "2026-08-08",
