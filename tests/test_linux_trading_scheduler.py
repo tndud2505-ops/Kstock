@@ -118,6 +118,67 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 "needs_evidence",
             )
 
+    def test_weekly_cache_reuses_matching_report_before_rebuilding_input(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            report = scheduler._rejected_harness_report(
+                now=now,
+                reason="fixture_reusable",
+                simulation_status="needs_evidence",
+            )
+            report["scheduler_weekly_search_date"] = now.date().isoformat()
+            report["scheduler_inputs"] = scheduler._current_scheduler_inputs()
+            scheduler.harness_report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+            scheduler.promotion_artifact_path.write_text(
+                json.dumps(report["promotion_artifact"]),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+            ) as builder, mock.patch.object(
+                scheduler_module,
+                "run_harness",
+            ) as harness:
+                result = scheduler.prepare_weekly_parameter_cache(
+                    now,
+                    force=False,
+                )
+
+            self.assertEqual(result["status"], "reused")
+            self.assertEqual(result["weekly_search_date"], "2026-07-19")
+            builder.assert_not_called()
+            harness.assert_not_called()
+
+    def test_sunday_weekly_tick_allows_recent_cache_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+
+            with mock.patch.object(
+                scheduler,
+                "prepare_weekly_parameter_cache",
+                return_value={"ok": True, "status": "reused"},
+            ) as prepare:
+                scheduler._weekly_parameter_cache_tick(sunday)
+
+            prepare.assert_called_once_with(sunday, force=False)
+            self.assertEqual(
+                scheduler.runtime_status["last_weekly_parameter_cache"]["status"],
+                "reused",
+            )
+            self.assertTrue(
+                scheduler._marker("weekly_parameter_cache", sunday).is_file()
+            )
+
     def test_weekly_cache_never_reuses_old_input_after_builder_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))

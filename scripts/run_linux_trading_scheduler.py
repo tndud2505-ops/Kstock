@@ -2123,6 +2123,30 @@ class LinuxTradingScheduler:
         """Run the expensive search outside the market-start critical path."""
 
         current = (now or self.now()).astimezone(base.KST)
+        if not force:
+            scheduler_inputs = self._current_scheduler_inputs()
+            reusable = self._reusable_weekly_report(
+                now=current,
+                scheduler_inputs=scheduler_inputs,
+            )
+            if reusable is not None:
+                return {
+                    "ok": True,
+                    "status": "reused",
+                    "weekly_search_date": str(
+                        reusable.get("scheduler_weekly_search_date") or ""
+                    ),
+                    "simulation_status": str(
+                        reusable.get("scheduler_simulation_status")
+                        or reusable.get("status")
+                        or "unknown"
+                    ),
+                    "harness_report_path": str(self.harness_report_path),
+                    "promotion_artifact_path": str(
+                        self.promotion_artifact_path
+                    ),
+                }
+
         input_builder: dict[str, Any]
         try:
             built_input = build_and_write_trading_parameter_harness_input(
@@ -2159,28 +2183,6 @@ class LinuxTradingScheduler:
                 "reason": f"{type(exc).__name__}: {str(exc)[:400]}",
             }
         scheduler_inputs = self._current_scheduler_inputs()
-        if not force:
-            reusable = self._reusable_weekly_report(
-                now=current,
-                scheduler_inputs=scheduler_inputs,
-            )
-            if reusable is not None:
-                return {
-                    "ok": True,
-                    "status": "reused",
-                    "weekly_search_date": str(
-                        reusable.get("scheduler_weekly_search_date") or ""
-                    ),
-                    "simulation_status": str(
-                        reusable.get("scheduler_simulation_status")
-                        or reusable.get("status")
-                        or "unknown"
-                    ),
-                    "harness_report_path": str(self.harness_report_path),
-                    "promotion_artifact_path": str(
-                        self.promotion_artifact_path
-                    ),
-                }
 
         harness_input_exists = bool(scheduler_inputs["harness_input_used"])
         shortterm_base_exists = bool(scheduler_inputs["shortterm_base_used"])
@@ -2386,7 +2388,7 @@ class LinuxTradingScheduler:
         ):
             return
         try:
-            result = self.prepare_weekly_parameter_cache(now, force=True)
+            result = self.prepare_weekly_parameter_cache(now, force=False)
             self.runtime_status["last_weekly_parameter_cache"] = {
                 **result,
                 "at": now.isoformat(timespec="seconds"),
