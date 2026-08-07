@@ -21,6 +21,7 @@ from domains.strategy_parameters.runtime_profile import (
     write_runtime_profile_atomic,
 )
 from domains.strategy_parameters.profile_search import (
+    build_default_shortterm_profile,
     build_longterm_coordinate_profiles,
 )
 
@@ -176,6 +177,11 @@ def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> N
         "window_sessions": 63,
         "post_selection_validation": False,
         "promotion_baseline": "checked_in_shortterm_default",
+        "promotion_baseline_profile_fingerprint": profile_fingerprint(
+            build_default_shortterm_profile(
+                load_premarket_parameter_config()
+            )
+        ),
         "strict_objective_improvement_required": True,
         "minimum_objective_improvement": 0.0,
     }
@@ -208,6 +214,30 @@ def test_recent_window_selection_without_fallback_improvement_gate_falls_back() 
         "mode": "latest_63_session_best",
         "window_sessions": 63,
         "post_selection_validation": False,
+    }
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert "recent_window_selection_contract_invalid" in payload[
+        "fallback_reasons"
+    ]
+
+
+def test_recent_window_selection_with_wrong_fallback_fingerprint_falls_back() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    report["automatic_promotion"]["selection_contract"] = {
+        "mode": "latest_63_session_best",
+        "window_sessions": 63,
+        "post_selection_validation": False,
+        "promotion_baseline": "checked_in_shortterm_default",
+        "promotion_baseline_profile_fingerprint": "f" * 64,
+        "strict_objective_improvement_required": True,
+        "minimum_objective_improvement": 0.0,
     }
 
     payload = build_runtime_profile_from_harness(

@@ -1701,6 +1701,7 @@ def run_recent_window_search(
     *,
     observations: list[dict[str, Any]],
     profiles: list[dict[str, Any]],
+    baseline_profile: dict[str, Any],
     evaluator: ProfileEvaluator,
     window_sessions: int = 63,
 ) -> dict[str, Any]:
@@ -1719,6 +1720,11 @@ def run_recent_window_search(
             if str(row.get("session") or row.get("date") or "")
         }
     )
+    baseline_fingerprint = _profile_fingerprint(baseline_profile)
+    baseline_profile_present = any(
+        _profile_fingerprint(profile) == baseline_fingerprint
+        for profile in profiles
+    )
     blockers: list[dict[str, Any]] = []
     if len(ordered_sessions) < required_sessions:
         blockers.append(
@@ -1730,6 +1736,16 @@ def run_recent_window_search(
         )
     if not profiles:
         blockers.append({"code": "recent_window_profiles_missing"})
+    if not baseline_profile_present:
+        blockers.append(
+            {
+                "code": "recent_window_fallback_profile_missing",
+                "expected_baseline_profile_id": str(
+                    baseline_profile.get("profile_id") or "unnamed"
+                ),
+                "expected_baseline_profile_fingerprint": baseline_fingerprint,
+            }
+        )
     selected_sessions = ordered_sessions[-required_sessions:]
     if blockers:
         return {
@@ -1744,9 +1760,11 @@ def run_recent_window_search(
             "selected_profile_payload": None,
             "selected_profile_fingerprint": None,
             "selected_result": None,
-            "baseline_profile_id": None,
-            "baseline_profile_payload": None,
-            "baseline_profile_fingerprint": None,
+            "baseline_profile_id": str(
+                baseline_profile.get("profile_id") or "unnamed"
+            ),
+            "baseline_profile_payload": deepcopy(baseline_profile),
+            "baseline_profile_fingerprint": baseline_fingerprint,
             "baseline_result": None,
             "promotion_eligible": False,
             "baseline_objective": None,
@@ -1764,13 +1782,8 @@ def run_recent_window_search(
         }
 
     rows = _rows_for_sessions(observations, set(selected_sessions))
-    baseline_profile = next(
-        (profile for profile in profiles if not profile.get("mutation_paths")),
-        profiles[0],
-    )
     evaluated: list[tuple[tuple[float, float, float, int, str], dict[str, Any]]] = []
     baseline_result: dict[str, Any] | None = None
-    baseline_fingerprint = _profile_fingerprint(baseline_profile)
     for profile in profiles:
         result = evaluator(rows, profile)
         profile_id = str(profile.get("profile_id") or "unnamed")

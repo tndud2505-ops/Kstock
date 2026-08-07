@@ -36,7 +36,11 @@ RECENT_WINDOW_PROFILE_STATUS = "recent_window_best_applied"
 RECENT_WINDOW_PROMOTION_BASELINE = "checked_in_shortterm_default"
 
 
-def _recent_window_selection_contract_valid(value: Any) -> bool:
+def _recent_window_selection_contract_valid(
+    value: Any,
+    *,
+    expected_baseline_profile_fingerprint: str,
+) -> bool:
     if not isinstance(value, dict):
         return False
     try:
@@ -49,6 +53,8 @@ def _recent_window_selection_contract_valid(value: Any) -> bool:
         and window_sessions == 63
         and value.get("post_selection_validation") is False
         and value.get("promotion_baseline") == RECENT_WINDOW_PROMOTION_BASELINE
+        and value.get("promotion_baseline_profile_fingerprint")
+        == expected_baseline_profile_fingerprint
         and value.get("strict_objective_improvement_required") is True
         and math.isfinite(minimum_improvement)
         and minimum_improvement == 0.0
@@ -517,8 +523,14 @@ def build_runtime_profile_from_harness(
     )
     selection_mode = str((selection_contract or {}).get("mode") or "")
     recent_window_selection = selection_mode == RECENT_WINDOW_SELECTION_MODE
+    expected_recent_window_baseline_fingerprint = profile_fingerprint(
+        build_default_shortterm_profile(resolved)
+    )
     if recent_window_selection and not _recent_window_selection_contract_valid(
-        selection_contract
+        selection_contract,
+        expected_baseline_profile_fingerprint=(
+            expected_recent_window_baseline_fingerprint
+        ),
     ):
         return build_checked_in_runtime_profile(
             config=resolved,
@@ -1062,7 +1074,10 @@ def validate_runtime_profile(
         expected_atomic_status = "applied"
         expected_selection_contract = payload.get("selection_contract")
         if not _recent_window_selection_contract_valid(
-            expected_selection_contract
+            expected_selection_contract,
+            expected_baseline_profile_fingerprint=profile_fingerprint(
+                build_default_shortterm_profile(resolved)
+            ),
         ):
             raise ValueError(
                 "runtime parameter recent-window selection contract is invalid."

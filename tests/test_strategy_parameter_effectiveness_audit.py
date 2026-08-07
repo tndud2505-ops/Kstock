@@ -354,6 +354,13 @@ def test_harness_fails_closed_without_observations() -> None:
         "test_sessions": 0,
         "consensus_required": False,
         "promotion_baseline": "checked_in_shortterm_default",
+        "promotion_baseline_profile_fingerprint": (
+            harness_module.canonical_fingerprint(
+                build_default_shortterm_profile(
+                    harness_module.load_premarket_parameter_config()
+                )
+            )
+        ),
         "strict_objective_improvement_required": True,
         "minimum_objective_improvement": 0.0,
         "longterm_policy": "checked_in_default_retained",
@@ -480,6 +487,63 @@ def test_recent_63_day_weight_candidate_must_beat_fallback_objective(
     assert {
         row["code"] for row in report["promotion_blockers"]
     } >= {"recent_window_selected_not_better_than_fallback"}
+    assert runtime["status"] == "fallback_applied"
+    assert lane_profile(runtime, "shortterm")["outer_weights"] == baseline[
+        "outer_weights"
+    ]
+
+
+def test_recent_63_day_weight_search_requires_exact_checked_in_fallback(
+    monkeypatch,
+) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    baseline = build_default_shortterm_profile(config)
+    candidates = []
+    for profile_id, weights in (
+        ("55-30-15", {"rs": 55.0, "pattern": 30.0, "quality": 15.0}),
+        ("60-25-15", {"rs": 60.0, "pattern": 25.0, "quality": 15.0}),
+    ):
+        candidate = deepcopy(baseline)
+        candidate["profile_id"] = profile_id
+        candidate["mutation_paths"] = [
+            "shortterm.scoring.final.outer_weights"
+        ]
+        candidate["outer_weights"] = weights
+        candidates.append(candidate)
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: deepcopy(candidates),
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_profile",
+        lambda rows, profile, **_kwargs: {
+            "profile_id": profile["profile_id"],
+            "objective": 2.0 if profile["profile_id"] == "60-25-15" else 1.0,
+            "cumulative_return_pct": 1.0,
+            "max_drawdown_pct": -1.0,
+            "trade_count": len(rows),
+        },
+    )
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+
+    report = run_harness({"shortterm_observations": observations})
+    runtime = build_runtime_profile_from_harness(
+        report,
+        config=config,
+        session_date="2026-08-08",
+        generated_at="2026-08-08T08:20:00+09:00",
+    )
+
+    assert report["status"] == "needs_evidence"
+    assert report["live_apply_allowed"] is False
+    assert {
+        row["code"] for row in report["promotion_blockers"]
+    } >= {"recent_window_fallback_profile_missing"}
     assert runtime["status"] == "fallback_applied"
     assert lane_profile(runtime, "shortterm")["outer_weights"] == baseline[
         "outer_weights"

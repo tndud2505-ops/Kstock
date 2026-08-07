@@ -353,6 +353,9 @@ need post-market review evidence.
     baseline, or non-finite comparison keeps the complete checked-in fallback
     and records a promotion blocker. There is no epsilon or minimum uplift
     beyond strict `candidate objective > fallback objective`.
+  - The exact checked-in short-term profile fingerprint is part of the runtime
+    contract. Omitting or substituting the 50/35/15 baseline fails closed; the
+    harness never substitutes the first candidate as a comparison baseline.
   - At 08:20, a weekly result younger than seven days is reused only when its
     evidence fingerprint is unchanged. If it is stale or a midweek evidence
     fingerprint changes, daily preparation immediately applies the complete

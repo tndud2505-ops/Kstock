@@ -696,9 +696,11 @@ def _run_recent_window_weight_harness(
     selection = config["evaluation"]["selection"]
     window_sessions = max(1, int(selection.get("window_sessions") or 63))
     weight_profiles = _recent_weight_profiles(short_profiles)
+    checked_in_shortterm_default = build_default_shortterm_profile(config)
     recent = run_recent_window_search(
         observations=short_observations,
         profiles=weight_profiles,
+        baseline_profile=checked_in_shortterm_default,
         evaluator=short_evaluator,
         window_sessions=window_sessions,
     )
@@ -709,7 +711,7 @@ def _run_recent_window_weight_harness(
     shortterm_base = (
         deepcopy(recent["selected_profile_payload"])
         if selection_ready
-        else build_default_shortterm_profile(config)
+        else deepcopy(checked_in_shortterm_default)
     )
     longterm_base = build_default_longterm_profile(config)
     shared_profile = build_allocation_search_profiles(config)[0]
@@ -732,6 +734,9 @@ def _run_recent_window_weight_harness(
         "consensus_required": False,
         "longterm_policy": "checked_in_default_retained",
         "promotion_baseline": "checked_in_shortterm_default",
+        "promotion_baseline_profile_fingerprint": recent.get(
+            "baseline_profile_fingerprint"
+        ),
         "strict_objective_improvement_required": True,
         "minimum_objective_improvement": 0.0,
     }
