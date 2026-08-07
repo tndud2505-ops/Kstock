@@ -204,6 +204,15 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         deploy = content.index("./scripts/run_aws_deploy_harness.sh full")
         self.assertLess(lock, inherited)
         self.assertLess(inherited, deploy)
+        self.assertIn('KSTOCK_DEPLOY_LOCK_FD:-', content)
+        self.assertIn(
+            "Source handoff refused: inherited deployment lock does not match.",
+            content,
+        )
+        self.assertIn(
+            "Source handoff refused: inherited deployment lock is not held.",
+            content,
+        )
         self.assertNotIn(
             'flock -n "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" -c true',
             content,

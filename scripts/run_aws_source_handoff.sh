@@ -80,11 +80,25 @@ flock -n "$handoff_lock_fd" || {
   exit 1
 }
 deploy_lock_path="$PROJECT_ROOT/tmp/aws_deploy_harness.lock"
-exec {deploy_lock_fd}>"$deploy_lock_path"
-flock -n "$deploy_lock_fd" || {
-  echo "Source handoff refused: deployment harness is already running." >&2
-  exit 1
-}
+if [[ "${KSTOCK_DEPLOY_LOCK_FD:-}" =~ ^[0-9]+$ ]] \
+  && [[ -e "/proc/$$/fd/$KSTOCK_DEPLOY_LOCK_FD" ]]; then
+  deploy_lock_fd="$KSTOCK_DEPLOY_LOCK_FD"
+  inherited_deploy_lock_path="$(readlink -f -- "/proc/$$/fd/$deploy_lock_fd")"
+  [[ "$inherited_deploy_lock_path" == "$(readlink -f -- "$deploy_lock_path")" ]] || {
+    echo "Source handoff refused: inherited deployment lock does not match." >&2
+    exit 1
+  }
+  flock -n "$deploy_lock_fd" || {
+    echo "Source handoff refused: inherited deployment lock is not held." >&2
+    exit 1
+  }
+else
+  exec {deploy_lock_fd}>"$deploy_lock_path"
+  flock -n "$deploy_lock_fd" || {
+    echo "Source handoff refused: deployment harness is already running." >&2
+    exit 1
+  }
+fi
 export KSTOCK_DEPLOY_LOCK_FD="$deploy_lock_fd"
 runtime_recreation_lock_path="$PROJECT_ROOT/tmp/aws_runtime_recreation.lock"
 exec {runtime_recreation_lock_fd}>"$runtime_recreation_lock_path"
