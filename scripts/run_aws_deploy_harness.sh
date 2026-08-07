@@ -2228,17 +2228,21 @@ if payload.get("durable_buy_brake_engaged") is not False:
       echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
       exit 1
     fi
-    write_current_activation_receipt activated \
-      "$activation_trading_container_id" "$activation_scheduler_container_id" \
-      >>"$LOG_PATH" 2>&1
-    # This is the key SIGKILL invariant: the unfinished guard disappears
-    # before the final API BUY authority is released. Until this point the API
-    # pause is still true; after this point no unfinished guard can coexist
-    # with live BUY authority.
-    clear_activation_guard
-    set_current_new_buys_pause false aws_deploy_verified \
-      "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
-    new_buys_pause_engaged=0
+    # The start endpoint may recover live account sync only after the engine is
+    # running. Re-run the strict live audit now, while both the stage-owned
+    # scheduler pause and API BUY pause still fence every new BUY. No BUY
+    # authority is released unless this post-start state is fully current.
+    if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" \
+        >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=post-start-paused-live-audit safety=fail-closed" >&2
+      exit 1
+    fi
+    if ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=post-start-container-identity-changed safety=brakes-retained" >&2
+      exit 1
+    fi
   fi
   if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then
     set_current_new_buys_pause false aws_deploy_verified \
@@ -2276,6 +2280,17 @@ if payload.get("durable_buy_brake_engaged") is not False:
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1
     else
+      write_current_activation_receipt activated \
+        "$activation_trading_container_id" "$activation_scheduler_container_id" \
+        >>"$LOG_PATH" 2>&1
+      # This is the key SIGKILL invariant: the unfinished guard disappears
+      # immediately before the final API BUY authority is released. The
+      # durable brake and stage-owned scheduler pause are already released,
+      # but the API BUY pause remains the final fence until this point.
+      clear_activation_guard
+      set_current_new_buys_pause false aws_deploy_verified \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+      new_buys_pause_engaged=0
       if ! verify_activation_brakes_released \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
