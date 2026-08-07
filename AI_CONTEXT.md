@@ -60,7 +60,10 @@ Code and explicit user-approved decisions win when a document disagrees.
   risk, and order defaults stay checked in. The private scheduler prepares the
   dated `runtime_profile:*` at 08:20 and deployment verification requires the
   consumer's weights, comparison evidence, and profile fingerprint to match
-  exactly. Parameter application never grants broker or order authority.
+  exactly. Before the Sunday job rebuilds inputs or reruns the optimizer, it
+  reuses a matching cache that is less than seven days old; only an explicit
+  forced preparation bypasses that check. Parameter application never grants
+  broker or order authority.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime
@@ -235,11 +238,14 @@ debug JSONL files must not be loaded into model context.
 - Collect enough long-term and short-term out-of-sample outcomes before
   promoting broad parameter profiles or continuous allocation.
 - AWS stage-only state was directly inspected on 2026-08-08: five containers
-  were healthy on exact commit `cdf5f55ffcf84b5a3a6981046a7f337ae5b44b61`,
+  were healthy on exact commit `6a6c2c95956726296db5498632c6ceab1b14c5f3`,
   the trading engine was inactive, API/stage-owned/durable BUY brakes were
   retained, three positions and zero open orders were reconciled, and the
-  effective weights remained 50/35/15. The next real 08:20 application and
-  08:30 activation remain future evidence and must not be reported as proven.
+  effective weights remained 50/35/15. A server-safe manual cache run evaluated
+  all 36 profiles on 63 sessions and selected 40/45/15 over fallback by
+  objective, but both profiles lost heavily. The cache is reusable; the next
+  real 08:20 application and 08:30 activation remain future evidence and must
+  not be reported as proven.
 
 ## Preferred Workflow
 

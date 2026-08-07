@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-08 KST
 
-status: `strict_recent_63_fallback_comparison_staged_on_aws`
+status: `strict_recent_63_cache_ready_aws_stage_only`
 
 ## Operating Meaning
 
@@ -41,8 +41,10 @@ profile only when its objective is strictly greater on the same sessions and
 the checked-in fallback fingerprint matches. Long-term, allocation, risk, and
 order settings retain their checked-in defaults. Parameter application reports
 `orders_authorized=false` and does not grant broker authority. The strict
-comparison contract is staged on AWS; current effective weights remain the
-checked-in fallback.
+comparison contract is staged on AWS. The 2026-08-08 reusable weekly cache
+selects 40/45/15, but current effective weights remain the checked-in fallback
+until a current-session 08:20 application passes every readiness and identity
+check.
 
 ## Current Automatic Authority And Remaining Evidence Gap
 
@@ -148,7 +150,7 @@ historical fit, not proof of future profit.
 
 | Class | Values |
 |---|---|
-| Weekly searched | short RS/pattern/quality internals and outer weights; anomaly internals and maximum deduction; minimum score/RR/WAIT and activity limits; long score internals/outer weights and portfolio thresholds/caps; one shared allocation/ramp/daily-response profile evaluated on the combined short/long objective |
+| Weekly searched | only the 36 configured short RS/pattern/quality outer-weight profiles; every other parameter family remains checked in |
 | Fixed during comparison | simplified next-open/stop/target-1/one-session-close outcome contract, TOP 3, cost assumptions, direct-SELL prohibition, broker/order gates |
 | Daily recalculated | evidence/profile freshness, account net equity, market strength, EMA/change/hold stability, exposure gap, and daily/5/20-session remaining BUY capacity |
 | Fixed safety envelope | allocation ceilings, checked-in maximum daily/5/20-session BUY ratios, EMA/change/hold smoothing, absolute score floors/ceilings, long hold/trim/exit thresholds, hard losses/stops, and no-force-BUY/SELL rules |
@@ -164,7 +166,10 @@ trading API or starts an engine. At 08:20 on each trading day the scheduler only
 applies a reusable weekly result. A missing, seven-day-old, or evidence-mismatched
 cache causes an immediate complete checked-in fallback; it never starts the
 search in the market-start critical path. A Sunday cache remains
-valid on Monday when its evidence fingerprint is unchanged.
+valid on Monday when its evidence fingerprint is unchanged. The automatic
+Sunday tick checks for that reusable cache before rebuilding the harness input
+or starting the optimizer, so a completed manual/recent run is not duplicated.
+Only an explicit forced preparation bypasses this reuse check.
 
 At 08:10 KST the private scheduler first writes the immutable premarket account
 research anchor. Only a complete candidate set, account/position/pending state,
@@ -313,6 +318,34 @@ SELL path can be enabled.
 
 ## Current Evidence
 
+The 2026-08-08 server-safe manual run used exact SHA-256 copies of the AWS
+`trading_parameter_harness_input.json` and Friday
+`public_shortterm_simulation_base.json`, evaluated off-host with deployed source
+commit `6a6c2c95` and no network or broker/order API access:
+
+- 63 complete sessions from 2026-05-07 through 2026-08-06
+- all 36 short outer-weight profiles evaluated
+- exact fallback 50/35/15 objective -184.666810, cumulative return -87.2211%,
+  maximum drawdown -87.9219%
+- selected 40/45/15 objective -164.943859, cumulative return -76.4560%,
+  maximum drawdown -79.7577%
+- objective improvement 19.722951, so the candidate is eligible under the
+  operator-approved strict relative comparison
+- both profiles lost heavily; this is not profitability evidence
+- AWS current-code validation accepts the report as a reusable weekly cache and
+  validates a hypothetical Monday `recent_window_best_applied` profile, while
+  the actual active runtime remains 50/35/15 behind all BUY brakes
+
+The first AWS-isolated attempt used a 900 MiB hard memory cap and only its
+disposable container was OOM-killed. It changed no report, active profile,
+engine, order, or brake state. The prior report and promotion artifact are
+backed up at
+`/home/ubuntu/Kstock/cache/manual_weight_learning_backups/20260808T0145KST`.
+A temporary pre-created Sunday marker was removed after independent review:
+marker-first return would bypass fingerprint validation if evidence changed.
+The deployed scheduler instead validates the recent cache at the Sunday tick
+and writes the normal success marker only after `status=reused` is confirmed.
+
 The 2026-08-03 local recent-window harness used
 `cache/public_shortterm_simulation_base.json` and completed successfully:
 
@@ -381,11 +414,13 @@ retroactively.
 
 ## AWS Staged Runtime And Automatic Recovery At 2026-08-08
 
-- Exact commit `cdf5f55f` is staged on all five AWS services. OCI revision and
+- Exact commit `6a6c2c95` is staged on all five AWS services. OCI revision and
   `/opt/kstock/source-commit` match; the containers are healthy, the private
   engine is `STOPPED`, API/stage-owned/durable BUY brakes remain engaged, three
   positions and zero open orders are reconciled, and the effective profile is
-  the checked-in 50/35/15 fallback.
+  the checked-in 50/35/15 fallback. The reusable 40/45/15 cache is research
+  input for the next 08:20 profile build; it is not yet the active consumer
+  profile.
 - The active common universe is never authorized by a fixed count. Canonical
   reference starts collection; its validated scan, anomaly pair,
   recommendation/simulation inputs, static release, and execution allowlist
@@ -410,10 +445,10 @@ retroactively.
   final authority released. systemd `OOMPolicy=stop` and `ExecStopPost` restore
   the durable brake if SIGKILL/OOM leaves the guard.
 - The earlier OAuth maintenance failures published no partial data. The later
-  read-only retry completed the full v2 pair and archive. Sunday precompute ran
-  as `needs_evidence`; the next KRX session still must prove automatic 08:20
-  fallback/profile application and the staged 08:30/08:38/08:50 activation
-  checks with current-session account evidence.
+  read-only retry completed the full v2 pair and archive. The next KRX session
+  still must prove automatic 08:20 selected/fallback profile application and
+  the staged 08:30/08:38/08:50 activation checks with current-session account
+  evidence.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current
   profile, account reconciliation, container identity, or strict audit failure
   retains every BUY brake. A healthy container, checked-out commit, or stored
