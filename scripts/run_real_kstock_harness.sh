@@ -13,6 +13,38 @@ if [[ "$EVENT" == "deploy_cached" ]]; then CACHE_ONLY=true; fi
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
+prebuild_tag_restore_marker="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
+runtime_recreation_lock_path="$PROJECT_ROOT/tmp/aws_runtime_recreation.lock"
+if [[ "$EVENT" != "audit" ]]; then
+  command -v flock >/dev/null 2>&1 || {
+    echo "KSTOCK harness refused: flock is required for runtime recreation control." >&2
+    exit 1
+  }
+  mkdir -p -- "$PROJECT_ROOT/tmp"
+  if [[ "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" =~ ^[0-9]+$ ]] \
+    && [[ -e "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD" ]]; then
+    runtime_recreation_lock_fd="$KSTOCK_RUNTIME_RECREATION_LOCK_FD"
+    inherited_runtime_lock_path="$(readlink -f -- "/proc/$$/fd/$runtime_recreation_lock_fd")"
+    [[ "$inherited_runtime_lock_path" == "$(readlink -f -- "$runtime_recreation_lock_path")" ]] || {
+      echo "KSTOCK harness refused: inherited runtime recreation lock is invalid." >&2
+      exit 1
+    }
+    flock -n "$runtime_recreation_lock_fd" || {
+      echo "KSTOCK harness refused: inherited runtime recreation lock is not held." >&2
+      exit 1
+    }
+  else
+    exec {runtime_recreation_lock_fd}>"$runtime_recreation_lock_path"
+    flock -n "$runtime_recreation_lock_fd" || {
+      echo "KSTOCK harness refused: another runtime recreation path is running." >&2
+      exit 1
+    }
+  fi
+  if [[ -e "$prebuild_tag_restore_marker" ]]; then
+    echo "KSTOCK harness refused: prior service image-tag restoration is unresolved." >&2
+    exit 1
+  fi
+fi
 
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
@@ -108,7 +140,7 @@ else
   : >"$LOG_PATH"
 fi
 pipeline_args=(
-  run --build --rm --no-deps
+  run --no-build --rm --no-deps
   -e KIWOM_REST_LIVE_ORDERS=0
   -e KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0
   -e KIWOOM_REST_TRADING_LIVE_ORDERS=0

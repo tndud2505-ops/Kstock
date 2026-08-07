@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+ACTION="${1:-install}"
+if [[ "$ACTION" != "install" && "$ACTION" != "--render-only" ]]; then
+  echo "Usage: $0 [--render-only]" >&2
+  exit 2
+fi
+
 # Install the unit using this checkout's real path. The checked-in unit keeps
 # /app/Kstock as a readable example; this installer removes that path assumption
 # for AWS hosts that clone the project elsewhere.
@@ -9,6 +15,8 @@ TEMPLATE="$ROOT_DIR/deployment/kstock-public-pipeline.service"
 UNIT_PATH="/etc/systemd/system/kstock-public-pipeline.service"
 DOCKER_BIN="$(command -v docker || true)"
 PYTHON_BIN="$(command -v python3 || true)"
+FLOCK_BIN="$(command -v flock || true)"
+BASH_BIN="$(command -v bash || true)"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
 
@@ -20,11 +28,17 @@ if [[ -z "$PYTHON_BIN" ]]; then
   echo "python3 is not installed or not on PATH." >&2
   exit 1
 fi
+if [[ -z "$FLOCK_BIN" || -z "$BASH_BIN" ]]; then
+  echo "flock and bash are required for deployment-safe service activation." >&2
+  exit 1
+fi
 
-"$PYTHON_BIN" "$ROOT_DIR/scripts/manage_kiwoom_credentials.py" verify \
-  --runtime-env-file "$RUNTIME_ENV" \
-  --project-root "$ROOT_DIR" >/dev/null
-echo "credential_guard=ready"
+if [[ "$ACTION" == "install" ]]; then
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/manage_kiwoom_credentials.py" verify \
+    --runtime-env-file "$RUNTIME_ENV" \
+    --project-root "$ROOT_DIR" >/dev/null
+  echo "credential_guard=ready"
+fi
 
 TEMP_UNIT="$(mktemp)"
 cleanup() { rm -f -- "$TEMP_UNIT"; }
@@ -33,14 +47,39 @@ trap cleanup EXIT
 sed \
   -e "s|^WorkingDirectory=.*|WorkingDirectory=$ROOT_DIR|" \
   -e "s|^EnvironmentFile=.*|EnvironmentFile=$RUNTIME_ENV|" \
-  -e "s|^ExecStartPre=.*|ExecStartPre=$PYTHON_BIN $ROOT_DIR/scripts/manage_kiwoom_credentials.py verify --runtime-env-file $RUNTIME_ENV --project-root $ROOT_DIR|" \
-  -e "s|^ExecStart=.*|ExecStart=$DOCKER_BIN compose up -d --no-build --wait|" \
-  -e "s|^ExecStop=.*|ExecStop=$DOCKER_BIN compose down --remove-orphans|" \
+  -e "s|^ExecStartPre=.*manage_kiwoom_credentials.py.*|ExecStartPre=$PYTHON_BIN $ROOT_DIR/scripts/manage_kiwoom_credentials.py verify --runtime-env-file $RUNTIME_ENV --project-root $ROOT_DIR|" \
+  -e "s|^ExecStart=.*|ExecStart=$FLOCK_BIN -n $ROOT_DIR/tmp/aws_runtime_recreation.lock $BASH_BIN -c '/usr/bin/test ! -e $ROOT_DIR/tmp/prebuild_image_tag_restore.required \&\& exec $DOCKER_BIN compose up -d --no-build --wait'|" \
   "$TEMPLATE" > "$TEMP_UNIT"
+
+if [[ "$ACTION" == "--render-only" ]]; then
+  cat -- "$TEMP_UNIT"
+  exit 0
+fi
 
 sudo install -m 0644 "$TEMP_UNIT" "$UNIT_PATH"
 sudo systemctl daemon-reload
-sudo systemctl enable --now kstock-public-pipeline
+if [[ -n "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" ]]; then
+  [[ "$KSTOCK_RUNTIME_RECREATION_LOCK_FD" =~ ^[0-9]+$ \
+    && -e "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD" ]] || {
+    echo "inherited runtime recreation lock is invalid." >&2
+    exit 1
+  }
+  inherited_lock_path="$(readlink -f -- "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD")"
+  expected_lock_path="$(readlink -f -- "$ROOT_DIR/tmp/aws_runtime_recreation.lock")"
+  [[ "$inherited_lock_path" == "$expected_lock_path" ]] || {
+    echo "inherited runtime recreation lock path does not match." >&2
+    exit 1
+  }
+  flock -n "$KSTOCK_RUNTIME_RECREATION_LOCK_FD" || {
+    echo "inherited runtime recreation lock is not held." >&2
+    exit 1
+  }
+  # The deploy harness already owns and reconciles the running stack. Enabling
+  # the boot unit must not invoke a competing Compose operation under that lock.
+  sudo systemctl enable kstock-public-pipeline
+else
+  sudo systemctl enable --now kstock-public-pipeline
+fi
 SYSTEMD_STATE="$(sudo systemctl is-active kstock-public-pipeline)"
 if [[ "$SYSTEMD_STATE" != "active" ]]; then
   echo "systemd=$SYSTEMD_STATE" >&2

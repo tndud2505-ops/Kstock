@@ -4,6 +4,7 @@ import os
 import subprocess
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,16 +28,31 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         )
         pause = content.index('install -m 600 "$handoff_dir/pause-token" "$pause_path"')
         durable = content.index('install -m 600 /dev/null "$durable_brake"')
+        source_marker = content.index('"status=source_transition_in_progress"')
         rewrite = content.index("rewrite-env-commit")
-        checkout = content.index('git checkout --quiet --detach "$target_commit"')
+        checkout = content.index('git checkout --quiet "$production_branch"', rewrite)
         deploy = content.index("./scripts/run_aws_deploy_harness.sh full")
+        self.assertLess(source_marker, pause)
         self.assertLess(pause, durable)
         self.assertLess(durable, rewrite)
         self.assertLess(rewrite, checkout)
         self.assertLess(checkout, deploy)
-        self.assertIn('git checkout --quiet --detach "$current_commit" || true', content)
+        self.assertIn('git checkout --quiet --detach "$current_commit"', content)
+        self.assertIn(
+            'git update-ref "refs/heads/$production_branch" "$previous_main_commit" "$target_commit"',
+            content,
+        )
+        self.assertIn(
+            'git update-ref "refs/heads/$production_branch" "$target_commit" "$previous_main_commit"',
+            content,
+        )
         self.assertIn("brakes=retained", content)
         self.assertIn("trap restore_handoff EXIT", content)
+        self.assertIn("KSTOCK_SOURCE_HANDOFF_TOKEN", content)
+        self.assertIn("source_postcheck_failed_target_retained", content)
+        self.assertIn("pause_current_new_buys", content)
+        self.assertIn("child_deploy_completed=1", content)
+        self.assertNotIn("release_scheduler_pause_after_verified_full_failure", content)
 
     def test_handoff_refuses_partial_public_transition(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
@@ -67,6 +83,10 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         )
         self.assertIn('revision" == "$current_commit"', content)
         self.assertIn('revision" == "$target_commit"', content)
+        self.assertIn('embedded_revision" == "$current_commit"', content)
+        self.assertIn('embedded_revision" == "$target_commit"', content)
+        self.assertIn('health" == "healthy"', content)
+        self.assertIn('docker image inspect "$image_id"', content)
 
     def test_stage_only_handoff_uses_stage_owned_pause_provenance(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
@@ -99,6 +119,121 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             'flock -n "$PROJECT_ROOT/tmp/aws_deploy_harness.lock" -c true',
             content,
         )
+
+    def test_handoff_refuses_unresolved_image_tag_restore_marker(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        marker_guard = content.index('[[ ! -e "$prebuild_tag_restore_marker" ]]')
+        compose_read = content.index('container="$(docker compose ps -q "$service")"')
+        checkout = content.index(
+            'git checkout --quiet "$production_branch"',
+            content.index("rewrite-env-commit"),
+        )
+        self.assertLess(marker_guard, compose_read)
+        self.assertLess(marker_guard, checkout)
+
+    def test_handoff_holds_runtime_recreation_lock_across_source_transition(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        runtime_lock = content.index("aws_runtime_recreation.lock")
+        runtime_export = content.index("KSTOCK_RUNTIME_RECREATION_LOCK_FD")
+        env_rewrite = content.index("rewrite-env-commit")
+        checkout = content.index(
+            'git checkout --quiet "$production_branch"', env_rewrite
+        )
+        deploy = content.index("./scripts/run_aws_deploy_harness.sh full")
+        self.assertLess(runtime_lock, runtime_export)
+        self.assertLess(runtime_export, env_rewrite)
+        self.assertLess(runtime_export, checkout)
+        self.assertLess(runtime_export, deploy)
+
+    def test_handoff_keeps_production_checkout_on_main(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('production_branch="main"', content)
+        self.assertIn(
+            '[[ "$previous_main_commit" == "$current_commit" ]]',
+            content,
+        )
+        self.assertIn(
+            '[[ "$(git symbolic-ref --quiet --short HEAD)" == "$production_branch" ]]',
+            content,
+        )
+        detach = content.index('git checkout --quiet --detach "$current_commit"', content.index("rewrite-env-commit"))
+        advance = content.index(
+            'git update-ref "refs/heads/$production_branch" "$target_commit" "$previous_main_commit"',
+            detach,
+        )
+        checkout = content.index('git checkout --quiet "$production_branch"', advance)
+        self.assertLess(detach, advance)
+        self.assertLess(advance, checkout)
+        self.assertIn(
+            "Source handoff refused: prior service image-tag restoration is unresolved.",
+            content,
+        )
+
+    @unittest.skipIf(os.name == "nt", "marker fault injection requires Bash")
+    def test_parent_clears_only_runtime_restored_child_marker(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        start = content.index("source_marker_runtime_is_safe_to_clear() {")
+        function_text = content[start : content.index("\nrestore_handoff()", start)]
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            fixture = root / "source-parent-marker-fixture.sh"
+            fixture.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                + function_text
+                + "\n"
+                + r'''
+prebuild_tag_restore_marker="$1"
+status="$2"
+expected_clear="$3"
+token=owned-token
+current_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+target_commit=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+printf '%s\n' \
+  "status=$status" \
+  "token=$token" \
+  "previous_commit=$current_commit" \
+  "target_commit=$target_commit" >"$prebuild_tag_restore_marker"
+if source_marker_runtime_is_safe_to_clear; then
+  rm -f -- "$prebuild_tag_restore_marker"
+fi
+if [[ "$expected_clear" == "1" ]]; then
+  [[ ! -e "$prebuild_tag_restore_marker" ]]
+else
+  [[ -e "$prebuild_tag_restore_marker" ]]
+fi
+''',
+                encoding="utf-8",
+            )
+            cases = {
+                "source_transition_in_progress": "1",
+                "source_child_failed_runtime_restored": "1",
+                "restore_required": "0",
+                "mutation_in_progress": "0",
+            }
+            for status, expected_clear in cases.items():
+                marker = root / f"{status}.marker"
+                completed = subprocess.run(
+                    ["bash", str(fixture), str(marker), status, expected_clear],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    completed.returncode,
+                    0,
+                    f"{status}: {completed.stderr or completed.stdout}",
+                )
 
     def test_deploy_harness_releases_owned_transition_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

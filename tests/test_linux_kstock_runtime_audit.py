@@ -762,6 +762,26 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('>"$LOG_PATH" 2>&1', sh_audit)
         self.assertNotIn("docker compose up", sh_audit)
 
+    def test_non_audit_harness_refuses_unresolved_image_tag_restore(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        runtime_lock = shell.index("aws_runtime_recreation.lock")
+        marker_guard = shell.index('if [[ -e "$prebuild_tag_restore_marker" ]]')
+        first_compose_recreation = min(
+            shell.index("docker compose up"),
+            shell.index('docker compose "${compose_file_args[@]}"'),
+        )
+        self.assertLess(marker_guard, first_compose_recreation)
+        self.assertLess(runtime_lock, marker_guard)
+        self.assertIn('flock -n "$runtime_recreation_lock_fd"', shell)
+        self.assertIn("KSTOCK_RUNTIME_RECREATION_LOCK_FD", shell)
+        self.assertIn(
+            "KSTOCK harness refused: prior service image-tag restoration is unresolved.",
+            shell,
+        )
+
     def test_pipeline_harness_is_quiet_by_default_and_bounds_failure_output(self) -> None:
         root = Path(__file__).resolve().parents[1]
         shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(encoding="utf-8")
@@ -783,6 +803,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('$pipelineArgs += "--reuse-current-cache"', powershell)
         self.assertIn('docker compose @composeFileArgs @pipelineArgs', powershell)
         self.assertIn('if (-not $cacheOnly)', powershell)
+        self.assertIn('"run", "--no-build", "--rm", "--no-deps"', powershell)
+        self.assertNotIn('"run", "--build", "--rm", "--no-deps"', powershell)
 
         self.assertIn('"deploy_cached"', shell)
         self.assertIn('if [[ "$EVENT" == "deploy_cached" ]]', shell)
@@ -791,12 +813,17 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('pipeline_args+=(--reuse-current-cache)', shell)
         self.assertIn('docker compose "${compose_file_args[@]}" "${pipeline_args[@]}"', shell)
         self.assertIn('if [[ "$CACHE_ONLY" == "false" ]]', shell)
+        self.assertIn("run --no-build --rm --no-deps", shell)
+        self.assertNotIn("run --build --rm --no-deps", shell)
 
     def test_public_release_compose_is_cache_only_and_standalone(self) -> None:
         root = Path(__file__).resolve().parents[1]
         compose = (root / "compose.public-release.yaml").read_text(encoding="utf-8")
 
         self.assertIn("services:\n  public-release:\n", compose)
+        self.assertIn("image: kstock-morning-pipeline:latest", compose)
+        self.assertIn("pull_policy: never", compose)
+        self.assertNotIn("build:", compose)
         self.assertIn("- scripts.run_linux_morning_pipeline", compose)
         self.assertIn("- --reuse-current-cache", compose)
         self.assertNotIn("public-api", compose)

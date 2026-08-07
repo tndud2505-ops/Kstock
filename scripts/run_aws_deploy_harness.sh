@@ -52,6 +52,8 @@ LOG_PATH="$LOG_DIR/kstock-deploy.${MODE}.${SCOPE}.${STAMP}.log"
 mkdir -p -- "$LOG_DIR"
 mkdir -p -- "$PROJECT_ROOT/tmp"
 deploy_lock_path="$PROJECT_ROOT/tmp/aws_deploy_harness.lock"
+runtime_recreation_lock_path="$PROJECT_ROOT/tmp/aws_runtime_recreation.lock"
+prebuild_tag_restore_marker_path="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
 command -v flock >/dev/null 2>&1 || {
   echo "Deploy refused: flock is required for exclusive deployment control." >&2
   exit 1
@@ -79,6 +81,28 @@ else
     exit 1
   fi
 fi
+
+if [[ "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" =~ ^[0-9]+$ ]] \
+  && [[ -e "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD" ]]; then
+  runtime_recreation_lock_fd="$KSTOCK_RUNTIME_RECREATION_LOCK_FD"
+  inherited_runtime_lock_path="$(readlink -f -- "/proc/$$/fd/$runtime_recreation_lock_fd")"
+  [[ "$inherited_runtime_lock_path" == "$(readlink -f -- "$runtime_recreation_lock_path")" ]] || {
+    echo "Deploy refused: inherited runtime recreation lock does not match." >&2
+    exit 1
+  }
+  flock -n "$runtime_recreation_lock_fd" || {
+    echo "Deploy refused: inherited runtime recreation lock is not held." >&2
+    exit 1
+  }
+else
+  exec {runtime_recreation_lock_fd}>"$runtime_recreation_lock_path"
+  if ! flock -n "$runtime_recreation_lock_fd"; then
+    echo "Deploy refused: another runtime recreation path is already running." >&2
+    exit 1
+  fi
+fi
+runtime_recreation_lock_held=1
+export KSTOCK_RUNTIME_RECREATION_LOCK_FD="$runtime_recreation_lock_fd"
 
 if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
   [[ -f "$RUNTIME_ENV_FILE" ]] || {
@@ -124,6 +148,26 @@ deployed_commit="$(git rev-parse HEAD)"
 if [[ ! "$deployed_commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Deploy refused: HEAD is not an exact Git commit." >&2
   exit 1
+fi
+source_handoff_marker_owned=0
+source_handoff_previous_commit=""
+if [[ -e "$prebuild_tag_restore_marker_path" ]]; then
+  if [[ -n "${KSTOCK_SOURCE_HANDOFF_TOKEN:-}" ]] \
+    && grep -Fxq "status=source_transition_in_progress" "$prebuild_tag_restore_marker_path" \
+    && grep -Fxq "token=$KSTOCK_SOURCE_HANDOFF_TOKEN" "$prebuild_tag_restore_marker_path" \
+    && grep -Fxq "target_commit=$deployed_commit" "$prebuild_tag_restore_marker_path"; then
+    source_handoff_marker_owned=1
+    source_handoff_previous_commit="$(
+      sed -n 's/^previous_commit=//p' "$prebuild_tag_restore_marker_path" | head -n 1
+    )"
+    [[ "$source_handoff_previous_commit" =~ ^[0-9a-f]{40}$ ]] || {
+      echo "Deploy refused: source handoff marker has no valid previous commit." >&2
+      exit 1
+    }
+  else
+    echo "Deploy refused: prior service image-tag restoration is unresolved." >&2
+    exit 1
+  fi
 fi
 # Every service is built separately by BuildKit and can therefore have a
 # different image ID even when all five images contain the same source. Stamp
@@ -235,6 +279,10 @@ sealed_build_context=""
 sealed_archive_path=""
 sealed_build_parent="${KSTOCK_DEPLOY_BUILD_TMPDIR:-${TMPDIR:-/tmp}}"
 prebuild_pinned_image_tags=()
+prebuild_compose_image_refs=()
+prebuild_pinned_services=()
+prebuild_original_image_ids=()
+prebuild_container_ids=()
 
 compose_service_container_id() {
   local service="$1" candidate oneoff container_number selected=""
@@ -260,15 +308,222 @@ cleanup_prebuild_image_pins() {
     docker image rm "$image_tag" >/dev/null 2>&1 || true
   done
   prebuild_pinned_image_tags=()
+  prebuild_compose_image_refs=()
+  prebuild_pinned_services=()
+  prebuild_original_image_ids=()
+  prebuild_container_ids=()
+}
+
+compose_image_ref_for_service() {
+  local service="$1"
+  docker compose config --format json | python3 -c '
+import json
+import sys
+
+service = sys.argv[1]
+payload = json.load(sys.stdin)
+service_payload = payload.get("services", {}).get(service)
+if not isinstance(service_payload, dict):
+    raise SystemExit(f"compose service is missing: {service}")
+image = str(service_payload.get("image") or "").strip()
+if not image:
+    project = str(payload.get("name") or "").strip()
+    if not project:
+        raise SystemExit("compose project name is missing")
+    image = f"{project}-{service}:latest"
+print(image)
+' "$service"
+}
+
+restore_prebuild_service_image_refs() {
+  local index image_tag image_ref expected_image_id actual_image_id service
+  local retain_marker="${1:-0}" restore_failed=0 marker_tmp
+  [[ "${#prebuild_pinned_image_tags[@]}" -gt 0 ]] || return 0
+  if [[ "${#prebuild_pinned_image_tags[@]}" -ne "${#prebuild_compose_image_refs[@]}" \
+    || "${#prebuild_pinned_image_tags[@]}" -ne "${#prebuild_pinned_services[@]}" \
+    || "${#prebuild_pinned_image_tags[@]}" -ne "${#prebuild_original_image_ids[@]}" ]]; then
+    echo "Deploy cleanup could not restore service image tags: pin metadata is incomplete." >&2
+    marker_tmp="$PROJECT_ROOT/tmp/.prebuild-image-tag-restore.${STAMP}.$$.tmp"
+    printf '%s\n' \
+      "status=restore_required" \
+      "reason=pin_metadata_incomplete" \
+      "deploy_stamp=$STAMP" \
+      "deployed_commit=$deployed_commit" >"$marker_tmp"
+    chmod 600 "$marker_tmp"
+    mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker_path"
+    return 1
+  fi
+  for ((index = 0; index < ${#prebuild_pinned_image_tags[@]}; index++)); do
+    image_tag="${prebuild_pinned_image_tags[$index]}"
+    image_ref="${prebuild_compose_image_refs[$index]}"
+    expected_image_id="${prebuild_original_image_ids[$index]}"
+    service="${prebuild_pinned_services[$index]}"
+    if ! docker image inspect "$image_tag" >/dev/null 2>&1 \
+      || ! docker image tag "$image_tag" "$image_ref"; then
+      echo "Deploy cleanup could not restore service image tag: $service $image_ref" >&2
+      restore_failed=1
+      continue
+    fi
+    actual_image_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
+    if [[ "$actual_image_id" != "$expected_image_id" ]]; then
+      echo "Deploy cleanup restored the wrong service image: $service $image_ref" >&2
+      restore_failed=1
+    fi
+  done
+  if [[ "$restore_failed" -ne 0 ]]; then
+    marker_tmp="$PROJECT_ROOT/tmp/.prebuild-image-tag-restore.${STAMP}.$$.tmp"
+    {
+      printf '%s\n' \
+        "status=restore_required" \
+        "deploy_stamp=$STAMP" \
+        "deployed_commit=$deployed_commit"
+      for ((index = 0; index < ${#prebuild_pinned_image_tags[@]}; index++)); do
+        printf '%s\n' \
+          "service_${index}=${prebuild_pinned_services[$index]}" \
+          "image_ref_${index}=${prebuild_compose_image_refs[$index]}" \
+          "expected_image_${index}=${prebuild_original_image_ids[$index]}" \
+          "pin_${index}=${prebuild_pinned_image_tags[$index]}"
+      done
+    } >"$marker_tmp"
+    chmod 600 "$marker_tmp"
+    mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker_path"
+    return 1
+  fi
+  if [[ "$retain_marker" -eq 0 ]]; then
+    rm -f -- "$prebuild_tag_restore_marker_path"
+  fi
+  return 0
+}
+
+rollback_prebuild_runtime_from_restored_refs() {
+  local index service container_id current_image health
+  local -a changed_services=()
+  for ((index = 0; index < ${#prebuild_pinned_services[@]}; index++)); do
+    service="${prebuild_pinned_services[$index]}"
+    container_id="$(compose_service_container_id "$service" || true)"
+    current_image=""
+    if [[ -n "$container_id" ]]; then
+      current_image="$(docker inspect --format '{{.Image}}' "$container_id")"
+    fi
+    if [[ "$current_image" != "${prebuild_original_image_ids[$index]}" ]]; then
+      changed_services+=("$service")
+    fi
+  done
+  if [[ "${#changed_services[@]}" -gt 0 ]]; then
+    docker compose up -d --no-build --no-deps --force-recreate --wait \
+      "${changed_services[@]}"
+  fi
+  for ((index = 0; index < ${#prebuild_pinned_services[@]}; index++)); do
+    service="${prebuild_pinned_services[$index]}"
+    container_id="$(compose_service_container_id "$service" || true)"
+    [[ -n "$container_id" ]] || return 1
+    current_image="$(docker inspect --format '{{.Image}}' "$container_id")"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
+    [[ "$current_image" == "${prebuild_original_image_ids[$index]}" \
+      && "$health" == "healthy" ]] || return 1
+  done
+}
+
+verify_prebuild_runtime_coherence() {
+  local service container_id runtime_revision embedded_revision image_id
+  local image_ref tagged_image_id health
+  local expected_revision="" research_container
+  local -a runtime_services=()
+  [[ ! -e "$prebuild_tag_restore_marker_path" \
+    || "$source_handoff_marker_owned" -eq 1 ]] || {
+    echo "Deploy refused: prior service image-tag restoration is unresolved." >&2
+    return 1
+  }
+  if [[ "$SCOPE" == "public" ]]; then
+    runtime_services=(public-api morning-pipeline)
+  elif [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
+    runtime_services=(public-api trading-api morning-pipeline trading-scheduler)
+  else
+    runtime_services=(trading-api trading-scheduler)
+  fi
+  if [[ "$SCOPE" == "public" || "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
+    research_container="$(compose_service_container_id public-research-scheduler || true)"
+    if [[ -n "$research_container" ]]; then
+      runtime_services+=(public-research-scheduler)
+    fi
+  fi
+  for service in "${runtime_services[@]}"; do
+    container_id="$(compose_service_container_id "$service" || true)"
+    [[ -n "$container_id" ]] || {
+      echo "Deploy refused: prior $service container is required for runtime coherence." >&2
+      return 1
+    }
+    runtime_revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container_id")"
+    embedded_revision="$(docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+    image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
+    image_ref="$(compose_image_ref_for_service "$service")"
+    tagged_image_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
+    [[ "$runtime_revision" =~ ^[0-9a-f]{40}$ \
+      && "$embedded_revision" == "$runtime_revision" \
+      && "$health" == "healthy" ]] || {
+      echo "Deploy refused: $service runtime source identity is invalid." >&2
+      return 1
+    }
+    if [[ -z "$expected_revision" ]]; then
+      expected_revision="$runtime_revision"
+    elif [[ "$runtime_revision" != "$expected_revision" ]]; then
+      echo "Deploy refused: running services contain mixed source revisions." >&2
+      return 1
+    fi
+    docker image inspect "$image_id" >/dev/null || {
+      echo "Deploy refused: current $service image is unavailable for rollback." >&2
+      return 1
+    }
+    [[ "$tagged_image_id" == "$image_id" ]] || {
+      echo "Deploy refused: mutable Compose tag for $service differs from the running image." >&2
+      return 1
+    }
+  done
+}
+
+verify_prebuild_containers_unchanged() {
+  local index service expected_container expected_image current_container current_image health image_tag
+  if [[ "${#prebuild_pinned_services[@]}" -ne "${#prebuild_container_ids[@]}" \
+    || "${#prebuild_pinned_services[@]}" -ne "${#prebuild_original_image_ids[@]}" ]]; then
+    echo "Deploy refused: prebuild runtime identity metadata is incomplete." >&2
+    return 1
+  fi
+  for ((index = 0; index < ${#prebuild_pinned_services[@]}; index++)); do
+    service="${prebuild_pinned_services[$index]}"
+    expected_container="${prebuild_container_ids[$index]}"
+    expected_image="${prebuild_original_image_ids[$index]}"
+    image_tag="${prebuild_pinned_image_tags[$index]}"
+    docker image inspect "$image_tag" >/dev/null || {
+      echo "Deploy refused: rollback pin disappeared during the image build: $service" >&2
+      return 1
+    }
+    current_container="$(compose_service_container_id "$service" || true)"
+    [[ "$current_container" == "$expected_container" ]] || {
+      echo "Deploy refused: $service container changed during the image build." >&2
+      return 1
+    }
+    current_image="$(docker inspect --format '{{.Image}}' "$current_container")"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$current_container")"
+    [[ "$current_image" == "$expected_image" && "$health" == "healthy" ]] || {
+      echo "Deploy refused: $service runtime changed or became unhealthy during the image build." >&2
+      return 1
+    }
+  done
 }
 
 pin_previous_runtime_images_for_build() {
-  local service container_id image_id image_tag research_container
+  local service container_id image_id image_tag image_ref research_container
   local -a rollback_services=()
-  [[ "$private_scope" -eq 1 ]] || return 0
-  rollback_services=(trading-api trading-scheduler)
+  if [[ "$SCOPE" == "public" ]]; then
+    rollback_services=(public-api morning-pipeline)
+  else
+    rollback_services=(trading-api trading-scheduler)
+  fi
   if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     rollback_services=(public-api trading-api morning-pipeline trading-scheduler)
+  fi
+  if [[ "$SCOPE" == "public" || "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     # Preserve an existing optional research scheduler before the shared image
     # tag is replaced. Without this pin, BuildKit may remove the exact old
     # image before the full rollback snapshot is captured.
@@ -286,14 +541,74 @@ pin_previous_runtime_images_for_build() {
     image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
     docker image inspect "$image_id" >/dev/null
     image_tag="kstock-prebuild-rollback-${service}:${STAMP}"
+    image_ref="$(compose_image_ref_for_service "$service")"
     docker image tag "$image_id" "$image_tag"
     prebuild_pinned_image_tags+=("$image_tag")
+    prebuild_compose_image_refs+=("$image_ref")
+    prebuild_pinned_services+=("$service")
+    prebuild_original_image_ids+=("$image_id")
+    prebuild_container_ids+=("$container_id")
   done
 }
 
+write_prebuild_mutation_marker() {
+  local index marker_tmp
+  marker_tmp="$PROJECT_ROOT/tmp/.prebuild-image-tag-restore.${STAMP}.$$.tmp"
+  {
+    printf '%s\n' \
+      "status=mutation_in_progress" \
+      "deploy_stamp=$STAMP" \
+      "deployed_commit=$deployed_commit"
+    for ((index = 0; index < ${#prebuild_pinned_image_tags[@]}; index++)); do
+      printf '%s\n' \
+        "service_${index}=${prebuild_pinned_services[$index]}" \
+        "image_ref_${index}=${prebuild_compose_image_refs[$index]}" \
+        "expected_image_${index}=${prebuild_original_image_ids[$index]}" \
+        "pin_${index}=${prebuild_pinned_image_tags[$index]}"
+    done
+  } >"$marker_tmp"
+  chmod 600 "$marker_tmp"
+  mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker_path"
+}
+
+clear_prebuild_mutation_marker_after_coherent_activation() {
+  [[ "$activate_staged" -eq 1 ]] || rm -f -- "$prebuild_tag_restore_marker_path"
+}
+
+retain_source_handoff_marker_for_parent() {
+  local marker_tmp
+  [[ "$source_handoff_marker_owned" -eq 1 ]] || return 1
+  marker_tmp="$PROJECT_ROOT/tmp/.source-transition.${STAMP}.$$.tmp"
+  printf '%s\n' \
+    "status=source_child_failed_runtime_restored" \
+    "token=$KSTOCK_SOURCE_HANDOFF_TOKEN" \
+    "previous_commit=$source_handoff_previous_commit" \
+    "target_commit=$deployed_commit" >"$marker_tmp"
+  chmod 600 "$marker_tmp"
+  mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker_path"
+}
+
 cleanup_prebuild_artifacts() {
-  cleanup_sealed_build_context
-  cleanup_prebuild_image_pins
+  local exit_code=$?
+  cleanup_sealed_build_context || true
+  if [[ "$exit_code" -ne 0 ]]; then
+    if restore_prebuild_service_image_refs 1 >>"$LOG_PATH" 2>&1; then
+      if [[ "$source_handoff_marker_owned" -eq 1 ]]; then
+        if ! retain_source_handoff_marker_for_parent; then
+          echo "prebuild_image_tag_restore=parent-marker-failed pins=retained" >&2
+          return "$exit_code"
+        fi
+      else
+        rm -f -- "$prebuild_tag_restore_marker_path"
+      fi
+      cleanup_prebuild_image_pins
+    else
+      echo "prebuild_image_tag_restore=failed pins=retained marker=$prebuild_tag_restore_marker_path" >&2
+    fi
+  else
+    cleanup_prebuild_image_pins
+  fi
+  return "$exit_code"
 }
 
 cleanup_sealed_build_context() {
@@ -1348,8 +1663,28 @@ rollback_private_runtime() {
 
 cleanup() {
   exit_code=$?
+  prebuild_refs_restored=0
+  prebuild_runtime_restored=0
   cleanup_sealed_build_context || true
-  cleanup_prebuild_image_pins || true
+  if [[ "$exit_code" -ne 0 ]]; then
+    if [[ "${runtime_recreation_lock_held:-0}" -ne 1 ]]; then
+      marker_tmp="$PROJECT_ROOT/tmp/.prebuild-image-tag-restore.${STAMP}.$$.tmp"
+      printf '%s\n' \
+        "status=restore_required" \
+        "reason=runtime_recreation_lock_unavailable" \
+        "deploy_stamp=$STAMP" \
+        "deployed_commit=$deployed_commit" >"$marker_tmp"
+      chmod 600 "$marker_tmp"
+      mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker_path"
+      echo "prebuild_image_tag_restore=deferred pins=retained marker=$prebuild_tag_restore_marker_path" >&2
+    elif restore_prebuild_service_image_refs 1 >>"$LOG_PATH" 2>&1; then
+      prebuild_refs_restored=1
+    else
+      echo "prebuild_image_tag_restore=failed pins=retained marker=$prebuild_tag_restore_marker_path" >&2
+    fi
+  else
+    cleanup_prebuild_image_pins || true
+  fi
   if [[ "$exit_code" -ne 0 && "$private_scope" -eq 1 ]]; then
     set +e
     engage_file_brake "$durable_buy_brake_path" >>"$LOG_PATH" 2>&1
@@ -1360,20 +1695,63 @@ cleanup() {
       fi
       rm -f -- "$activation_receipt_path"
     fi
-    engage_file_brake "$pause_path" >>"$LOG_PATH" 2>&1
+    if [[ "$stage_only" -eq 0 && "$activate_staged" -eq 0 \
+      && "$pause_was_present" -eq 0 ]]; then
+      claim_transient_deploy_pause >>"$LOG_PATH" 2>&1
+    else
+      engage_file_brake "$pause_path" >>"$LOG_PATH" 2>&1
+    fi
     set_current_new_buys_pause true aws_deploy_failure >>"$LOG_PATH" 2>&1
-    if [[ "$rollback_needed" -eq 1 && "$rollback_ready" -eq 1 ]]; then
-      rollback_private_runtime >>"$LOG_PATH" 2>&1
+    if [[ "$prebuild_refs_restored" -eq 1 \
+      && "${runtime_recreation_lock_held:-0}" -eq 1 \
+      && "$rollback_needed" -eq 1 && "$rollback_ready" -eq 1 ]]; then
+      if rollback_private_runtime >>"$LOG_PATH" 2>&1; then
+        prebuild_runtime_restored=1
+      fi
+    elif [[ "$prebuild_refs_restored" -eq 1 \
+      && "${runtime_recreation_lock_held:-0}" -eq 1 ]]; then
+      if rollback_prebuild_runtime_from_restored_refs >>"$LOG_PATH" 2>&1; then
+        prebuild_runtime_restored=1
+      fi
+    elif [[ "$rollback_needed" -eq 1 ]]; then
+      echo "runtime_rollback=deferred reason=runtime_recreation_lock_unavailable marker=$prebuild_tag_restore_marker_path" \
+        >>"$LOG_PATH"
     fi
     set -e
     echo "deploy=failed safety=entry-brakes-retained rollback=$rollback_succeeded backup=$backup_path log=$LOG_PATH" >&2
+  elif [[ "$exit_code" -ne 0 && "$prebuild_refs_restored" -eq 1 \
+    && "${runtime_recreation_lock_held:-0}" -eq 1 ]]; then
+    set +e
+    if rollback_prebuild_runtime_from_restored_refs >>"$LOG_PATH" 2>&1; then
+      prebuild_runtime_restored=1
+    fi
+    set -e
+  fi
+  if [[ "$exit_code" -ne 0 && "$prebuild_runtime_restored" -eq 1 ]]; then
+    recovery_marker_finalized=0
+    if [[ "$source_handoff_marker_owned" -eq 1 ]]; then
+      if retain_source_handoff_marker_for_parent; then
+        recovery_marker_finalized=1
+      fi
+    else
+      rm -f -- "$prebuild_tag_restore_marker_path"
+      [[ ! -e "$prebuild_tag_restore_marker_path" ]] \
+        && recovery_marker_finalized=1
+    fi
+    if [[ "$recovery_marker_finalized" -eq 1 ]]; then
+      cleanup_prebuild_image_pins || true
+    else
+      echo "prebuild_recovery_marker=retained pins=retained reason=marker_finalize_failed" >>"$LOG_PATH"
+    fi
   fi
   trap - EXIT
   exit "$exit_code"
 }
 if [[ "$activate_staged" -eq 0 ]]; then
   trap cleanup_prebuild_artifacts EXIT
+  verify_prebuild_runtime_coherence
   pin_previous_runtime_images_for_build
+  write_prebuild_mutation_marker
   prepare_sealed_build_context
   echo "deploy=${MODE} scope=${SCOPE} phase=build"
   if ! KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context" \
@@ -1384,6 +1762,10 @@ if [[ "$activate_staged" -eq 0 ]]; then
   if ! KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context" \
       docker compose build "${services[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=build log=$LOG_PATH" >&2
+    exit 1
+  fi
+  if ! verify_prebuild_containers_unchanged >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=postbuild-runtime-identity log=$LOG_PATH" >&2
     exit 1
   fi
   cleanup_sealed_build_context
@@ -1609,6 +1991,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     fi
     rm -f -- "$rollback_retry_marker_path"
     cleanup_legacy_runtime_debug
+    clear_prebuild_mutation_marker_after_coherent_activation
     deploy_succeeded=1
     if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
       echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
@@ -1833,6 +2216,7 @@ if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
 fi
 
 cleanup_legacy_runtime_debug
+clear_prebuild_mutation_marker_after_coherent_activation
 deploy_succeeded=1
 if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
   echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2

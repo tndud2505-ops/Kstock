@@ -144,6 +144,200 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             'morning_container="$(compose_service_container_id morning-pipeline || true)"',
             content,
         )
+
+    def test_failed_build_restores_mutable_compose_tags_and_refuses_mixed_runtime(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        verify_call = content.index("  verify_prebuild_runtime_coherence\n")
+        pin_call = content.index("  pin_previous_runtime_images_for_build\n")
+        build_call = content.index('docker compose build "${services[@]}"')
+        cleanup = content.split("cleanup() {", 1)[1].split("\n}", 1)[0]
+        early_cleanup = content.split("cleanup_prebuild_artifacts() {", 1)[1].split(
+            "\n}", 1
+        )[0]
+
+        self.assertLess(verify_call, pin_call)
+        self.assertLess(pin_call, build_call)
+        self.assertIn("running services contain mixed source revisions", content)
+        self.assertIn("current $service image is unavailable for rollback", content)
+        self.assertIn("mutable Compose tag for $service differs from the running image", content)
+        self.assertIn('&& "$health" == "healthy"', content)
+        self.assertIn("compose_image_ref_for_service()", content)
+        self.assertIn('image = f"{project}-{service}:latest"', content)
+        self.assertIn('prebuild_compose_image_refs+=("$image_ref")', content)
+        self.assertIn('prebuild_original_image_ids+=("$image_id")', content)
+        self.assertIn('prebuild_container_ids+=("$container_id")', content)
+        self.assertLess(
+            cleanup.index("restore_prebuild_service_image_refs"),
+            cleanup.index("cleanup_prebuild_image_pins"),
+        )
+        self.assertLess(
+            early_cleanup.index("restore_prebuild_service_image_refs"),
+            early_cleanup.index("cleanup_prebuild_image_pins"),
+        )
+        self.assertIn('docker image tag "$image_tag" "$image_ref"', content)
+        self.assertIn('actual_image_id" != "$expected_image_id"', content)
+        self.assertIn("prebuild_image_tag_restore=failed pins=retained", content)
+        self.assertIn("prebuild_image_tag_restore.required", content)
+        self.assertIn("verify_prebuild_containers_unchanged", content)
+        self.assertLess(
+            build_call,
+            content.index('if ! verify_prebuild_containers_unchanged >>"$LOG_PATH"'),
+        )
+
+    @unittest.skipIf(os.name == "nt", "fault injection requires Bash")
+    def test_image_tag_restore_fault_injection_keeps_recovery_marker(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        start = content.index("restore_prebuild_service_image_refs() {")
+        function_text = content[start : content.index(
+            "\nverify_prebuild_runtime_coherence()", start
+        )]
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "tmp").mkdir()
+            fixture = root / "restore-fixture.sh"
+            fixture.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                + function_text
+                + "\n"
+                + r'''
+docker() {
+  if [[ "$1" == "image" && "$2" == "tag" ]]; then
+    [[ "${RESTORE_CASE:-success}" != "tag-failure" ]]
+    return
+  fi
+  if [[ "$1" == "image" && "$2" == "inspect" ]]; then
+    if [[ "${3:-}" == "--format" ]]; then
+      if [[ "${RESTORE_CASE:-success}" == "wrong-image" ]]; then
+        printf '%s\n' 'sha256:wrong'
+      else
+        printf '%s\n' 'sha256:old'
+      fi
+    fi
+    return 0
+  fi
+  return 1
+}
+PROJECT_ROOT="$1"
+STAMP=fixture
+deployed_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+prebuild_tag_restore_marker_path="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
+prebuild_pinned_image_tags=(pin:fixture)
+prebuild_compose_image_refs=(project-service:latest)
+prebuild_pinned_services=(service)
+prebuild_original_image_ids=(sha256:old)
+if [[ "${RESTORE_CASE:-success}" == "success" ]]; then
+  restore_prebuild_service_image_refs
+  [[ ! -e "$prebuild_tag_restore_marker_path" ]]
+else
+  if restore_prebuild_service_image_refs; then
+    exit 20
+  fi
+  [[ -f "$prebuild_tag_restore_marker_path" ]]
+  grep -q '^expected_image_0=sha256:old$' "$prebuild_tag_restore_marker_path"
+  grep -q '^pin_0=pin:fixture$' "$prebuild_tag_restore_marker_path"
+fi
+''',
+                encoding="utf-8",
+            )
+            for restore_case in ("success", "tag-failure", "wrong-image"):
+                completed = subprocess.run(
+                    ["bash", str(fixture), str(root)],
+                    cwd=ROOT,
+                    env={**os.environ, "RESTORE_CASE": restore_case},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    completed.returncode,
+                    0,
+                    f"{restore_case}: {completed.stderr or completed.stdout}",
+                )
+
+    @unittest.skipIf(os.name == "nt", "fault injection requires Bash")
+    def test_child_rollback_retains_marker_until_parent_source_restore(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        start = content.index("retain_source_handoff_marker_for_parent() {")
+        function_text = content[
+            start : content.index("\ncleanup_prebuild_artifacts()", start)
+        ]
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "tmp").mkdir()
+            fixture = root / "source-marker-fixture.sh"
+            fixture.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                + function_text
+                + "\n"
+                + r'''
+PROJECT_ROOT="$1"
+STAMP=fixture
+source_handoff_marker_owned=1
+KSTOCK_SOURCE_HANDOFF_TOKEN=owned-token
+source_handoff_previous_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+deployed_commit=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+prebuild_tag_restore_marker_path="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
+retain_source_handoff_marker_for_parent
+# Inject the child process death before the parent source restoration runs.
+exit 137
+''',
+                encoding="utf-8",
+            )
+            completed = subprocess.run(
+                ["bash", str(fixture), str(root)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 137)
+            marker = root / "tmp" / "prebuild_image_tag_restore.required"
+            self.assertTrue(marker.is_file())
+            marker_text = marker.read_text(encoding="utf-8")
+            self.assertIn("status=source_child_failed_runtime_restored", marker_text)
+            self.assertIn("token=owned-token", marker_text)
+            self.assertIn(
+                "previous_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                marker_text,
+            )
+
+    def test_failed_full_deploy_keeps_pause_owned_for_safe_handoff_recovery(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        cleanup = content.split("cleanup() {", 1)[1].split("\n}", 1)[0]
+
+        self.assertIn('&& "$pause_was_present" -eq 0', cleanup)
+        self.assertIn("claim_transient_deploy_pause", cleanup)
+        self.assertIn('engage_file_brake "$pause_path"', cleanup)
+
+    def test_unresolved_image_tag_restore_blocks_every_deploy_mode(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        marker_guard = content.index(
+            'if [[ -e "$prebuild_tag_restore_marker_path" ]]'
+        )
+        build_gate = content.index('if [[ "$activate_staged" -eq 0 ]]; then')
+        activation_gate = content.index('if [[ "$activate_staged" -eq 1 ]]; then')
+
+        self.assertLess(marker_guard, build_gate)
+        self.assertLess(marker_guard, activation_gate)
+        self.assertIn(
+            "Deploy refused: prior service image-tag restoration is unresolved.",
+            content,
+        )
+        self.assertIn("KSTOCK_SOURCE_HANDOFF_TOKEN", content)
+        self.assertIn("status=source_transition_in_progress", content)
+
     def test_successful_deploy_removes_only_retired_runtime_debug_logs(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
@@ -458,7 +652,9 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn(
             'if [[ "$activate_staged" -eq 0 ]]; then\n'
             '  trap cleanup_prebuild_artifacts EXIT\n'
+            '  verify_prebuild_runtime_coherence\n'
             '  pin_previous_runtime_images_for_build\n'
+            '  write_prebuild_mutation_marker\n'
             '  prepare_sealed_build_context',
             content,
         )
@@ -577,6 +773,35 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertIn("aws_deploy_harness.lock", content)
         self.assertIn('flock -n "$deploy_lock_fd"', content)
+        self.assertIn("aws_runtime_recreation.lock", content)
+        self.assertIn(
+            'export KSTOCK_RUNTIME_RECREATION_LOCK_FD="$runtime_recreation_lock_fd"',
+            content,
+        )
+        self.assertIn("write_prebuild_mutation_marker", content)
+        self.assertLess(
+            content.index("write_prebuild_mutation_marker", content.index("trap cleanup_prebuild_artifacts")),
+            content.index('docker compose build "${services[@]}"'),
+        )
+        self.assertIn(
+            '"${runtime_recreation_lock_held:-0}" -eq 1',
+            content,
+        )
+
+    def test_failed_deploy_keeps_marker_until_runtime_is_restored(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        cleanup = content.split("cleanup() {", 1)[1].split("\n}\nif [[", 1)[0]
+        restore_refs = cleanup.index("restore_prebuild_service_image_refs 1")
+        rollback_runtime = cleanup.index("rollback_private_runtime", restore_refs)
+        clear_marker = cleanup.index(
+            'rm -f -- "$prebuild_tag_restore_marker_path"', rollback_runtime
+        )
+        self.assertLess(restore_refs, rollback_runtime)
+        self.assertLess(rollback_runtime, clear_marker)
+        self.assertIn("rollback_prebuild_runtime_from_restored_refs", cleanup)
+        self.assertIn("prebuild_runtime_restored", cleanup)
         self.assertLess(
             content.index('flock -n "$deploy_lock_fd"'),
             content.index("manage_kiwoom_credentials.py verify"),

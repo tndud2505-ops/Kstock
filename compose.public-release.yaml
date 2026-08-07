@@ -1,10 +1,7 @@
 services:
   public-release:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
+    image: kstock-morning-pipeline:latest
+    pull_policy: never
     env_file:
       - path: ./public_pipeline.env
         required: false

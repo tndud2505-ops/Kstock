@@ -122,7 +122,7 @@ try {
     }
 
     $pipelineArgs = @(
-        "run", "--build", "--rm", "--no-deps",
+        "run", "--no-build", "--rm", "--no-deps",
         "-e", "KIWOM_REST_LIVE_ORDERS=0",
         "-e", "KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0",
         "-e", "KIWOOM_REST_TRADING_LIVE_ORDERS=0",

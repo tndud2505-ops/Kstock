@@ -27,8 +27,13 @@ PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+prebuild_tag_restore_marker="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
 [[ -f "$RUNTIME_ENV_FILE" ]] || {
   echo "Missing runtime env: $RUNTIME_ENV_FILE" >&2
+  exit 1
+}
+[[ ! -e "$prebuild_tag_restore_marker" ]] || {
+  echo "Source handoff refused: prior service image-tag restoration is unresolved." >&2
   exit 1
 }
 set -a
@@ -52,6 +57,17 @@ flock -n "$deploy_lock_fd" || {
   exit 1
 }
 export KSTOCK_DEPLOY_LOCK_FD="$deploy_lock_fd"
+runtime_recreation_lock_path="$PROJECT_ROOT/tmp/aws_runtime_recreation.lock"
+exec {runtime_recreation_lock_fd}>"$runtime_recreation_lock_path"
+flock -n "$runtime_recreation_lock_fd" || {
+  echo "Source handoff refused: another runtime recreation path is running." >&2
+  exit 1
+}
+export KSTOCK_RUNTIME_RECREATION_LOCK_FD="$runtime_recreation_lock_fd"
+[[ ! -e "$prebuild_tag_restore_marker" ]] || {
+  echo "Source handoff refused: service image-tag restoration became unresolved." >&2
+  exit 1
+}
 
 resolved_bundle="$(readlink -f -- "$BUNDLE_PATH")"
 case "$resolved_bundle" in
@@ -91,6 +107,12 @@ current_commit="$(git rev-parse HEAD)"
   echo "Source handoff refused: current HEAD is invalid." >&2
   exit 1
 }
+production_branch="main"
+previous_main_commit="$(git rev-parse "refs/heads/$production_branch")"
+[[ "$previous_main_commit" == "$current_commit" ]] || {
+  echo "Source handoff refused: detached HEAD and local main do not identify the same deployed commit." >&2
+  exit 1
+}
 for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
   container="$(docker compose ps -q "$service")"
   [[ -n "$container" ]] || {
@@ -98,8 +120,19 @@ for service in public-api trading-api morning-pipeline public-research-scheduler
     exit 1
   }
   revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
+  embedded_revision="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+  image_id="$(docker inspect --format '{{.Image}}' "$container")"
+  health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
   [[ "$revision" == "$current_commit" ]] || {
     echo "Source handoff refused: current HEAD and $service revision differ." >&2
+    exit 1
+  }
+  [[ "$embedded_revision" == "$current_commit" && "$health" == "healthy" ]] || {
+    echo "Source handoff refused: $service runtime identity or health is invalid." >&2
+    exit 1
+  }
+  docker image inspect "$image_id" >/dev/null || {
+    echo "Source handoff refused: $service image is unavailable for rollback." >&2
     exit 1
   }
 done
@@ -113,6 +146,10 @@ target_commit="$(git rev-parse 'FETCH_HEAD^{commit}')"
 }
 git merge-base --is-ancestor "$current_commit" "$target_commit" || {
   echo "Source handoff refused: target is not a fast-forward descendant." >&2
+  exit 1
+}
+git merge-base --is-ancestor "$previous_main_commit" "$target_commit" || {
+  echo "Source handoff refused: target is not a fast-forward production main update." >&2
   exit 1
 }
 git diff --quiet "$current_commit" "$target_commit" -- public-web/public/data || {
@@ -144,20 +181,102 @@ handoff_dir="$PROJECT_ROOT/tmp/source-handoff.$stamp"
 install -d -m 700 "$handoff_dir"
 install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
 printf '%s\n' "$current_commit" >"$handoff_dir/previous-commit"
+printf '%s\n' "$previous_main_commit" >"$handoff_dir/previous-main-commit"
 printf '%s\n' "$target_commit" >"$handoff_dir/target-commit"
 token="$pause_token_prefix:$target_commit:$stamp"
 printf '%s\n' "$token" >"$handoff_dir/pause-token"
+source_marker_tmp="$PROJECT_ROOT/tmp/.source-transition.$stamp.$$.tmp"
+printf '%s\n' \
+  "status=source_transition_in_progress" \
+  "token=$token" \
+  "previous_commit=$current_commit" \
+  "target_commit=$target_commit" >"$source_marker_tmp"
+chmod 600 "$source_marker_tmp"
+mv -f -- "$source_marker_tmp" "$prebuild_tag_restore_marker"
+export KSTOCK_SOURCE_HANDOFF_TOKEN="$token"
 install -m 600 "$handoff_dir/pause-token" "$pause_path"
 install -m 600 "$handoff_dir/pause-token" "$pause_marker"
 install -m 600 /dev/null "$durable_brake"
 
 handoff_succeeded=0
+child_deploy_completed=0
+pause_current_new_buys() {
+  docker compose exec -T trading-api python -c '
+import json,urllib.request
+body=json.dumps({"enabled":True,"reason":"aws_source_handoff_failure","source":"aws_source_handoff"}).encode("utf-8")
+request=urllib.request.Request("http://127.0.0.1:8200/api/autotrade/new-buys-pause",data=body,headers={"Content-Type":"application/json"},method="POST")
+with urllib.request.urlopen(request,timeout=30) as response:
+    envelope=json.loads(response.read().decode("utf-8"))
+payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
+if payload.get("new_buys_paused") is not True:
+    raise SystemExit("trading API did not confirm source-handoff failure pause")
+' >/dev/null 2>&1
+}
+
+write_source_failure_marker() {
+  local status="$1" marker_tmp
+  marker_tmp="$PROJECT_ROOT/tmp/.source-transition.$stamp.$$.tmp"
+  printf '%s\n' \
+    "status=$status" \
+    "token=$token" \
+    "previous_commit=$current_commit" \
+    "target_commit=$target_commit" >"$marker_tmp"
+  chmod 600 "$marker_tmp"
+  mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker"
+}
+
+source_marker_runtime_is_safe_to_clear() {
+  [[ -f "$prebuild_tag_restore_marker" ]] || return 1
+  grep -Eq '^status=(source_transition_in_progress|source_child_failed_runtime_restored)$' \
+    "$prebuild_tag_restore_marker" \
+    && grep -Fxq "token=$token" "$prebuild_tag_restore_marker" \
+    && grep -Fxq "previous_commit=$current_commit" "$prebuild_tag_restore_marker" \
+    && grep -Fxq "target_commit=$target_commit" "$prebuild_tag_restore_marker"
+}
+
 restore_handoff() {
   exit_code=$?
   if [[ "$handoff_succeeded" -eq 0 ]]; then
-    install -m 600 "$handoff_dir/kiwoom.rest.execution.env"       "$PROJECT_ROOT/kiwoom.rest.execution.env" || true
-    git checkout --quiet --detach "$current_commit" || true
-    echo "source_handoff=failed previous_commit=$current_commit brakes=retained evidence=$handoff_dir" >&2
+    install -m 600 "$handoff_dir/pause-token" "$pause_path" || true
+    install -m 600 "$handoff_dir/pause-token" "$pause_marker" || true
+    install -m 600 /dev/null "$durable_brake" || true
+    pause_current_new_buys || true
+    if [[ "$child_deploy_completed" -eq 1 ]]; then
+      write_source_failure_marker source_postcheck_failed_target_retained || true
+      echo "source_handoff=postcheck_failed target_retained=$target_commit brakes=engaged evidence=$handoff_dir" >&2
+    else
+      source_restored=1
+      install -m 600 "$handoff_dir/kiwoom.rest.execution.env" \
+        "$PROJECT_ROOT/kiwoom.rest.execution.env" || source_restored=0
+      git checkout --quiet --detach "$current_commit" || source_restored=0
+      observed_main_commit="$(git rev-parse "refs/heads/$production_branch" 2>/dev/null || true)"
+      if [[ "$observed_main_commit" == "$target_commit" ]]; then
+        git update-ref "refs/heads/$production_branch" "$previous_main_commit" "$target_commit" \
+          || source_restored=0
+      elif [[ "$observed_main_commit" != "$previous_main_commit" ]]; then
+        source_restored=0
+      fi
+      git checkout --quiet "$production_branch" || source_restored=0
+      [[ "$(git rev-parse HEAD 2>/dev/null || true)" == "$current_commit" \
+        && "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)" == "$production_branch" ]] \
+        || source_restored=0
+      if [[ "$source_restored" -eq 1 ]] \
+        && source_marker_runtime_is_safe_to_clear; then
+        rm -f -- "$prebuild_tag_restore_marker"
+      elif [[ "$source_restored" -eq 1 ]]; then
+        source_restored=0
+        if [[ ! -e "$prebuild_tag_restore_marker" ]]; then
+          write_source_failure_marker source_runtime_marker_missing || true
+        fi
+        echo "source_handoff=runtime_recovery_marker_retained marker=$prebuild_tag_restore_marker" >&2
+      else
+        if source_marker_runtime_is_safe_to_clear \
+          || [[ ! -e "$prebuild_tag_restore_marker" ]]; then
+          write_source_failure_marker source_restore_required || true
+        fi
+      fi
+      echo "source_handoff=failed previous_commit=$current_commit source_restored=$source_restored brakes=retained evidence=$handoff_dir" >&2
+    fi
   fi
   trap - EXIT
   exit "$exit_code"
@@ -166,21 +285,32 @@ trap restore_handoff EXIT
 trap 'exit 130' HUP INT TERM
 
 python3 scripts/live_deploy_control.py rewrite-env-commit   --source-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --output-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --key KIWOOM_REST_TRADING_COMMIT_HASH   --commit "$target_commit"
-git checkout --quiet --detach "$target_commit"
+git checkout --quiet --detach "$current_commit"
+git update-ref "refs/heads/$production_branch" "$target_commit" "$previous_main_commit"
+git checkout --quiet "$production_branch"
 [[ "$(git rev-parse HEAD)" == "$target_commit" ]]
+[[ "$(git symbolic-ref --quiet --short HEAD)" == "$production_branch" ]]
 
 if [[ "$MODE" == "full" ]]; then
   ./scripts/run_aws_deploy_harness.sh full "$LIVE_REQUIREMENT"
 else
   ./scripts/run_aws_deploy_harness.sh stage-only
 fi
+child_deploy_completed=1
 
 [[ "$(git rev-parse HEAD)" == "$target_commit" ]]
+[[ ! -e "$prebuild_tag_restore_marker" ]]
 for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
   container="$(docker compose ps -q "$service")"
   revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
+  embedded_revision="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+  health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
   [[ "$revision" == "$target_commit" ]] || {
     echo "Source handoff postcheck failed: $service revision mismatch." >&2
+    exit 1
+  }
+  [[ "$embedded_revision" == "$target_commit" && "$health" == "healthy" ]] || {
+    echo "Source handoff postcheck failed: $service runtime identity or health mismatch." >&2
     exit 1
   }
 done

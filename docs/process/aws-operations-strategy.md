@@ -204,6 +204,17 @@ The durable fix is an authenticated canonical remote and a fresh AWS clone,
 performed while trading is paused and public generated data, caches, journals,
 environment files, and rollback artifacts have explicit backups.
 
+Until that maintenance is complete, the transactional source handoff is the
+only supported AWS source transition. It holds both deployment locks before
+changing the execution env or Git refs, writes a durable transition marker
+before mutation, and fast-forwards the local production `main` branch.
+Production must not remain on detached HEAD because the Pages source guard
+requires `main`. A failed child deploy restores runtime first but retains the
+source-owned marker; only the parent handoff may remove it after the previous
+env, `main`, and worktree are restored and verified. A postcheck failure after
+a successful child keeps the coherent target source/runtime and re-engages all
+new-BUY brakes instead of mixing target containers with prior source.
+
 ## External Credential Store Deployment Evidence
 
 Applied on 2026-07-24 after the market order windows had closed.
@@ -282,6 +293,16 @@ scope: trading API/scheduler, account, journal, source commit, and brakes remain
 hard gates, while a separate public collection or Pages failure is a warning
 and cannot prevent the already staged trading runtime from being activated.
 The normal/full audit keeps those public findings critical.
+
+Every path that can recreate a service shares
+`tmp/aws_runtime_recreation.lock`. Build and source transitions additionally
+hold `tmp/prebuild_image_tag_restore.required` until runtime and mutable Compose
+refs are coherent. Ordinary morning/post-close and cache-only harness runs use
+the already verified image with `docker compose run --no-build`; they must not
+move a long-running service's mutable tag. The systemd unit performs its marker
+check and `compose up --no-build` while holding the same lock, and stopping the
+boot/reconcile unit does not tear down running containers.
+
 When `quick private` inherits an old stage-owned scheduler pause, it releases only that provenance-matched pause long enough to complete a current engine monitoring cycle behind the API and durable BUY brakes, then reclaims it. After all audits it removes the durable brake, releases the scheduler pause, and releases the API BUY pause last. A manual pause never follows this path.
 
 `stage-only` rebuilds and force-recreates all five Python runtimes because the

@@ -9,8 +9,9 @@ Type=oneshot
 WorkingDirectory=/app/Kstock
 EnvironmentFile=/app/Kstock/.config/kstock/runtime.env
 ExecStartPre=/usr/bin/python3 /app/Kstock/scripts/manage_kiwoom_credentials.py verify --runtime-env-file /app/Kstock/.config/kstock/runtime.env --project-root /app/Kstock
-ExecStart=/usr/bin/docker compose up -d --no-build --wait
-ExecStop=/usr/bin/docker compose down --remove-orphans
+ExecStart=/usr/bin/flock -n /app/Kstock/tmp/aws_runtime_recreation.lock /bin/bash -c '/usr/bin/test ! -e /app/Kstock/tmp/prebuild_image_tag_restore.required && exec /usr/bin/docker compose up -d --no-build --wait'
+# This unit is a boot/reconcile owner. Stopping it must not tear down a runtime
+# that may be under deployment control; use the explicit audited stop path.
 RemainAfterExit=yes
 TimeoutStartSec=0
 
