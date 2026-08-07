@@ -314,7 +314,7 @@ need post-market review evidence.
 
 ## Strategy: Weekly Parameter Research And Continuous Daily Allocation
 
-- Status: `recent_63_strict_fallback_gate_implemented_local_not_deployed`
+- Status: `recent_63_strict_fallback_gate_deployed_aws_stage_only`
 - Purpose: Select short outer weights from the latest 63 completed sessions,
   then use checked-in continuous market strength and account net equity each
   morning to choose gradual short/long exposure without manufacturing a daily
@@ -429,6 +429,9 @@ need post-market review evidence.
   - Deploying this comparison gate does not promote the historical losing
     55/15/30 replay. A future dated result must pass the strict same-window
     fallback comparison before it can become live-eligible.
+  - AWS source commit `cdf5f55ffcf84b5a3a6981046a7f337ae5b44b61`
+    contains the gate. The staged runtime still uses 50/35/15 and remains
+    BUY-braked until the guarded Monday activation path succeeds.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
