@@ -28,6 +28,11 @@ _LONGTERM_FALLBACK_WEIGHT_GROUPS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+RECENT_SHORTTERM_OUTER_WEIGHTS_PATH = (
+    "shortterm.scoring.final.outer_weights"
+)
+RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT = 36
+
 
 def _values(spec: dict[str, Any]) -> list[float]:
     if isinstance(spec.get("values"), list):
@@ -1039,6 +1044,21 @@ def build_shortterm_search_profiles(
         sample_count=_interaction_sample_count(resolved, lane="shortterm"),
     )
     return _deduplicated([*valid_coordinates, *interactions])
+
+
+def build_recent_shortterm_outer_weight_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Return the exact configured profile set for recent-window selection."""
+
+    resolved = _resolved_config(config)
+    return [
+        profile
+        for profile in build_shortterm_search_profiles(resolved)
+        if not profile.get("mutation_paths")
+        or list(profile.get("mutation_paths") or [])
+        == [RECENT_SHORTTERM_OUTER_WEIGHTS_PATH]
+    ]
 
 
 def build_default_longterm_profile(

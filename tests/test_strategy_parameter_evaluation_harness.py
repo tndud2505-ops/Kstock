@@ -97,6 +97,10 @@ def test_recent_window_search_uses_only_latest_sessions_without_post_validation(
         profiles=profiles,
         baseline_profile=profiles[0],
         evaluator=evaluator,
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
         window_sessions=63,
     )
 
@@ -140,6 +144,10 @@ def test_recent_window_search_requires_strict_improvement_over_fallback() -> Non
         profiles=profiles,
         baseline_profile=profiles[0],
         evaluator=evaluator,
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
         window_sessions=63,
     )
 
@@ -191,6 +199,10 @@ def test_recent_window_search_blocks_non_finite_fallback_comparison() -> None:
         profiles=profiles,
         baseline_profile=profiles[0],
         evaluator=evaluator,
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
         window_sessions=63,
     )
 
@@ -223,6 +235,8 @@ def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() 
             "objective": 1.0,
             "trade_count": len(rows),
         },
+        expected_profile_fingerprints=[_fingerprint(baseline)],
+        required_profile_count=1,
         window_sessions=63,
     )
 
@@ -268,6 +282,10 @@ def test_recent_window_search_fails_closed_when_exact_fallback_is_missing() -> N
             "objective": 2.0 if profile["profile_id"] == "60-25-15" else 1.0,
             "trade_count": len(rows),
         },
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
         window_sessions=63,
     )
 

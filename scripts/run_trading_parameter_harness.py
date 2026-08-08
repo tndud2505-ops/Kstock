@@ -32,10 +32,12 @@ from domains.strategy_parameters.evaluation_harness import (
     run_walk_forward_search,
 )
 from domains.strategy_parameters.profile_search import (
+    RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT,
     build_allocation_search_profiles,
     build_default_longterm_profile,
     build_default_shortterm_profile,
     build_longterm_search_profiles,
+    build_recent_shortterm_outer_weight_profiles,
     build_shortterm_search_profiles,
     searched_parameter_paths,
 )
@@ -696,6 +698,12 @@ def _run_recent_window_weight_harness(
     selection = config["evaluation"]["selection"]
     window_sessions = max(1, int(selection.get("window_sessions") or 63))
     weight_profiles = _recent_weight_profiles(short_profiles)
+    expected_weight_profiles = build_recent_shortterm_outer_weight_profiles(
+        config
+    )
+    expected_profile_fingerprints = [
+        canonical_fingerprint(profile) for profile in expected_weight_profiles
+    ]
     checked_in_shortterm_default = build_default_shortterm_profile(config)
     recent = run_recent_window_search(
         observations=short_observations,
@@ -703,6 +711,10 @@ def _run_recent_window_weight_harness(
         baseline_profile=checked_in_shortterm_default,
         evaluator=short_evaluator,
         window_sessions=window_sessions,
+        expected_profile_fingerprints=expected_profile_fingerprints,
+        required_profile_count=(
+            RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        ),
     )
     selection_completed = recent.get("status") == "selected"
     selection_ready = bool(
@@ -739,6 +751,20 @@ def _run_recent_window_weight_harness(
         ),
         "strict_objective_improvement_required": True,
         "minimum_objective_improvement": 0.0,
+        "exact_profile_set_required": True,
+        "expected_profile_count": recent.get("expected_profile_count"),
+        "evaluated_profile_count": recent.get(
+            "evaluated_candidate_count"
+        ),
+        "expected_profile_set_fingerprint": recent.get(
+            "expected_profile_set_fingerprint"
+        ),
+        "evaluated_profile_set_fingerprint": recent.get(
+            "evaluated_profile_set_fingerprint"
+        ),
+        "evaluation_ledger_fingerprint": recent.get(
+            "evaluation_ledger_fingerprint"
+        ),
     }
     recent_sessions = set((recent.get("window") or {}).get("sessions") or [])
     evidence_rows = [

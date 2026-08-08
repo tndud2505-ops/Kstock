@@ -5,6 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import scripts.run_trading_parameter_harness as harness_module
 
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
@@ -21,7 +22,8 @@ from domains.strategy_parameters.runtime_profile import (
     write_runtime_profile_atomic,
 )
 from domains.strategy_parameters.profile_search import (
-    build_default_shortterm_profile,
+    build_longterm_search_profiles,
+    build_recent_shortterm_outer_weight_profiles,
     build_longterm_coordinate_profiles,
 )
 
@@ -87,6 +89,36 @@ def _refresh_report_shared_metadata(report: dict) -> None:
     promotion.update(
         build_shared_promotion_metadata(shortterm, longterm)
     )
+
+
+def _recent_harness_report(monkeypatch) -> dict:
+    target_weights = {"rs": 40.0, "pattern": 45.0, "quality": 15.0}
+
+    def evaluate(rows, profile, **_kwargs):
+        selected = profile["outer_weights"] == target_weights
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 10.0 if selected else 1.0,
+            "cumulative_return_pct": 3.0 if selected else 1.0,
+            "max_drawdown_pct": -2.0,
+            "trade_count": len(rows),
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_profile",
+        evaluate,
+    )
+    report = harness_module.run_harness(
+        {
+            "shortterm_observations": [
+                {"session": f"2026-session-{index:03d}"}
+                for index in range(1, 64)
+            ]
+        }
+    )
+    assert report["status"] == "selected"
+    return report
 
 
 def test_checked_in_runtime_profile_is_complete_atomic_fallback() -> None:
@@ -170,21 +202,10 @@ def test_both_validated_lanes_apply_atomically() -> None:
     )
 
 
-def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> None:
-    report = _promotion_report(short_eligible=True, long_eligible=True)
-    report["automatic_promotion"]["selection_contract"] = {
-        "mode": "latest_63_session_best",
-        "window_sessions": 63,
-        "post_selection_validation": False,
-        "promotion_baseline": "checked_in_shortterm_default",
-        "promotion_baseline_profile_fingerprint": profile_fingerprint(
-            build_default_shortterm_profile(
-                load_premarket_parameter_config()
-            )
-        ),
-        "strict_objective_improvement_required": True,
-        "minimum_objective_improvement": 0.0,
-    }
+def test_recent_63_session_selection_applies_with_truthful_runtime_source(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
 
     payload = build_runtime_profile_from_harness(
         report,
@@ -208,8 +229,251 @@ def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> N
     )
 
 
-def test_recent_window_selection_without_fallback_improvement_gate_falls_back() -> None:
-    report = _promotion_report(short_eligible=True, long_eligible=True)
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("expected_profile_count", 35),
+        ("evaluated_profile_count", 35),
+        ("expected_profile_set_fingerprint", "b" * 64),
+        ("evaluated_profile_set_fingerprint", "b" * 64),
+        ("evaluation_ledger_fingerprint", "b" * 64),
+        ("exact_profile_set_required", False),
+    ],
+)
+def test_recent_window_selection_with_inexact_profile_set_falls_back(
+    monkeypatch,
+    field: str,
+    value: object,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    report["automatic_promotion"]["selection_contract"][field] = value
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    expected_reason = (
+        "recent_window_report_evidence_invalid"
+        if field == "evaluation_ledger_fingerprint"
+        else "recent_window_selection_contract_invalid"
+    )
+    assert expected_reason in payload["fallback_reasons"]
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        "profile_count",
+        "evaluated_count",
+        "evaluated_fingerprint_ledger",
+        "evaluated_result_ledger",
+    ],
+)
+def test_recent_window_selection_with_tampered_report_evidence_falls_back(
+    monkeypatch,
+    tamper: str,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    if tamper == "profile_count":
+        report["profile_counts"]["shortterm"] = 2
+    elif tamper == "evaluated_count":
+        report["shortterm"]["evaluated_candidate_count"] = 2
+    elif tamper == "evaluated_fingerprint_ledger":
+        report["shortterm"]["evaluated_profile_fingerprints"] = report[
+            "shortterm"
+        ]["evaluated_profile_fingerprints"][:-1]
+    else:
+        report["shortterm"]["evaluated_results"][0]["objective"] = -999.0
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_reasons"] == [
+        "recent_window_report_evidence_invalid"
+    ]
+
+
+def test_recent_window_selection_outside_exact_profile_set_falls_back(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    selected = deepcopy(report["shortterm"]["selected_profile_payload"])
+    selected["profile_id"] = "not-in-the-configured-36-profile-set"
+    selected_fingerprint = profile_fingerprint(selected)
+    report["shortterm"]["selected_profile_payload"] = deepcopy(selected)
+    report["shortterm"]["selected_profile_fingerprint"] = selected_fingerprint
+    report["automatic_promotion"]["lanes"]["shortterm"][
+        "selected_profile"
+    ] = deepcopy(selected)
+    report["automatic_promotion"]["lanes"]["shortterm"][
+        "selected_profile_fingerprint"
+    ] = selected_fingerprint
+    artifact = report["promotion_artifact"]
+    artifact["lanes"]["shortterm"]["profile_payload"] = deepcopy(selected)
+    artifact["lanes"]["shortterm"][
+        "profile_fingerprint"
+    ] = selected_fingerprint
+    artifact.pop("artifact_fingerprint")
+    artifact["artifact_fingerprint"] = profile_fingerprint(artifact)
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_reasons"] == [
+        "recent_window_report_evidence_invalid"
+    ]
+
+
+def test_recent_window_selection_cannot_substitute_another_configured_member(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    config = load_premarket_parameter_config()
+    original_fingerprint = report["shortterm"][
+        "selected_profile_fingerprint"
+    ]
+    substitute = next(
+        profile
+        for profile in build_recent_shortterm_outer_weight_profiles(config)
+        if profile_fingerprint(profile) != original_fingerprint
+    )
+    substitute_fingerprint = profile_fingerprint(substitute)
+    report["selected_weights"] = deepcopy(substitute["outer_weights"])
+    report["shortterm"]["selected_profile_id"] = substitute["profile_id"]
+    report["shortterm"]["selected_profile_payload"] = deepcopy(substitute)
+    report["shortterm"][
+        "selected_profile_fingerprint"
+    ] = substitute_fingerprint
+    report["automatic_promotion"]["lanes"]["shortterm"][
+        "selected_profile"
+    ] = deepcopy(substitute)
+    report["automatic_promotion"]["lanes"]["shortterm"][
+        "selected_profile_fingerprint"
+    ] = substitute_fingerprint
+    artifact = report["promotion_artifact"]
+    artifact["lanes"]["shortterm"]["profile_payload"] = deepcopy(substitute)
+    artifact["lanes"]["shortterm"][
+        "profile_fingerprint"
+    ] = substitute_fingerprint
+    artifact.pop("artifact_fingerprint")
+    artifact["artifact_fingerprint"] = profile_fingerprint(artifact)
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert report["shortterm"]["evaluated_results"][0][
+        "profile_fingerprint"
+    ] != substitute_fingerprint
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_reasons"] == [
+        "recent_window_report_evidence_invalid"
+    ]
+
+
+def test_recent_window_selection_cannot_replace_retained_longterm_default(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    config = load_premarket_parameter_config()
+    expected_longterm = report["longterm"]["selected_profile_payload"]
+    substitute = next(
+        profile
+        for profile in build_longterm_search_profiles(config)
+        if profile_fingerprint(profile)
+        != profile_fingerprint(expected_longterm)
+    )
+    substitute_fingerprint = profile_fingerprint(substitute)
+    report["longterm"]["selected_profile_id"] = substitute["profile_id"]
+    report["longterm"]["selected_profile_payload"] = deepcopy(substitute)
+    report["automatic_promotion"]["lanes"]["longterm"][
+        "selected_profile"
+    ] = deepcopy(substitute)
+    report["automatic_promotion"]["lanes"]["longterm"][
+        "selected_profile_fingerprint"
+    ] = substitute_fingerprint
+    artifact = report["promotion_artifact"]
+    artifact["lanes"]["longterm"]["profile_payload"] = deepcopy(substitute)
+    artifact["lanes"]["longterm"][
+        "profile_fingerprint"
+    ] = substitute_fingerprint
+    artifact.pop("artifact_fingerprint")
+    artifact["artifact_fingerprint"] = profile_fingerprint(artifact)
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_reasons"] == [
+        "recent_window_report_evidence_invalid"
+    ]
+
+
+def test_persisted_recent_profile_rejects_nondefault_longterm_lane(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    runtime = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+    config = load_premarket_parameter_config()
+    current_longterm = runtime["lanes"]["longterm"]["profile"]
+    substitute = next(
+        profile
+        for profile in build_longterm_search_profiles(config)
+        if profile_fingerprint(profile)
+        != profile_fingerprint(current_longterm)
+    )
+    runtime["lanes"]["longterm"]["profile"] = deepcopy(substitute)
+    runtime["lanes"]["longterm"]["profile_fingerprint"] = (
+        profile_fingerprint(substitute)
+    )
+    shared = build_shared_promotion_metadata(
+        runtime["lanes"]["shortterm"]["profile"],
+        substitute,
+    )
+    runtime.update(shared)
+    for key in (
+        "shared_anomaly_profile_required",
+        "shared_anomaly_profile_fingerprint",
+        "shared_allocation_profile_required",
+        "shared_allocation_profile_fingerprint",
+        "shared_daily_overlay_profile_required",
+        "shared_daily_overlay_profile_fingerprint",
+        "shared_deployment_profile_required",
+        "shared_deployment_profile_fingerprint",
+    ):
+        runtime["atomic_application"][key] = shared[key]
+
+    with pytest.raises(ValueError, match="exact checked-in default"):
+        validate_runtime_profile(
+            runtime,
+            expected_session_date="2026-07-31",
+        )
+
+
+def test_recent_window_selection_without_fallback_improvement_gate_falls_back(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
     report["automatic_promotion"]["selection_contract"] = {
         "mode": "latest_63_session_best",
         "window_sessions": 63,
@@ -228,17 +492,13 @@ def test_recent_window_selection_without_fallback_improvement_gate_falls_back() 
     ]
 
 
-def test_recent_window_selection_with_wrong_fallback_fingerprint_falls_back() -> None:
-    report = _promotion_report(short_eligible=True, long_eligible=True)
-    report["automatic_promotion"]["selection_contract"] = {
-        "mode": "latest_63_session_best",
-        "window_sessions": 63,
-        "post_selection_validation": False,
-        "promotion_baseline": "checked_in_shortterm_default",
-        "promotion_baseline_profile_fingerprint": "f" * 64,
-        "strict_objective_improvement_required": True,
-        "minimum_objective_improvement": 0.0,
-    }
+def test_recent_window_selection_with_wrong_fallback_fingerprint_falls_back(
+    monkeypatch,
+) -> None:
+    report = _recent_harness_report(monkeypatch)
+    report["automatic_promotion"]["selection_contract"][
+        "promotion_baseline_profile_fingerprint"
+    ] = "f" * 64
 
     payload = build_runtime_profile_from_harness(
         report,

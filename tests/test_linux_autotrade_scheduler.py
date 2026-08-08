@@ -1116,6 +1116,115 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("required pipeline stage", reason)
 
+    def test_trading_data_gate_accepts_public_site_failures_after_source_receipt(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            baseline_status = json.loads(status_path.read_text(encoding="utf-8"))
+
+            for failed_stage in (
+                "public_web_build",
+                "public_bundle_quality",
+                "public_release_receipt_dist_verify",
+                "public_deploy",
+            ):
+                with self.subTest(failed_stage=failed_stage):
+                    status = json.loads(json.dumps(baseline_status))
+                    status.update(
+                        {
+                            "ok": False,
+                            "status": "failed",
+                            "failed_stage": failed_stage,
+                            "error": f"stage failed: {failed_stage} exit_code=1",
+                        }
+                    )
+                    status["stages"][failed_stage] = {"exit_code": 1}
+                    status_path.write_text(json.dumps(status), encoding="utf-8")
+
+                    ready, reason, selected = (
+                        scheduler_module._trading_data_success(
+                            status_path,
+                            root / "cache" / "latest_scan.json",
+                            now=now,
+                            max_age_minutes=240,
+                        )
+                    )
+
+                    self.assertTrue(ready, reason)
+                    self.assertIn("public site stage failed", reason)
+                    self.assertEqual(selected["failed_stage"], failed_stage)
+
+                    public_ready, _, _ = scheduler_module._pipeline_success(
+                        status_path,
+                        root / "cache" / "latest_scan.json",
+                        now=now,
+                        max_age_minutes=240,
+                    )
+                    self.assertFalse(public_ready)
+
+    def test_trading_data_gate_rejects_site_failure_when_source_receipt_is_incomplete(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            status.update(
+                {
+                    "ok": False,
+                    "status": "failed",
+                    "failed_stage": "public_web_build",
+                    "error": "stage failed: public_web_build exit_code=1",
+                }
+            )
+            status["stages"]["public_web_build"] = {"exit_code": 1}
+            status["stages"].pop("public_release_receipt_write")
+            status_path.write_text(json.dumps(status), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._trading_data_success(
+                status_path,
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("required pipeline stage", reason)
+
+    def test_trading_data_gate_rejects_data_pipeline_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            status.update(
+                {
+                    "ok": False,
+                    "status": "failed",
+                    "failed_stage": "rest_anomaly_core",
+                    "error": "stage failed: rest_anomaly_core exit_code=1",
+                }
+            )
+            status["stages"]["rest_anomaly_core"] = {"exit_code": 1}
+            status_path.write_text(json.dumps(status), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._trading_data_success(
+                status_path,
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("did not reach the trading-data checkpoint", reason)
+
     def test_pipeline_gate_accepts_verified_cache_only_revalidation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1423,6 +1532,87 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "POST api/autotrade/start",
                 ],
             )
+
+    def test_public_web_build_failure_does_not_block_engine_when_trading_data_is_ready(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            status.update(
+                {
+                    "ok": False,
+                    "status": "failed",
+                    "failed_stage": "public_web_build",
+                    "error": "stage failed: public_web_build exit_code=1",
+                }
+            )
+            status["stages"]["public_web_build"] = {"exit_code": 1}
+            status_path.write_text(json.dumps(status), encoding="utf-8")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                route = url.removeprefix("http://trading-api:8200/")
+                calls.append(f"{method} {route}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "account_resolved": True,
+                            "financial_snapshot_ready": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(
+                scheduler.runtime_status["last_account_refresh"]["action"],
+                "refreshed",
+            )
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"]["action"],
+                "started",
+            )
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"][
+                    "public_pipeline_failed_stage"
+                ],
+                "public_web_build",
+            )
+            self.assertIn(
+                "public site stage failed",
+                scheduler.runtime_status["last_autotrade"][
+                    "trading_data_readiness"
+                ],
+            )
+            self.assertEqual(calls[-1], "POST api/autotrade/start")
 
     def test_autotrade_starts_only_after_pipeline_and_live_capability_are_ready(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1748,6 +1938,40 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             _write_ready_pipeline(root, now, event="startup")
 
             self.assertFalse(scheduler._pipeline_due("startup", now))
+
+    def test_public_pipeline_due_retries_site_build_failure_even_when_trading_data_is_ready(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            status.update(
+                {
+                    "ok": False,
+                    "status": "failed",
+                    "failed_stage": "public_web_build",
+                    "error": "stage failed: public_web_build exit_code=1",
+                }
+            )
+            status["stages"]["public_web_build"] = {"exit_code": 1}
+            status_path.write_text(json.dumps(status), encoding="utf-8")
+            marker = scheduler_module._marker_path(root, "morning", now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("done\n", encoding="utf-8")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+
+            private_ready, reason, _ = scheduler_module._trading_data_success(
+                status_path,
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertTrue(private_ready, reason)
+            self.assertTrue(scheduler._pipeline_due("morning", now))
 
     def test_scheduled_marker_retries_when_pipeline_or_scan_is_stale(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

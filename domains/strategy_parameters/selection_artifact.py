@@ -8,6 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from domains.strategy_parameters.promotion_policy import canonical_fingerprint
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+)
+from domains.strategy_parameters.runtime_profile import (
+    RECENT_WINDOW_SELECTION_MODE,
+    recent_window_report_evidence_valid,
+    recent_window_selection_contract_valid,
+)
 
 
 def read_json_object(path: Path) -> dict[str, Any]:
@@ -101,11 +109,57 @@ def load_reusable_weekly_report(
             and str(prior_inputs.get("evidence_fingerprint") or "")
             == str(scheduler_inputs.get("evidence_fingerprint") or "")
         )
+        automatic = report.get("automatic_promotion")
+        contract = report.get("selection_contract")
+        recent_live_contract_valid = True
+        if (
+            isinstance(automatic, dict)
+            and automatic.get("live_apply_allowed") is True
+            and isinstance(contract, dict)
+            and contract.get("mode") == RECENT_WINDOW_SELECTION_MODE
+        ):
+            config = load_premarket_parameter_config()
+            expected_config_fingerprint = canonical_fingerprint(config)
+            shortterm = report.get("shortterm")
+            window = (
+                shortterm.get("window")
+                if isinstance(shortterm, dict)
+                and isinstance(shortterm.get("window"), dict)
+                else {}
+            )
+            recent_live_contract_valid = bool(
+                report.get("config_fingerprint")
+                == expected_config_fingerprint
+                and automatic.get("config_fingerprint")
+                == expected_config_fingerprint
+                and promotion.get("config_fingerprint")
+                == expected_config_fingerprint
+                and automatic.get("selection_contract") == contract
+                and promotion.get("selection_contract") == contract
+                and recent_window_selection_contract_valid(
+                    contract,
+                    config=config,
+                )
+                and recent_window_report_evidence_valid(
+                    report,
+                    automatic,
+                    config=config,
+                )
+                and isinstance(report.get("profile_counts"), dict)
+                and int(report["profile_counts"].get("shortterm") or 0)
+                == int(contract.get("expected_profile_count") or 0)
+                and isinstance(shortterm, dict)
+                and int(shortterm.get("evaluated_candidate_count") or 0)
+                == int(contract.get("evaluated_profile_count") or 0)
+                and int(window.get("required_session_count") or 0) == 63
+                and len(list(window.get("sessions") or [])) == 63
+            )
         if (
             age_days < 0
             or age_days >= max_age_days
             or not same_evidence
             or not isinstance(report.get("promotion_artifact"), dict)
+            or not recent_live_contract_valid
         ):
             return None
     except (

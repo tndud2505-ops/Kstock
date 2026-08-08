@@ -6,10 +6,10 @@ credentials and it never publishes account, order, or position payloads.
 
 The scheduler is fail-closed:
 
-* data collection must finish successfully before the pre-market start;
+* the fresh trading-data checkpoint must finish before the pre-market start;
 * live autotrade requires two explicit Linux flags plus the REST execution
   adapter's own live-order gates;
-* a stale or failed collection never starts the engine;
+* stale, incomplete, or identity-mismatched trading data never starts the engine;
 * a failed Pages deployment does not replace the last successful bundle.
 """
 
@@ -52,6 +52,46 @@ DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS = 3600.0
 DEFAULT_PRECLOSE_PREPARE_TIMEOUT_SECONDS = 3600.0
 DEFAULT_PRECLOSE_RERANK_TIMEOUT_SECONDS = 900.0
 DEFAULT_SCHEDULER_HEARTBEAT_SECONDS = 30
+FULL_PUBLIC_REQUIRED_STAGES = (
+    "rest_daily_core",
+    "rest_scan_core",
+    "rest_anomaly_core",
+    "longterm_research",
+    "public_static_export",
+    "public_source_quality",
+    "public_release_receipt_write",
+    "public_web_build",
+    "public_bundle_quality",
+    "public_release_receipt_dist_verify",
+)
+CACHE_ONLY_PUBLIC_REQUIRED_STAGES = (
+    "public_release_receipt_source_verify",
+    "public_source_quality",
+    "public_web_build",
+    "public_bundle_quality",
+    "public_release_receipt_dist_verify",
+)
+FULL_TRADING_DATA_REQUIRED_STAGES = (
+    "rest_daily_core",
+    "rest_scan_core",
+    "rest_anomaly_core",
+    "longterm_research",
+    "public_static_export",
+    "public_source_quality",
+    "public_release_receipt_write",
+)
+CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES = (
+    "public_release_receipt_source_verify",
+    "public_source_quality",
+)
+PUBLIC_SITE_FAILURE_STAGES = frozenset(
+    {
+        "public_web_build",
+        "public_bundle_quality",
+        "public_release_receipt_dist_verify",
+        "public_deploy",
+    }
+)
 
 
 def _truthy(value: Any) -> bool:
@@ -204,12 +244,16 @@ def _anomaly_artifacts_ready(
     )
 
 
-def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:
-    status = _json_load(status_path)
-    if not status:
-        return False, f"pipeline status is missing: {status_path}", {}
-    if str(status.get("status") or "") != "ok" or status.get("ok") is not True:
-        return False, f"pipeline did not finish successfully: {status.get('status') or 'unknown'}", status
+def _pipeline_artifacts_ready(
+    status: dict[str, Any],
+    status_path: Path,
+    scan_path: Path,
+    *,
+    now: datetime,
+    max_age_minutes: float,
+    full_required_stages: tuple[str, ...],
+    cache_only_required_stages: tuple[str, ...],
+) -> tuple[bool, str, dict[str, Any]]:
     finished_at = status.get("finished_at")
     age = _age_minutes(finished_at, now=now)
     if age is None or age > max_age_minutes:
@@ -237,26 +281,9 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
         }
         if not required_skips.issubset(skipped_collection_stages):
             return False, "cache-only pipeline skip contract is incomplete", status
-        required_stages = (
-            "public_release_receipt_source_verify",
-            "public_source_quality",
-            "public_web_build",
-            "public_bundle_quality",
-            "public_release_receipt_dist_verify",
-        )
+        required_stages = cache_only_required_stages
     else:
-        required_stages = (
-            "rest_daily_core",
-            "rest_scan_core",
-            "rest_anomaly_core",
-            "longterm_research",
-            "public_static_export",
-            "public_source_quality",
-            "public_release_receipt_write",
-            "public_web_build",
-            "public_bundle_quality",
-            "public_release_receipt_dist_verify",
-        )
+        required_stages = full_required_stages
     for required in required_stages:
         stage = stages.get(required) if isinstance(stages, dict) else None
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
@@ -306,10 +333,72 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     )
     if not anomaly_ready:
         return False, anomaly_reason, status
+    return True, "fresh pipeline artifacts are ready", status
+
+
+def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:
+    status = _json_load(status_path)
+    if not status:
+        return False, f"pipeline status is missing: {status_path}", {}
+    if str(status.get("status") or "") != "ok" or status.get("ok") is not True:
+        return False, f"pipeline did not finish successfully: {status.get('status') or 'unknown'}", status
+    ready, reason, status = _pipeline_artifacts_ready(
+        status,
+        status_path,
+        scan_path,
+        now=now,
+        max_age_minutes=max_age_minutes,
+        full_required_stages=FULL_PUBLIC_REQUIRED_STAGES,
+        cache_only_required_stages=CACHE_ONLY_PUBLIC_REQUIRED_STAGES,
+    )
+    if not ready:
+        return ready, reason, status
     return True, "fresh pipeline and scan are ready", status
 
 
-def _pipeline_success_from_events(
+def _trading_data_success(
+    status_path: Path,
+    scan_path: Path,
+    *,
+    now: datetime,
+    max_age_minutes: float,
+) -> tuple[bool, str, dict[str, Any]]:
+    status = _json_load(status_path)
+    if not status:
+        return False, f"pipeline status is missing: {status_path}", {}
+    pipeline_ok = bool(
+        str(status.get("status") or "") == "ok"
+        and status.get("ok") is True
+    )
+    failed_stage = str(status.get("failed_stage") or "")
+    public_site_only_failure = bool(
+        str(status.get("status") or "") == "failed"
+        and status.get("ok") is False
+        and failed_stage in PUBLIC_SITE_FAILURE_STAGES
+    )
+    if not pipeline_ok and not public_site_only_failure:
+        return False, f"pipeline did not reach the trading-data checkpoint: {status.get('status') or 'unknown'}", status
+    ready, reason, status = _pipeline_artifacts_ready(
+        status,
+        status_path,
+        scan_path,
+        now=now,
+        max_age_minutes=max_age_minutes,
+        full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
+        cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
+    )
+    if not ready:
+        return ready, reason, status
+    if public_site_only_failure:
+        return (
+            True,
+            f"fresh trading data is ready; public site stage failed separately: {failed_stage}",
+            status,
+        )
+    return True, "fresh trading data is ready", status
+
+
+def _trading_data_success_from_events(
     event_paths: tuple[tuple[str, Path], ...],
     scan_path: Path,
     *,
@@ -319,7 +408,7 @@ def _pipeline_success_from_events(
     """Return the first fresh successful pipeline from an ordered event list."""
     reasons: list[str] = []
     for event, status_path in event_paths:
-        ready, reason, status = _pipeline_success(
+        ready, reason, status = _trading_data_success(
             status_path,
             scan_path,
             now=now,
@@ -1202,7 +1291,7 @@ class LinuxAutotradeScheduler:
             # sufficient for position monitoring and engine recovery. It is
             # never used to authorize a new morning buy window.
             pipeline_events.append(("post_close", self._event_status_path("post_close")))
-        ready, reason, pipeline_status = _pipeline_success_from_events(
+        ready, reason, pipeline_status = _trading_data_success_from_events(
             tuple(pipeline_events),
             self.root / "cache" / "latest_scan.json",
             now=now,
@@ -1354,6 +1443,11 @@ class LinuxAutotradeScheduler:
                 "at": now.isoformat(timespec="seconds"),
                 "engine_state": "STARTING",
                 "pipeline_finished_at": pipeline_status.get("finished_at"),
+                "trading_data_readiness": reason,
+                "public_pipeline_status": pipeline_status.get("status"),
+                "public_pipeline_failed_stage": pipeline_status.get(
+                    "failed_stage"
+                ),
             }
         except Exception as exc:
             self.runtime_status["last_autotrade"] = {
