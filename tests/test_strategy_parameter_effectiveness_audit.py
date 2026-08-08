@@ -16,10 +16,12 @@ from domains.strategy_parameters.profile_search import (
     build_default_allocation_profile,
     build_default_longterm_profile,
     build_default_shortterm_profile,
+    build_recent_shortterm_outer_weight_profiles,
 )
 from domains.strategy_parameters.runtime_profile import (
     build_runtime_profile_from_harness,
     lane_profile,
+    recent_window_profile_set_contract,
 )
 from scripts.run_trading_parameter_harness import run_harness
 
@@ -344,6 +346,7 @@ def test_harness_fails_closed_without_observations() -> None:
     assert len(automatic["config_fingerprint"]) == 64
     assert len(automatic["evidence_fingerprint"]) == 64
     assert automatic["lanes"]["shortterm"]["eligible"] is False
+    exact_profiles = recent_window_profile_set_contract()
     assert report["selection_contract"] == {
         "mode": "latest_63_session_best",
         "window_sessions": 63,
@@ -364,6 +367,22 @@ def test_harness_fails_closed_without_observations() -> None:
         "strict_objective_improvement_required": True,
         "minimum_objective_improvement": 0.0,
         "longterm_policy": "checked_in_default_retained",
+        "exact_profile_set_required": True,
+        "expected_profile_count": 36,
+        "evaluated_profile_count": 0,
+        "expected_profile_set_fingerprint": exact_profiles[
+            "expected_profile_set_fingerprint"
+        ],
+        "evaluated_profile_set_fingerprint": (
+            harness_module.canonical_fingerprint(
+                {"profile_fingerprints": []}
+            )
+        ),
+        "evaluation_ledger_fingerprint": (
+            harness_module.canonical_fingerprint(
+                {"evaluated_results": []}
+            )
+        ),
     }
     blocker_codes = {
         str(row["code"])
@@ -375,23 +394,14 @@ def test_harness_fails_closed_without_observations() -> None:
 
 def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> None:
     config = deepcopy(harness_module.load_premarket_parameter_config())
-    baseline = build_default_shortterm_profile(config)
-    winner = deepcopy(baseline)
-    winner["profile_id"] = "recent-weight-winner"
-    winner["mutation_paths"] = ["shortterm.scoring.final.outer_weights"]
-    winner["outer_weights"] = {
+    winner_weights = {
         "rs": 65.0,
         "pattern": 15.0,
         "quality": 20.0,
     }
-    monkeypatch.setattr(
-        harness_module,
-        "build_shortterm_search_profiles",
-        lambda _config: [deepcopy(baseline), deepcopy(winner)],
-    )
 
     def evaluate_recent(rows, profile, **_kwargs):
-        is_winner = profile["outer_weights"]["rs"] == 65.0
+        is_winner = profile["outer_weights"] == winner_weights
         return {
             "profile_id": profile["profile_id"],
             "objective": 10.0 if is_winner else 1.0,
@@ -420,14 +430,29 @@ def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> Non
 
     assert report["status"] == "selected"
     assert report["live_apply_allowed"] is True
-    assert report["selected_weights"] == winner["outer_weights"]
+    assert report["selected_weights"] == winner_weights
     assert report["shortterm"]["post_selection_validation_performed"] is False
     assert report["shortterm"]["promotion_eligible"] is True
     assert report["shortterm"]["objective_improvement"] == 9.0
+    assert report["profile_counts"]["shortterm"] == 36
+    assert report["shortterm"]["evaluated_candidate_count"] == 36
+    assert len(report["shortterm"]["evaluated_results"]) == 36
+    assert report["shortterm"]["evaluated_results"][0][
+        "profile_fingerprint"
+    ] == report["shortterm"]["selected_profile_fingerprint"]
+    assert report["selection_contract"][
+        "evaluation_ledger_fingerprint"
+    ] == report["shortterm"]["evaluation_ledger_fingerprint"]
+    assert report["selection_contract"]["exact_profile_set_required"] is True
+    assert report["selection_contract"]["expected_profile_count"] == 36
+    assert report["selection_contract"]["evaluated_profile_count"] == 36
+    assert report["selection_contract"][
+        "evaluated_profile_set_fingerprint"
+    ] == report["selection_contract"]["expected_profile_set_fingerprint"]
     assert runtime["status"] == "recent_window_best_applied"
-    assert lane_profile(runtime, "shortterm")["outer_weights"] == winner[
-        "outer_weights"
-    ]
+    assert lane_profile(runtime, "shortterm")["outer_weights"] == (
+        winner_weights
+    )
     assert runtime["selection_contract"]["post_selection_validation"] is False
 
 
@@ -436,22 +461,14 @@ def test_recent_63_day_weight_candidate_must_beat_fallback_objective(
 ) -> None:
     config = deepcopy(harness_module.load_premarket_parameter_config())
     baseline = build_default_shortterm_profile(config)
-    candidate = deepcopy(baseline)
-    candidate["profile_id"] = "tied-weight-candidate"
-    candidate["mutation_paths"] = ["shortterm.scoring.final.outer_weights"]
-    candidate["outer_weights"] = {
+    candidate_weights = {
         "rs": 65.0,
         "pattern": 15.0,
         "quality": 20.0,
     }
-    monkeypatch.setattr(
-        harness_module,
-        "build_shortterm_search_profiles",
-        lambda _config: [deepcopy(baseline), deepcopy(candidate)],
-    )
 
     def evaluate_tie(rows, profile, **_kwargs):
-        is_candidate = profile["profile_id"] == "tied-weight-candidate"
+        is_candidate = profile["outer_weights"] == candidate_weights
         return {
             "profile_id": profile["profile_id"],
             "objective": 1.0,
@@ -480,9 +497,9 @@ def test_recent_63_day_weight_candidate_must_beat_fallback_objective(
 
     assert report["status"] == "needs_evidence"
     assert report["live_apply_allowed"] is False
-    assert report["shortterm"]["selected_profile_id"] == (
-        "tied-weight-candidate"
-    )
+    assert report["shortterm"]["selected_profile_payload"][
+        "outer_weights"
+    ] == candidate_weights
     assert report["shortterm"]["promotion_eligible"] is False
     assert {
         row["code"] for row in report["promotion_blockers"]
@@ -548,6 +565,65 @@ def test_recent_63_day_weight_search_requires_exact_checked_in_fallback(
     assert lane_profile(runtime, "shortterm")["outer_weights"] == baseline[
         "outer_weights"
     ]
+
+
+@pytest.mark.parametrize(
+    "variant,expected_supplied_count",
+    [
+        ("fallback_and_candidate_only", 2),
+        ("missing_profile", 35),
+        ("duplicate_profile", 37),
+        ("unconfigured_substitution", 36),
+    ],
+)
+def test_recent_weight_harness_rejects_any_non_exact_profile_set(
+    monkeypatch,
+    variant: str,
+    expected_supplied_count: int,
+) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    expected = build_recent_shortterm_outer_weight_profiles(config)
+    if variant == "fallback_and_candidate_only":
+        supplied = [deepcopy(expected[0]), deepcopy(expected[1])]
+    elif variant == "missing_profile":
+        supplied = deepcopy(expected[:-1])
+    elif variant == "duplicate_profile":
+        supplied = [*deepcopy(expected), deepcopy(expected[-1])]
+    else:
+        supplied = deepcopy(expected)
+        supplied[-1]["profile_id"] = "unconfigured-profile-substitution"
+
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: deepcopy(supplied),
+    )
+
+    def evaluator_must_not_run(*_args, **_kwargs):
+        raise AssertionError("profile-set mismatch must block before evaluation")
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_profile",
+        evaluator_must_not_run,
+    )
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+
+    report = run_harness({"shortterm_observations": observations})
+
+    assert report["status"] == "needs_evidence"
+    assert report["live_apply_allowed"] is False
+    assert report["shortterm"]["evaluated_candidate_count"] == 0
+    assert report["shortterm"]["expected_profile_count"] == 36
+    assert report["shortterm"]["supplied_profile_count"] == (
+        expected_supplied_count
+    )
+    assert {
+        row["code"] for row in report["promotion_blockers"]
+    } >= {"recent_window_profile_set_mismatch"}
 
 
 def test_harness_cli_bootstraps_repository_imports_without_pythonpath() -> None:

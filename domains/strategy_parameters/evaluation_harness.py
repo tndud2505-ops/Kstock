@@ -1703,6 +1703,8 @@ def run_recent_window_search(
     profiles: list[dict[str, Any]],
     baseline_profile: dict[str, Any],
     evaluator: ProfileEvaluator,
+    expected_profile_fingerprints: Iterable[str],
+    required_profile_count: int,
     window_sessions: int = 63,
 ) -> dict[str, Any]:
     """Select the best profile on the latest complete window only.
@@ -1721,6 +1723,18 @@ def run_recent_window_search(
         }
     )
     baseline_fingerprint = _profile_fingerprint(baseline_profile)
+    supplied_profile_fingerprints = [
+        _profile_fingerprint(profile) for profile in profiles
+    ]
+    expected_fingerprints = [
+        str(value) for value in expected_profile_fingerprints
+    ]
+    supplied_profile_set_fingerprint = _profile_fingerprint(
+        {"profile_fingerprints": sorted(supplied_profile_fingerprints)}
+    )
+    expected_profile_set_fingerprint = _profile_fingerprint(
+        {"profile_fingerprints": sorted(expected_fingerprints)}
+    )
     baseline_profile_present = any(
         _profile_fingerprint(profile) == baseline_fingerprint
         for profile in profiles
@@ -1736,6 +1750,41 @@ def run_recent_window_search(
         )
     if not profiles:
         blockers.append({"code": "recent_window_profiles_missing"})
+    if (
+        len(expected_fingerprints) != int(required_profile_count)
+    ):
+        blockers.append(
+            {
+                "code": "recent_window_configured_profile_count_invalid",
+                "configured_profile_count": len(expected_fingerprints),
+                "required_profile_count": int(required_profile_count),
+            }
+        )
+    if (
+        sorted(supplied_profile_fingerprints)
+        != sorted(expected_fingerprints)
+    ):
+        supplied_counts = Counter(supplied_profile_fingerprints)
+        expected_counts = Counter(expected_fingerprints)
+        blockers.append(
+            {
+                "code": "recent_window_profile_set_mismatch",
+                "expected_profile_count": len(expected_fingerprints),
+                "supplied_profile_count": len(supplied_profile_fingerprints),
+                "expected_profile_set_fingerprint": (
+                    expected_profile_set_fingerprint
+                ),
+                "supplied_profile_set_fingerprint": (
+                    supplied_profile_set_fingerprint
+                ),
+                "missing_profile_fingerprints": sorted(
+                    (expected_counts - supplied_counts).elements()
+                ),
+                "unexpected_profile_fingerprints": sorted(
+                    (supplied_counts - expected_counts).elements()
+                ),
+            }
+        )
     if not baseline_profile_present:
         blockers.append(
             {
@@ -1773,6 +1822,26 @@ def run_recent_window_search(
             "minimum_objective_improvement": 0.0,
             "strict_improvement_required": True,
             "evaluated_candidate_count": 0,
+            "supplied_profile_count": len(supplied_profile_fingerprints),
+            "expected_profile_count": len(expected_fingerprints),
+            "evaluated_profile_fingerprints": [],
+            "evaluated_profile_set_fingerprint": _profile_fingerprint(
+                {"profile_fingerprints": []}
+            ),
+            "evaluated_results": [],
+            "evaluation_ledger_fingerprint": _profile_fingerprint(
+                {"evaluated_results": []}
+            ),
+            "supplied_profile_fingerprints": sorted(
+                supplied_profile_fingerprints
+            ),
+            "expected_profile_fingerprints": sorted(expected_fingerprints),
+            "supplied_profile_set_fingerprint": (
+                supplied_profile_set_fingerprint
+            ),
+            "expected_profile_set_fingerprint": (
+                expected_profile_set_fingerprint
+            ),
             "top_results": [],
             "post_selection_validation_performed": False,
             "validation_sessions": [],
@@ -1809,6 +1878,23 @@ def run_recent_window_search(
             )
         )
     evaluated.sort(key=lambda item: item[0], reverse=True)
+    evaluated_results = [
+        {
+            "rank": rank,
+            "profile_id": item[1]["profile_id"],
+            "profile_fingerprint": item[1]["profile_fingerprint"],
+            "objective": _number(item[1]["result"].get("objective")),
+            "cumulative_return_pct": _number(
+                item[1]["result"].get("cumulative_return_pct")
+            ),
+            "max_drawdown_pct": _number(
+                item[1]["result"].get("max_drawdown_pct")
+            ),
+            "trade_count": int(item[1]["result"].get("trade_count") or 0),
+            "evidence_count": _result_evidence_count(item[1]["result"]),
+        }
+        for rank, item in enumerate(evaluated, 1)
+    ]
     selected = evaluated[0][1]
     baseline_objective = _number(
         (baseline_result or {}).get("objective"),
@@ -1897,22 +1983,29 @@ def run_recent_window_search(
         "minimum_objective_improvement": minimum_objective_improvement,
         "strict_improvement_required": True,
         "evaluated_candidate_count": len(evaluated),
-        "top_results": [
+        "supplied_profile_count": len(supplied_profile_fingerprints),
+        "expected_profile_count": len(expected_fingerprints),
+        "evaluated_profile_fingerprints": sorted(
+            item[1]["profile_fingerprint"] for item in evaluated
+        ),
+        "evaluated_profile_set_fingerprint": _profile_fingerprint(
             {
-                "rank": rank,
-                "profile_id": item[1]["profile_id"],
-                "profile_fingerprint": item[1]["profile_fingerprint"],
-                "objective": _number(item[1]["result"].get("objective")),
-                "cumulative_return_pct": item[1]["result"].get(
-                    "cumulative_return_pct"
-                ),
-                "max_drawdown_pct": item[1]["result"].get(
-                    "max_drawdown_pct"
-                ),
-                "trade_count": item[1]["result"].get("trade_count"),
+                "profile_fingerprints": sorted(
+                    item[1]["profile_fingerprint"] for item in evaluated
+                )
             }
-            for rank, item in enumerate(evaluated[:5], 1)
-        ],
+        ),
+        "evaluated_results": evaluated_results,
+        "evaluation_ledger_fingerprint": _profile_fingerprint(
+            {"evaluated_results": evaluated_results}
+        ),
+        "supplied_profile_fingerprints": sorted(
+            supplied_profile_fingerprints
+        ),
+        "expected_profile_fingerprints": sorted(expected_fingerprints),
+        "supplied_profile_set_fingerprint": supplied_profile_set_fingerprint,
+        "expected_profile_set_fingerprint": expected_profile_set_fingerprint,
+        "top_results": deepcopy(evaluated_results[:5]),
         "post_selection_validation_performed": False,
         "validation_sessions": [],
         "test_sessions": [],

@@ -5,6 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+import scripts.run_trading_parameter_harness as harness_module
 
 from domains.risk.premarket_parameter_policy import (
     _daily_overlay_parameter_source,
@@ -23,9 +24,6 @@ from domains.strategy_parameters.runtime_profile import (
     lane_profile,
     profile_fingerprint,
 )
-from domains.strategy_parameters.profile_search import (
-    build_default_shortterm_profile,
-)
 
 
 def _validated_runtime_profile(
@@ -33,7 +31,6 @@ def _validated_runtime_profile(
     *,
     allocation_parameters: dict | None = None,
     daily_overlay_parameters: dict | None = None,
-    recent_window: bool = False,
 ) -> dict:
     config = load_premarket_parameter_config()
     checked_in = build_checked_in_runtime_profile(
@@ -96,18 +93,6 @@ def _validated_runtime_profile(
                     },
                 },
     }
-    if recent_window:
-        promotion["selection_contract"] = {
-            "mode": "latest_63_session_best",
-            "window_sessions": 63,
-            "post_selection_validation": False,
-            "promotion_baseline": "checked_in_shortterm_default",
-            "promotion_baseline_profile_fingerprint": profile_fingerprint(
-                build_default_shortterm_profile(config)
-            ),
-            "strict_objective_improvement_required": True,
-            "minimum_objective_improvement": 0.0,
-        }
     return build_runtime_profile_from_harness(
         {"automatic_promotion": promotion},
         config=config,
@@ -405,8 +390,39 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert "manual_live_approval_required" not in policy
 
 
-def test_recent_window_runtime_profile_applies_the_selected_weights() -> None:
-    runtime_profile = _validated_runtime_profile(recent_window=True)
+def test_recent_window_runtime_profile_applies_the_selected_weights(
+    monkeypatch,
+) -> None:
+    target_weights = {"rs": 55.0, "pattern": 30.0, "quality": 15.0}
+
+    def evaluate(rows, profile, **_kwargs):
+        selected = profile["outer_weights"] == target_weights
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 10.0 if selected else 1.0,
+            "cumulative_return_pct": 3.0 if selected else 1.0,
+            "max_drawdown_pct": -2.0,
+            "trade_count": len(rows),
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_profile",
+        evaluate,
+    )
+    report = harness_module.run_harness(
+        {
+            "shortterm_observations": [
+                {"session": f"2026-session-{index:03d}"}
+                for index in range(1, 64)
+            ]
+        }
+    )
+    runtime_profile = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:15:00+09:00",
+    )
     policy = build_premarket_parameter_policy(
         runtime_profile=runtime_profile,
         account_equity_krw=20_000_000,

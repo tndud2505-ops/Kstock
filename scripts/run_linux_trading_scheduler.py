@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import pickle
 import subprocess
@@ -31,9 +32,11 @@ from domains.strategy_parameters.promotion_policy import (
     write_json_atomic,
 )
 from domains.strategy_parameters.runtime_profile import (
+    RECENT_WINDOW_EXACT_CONTRACT_FIELDS,
     build_checked_in_runtime_profile,
     build_runtime_profile_from_harness,
     config_fingerprint,
+    recent_window_selection_contract_valid,
     validate_runtime_profile,
     write_runtime_profile_atomic,
 )
@@ -72,6 +75,10 @@ DEFAULT_SHORTTERM_BASE_NAME = "public_shortterm_simulation_base.json"
 DEFAULT_HARNESS_REPORT_NAME = "trading_parameter_harness_latest.json"
 DEFAULT_PROMOTION_ARTIFACT_NAME = "trading_parameter_promotion_latest.json"
 DEFAULT_ACTIVE_PROFILE_NAME = "active_trading_parameter_profile.json"
+DEFAULT_LAST_PROMOTED_ENVELOPE_NAME = (
+    "trading_parameter_last_promoted_envelope.json"
+)
+DEFAULT_WEEKLY_CACHE_RECEIPT_NAME = "weekly_parameter_cache_receipt.json"
 DEFAULT_RESEARCH_JOURNAL_DIR = "strategy_parameter_research_journal"
 WEEKLY_PARAMETER_WORKER_ENV_KEYS = (
     "PATH",
@@ -761,6 +768,12 @@ class LinuxTradingScheduler:
             args.active_parameter_profile,
             DEFAULT_ACTIVE_PROFILE_NAME,
         )
+        self.last_promoted_envelope_path = (
+            self.root / "cache" / DEFAULT_LAST_PROMOTED_ENVELOPE_NAME
+        )
+        self.weekly_cache_receipt_path = (
+            self.root / "cache" / DEFAULT_WEEKLY_CACHE_RECEIPT_NAME
+        )
         self.research_journal_root = self._configured_directory(
             args.research_journal_root,
             DEFAULT_RESEARCH_JOURNAL_DIR,
@@ -797,6 +810,11 @@ class LinuxTradingScheduler:
         ):
             self.runtime_status["last_premarket_weights"] = dict(
                 previous_status["last_premarket_weights"]
+            )
+        restored_weekly_cache = self._load_weekly_parameter_cache_receipt()
+        if restored_weekly_cache is not None:
+            self.runtime_status["last_weekly_parameter_cache"] = (
+                restored_weekly_cache
             )
 
     def _configured_path(
@@ -1999,6 +2017,228 @@ class LinuxTradingScheduler:
         return shared_file_fingerprint(path)
 
     @staticmethod
+    def _artifact_identity(path: Path) -> dict[str, Any]:
+        resolved = path.resolve()
+        if not resolved.is_file():
+            return {
+                "path": str(resolved),
+                "exists": False,
+                "sha256": None,
+                "size": None,
+                "mtime_ns": None,
+            }
+        before = resolved.stat()
+        sha256 = shared_file_fingerprint(resolved)
+        after = resolved.stat()
+        if (
+            before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+        ):
+            raise RuntimeError(
+                f"weekly cache artifact changed while sealing: {resolved}"
+            )
+        return {
+            "path": str(resolved),
+            "exists": True,
+            "sha256": sha256,
+            "size": after.st_size,
+            "mtime_ns": after.st_mtime_ns,
+        }
+
+    def _weekly_cache_artifact_identities(self) -> dict[str, dict[str, Any]]:
+        return {
+            "harness_input": self._artifact_identity(
+                self.harness_input_path
+            ),
+            "shortterm_base": self._artifact_identity(
+                self.shortterm_base_path
+            ),
+            "harness_report": self._artifact_identity(
+                self.harness_report_path
+            ),
+            "promotion_artifact": self._artifact_identity(
+                self.promotion_artifact_path
+            ),
+            "active_profile": self._artifact_identity(
+                self.active_profile_path
+            ),
+            "last_promoted_envelope": self._artifact_identity(
+                self.last_promoted_envelope_path
+            ),
+        }
+
+    def _runtime_source_commit(self) -> str:
+        embedded = Path("/opt/kstock/source-commit")
+        try:
+            value = embedded.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            value = ""
+        if value:
+            return value
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return "unknown"
+        commit = result.stdout.strip()
+        return commit if result.returncode == 0 and commit else "unknown"
+
+    @staticmethod
+    def _weekly_cache_selection_evidence(
+        report: dict[str, Any],
+    ) -> dict[str, Any]:
+        shortterm = (
+            report.get("shortterm")
+            if isinstance(report.get("shortterm"), dict)
+            else {}
+        )
+        window = (
+            shortterm.get("window")
+            if isinstance(shortterm.get("window"), dict)
+            else {}
+        )
+        return {
+            "selection_contract": deepcopy(
+                report.get("selection_contract")
+                if isinstance(report.get("selection_contract"), dict)
+                else {}
+            ),
+            "selected_weights": deepcopy(report.get("selected_weights")),
+            "profile_counts": deepcopy(report.get("profile_counts")),
+            "window_required_session_count": window.get(
+                "required_session_count"
+            ),
+            "window_session_count": len(list(window.get("sessions") or [])),
+            "window_start_session": window.get("start_session"),
+            "window_end_session": window.get("end_session"),
+            "evaluated_candidate_count": shortterm.get(
+                "evaluated_candidate_count"
+            ),
+            "baseline_objective": shortterm.get("baseline_objective"),
+            "selected_objective": shortterm.get("selected_objective"),
+            "objective_improvement": shortterm.get("objective_improvement"),
+            "evidence_fingerprint": (
+                (report.get("evidence_fingerprints") or {}).get("combined")
+                if isinstance(report.get("evidence_fingerprints"), dict)
+                else None
+            ),
+            "promotion_artifact_fingerprint": (
+                (report.get("promotion_artifact") or {}).get(
+                    "artifact_fingerprint"
+                )
+                if isinstance(report.get("promotion_artifact"), dict)
+                else None
+            ),
+        }
+
+    def _write_weekly_parameter_cache_receipt(
+        self,
+        *,
+        now: datetime,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        report = self._read_object(self.harness_report_path)
+        promotion = self._read_object(self.promotion_artifact_path)
+        if report.get("promotion_artifact") != promotion:
+            raise RuntimeError(
+                "weekly cache report and promotion artifact do not match"
+            )
+        body = {
+            "schema_version": 1,
+            "kind": "weekly_parameter_cache_receipt",
+            "scheduler": "linux_trading_scheduler",
+            "ok": True,
+            "status": str(result.get("status") or "unknown"),
+            "at": now.astimezone(base.KST).isoformat(timespec="seconds"),
+            "weekly_search_date": str(
+                result.get("weekly_search_date")
+                or report.get("scheduler_weekly_search_date")
+                or ""
+            ),
+            "simulation_status": str(
+                result.get("simulation_status")
+                or report.get("scheduler_simulation_status")
+                or report.get("status")
+                or "unknown"
+            ),
+            "optimizer_executed": bool(result.get("optimizer_executed")),
+            "live_apply_allowed": (
+                result.get("live_apply_allowed")
+                if "live_apply_allowed" in result
+                else (
+                    (report.get("automatic_promotion") or {}).get(
+                        "live_apply_allowed"
+                    )
+                    if isinstance(report.get("automatic_promotion"), dict)
+                    else False
+                )
+            ),
+            "fallback_reason": result.get("fallback_reason"),
+            "source_commit": self._runtime_source_commit(),
+            "artifacts": self._weekly_cache_artifact_identities(),
+            "selection_evidence": self._weekly_cache_selection_evidence(
+                report
+            ),
+            "completion_marker_policy": "write_after_receipt",
+            "orders_authorized": False,
+        }
+        receipt = {
+            **body,
+            "receipt_fingerprint": canonical_fingerprint(body),
+        }
+        write_json_atomic(self.weekly_cache_receipt_path, receipt)
+        return receipt
+
+    def _load_weekly_parameter_cache_receipt(
+        self,
+    ) -> dict[str, Any] | None:
+        if not self.weekly_cache_receipt_path.is_file():
+            return None
+        try:
+            receipt = self._read_object(self.weekly_cache_receipt_path)
+            fingerprint = str(receipt.get("receipt_fingerprint") or "")
+            body = dict(receipt)
+            body.pop("receipt_fingerprint", None)
+            if (
+                receipt.get("schema_version") != 1
+                or receipt.get("kind") != "weekly_parameter_cache_receipt"
+                or receipt.get("scheduler") != "linux_trading_scheduler"
+                or receipt.get("ok") is not True
+                or fingerprint != canonical_fingerprint(body)
+            ):
+                return None
+            artifacts = receipt.get("artifacts")
+            if not isinstance(artifacts, dict):
+                return None
+            current_artifacts = self._weekly_cache_artifact_identities()
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+            RuntimeError,
+        ):
+            return None
+        changed_artifacts = sorted(
+            key
+            for key in set(artifacts) | set(current_artifacts)
+            if artifacts.get(key) != current_artifacts.get(key)
+        )
+        return {
+            **receipt,
+            "restored_from_receipt": True,
+            "artifacts_current_match": not changed_artifacts,
+            "changed_artifacts": changed_artifacts,
+        }
+
+    @staticmethod
     def _harness_input_semantic_fingerprint(payload: Any) -> str | None:
         return shared_harness_input_semantic_fingerprint(payload)
 
@@ -2049,25 +2289,32 @@ class LinuxTradingScheduler:
                     reused=True,
                     refresh_mode=str(profile["parameter_refresh_mode"]),
                 )
-            if not (
-                self.harness_report_path.is_file()
-                and self.promotion_artifact_path.is_file()
-            ):
-                return None
-            report = self._read_object(self.harness_report_path)
-            self._read_object(self.promotion_artifact_path)
-            report_inputs = report.get("scheduler_inputs")
-            if (
-                Path(source_report).resolve()
-                != self.harness_report_path.resolve()
-                or not isinstance(report_inputs, dict)
-                or str(
-                    scheduler_inputs.get("evidence_fingerprint") or ""
-                )
-                != str(
-                    report_inputs.get("evidence_fingerprint") or ""
-                )
-            ):
+            resolved_source_report = Path(source_report).resolve()
+            if resolved_source_report == self.harness_report_path.resolve():
+                if not (
+                    self.harness_report_path.is_file()
+                    and self.promotion_artifact_path.is_file()
+                ):
+                    return None
+                report = self._read_object(self.harness_report_path)
+                promotion = self._read_object(self.promotion_artifact_path)
+                report_inputs = report.get("scheduler_inputs")
+                if (
+                    report.get("promotion_artifact") != promotion
+                    or not isinstance(report_inputs, dict)
+                    or str(
+                        scheduler_inputs.get("evidence_fingerprint") or ""
+                    )
+                    != str(
+                        report_inputs.get("evidence_fingerprint") or ""
+                    )
+                ):
+                    return None
+            elif resolved_source_report == self.last_promoted_envelope_path.resolve():
+                report = self._last_promoted_weekly_report(now=now)
+                if report is None:
+                    return None
+            else:
                 return None
         except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
             return None
@@ -2133,7 +2380,129 @@ class LinuxTradingScheduler:
             "harness_report_path": str(self.harness_report_path),
             "promotion_artifact_path": str(self.promotion_artifact_path),
             "active_profile_path": str(self.active_profile_path),
+            "last_promoted_envelope_path": str(
+                self.last_promoted_envelope_path
+            ),
         }
+
+    def _last_promoted_weekly_report(
+        self,
+        *,
+        now: datetime,
+    ) -> dict[str, Any] | None:
+        if not self.last_promoted_envelope_path.is_file():
+            return None
+        try:
+            envelope = self._read_object(self.last_promoted_envelope_path)
+            envelope_fingerprint = str(
+                envelope.get("envelope_fingerprint") or ""
+            )
+            envelope_body = dict(envelope)
+            envelope_body.pop("envelope_fingerprint", None)
+            report = envelope.get("report")
+            source_report = deepcopy(report) if isinstance(report, dict) else {}
+            source_report.pop("last_promoted_saved_at", None)
+            source_report.pop("last_promoted_source_report_sha256", None)
+            source_report_fingerprint = canonical_fingerprint(source_report)
+            if (
+                envelope.get("schema_version") != 1
+                or envelope.get("kind")
+                != "last_promoted_parameter_report"
+                or envelope_fingerprint
+                != canonical_fingerprint(envelope_body)
+                or not isinstance(report, dict)
+                or not isinstance(report.get("promotion_artifact"), dict)
+                or envelope.get("source_report_fingerprint")
+                != source_report_fingerprint
+                or report.get("last_promoted_source_report_sha256")
+                != source_report_fingerprint
+            ):
+                return None
+            profile = build_runtime_profile_from_harness(
+                report,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.last_promoted_envelope_path),
+            )
+            if (
+                profile.get("status") != "recent_window_best_applied"
+                or profile.get("fallback_used") is not False
+            ):
+                return None
+            validate_runtime_profile(
+                profile,
+                expected_session_date=now.date(),
+            )
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+        ):
+            return None
+        return report
+
+    def _persist_last_promoted_report(
+        self,
+        *,
+        report: dict[str, Any],
+        now: datetime,
+    ) -> bool:
+        promotion = report.get("promotion_artifact")
+        if not isinstance(promotion, dict):
+            return False
+        try:
+            profile = build_runtime_profile_from_harness(
+                report,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.last_promoted_envelope_path),
+            )
+            if (
+                profile.get("status") != "recent_window_best_applied"
+                or profile.get("fallback_used") is not False
+            ):
+                return False
+            validate_runtime_profile(
+                profile,
+                expected_session_date=now.date(),
+            )
+            retained = deepcopy(report)
+            retained["last_promoted_saved_at"] = now.astimezone(
+                base.KST
+            ).isoformat(timespec="seconds")
+            retained["last_promoted_source_report_sha256"] = (
+                canonical_fingerprint(report)
+            )
+            envelope_body = {
+                "schema_version": 1,
+                "kind": "last_promoted_parameter_report",
+                "saved_at": retained["last_promoted_saved_at"],
+                "source_report_fingerprint": retained[
+                    "last_promoted_source_report_sha256"
+                ],
+                "report": retained,
+            }
+            write_json_atomic(
+                self.last_promoted_envelope_path,
+                {
+                    **envelope_body,
+                    "envelope_fingerprint": canonical_fingerprint(
+                        envelope_body
+                    ),
+                },
+            )
+            observed = self._last_promoted_weekly_report(now=now)
+            return observed is not None
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+        ):
+            return False
 
     def _reusable_weekly_report(
         self,
@@ -2157,6 +2526,84 @@ class LinuxTradingScheduler:
             return None
         return report
 
+    def _recent_unsealed_weekly_report_for_fallback(
+        self,
+        *,
+        now: datetime,
+        scheduler_inputs: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Recognize recent legacy evidence but never promote or rerun it."""
+
+        if not (
+            self.harness_report_path.is_file()
+            and self.promotion_artifact_path.is_file()
+        ):
+            return None
+        try:
+            report = self._read_object(self.harness_report_path)
+            promotion = self._read_object(self.promotion_artifact_path)
+            automatic = report.get("automatic_promotion")
+            contract = report.get("selection_contract")
+            shortterm = report.get("shortterm")
+            window = (
+                shortterm.get("window")
+                if isinstance(shortterm, dict)
+                and isinstance(shortterm.get("window"), dict)
+                else {}
+            )
+            prior_inputs = report.get("scheduler_inputs")
+            weekly_search_date = datetime.fromisoformat(
+                str(
+                    report.get("scheduler_weekly_search_date")
+                    or report.get("scheduler_session_date")
+                    or ""
+                )
+            ).date()
+            age_days = (now.date() - weekly_search_date).days
+            baseline_objective = float(
+                shortterm.get("baseline_objective")
+            )
+            selected_objective = float(
+                shortterm.get("selected_objective")
+            )
+            if not (
+                report.get("promotion_artifact") == promotion
+                and isinstance(automatic, dict)
+                and automatic.get("live_apply_allowed") is True
+                and isinstance(contract, dict)
+                and contract.get("mode") == "latest_63_session_best"
+                and not recent_window_selection_contract_valid(contract)
+                and all(
+                    field not in contract
+                    for field in RECENT_WINDOW_EXACT_CONTRACT_FIELDS
+                )
+                and isinstance(prior_inputs, dict)
+                and prior_inputs.get("evidence_fingerprint")
+                == scheduler_inputs.get("evidence_fingerprint")
+                and 0 <= age_days < 7
+                and isinstance(report.get("profile_counts"), dict)
+                and int(report["profile_counts"].get("shortterm") or 0)
+                == 36
+                and isinstance(shortterm, dict)
+                and int(shortterm.get("evaluated_candidate_count") or 0)
+                == 36
+                and int(window.get("required_session_count") or 0) == 63
+                and len(list(window.get("sessions") or [])) == 63
+                and math.isfinite(baseline_objective)
+                and math.isfinite(selected_objective)
+                and selected_objective > baseline_objective
+            ):
+                return None
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+        ):
+            return None
+        return report
+
     def prepare_weekly_parameter_cache(
         self,
         now: datetime | None = None,
@@ -2173,6 +2620,10 @@ class LinuxTradingScheduler:
                 scheduler_inputs=scheduler_inputs,
             )
             if reusable is not None:
+                last_promoted_saved = self._persist_last_promoted_report(
+                    report=reusable,
+                    now=current,
+                )
                 return {
                     "ok": True,
                     "status": "reused",
@@ -2187,6 +2638,35 @@ class LinuxTradingScheduler:
                     "harness_report_path": str(self.harness_report_path),
                     "promotion_artifact_path": str(
                         self.promotion_artifact_path
+                    ),
+                    "optimizer_executed": False,
+                    "last_promoted_saved": last_promoted_saved,
+                }
+            retained_unsealed = self._recent_unsealed_weekly_report_for_fallback(
+                now=current,
+                scheduler_inputs=scheduler_inputs,
+            )
+            if retained_unsealed is not None:
+                return {
+                    "ok": True,
+                    "status": "recent_unsealed_report_retained_fallback",
+                    "weekly_search_date": str(
+                        retained_unsealed.get(
+                            "scheduler_weekly_search_date"
+                        )
+                        or ""
+                    ),
+                    "simulation_status": str(
+                        retained_unsealed.get("status") or "unknown"
+                    ),
+                    "harness_report_path": str(self.harness_report_path),
+                    "promotion_artifact_path": str(
+                        self.promotion_artifact_path
+                    ),
+                    "optimizer_executed": False,
+                    "live_apply_allowed": False,
+                    "fallback_reason": (
+                        "recent_report_missing_exact_36_profile_ledger"
                     ),
                 }
 
@@ -2230,6 +2710,7 @@ class LinuxTradingScheduler:
         harness_input_exists = bool(scheduler_inputs["harness_input_used"])
         shortterm_base_exists = bool(scheduler_inputs["shortterm_base_used"])
         weekly_run_failed = False
+        optimizer_executed = False
         if input_builder["status"] == "failed":
             weekly_run_failed = True
             report = self._rejected_harness_report(
@@ -2251,6 +2732,7 @@ class LinuxTradingScheduler:
                     if harness_input_exists
                     else {}
                 )
+                optimizer_executed = True
                 report = run_harness(
                     harness_payload,
                     shortterm_base_path=(
@@ -2291,6 +2773,10 @@ class LinuxTradingScheduler:
         report["scheduler_input_builder"] = input_builder
         write_json_atomic(self.harness_report_path, report)
         write_json_atomic(self.promotion_artifact_path, promotion_artifact)
+        last_promoted_saved = self._persist_last_promoted_report(
+            report=report,
+            now=current,
+        )
         input_build_ok = (
             input_builder["status"] != "failed"
             and not weekly_run_failed
@@ -2307,6 +2793,8 @@ class LinuxTradingScheduler:
             "input_builder": input_builder,
             "harness_report_path": str(self.harness_report_path),
             "promotion_artifact_path": str(self.promotion_artifact_path),
+            "optimizer_executed": optimizer_executed,
+            "last_promoted_saved": last_promoted_saved,
         }
 
     def _prepare_premarket_runtime_profile(
@@ -2321,16 +2809,83 @@ class LinuxTradingScheduler:
         if existing is not None:
             return existing
 
-        report = self._reusable_weekly_report(
+        current_report = self._reusable_weekly_report(
             now=now,
             scheduler_inputs=scheduler_inputs,
         )
-        refresh_mode = (
-            "weekly_reused"
-            if report is not None
-            else "premarket_safe_fallback"
+        current_profile = (
+            build_runtime_profile_from_harness(
+                current_report,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.harness_report_path),
+            )
+            if current_report is not None
+            else None
         )
-        if report is None:
+        if (
+            current_report is not None
+            and isinstance(current_profile, dict)
+            and current_profile.get("fallback_used") is False
+        ):
+            refresh_mode = "weekly_reused"
+            profile = current_profile
+            profile["parameter_refresh_mode"] = refresh_mode
+            profile["weekly_search_date"] = str(
+                current_report.get("scheduler_weekly_search_date")
+                or current_report.get("scheduler_session_date")
+                or now.date().isoformat()
+            )
+            write_runtime_profile_atomic(
+                profile,
+                path=self.active_profile_path,
+            )
+            return self._profile_preparation_summary(
+                report=current_report,
+                profile=profile,
+                reused=False,
+                refresh_mode=refresh_mode,
+            )
+
+        last_promoted = self._last_promoted_weekly_report(now=now)
+        if last_promoted is not None:
+            refresh_mode = "last_promoted_retained"
+            profile = build_runtime_profile_from_harness(
+                last_promoted,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.last_promoted_envelope_path),
+            )
+            profile["parameter_refresh_mode"] = refresh_mode
+            profile["weekly_search_date"] = str(
+                last_promoted.get("scheduler_weekly_search_date")
+                or last_promoted.get("scheduler_session_date")
+                or ""
+            )
+            profile["last_promoted_retained"] = True
+            profile["current_harness_status"] = (
+                str(current_report.get("status") or "unknown")
+                if isinstance(current_report, dict)
+                else "missing_stale_or_changed"
+            )
+            write_runtime_profile_atomic(
+                profile,
+                path=self.active_profile_path,
+            )
+            summary = self._profile_preparation_summary(
+                report=last_promoted,
+                profile=profile,
+                reused=True,
+                refresh_mode=refresh_mode,
+            )
+            summary["last_promoted_retained"] = True
+            summary["current_harness_status"] = profile[
+                "current_harness_status"
+            ]
+            return summary
+
+        if current_report is None:
+            refresh_mode = "premarket_safe_fallback"
             config = load_premarket_parameter_config()
             profile = build_checked_in_runtime_profile(
                 config=config,
@@ -2358,17 +2913,14 @@ class LinuxTradingScheduler:
                 reused=False,
                 refresh_mode=refresh_mode,
             )
-
-        profile = build_runtime_profile_from_harness(
-            report,
-            session_date=now.date(),
-            generated_at=now,
-            source_report=str(self.harness_report_path),
-        )
+        refresh_mode = "premarket_safe_fallback"
+        profile = current_profile
+        if not isinstance(profile, dict):
+            raise RuntimeError("current fallback profile was not built")
         profile["parameter_refresh_mode"] = refresh_mode
         profile["weekly_search_date"] = str(
-            report.get("scheduler_weekly_search_date")
-            or report.get("scheduler_session_date")
+            current_report.get("scheduler_weekly_search_date")
+            or current_report.get("scheduler_session_date")
             or now.date().isoformat()
         )
         write_runtime_profile_atomic(
@@ -2376,7 +2928,7 @@ class LinuxTradingScheduler:
             path=self.active_profile_path,
         )
         return self._profile_preparation_summary(
-            report=report,
+            report=current_report,
             profile=profile,
             reused=False,
             refresh_mode=refresh_mode,
@@ -2386,7 +2938,36 @@ class LinuxTradingScheduler:
         self,
         now: datetime,
     ) -> dict[str, Any]:
-        """Apply the complete fallback without delaying a late engine start."""
+        """Retain the last promoted profile without delaying a late start."""
+
+        last_promoted = self._last_promoted_weekly_report(now=now)
+        if last_promoted is not None:
+            refresh_mode = "same_session_last_promoted_retained"
+            profile = build_runtime_profile_from_harness(
+                last_promoted,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.last_promoted_envelope_path),
+            )
+            profile["parameter_refresh_mode"] = refresh_mode
+            profile["weekly_search_date"] = str(
+                last_promoted.get("scheduler_weekly_search_date")
+                or last_promoted.get("scheduler_session_date")
+                or ""
+            )
+            profile["last_promoted_retained"] = True
+            write_runtime_profile_atomic(
+                profile,
+                path=self.active_profile_path,
+            )
+            summary = self._profile_preparation_summary(
+                report=last_promoted,
+                profile=profile,
+                reused=True,
+                refresh_mode=refresh_mode,
+            )
+            summary["last_promoted_retained"] = True
+            return summary
 
         config = load_premarket_parameter_config()
         refresh_mode = "same_session_safe_fallback"
@@ -2600,16 +3181,22 @@ class LinuxTradingScheduler:
             result = self._run_weekly_parameter_cache_subprocess(
                 timeout_seconds=timeout_seconds,
             )
-            self.runtime_status["last_weekly_parameter_cache"] = {
-                **result,
-                "at": current.isoformat(timespec="seconds"),
-            }
             if bool(result.get("ok")):
+                receipt = self._write_weekly_parameter_cache_receipt(
+                    now=current,
+                    result=result,
+                )
+                self.runtime_status["last_weekly_parameter_cache"] = receipt
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(
                     f"{current.isoformat(timespec='seconds')}\n",
                     encoding="utf-8",
                 )
+            else:
+                self.runtime_status["last_weekly_parameter_cache"] = {
+                    **result,
+                    "at": current.isoformat(timespec="seconds"),
+                }
         except Exception as exc:
             self.runtime_status["last_weekly_parameter_cache"] = {
                 "ok": False,
