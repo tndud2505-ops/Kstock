@@ -1,0 +1,484 @@
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import json
+import sys
+from copy import deepcopy
+from datetime import datetime, timezone
+from itertools import product
+from pathlib import Path
+from typing import Any, Iterable
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.recommendation.simulation_service import (
+    prepare_shortterm_simulation_base,
+    validate_shortterm_simulation_base_identity,
+)
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+)
+from domains.strategy_parameters.evaluation_harness import (
+    evaluate_shortterm_public_base_profile,
+)
+from domains.strategy_parameters.profile_search import (
+    build_default_shortterm_profile,
+    build_shortterm_search_profiles,
+)
+from domains.strategy_parameters.promotion_policy import (
+    canonical_fingerprint,
+    write_json_atomic,
+)
+
+
+SHADOW_SCHEMA_VERSION = 1
+MAX_SHADOW_UNIVERSE_COUNT = 1_000
+MAX_COMPRESSED_INPUT_BYTES = 40 * 1024 * 1024
+MAX_DECOMPRESSED_INPUT_BYTES = 160 * 1024 * 1024
+TOP_PROFILE_COUNT = 5
+FINAL_CROSS_TOP_PER_STAGE = 3
+
+
+def _numeric_values(spec: dict[str, Any]) -> list[float]:
+    explicit = spec.get("values")
+    if isinstance(explicit, list):
+        return [float(value) for value in explicit]
+    minimum = float(spec["min"])
+    maximum = float(spec["max"])
+    step = float(spec["step"])
+    values: list[float] = []
+    current = minimum
+    while current <= maximum + step / 1000.0:
+        values.append(round(current, 6))
+        current += step
+    return values
+
+
+class _CappedBinaryReader(io.RawIOBase):
+    def __init__(self, source: Any, *, max_bytes: int) -> None:
+        self._source = source
+        self._max_bytes = max_bytes
+        self._bytes_read = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: bytearray) -> int:
+        remaining = self._max_bytes - self._bytes_read
+        requested = min(len(buffer), max(1, remaining + 1))
+        data = self._source.read(requested)
+        if self._bytes_read + len(data) > self._max_bytes:
+            raise ValueError("shortterm shadow base exceeds the decompressed byte cap")
+        size = len(data)
+        buffer[:size] = data
+        self._bytes_read += size
+        return size
+
+
+def _load_base(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ValueError(f"shortterm shadow base is missing: {path}")
+    compressed = path.suffix.lower() == ".gz"
+    input_cap = (
+        MAX_COMPRESSED_INPUT_BYTES if compressed else MAX_DECOMPRESSED_INPUT_BYTES
+    )
+    if path.stat().st_size > input_cap:
+        raise ValueError("shortterm shadow base exceeds the input byte cap")
+    try:
+        if compressed:
+            with gzip.open(path, "rb") as compressed_source:
+                capped_source = _CappedBinaryReader(
+                    compressed_source,
+                    max_bytes=MAX_DECOMPRESSED_INPUT_BYTES,
+                )
+                with io.BufferedReader(capped_source) as buffered_source:
+                    with io.TextIOWrapper(
+                        buffered_source,
+                        encoding="utf-8-sig",
+                    ) as text_source:
+                        payload = json.load(text_source)
+        else:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("shortterm shadow base is unreadable") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("shortterm shadow base must be an object")
+    return payload
+
+
+def _profile_body(profile: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: deepcopy(value)
+        for key, value in profile.items()
+        if key not in {"profile_id", "mutation_paths", "search_kind"}
+    }
+
+
+def _seal_profile(
+    profile: dict[str, Any],
+    *,
+    stage: str,
+    mutation_paths: Iterable[str],
+) -> dict[str, Any]:
+    sealed = deepcopy(profile)
+    sealed["mutation_paths"] = sorted(set(mutation_paths))
+    sealed["search_kind"] = "exact_internal_shadow"
+    fingerprint = canonical_fingerprint(_profile_body(sealed))
+    sealed["profile_id"] = f"shortterm-shadow:{stage}:{fingerprint[:16]}"
+    return sealed
+
+
+def _outer_profiles(config: dict[str, Any]) -> list[dict[str, Any]]:
+    target = "shortterm.scoring.final.outer_weights"
+    profiles = [
+        deepcopy(profile)
+        for profile in build_shortterm_search_profiles(config)
+        if not profile.get("mutation_paths")
+        or list(profile.get("mutation_paths") or []) == [target]
+    ]
+    if len(profiles) != 36:
+        raise ValueError(f"outer shadow grid must contain 36 profiles, got {len(profiles)}")
+    return profiles
+
+
+def _rs_profiles(
+    config: dict[str, Any],
+    outer_winner: dict[str, Any],
+) -> list[dict[str, Any]]:
+    spec = config["shortterm"]["scoring"]["rs"]["search"]["gap_weight"]
+    profiles: list[dict[str, Any]] = []
+    for gap_weight in _numeric_values(spec):
+        profile = deepcopy(outer_winner)
+        profile["rs_parameters"].update(
+            {
+                "gap_weight": gap_weight,
+                "similarity_weight": round(100.0 - gap_weight, 6),
+            }
+        )
+        profiles.append(
+            _seal_profile(
+                profile,
+                stage="rs",
+                mutation_paths=(
+                    "shortterm.scoring.final.outer_weights",
+                    "shortterm.scoring.rs.gap_weight",
+                ),
+            )
+        )
+    return _deduplicated(profiles)
+
+
+def _quality_profiles(
+    config: dict[str, Any],
+    rs_winner: dict[str, Any],
+) -> list[dict[str, Any]]:
+    spec = config["shortterm"]["scoring"]["quality"]["search"][
+        "component_weight"
+    ]
+    values = _numeric_values(spec)
+    profiles: list[dict[str, Any]] = []
+    for atr, gap20, gap60, volume in product(values, repeat=4):
+        if abs(atr + gap20 + gap60 + volume - 100.0) > 1e-9:
+            continue
+        profile = deepcopy(rs_winner)
+        profile["quality_parameters"].update(
+            {
+                "atr_weight": atr,
+                "gap20_weight": gap20,
+                "gap60_weight": gap60,
+                "volume_weight": volume,
+            }
+        )
+        profiles.append(
+            _seal_profile(
+                profile,
+                stage="quality",
+                mutation_paths=(
+                    "shortterm.scoring.final.outer_weights",
+                    "shortterm.scoring.rs.gap_weight",
+                    "shortterm.scoring.quality.component_weights.atr",
+                    "shortterm.scoring.quality.component_weights.gap20",
+                    "shortterm.scoring.quality.component_weights.gap60",
+                    "shortterm.scoring.quality.component_weights.volume",
+                ),
+            )
+        )
+    profiles = _deduplicated(profiles)
+    if len(profiles) != 231:
+        raise ValueError(
+            f"quality shadow grid must contain 231 profiles, got {len(profiles)}"
+        )
+    return profiles
+
+
+def _deduplicated(profiles: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    unique: dict[str, dict[str, Any]] = {}
+    for profile in profiles:
+        fingerprint = canonical_fingerprint(_profile_body(profile))
+        unique.setdefault(fingerprint, profile)
+    return list(unique.values())
+
+
+def _compact_result(result: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: deepcopy(result.get(key))
+        for key in (
+            "objective",
+            "cumulative_return_pct",
+            "max_drawdown_pct",
+            "trade_count",
+            "total_sessions",
+            "traded_sessions",
+            "no_trade_sessions",
+            "win_rate_pct",
+            "average_trade_return_pct",
+            "cost_bps",
+            "portfolio_contract",
+        )
+    }
+
+
+def _selection_key(row: dict[str, Any]) -> tuple[float, float, float, int, str]:
+    result = row["result"]
+
+    def metric(name: str, fallback: float) -> float:
+        value = result.get(name)
+        try:
+            return float(value) if value is not None else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    return (
+        metric("objective", -1e12),
+        metric("cumulative_return_pct", -1e12),
+        metric("max_drawdown_pct", -1e12),
+        int(result.get("trade_count") or 0),
+        str(row["profile_id"]),
+    )
+
+
+def _run_exact_stage(
+    *,
+    name: str,
+    profiles: list[dict[str, Any]],
+    prepared_base: dict[str, Any],
+    window_sessions: int,
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    evaluated: list[dict[str, Any]] = []
+    for profile in profiles:
+        result = evaluate_shortterm_public_base_profile(
+            None,
+            profile,
+            window_sessions=window_sessions,
+            prepared_base=prepared_base,
+        )
+        evaluated.append(
+            {
+                "profile_id": str(profile.get("profile_id") or "unnamed"),
+                "profile_fingerprint": canonical_fingerprint(_profile_body(profile)),
+                "profile": profile,
+                "result": _compact_result(result),
+            }
+        )
+    evaluated.sort(key=_selection_key, reverse=True)
+    winner = evaluated[0]
+    top = evaluated[:TOP_PROFILE_COUNT]
+    baseline = next(
+        (
+            row
+            for row in evaluated
+            if not list(row["profile"].get("mutation_paths") or [])
+        ),
+        None,
+    )
+    report = {
+        "stage": name,
+        "status": "shadow_selected",
+        "candidate_count": len(evaluated),
+        "winner_profile_id": winner["profile_id"],
+        "winner_profile_fingerprint": winner["profile_fingerprint"],
+        "winner_result": deepcopy(winner["result"]),
+        "baseline_result": (
+            deepcopy(baseline["result"]) if baseline is not None else None
+        ),
+        "beats_checked_in_baseline": (
+            float(winner["result"]["objective"])
+            > float(baseline["result"]["objective"]) + 1e-12
+            if baseline is not None
+            else None
+        ),
+        "top_results": [
+            {
+                "rank": rank,
+                "profile_id": row["profile_id"],
+                "profile_fingerprint": row["profile_fingerprint"],
+                **deepcopy(row["result"]),
+            }
+            for rank, row in enumerate(top, 1)
+        ],
+    }
+    return deepcopy(winner["profile"]), [deepcopy(row["profile"]) for row in top], report
+
+
+def _final_cross_profiles(
+    *,
+    default_profile: dict[str, Any],
+    outer_top: list[dict[str, Any]],
+    rs_top: list[dict[str, Any]],
+    quality_top: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    profiles: list[dict[str, Any]] = [deepcopy(default_profile)]
+    for outer, rs, quality in product(
+        outer_top[:FINAL_CROSS_TOP_PER_STAGE],
+        rs_top[:FINAL_CROSS_TOP_PER_STAGE],
+        quality_top[:FINAL_CROSS_TOP_PER_STAGE],
+    ):
+        profile = deepcopy(default_profile)
+        profile["outer_weights"] = deepcopy(outer["outer_weights"])
+        profile["rs_parameters"] = deepcopy(rs["rs_parameters"])
+        profile["quality_parameters"] = deepcopy(quality["quality_parameters"])
+        profiles.append(
+            _seal_profile(
+                profile,
+                stage="final",
+                mutation_paths=(
+                    "shortterm.scoring.final.outer_weights",
+                    "shortterm.scoring.rs.gap_weight",
+                    "shortterm.scoring.quality.component_weights",
+                ),
+            )
+        )
+    return _deduplicated(profiles)
+
+
+def run_internal_shadow(
+    base_payload: dict[str, Any],
+    *,
+    window_sessions: int = 63,
+) -> dict[str, Any]:
+    if window_sessions not in {21, 63, 126, 252}:
+        raise ValueError("shadow window_sessions must be 21, 63, 126, or 252")
+    base_identity = validate_shortterm_simulation_base_identity(base_payload)
+    if int(base_identity["universe_count"]) > MAX_SHADOW_UNIVERSE_COUNT:
+        raise ValueError("internal shadow learner is not approved above 1,000 symbols")
+    prepared = prepare_shortterm_simulation_base(
+        base_payload,
+        window={21: "1m", 63: "3m", 126: "6m", 252: "1y"}[window_sessions],
+    )
+    config = load_premarket_parameter_config()
+    default_profile = build_default_shortterm_profile(config)
+
+    outer_winner, outer_top, outer_report = _run_exact_stage(
+        name="outer_weights",
+        profiles=_outer_profiles(config),
+        prepared_base=prepared,
+        window_sessions=window_sessions,
+    )
+    rs_winner, rs_top, rs_report = _run_exact_stage(
+        name="rs_gap_similarity",
+        profiles=_rs_profiles(config, outer_winner),
+        prepared_base=prepared,
+        window_sessions=window_sessions,
+    )
+    quality_winner, quality_top, quality_report = _run_exact_stage(
+        name="quality_components",
+        profiles=_quality_profiles(config, rs_winner),
+        prepared_base=prepared,
+        window_sessions=window_sessions,
+    )
+    final_winner, _final_top, final_report = _run_exact_stage(
+        name="exact_cross_replay",
+        profiles=_final_cross_profiles(
+            default_profile=default_profile,
+            outer_top=outer_top,
+            rs_top=rs_top,
+            quality_top=quality_top,
+        ),
+        prepared_base=prepared,
+        window_sessions=window_sessions,
+    )
+    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    selected_net_positive = (
+        float(final_report["winner_result"]["cumulative_return_pct"]) > 0.0
+    )
+    blockers = [
+        "shadow_only_no_runtime_consumer",
+        "walk_forward_out_of_sample_validation_required",
+        "account_cash_pending_order_replay_required",
+        "point_in_time_anomaly_evidence_required",
+        "two_thousand_symbol_capacity_not_approved",
+    ]
+    if not selected_net_positive:
+        blockers.append("selected_net_return_not_positive")
+    report = {
+        "schema_version": SHADOW_SCHEMA_VERSION,
+        "generated_at": generated_at,
+        "status": "shadow_selected",
+        "mode": "shortterm_internal_parameters_shadow_only",
+        "live_apply_allowed": False,
+        "promotion_allowed": False,
+        "window_sessions": window_sessions,
+        "evaluation_contract": "public_recommendation_lifecycle_equal_weight_v1",
+        "search_contract": {
+            "all_metrics_from_exact_replay": True,
+            "return_interpolation_used": False,
+            "outer_grid": "all_36",
+            "rs_grid": "gap_similarity_10",
+            "quality_grid": "four_component_joint_231",
+            "final_cross": "top3_each_plus_checked_in_baseline",
+            "anomaly_parameters_learned": False,
+        },
+        "base_identity": base_identity,
+        "config_fingerprint": canonical_fingerprint(config),
+        "stages": [outer_report, rs_report, quality_report, final_report],
+        "selected_profile": final_winner,
+        "selected_profile_fingerprint": canonical_fingerprint(
+            _profile_body(final_winner)
+        ),
+        "selected_net_positive": selected_net_positive,
+        "blockers": blockers,
+    }
+    report["artifact_fingerprint"] = canonical_fingerprint(report)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Run exact RS/quality shortterm parameter learning in shadow mode."
+    )
+    parser.add_argument("--shortterm-base", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--window-sessions",
+        type=int,
+        choices=(21, 63, 126, 252),
+        default=63,
+    )
+    args = parser.parse_args()
+    report = run_internal_shadow(
+        _load_base(args.shortterm_base),
+        window_sessions=args.window_sessions,
+    )
+    write_json_atomic(args.output, report)
+    print(
+        json.dumps(
+            {
+                "status": report["status"],
+                "output": str(args.output),
+                "candidate_counts": [
+                    stage["candidate_count"] for stage in report["stages"]
+                ],
+                "live_apply_allowed": False,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

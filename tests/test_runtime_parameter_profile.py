@@ -169,7 +169,7 @@ def test_both_validated_lanes_apply_atomically() -> None:
     )
 
 
-def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> None:
+def test_recent_63_session_selection_is_rejected_as_shadow_only() -> None:
     report = _promotion_report(short_eligible=True, long_eligible=True)
     report["automatic_promotion"]["selection_contract"] = {
         "mode": "latest_63_session_best",
@@ -183,16 +183,13 @@ def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> N
         generated_at="2026-07-31T08:20:00+09:00",
     )
 
-    assert payload["status"] == "recent_window_best_applied"
-    assert payload["selection_contract"] == report["automatic_promotion"][
-        "selection_contract"
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_used"] is True
+    assert "recent_window_selection_shadow_only" in payload[
+        "fallback_reasons"
     ]
-    assert payload["lanes"]["shortterm"]["source"] == (
-        "automatic_recent_63_session_best"
-    )
-    assert payload["lanes"]["longterm"]["source"] == (
-        "automatic_recent_63_session_best"
-    )
+    assert payload["lanes"]["shortterm"]["source"] == "checked_in_default"
+    assert payload["lanes"]["longterm"]["source"] == "checked_in_default"
     validate_runtime_profile(
         payload,
         expected_session_date="2026-07-31",

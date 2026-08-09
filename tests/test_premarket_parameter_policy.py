@@ -399,7 +399,7 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert "manual_live_approval_required" not in policy
 
 
-def test_recent_window_runtime_profile_applies_the_selected_weights() -> None:
+def test_recent_window_runtime_profile_falls_back_to_checked_in_weights() -> None:
     runtime_profile = _validated_runtime_profile(recent_window=True)
     policy = build_premarket_parameter_policy(
         runtime_profile=runtime_profile,
@@ -415,11 +415,11 @@ def test_recent_window_runtime_profile_applies_the_selected_weights() -> None:
         generated_at="2026-07-31T08:20:00+09:00",
     )
 
-    assert runtime_profile["status"] == "recent_window_best_applied"
-    assert policy["fallback_used"] is False
+    assert runtime_profile["status"] == "fallback_applied"
+    assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 55.0,
-        "pattern": 30.0,
+        "rs": 50.0,
+        "pattern": 35.0,
         "quality": 15.0,
     }
 

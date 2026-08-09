@@ -22,7 +22,7 @@ function replayBaseKey(source: StaticSimulationReplaySource) {
     source.base_id,
     source.membership_fingerprint,
     source.replay_count,
-    source.delivery === "r2-sharded-v1" ? source.r2.release_id : "",
+    source.delivery !== "pages-single-v1" ? source.r2.release_id : "",
   ].join(":");
 }
 
@@ -61,7 +61,7 @@ async function ensureInitialized(source: StaticSimulationReplaySource) {
   const nextKey = replayBaseKey(source);
   if (initializedBaseKey === nextKey && initialization) return initialization;
   initializedBaseKey = nextKey;
-  if (source.delivery === "r2-sharded-v1") {
+  if (source.delivery !== "pages-single-v1") {
     initialization = post<void>({ type: "initialize", source }).then(() => undefined);
   } else {
     const transferredBytes = source.bytes.slice(0);

@@ -831,6 +831,339 @@ def _shortterm_outcome_evidence(
     }
 
 
+_SHORTTERM_WINDOW_BY_SESSION_COUNT = {
+    21: "1m",
+    63: "3m",
+    126: "6m",
+    252: "1y",
+}
+
+
+def _public_shortterm_query_from_profile(
+    profile: Mapping[str, Any],
+) -> dict[str, Any]:
+    outer = (
+        profile.get("outer_weights")
+        if isinstance(profile.get("outer_weights"), Mapping)
+        else {}
+    )
+    quality = (
+        profile.get("quality_parameters")
+        if isinstance(profile.get("quality_parameters"), Mapping)
+        else {}
+    )
+    rs = (
+        profile.get("rs_parameters")
+        if isinstance(profile.get("rs_parameters"), Mapping)
+        else {}
+    )
+    anomaly = (
+        profile.get("anomaly_parameters")
+        if isinstance(profile.get("anomaly_parameters"), Mapping)
+        else {}
+    )
+    anomaly_query: dict[str, Any] = dict(anomaly)
+    anomaly_windows = (
+        anomaly.get("short_window_weights")
+        if isinstance(anomaly.get("short_window_weights"), Mapping)
+        else None
+    )
+    if anomaly_windows is not None:
+        anomaly_query["short_window_weights"] = {
+            "short_today": _number(
+                anomaly_windows.get(
+                    "short_today",
+                    anomaly_windows.get("today"),
+                ),
+                50.0,
+            ),
+            "short_5d": _number(
+                anomaly_windows.get(
+                    "short_5d",
+                    anomaly_windows.get("five_day"),
+                ),
+                30.0,
+            ),
+            "short_20d": _number(
+                anomaly_windows.get(
+                    "short_20d",
+                    anomaly_windows.get("twenty_day"),
+                ),
+                20.0,
+            ),
+        }
+    return {
+        "top_n": max(1, int(_number(profile.get("top_k"), 5))),
+        "min_total_score": _number(
+            profile.get("minimum_total_score"),
+            55.0,
+        ),
+        "score_preset": "custom",
+        "score_weights": {
+            "rs": _number(outer.get("rs"), 50.0),
+            "chart": _number(outer.get("pattern"), 35.0),
+            "quality": _number(outer.get("quality"), 15.0),
+        },
+        "quality_weights": {
+            "atr": _number(quality.get("atr_weight"), 25.0),
+            "gap20": _number(quality.get("gap20_weight"), 25.0),
+            "gap60": _number(quality.get("gap60_weight"), 25.0),
+            "vol_ratio": _number(quality.get("volume_weight"), 25.0),
+        },
+        "rs_score_parameters": {
+            "gap_weight": _number(rs.get("gap_weight"), 70.0),
+            "similarity_weight": _number(
+                rs.get("similarity_weight"),
+                30.0,
+            ),
+            "score_max": _number(rs.get("score_max"), 100.0),
+        },
+        "anomaly_risk_weights": {
+            "max_penalty": _number(profile.get("max_penalty"), 10.0),
+        },
+        "anomaly_score_parameters": anomaly_query,
+    }
+
+
+def _net_public_shortterm_portfolio(
+    *,
+    base_payload: Mapping[str, Any] | None,
+    prepared_row_maps: Mapping[str, Mapping[str, Any]] | None = None,
+    dates: list[str],
+    trades: list[dict[str, Any]],
+    round_trip_cost_bps: float,
+) -> dict[str, Any]:
+    rows_by_code: dict[str, dict[str, Any]] = {
+        str(code): dict(rows)
+        for code, rows in (prepared_row_maps or {}).items()
+    }
+    if not rows_by_code and base_payload is not None:
+        for replay in base_payload.get("replays") or []:
+            if not isinstance(replay, Mapping):
+                continue
+            code = str(replay.get("code") or "").strip()
+            rows = replay.get("rows")
+            if not code or not isinstance(rows, list):
+                continue
+            rows_by_code[code] = {
+                str(row.get("date") or ""): row
+                for row in rows
+                if isinstance(row, Mapping) and str(row.get("date") or "")
+            }
+
+    def row_value(row: Any, key: str) -> Any:
+        return row.get(key) if isinstance(row, Mapping) else getattr(row, key, None)
+
+    total_cost_rate = max(0.0, float(round_trip_cost_bps)) / 10_000.0
+    leg_cost_rate = total_cost_rate / 2.0
+    previous_closes: dict[str, float] = {}
+    equity = 1.0
+    peak = 1.0
+    max_drawdown = 0.0
+    curve: list[dict[str, Any]] = []
+    for date in dates:
+        position_returns: list[float] = []
+        for trade in trades:
+            entry_date = str(trade.get("entry_date") or "")
+            exit_date = str(trade.get("exit_date") or "")
+            if not entry_date or not exit_date or not (
+                entry_date <= date <= exit_date
+            ):
+                continue
+            code = str(trade.get("code") or "")
+            row = rows_by_code.get(code, {}).get(date)
+            if row is None:
+                continue
+            start = (
+                _number(trade.get("entry_price"))
+                if date == entry_date
+                else previous_closes.get(code)
+            )
+            if start is None or start <= 0.0:
+                continue
+            end = (
+                _number(trade.get("exit_price"))
+                if date == exit_date
+                else _number(row_value(row, "close"))
+            )
+            if end <= 0.0:
+                continue
+            factor = end / start
+            if date == entry_date:
+                factor *= 1.0 - leg_cost_rate
+            if date == exit_date:
+                factor *= 1.0 - leg_cost_rate
+            position_returns.append(factor - 1.0)
+        daily_return = (
+            sum(position_returns) / len(position_returns)
+            if position_returns
+            else 0.0
+        )
+        equity *= 1.0 + daily_return
+        peak = max(peak, equity)
+        if peak > 0.0:
+            max_drawdown = min(
+                max_drawdown,
+                (equity / peak - 1.0) * 100.0,
+            )
+        curve.append(
+            {
+                "date": date,
+                "daily_return_pct": round(daily_return * 100.0, 6),
+                "cumulative_return_pct": round((equity - 1.0) * 100.0, 6),
+                "open_position_count": len(position_returns),
+            }
+        )
+        for code, row_map in rows_by_code.items():
+            row = row_map.get(date)
+            if row is not None:
+                close = _number(row_value(row, "close"), math.nan)
+                if math.isfinite(close) and close > 0.0:
+                    previous_closes[code] = close
+
+    round_trip_cost_factor = (1.0 - leg_cost_rate) ** 2
+    net_trade_returns = [
+        (
+            (1.0 + _number(trade.get("return_pct")) / 100.0)
+            * round_trip_cost_factor
+            - 1.0
+        )
+        * 100.0
+        for trade in trades
+    ]
+    return {
+        "cumulative_return_pct": round((equity - 1.0) * 100.0, 6),
+        "max_drawdown_pct": round(max_drawdown, 6),
+        "win_rate_pct": (
+            round(
+                sum(value > 0.0 for value in net_trade_returns)
+                / len(net_trade_returns)
+                * 100.0,
+                4,
+            )
+            if net_trade_returns
+            else 0.0
+        ),
+        "average_trade_return_pct": (
+            round(mean(net_trade_returns), 6) if net_trade_returns else 0.0
+        ),
+        "trade_count": len(trades),
+        "equity_curve": curve,
+    }
+
+
+def evaluate_shortterm_public_base_profile(
+    base_payload: dict[str, Any] | None,
+    profile: dict[str, Any],
+    *,
+    window_sessions: int = 63,
+    prepared_base: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate a profile with the same lifecycle used by the public browser.
+
+    The browser-facing summary remains gross and cost-free.  Research ranking
+    uses a separate equal-weight portfolio curve with explicit round-trip
+    costs, so costs never alter the public comparison contract.
+    """
+    try:
+        window = _SHORTTERM_WINDOW_BY_SESSION_COUNT[int(window_sessions)]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "canonical shortterm windows must be 21, 63, 126, or 252 sessions."
+        ) from exc
+    from domains.recommendation.simulation_service import (
+        summarize_prepared_shortterm_simulation_base,
+        summarize_shortterm_simulation_base,
+    )
+
+    query = _public_shortterm_query_from_profile(profile)
+    if prepared_base is not None:
+        summary = summarize_prepared_shortterm_simulation_base(
+            prepared_base,
+            window=window,
+            industry="all",
+            **query,
+        )
+    elif base_payload is not None:
+        summary = summarize_shortterm_simulation_base(
+            base_payload,
+            window=window,
+            industry="all",
+            **query,
+        )
+    else:
+        raise ValueError("canonical shortterm evaluation requires a base")
+    gross = dict(summary["models"]["recommendation_lifecycle"])
+    start_date = str(summary["filters"]["start_date"] or "")
+    end_date = str(summary["filters"]["end_date"] or "")
+    dates = [
+        str(value)
+        for value in summary["filters"]["date_options"]
+        if start_date <= str(value) <= end_date
+    ]
+    cost_bps = max(0.0, _number(profile.get("round_trip_cost_bps"), 40.0))
+    net = _net_public_shortterm_portfolio(
+        base_payload=base_payload,
+        prepared_row_maps=(
+            prepared_base.get("row_maps")
+            if isinstance(prepared_base, dict)
+            and isinstance(prepared_base.get("row_maps"), Mapping)
+            else None
+        ),
+        dates=dates,
+        trades=[dict(row) for row in gross.get("trade_rows") or []],
+        round_trip_cost_bps=cost_bps,
+    )
+    traded_sessions = {
+        str(row.get("signal_date") or "")
+        for row in gross.get("trade_rows") or []
+        if str(row.get("signal_date") or "")
+    }
+    no_trade_sessions = max(0, len(dates) - len(traded_sessions))
+    objective = _objective(
+        cumulative_return_pct=net["cumulative_return_pct"],
+        max_drawdown_pct=net["max_drawdown_pct"],
+        no_trade_sessions=no_trade_sessions,
+        total_sessions=len(dates),
+        target_tracking_error=0.0,
+        drawdown_penalty=_number(
+            profile.get("maximum_drawdown_penalty"),
+            1.0,
+        ),
+        inactivity_penalty=_number(profile.get("inactivity_penalty"), 0.5),
+        target_tracking_penalty=0.0,
+    )
+    trades = [dict(row) for row in gross.get("trade_rows") or []]
+    return {
+        "profile_id": str(profile.get("profile_id") or "unnamed"),
+        "objective": objective,
+        "cumulative_return_pct": net["cumulative_return_pct"],
+        "max_drawdown_pct": net["max_drawdown_pct"],
+        "trade_count": net["trade_count"],
+        "total_sessions": len(dates),
+        "traded_sessions": len(traded_sessions),
+        "no_trade_sessions": no_trade_sessions,
+        "win_rate_pct": net["win_rate_pct"],
+        "average_trade_return_pct": net["average_trade_return_pct"],
+        "selected_codes": [str(row.get("code") or "") for row in trades],
+        "selected_total_scores": [
+            _number(row.get("entry_score")) for row in trades
+        ],
+        "cost_bps": round(cost_bps, 4),
+        "portfolio_contract": (
+            "public_recommendation_lifecycle_equal_weight_v1"
+        ),
+        "gross_portfolio": gross,
+        "net_portfolio": net,
+        "browser_query": query,
+        "evidence_limitations": [
+            "current_membership_replayed_historically",
+            "point_in_time_anomaly_required_for_promotion",
+            "cash_and_pending_orders_not_replayed",
+        ],
+    }
+
+
 def evaluate_shortterm_profile(
     observations: list[dict[str, Any]],
     profile: dict[str, Any],

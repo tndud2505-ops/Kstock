@@ -348,6 +348,7 @@ def test_harness_fails_closed_without_observations() -> None:
         "mode": "latest_63_session_best",
         "window_sessions": 63,
         "profile_scope": "shortterm_outer_weights_only",
+        "evaluation_contract": "bounded_observation_trade_v1",
         "objective": "recent_window_net_return_with_drawdown_and_activity_penalties",
         "post_selection_validation": False,
         "validation_sessions": 0,
@@ -363,7 +364,7 @@ def test_harness_fails_closed_without_observations() -> None:
     assert report["evidence_input_coverage"]["shortterm"]["session_count"] == 0
 
 
-def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> None:
+def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypatch) -> None:
     config = deepcopy(harness_module.load_premarket_parameter_config())
     baseline = build_default_shortterm_profile(config)
     winner = deepcopy(baseline)
@@ -409,14 +410,21 @@ def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> Non
     )
 
     assert report["status"] == "selected"
-    assert report["live_apply_allowed"] is True
+    assert report["live_apply_allowed"] is False
     assert report["selected_weights"] == winner["outer_weights"]
     assert report["shortterm"]["post_selection_validation_performed"] is False
-    assert runtime["status"] == "recent_window_best_applied"
-    assert lane_profile(runtime, "shortterm")["outer_weights"] == winner[
+    assert runtime["status"] == "fallback_applied"
+    assert lane_profile(runtime, "shortterm")["outer_weights"] == baseline[
         "outer_weights"
     ]
-    assert runtime["selection_contract"]["post_selection_validation"] is False
+    assert "post_selection_validation_required" in {
+        str(row.get("code") or "")
+        for row in report["automatic_promotion"]["blockers"]
+        if isinstance(row, dict)
+    }
+    assert "recent_window_selection_shadow_only" in runtime[
+        "fallback_reasons"
+    ]
 
 
 def test_harness_cli_bootstraps_repository_imports_without_pythonpath() -> None:
@@ -477,6 +485,17 @@ def test_recent_window_harness_limits_base_adapter_to_selection_window(
         captured.update(kwargs)
         return []
 
+    monkeypatch.setattr(
+        harness_module,
+        "load_shortterm_public_base_payload",
+        lambda path: {"replays": []},
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "validate_shortterm_simulation_base_identity",
+        lambda _payload: {"base_id": "a" * 64},
+    )
+
     monkeypatch.setattr(harness_module, "load_premarket_parameter_config", lambda: config)
     monkeypatch.setattr(
         harness_module,
@@ -497,7 +516,67 @@ def test_recent_window_harness_limits_base_adapter_to_selection_window(
         "path": base,
         "maximum_holding_sessions": 3,
         "window_sessions": 17,
+        "base_payload": {"replays": []},
     }
+
+
+def test_recent_window_base_path_uses_canonical_public_lifecycle(monkeypatch) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    baseline = build_default_shortterm_profile(config)
+    base_payload = {"replays": [{"code": "000001", "rows": []}]}
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    calls: list[tuple[dict | None, dict, int, dict]] = []
+
+    monkeypatch.setattr(
+        harness_module,
+        "load_shortterm_public_base_payload",
+        lambda _path: base_payload,
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "validate_shortterm_simulation_base_identity",
+        lambda _payload: {"base_id": "a" * 64},
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "load_shortterm_public_base_observations",
+        lambda _path, **_kwargs: observations,
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: [deepcopy(baseline)],
+    )
+
+    def canonical_evaluator(base, profile, *, window_sessions, prepared_base):
+        calls.append((base, profile, window_sessions, prepared_base))
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 1.0,
+            "cumulative_return_pct": 1.0,
+            "max_drawdown_pct": -0.5,
+            "trade_count": 1,
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_public_base_profile",
+        canonical_evaluator,
+    )
+
+    report = run_harness({}, shortterm_base_path="sealed-base.json")
+
+    assert len(calls) == 1
+    assert calls[0][0] is None
+    assert calls[0][2] == 63
+    assert calls[0][3]["window"] == "3m"
+    assert report["selection_contract"]["evaluation_contract"] == (
+        "public_recommendation_lifecycle_equal_weight_v1"
+    )
+    assert report["live_apply_allowed"] is False
 
 
 def _complete_account_ledger() -> dict:

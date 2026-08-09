@@ -9,6 +9,7 @@ from domains.strategy_parameters.evidence_adapters import (
     build_longterm_point_in_time_evidence,
     load_longterm_point_in_time_observations,
     load_shortterm_public_base_observations,
+    resolve_shortterm_public_base_sessions,
 )
 
 
@@ -279,13 +280,17 @@ def test_public_shortterm_base_adapter_limits_observations_to_latest_sessions(
         }
 
     source = tmp_path / "latest-window.json"
+    payload = {"replays": [replay("000001", 5), replay("000002", 4)]}
     source.write_text(
-        json.dumps({"replays": [replay("000001", 5), replay("000002", 4)]}),
+        json.dumps(payload),
         encoding="utf-8",
     )
 
     full = load_shortterm_public_base_observations(source)
-    selected_sessions = sorted({row["session"] for row in full})[-2:]
+    selected_sessions = resolve_shortterm_public_base_sessions(
+        payload,
+        window_sessions=2,
+    )
     limited = load_shortterm_public_base_observations(
         source,
         window_sessions=2,
@@ -294,10 +299,10 @@ def test_public_shortterm_base_adapter_limits_observations_to_latest_sessions(
     assert limited == [
         row for row in full if row["session"] in set(selected_sessions)
     ]
-    assert {row["session"] for row in limited} == set(selected_sessions)
+    assert {row["session"] for row in limited} == set(selected_sessions[:-1])
 
 
-def test_public_shortterm_base_adapter_derives_pattern_and_quality_not_rs(
+def test_public_shortterm_base_adapter_preserves_scoring_components_and_provenance(
     tmp_path: Path,
 ) -> None:
     rows = []
@@ -314,6 +319,8 @@ def test_public_shortterm_base_adapter_derives_pattern_and_quality_not_rs(
                 "rs_score": 70,
                 "pattern_score": 60,
                 "quality_score": 50,
+                "rs_gap": 64,
+                "similarity": 0.72,
                 "atr": 1.5,
                 "gap20": 2.0,
                 "gap60": 4.0,
@@ -324,7 +331,29 @@ def test_public_shortterm_base_adapter_derives_pattern_and_quality_not_rs(
         )
     source = tmp_path / "derived.json"
     source.write_text(
-        json.dumps({"replays": [{"code": "000004", "rows": rows}]}),
+        json.dumps(
+            {
+                "meta": {
+                    "anomaly_history_mode": "derived_unverified_scored",
+                },
+                "replays": [{"code": "000004", "rows": rows}],
+                "anomaly_history": [
+                    {
+                        "code": "000004",
+                        "rows": [
+                            {
+                                "date": rows[119]["date"],
+                                "short_trade_ratio": 22,
+                                "short_trade_ratio_5d": 20,
+                                "short_trade_ratio_20d": 18,
+                                "loan_change_5d_pct": 7,
+                                "availability_status": "derived_unverified",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -343,9 +372,17 @@ def test_public_shortterm_base_adapter_derives_pattern_and_quality_not_rs(
     assert observation["rebound_from_20d_low_pct"] is not None
     assert observation["vol_ratio_5_20"] == 1.2
     assert observation["quality_raw_components_available"] is True
-    assert observation["rs_gap"] is None
-    assert observation["similarity"] is None
-    assert observation["anomaly_raw_components_available"] is False
+    assert observation["rs_gap"] == 64
+    assert observation["similarity"] == 0.72
+    assert observation["rs_raw_components_available"] is True
+    assert observation["short_trade_ratio"] == 22
+    assert observation["short_trade_ratio_5d"] == 20
+    assert observation["short_trade_ratio_20d"] == 18
+    assert observation["loan_change_5d_pct"] == 7
+    assert observation["anomaly_raw_components_available"] is True
+    assert observation["anomaly_raw_components_complete"] is True
+    assert observation["anomaly_point_in_time_verified"] is False
+    assert observation["anomaly_history_mode"] == "derived_unverified_scored"
 
 
 def test_longterm_adapter_builds_exact_1m_3m_6m_and_benchmark_outcomes(
