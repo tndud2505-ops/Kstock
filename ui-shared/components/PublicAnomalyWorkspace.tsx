@@ -5,7 +5,7 @@ import type {
 } from "../types/publicAnomaly";
 import { PublicControlShell } from "./PublicControlShell";
 import { PublicInfoHint } from "./PublicInfoHint";
-import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
+import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   computePublicAnomalyPenaltyMetrics,
@@ -453,7 +453,6 @@ export function PublicAnomalyWorkspace({
   const normalizedMaxPenalty = displaySettings.maxPenalty;
   const displayPeriodWeights = normalizeAnomalyPeriodWeights(displaySettings);
   const displayCompositeWeights = normalizeAnomalyCompositeWeights(displaySettings);
-  const snapshot = summary?.snapshot;
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
     [summary, universeRows],
@@ -578,17 +577,6 @@ export function PublicAnomalyWorkspace({
     </details>
   );
 
-  const anomalyCollectionNotes = (
-    <p className="anomaly-collection-status" role="note">
-      체결 공매도 비중과 대차잔고는 관측값이며, 순공매도 잔고·예정 매도물량·하락확률이 아닙니다.
-      <span className={penaltyAvailableCount > 0 ? "is-applied" : "is-unavailable"}>
-        {penaltyAvailableCount > 0
-          ? ` ${formatInteger(penaltyAvailableCount)}종목 재계산 적용`
-          : " 원자료 미관측 · 감점 미적용"}
-      </span>
-    </p>
-  );
-
   if (isLoading && !mergedRows.length) {
     return (
       <section className="anomaly-hub">
@@ -643,11 +631,9 @@ export function PublicAnomalyWorkspace({
               <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
               <span>{penaltyAvailableCount
                 ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
-                : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-              <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
+                : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
             </div>
           )}
-          notices={anomalyCollectionNotes}
           settings={anomalySettingsPanel}
         />
       ) : (
@@ -700,12 +686,10 @@ export function PublicAnomalyWorkspace({
               <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
               <span>{penaltyAvailableCount
                 ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
-                : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-              <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
+                : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
             </div>
           </div>
           {anomalySettingsPanel}
-          {anomalyCollectionNotes}
         </>
       )}
 

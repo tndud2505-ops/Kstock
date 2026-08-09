@@ -262,6 +262,26 @@ cleanup_legacy_runtime_debug() {
   fi
 }
 
+cleanup_longterm_review_log() {
+  if ! python3 -c '
+from domains.longterm.research_store_infra import LongTermReviewJournal
+journal = LongTermReviewJournal("cache/longterm_review_log.json")
+payload = journal.compact()
+print({"reviews": len(payload.get("reviews") or [])})
+' >>"$LOG_PATH" 2>&1; then
+    echo "longterm_review_log_cleanup=warning log=$LOG_PATH" >&2
+  fi
+}
+
+cleanup_order_attempt_log() {
+  if ! python3 -c '
+from domains.execution.order_store_infra import OrderStore
+print(OrderStore("cache/orders.json").compact_pre_submission_attempts())
+' >>"$LOG_PATH" 2>&1; then
+    echo "order_attempt_log_cleanup=warning log=$LOG_PATH" >&2
+  fi
+}
+
 cleanup_docker_artifacts_after_success() {
   python3 scripts/prune_kstock_docker_artifacts.py \
     --project-root "$PROJECT_ROOT" \
@@ -2047,6 +2067,8 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     rm -f -- "$rollback_retry_marker_path"
     cleanup_legacy_runtime_debug
     clear_prebuild_mutation_marker_after_coherent_activation
+    cleanup_longterm_review_log
+    cleanup_order_attempt_log
     deploy_succeeded=1
     if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
       echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
@@ -2272,6 +2294,8 @@ fi
 
 cleanup_legacy_runtime_debug
 clear_prebuild_mutation_marker_after_coherent_activation
+cleanup_longterm_review_log
+cleanup_order_attempt_log
 deploy_succeeded=1
 if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
   echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2

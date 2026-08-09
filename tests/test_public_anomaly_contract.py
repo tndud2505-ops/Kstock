@@ -312,7 +312,7 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn('type="search"', workspace)
         self.assertIn("적용 감점", workspace)
         self.assertIn("적용 감점", workspace)
-        self.assertIn("workspace-context-stamp", workspace)
+        self.assertNotIn("workspace-context-stamp", workspace)
         self.assertNotIn('label="오늘"', workspace)
         self.assertNotIn('label="5일"', workspace)
         self.assertNotIn('label="대차잔고"', workspace)
@@ -386,7 +386,7 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "최근 20거래일",
             "최대 감점",
             "기본값으로 초기화",
-            "원자료 우선 보기",
+            "원자료 미관측",
             "당일 공매도",
             "20일 공매도",
             "대차 5일",

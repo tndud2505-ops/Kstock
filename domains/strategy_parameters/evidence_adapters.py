@@ -259,6 +259,7 @@ def load_shortterm_public_base_observations(
     path: str | Path,
     *,
     maximum_holding_sessions: int = DEFAULT_MAXIMUM_HOLDING_SESSIONS,
+    window_sessions: int | None = None,
 ) -> list[dict[str, Any]]:
     source = Path(path)
     try:
@@ -273,6 +274,35 @@ def load_shortterm_public_base_observations(
     ):
         raise ValueError("shortterm simulation base must contain replays.")
     holding_limit = max(1, int(maximum_holding_sessions))
+    selected_sessions: set[str] | None = None
+    if window_sessions is not None:
+        required_sessions = max(1, int(window_sessions))
+        available_sessions: set[str] = set()
+        for replay in payload["replays"]:
+            if not isinstance(replay, dict) or not isinstance(
+                replay.get("rows"),
+                list,
+            ):
+                continue
+            code = str(replay.get("code") or "").strip()
+            if not code:
+                continue
+            rows = sorted(
+                (
+                    row
+                    for row in replay["rows"]
+                    if isinstance(row, dict)
+                ),
+                key=lambda row: str(row.get("date") or ""),
+            )
+            for current in rows[:-1]:
+                close = _number(current.get("close"))
+                session = _session(current.get("date"))
+                if close is not None and close > 0.0 and session:
+                    available_sessions.add(session)
+        selected_sessions = set(
+            sorted(available_sessions)[-required_sessions:]
+        )
     observations: list[dict[str, Any]] = []
     for replay in payload["replays"]:
         if not isinstance(replay, dict) or not isinstance(
@@ -292,6 +322,12 @@ def load_shortterm_public_base_observations(
         for index, current in enumerate(rows[:-1]):
             close = _number(current.get("close"))
             if not code or close is None or close <= 0.0:
+                continue
+            session = _session(current.get("date"))
+            if (
+                selected_sessions is not None
+                and session not in selected_sessions
+            ):
                 continue
             stop_loss = _number(current.get("stop_loss"))
             target_1 = _number(current.get("target_1"))
@@ -340,7 +376,7 @@ def load_shortterm_public_base_observations(
             )
             observations.append(
                 {
-                    "session": _session(current.get("date")),
+                    "session": session,
                     "code": code,
                     "trade_setup": current.get("trade_setup"),
                     "signal_close": close,

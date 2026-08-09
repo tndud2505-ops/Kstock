@@ -347,6 +347,14 @@ need post-market review evidence.
     RS/pattern/quality outer-weight profiles on the latest 63 completed trading
     sessions. Score internals, anomaly, entry/activity controls, long-term,
     allocation, risk, and order settings remain checked-in defaults.
+  - The weekly input builder now inspects reference-mode replay counts and
+    membership without expanding every replay row into a second observation
+    object graph. The harness materializes only the latest 63 sessions, streams
+    the canonical evidence hash, and Sunday plus first-session catch-up work
+    runs in bounded child workers without broker/account/deploy credentials.
+    Catch-up builds the semantic input in a child before the parent claims its
+    exact fingerprint. Child failure retains the checked-in fallback and does
+    not authorize orders.
   - At 08:20, a weekly result younger than seven days is reused only when its
     evidence fingerprint is unchanged. If it is stale or a midweek evidence
     fingerprint changes, daily preparation immediately applies the complete
@@ -375,6 +383,11 @@ need post-market review evidence.
     live order was performed for this change.
   - The observed active universe was 946 for that collection only. Membership
     and count are derived at runtime and shared by every calculation lane.
+  - A fresh local 946-symbol, 36-profile run completed with `selected` status at
+    287.01 MiB peak RSS after the memory changes. This is not proof that the
+    archived 2,000-symbol reference is ready for active calculation; that
+    promotion still requires a separate synthetic/shadow capacity and exact-
+    parity run on the target server.
   - No mature long-term 1/3/6-month observation set is available: zero mature
     long outcomes. The 18:05 PIT capture repairs future evidence only.
   - Raw RS gap/similarity, point-in-time anomaly history, and WAIT distance are

@@ -450,6 +450,56 @@ def test_harness_rejects_duplicate_shortterm_observation_sources(tmp_path) -> No
         )
 
 
+def test_recent_window_harness_limits_base_adapter_to_selection_window(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    base = tmp_path / "base.json"
+    base.write_text("{}", encoding="utf-8")
+    captured: dict[str, object] = {}
+    config = {
+        "evaluation": {
+            "walk_forward": {},
+            "selection": {
+                "mode": "latest_63_session_best",
+                "window_sessions": 17,
+            },
+        },
+        "shortterm": {
+            "trade": {
+                "research_contract": {"maximum_holding_sessions": 3},
+            },
+        },
+    }
+
+    def fake_adapter(path, **kwargs):
+        captured["path"] = path
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr(harness_module, "load_premarket_parameter_config", lambda: config)
+    monkeypatch.setattr(
+        harness_module,
+        "load_shortterm_public_base_observations",
+        fake_adapter,
+    )
+    monkeypatch.setattr(harness_module, "build_shortterm_search_profiles", lambda _config: [])
+    monkeypatch.setattr(harness_module, "build_longterm_search_profiles", lambda _config: [])
+    monkeypatch.setattr(harness_module, "build_allocation_search_profiles", lambda _config: [])
+    monkeypatch.setattr(
+        harness_module,
+        "_run_recent_window_weight_harness",
+        lambda **_kwargs: {"status": "fixture"},
+    )
+
+    assert run_harness({}, shortterm_base_path=base) == {"status": "fixture"}
+    assert captured == {
+        "path": base,
+        "maximum_holding_sessions": 3,
+        "window_sessions": 17,
+    }
+
+
 def _complete_account_ledger() -> dict:
     return {
         "completeness": True,

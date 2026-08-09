@@ -106,8 +106,17 @@ def verify_profile_parity(
         shortterm_lane.get("profile_fingerprint") or ""
     )
     expected_weights = ((shortterm_lane.get("profile") or {}).get("outer_weights") or {})
+    premarket_policy = state.get("premarket_parameter_policy") or {}
+    premarket_effective = (
+        premarket_policy.get("effective")
+        if isinstance(premarket_policy, dict)
+        and isinstance(premarket_policy.get("effective"), dict)
+        else {}
+    )
     consumer_fingerprint = str(
-        state.get("runtime_parameter_profile_fingerprint") or ""
+        state.get("runtime_parameter_profile_fingerprint")
+        or premarket_effective.get("runtime_profile_fingerprint")
+        or ""
     )
     consumer_weights = state.get("candidate_score_weights") or {}
     selection = defaults.get("selection") or {}

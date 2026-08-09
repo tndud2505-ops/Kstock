@@ -388,6 +388,20 @@ Cloudflare token is passed only to the final Pages deploy command. Account,
 order, position, journal, and arm SQLite files stay in the private host
 `cache/` mount and are never exported.
 
+The current production delivery remains Cloudflare Pages plus one sealed gzip
+replay until the clean-source R2 Pages switch completes.
+`scripts/public_r2_release.py` prepares deterministic code-boundary shards with
+gzip `mtime=0`, compressed/uncompressed hashes, immutable release paths, and a
+canonical receipt. The separate one-shot `scripts/upload_public_r2_release.py`
+publisher enforces `If-None-Match: *`, verifies every object through HEAD and
+bounded GET, and uploads the receipt last; it has no delete, copy, overwrite,
+or Pages-pointer operation. The first sealed 946-symbol release was verified
+through `data.kstockclock.com`, and the browser Worker can consume its shards
+sequentially with the Pages gzip as full fallback. R2 activation keeps the
+Pages manifest as the only release pointer and keeps R2 credentials out of the
+build, broker, Pages, and trading stages. The morning pipeline does not yet
+publish R2 automatically.
+
 Run the deployable path on an AWS Linux host with:
 
 ```bash

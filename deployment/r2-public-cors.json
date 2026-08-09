@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": [
+          "https://kstockclock.com",
+          "https://www.kstockclock.com"
+        ],
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "exposeHeaders": [
+        "Content-Length",
+        "Content-Type",
+        "Cache-Control",
+        "ETag"
+      ],
+      "maxAgeSeconds": 3600
+    }
+  ]
+}

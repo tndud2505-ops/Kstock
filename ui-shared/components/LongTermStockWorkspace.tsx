@@ -825,6 +825,7 @@ export function LongTermStockWorkspace({
   isLoading = false,
   selectedIndustry: selectedIndustryProp = null,
   showIndustryExplorer = true,
+  autoSelectFirstIndustry = true,
   showSnapshotTimestamp = true,
   publicControls = false,
 }: {
@@ -835,6 +836,7 @@ export function LongTermStockWorkspace({
   isLoading?: boolean;
   selectedIndustry?: string | null;
   showIndustryExplorer?: boolean;
+  autoSelectFirstIndustry?: boolean;
   showSnapshotTimestamp?: boolean;
   publicControls?: boolean;
 }) {
@@ -1007,6 +1009,7 @@ export function LongTermStockWorkspace({
               scannerSnapshotAt={scannerSnapshotAt}
               selectedIndustry={selectedIndustry}
               onSelectIndustry={handleIndustrySelection}
+              autoSelectFirst={autoSelectFirstIndustry}
             />
           ) : null}
           {selectedIndustry ? (

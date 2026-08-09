@@ -1,4 +1,4 @@
-import { useId, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 type PublicInfoHintProps = {
@@ -6,6 +6,50 @@ type PublicInfoHintProps = {
   detail: ReactNode;
   children: ReactNode;
 };
+
+type ActivePublicInfoHint = {
+  id: string;
+  ref: RefObject<HTMLSpanElement | null>;
+  hide: () => void;
+};
+
+let activePublicInfoHint: ActivePublicInfoHint | null = null;
+let publicInfoHintListenersAttached = false;
+
+function dismissActivePublicInfoHint() {
+  const activeHint = activePublicInfoHint;
+  if (!activeHint) return;
+  activePublicInfoHint = null;
+  activeHint.hide();
+}
+
+function attachPublicInfoHintListeners() {
+  if (publicInfoHintListenersAttached || typeof window === "undefined") return;
+  publicInfoHintListenersAttached = true;
+
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") dismissActivePublicInfoHint();
+  };
+  const closeOnOutsidePointer = (event: PointerEvent) => {
+    if (!activePublicInfoHint?.ref.current?.contains(event.target as Node)) dismissActivePublicInfoHint();
+  };
+  const closeOnViewportChange = () => dismissActivePublicInfoHint();
+
+  window.addEventListener("keydown", closeOnEscape);
+  document.addEventListener("pointerdown", closeOnOutsidePointer);
+  window.addEventListener("scroll", closeOnViewportChange, true);
+  window.addEventListener("resize", closeOnViewportChange);
+}
+
+function openPublicInfoHint(id: string, ref: RefObject<HTMLSpanElement | null>, hide: () => void) {
+  attachPublicInfoHintListeners();
+  if (activePublicInfoHint?.id !== id) dismissActivePublicInfoHint();
+  activePublicInfoHint = { id, ref, hide };
+}
+
+function closePublicInfoHint(id: string) {
+  if (activePublicInfoHint?.id === id) activePublicInfoHint = null;
+}
 
 function tooltipPosition(point: { x: number; y: number }) {
   const width = 360;
@@ -24,19 +68,28 @@ function tooltipPosition(point: { x: number; y: number }) {
  */
 export function PublicInfoHint({ label, detail, children }: PublicInfoHintProps) {
   const tooltipId = useId();
+  const hintId = useId();
+  const hintRef = useRef<HTMLSpanElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const [touchPinned, setTouchPinned] = useState(false);
 
-  const showAt = (x: number, y: number) => setPoint({ x, y });
+  const hide = () => {
+    setTouchPinned(false);
+    setPoint(null);
+    closePublicInfoHint(hintId);
+  };
+  const showAt = (x: number, y: number) => {
+    setPoint({ x, y });
+    openPublicInfoHint(hintId, hintRef, hide);
+  };
   const updateFromMouse = (event: ReactMouseEvent<HTMLSpanElement>) => showAt(event.clientX, event.clientY);
   const showFromElement = (element: HTMLSpanElement) => {
     const rect = element.getBoundingClientRect();
     showAt(rect.left + Math.min(rect.width / 2, 120), rect.bottom);
   };
-  const hide = () => {
-    setTouchPinned(false);
-    setPoint(null);
-  };
+  useEffect(() => {
+    return () => closePublicInfoHint(hintId);
+  }, [hintId]);
   const handlePointerDown = (event: ReactPointerEvent<HTMLSpanElement>) => {
     if (event.pointerType !== "touch") return;
     if (touchPinned) {
@@ -65,6 +118,7 @@ export function PublicInfoHint({ label, detail, children }: PublicInfoHintProps)
   return (
     <>
       <span
+        ref={hintRef}
         className="public-info-hint"
         tabIndex={0}
         aria-label={`${label} help`}

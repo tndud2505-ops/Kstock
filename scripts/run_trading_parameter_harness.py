@@ -967,6 +967,15 @@ def run_harness(
     long_folds = (
         walk_forward.get("longterm") or walk_forward
     )
+    selection = evaluation.get("selection", {})
+    selection_mode = str(
+        selection.get("mode") or "walk_forward_oos"
+    )
+    shortterm_window_sessions = (
+        max(1, int(selection.get("window_sessions") or 63))
+        if selection_mode == "latest_63_session_best"
+        else None
+    )
     short_observations = _rows(payload, "shortterm_observations")
     if shortterm_base_path is not None:
         if short_observations:
@@ -991,6 +1000,7 @@ def run_harness(
         short_observations = load_shortterm_public_base_observations(
             shortterm_base_path,
             maximum_holding_sessions=maximum_holding_sessions,
+            window_sessions=shortterm_window_sessions,
         )
     long_observations = _rows(payload, "longterm_observations")
     short_account_evidence = _lane_evidence(
@@ -1037,9 +1047,6 @@ def run_harness(
             account_replay_evidence=short_account_evidence,
         )
 
-    selection_mode = str(
-        evaluation.get("selection", {}).get("mode") or "walk_forward_oos"
-    )
     if selection_mode == "latest_63_session_best":
         return _run_recent_window_weight_harness(
             config=config,

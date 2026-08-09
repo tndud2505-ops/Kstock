@@ -56,7 +56,6 @@ from domains.strategy_parameters.research_journal import (
 from domains.universe.tradable_core import load_tradable_core_codes
 from scripts.build_trading_parameter_harness_input import (
     build_and_write_trading_parameter_harness_input,
-    build_trading_parameter_harness_input,
 )
 from scripts import run_linux_autotrade_scheduler as base
 from scripts.market_data_lifecycle import (
@@ -74,6 +73,21 @@ DEFAULT_HARNESS_REPORT_NAME = "trading_parameter_harness_latest.json"
 DEFAULT_PROMOTION_ARTIFACT_NAME = "trading_parameter_promotion_latest.json"
 DEFAULT_ACTIVE_PROFILE_NAME = "active_trading_parameter_profile.json"
 DEFAULT_RESEARCH_JOURNAL_DIR = "strategy_parameter_research_journal"
+WEEKLY_PARAMETER_WORKER_ENV_KEYS = (
+    "PATH",
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "VIRTUAL_ENV",
+    "LD_LIBRARY_PATH",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "SYSTEMROOT",
+    "WINDIR",
+)
 
 
 def _clock_minutes(value: str) -> int:
@@ -2000,22 +2014,51 @@ class LinuxTradingScheduler:
         *,
         scheduler_inputs: dict[str, Any],
     ) -> dict[str, Any] | None:
-        if not (
-            self.active_profile_path.is_file()
-            and self.harness_report_path.is_file()
-            and self.promotion_artifact_path.is_file()
-        ):
+        if not self.active_profile_path.is_file():
             return None
         try:
             profile = validate_runtime_profile(
                 self._read_object(self.active_profile_path),
                 expected_session_date=now.date(),
             )
+            source_report = str(profile.get("source_report") or "").strip()
+            if not source_report:
+                if (
+                    not bool(profile.get("fallback_used"))
+                    or str(profile.get("parameter_refresh_mode") or "")
+                    not in {
+                        "premarket_safe_fallback",
+                        "same_session_safe_fallback",
+                    }
+                    or self._reusable_weekly_report(
+                        now=now,
+                        scheduler_inputs=scheduler_inputs,
+                    )
+                    is not None
+                ):
+                    return None
+                return self._profile_preparation_summary(
+                    report={
+                        "status": "needs_evidence",
+                        "scheduler_simulation_status": (
+                            "skipped_no_reusable_weekly_cache"
+                        ),
+                        "scheduler_inputs": scheduler_inputs,
+                    },
+                    profile=profile,
+                    reused=True,
+                    refresh_mode=str(profile["parameter_refresh_mode"]),
+                )
+            if not (
+                self.harness_report_path.is_file()
+                and self.promotion_artifact_path.is_file()
+            ):
+                return None
             report = self._read_object(self.harness_report_path)
             self._read_object(self.promotion_artifact_path)
             report_inputs = report.get("scheduler_inputs")
             if (
-                Path(str(profile.get("source_report") or "")).resolve()
+                Path(source_report).resolve()
                 != self.harness_report_path.resolve()
                 or not isinstance(report_inputs, dict)
                 or str(
@@ -2369,40 +2412,212 @@ class LinuxTradingScheduler:
             refresh_mode=refresh_mode,
         )
 
+    @staticmethod
+    def _weekly_parameter_worker_environment() -> dict[str, str]:
+        environment = {
+            key: value
+            for key in WEEKLY_PARAMETER_WORKER_ENV_KEYS
+            if (value := os.environ.get(key)) is not None
+        }
+        environment.update(
+            {
+                "PYTHONUNBUFFERED": "1",
+                "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "0",
+                "KIWOM_LONGTERM_SCHEDULER_ENABLED": "0",
+                "KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED": "0",
+                "KIWOM_LONGTERM_CONFIRM_LIVE": "0",
+            }
+        )
+        return environment
+
+    def _run_weekly_parameter_worker_subprocess(
+        self,
+        *,
+        worker_flag: str,
+        success_status: str,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        command = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--project-root",
+            str(self.root),
+            "--trading-api-base",
+            "http://127.0.0.1:9",
+            "--parameter-harness-input",
+            str(self.harness_input_path),
+            "--shortterm-simulation-base",
+            str(self.shortterm_base_path),
+            "--parameter-harness-report",
+            str(self.harness_report_path),
+            "--parameter-promotion-artifact",
+            str(self.promotion_artifact_path),
+            worker_flag,
+        ]
+        failure = {
+            "ok": False,
+            "status": "failed",
+            "subprocess": True,
+            "fallback_available": True,
+            "orders_authorized": False,
+            "broker_credentials_inherited": False,
+            "timed_out": False,
+            "exit_code": None,
+        }
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=str(self.root),
+                env=self._weekly_parameter_worker_environment(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return {
+                **failure,
+                "reason": (
+                    "harness subprocess launch failed: "
+                    f"{type(exc).__name__}: {str(exc)[:300]}"
+                ),
+            }
+
+        try:
+            stdout, _stderr = process.communicate(
+                timeout=max(1.0, float(timeout_seconds))
+            )
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                try:
+                    process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            return {
+                **failure,
+                "timed_out": True,
+                "reason": "harness subprocess timed out",
+            }
+
+        return_code = process.returncode
+        if return_code != 0:
+            return {
+                **failure,
+                "exit_code": return_code,
+                "reason": f"harness subprocess exited {return_code}",
+            }
+        try:
+            result = json.loads(str(stdout or "").strip())
+        except json.JSONDecodeError:
+            return {
+                **failure,
+                "exit_code": return_code,
+                "reason": "harness subprocess result is invalid JSON",
+            }
+        if not isinstance(result, dict):
+            return {
+                **failure,
+                "exit_code": return_code,
+                "reason": "harness subprocess result must be an object",
+            }
+        if result.get("ok") is not True or result.get("status") != success_status:
+            return {
+                **failure,
+                "exit_code": return_code,
+                "reason": "harness subprocess reported failure",
+            }
+        return {
+            **result,
+            "subprocess": True,
+            "fallback_available": True,
+            "orders_authorized": False,
+            "broker_credentials_inherited": False,
+            "timed_out": False,
+            "exit_code": return_code,
+        }
+
+    def _run_weekly_parameter_cache_subprocess(
+        self,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        return self._run_weekly_parameter_worker_subprocess(
+            worker_flag="--prepare-weekly-parameter-cache",
+            success_status="computed",
+            timeout_seconds=timeout_seconds,
+        )
+
+    def _run_weekly_parameter_input_subprocess(
+        self,
+        *,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        return self._run_weekly_parameter_worker_subprocess(
+            worker_flag="--build-weekly-parameter-input",
+            success_status="built",
+            timeout_seconds=timeout_seconds,
+        )
+
     def _weekly_parameter_cache_tick(self, now: datetime) -> None:
-        if now.astimezone(base.KST).weekday() != 6:
+        current = now.astimezone(base.KST)
+        if current.weekday() != 6:
             return
-        current_minute = _minutes_now(now)
+        current_minute = _minutes_now(current)
         if not (
             _clock_minutes(self.args.weekly_parameter_search_at)
             <= current_minute
             < _clock_minutes(self.args.weekly_parameter_search_window_end)
         ):
             return
-        marker = self._marker("weekly_parameter_cache", now)
+        marker = self._marker("weekly_parameter_cache", current)
         if marker.is_file() or not self._retry_due(
             "weekly_parameter_cache",
-            now,
+            current,
         ):
             return
         try:
-            result = self.prepare_weekly_parameter_cache(now, force=True)
+            end_hour, end_minute = base._parse_clock(
+                self.args.weekly_parameter_search_window_end
+            )
+            window_deadline = current.replace(
+                hour=end_hour,
+                minute=end_minute,
+                second=0,
+                microsecond=0,
+            )
+            timeout_seconds = max(
+                1.0,
+                (window_deadline - current).total_seconds(),
+            )
+            result = self._run_weekly_parameter_cache_subprocess(
+                timeout_seconds=timeout_seconds,
+            )
             self.runtime_status["last_weekly_parameter_cache"] = {
                 **result,
-                "at": now.isoformat(timespec="seconds"),
+                "at": current.isoformat(timespec="seconds"),
             }
             if bool(result.get("ok")):
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(
-                    f"{now.isoformat(timespec='seconds')}\n",
+                    f"{current.isoformat(timespec='seconds')}\n",
                     encoding="utf-8",
                 )
         except Exception as exc:
             self.runtime_status["last_weekly_parameter_cache"] = {
                 "ok": False,
                 "status": "failed",
-                "at": now.isoformat(timespec="seconds"),
+                "at": current.isoformat(timespec="seconds"),
                 "reason": str(exc)[:500],
+                "subprocess": True,
+                "fallback_available": True,
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
             }
 
     def _weekly_parameter_catchup_tick(self, now: datetime) -> None:
@@ -2425,34 +2640,27 @@ class LinuxTradingScheduler:
         ):
             return
         try:
-            built_input = build_trading_parameter_harness_input(
-                shortterm_base_path=self.shortterm_base_path,
-                longterm_review_log_path=self.root / "cache" / "longterm_review_log.json",
-                daily_cache_dir=self.root / "cache" / "daily",
-                orders_path=self.root / "cache" / "orders.json",
-                positions_path=self.root / "cache" / "positions.json",
-                embed_shortterm_observations=False,
+            cutoff_hour, cutoff_minute = base._parse_clock(
+                self.weekly_catchup.policy.hard_cutoff_at
             )
-            if not isinstance(built_input, dict):
-                raise RuntimeError("weekly catch-up input builder returned no payload")
-            candidate_fingerprint = self._harness_input_semantic_fingerprint(
-                built_input
+            cutoff = current.replace(
+                hour=cutoff_hour,
+                minute=cutoff_minute,
+                second=0,
+                microsecond=0,
             )
-            try:
-                existing_input = self._read_object(self.harness_input_path)
-            except (
-                OSError,
-                UnicodeError,
-                json.JSONDecodeError,
-                TypeError,
-                ValueError,
-            ):
-                existing_input = None
-            existing_fingerprint = self._harness_input_semantic_fingerprint(
-                existing_input
+            input_result = self._run_weekly_parameter_input_subprocess(
+                timeout_seconds=max(
+                    1.0,
+                    min(600.0, (cutoff - current).total_seconds()),
+                )
             )
-            if candidate_fingerprint != existing_fingerprint:
-                write_json_atomic(self.harness_input_path, built_input)
+            if input_result.get("ok") is not True:
+                raise RuntimeError(
+                    "weekly catch-up input subprocess failed: "
+                    f"{str(input_result.get('reason') or 'unknown failure')[:300]}"
+                )
+            current = self.now().astimezone(base.KST)
             scheduler_inputs = self._current_scheduler_inputs()
             expected_fingerprint = str(
                 scheduler_inputs.get("evidence_fingerprint") or ""
@@ -2481,42 +2689,15 @@ class LinuxTradingScheduler:
                 1.0,
                 (deadline.astimezone(base.KST) - current).total_seconds(),
             )
-            command = [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                "--project-root",
-                str(self.root),
-                "--parameter-harness-input",
-                str(self.harness_input_path),
-                "--shortterm-simulation-base",
-                str(self.shortterm_base_path),
-                "--parameter-harness-report",
-                str(self.harness_report_path),
-                "--parameter-promotion-artifact",
-                str(self.promotion_artifact_path),
-                "--prepare-weekly-parameter-cache",
-            ]
-            process = subprocess.Popen(
-                command,
-                cwd=str(self.root),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+            search_result = self._run_weekly_parameter_cache_subprocess(
+                timeout_seconds=timeout_seconds,
             )
-            failure_reason: str | None = None
-            try:
-                return_code = process.wait(timeout=timeout_seconds)
-                search_succeeded = return_code == 0
-                if not search_succeeded:
-                    failure_reason = f"harness subprocess exited {return_code}"
-            except subprocess.TimeoutExpired:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=10)
-                search_succeeded = False
-                failure_reason = "harness subprocess timed out"
+            search_succeeded = search_result.get("ok") is True
+            failure_reason = (
+                None
+                if search_succeeded
+                else str(search_result.get("reason") or "harness subprocess failed")
+            )
             finished = self.weekly_catchup.finish(
                 now=self.now().astimezone(base.KST),
                 expected_evidence_fingerprint=expected_fingerprint,
@@ -2529,6 +2710,8 @@ class LinuxTradingScheduler:
             self.runtime_status["last_weekly_parameter_catchup"] = {
                 **finished,
                 "at": self.now().astimezone(base.KST).isoformat(timespec="seconds"),
+                "subprocess": True,
+                "broker_credentials_inherited": False,
                 "orders_authorized": False,
             }
         except Exception as exc:
@@ -2536,7 +2719,9 @@ class LinuxTradingScheduler:
                 "status": "failed",
                 "at": current.isoformat(timespec="seconds"),
                 "reason": f"{type(exc).__name__}: {str(exc)[:500]}",
+                "subprocess": True,
                 "fallback_available": True,
+                "broker_credentials_inherited": False,
                 "orders_authorized": False,
             }
 
@@ -3076,6 +3261,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "calling trading APIs or starting the scheduler"
         ),
     )
+    parser.add_argument(
+        "--build-weekly-parameter-input",
+        action="store_true",
+        help=(
+            "build the weekly parameter input and exit without calling "
+            "trading APIs or starting the scheduler"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -3112,15 +3305,34 @@ def main(argv: list[str] | None = None) -> int:
     ):
         raise SystemExit("research journal close capture window is invalid")
     scheduler = LinuxTradingScheduler(args)
+    if args.build_weekly_parameter_input:
+        built_input = build_and_write_trading_parameter_harness_input(
+            output_path=scheduler.harness_input_path,
+            shortterm_base_path=scheduler.shortterm_base_path,
+            longterm_review_log_path=scheduler.root
+            / "cache"
+            / "longterm_review_log.json",
+            daily_cache_dir=scheduler.root / "cache" / "daily",
+            orders_path=scheduler.root / "cache" / "orders.json",
+            positions_path=scheduler.root / "cache" / "positions.json",
+            embed_shortterm_observations=False,
+        )
+        result = {
+            "ok": isinstance(built_input, dict),
+            "status": "built" if isinstance(built_input, dict) else "failed",
+            "orders_authorized": False,
+        }
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["ok"] else 2
     if args.prepare_weekly_parameter_cache:
+        result = scheduler.prepare_weekly_parameter_cache(force=True)
         print(
             json.dumps(
-                scheduler.prepare_weekly_parameter_cache(force=True),
+                result,
                 ensure_ascii=False,
-                indent=2,
             )
         )
-        return 0
+        return 0 if result.get("ok") is True else 2
     if args.once:
         print(json.dumps(scheduler.run_once(), ensure_ascii=False, indent=2))
         return 0

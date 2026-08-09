@@ -1277,7 +1277,12 @@ class LongTermResearchService:
                 "candidates": candidate_snapshots,
             }
         )
-        effective_journal.append(entry)
+        if deduplicate_evidence_session and evidence_session_date and hasattr(
+            effective_journal, "replace_evidence_session"
+        ):
+            effective_journal.replace_evidence_session(entry)
+        else:
+            effective_journal.append(entry)
         return entry
 
     @staticmethod

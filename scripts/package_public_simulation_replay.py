@@ -60,7 +60,7 @@ def package_replay(
 ) -> dict[str, Any]:
     root = data_root.resolve()
     receipt = receipt_path.resolve()
-    verify_receipt(root, receipt)
+    verify_receipt(root, receipt, allow_oversized_legacy_replay=True)
     manifest = _load_manifest(root)
     replay = manifest.get("simulation_replay")
     if not isinstance(replay, dict):

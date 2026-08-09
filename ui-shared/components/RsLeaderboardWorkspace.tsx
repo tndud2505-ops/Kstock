@@ -299,7 +299,7 @@ export function RsLeaderboardWorkspace({
       item.members.some((member) => normalizeSearch(member.name).includes(normalizedSearch) || normalizeSearch(member.code).includes(normalizedSearch))
     );
   }), groupSortKey, groupSortDirection);
-  const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? filteredGroups[0] ?? null;
+  const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? null;
   const scannedAt = rows[0]?.scanned_at || snapshotMeta?.scanned_at || null;
   const selectedMembers = useMemo(
     () => selectedGroup ? sortRsMembers(selectedGroup.members, memberSortKey, memberSortDirection) : [],
@@ -312,8 +312,13 @@ export function RsLeaderboardWorkspace({
       setSelectedGroupKey(null);
       return;
     }
-    if (!selectedGroupKey || !filteredGroups.some((item) => item.groupKey === selectedGroupKey)) {
+    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
+    if (!selectedGroupKey && !isMobileViewport) {
       setSelectedGroupKey(filteredGroups[0].groupKey);
+      return;
+    }
+    if (selectedGroupKey && !filteredGroups.some((item) => item.groupKey === selectedGroupKey)) {
+      setSelectedGroupKey(null);
     }
   }, [filteredGroups, selectedGroupKey]);
 

@@ -16,7 +16,14 @@ let initialization: Promise<void> | null = null;
 const pending = new Map<number, PendingRequest>();
 
 function replayBaseKey(source: StaticSimulationReplaySource) {
-  return [source.schema_version, source.base_id, source.membership_fingerprint, source.replay_count].join(":");
+  return [
+    source.delivery,
+    source.schema_version,
+    source.base_id,
+    source.membership_fingerprint,
+    source.replay_count,
+    source.delivery === "r2-sharded-v1" ? source.r2.release_id : "",
+  ].join(":");
 }
 
 function getWorker() {
@@ -54,11 +61,15 @@ async function ensureInitialized(source: StaticSimulationReplaySource) {
   const nextKey = replayBaseKey(source);
   if (initializedBaseKey === nextKey && initialization) return initialization;
   initializedBaseKey = nextKey;
-  const transferredBytes = source.bytes.slice(0);
-  initialization = post<void>(
-    { type: "initialize", source: { ...source, bytes: transferredBytes } },
-    [transferredBytes],
-  ).then(() => undefined);
+  if (source.delivery === "r2-sharded-v1") {
+    initialization = post<void>({ type: "initialize", source }).then(() => undefined);
+  } else {
+    const transferredBytes = source.bytes.slice(0);
+    initialization = post<void>(
+      { type: "initialize", source: { ...source, bytes: transferredBytes } },
+      [transferredBytes],
+    ).then(() => undefined);
+  }
   try {
     await initialization;
   } catch (error) {
