@@ -829,7 +829,7 @@ const methodologyScreenGuides: Record<MethodologyScreenGuideView, MethodologyScr
   simulation: {
     id: "simulation",
     label: "시뮬레이션",
-    summary: "현재 추천 규칙을 과거 일봉에 다시 적용해 추천 유지형 성과를 확인하는 화면입니다.",
+    summary: "현재 추천 규칙을 과거 일봉에 다시 적용한 성과와 거래 내역을 비교합니다.",
   },
   rs: {
     id: "rs",
@@ -853,8 +853,8 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "when",
       label: "언제 보는지",
-      headline: "공통 종목군 전체를 날짜별로 다시 계산한 뒤 산업군·TOP N·점수 가중치를 적용합니다.",
-      setting: "산업군, TOP N, RS·차트·품질 가중치를 바꿔 같은 조건의 결과를 비교합니다.",
+      headline: "주요 성과, 누적 곡선, 기간 선택, 거래 내역 순서로 결과를 비교합니다.",
+      setting: "RS·차트·품질 가중치는 헤더의 기준 설정에서 바뀌며 같은 조건으로 결과를 다시 계산합니다.",
       chartExample: "각 날짜의 상승 조건 추천 후보를 점수로 정렬해 TOP N을 고르고 같은 비중으로 구성합니다.",
       startValues: ["산업군: 후보 비교 범위", "TOP N: 같은 날 편입 수", "RS 50 · 차트 35 · 품질 15: 기본 점수 가중치"],
       combine: ["누적 수익", "최대 낙폭", "최근 구간", "거래 목록"],
@@ -863,7 +863,7 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "first",
       label: "먼저 볼 것",
-      headline: "추천 유지형은 종가 신호 다음 거래일 시가에 진입하고, 해제 신호 다음 거래일 시가에 청산합니다.",
+      headline: "종가 신호 다음 거래일 시가에 진입하고, 해제 신호 다음 거래일 시가에 청산합니다.",
       setting: "기간이 끝날 때도 보유 중이면 마지막 거래일 종가로 정리합니다.",
       chartExample: "추천이 유지되는 동안 보유하고, 추천이 풀린 다음 거래일 시가를 청산가로 사용합니다.",
       startValues: ["신호: 거래일 종가", "진입: 다음 거래일 시가", "청산: 해제 다음 거래일 시가", "기간 끝: 마지막 종가 청산"],
@@ -1672,31 +1672,31 @@ function ShortSaleGuidePanel() {
 const simulationGuideSteps = [
   {
     id: 1,
-    label: "산업군·TOP N",
-    title: "산업군과 TOP N",
-    description: "먼저 비교할 산업군을 고르고, 같은 날 몇 종목을 담을지 TOP N으로 정합니다.",
-    note: "가상 값: 반도체 장비 · TOP 5 · 기간 편집",
+    label: "주요 성과",
+    title: "주요 성과",
+    description: "누적 수익과 최대 낙폭을 중심으로 승률과 평균 거래 수익을 함께 비교합니다.",
+    note: "RS·차트·품질 가중치는 헤더의 기준 설정에서 변경됩니다.",
   },
   {
     id: 2,
-    label: "가중치 3개",
-    title: "점수 가중치 3개",
-    description: "RS·차트·품질 비중으로 후보 순위를 다시 계산합니다. 세 값의 합은 100%입니다.",
-    note: "기본값: RS 50% · 차트 35% · 품질 15%",
+    label: "누적 곡선",
+    title: "누적 수익 곡선",
+    description: "선택한 기간의 일별 수익 흐름과 낙폭 구간을 한 곡선에서 비교합니다.",
+    note: "과거 일봉에 현재 규칙을 다시 적용한 가상 흐름입니다.",
   },
   {
     id: 3,
-    label: "요약·곡선",
-    title: "요약 지표와 누적 곡선",
-    description: "실제 화면은 추천 유지형의 누적 수익·최대 낙폭·승률·평균 거래 수익을 먼저 보여줍니다.",
-    note: "곡선은 과거 일봉을 다시 계산한 가상 흐름입니다.",
+    label: "기간 선택",
+    title: "기간 선택",
+    description: "최근 1개월 또는 전체 기간을 고르거나 시작일과 종료일을 지정합니다.",
+    note: "선택한 기간은 성과, 곡선, 거래 내역에 함께 반영됩니다.",
   },
   {
     id: 4,
     label: "거래 내역",
     title: "거래 내역",
-    description: "화면 아래 거래 내역에서 종목·유형·진입·청산·수익률·보유일·청산 기준을 확인합니다.",
-    note: "실제 주문·체결 내역이 아닌 과거 일봉 재생 예시입니다.",
+    description: "종가 신호 다음 거래일 시가에 진입하고, 해제 신호 다음 거래일 시가에 청산합니다.",
+    note: "기간 종료 보유분은 마지막 거래일 종가로 정리하며, 실제 주문·체결 내역은 아닙니다.",
   },
 ] as const;
 
@@ -1727,42 +1727,37 @@ function SimulationGuidePanel() {
       <div className="simulation-guide-layout">
         <div className="simulation-guide-mock" aria-label="설명용 시뮬레이션 화면">
           <div className="simulation-guide-mock-head">
-            <span>종목검색 시뮬레이션</span>
-            <strong>추천 검증 · 과거 일봉 기준</strong>
+            <span>시뮬레이션</span>
+            <strong>기준 설정 · RS 50 / 차트 35 / 품질 15</strong>
           </div>
 
-          <section className={`simulation-guide-mock-section is-top ${activeStep === 1 ? "is-active" : ""}`}>
-            <div className="simulation-guide-top-values">
-              <div><small>산업군</small><strong>전체 산업군</strong></div>
-              <div><small>TOP N</small><strong>5</strong></div>
-              <div><small>기간</small><strong>2025.07.04–2026.07.15</strong></div>
-            </div>
-          </section>
-
-          <section className={`simulation-guide-mock-section is-weights ${activeStep === 2 ? "is-active" : ""}`}>
+          <section className={`simulation-guide-mock-section is-summary ${activeStep === 1 ? "is-active" : ""}`}>
             <div>
-              <div className="simulation-guide-weight-heading"><strong>점수 가중치</strong><span>RS 50 / 차트 35 / 품질 15</span></div>
-              <div className="simulation-guide-weight-list">
-                <div><span>RS</span><i><b className="is-50" /></i><strong>50%</strong></div>
-                <div><span>차트</span><i><b className="is-35" /></i><strong>35%</strong></div>
-                <div><span>품질</span><i><b className="is-15" /></i><strong>15%</strong></div>
-              </div>
-            </div>
-          </section>
-
-          <section className={`simulation-guide-mock-section is-summary ${activeStep === 3 ? "is-active" : ""}`}>
-            <div>
-              <div className="simulation-guide-summary-head"><strong>추천 유지형 · 공통 종목군 · 완료 거래 예시</strong><span>기간 편집</span></div>
+              <div className="simulation-guide-summary-head"><strong>주요 성과</strong><span>성과 산정 기준</span></div>
               <div className="simulation-guide-summary-grid">
                 <div><small>누적 수익</small><strong>+26.64%</strong></div>
                 <div><small>최대 낙폭</small><strong className="is-negative">-15.95%</strong></div>
                 <div><small>승률</small><strong>48.9%</strong></div>
                 <div><small>평균 거래 수익</small><strong>+0.22%</strong></div>
               </div>
+            </div>
+          </section>
+
+          <section className={`simulation-guide-mock-section is-summary ${activeStep === 2 ? "is-active" : ""}`}>
+            <div>
+              <div className="simulation-guide-summary-head"><strong>누적 수익 곡선</strong><span>과거 일봉 기준</span></div>
               <svg className="simulation-guide-curve" viewBox="0 0 520 100" preserveAspectRatio="none" role="img" aria-label="설명용 누적 수익 곡선">
                 <line x1="0" y1="76" x2="520" y2="76" className="simulation-guide-curve-baseline" />
                 <path d="M8 70 L35 63 L52 72 L70 68 L88 75 L106 67 L125 71 L143 50 L160 56 L178 48 L196 57 L214 53 L232 64 L249 60 L267 46 L284 51 L301 29 L318 36 L334 24 L350 31 L365 17 L382 25 L401 13 L420 21 L438 9 L454 18 L471 5 L488 25 L506 15" className="simulation-guide-curve-line" />
               </svg>
+            </div>
+          </section>
+
+          <section className={`simulation-guide-mock-section is-top ${activeStep === 3 ? "is-active" : ""}`}>
+            <div className="simulation-guide-top-values">
+              <div><small>기간</small><strong>최근 1개월 · 전체 기간</strong></div>
+              <div><small>거래일</small><strong>21일</strong></div>
+              <div><small>시작일–종료일</small><strong>2026.07.09–2026.08.07</strong></div>
             </div>
           </section>
 

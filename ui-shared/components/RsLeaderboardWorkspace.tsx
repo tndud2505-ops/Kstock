@@ -217,6 +217,7 @@ export function RsLeaderboardWorkspace({
   initialSearch = "",
   defaultRsSettings,
   detailHrefBuilder,
+  scannerHrefBuilder,
   showSnapshotTimestamp = true,
   publicControls = false,
 }: {
@@ -226,6 +227,7 @@ export function RsLeaderboardWorkspace({
   initialSearch?: string;
   defaultRsSettings?: PublicRsScoreSettings | null;
   detailHrefBuilder: (row: Pick<PublicSignalRow, "code">) => string;
+  scannerHrefBuilder?: (groupKey: string) => string;
   showSnapshotTimestamp?: boolean;
   publicControls?: boolean;
 }) {
@@ -335,8 +337,10 @@ export function RsLeaderboardWorkspace({
   }, [filteredGroups, selectedGroupKey]);
 
   function selectGroup(groupKey: string) {
-    setSelectedGroupKey(groupKey);
-    if (typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches) return;
+    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
+    setSelectedGroupKey((current) => (publicControls && isMobileViewport && current === groupKey ? null : groupKey));
+    if (publicControls) return;
+    if (!isMobileViewport) return;
     window.requestAnimationFrame(() => {
       detailSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -361,6 +365,32 @@ export function RsLeaderboardWorkspace({
   }
 
   const groupSortLabels = groupSortDirectionLabels(groupSortKey, groupSortDirection);
+  const mobileSortControls = (
+    <div className="rs-mobile-sort-controls" aria-label="RS 업종 정렬">
+      <label>
+        <span>정렬 기준</span>
+        <select
+          value={groupSortKey}
+          aria-label="RS 업종 정렬 기준"
+          onChange={(event) => handleGroupSort(event.target.value as RsGroupSortKey)}
+        >
+          <option value="rs">후발 추종</option>
+          <option value="gap">격차</option>
+          <option value="similarity">상관</option>
+          <option value="memberCount">종목 수</option>
+          <option value="industry">업종명</option>
+          <option value="stock">대표 종목</option>
+        </select>
+      </label>
+      <button
+        type="button"
+        aria-label={groupSortLabels.action}
+        onClick={() => setGroupSortDirection((current) => (current === "desc" ? "asc" : "desc"))}
+      >
+        {groupSortLabels.current}
+      </button>
+    </div>
+  );
 
   const rsSettingsPanel = (
     <details
@@ -441,6 +471,7 @@ export function RsLeaderboardWorkspace({
               </div>
             )}
             notices={rsDataStatus}
+            mobileSort={mobileSortControls}
             settings={rsSettingsPanel}
           />
         ) : (
@@ -461,30 +492,7 @@ export function RsLeaderboardWorkspace({
           </>
         )}
 
-        <div className="rs-mobile-sort-controls" aria-label="RS 업종 정렬">
-          <label>
-            <span>정렬 기준</span>
-            <select
-              value={groupSortKey}
-              aria-label="RS 업종 정렬 기준"
-              onChange={(event) => handleGroupSort(event.target.value as RsGroupSortKey)}
-            >
-              <option value="rs">추종점수</option>
-              <option value="gap">격차</option>
-              <option value="similarity">상관</option>
-              <option value="memberCount">종목 수</option>
-              <option value="industry">업종명</option>
-              <option value="stock">대표 종목</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            aria-label={groupSortLabels.action}
-            onClick={() => setGroupSortDirection((current) => (current === "desc" ? "asc" : "desc"))}
-          >
-            {groupSortLabels.current}
-          </button>
-        </div>
+        {!publicControls ? mobileSortControls : null}
 
         {!filteredGroups.length ? (
           <div className="rs-empty-block">검색 조건에 맞는 업종이나 종목이 없습니다.</div>
@@ -557,6 +565,7 @@ export function RsLeaderboardWorkspace({
                 </tbody>
               </table>
             </div>
+            {publicControls ? <p className="rs-mobile-interpretation">강한 종목 순위가 아님 · 리더를 뒤따르는 정도</p> : null}
             <div className="rs-mobile-list rs-mobile-group-list" role="list" aria-label="업종별 RS 요약">
               {filteredGroups.map((item) => (
                 <article
@@ -567,28 +576,44 @@ export function RsLeaderboardWorkspace({
                   <button
                     type="button"
                     className="rs-mobile-group-select rs-mobile-primary"
-                    aria-pressed={selectedGroup?.groupKey === item.groupKey}
+                    aria-expanded={selectedGroup?.groupKey === item.groupKey}
+                    aria-controls={selectedGroup?.groupKey === item.groupKey ? `rs-mobile-group-${encodeURIComponent(item.groupKey)}` : undefined}
                     onClick={() => selectGroup(item.groupKey)}
                   >
                     <strong>{item.groupLabel}</strong>
                     <small>{`${item.topRow.name} · ${item.topRow.code}`}</small>
                   </button>
-                  <span className="rs-mobile-metric">
-                    <small>추종점수</small>
-                    <RsMetricHint label="리더 추종점수" detail={rsScoreDetail(item.topRow, effectiveRsSettings)}><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></RsMetricHint>
-                  </span>
-                  <span className="rs-mobile-metric">
-                    <small>격차</small>
-                    <RsMetricHint label="20일 수익률 격차" detail={rsGapDetail(item.topRow)}><strong>{formatGap(item.topRow.leaderGap) || "미관측"}</strong></RsMetricHint>
-                  </span>
-                  <span className="rs-mobile-metric">
-                    <small>상관</small>
-                    <RsMetricHint label="일간수익률 상관" detail={rsSimilarityDetail(item.topRow)}><strong>{formatSimilarity(item.topRow.similarityToLeader) || "미관측"}</strong></RsMetricHint>
-                  </span>
-                  <span className="rs-mobile-metric">
-                    <small>종목</small>
-                    <RsMetricHint label="종목 수" detail={rsMemberCountDetail(item.memberCount)}><strong>{formatInteger(item.memberCount)}</strong></RsMetricHint>
-                  </span>
+                  {publicControls ? (
+                    <>
+                      <span className="rs-mobile-metric rs-mobile-follow-score">
+                        <small>후발 추종</small>
+                        <strong>{formatNumber(item.topRow.rsScore, 1)}</strong>
+                      </span>
+                      <span className="rs-mobile-compact-context">
+                        {`격차 ${formatGap(item.topRow.leaderGap) || "미관측"} · 상관 ${formatSimilarity(item.topRow.similarityToLeader) || "미관측"} · ${formatInteger(item.memberCount)}종목`}
+                      </span>
+                      {selectedGroup?.groupKey === item.groupKey ? (
+                        <div id={`rs-mobile-group-${encodeURIComponent(item.groupKey)}`} className="rs-mobile-inline-members" role="region" aria-label={`${item.groupLabel} 상위 종목`}>
+                          <ol>
+                            {selectedMembers.slice(0, 5).map((member) => (
+                              <li key={member.code}>
+                                <a href={detailHrefBuilder({ code: member.code })}><strong>{member.name}</strong><span>{member.code}</span></a>
+                                <span>{formatNumber(member.rsScore, 1)}</span>
+                              </li>
+                            ))}
+                          </ol>
+                          {scannerHrefBuilder ? <a className="rs-mobile-compare-link" href={scannerHrefBuilder(item.groupKey)}>{`종목검색에서 ${formatInteger(item.memberCount)}개 비교`}</a> : null}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <span className="rs-mobile-metric"><small>추종점수</small><RsMetricHint label="리더 추종점수" detail={rsScoreDetail(item.topRow, effectiveRsSettings)}><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></RsMetricHint></span>
+                      <span className="rs-mobile-metric"><small>격차</small><RsMetricHint label="20일 수익률 격차" detail={rsGapDetail(item.topRow)}><strong>{formatGap(item.topRow.leaderGap) || "미관측"}</strong></RsMetricHint></span>
+                      <span className="rs-mobile-metric"><small>상관</small><RsMetricHint label="일간수익률 상관" detail={rsSimilarityDetail(item.topRow)}><strong>{formatSimilarity(item.topRow.similarityToLeader) || "미관측"}</strong></RsMetricHint></span>
+                      <span className="rs-mobile-metric"><small>종목</small><RsMetricHint label="종목 수" detail={rsMemberCountDetail(item.memberCount)}><strong>{formatInteger(item.memberCount)}</strong></RsMetricHint></span>
+                    </>
+                  )}
                 </article>
               ))}
             </div>
@@ -634,7 +659,7 @@ export function RsLeaderboardWorkspace({
                     </tbody>
                   </table>
                 </div>
-                <div className="rs-mobile-list rs-mobile-member-list" role="list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
+                {!publicControls ? <div className="rs-mobile-list rs-mobile-member-list" role="list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
                   {selectedMembers.map((item, index) => (
                     <article
                       key={`mobile-${selectedGroup.groupKey}-${item.code}`}
@@ -655,7 +680,7 @@ export function RsLeaderboardWorkspace({
                       </span>
                     </article>
                   ))}
-                </div>
+                </div> : null}
               </section>
             ) : null}
           </>

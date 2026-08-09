@@ -1,10 +1,18 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-08
+Last updated: 2026-08-10
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-10](2026-08-10.md): Reorganized the public simulation into primary
+  performance, cumulative curve, always-visible period controls, and trade
+  history. Removed the duplicate local weight panel, recommendation-lifecycle
+  label, period toggle, and dual range slider while preserving the global
+  settings event, replay calculations, static fallback, API/data contracts,
+  and the unchanged local operator app. Updated the public methodology guide
+  and responsive/DOM contracts to match.
 
 - [2026-08-08](2026-08-08.md): Fixed public scanner ordering so active user
   weights drive the default ranking, and changed gear-panel sliders to apply
@@ -460,5 +468,6 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-31.md`
 - `docs/daily_history/2026-08-01.md`
 - `docs/daily_history/2026-08-06.md`
-- `docs/daily_history/2026-08-08.md`
 - `docs/daily_history/2026-08-07.md`
+- `docs/daily_history/2026-08-08.md`
+- `docs/daily_history/2026-08-10.md`
