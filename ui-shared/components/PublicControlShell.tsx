@@ -4,6 +4,7 @@ export function PublicControlShell({
   search,
   meta,
   notices,
+  mobileSort,
   settings,
   children,
   className = "",
@@ -11,6 +12,7 @@ export function PublicControlShell({
   search: ReactNode;
   meta?: ReactNode;
   notices?: ReactNode;
+  mobileSort?: ReactNode;
   settings?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -26,6 +28,7 @@ export function PublicControlShell({
           </aside>
         ) : null}
       </div>
+      {mobileSort ? <div className="public-control-mobile-sort">{mobileSort}</div> : null}
       {settings ? <div className="public-control-settings">{settings}</div> : null}
       {children}
     </section>

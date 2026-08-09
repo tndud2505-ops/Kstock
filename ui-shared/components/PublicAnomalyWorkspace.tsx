@@ -269,8 +269,8 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
   ].filter((item): item is AnomalyObservationItem => Boolean(item));
 }
 
-function ObservationList({ row }: { row: PublicAnomalyRiskRow }) {
-  const items = observationItems(row);
+function ObservationList({ row, labels }: { row: PublicAnomalyRiskRow; labels?: string[] }) {
+  const items = observationItems(row).filter((item) => !labels || labels.includes(item.label));
   if (!items.length) return <span className="anomaly-observation-empty">관측값 없음</span>;
   return (
     <dl className="anomaly-observation-list">
@@ -576,6 +576,37 @@ export function PublicAnomalyWorkspace({
       </div>
     </details>
   );
+  const publicMobileSortControls = (
+    <div className="anomaly-mobile-sort-controls is-public" aria-label="공매도 목록 정렬">
+      <label>
+        <span>정렬</span>
+        <select
+          value={sortKey}
+          aria-label="공매도 정렬 기준"
+          onChange={(event) => handleSort(event.target.value as SortKey)}
+        >
+          <option value="penalty">적용 감점</option>
+          <option value="shortRatio">당일 공매도</option>
+          <option value="shortRatio5d">5일 공매도</option>
+          <option value="shortRatio20d">20일 공매도</option>
+          <option value="loanChange">대차 5일</option>
+          <option value="name">종목명</option>
+        </select>
+      </label>
+      <button
+        type="button"
+        className="anomaly-mobile-sort-direction"
+        aria-label={sortDirection === "desc" ? "오름차순으로 변경" : "내림차순으로 변경"}
+        onClick={() => {
+          setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+          setPageIndex(0);
+        }}
+      >
+        {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
+      </button>
+      <p>연구용 방어 감점 · 매도 신호 아님</p>
+    </div>
+  );
 
   if (isLoading && !mergedRows.length) {
     return (
@@ -634,6 +665,7 @@ export function PublicAnomalyWorkspace({
                 : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
             </div>
           )}
+          mobileSort={publicMobileSortControls}
           settings={anomalySettingsPanel}
         />
       ) : (
@@ -777,7 +809,23 @@ export function PublicAnomalyWorkspace({
                     </dd>
                   </div>
                 </dl>
-                <ObservationList row={row} />
+                {publicControls ? (
+                  <>
+                    <dl className="anomaly-observation-list anomaly-mobile-core-observations">
+                      <div><dt>당일 공매도</dt><dd>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
+                      <div><dt>5일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
+                      <div><dt>대차 5일</dt><dd>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</dd></div>
+                    </dl>
+                    <details className="anomaly-mobile-raw">
+                      <summary>원자료</summary>
+                      <dl className="anomaly-observation-list">
+                        <div><dt>20일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
+                        <div><dt>공매도 수량</dt><dd>{formatOptional(row.short_trade_qty, (value) => `${formatInteger(value)}주`)}</dd></div>
+                        <div><dt>대차잔고</dt><dd>{formatOptional(row.loan_balance, (value) => `${formatInteger(value)}주`)}</dd></div>
+                      </dl>
+                    </details>
+                  </>
+                ) : <ObservationList row={row} />}
               </article>
             ))}
           </div>

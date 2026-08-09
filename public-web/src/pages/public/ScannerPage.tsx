@@ -335,12 +335,12 @@ function formatCompactPatternLabel(value: string | null | undefined) {
 
 function mobileSignalLabel(value: string | null | undefined) {
   const labels: Record<string, string> = {
-    BULLISH_CANDIDATE: "상승 후보",
-    NEUTRAL: "관망",
-    BEARISH_WATCH: "하락 주의",
-    BREAKDOWN: "이탈 주의",
+    BULLISH_CANDIDATE: "상승 조건",
+    NEUTRAL: "중립",
+    BEARISH_WATCH: "주의 조건",
+    BREAKDOWN: "범위 이탈",
   };
-  return value ? labels[value] || value : "관망";
+  return value ? labels[value] || value : "중립";
 }
 
 function primaryChartState(row: PublicSignalRow) {
@@ -1077,6 +1077,48 @@ export function ScannerPage() {
     );
   };
 
+  const mobileSortLabels: Partial<Record<SortKey, string>> = {
+    total_score: "비교점수",
+    user_score: "비교점수",
+    rs_score: "RS",
+    quality_score: "안정성",
+    pattern_score: "차트",
+    anomaly_penalty: "공매도 감점",
+  };
+  const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
+    userScore.customActive ? key !== "total_score" : key !== "user_score"
+  ));
+  const mobileSortControls = (
+    <div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
+      <label>
+        <span>정렬</span>
+        <select
+          value={sortBy}
+          onChange={(event) => {
+            const nextSort = event.target.value as SortKey;
+            setSortBy(nextSort);
+            setSortDirection("desc");
+            setCurrentPage(1);
+          }}
+        >
+          {mobileSortKeyOptions.map((key) => (
+            <option key={key} value={key}>{mobileSortLabels[key] || formatSortLabel(key)}</option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        aria-label={sortDirection === "desc" ? "낮은 순으로 변경" : "높은 순으로 변경"}
+        onClick={() => {
+          setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+          setCurrentPage(1);
+        }}
+      >
+        {sortDirection === "desc" ? "높은 순" : "낮은 순"}
+      </button>
+    </div>
+  );
+
   return (
     <div className="page-grid">
       <PageMeta
@@ -1123,6 +1165,7 @@ export function ScannerPage() {
             </div>
           )}
           notices={hasDataConnectionIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
+          mobileSort={mobileSortControls}
         >
 
         <details
@@ -1348,6 +1391,8 @@ export function ScannerPage() {
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
           tableStyle={scannerTableStyle}
+          mobileVariant="decision"
+          mobileRankOffset={pageStart}
           onNameColumnResizeStart={handleNameColumnResizeStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", userScore.customActive ? "사용자" : "종합")}
           renderPatternHeader={renderSortHeader("pattern_score", "차트")}
@@ -1440,29 +1485,30 @@ export function ScannerPage() {
             const primaryReason = (row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0];
             return (
               <>
-                <span>{formatRowCategoryLabel(row)}</span>
                 <strong>{formatPatternLabel(primaryChartState(row))}</strong>
-                {primaryReason ? <small>{primaryReason}</small> : null}
+                <small>{primaryReason || "판단 근거 미관측"}</small>
               </>
             );
           }}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
+            const penaltySource = anomalyPenaltyByCode.get(row.code);
             return (
               <>
                 <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>
-                <StatusBadge tone={anomalyPenaltyTone(anomalyPenaltyByCode.get(row.code), anomalySettings.maxPenalty)}>
-                  {anomalyPenaltyByCode.get(row.code) == null
-                    ? "공매도 — · 미관측"
-                    : `공매도·대차 -${formatNumber(appliedDeduction, 1)}점`}
-                </StatusBadge>
+                {penaltySource == null ? <StatusBadge tone="muted">공매도 미관측</StatusBadge> : null}
+                {penaltySource != null && appliedDeduction > 0 ? (
+                  <StatusBadge tone={anomalyPenaltyTone(penaltySource, anomalySettings.maxPenalty)}>
+                    {`공매도 감점 -${formatNumber(appliedDeduction, 1)}점`}
+                  </StatusBadge>
+                ) : null}
               </>
             );
           }}
           renderMobilePrimaryMetric={(row) =>
             userScore.customActive
-              ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
-              : `종합 ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`
+              ? formatNumber(derivedScoreByCode.get(row.code), 1)
+              : formatNumber(displayTotalScoreByCode.get(row.code), 1)
           }
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
@@ -1514,8 +1560,13 @@ export function ScannerPage() {
               </>
             );
           }}
-          mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "종합"}
+          mobilePrimaryLabel="비교점수"
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
+          renderMobileTitleLink={(href, _row, _normalized, children) => (
+            <Link className="mobile-result-title-link" to={href} state={{ from: stockDetailReturnLocation }}>
+              {children}
+            </Link>
+          )}
           renderMobileDetailLink={(href) => (
             <Link
               className="mobile-result-action"

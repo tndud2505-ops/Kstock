@@ -49,6 +49,7 @@ export function RsLeaderboardPage() {
         initialSearch={initialSearch}
         defaultRsSettings={deployedRsDefaults}
         detailHrefBuilder={(row) => `/stocks/${row.code}`}
+        scannerHrefBuilder={(groupKey) => `/?industry=${encodeURIComponent(groupKey)}&sort=rs_score`}
         showSnapshotTimestamp={false}
         publicControls
       />
