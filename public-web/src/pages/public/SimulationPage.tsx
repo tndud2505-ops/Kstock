@@ -43,6 +43,13 @@ const DEFAULT_MIN_TOTAL_SCORE = 55;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
 
+const WINDOW_OPTIONS = [
+  { key: "1m", label: "1\uac1c\uc6d4" },
+  { key: "3m", label: "3\uac1c\uc6d4" },
+  { key: "6m", label: "6\uac1c\uc6d4" },
+  { key: "1y", label: "1\ub144" },
+] as const;
+
 const RANGE_PRESET_CONFIG = [
   { key: "1m", label: "최근 1개월", span: 20 },
   { key: "all", label: "전체 기간", span: null },
@@ -352,7 +359,7 @@ export function SimulationPage() {
       ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
   );
   const policyAppliedRef = useRef(false);
-  const [window] = useState(DEFAULT_WINDOW);
+  const [window, setWindow] = useState(DEFAULT_WINDOW);
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
   const [draftTopN, setDraftTopN] = useState(String(DEFAULT_TOP_N));
   const [topN, setTopN] = useState(DEFAULT_TOP_N);
@@ -746,7 +753,7 @@ export function SimulationPage() {
     <div className="page-grid">
       <PageMeta
         title="종목검색 시뮬레이션 | K Stock"
-        description="종가 추천 신호를 다음 거래일 시가에 반영했을 때의 최근 1개월 숏텀 성과를 비교합니다."
+        description="종가 추천 신호를 다음 거래일 시가에 반영했을 때의 기간별 숏텀 성과를 비교합니다."
       />
       <div className="simulation-page simulation-v2-page">
         <header className="simulation-v2-header">
@@ -770,6 +777,25 @@ export function SimulationPage() {
           <section className="simulation-v2-controls">
             <div className="simulation-v2-control-layout">
               <div className="simulation-v2-inline-fields">
+                <label>
+                  <span>{"\uacc4\uc0b0 \uae30\uac04"}</span>
+                  <select
+                    value={window}
+                    disabled={controlsDisabled}
+                    onChange={(event) => {
+                      setWindow(event.target.value);
+                      setStartDate(undefined);
+                      setEndDate(undefined);
+                    }}
+                  >
+                    {WINDOW_OPTIONS.map((option) => (
+                      <option key={option.key} value={option.key}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 <label>
                   <span>산업군</span>
                   <select value={industry} disabled={controlsDisabled} onChange={(event) => setIndustry(event.target.value)}>

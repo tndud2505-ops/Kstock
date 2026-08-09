@@ -16,18 +16,25 @@ if str(ROOT) not in sys.path:
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
 )
+from domains.recommendation.simulation_service import (
+    prepare_shortterm_simulation_base,
+    validate_shortterm_simulation_base_identity,
+)
 from domains.strategy_parameters.effectiveness_audit import (
     audit_profile_effects,
     build_consumer_trace,
 )
 from domains.strategy_parameters.evidence_adapters import (
     DEFAULT_MAXIMUM_HOLDING_SESSIONS,
+    load_shortterm_public_base_payload,
     load_shortterm_public_base_observations,
+    resolve_shortterm_public_base_sessions,
 )
 from domains.strategy_parameters.evaluation_harness import (
     evaluate_longterm_profile,
     evaluate_shared_deployment_profile,
     evaluate_shortterm_profile,
+    evaluate_shortterm_public_base_profile,
     run_recent_window_search,
     run_walk_forward_search,
 )
@@ -694,6 +701,8 @@ def _run_recent_window_weight_harness(
     short_observations: list[dict[str, Any]],
     short_profiles: list[dict[str, Any]],
     short_evaluator: Any,
+    evaluation_contract: str = "bounded_observation_trade_v1",
+    sealed_base_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     selection = config["evaluation"]["selection"]
     window_sessions = max(1, int(selection.get("window_sessions") or 63))
@@ -736,6 +745,7 @@ def _run_recent_window_weight_harness(
         "mode": "latest_63_session_best",
         "window_sessions": window_sessions,
         "profile_scope": "shortterm_outer_weights_only",
+        "evaluation_contract": evaluation_contract,
         "objective": str(
             selection.get("objective")
             or "existing_shortterm_objective"
@@ -779,12 +789,29 @@ def _run_recent_window_weight_harness(
             "selection_contract": selection_contract,
             "window": recent.get("window"),
             "observations": evidence_rows,
+            "sealed_base": sealed_base_evidence,
         }
     )
     selection_blockers = [
         dict(blocker)
         for blocker in list(recent.get("blockers") or [])
         if isinstance(blocker, dict)
+    ]
+    auto_live_blockers = [
+        {
+            "code": "post_selection_validation_required",
+            "detail": (
+                "recent-window selection remains shadow-only until sealed "
+                "out-of-sample validation passes"
+            ),
+        },
+        {
+            "code": "account_cash_pending_order_replay_required",
+            "detail": (
+                "public lifecycle parity does not replay the private account "
+                "cash and pending-order ledger"
+            ),
+        },
     ]
     lanes: dict[str, dict[str, Any]] = {}
     for scope in ("shortterm", "longterm"):
@@ -800,9 +827,13 @@ def _run_recent_window_weight_harness(
                 else "rejected"
             ),
             "shadow_eligible": selection_ready,
-            "auto_live_allowed": selection_ready,
+            "auto_live_allowed": False,
             "blockers": [] if selection_ready else selection_blockers,
-            "auto_live_blockers": [] if selection_ready else selection_blockers,
+            "auto_live_blockers": (
+                auto_live_blockers
+                if selection_ready
+                else [*selection_blockers, *auto_live_blockers]
+            ),
             "profile_id": str(profile.get("profile_id") or scope),
             "profile_payload": profile,
             "profile_fingerprint": profile_fingerprint,
@@ -933,6 +964,7 @@ def _run_recent_window_weight_harness(
             "shortterm": {
                 "session_count": len(recent_sessions),
                 "required_session_count": window_sessions,
+                "sealed_base": deepcopy(sealed_base_evidence),
             },
             "longterm": {"policy": "checked_in_default_retained"},
         },
@@ -1019,6 +1051,9 @@ def run_harness(
         else None
     )
     short_observations = _rows(payload, "shortterm_observations")
+    shortterm_public_base: dict[str, Any] | None = None
+    shortterm_prepared_base: dict[str, Any] | None = None
+    shortterm_base_evidence: dict[str, Any] | None = None
     if shortterm_base_path is not None:
         if short_observations:
             raise ValueError(
@@ -1039,11 +1074,40 @@ def run_harness(
                 )
             ),
         )
+        shortterm_public_base = load_shortterm_public_base_payload(
+            shortterm_base_path
+        )
+        shortterm_base_evidence = validate_shortterm_simulation_base_identity(
+            shortterm_public_base
+        )
+        shortterm_prepared_base = prepare_shortterm_simulation_base(
+            shortterm_public_base,
+            window="3m",
+        )
         short_observations = load_shortterm_public_base_observations(
             shortterm_base_path,
             maximum_holding_sessions=maximum_holding_sessions,
             window_sessions=shortterm_window_sessions,
+            base_payload=shortterm_public_base,
         )
+        canonical_sessions = resolve_shortterm_public_base_sessions(
+            shortterm_public_base,
+            window_sessions=shortterm_window_sessions or 63,
+        )
+        observed_sessions = {
+            str(row.get("session") or row.get("date") or "")
+            for row in short_observations
+        }
+        short_observations.extend(
+            {
+                "session": session,
+                "evidence_marker": True,
+                "evidence_source": str(shortterm_base_path),
+            }
+            for session in canonical_sessions
+            if session not in observed_sessions
+        )
+        shortterm_public_base = None
     long_observations = _rows(payload, "longterm_observations")
     short_account_evidence = _lane_evidence(
         payload,
@@ -1083,6 +1147,13 @@ def run_harness(
         observations: list[dict[str, Any]],
         profile: dict[str, Any],
     ) -> dict[str, Any]:
+        if shortterm_prepared_base is not None:
+            return evaluate_shortterm_public_base_profile(
+                None,
+                profile,
+                window_sessions=shortterm_window_sessions or 63,
+                prepared_base=shortterm_prepared_base,
+            )
         return evaluate_shortterm_profile(
             observations,
             profile,
@@ -1095,6 +1166,12 @@ def run_harness(
             short_observations=short_observations,
             short_profiles=short_profiles,
             short_evaluator=short_evaluator,
+            evaluation_contract=(
+                "public_recommendation_lifecycle_equal_weight_v1"
+                if shortterm_prepared_base is not None
+                else "bounded_observation_trade_v1"
+            ),
+            sealed_base_evidence=shortterm_base_evidence,
         )
 
     def long_evaluator(

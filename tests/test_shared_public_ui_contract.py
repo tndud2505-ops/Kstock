@@ -177,6 +177,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertIn('const DEFAULT_WINDOW = "1m";', public_simulation_page)
+        self.assertIn(
+            "const [window, setWindow] = useState(DEFAULT_WINDOW);",
+            public_simulation_page,
+        )
+        for window_key in ('key: "1m"', 'key: "3m"', 'key: "6m"', 'key: "1y"'):
+            self.assertIn(window_key, public_simulation_page)
+        self.assertIn("setWindow(event.target.value);", public_simulation_page)
         self.assertIn("score_preset: activeScorePreset", public_simulation_page)
         self.assertIn('activeScorePreset === "custom"', public_simulation_page)
         self.assertIn('const DEFAULT_WINDOW = "1m";', operator_simulation_page)

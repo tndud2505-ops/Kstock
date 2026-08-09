@@ -390,36 +390,17 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert "manual_live_approval_required" not in policy
 
 
-def test_recent_window_runtime_profile_applies_the_selected_weights(
-    monkeypatch,
-) -> None:
-    target_weights = {"rs": 55.0, "pattern": 30.0, "quality": 15.0}
-
-    def evaluate(rows, profile, **_kwargs):
-        selected = profile["outer_weights"] == target_weights
-        return {
-            "profile_id": profile["profile_id"],
-            "objective": 10.0 if selected else 1.0,
-            "cumulative_return_pct": 3.0 if selected else 1.0,
-            "max_drawdown_pct": -2.0,
-            "trade_count": len(rows),
-        }
-
-    monkeypatch.setattr(
-        harness_module,
-        "evaluate_shortterm_profile",
-        evaluate,
-    )
-    report = harness_module.run_harness(
-        {
-            "shortterm_observations": [
-                {"session": f"2026-session-{index:03d}"}
-                for index in range(1, 64)
-            ]
-        }
-    )
+def test_recent_window_runtime_profile_falls_back_to_checked_in_weights() -> None:
     runtime_profile = build_runtime_profile_from_harness(
-        report,
+        {
+            "automatic_promotion": {
+                "selection_contract": {
+                    "mode": "latest_63_session_best",
+                    "window_sessions": 63,
+                    "post_selection_validation": False,
+                }
+            }
+        },
         session_date="2026-07-31",
         generated_at="2026-07-31T08:15:00+09:00",
     )
@@ -437,12 +418,12 @@ def test_recent_window_runtime_profile_applies_the_selected_weights(
         generated_at="2026-07-31T08:20:00+09:00",
     )
 
-    assert runtime_profile["status"] == "recent_window_best_applied"
-    assert policy["fallback_used"] is False
+    assert runtime_profile["status"] == "fallback_applied"
+    assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 55.0,
-        "pattern": 30.0,
-        "quality": 15.0,
+        "rs": 33.3,
+        "pattern": 33.3,
+        "quality": 33.4,
     }
 
 

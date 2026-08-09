@@ -26,6 +26,13 @@ from typing import Any, Iterable
 RELEASE_VERSION = "public-r2-release-v1"
 SHARD_VERSION = "public-r2-replay-shard-v1"
 DELIVERY_MODE = "r2-sharded-v1"
+SESSION_RELEASE_VERSION = "public-r2-release-v2"
+SESSION_METADATA_VERSION = "public-r2-replay-metadata-v2"
+SESSION_BLOCK_VERSION = "public-r2-replay-session-block-v2"
+SESSION_DELIVERY_MODE = "r2-session-blocks-v2"
+DEFAULT_SESSION_BLOCK_SIZE = 21
+MAX_SESSION_BLOCK_SIZE = 21
+MAX_SESSION_BLOCK_COUNT = 16
 DEFAULT_CACHE_CONTROL = "public, max-age=31536000, immutable"
 MAX_UNIVERSE_COUNT = 1_000
 MAX_SHARD_SYMBOL_COUNT = 200
@@ -122,6 +129,14 @@ def _safety_contract() -> dict[str, int]:
         "max_source_uncompressed_bytes": MAX_SOURCE_UNCOMPRESSED_BYTES,
         "max_shard_compressed_bytes": MAX_SHARD_COMPRESSED_BYTES,
         "max_shard_uncompressed_bytes": MAX_SHARD_UNCOMPRESSED_BYTES,
+    }
+
+
+def _session_safety_contract() -> dict[str, int]:
+    return {
+        **_safety_contract(),
+        "max_session_block_size": MAX_SESSION_BLOCK_SIZE,
+        "max_session_block_count": MAX_SESSION_BLOCK_COUNT,
     }
 
 
@@ -541,6 +556,326 @@ def prepare_release(
     return PreparedRelease(receipt=receipt, objects=tuple(objects))
 
 
+def _dated_rows(
+    item: dict[str, Any],
+    sessions: set[str],
+) -> dict[str, Any]:
+    rows = item.get("rows")
+    if not isinstance(rows, list):
+        raise RuntimeError("session-block replay rows must be a list")
+    return {
+        **item,
+        "rows": [
+            row
+            for row in rows
+            if isinstance(row, dict)
+            and str(row.get("date") or "") in sessions
+        ],
+    }
+
+
+def _validate_session_source_rows(base: dict[str, Any]) -> None:
+    for section_name, mapped in (
+        ("replays", base["replay_by_code"]),
+        ("anomaly_history", base["anomaly_by_code"]),
+    ):
+        for code, item in mapped.items():
+            rows = item.get("rows")
+            if not isinstance(rows, list):
+                raise RuntimeError(
+                    f"session-block {section_name} rows must be a list: {code}"
+                )
+            previous = ""
+            for index, row in enumerate(rows):
+                if not isinstance(row, dict):
+                    raise RuntimeError(
+                        f"session-block {section_name} row is invalid: {code}:{index}"
+                    )
+                session = str(row.get("date") or "")
+                if not re.fullmatch(r"[0-9]{8}", session) or session <= previous:
+                    raise RuntimeError(
+                        f"session-block {section_name} dates must be unique and ordered: "
+                        f"{code}:{session}"
+                    )
+                previous = session
+
+
+def _session_object_descriptor(
+    *,
+    kind: str,
+    index: int | None,
+    raw: bytes,
+    compressed: bytes,
+    **fields: Any,
+) -> dict[str, Any]:
+    if len(raw) > MAX_SHARD_UNCOMPRESSED_BYTES:
+        raise RuntimeError(
+            "R2 session object uncompressed bytes exceed the safety cap: "
+            f"{len(raw)}>{MAX_SHARD_UNCOMPRESSED_BYTES}"
+        )
+    if len(compressed) > MAX_SHARD_COMPRESSED_BYTES:
+        raise RuntimeError(
+            "R2 session object compressed bytes exceed the safety cap: "
+            f"{len(compressed)}>{MAX_SHARD_COMPRESSED_BYTES}"
+        )
+    return {
+        "kind": kind,
+        **({"index": index} if index is not None else {}),
+        **fields,
+        "bytes": len(compressed),
+        "sha256": _sha256_bytes(compressed),
+        "uncompressed_bytes": len(raw),
+        "uncompressed_sha256": _sha256_bytes(raw),
+        "content_type": "application/gzip",
+        "content_encoding": "identity",
+        "cache_control": DEFAULT_CACHE_CONTROL,
+    }
+
+
+def _session_release_identity(
+    *,
+    base: dict[str, Any],
+    source_identity: dict[str, Any],
+    session_block_size: int,
+    metadata: dict[str, Any],
+    blocks: list[dict[str, Any]],
+) -> dict[str, Any]:
+    def sealed(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: value
+            for key, value in row.items()
+            if key
+            not in {
+                "object_key",
+                "content_type",
+                "content_encoding",
+                "cache_control",
+            }
+        }
+
+    return {
+        "version": SESSION_RELEASE_VERSION,
+        "delivery": SESSION_DELIVERY_MODE,
+        "schema_version": base["schema_version"],
+        "max_window": base["max_window"],
+        "base_id": base["base_id"],
+        "membership_fingerprint": base["membership_fingerprint"],
+        "universe_count": base["universe_count"],
+        "snapshot_scanned_at": base["snapshot_scanned_at"],
+        "meta_sha256": _sha256_bytes(_canonical_json_bytes(base["meta"])),
+        "ordered_codes_sha256": _ordered_codes_sha256(base["codes"]),
+        "source": source_identity,
+        "safety": _session_safety_contract(),
+        "session_block_size": session_block_size,
+        "metadata": sealed(metadata),
+        "blocks": [sealed(row) for row in blocks],
+    }
+
+
+def prepare_session_block_release(
+    *,
+    data_root: Path,
+    descriptor: dict[str, Any],
+    session_block_size: int = DEFAULT_SESSION_BLOCK_SIZE,
+    expected_universe_count: int | None = None,
+    expected_membership_fingerprint: str | None = None,
+) -> PreparedRelease:
+    """Build immutable all-symbol replay objects partitioned by sessions."""
+    block_size = _required_positive_int(
+        session_block_size,
+        "session_block_size",
+    )
+    if block_size > MAX_SESSION_BLOCK_SIZE:
+        raise RuntimeError(
+            "session_block_size exceeds the safety cap: "
+            f"{block_size}>{MAX_SESSION_BLOCK_SIZE}"
+        )
+    payload, source_identity = _load_sealed_replay(
+        data_root=data_root,
+        descriptor=descriptor,
+    )
+    base = _validated_base(payload, descriptor)
+    _validate_session_source_rows(base)
+    if base["universe_count"] > MAX_UNIVERSE_COUNT:
+        raise RuntimeError(
+            "replay universe safety cap blocks this release until streaming "
+            "validation is implemented: "
+            f"{base['universe_count']}>{MAX_UNIVERSE_COUNT}"
+        )
+    if (
+        expected_universe_count is not None
+        and base["universe_count"]
+        != _required_positive_int(
+            expected_universe_count,
+            "expected universe_count",
+        )
+    ):
+        raise RuntimeError("replay payload does not match expected universe_count")
+    if (
+        expected_membership_fingerprint is not None
+        and base["membership_fingerprint"]
+        != _required_sha256(
+            expected_membership_fingerprint,
+            "expected membership_fingerprint",
+        )
+    ):
+        raise RuntimeError(
+            "replay payload does not match expected membership_fingerprint"
+        )
+
+    available_sessions = sorted(
+        {
+            str(row.get("date") or "")
+            for replay in base["replay_by_code"].values()
+            for row in replay.get("rows") or []
+            if isinstance(row, dict)
+            and re.fullmatch(r"[0-9]{8}", str(row.get("date") or ""))
+        }
+    )
+    if not available_sessions:
+        raise RuntimeError("sealed replay has no dated sessions")
+    first_size = len(available_sessions) % block_size or block_size
+    session_chunks = [available_sessions[:first_size]]
+    session_chunks.extend(
+        available_sessions[offset : offset + block_size]
+        for offset in range(first_size, len(available_sessions), block_size)
+    )
+    if len(session_chunks) > MAX_SESSION_BLOCK_COUNT:
+        raise RuntimeError(
+            "session block count exceeds the safety cap: "
+            f"{len(session_chunks)}>{MAX_SESSION_BLOCK_COUNT}"
+        )
+
+    metadata_payload = {
+        "contract_version": SESSION_METADATA_VERSION,
+        "source_schema_version": base["schema_version"],
+        "max_window": base["max_window"],
+        "base_id": base["base_id"],
+        "membership_fingerprint": base["membership_fingerprint"],
+        "universe_count": base["universe_count"],
+        "snapshot_scanned_at": base["snapshot_scanned_at"],
+        "codes": base["codes"],
+        "symbol_meta": [base["symbol_by_code"][code] for code in base["codes"]],
+        "available_sessions": available_sessions,
+    }
+    metadata_raw = _canonical_json_bytes(metadata_payload)
+    metadata_compressed = _gzip_bytes(metadata_raw)
+    metadata_row = _session_object_descriptor(
+        kind="metadata",
+        index=None,
+        raw=metadata_raw,
+        compressed=metadata_compressed,
+        symbol_count=base["universe_count"],
+        session_count=len(available_sessions),
+        session_calendar_sha256=_sha256_bytes(
+            "\n".join(available_sessions).encode("ascii")
+        ),
+    )
+
+    block_payloads: list[tuple[dict[str, Any], bytes]] = []
+    block_rows: list[dict[str, Any]] = []
+    for index, sessions in enumerate(session_chunks):
+        session_set = set(sessions)
+        replay_rows = [
+            _dated_rows(base["replay_by_code"][code], session_set)
+            for code in base["codes"]
+        ]
+        anomaly_rows = [
+            _dated_rows(
+                base["anomaly_by_code"].get(code, {"code": code, "rows": []}),
+                session_set,
+            )
+            for code in base["codes"]
+        ]
+        block_payload = {
+            "contract_version": SESSION_BLOCK_VERSION,
+            "source_schema_version": base["schema_version"],
+            "max_window": base["max_window"],
+            "base_id": base["base_id"],
+            "membership_fingerprint": base["membership_fingerprint"],
+            "universe_count": base["universe_count"],
+            "snapshot_scanned_at": base["snapshot_scanned_at"],
+            "block_index": index,
+            "block_count": len(session_chunks),
+            "sessions": sessions,
+            "codes": base["codes"],
+            "replays": replay_rows,
+            "anomaly_history": anomaly_rows,
+        }
+        raw = _canonical_json_bytes(block_payload)
+        compressed = _gzip_bytes(raw)
+        row = _session_object_descriptor(
+            kind="session-block",
+            index=index,
+            raw=raw,
+            compressed=compressed,
+            start_date=sessions[0],
+            end_date=sessions[-1],
+            session_count=len(sessions),
+            replay_row_count=sum(len(item["rows"]) for item in replay_rows),
+            anomaly_row_count=sum(len(item["rows"]) for item in anomaly_rows),
+        )
+        block_payloads.append((row, compressed))
+        block_rows.append(row)
+
+    identity = _session_release_identity(
+        base=base,
+        source_identity=source_identity,
+        session_block_size=block_size,
+        metadata=metadata_row,
+        blocks=block_rows,
+    )
+    release_id = _sha256_bytes(_canonical_json_bytes(identity))
+    metadata_key = (
+        f"releases/{release_id}/simulation/meta-"
+        f"{metadata_row['sha256'][:16]}.json.gz"
+    )
+    receipt_metadata = {**metadata_row, "object_key": metadata_key}
+    objects = [
+        PreparedObject(
+            relative_path=metadata_key,
+            content=metadata_compressed,
+        )
+    ]
+    receipt_blocks: list[dict[str, Any]] = []
+    for row, compressed in block_payloads:
+        object_key = (
+            f"releases/{release_id}/simulation/b-"
+            f"{int(row['index']):04d}-{row['start_date']}-{row['end_date']}-"
+            f"{str(row['sha256'])[:16]}.json.gz"
+        )
+        receipt_blocks.append({**row, "object_key": object_key})
+        objects.append(
+            PreparedObject(relative_path=object_key, content=compressed)
+        )
+
+    canonical_meta = _canonical_json_bytes(base["meta"])
+    receipt = {
+        "version": SESSION_RELEASE_VERSION,
+        "delivery": SESSION_DELIVERY_MODE,
+        "release_id": release_id,
+        "base": {
+            "schema_version": base["schema_version"],
+            "max_window": base["max_window"],
+            "base_id": base["base_id"],
+            "membership_fingerprint": base["membership_fingerprint"],
+            "universe_count": base["universe_count"],
+            "snapshot_scanned_at": base["snapshot_scanned_at"],
+            "meta": base["meta"],
+            "meta_canonical_json": canonical_meta.decode("utf-8"),
+            "meta_sha256": _sha256_bytes(canonical_meta),
+            "ordered_codes_sha256": _ordered_codes_sha256(base["codes"]),
+        },
+        "source": source_identity,
+        "safety": _session_safety_contract(),
+        "session_block_size": block_size,
+        "block_count": len(receipt_blocks),
+        "metadata": receipt_metadata,
+        "blocks": receipt_blocks,
+    }
+    return PreparedRelease(receipt=receipt, objects=tuple(objects))
+
+
 def _receipt_bytes(receipt: dict[str, Any]) -> bytes:
     return _canonical_json_bytes(receipt, trailing_newline=True)
 
@@ -604,6 +939,26 @@ def _cleanup_staging(staging: Path, releases_root: Path) -> None:
     shutil.rmtree(staging)
 
 
+def _receipt_object_descriptors(receipt: dict[str, Any]) -> list[dict[str, Any]]:
+    if (
+        receipt.get("version") == SESSION_RELEASE_VERSION
+        and receipt.get("delivery") == SESSION_DELIVERY_MODE
+    ):
+        metadata = receipt.get("metadata")
+        blocks = receipt.get("blocks")
+        if not isinstance(metadata, dict) or not isinstance(blocks, list):
+            raise RuntimeError("prepared R2 session receipt inventory is invalid")
+        rows = [metadata, *blocks]
+    else:
+        shards = receipt.get("shards")
+        if not isinstance(shards, list):
+            raise RuntimeError("prepared R2 receipt shard inventory is invalid")
+        rows = shards
+    if any(not isinstance(row, dict) for row in rows):
+        raise RuntimeError("prepared R2 object inventory is invalid")
+    return rows
+
+
 def materialize_release(prepared: PreparedRelease, release_root: Path) -> Path:
     """Atomically create a new immutable local release, or verify an exact one."""
     release_id = _required_sha256(prepared.receipt.get("release_id"), "release_id")
@@ -621,14 +976,14 @@ def materialize_release(prepared: PreparedRelease, release_root: Path) -> Path:
 
     releases_root.mkdir(parents=True, exist_ok=True)
     releases_root = _validated_releases_root(root)
-    staging = releases_root / f".{release_id}.{uuid.uuid4().hex}.tmp"
+    staging = releases_root / (
+        f".{release_id[:12]}.{uuid.uuid4().hex[:12]}.tmp"
+    )
     _assert_within(releases_root, staging, "R2 release staging directory")
     staging.mkdir(exist_ok=False)
     try:
         expected_prefix = f"releases/{release_id}/"
-        shard_rows = prepared.receipt.get("shards")
-        if not isinstance(shard_rows, list):
-            raise RuntimeError("prepared R2 receipt shard inventory is invalid")
+        object_rows = _receipt_object_descriptors(prepared.receipt)
         for item in prepared.objects:
             _safe_relative_parts(
                 item.relative_path,
@@ -638,12 +993,12 @@ def materialize_release(prepared: PreparedRelease, release_root: Path) -> Path:
                 raise RuntimeError("prepared R2 object is outside the immutable release prefix")
         expected_object_keys = {
             str(row.get("object_key") or "")
-            for row in shard_rows
+            for row in object_rows
             if isinstance(row, dict)
         }
         prepared_object_keys = {item.relative_path for item in prepared.objects}
         if (
-            len(expected_object_keys) != len(shard_rows)
+            len(expected_object_keys) != len(object_rows)
             or len(prepared_object_keys) != len(prepared.objects)
             or prepared_object_keys != expected_object_keys
         ):
@@ -694,6 +1049,53 @@ def _load_receipt(release_root: Path, receipt_path: Path) -> tuple[Path, dict[st
 def _release_identity_from_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
     base = receipt.get("base")
     source = receipt.get("source")
+    if (
+        receipt.get("version") == SESSION_RELEASE_VERSION
+        and receipt.get("delivery") == SESSION_DELIVERY_MODE
+    ):
+        metadata = receipt.get("metadata")
+        blocks = receipt.get("blocks")
+        if (
+            not isinstance(base, dict)
+            or not isinstance(source, dict)
+            or not isinstance(metadata, dict)
+            or not isinstance(blocks, list)
+        ):
+            raise RuntimeError("R2 session release receipt sections are invalid")
+
+        def sealed(row: dict[str, Any]) -> dict[str, Any]:
+            return {
+                key: value
+                for key, value in row.items()
+                if key
+                not in {
+                    "object_key",
+                    "content_type",
+                    "content_encoding",
+                    "cache_control",
+                }
+            }
+
+        return {
+            "version": receipt.get("version"),
+            "delivery": receipt.get("delivery"),
+            "schema_version": base.get("schema_version"),
+            "max_window": base.get("max_window"),
+            "base_id": base.get("base_id"),
+            "membership_fingerprint": base.get("membership_fingerprint"),
+            "universe_count": base.get("universe_count"),
+            "snapshot_scanned_at": base.get("snapshot_scanned_at"),
+            "meta_sha256": base.get("meta_sha256"),
+            "ordered_codes_sha256": base.get("ordered_codes_sha256"),
+            "source": source,
+            "safety": receipt.get("safety"),
+            "session_block_size": receipt.get("session_block_size"),
+            "metadata": sealed(metadata),
+            "blocks": [
+                sealed(row) if isinstance(row, dict) else {}
+                for row in blocks
+            ],
+        }
     shards = receipt.get("shards")
     if not isinstance(base, dict) or not isinstance(source, dict) or not isinstance(shards, list):
         raise RuntimeError("R2 release receipt sections are invalid")
@@ -726,6 +1128,274 @@ def _release_identity_from_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _verify_local_session_release(
+    *,
+    root: Path,
+    releases_root: Path,
+    receipt_file: Path,
+    receipt: dict[str, Any],
+) -> dict[str, Any]:
+    release_id = _required_sha256(receipt.get("release_id"), "release_id")
+    expected_receipt = releases_root / release_id / "release-receipt.json"
+    if receipt_file != expected_receipt:
+        raise RuntimeError("R2 release receipt path does not match its release_id")
+    if (
+        _sha256_bytes(
+            _canonical_json_bytes(_release_identity_from_receipt(receipt))
+        )
+        != release_id
+    ):
+        raise RuntimeError("R2 release_id does not match the sealed receipt identity")
+    base = receipt.get("base")
+    if not isinstance(base, dict):
+        raise RuntimeError("R2 session release base is invalid")
+    if base.get("schema_version") != 5 or base.get("max_window") != "1y":
+        raise RuntimeError("R2 session release base schema/window is invalid")
+    base_meta = base.get("meta")
+    if not isinstance(base_meta, dict):
+        raise RuntimeError("R2 session release base meta is missing")
+    canonical_meta = _canonical_json_bytes(base_meta)
+    if base.get("meta_canonical_json") != canonical_meta.decode("utf-8"):
+        raise RuntimeError("R2 session release canonical meta is missing or changed")
+    if _sha256_bytes(canonical_meta) != _required_sha256(
+        base.get("meta_sha256"),
+        "R2 base meta SHA-256",
+    ):
+        raise RuntimeError("R2 session release base meta SHA-256 mismatch")
+    if receipt.get("safety") != _session_safety_contract():
+        raise RuntimeError("R2 session release safety contract is missing or changed")
+    universe_count = _required_positive_int(
+        base.get("universe_count"),
+        "R2 universe_count",
+    )
+    if universe_count > MAX_UNIVERSE_COUNT:
+        raise RuntimeError("R2 session release universe exceeds the safety cap")
+    membership_fingerprint = _required_sha256(
+        base.get("membership_fingerprint"),
+        "R2 membership_fingerprint",
+    )
+    ordered_codes_sha256 = _required_sha256(
+        base.get("ordered_codes_sha256"),
+        "R2 ordered_codes_sha256",
+    )
+    block_size = _required_positive_int(
+        receipt.get("session_block_size"),
+        "R2 session_block_size",
+    )
+    block_count = _required_positive_int(
+        receipt.get("block_count"),
+        "R2 block_count",
+    )
+    blocks = receipt.get("blocks")
+    metadata = receipt.get("metadata")
+    if (
+        block_size > MAX_SESSION_BLOCK_SIZE
+        or block_count > MAX_SESSION_BLOCK_COUNT
+        or not isinstance(metadata, dict)
+        or not isinstance(blocks, list)
+        or len(blocks) != block_count
+    ):
+        raise RuntimeError("R2 session block geometry is invalid")
+
+    release_dir = receipt_file.parent
+    entries = list(release_dir.rglob("*"))
+    if any(_is_link_or_junction(path) for path in entries):
+        raise RuntimeError("R2 session release contains a symbolic link or junction")
+    expected_rows = [metadata, *blocks]
+    expected_files = {
+        f"releases/{release_id}/release-receipt.json",
+        *{str(row.get("object_key") or "") for row in expected_rows},
+    }
+    actual_files = {
+        path.relative_to(root).as_posix()
+        for path in entries
+        if path.is_file()
+    }
+    if actual_files != expected_files:
+        raise RuntimeError(
+            "R2 session release file inventory does not match its receipt"
+        )
+
+    def decode_object(row: dict[str, Any], *, expected_key: str) -> dict[str, Any]:
+        object_key = str(row.get("object_key") or "")
+        if object_key != expected_key:
+            raise RuntimeError("R2 session object key is invalid")
+        if (
+            row.get("content_type") != "application/gzip"
+            or row.get("content_encoding") != "identity"
+            or row.get("cache_control") != DEFAULT_CACHE_CONTROL
+        ):
+            raise RuntimeError(f"R2 session object HTTP metadata is invalid: {object_key}")
+        path = root.joinpath(
+            *_safe_relative_parts(object_key, "R2 session object key")
+        )
+        _assert_within(release_dir, path, "R2 session object")
+        if _is_link_or_junction(path) or not path.is_file():
+            raise RuntimeError(f"R2 session object is missing or symbolic: {object_key}")
+        stored = path.read_bytes()
+        if len(stored) != _required_positive_int(
+            row.get("bytes"),
+            "R2 session object bytes",
+        ):
+            raise RuntimeError(f"R2 session object byte count mismatch: {object_key}")
+        expected_hash = _required_sha256(
+            row.get("sha256"),
+            "R2 session object SHA-256",
+        )
+        if _sha256_bytes(stored) != expected_hash:
+            raise RuntimeError(f"R2 session object SHA-256 mismatch: {object_key}")
+        raw = _decompress_gzip_limited(
+            stored,
+            max_bytes=MAX_SHARD_UNCOMPRESSED_BYTES,
+            label=f"R2 session object {object_key}",
+        )
+        if len(raw) != _required_positive_int(
+            row.get("uncompressed_bytes"),
+            "R2 session object uncompressed_bytes",
+        ):
+            raise RuntimeError(
+                f"R2 session object uncompressed byte count mismatch: {object_key}"
+            )
+        if _sha256_bytes(raw) != _required_sha256(
+            row.get("uncompressed_sha256"),
+            "R2 session object uncompressed SHA-256",
+        ):
+            raise RuntimeError(
+                f"R2 session object uncompressed SHA-256 mismatch: {object_key}"
+            )
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"R2 session object JSON is invalid: {object_key}") from exc
+        if not isinstance(value, dict):
+            raise RuntimeError(f"R2 session object must be an object: {object_key}")
+        return value
+
+    metadata_hash = _required_sha256(
+        metadata.get("sha256"),
+        "R2 metadata SHA-256",
+    )
+    metadata_key = (
+        f"releases/{release_id}/simulation/meta-"
+        f"{metadata_hash[:16]}.json.gz"
+    )
+    metadata_payload = decode_object(metadata, expected_key=metadata_key)
+    _validate_shard_source_metadata(metadata_payload, base, metadata_key)
+    codes = metadata_payload.get("codes")
+    symbol_meta = metadata_payload.get("symbol_meta")
+    available_sessions = metadata_payload.get("available_sessions")
+    if (
+        metadata_payload.get("contract_version") != SESSION_METADATA_VERSION
+        or not isinstance(codes, list)
+        or len(codes) != universe_count
+        or len(set(codes)) != universe_count
+        or any(not re.fullmatch(r"[0-9]{6}", str(code)) for code in codes)
+        or not isinstance(symbol_meta, list)
+        or [str(row.get("code") or "") for row in symbol_meta if isinstance(row, dict)]
+        != codes
+        or not isinstance(available_sessions, list)
+        or available_sessions != sorted(set(available_sessions))
+        or any(not re.fullmatch(r"[0-9]{8}", str(value)) for value in available_sessions)
+    ):
+        raise RuntimeError("R2 session metadata payload is invalid")
+    normalized_codes = [str(code) for code in codes]
+    normalized_sessions = [str(value) for value in available_sessions]
+    if (
+        _membership_fingerprint(normalized_codes) != membership_fingerprint
+        or _ordered_codes_sha256(normalized_codes) != ordered_codes_sha256
+        or _sha256_bytes("\n".join(normalized_sessions).encode("ascii"))
+        != _required_sha256(
+            metadata.get("session_calendar_sha256"),
+            "R2 session calendar SHA-256",
+        )
+        or metadata.get("symbol_count") != universe_count
+        or metadata.get("session_count") != len(normalized_sessions)
+    ):
+        raise RuntimeError("R2 session metadata identity is invalid")
+
+    combined_sessions: list[str] = []
+    for index, row in enumerate(blocks):
+        if not isinstance(row, dict) or row.get("index") != index:
+            raise RuntimeError("R2 session block indexes are invalid")
+        expected_hash = _required_sha256(
+            row.get("sha256"),
+            "R2 session block SHA-256",
+        )
+        expected_key = (
+            f"releases/{release_id}/simulation/b-{index:04d}-"
+            f"{row.get('start_date')}-{row.get('end_date')}-"
+            f"{expected_hash[:16]}.json.gz"
+        )
+        payload = decode_object(row, expected_key=expected_key)
+        _validate_shard_source_metadata(payload, base, expected_key)
+        sessions = payload.get("sessions")
+        replay_rows = payload.get("replays")
+        anomaly_rows = payload.get("anomaly_history")
+        if (
+            payload.get("contract_version") != SESSION_BLOCK_VERSION
+            or payload.get("block_index") != index
+            or payload.get("block_count") != block_count
+            or payload.get("codes") != normalized_codes
+            or not isinstance(sessions, list)
+            or sessions != sorted(set(sessions))
+            or len(sessions) != row.get("session_count")
+            or not sessions
+            or len(sessions) > block_size
+            or sessions[0] != row.get("start_date")
+            or sessions[-1] != row.get("end_date")
+            or not isinstance(replay_rows, list)
+            or not isinstance(anomaly_rows, list)
+        ):
+            raise RuntimeError(f"R2 session block payload is invalid: {expected_key}")
+        session_set = set(str(value) for value in sessions)
+        for section_name, section in (
+            ("replays", replay_rows),
+            ("anomaly_history", anomaly_rows),
+        ):
+            section_codes = [
+                str(item.get("code") or "")
+                for item in section
+                if isinstance(item, dict)
+            ]
+            if section_codes != normalized_codes:
+                raise RuntimeError(
+                    f"R2 session block code coverage is invalid: {expected_key}:{section_name}"
+                )
+            if any(
+                not isinstance(item.get("rows"), list)
+                or any(
+                    not isinstance(value, dict)
+                    or str(value.get("date") or "") not in session_set
+                    for value in item.get("rows") or []
+                )
+                for item in section
+            ):
+                raise RuntimeError(
+                    f"R2 session block date boundary is invalid: {expected_key}:{section_name}"
+                )
+            for item in section:
+                row_dates = [str(value.get("date") or "") for value in item["rows"]]
+                if row_dates != sorted(set(row_dates)):
+                    raise RuntimeError(
+                        f"R2 session block row dates are duplicated or unordered: "
+                        f"{expected_key}:{section_name}:{item.get('code')}"
+                    )
+        if row.get("replay_row_count") != sum(
+            len(item["rows"]) for item in replay_rows
+        ) or row.get("anomaly_row_count") != sum(
+            len(item["rows"]) for item in anomaly_rows
+        ):
+            raise RuntimeError(f"R2 session block row counts are invalid: {expected_key}")
+        combined_sessions.extend(str(value) for value in sessions)
+    if combined_sessions != normalized_sessions:
+        raise RuntimeError("R2 session blocks do not cover the calendar exactly")
+    if len(combined_sessions) >= block_size and any(
+        row.get("session_count") != block_size for row in blocks[1:]
+    ):
+        raise RuntimeError("R2 session blocks are not right-aligned to the latest period")
+    return receipt
+
+
 def verify_local_release(*, release_root: Path, receipt_path: Path) -> dict[str, Any]:
     """Verify the receipt, exact file inventory, hashes, and code boundaries."""
     root = release_root.resolve()
@@ -733,6 +1403,16 @@ def verify_local_release(*, release_root: Path, receipt_path: Path) -> dict[str,
     receipt_file, receipt = _load_receipt(release_root, receipt_path)
     if receipt_file.read_bytes() != _receipt_bytes(receipt):
         raise RuntimeError("R2 release receipt is not canonical UTF-8 JSON")
+    if (
+        receipt.get("version") == SESSION_RELEASE_VERSION
+        and receipt.get("delivery") == SESSION_DELIVERY_MODE
+    ):
+        return _verify_local_session_release(
+            root=root,
+            releases_root=releases_root,
+            receipt_file=receipt_file,
+            receipt=receipt,
+        )
     if receipt.get("version") != RELEASE_VERSION or receipt.get("delivery") != DELIVERY_MODE:
         raise RuntimeError("R2 release receipt version/delivery is invalid")
     release_id = _required_sha256(receipt.get("release_id"), "release_id")
@@ -1059,7 +1739,7 @@ def _upload_inventory(
     if not BUCKET_PATTERN.fullmatch(bucket):
         raise RuntimeError("R2 bucket name must be 3-63 lowercase letters, numbers, or hyphens")
     inventory: list[dict[str, Any]] = []
-    for row in receipt.get("shards") or []:
+    for row in _receipt_object_descriptors(receipt):
         if not isinstance(row, dict):
             raise RuntimeError("R2 upload inventory contains an invalid shard descriptor")
         object_key = str(row.get("object_key") or "")
@@ -1068,7 +1748,7 @@ def _upload_inventory(
         _assert_within(release_root.resolve(), local_path, "R2 upload source")
         inventory.append(
             {
-                "kind": "replay-shard",
+                "kind": str(row.get("kind") or "replay-shard"),
                 "bucket": bucket,
                 "object_key": object_key,
                 "local_path": str(local_path),
@@ -1170,7 +1850,17 @@ def _build_parser() -> argparse.ArgumentParser:
     build.add_argument("--manifest", type=Path, required=True)
     build.add_argument("--release-root", type=Path, required=True)
     build.add_argument("--bucket", default="")
+    build.add_argument(
+        "--delivery",
+        choices=(DELIVERY_MODE, SESSION_DELIVERY_MODE),
+        default=DELIVERY_MODE,
+    )
     build.add_argument("--shard-symbol-count", type=int, default=100)
+    build.add_argument(
+        "--session-block-size",
+        type=int,
+        default=DEFAULT_SESSION_BLOCK_SIZE,
+    )
     build.add_argument("--expected-universe-count", type=int)
     build.add_argument("--expected-membership-fingerprint")
     build.add_argument("--dry-run", action="store_true")
@@ -1202,12 +1892,22 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.action == "build":
             descriptor = _load_descriptor(args.manifest.resolve())
-            prepared = prepare_release(
+            prepare = (
+                prepare_session_block_release
+                if args.delivery == SESSION_DELIVERY_MODE
+                else prepare_release
+            )
+            prepare_options = (
+                {"session_block_size": args.session_block_size}
+                if args.delivery == SESSION_DELIVERY_MODE
+                else {"shard_symbol_count": args.shard_symbol_count}
+            )
+            prepared = prepare(
                 data_root=args.data_root.resolve(),
                 descriptor=descriptor,
-                shard_symbol_count=args.shard_symbol_count,
                 expected_universe_count=args.expected_universe_count,
                 expected_membership_fingerprint=args.expected_membership_fingerprint,
+                **prepare_options,
             )
             receipt_path = (
                 args.release_root.resolve()
@@ -1240,7 +1940,10 @@ def main(argv: list[str] | None = None) -> int:
                 "dry_run": bool(args.dry_run),
                 "release_id": prepared.receipt["release_id"],
                 "receipt": str(receipt_path),
-                "shard_count": prepared.receipt["shard_count"],
+                "delivery": prepared.receipt["delivery"],
+                "object_count": len(prepared.objects),
+                "shard_count": prepared.receipt.get("shard_count"),
+                "block_count": prepared.receipt.get("block_count"),
                 "universe_count": prepared.receipt["base"]["universe_count"],
                 "production_upload_blocked": True,
                 "activation_requirement": (
@@ -1259,7 +1962,10 @@ def main(argv: list[str] | None = None) -> int:
                 "ok": True,
                 "action": "verify",
                 "release_id": receipt["release_id"],
-                "shard_count": receipt["shard_count"],
+                "delivery": receipt["delivery"],
+                "object_count": len(_receipt_object_descriptors(receipt)),
+                "shard_count": receipt.get("shard_count"),
+                "block_count": receipt.get("block_count"),
                 "universe_count": receipt["base"]["universe_count"],
             }
         elif args.action == "plan":

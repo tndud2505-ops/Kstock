@@ -202,7 +202,7 @@ def test_both_validated_lanes_apply_atomically() -> None:
     )
 
 
-def test_recent_63_session_selection_applies_with_truthful_runtime_source(
+def test_recent_63_session_selection_is_rejected_as_shadow_only(
     monkeypatch,
 ) -> None:
     report = _recent_harness_report(monkeypatch)
@@ -213,16 +213,13 @@ def test_recent_63_session_selection_applies_with_truthful_runtime_source(
         generated_at="2026-07-31T08:20:00+09:00",
     )
 
-    assert payload["status"] == "recent_window_best_applied"
-    assert payload["selection_contract"] == report["automatic_promotion"][
-        "selection_contract"
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_used"] is True
+    assert "recent_window_selection_shadow_only" in payload[
+        "fallback_reasons"
     ]
-    assert payload["lanes"]["shortterm"]["source"] == (
-        "automatic_recent_63_session_best"
-    )
-    assert payload["lanes"]["longterm"]["source"] == (
-        "automatic_recent_63_session_best"
-    )
+    assert payload["lanes"]["shortterm"]["source"] == "checked_in_default"
+    assert payload["lanes"]["longterm"]["source"] == "checked_in_default"
     validate_runtime_profile(
         payload,
         expected_session_date="2026-07-31",
@@ -423,51 +420,6 @@ def test_recent_window_selection_cannot_replace_retained_longterm_default(
     assert payload["fallback_reasons"] == [
         "recent_window_report_evidence_invalid"
     ]
-
-
-def test_persisted_recent_profile_rejects_nondefault_longterm_lane(
-    monkeypatch,
-) -> None:
-    report = _recent_harness_report(monkeypatch)
-    runtime = build_runtime_profile_from_harness(
-        report,
-        session_date="2026-07-31",
-        generated_at="2026-07-31T08:20:00+09:00",
-    )
-    config = load_premarket_parameter_config()
-    current_longterm = runtime["lanes"]["longterm"]["profile"]
-    substitute = next(
-        profile
-        for profile in build_longterm_search_profiles(config)
-        if profile_fingerprint(profile)
-        != profile_fingerprint(current_longterm)
-    )
-    runtime["lanes"]["longterm"]["profile"] = deepcopy(substitute)
-    runtime["lanes"]["longterm"]["profile_fingerprint"] = (
-        profile_fingerprint(substitute)
-    )
-    shared = build_shared_promotion_metadata(
-        runtime["lanes"]["shortterm"]["profile"],
-        substitute,
-    )
-    runtime.update(shared)
-    for key in (
-        "shared_anomaly_profile_required",
-        "shared_anomaly_profile_fingerprint",
-        "shared_allocation_profile_required",
-        "shared_allocation_profile_fingerprint",
-        "shared_daily_overlay_profile_required",
-        "shared_daily_overlay_profile_fingerprint",
-        "shared_deployment_profile_required",
-        "shared_deployment_profile_fingerprint",
-    ):
-        runtime["atomic_application"][key] = shared[key]
-
-    with pytest.raises(ValueError, match="exact checked-in default"):
-        validate_runtime_profile(
-            runtime,
-            expected_session_date="2026-07-31",
-        )
 
 
 def test_recent_window_selection_without_fallback_improvement_gate_falls_back(
