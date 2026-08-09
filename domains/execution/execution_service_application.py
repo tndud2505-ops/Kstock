@@ -36,13 +36,16 @@ _SELL_REPRICE_REASONS = {
 }
 _MARKET_SELL_HOGA = "03"
 _NON_COUNTING_TRADE_STATUSES = {
+    "BLOCKED",
     "IDEMPOTENCY_KEY_CONFLICT",
     "LIVE_SUBMIT_BLOCKED",
     "NOT_IMPLEMENTED",
+    "ORDER_NOT_AUTHORIZED",
     "ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
     "PREVIEW_BLOCKED",
     "PREVIEW_OK",
     "REJECTED",
+    "RISK_BLOCKED",
 }
 
 
@@ -143,7 +146,7 @@ class ExecutionService:
         self.state_store.save(state)
 
     def _counts_toward_daily_trade_limits(self, row: dict[str, Any]) -> bool:
-        status = str(row.get("status", "")).upper()
+        status = str(row.get("normalized_status") or row.get("status") or "").upper()
         if status in _NON_COUNTING_TRADE_STATUSES:
             return False
         if bool(row.get("fill_pending")):

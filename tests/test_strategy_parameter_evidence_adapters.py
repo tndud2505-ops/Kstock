@@ -259,6 +259,44 @@ def test_public_shortterm_base_adapter_honors_bounded_holding_window(
     assert row["maximum_holding_sessions"] == 2
 
 
+def test_public_shortterm_base_adapter_limits_observations_to_latest_sessions(
+    tmp_path: Path,
+) -> None:
+    def replay(code: str, final_day: int) -> dict:
+        return {
+            "code": code,
+            "rows": [
+                {
+                    "date": f"202601{day:02d}",
+                    "open": 100 + day,
+                    "high": 102 + day,
+                    "low": 99 + day,
+                    "close": 101 + day,
+                    "trade_side": "avoid",
+                }
+                for day in range(1, final_day + 1)
+            ],
+        }
+
+    source = tmp_path / "latest-window.json"
+    source.write_text(
+        json.dumps({"replays": [replay("000001", 5), replay("000002", 4)]}),
+        encoding="utf-8",
+    )
+
+    full = load_shortterm_public_base_observations(source)
+    selected_sessions = sorted({row["session"] for row in full})[-2:]
+    limited = load_shortterm_public_base_observations(
+        source,
+        window_sessions=2,
+    )
+
+    assert limited == [
+        row for row in full if row["session"] in set(selected_sessions)
+    ]
+    assert {row["session"] for row in limited} == set(selected_sessions)
+
+
 def test_public_shortterm_base_adapter_derives_pattern_and_quality_not_rs(
     tmp_path: Path,
 ) -> None:

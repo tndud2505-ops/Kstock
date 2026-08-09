@@ -54,13 +54,22 @@ def summarize_operational_orders(
         or str(row.get("broker_mode") or row.get("mode") or "").strip().lower() == target_mode
     ]
     broker_rows = [row for row in scoped_rows if is_broker_order_record(row)]
+    blocked_attempts = 0
+    for row in scoped_rows:
+        if is_broker_order_record(row):
+            continue
+        try:
+            attempt_count = int(row.get("attempt_count") or 1)
+        except (TypeError, ValueError):
+            attempt_count = 1
+        blocked_attempts += max(1, attempt_count)
     summary = {
         "record_total": len(scoped_rows),
         "broker_order_total": len(broker_rows),
         "filled": 0,
         "pending": 0,
         "rejected_or_failed": 0,
-        "blocked_attempts": len(scoped_rows) - len(broker_rows),
+        "blocked_attempts": blocked_attempts,
     }
     terminal_failures = {"REJECTED", "FAILED", "ERROR", "CANCELLED", "CANCELED", "EXPIRED"}
     for row in broker_rows:
@@ -143,10 +152,11 @@ class OrderStore:
             return True
         return status in _WORKING_STATUSES
 
-    def _pre_submission_key(self, row: dict[str, Any]) -> tuple[str, str, str, str]:
+    def _pre_submission_key(self, row: dict[str, Any]) -> tuple[str, str, str, str, str]:
         status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
         reason = str(row.get("reason") or "").strip()
         return (
+            str(row.get("ts") or "")[:10],
             self._normalize_code(row.get("code")),
             self._normalize_action(row.get("action")),
             status,
@@ -264,7 +274,7 @@ class OrderStore:
         db = self._load()
         rows = db.setdefault("orders", [])
         compacted: list[dict[str, Any]] = []
-        positions: dict[tuple[str, str, str, str], int] = {}
+        positions: dict[tuple[str, str, str, str, str], int] = {}
         merged_rows = 0
         for raw in rows:
             if not isinstance(raw, dict):

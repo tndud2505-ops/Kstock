@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-07
+Last updated: 2026-08-08
 
 ## Purpose
 
@@ -76,6 +76,32 @@ intentional immediate retry after the underlying failure has been fixed.
   parameter artifact, manifest hash, lane fingerprint, and effective weights.
   Numeric weight equality alone is not sufficient evidence of shared origin.
 
+### Private weekly parameter worker
+
+- The Sunday short-term weight search and first-session catch-up are launched
+  by `trading-scheduler` as bounded child workers. The long-lived scheduler
+  does not build the replay input or evaluate the 36 profiles in its own
+  process, so the research RSS is reclaimed when each child exits. Catch-up
+  builds the semantic input in one child before the parent claims the exact
+  evidence fingerprint, then runs the search in a second child only when the
+  coordinator authorizes launch.
+- The child receives only a small runtime environment allowlist. Broker,
+  account, AWS, and Cloudflare credentials are not inherited, and all live
+  execution flags are forced off. This is a process credential boundary, not
+  an OS-user or mount sandbox; the worker still runs as the scheduler's user.
+- A timeout, non-zero exit, malformed result, or failed report leaves the
+  Sunday marker absent or the catch-up state failed and preserves the
+  checked-in fallback path. Weekly parameter calculation never grants order
+  authority.
+- Reference-mode input inspection no longer reparses the replay into expanded
+  observation dictionaries. The recent-window harness materializes only the
+  latest 63 completed sessions, and canonical evidence hashes are streamed
+  without constructing one large JSON string.
+- On the local 946-symbol sealed replay, the complete 36-profile run selected
+  normally at 287.01 MiB peak RSS. This is local engineering evidence, not an
+  AWS 2,000-symbol capacity approval; the archived 2,000-symbol reference
+  remains restoration-only until a separate shadow capacity gate passes.
+
 ## Snapshot Policy
 
 - `cache/latest_scan.json` is the canonical recommendation snapshot.
@@ -111,6 +137,42 @@ intentional immediate retry after the underlying failure has been fixed.
   receipt, and then reruns strict quality validation. Browser decompression and
   JSON parsing occur inside the replay Worker; no symbols or observations are
   removed. Any public artifact still above 24 MiB fails before Wrangler starts.
+- `scripts/public_r2_release.py` verifies the sealed replay and creates
+  deterministic content-addressed gzip shards plus a canonical receipt. It is
+  still local-only. `scripts/upload_public_r2_release.py` is the separate
+  one-shot publisher: every object uses `If-None-Match: *`, then exact
+  `HEAD`/`GET` byte, header, metadata, and SHA-256 verification; the receipt is
+  uploaded last. It has no delete, copy, overwrite, or Pages pointer operation.
+- The APAC Standard bucket `kstock-public-data` and GET/HEAD CORS for
+  `https://kstockclock.com` and `https://www.kstockclock.com` were created on
+  2026-08-08. `data.kstockclock.com` is connected and enabled; Cloudflare
+  ownership and SSL are active. The first sealed 946-symbol release contains
+  ten shards plus its receipt under release ID
+  `4ce9a6b6d2f7e1f52b803dc69ad5404cee2408b807c683e0daf9a01d910f8c0b`.
+  All eleven objects were create-only uploaded, then verified through the
+  anonymous custom domain for exact bytes, headers, and SHA-256; the receipt
+  was written last. The first canary used a secret-protected temporary Worker
+  bound only to this bucket and release prefix because the operator was mobile.
+  Its R2 `put` used `If-None-Match: *`, and the Worker was deleted immediately
+  after verification. Permanent R2 credentials were not copied into the repo,
+  chat, build environment, or trading runtime.
+- Production Pages still uses the existing single replay. The public simulation
+  worker can accept an optional sealed R2
+  receipt, fetch and verify one shard at a time, and restart from the full Pages
+  replay on any shard failure; if both lanes fail, the existing static summary
+  remains available. The current workspace manifest and Cloudflare preview
+  deployment `https://3e202113.kiwom-public-web.pages.dev` contain the verified
+  R2 receipt. Preview browser checks pass through the Pages fallback because
+  bucket CORS intentionally allows only the production origins. Production
+  activation remains a separate clean-source Pages deployment gate.
+- R2 S3 credentials belong only in an ignored copy of
+  `public_r2.env.example`; never add them to `public_pipeline.env`, broker/AWS
+  credential files, build subprocesses, or chat. The one-shot CLI requires
+  that file through `--credential-file`, accepts only its narrow R2 key set,
+  forces EC2 metadata lookup off, and binds `--bucket` to the configured bucket.
+  The producer remains capped at 1,000 symbols, so the archived 2,000-symbol
+  reference is still blocked pending streaming browser support and
+  target-capacity shadow evidence.
 
 ## Kiwoom REST Token Policy
 

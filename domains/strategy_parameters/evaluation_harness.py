@@ -1748,6 +1748,12 @@ def run_recent_window_search(
             "baseline_profile_payload": None,
             "baseline_profile_fingerprint": None,
             "baseline_result": None,
+            "promotion_eligible": False,
+            "baseline_objective": None,
+            "selected_objective": None,
+            "objective_improvement": None,
+            "minimum_objective_improvement": 0.0,
+            "strict_improvement_required": True,
             "evaluated_candidate_count": 0,
             "top_results": [],
             "post_selection_validation_performed": False,
@@ -1791,6 +1797,55 @@ def run_recent_window_search(
         )
     evaluated.sort(key=lambda item: item[0], reverse=True)
     selected = evaluated[0][1]
+    baseline_objective = _number(
+        (baseline_result or {}).get("objective"),
+        math.nan,
+    )
+    selected_objective = _number(
+        selected["result"].get("objective"),
+        math.nan,
+    )
+    objective_improvement = (
+        selected_objective - baseline_objective
+        if math.isfinite(selected_objective)
+        and math.isfinite(baseline_objective)
+        else math.nan
+    )
+    minimum_objective_improvement = 0.0
+    promotion_eligible = bool(
+        math.isfinite(objective_improvement)
+        and objective_improvement > minimum_objective_improvement
+    )
+    promotion_blockers: list[dict[str, Any]] = []
+    if not math.isfinite(objective_improvement):
+        promotion_blockers.append(
+            {
+                "code": "recent_window_fallback_comparison_invalid",
+                "baseline_objective": (
+                    round(baseline_objective, 6)
+                    if math.isfinite(baseline_objective)
+                    else None
+                ),
+                "selected_objective": (
+                    round(selected_objective, 6)
+                    if math.isfinite(selected_objective)
+                    else None
+                ),
+            }
+        )
+    elif not promotion_eligible:
+        promotion_blockers.append(
+            {
+                "code": "recent_window_selected_not_better_than_fallback",
+                "baseline_objective": round(baseline_objective, 6),
+                "selected_objective": round(selected_objective, 6),
+                "objective_improvement": round(objective_improvement, 6),
+                "minimum_objective_improvement": (
+                    minimum_objective_improvement
+                ),
+                "strict_improvement_required": True,
+            }
+        )
     return {
         "status": "selected",
         "selection_mode": "latest_window_best",
@@ -1812,6 +1867,24 @@ def run_recent_window_search(
         "baseline_profile_payload": deepcopy(baseline_profile),
         "baseline_profile_fingerprint": baseline_fingerprint,
         "baseline_result": baseline_result,
+        "promotion_eligible": promotion_eligible,
+        "baseline_objective": (
+            round(baseline_objective, 6)
+            if math.isfinite(baseline_objective)
+            else None
+        ),
+        "selected_objective": (
+            round(selected_objective, 6)
+            if math.isfinite(selected_objective)
+            else None
+        ),
+        "objective_improvement": (
+            round(objective_improvement, 6)
+            if math.isfinite(objective_improvement)
+            else None
+        ),
+        "minimum_objective_improvement": minimum_objective_improvement,
+        "strict_improvement_required": True,
         "evaluated_candidate_count": len(evaluated),
         "top_results": [
             {
@@ -1833,7 +1906,7 @@ def run_recent_window_search(
         "validation_sessions": [],
         "test_sessions": [],
         "consensus_required": False,
-        "blockers": [],
+        "blockers": promotion_blockers,
     }
 
 

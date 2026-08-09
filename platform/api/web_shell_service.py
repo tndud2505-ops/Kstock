@@ -177,13 +177,16 @@ _AUTO_MANAGED_POSITION_ACTIONS = {
 }
 _ACTIVE_GATEWAY_INTENT_BLOCK_TEXT = "active gateway order intent already exists"
 _NON_COUNTING_RUNTIME_ORDER_STATUSES = {
+    "BLOCKED",
     "IDEMPOTENCY_KEY_CONFLICT",
     "LIVE_SUBMIT_BLOCKED",
     "NOT_IMPLEMENTED",
+    "ORDER_NOT_AUTHORIZED",
     "ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
     "PREVIEW_BLOCKED",
     "PREVIEW_OK",
     "REJECTED",
+    "RISK_BLOCKED",
 }
 
 
@@ -11509,7 +11512,7 @@ class WebShellService:
                 if not bool(count_toward_limits(row)):
                     continue
             else:
-                status = str(row.get("status", "")).upper()
+                status = str(row.get("normalized_status") or row.get("status") or "").upper()
                 metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
                 if status in _NON_COUNTING_RUNTIME_ORDER_STATUSES:
                     continue

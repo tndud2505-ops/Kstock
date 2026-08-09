@@ -33,6 +33,29 @@ DEFAULT_ACTIVE_PROFILE_PATH = ROOT / "cache" / "active_trading_parameter_profile
 RECENT_WINDOW_SELECTION_MODE = "latest_63_session_best"
 RECENT_WINDOW_PROFILE_SOURCE = "automatic_recent_63_session_best"
 RECENT_WINDOW_PROFILE_STATUS = "recent_window_best_applied"
+RECENT_WINDOW_PROMOTION_BASELINE = "checked_in_shortterm_default"
+
+
+def _recent_window_selection_contract_valid(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    try:
+        window_sessions = int(value.get("window_sessions") or 0)
+        minimum_improvement = float(
+            value.get("minimum_objective_improvement")
+        )
+    except (TypeError, ValueError):
+        return False
+    return bool(
+        value.get("mode") == RECENT_WINDOW_SELECTION_MODE
+        and window_sessions == 63
+        and value.get("post_selection_validation") is False
+        and value.get("promotion_baseline")
+        == RECENT_WINDOW_PROMOTION_BASELINE
+        and value.get("strict_objective_improvement_required") is True
+        and math.isfinite(minimum_improvement)
+        and minimum_improvement == 0.0
+    )
 
 
 def _canonical_fingerprint(value: Any) -> str:
@@ -497,9 +520,8 @@ def build_runtime_profile_from_harness(
     )
     selection_mode = str((selection_contract or {}).get("mode") or "")
     recent_window_selection = selection_mode == RECENT_WINDOW_SELECTION_MODE
-    if recent_window_selection and (
-        int((selection_contract or {}).get("window_sessions") or 0) != 63
-        or (selection_contract or {}).get("post_selection_validation") is not False
+    if recent_window_selection and not _recent_window_selection_contract_valid(
+        selection_contract
     ):
         return build_checked_in_runtime_profile(
             config=resolved,
@@ -1042,14 +1064,8 @@ def validate_runtime_profile(
         expected_fallback_lanes = []
         expected_atomic_status = "applied"
         expected_selection_contract = payload.get("selection_contract")
-        if not (
-            isinstance(expected_selection_contract, dict)
-            and expected_selection_contract.get("mode")
-            == RECENT_WINDOW_SELECTION_MODE
-            and int(expected_selection_contract.get("window_sessions") or 0)
-            == 63
-            and expected_selection_contract.get("post_selection_validation")
-            is False
+        if not _recent_window_selection_contract_valid(
+            expected_selection_contract
         ):
             raise ValueError(
                 "runtime parameter recent-window selection contract is invalid."

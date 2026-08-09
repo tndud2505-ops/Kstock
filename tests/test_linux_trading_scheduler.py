@@ -158,7 +158,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             marker = scheduler._marker("weekly_parameter_cache", now)
             with mock.patch.object(
                 scheduler,
-                "prepare_weekly_parameter_cache",
+                "_run_weekly_parameter_cache_subprocess",
                 return_value={"ok": False, "status": "failed"},
             ):
                 scheduler._weekly_parameter_cache_tick(now)
@@ -768,42 +768,190 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
     def test_sunday_scheduler_automatically_precomputes_weekly_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
-            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
-            scheduler.harness_input_path.write_text(
-                json.dumps(
-                    {
-                        "shortterm_observations": [],
-                        "longterm_observations": [],
-                    }
-                ),
-                encoding="utf-8",
-            )
             sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
-            rejected = scheduler._rejected_harness_report(
-                now=sunday,
-                reason="test_insufficient_evidence",
-                simulation_status="needs_evidence",
-            )
+            child_result = {
+                "ok": True,
+                "status": "computed",
+                "weekly_search_date": "2026-07-19",
+                "simulation_status": "selected",
+                "input_builder": {"status": "needs_evidence"},
+                "harness_report_path": str(scheduler.harness_report_path),
+                "promotion_artifact_path": str(
+                    scheduler.promotion_artifact_path
+                ),
+            }
+            process = mock.MagicMock()
+            process.communicate.return_value = (json.dumps(child_result), "")
+            process.returncode = 0
 
-            with mock.patch.object(
+            secret_environment = {
+                "KIWOOM_REST_APP_KEY": "broker-key",
+                "KIWOM_REST_APP_SECRET": "broker-secret",
+                "KIWOM_REST_ACCOUNT_NO": "12345678",
+                "CLOUDFLARE_API_TOKEN": "cloudflare-secret",
+                "AWS_ACCESS_KEY_ID": "aws-key",
+                "AWS_SECRET_ACCESS_KEY": "aws-secret",
+            }
+            with mock.patch.dict(
+                os.environ,
+                secret_environment,
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+            ) as input_builder, mock.patch.object(
                 scheduler_module,
                 "run_harness",
-                return_value=rejected,
             ) as run_harness, mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-            ) as http_json:
+            ) as http_json, mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ) as popen:
                 payload = scheduler.run_once(sunday)
 
-            run_harness.assert_called_once()
+            input_builder.assert_not_called()
+            run_harness.assert_not_called()
             http_json.assert_not_called()
+            popen.assert_called_once()
+            process.communicate.assert_called_once_with(timeout=18000.0)
+            command = popen.call_args.args[0]
+            self.assertIn("--prepare-weekly-parameter-cache", command)
+            child_environment = popen.call_args.kwargs["env"]
+            for name in secret_environment:
+                self.assertNotIn(name, child_environment)
+            self.assertEqual(
+                child_environment["KIWOM_LINUX_AUTOTRADE_ENABLED"],
+                "0",
+            )
+            self.assertEqual(
+                child_environment["KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED"],
+                "0",
+            )
             self.assertEqual(
                 payload["last_weekly_parameter_cache"]["status"],
                 "computed",
             )
             self.assertTrue(
+                payload["last_weekly_parameter_cache"]["subprocess"]
+            )
+            self.assertFalse(
+                payload["last_weekly_parameter_cache"]["orders_authorized"]
+            )
+            self.assertTrue(
                 scheduler._marker("weekly_parameter_cache", sunday).is_file()
             )
+
+    def test_sunday_weekly_subprocess_requires_zero_exit_and_valid_json(self) -> None:
+        for stdout, return_code, expected_reason in (
+            (
+                json.dumps({"ok": True, "status": "computed"}),
+                2,
+                "harness subprocess exited 2",
+            ),
+            ("not-json", 0, "harness subprocess result is invalid JSON"),
+        ):
+            with self.subTest(return_code=return_code, stdout=stdout):
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    scheduler = _scheduler(Path(temp_dir))
+                    sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+                    process = mock.MagicMock()
+                    process.communicate.return_value = (stdout, "")
+                    process.returncode = return_code
+
+                    with mock.patch.object(
+                        scheduler_module.subprocess,
+                        "Popen",
+                        return_value=process,
+                    ):
+                        scheduler._weekly_parameter_cache_tick(sunday)
+
+                    result = scheduler.runtime_status[
+                        "last_weekly_parameter_cache"
+                    ]
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["status"], "failed")
+                    self.assertEqual(result["reason"], expected_reason)
+                    self.assertFalse(
+                        scheduler._marker(
+                            "weekly_parameter_cache",
+                            sunday,
+                        ).exists()
+                    )
+
+    def test_sunday_weekly_subprocess_timeout_terminates_then_kills(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            process = mock.MagicMock()
+            process.communicate.side_effect = [
+                scheduler_module.subprocess.TimeoutExpired("harness", 60),
+                scheduler_module.subprocess.TimeoutExpired("harness", 10),
+                ("", ""),
+            ]
+
+            with mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ):
+                scheduler._weekly_parameter_cache_tick(sunday)
+
+            process.terminate.assert_called_once()
+            process.kill.assert_called_once()
+            self.assertEqual(process.communicate.call_count, 3)
+            result = scheduler.runtime_status["last_weekly_parameter_cache"]
+            self.assertFalse(result["ok"])
+            self.assertTrue(result["timed_out"])
+            self.assertEqual(result["reason"], "harness subprocess timed out")
+            self.assertFalse(
+                scheduler._marker("weekly_parameter_cache", sunday).exists()
+            )
+
+    def test_weekly_parameter_worker_exit_code_reflects_result(self) -> None:
+        worker = mock.MagicMock()
+        with mock.patch.object(
+            scheduler_module,
+            "LinuxTradingScheduler",
+            return_value=worker,
+        ), mock.patch("builtins.print"):
+            worker.prepare_weekly_parameter_cache.return_value = {
+                "ok": True,
+                "status": "computed",
+            }
+            self.assertEqual(
+                scheduler_module.main(["--prepare-weekly-parameter-cache"]),
+                0,
+            )
+            worker.prepare_weekly_parameter_cache.return_value = {
+                "ok": False,
+                "status": "failed",
+            }
+            self.assertEqual(
+                scheduler_module.main(["--prepare-weekly-parameter-cache"]),
+                2,
+            )
+
+    def test_weekly_input_worker_builds_without_starting_search(self) -> None:
+        worker = mock.MagicMock()
+        with mock.patch.object(
+            scheduler_module,
+            "LinuxTradingScheduler",
+            return_value=worker,
+        ), mock.patch.object(
+            scheduler_module,
+            "build_and_write_trading_parameter_harness_input",
+            return_value={"status": "needs_evidence"},
+        ) as builder, mock.patch("builtins.print"):
+            self.assertEqual(
+                scheduler_module.main(["--build-weekly-parameter-input"]),
+                0,
+            )
+
+        builder.assert_called_once()
+        worker.prepare_weekly_parameter_cache.assert_not_called()
 
     def test_longterm_open_requires_both_flags_and_uses_only_longterm_endpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1944,7 +2092,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             )
             self.assertIsNone(transition)
 
-    def test_weekly_catchup_launches_one_bounded_read_only_subprocess(self) -> None:
+    def test_weekly_catchup_launches_bounded_read_only_workers(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
@@ -1968,26 +2116,27 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 },
             }
             scheduler.weekly_catchup = coordinator
-            process = mock.MagicMock()
-            process.wait.return_value = 0
-
             with mock.patch.object(
                 scheduler_module,
-                "build_trading_parameter_harness_input",
-                return_value={"status": "ready"},
-            ), mock.patch.object(
+                "build_and_write_trading_parameter_harness_input",
+            ) as parent_builder, mock.patch.object(
                 scheduler,
                 "_current_scheduler_inputs",
                 return_value={"evidence_fingerprint": "e" * 64},
             ), mock.patch.object(
-                scheduler_module.subprocess,
-                "Popen",
-                return_value=process,
-            ) as popen:
+                scheduler,
+                "_run_weekly_parameter_input_subprocess",
+                return_value={"ok": True, "status": "built"},
+            ) as input_worker, mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_cache_subprocess",
+                return_value={"ok": True, "status": "computed"},
+            ) as search_worker:
                 scheduler._weekly_parameter_catchup_tick(now)
 
-            popen.assert_called_once()
-            process.wait.assert_called_once()
+            parent_builder.assert_not_called()
+            input_worker.assert_called_once()
+            search_worker.assert_called_once_with(timeout_seconds=4200.0)
             coordinator.finish.assert_called_once()
             finish_kwargs = coordinator.finish.call_args.kwargs
             self.assertTrue(finish_kwargs["search_succeeded"])
@@ -1997,7 +2146,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 ]
             )
 
-    def test_weekly_catchup_terminates_timed_out_subprocess_and_keeps_fallback(self) -> None:
+    def test_weekly_catchup_keeps_fallback_when_search_worker_times_out(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
@@ -2015,28 +2164,30 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 "fallback_available": True,
             }
             scheduler.weekly_catchup = coordinator
-            process = mock.MagicMock()
-            process.wait.side_effect = [
-                scheduler_module.subprocess.TimeoutExpired("harness", 60),
-                0,
-            ]
-
             with mock.patch.object(
                 scheduler_module,
-                "build_trading_parameter_harness_input",
-                return_value={"status": "ready"},
-            ), mock.patch.object(
+                "build_and_write_trading_parameter_harness_input",
+            ) as parent_builder, mock.patch.object(
                 scheduler,
                 "_current_scheduler_inputs",
                 return_value={"evidence_fingerprint": "e" * 64},
             ), mock.patch.object(
-                scheduler_module.subprocess,
-                "Popen",
-                return_value=process,
+                scheduler,
+                "_run_weekly_parameter_input_subprocess",
+                return_value={"ok": True, "status": "built"},
+            ), mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_cache_subprocess",
+                return_value={
+                    "ok": False,
+                    "status": "failed",
+                    "timed_out": True,
+                    "reason": "harness subprocess timed out",
+                },
             ):
                 scheduler._weekly_parameter_catchup_tick(now)
 
-            process.terminate.assert_called_once()
+            parent_builder.assert_not_called()
             finish_kwargs = coordinator.finish.call_args.kwargs
             self.assertFalse(finish_kwargs["search_succeeded"])
             self.assertEqual(
@@ -2075,22 +2226,10 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ),
         )
 
-    def test_weekly_catchup_reuses_unchanged_semantic_input_without_rewrite_or_launch(self) -> None:
+    def test_weekly_catchup_builds_input_in_child_before_no_launch_decision(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
-            existing = {
-                "generated_at": "2026-08-03T05:39:00+09:00",
-                "status": "needs_evidence",
-                "source": {"fingerprint": "a" * 64},
-            }
-            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
-            scheduler.harness_input_path.write_text(
-                json.dumps(existing),
-                encoding="utf-8",
-            )
-            rebuilt = deepcopy(existing)
-            rebuilt["generated_at"] = "2026-08-03T05:40:00+09:00"
             coordinator = mock.MagicMock()
             coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
             coordinator.claim.return_value = {
@@ -2103,37 +2242,26 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             with mock.patch.object(
                 scheduler_module,
-                "build_trading_parameter_harness_input",
-                return_value=rebuilt,
-            ), mock.patch.object(
-                scheduler_module,
-                "write_json_atomic",
-            ) as writer, mock.patch.object(
-                scheduler_module.subprocess,
-                "Popen",
-            ) as popen:
+                "build_and_write_trading_parameter_harness_input",
+            ) as parent_builder, mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_input_subprocess",
+                return_value={"ok": True, "status": "built"},
+            ) as input_worker, mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_cache_subprocess",
+            ) as search_worker:
                 scheduler._weekly_parameter_catchup_tick(now)
 
-            writer.assert_not_called()
-            popen.assert_not_called()
+            parent_builder.assert_not_called()
+            input_worker.assert_called_once()
+            search_worker.assert_not_called()
             coordinator.claim.assert_called_once()
 
-    def test_weekly_catchup_material_source_change_rewrites_stable_input_identity(self) -> None:
+    def test_weekly_catchup_claim_uses_identity_written_by_input_worker(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
-            existing = {
-                "generated_at": "2026-08-03T05:39:00+09:00",
-                "source": {"fingerprint": "a" * 64},
-            }
-            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
-            scheduler.harness_input_path.write_text(
-                json.dumps(existing),
-                encoding="utf-8",
-            )
-            changed = deepcopy(existing)
-            changed["generated_at"] = "2026-08-03T05:40:00+09:00"
-            changed["source"]["fingerprint"] = "b" * 64
             coordinator = mock.MagicMock()
             coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
             coordinator.claim.return_value = {
@@ -2145,19 +2273,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             with mock.patch.object(
                 scheduler_module,
-                "build_trading_parameter_harness_input",
-                return_value=changed,
+                "build_and_write_trading_parameter_harness_input",
+            ) as parent_builder, mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_input_subprocess",
+                return_value={"ok": True, "status": "built"},
             ), mock.patch.object(
-                scheduler_module,
-                "write_json_atomic",
-            ) as writer, mock.patch.object(
                 scheduler,
                 "_current_scheduler_inputs",
                 return_value={"evidence_fingerprint": "f" * 64},
             ):
                 scheduler._weekly_parameter_catchup_tick(now)
 
-            writer.assert_called_once_with(scheduler.harness_input_path, changed)
+            parent_builder.assert_not_called()
             self.assertEqual(
                 coordinator.claim.call_args.kwargs[
                     "expected_evidence_fingerprint"
@@ -2174,7 +2302,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             with mock.patch.object(
                 scheduler_module,
-                "build_trading_parameter_harness_input",
+                "build_and_write_trading_parameter_harness_input",
             ) as builder, mock.patch.object(
                 scheduler_module.subprocess,
                 "Popen",
@@ -2205,9 +2333,12 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 {"KIWOM_KRX_MARKET_CLOSED_DATES": "20260803"},
             ), mock.patch.object(
                 scheduler_module,
-                "build_trading_parameter_harness_input",
-                return_value={"generated_at": "2026-08-04T05:40:00+09:00"},
-            ) as builder, mock.patch.object(
+                "build_and_write_trading_parameter_harness_input",
+            ) as parent_builder, mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_input_subprocess",
+                return_value={"ok": True, "status": "built"},
+            ) as input_worker, mock.patch.object(
                 scheduler,
                 "_current_scheduler_inputs",
                 return_value={"evidence_fingerprint": "e" * 64},
@@ -2216,7 +2347,8 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                     datetime(2026, 8, 4, 5, 40, tzinfo=KST)
                 )
 
-            builder.assert_called_once()
+            parent_builder.assert_not_called()
+            input_worker.assert_called_once()
             coordinator.claim.assert_called_once()
 
 

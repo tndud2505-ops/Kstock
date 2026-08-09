@@ -175,6 +175,9 @@ def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> N
         "mode": "latest_63_session_best",
         "window_sessions": 63,
         "post_selection_validation": False,
+        "promotion_baseline": "checked_in_shortterm_default",
+        "strict_objective_improvement_required": True,
+        "minimum_objective_improvement": 0.0,
     }
 
     payload = build_runtime_profile_from_harness(
@@ -197,6 +200,26 @@ def test_recent_63_session_selection_applies_with_truthful_runtime_source() -> N
         payload,
         expected_session_date="2026-07-31",
     )
+
+
+def test_recent_window_selection_without_fallback_improvement_gate_falls_back() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    report["automatic_promotion"]["selection_contract"] = {
+        "mode": "latest_63_session_best",
+        "window_sessions": 63,
+        "post_selection_validation": False,
+    }
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert "recent_window_selection_contract_invalid" in payload[
+        "fallback_reasons"
+    ]
 
 
 def test_missing_top_level_shared_required_metadata_falls_back() -> None:

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import gzip
+import hashlib
 import json
 import shutil
 import subprocess
@@ -8,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from domains.recommendation.simulation_service import summarize_shortterm_simulation_base
+from scripts import public_r2_release
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +20,7 @@ PUBLIC_WEB = ROOT / "public-web"
 
 def _base_fixture() -> dict[str, object]:
     codes = ("000001", "000002")
+    membership_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
     symbol_meta = [
         {"code": "000001", "name": "RS 종목", "group_key": "테스트", "rs_score": 80.0},
         {"code": "000002", "name": "차트 종목", "group_key": "테스트", "rs_score": 50.0},
@@ -77,7 +82,7 @@ def _base_fixture() -> dict[str, object]:
             "rs_scoring_version": "group-laggard-follow-pit-v1",
             "universe_id": "public_scan_common_equity_v1",
             "universe_count": 2,
-            "membership_fingerprint": "b" * 64,
+            "membership_fingerprint": membership_fingerprint,
             "membership_mode": "current_core_replayed",
             "selection_mode": "date_local_full_universe",
             "signal_price_cutoff": "close",
@@ -131,6 +136,164 @@ process.stdout.write(JSON.stringify(engine.summarizeShorttermSimulationBase(inpu
         text=True,
         encoding="utf-8",
     )
+    return json.loads(completed.stdout)
+
+
+def _r2_worker_fixture(tmp_path: Path) -> dict[str, object]:
+    base = _base_fixture()
+    data_root = tmp_path / "data"
+    replay_relative = "simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
+    replay_path = data_root / replay_relative
+    replay_path.parent.mkdir(parents=True)
+    raw = json.dumps(base, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+    replay_path.write_bytes(compressed)
+    descriptor = {
+        "path": f"data/{replay_relative}",
+        "bytes": len(compressed),
+        "sha256": hashlib.sha256(compressed).hexdigest(),
+        "schema_version": 5,
+        "base_id": base["base_id"],
+        "membership_fingerprint": base["meta"]["membership_fingerprint"],  # type: ignore[index]
+        "universe_count": 2,
+        "snapshot_scanned_at": base["meta"]["snapshot_scanned_at"],  # type: ignore[index]
+        "replay_count": 2,
+        "encoding": "gzip",
+        "uncompressed_bytes": len(raw),
+    }
+    prepared = public_r2_release.prepare_release(
+        data_root=data_root,
+        descriptor=descriptor,
+        shard_symbol_count=1,
+        expected_universe_count=2,
+        expected_membership_fingerprint=descriptor["membership_fingerprint"],
+    )
+    manifest = {"simulation_replay": {**descriptor, "r2": prepared.receipt}}
+    return {
+        "base": base,
+        "manifest": manifest,
+        "pages_path": f"/{descriptor['path']}",
+        "pages_bytes": base64.b64encode(compressed).decode("ascii"),
+        "shards": {
+            item.relative_path: base64.b64encode(item.content).decode("ascii")
+            for item in prepared.objects
+        },
+    }
+
+
+def _browser_r2_worker_runs(tmp_path: Path) -> dict[str, object]:
+    if not shutil.which("node"):
+        pytest.skip("node is unavailable")
+    fixture = _r2_worker_fixture(tmp_path)
+    output = tmp_path / "compiled-r2"
+    subprocess.run(
+        [
+            "node",
+            str(PUBLIC_WEB / "node_modules" / "typescript" / "bin" / "tsc"),
+            "-p",
+            str(PUBLIC_WEB / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=PUBLIC_WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    static_path = next(output.rglob("staticSimulationBase.js"))
+    worker_path = next(output.rglob("shorttermSimulation.worker.js"))
+    worker_path.write_text(
+        worker_path.read_text(encoding="utf-8")
+        .replace('from "../api/staticSimulationBase"', 'from "../api/staticSimulationBase.js"')
+        .replace('from "./shorttermSimulationEngine"', 'from "./shorttermSimulationEngine.js"'),
+        encoding="utf-8",
+    )
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const staticReplay = await import(process.argv[1]);
+const replayWorker = await import(process.argv[2]);
+let mode = 'valid';
+let activeR2 = 0;
+let maxActiveR2 = 0;
+let r2Fetches = 0;
+let pagesFetches = 0;
+
+globalThis.fetch = async (rawUrl) => {
+  const url = String(rawUrl);
+  if (url === '/data/manifest.json') {
+    const manifest = structuredClone(input.manifest);
+    if (mode === 'invalid-descriptor') manifest.simulation_replay.r2.release_id = '0'.repeat(64);
+    if (mode === 'mutated-meta') manifest.simulation_replay.r2.base.meta.simulation_logic_version = 'tampered';
+    return new Response(JSON.stringify(manifest), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  if (url === input.pages_path) {
+    pagesFetches += 1;
+    return new Response(Buffer.from(input.pages_bytes, 'base64'), { status: 200 });
+  }
+  const prefix = `${staticReplay.STATIC_R2_REPLAY_ORIGIN}/`;
+  if (url.startsWith(prefix)) {
+    r2Fetches += 1;
+    activeR2 += 1;
+    maxActiveR2 = Math.max(maxActiveR2, activeR2);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const key = url.slice(prefix.length);
+    const encoded = input.shards[key];
+    activeR2 -= 1;
+    if (!encoded) return new Response('', { status: 404 });
+    const bytes = Buffer.from(encoded, 'base64');
+    if (mode === 'corrupt-r2' && r2Fetches === 2) bytes[0] ^= 0xff;
+    return new Response(bytes, { status: 200 });
+  }
+  return new Response('', { status: 404 });
+};
+
+async function run(nextMode) {
+  mode = nextMode;
+  activeR2 = 0;
+  maxActiveR2 = 0;
+  r2Fetches = 0;
+  pagesFetches = 0;
+  const source = await staticReplay.fetchStaticShorttermSimulationBase();
+  const base = source ? await replayWorker.decodeReplaySource(source) : null;
+  return {
+    delivery: source?.delivery ?? null,
+    codes: base?.symbol_meta?.map((row) => row.code) ?? [],
+    r2Fetches,
+    pagesFetches,
+    maxActiveR2,
+  };
+}
+
+process.stdout.write(JSON.stringify({
+  valid: await run('valid'),
+  corruptR2: await run('corrupt-r2'),
+  invalidDescriptor: await run('invalid-descriptor'),
+  mutatedMeta: await run('mutated-meta'),
+}));
+"""
+    completed = subprocess.run(
+        [
+            "node",
+            "--experimental-specifier-resolution=node",
+            "--input-type=module",
+            "-e",
+            script,
+            static_path.as_uri(),
+            worker_path.as_uri(),
+        ],
+        input=json.dumps(fixture, ensure_ascii=False),
+        cwd=PUBLIC_WEB,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr)
     return json.loads(completed.stdout)
 
 
@@ -201,3 +364,45 @@ def test_browser_worker_recomputes_when_rs_formula_weights_change(tmp_path: Path
     assert similarity_summary["trade_rows"]
     assert gap_summary["trade_rows"][0]["code"] == "000001"
     assert similarity_summary["trade_rows"][0]["code"] == "000002"
+
+
+def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(tmp_path: Path) -> None:
+    observed = _browser_r2_worker_runs(tmp_path)
+
+    assert observed["valid"] == {
+        "delivery": "r2-sharded-v1",
+        "codes": ["000001", "000002"],
+        "r2Fetches": 2,
+        "pagesFetches": 0,
+        "maxActiveR2": 1,
+    }
+    assert observed["corruptR2"] == {
+        "delivery": "r2-sharded-v1",
+        "codes": ["000001", "000002"],
+        "r2Fetches": 2,
+        "pagesFetches": 1,
+        "maxActiveR2": 1,
+    }
+    assert observed["invalidDescriptor"] == {
+        "delivery": "pages-single-v1",
+        "codes": ["000001", "000002"],
+        "r2Fetches": 0,
+        "pagesFetches": 1,
+        "maxActiveR2": 0,
+    }
+    assert observed["mutatedMeta"] == {
+        "delivery": "pages-single-v1",
+        "codes": ["000001", "000002"],
+        "r2Fetches": 0,
+        "pagesFetches": 1,
+        "maxActiveR2": 0,
+    }
+
+
+def test_simulation_page_enables_summary_after_worker_replay_failure() -> None:
+    source = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(
+        encoding="utf-8",
+    )
+
+    assert "(replayBase === null || staticReplayQuery.isError)" in source
+    assert "const replayUnavailable = replayBase === null || staticReplayQuery.isError;" in source

@@ -98,6 +98,9 @@ def _validated_runtime_profile(
             "mode": "latest_63_session_best",
             "window_sessions": 63,
             "post_selection_validation": False,
+            "promotion_baseline": "checked_in_shortterm_default",
+            "strict_objective_improvement_required": True,
+            "minimum_objective_improvement": 0.0,
         }
     return build_runtime_profile_from_harness(
         {"automatic_promotion": promotion},

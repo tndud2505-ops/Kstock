@@ -702,10 +702,13 @@ def _run_recent_window_weight_harness(
         evaluator=short_evaluator,
         window_sessions=window_sessions,
     )
-    selection_ready = recent.get("status") == "selected"
+    search_completed = recent.get("status") == "selected"
+    promotion_ready = bool(
+        search_completed and recent.get("promotion_eligible") is True
+    )
     shortterm_base = (
         deepcopy(recent["selected_profile_payload"])
-        if selection_ready
+        if promotion_ready
         else build_default_shortterm_profile(config)
     )
     longterm_base = build_default_longterm_profile(config)
@@ -727,6 +730,9 @@ def _run_recent_window_weight_harness(
         "validation_sessions": 0,
         "test_sessions": 0,
         "consensus_required": False,
+        "promotion_baseline": "checked_in_shortterm_default",
+        "strict_objective_improvement_required": True,
+        "minimum_objective_improvement": 0.0,
         "longterm_policy": "checked_in_default_retained",
     }
     recent_sessions = set((recent.get("window") or {}).get("sessions") or [])
@@ -757,15 +763,17 @@ def _run_recent_window_weight_harness(
             "scope": scope,
             "status": (
                 "recent_window_selected"
-                if selection_ready and scope == "shortterm"
+                if promotion_ready and scope == "shortterm"
                 else "checked_in_default_retained"
-                if selection_ready
+                if promotion_ready
                 else "rejected"
             ),
-            "shadow_eligible": selection_ready,
-            "auto_live_allowed": selection_ready,
-            "blockers": [] if selection_ready else selection_blockers,
-            "auto_live_blockers": [] if selection_ready else selection_blockers,
+            "shadow_eligible": search_completed,
+            "auto_live_allowed": promotion_ready,
+            "blockers": [] if promotion_ready else selection_blockers,
+            "auto_live_blockers": (
+                [] if promotion_ready else selection_blockers
+            ),
             "profile_id": str(profile.get("profile_id") or scope),
             "profile_payload": profile,
             "profile_fingerprint": profile_fingerprint,
@@ -862,7 +870,7 @@ def _run_recent_window_weight_harness(
     return {
         "schema_version": 1,
         "generated_at": generated_at,
-        "status": "selected" if selection_ready else "needs_evidence",
+        "status": "selected" if promotion_ready else "needs_evidence",
         "live_apply_allowed": promotion_artifact["live_apply_allowed"],
         "promotion_allowed": promotion_artifact["promotion_allowed"],
         "config_policy_key": config["policy_key"],
@@ -905,7 +913,9 @@ def _run_recent_window_weight_harness(
         },
         "evidence_contract": {
             "shortterm": {
-                "complete": selection_ready,
+                "complete": search_completed,
+                "search_completed": search_completed,
+                "promotion_eligible": promotion_ready,
                 "window_sessions": window_sessions,
             },
             "longterm": {
@@ -923,7 +933,7 @@ def _run_recent_window_weight_harness(
         "parameter_effectiveness": {
             "shortterm": {
                 "status": "bounded_weight_grid_evaluated"
-                if selection_ready
+                if search_completed
                 else "needs_evidence"
             },
             "longterm": {"status": "checked_in_default_retained"},
@@ -939,8 +949,10 @@ def _run_recent_window_weight_harness(
         },
         "shared_allocation": {
             "status": "checked_in_default_retained",
-            "promotion_ready": selection_ready,
-            "promotion_blockers": [] if selection_ready else selection_blockers,
+            "promotion_ready": promotion_ready,
+            "promotion_blockers": (
+                [] if promotion_ready else selection_blockers
+            ),
         },
         "safety": {
             "real_account_touched": False,
@@ -967,6 +979,15 @@ def run_harness(
     long_folds = (
         walk_forward.get("longterm") or walk_forward
     )
+    selection = evaluation.get("selection", {})
+    selection_mode = str(
+        selection.get("mode") or "walk_forward_oos"
+    )
+    shortterm_window_sessions = (
+        max(1, int(selection.get("window_sessions") or 63))
+        if selection_mode == "latest_63_session_best"
+        else None
+    )
     short_observations = _rows(payload, "shortterm_observations")
     if shortterm_base_path is not None:
         if short_observations:
@@ -991,6 +1012,7 @@ def run_harness(
         short_observations = load_shortterm_public_base_observations(
             shortterm_base_path,
             maximum_holding_sessions=maximum_holding_sessions,
+            window_sessions=shortterm_window_sessions,
         )
     long_observations = _rows(payload, "longterm_observations")
     short_account_evidence = _lane_evidence(
@@ -1037,9 +1059,6 @@ def run_harness(
             account_replay_evidence=short_account_evidence,
         )
 
-    selection_mode = str(
-        evaluation.get("selection", {}).get("mode") or "walk_forward_oos"
-    )
     if selection_mode == "latest_63_session_best":
         return _run_recent_window_weight_harness(
             config=config,

@@ -1495,14 +1495,17 @@ class SharedPublicUiContractTest(unittest.TestCase):
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
         for token in (
-            "public-parameter-scope-marks",
-            "public-parameter-scope-mark",
-            "S",
-            "R",
-            "A",
-            "Y",
+            'title="후보 종합점수"',
+            'title="품질 세부 기준"',
+            'title="RS 산식"',
+            'title="공매도·대차 감점"',
+            "public-parameter-info-body",
+            "public-parameter-info-trigger",
+            "실매매·주문에는 적용하지 않습니다.",
         ):
             self.assertIn(token, settings)
+        self.assertNotIn("public-parameter-scope-marks", settings)
+        self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
             (scanner, ("scannerRsRawComponentCount", "scannerAnomalyAppliedCount", "RS 저장 점수 유지", "공매도·대차 감점 미적용")),
             (rs, ("is-applied", "재계산 적용", "저장된 추종점수를 표시합니다")),

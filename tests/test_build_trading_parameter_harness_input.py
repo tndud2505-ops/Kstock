@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import pickle
 from datetime import date, timedelta
 from pathlib import Path
 
+import scripts.build_trading_parameter_harness_input as builder_module
 from domains.strategy_parameters.promotion_policy import canonical_fingerprint
 from scripts.build_trading_parameter_harness_input import (
     _shared_account_replay_evidence_from_path,
@@ -364,6 +366,126 @@ def test_builder_can_reference_shortterm_base_without_embedding_rows(
     assert evidence["shortterm_observations_embedded"] is False
     assert evidence["observation_counts"]["shortterm"] == 2
     assert evidence["observation_counts"]["shortterm_embedded"] == 0
+
+
+def test_builder_reference_mode_skips_observation_adapter_and_preserves_evidence(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    paths = _source_paths(tmp_path)
+    source = json.loads(paths["shortterm_base_path"].read_text(encoding="utf-8"))
+    codes = {row["code"] for row in source["symbol_meta"]}
+    membership_fingerprint = hashlib.sha256(
+        "\n".join(sorted(codes)).encode("utf-8")
+    ).hexdigest()
+    source["meta"]["membership_mode"] = "point_in_time"
+    source["meta"]["membership_fingerprint"] = membership_fingerprint
+    _write_json(paths["shortterm_base_path"], source)
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("reference mode must not build short-term observations")
+
+    monkeypatch.setattr(
+        builder_module,
+        "load_shortterm_public_base_observations",
+        fail_if_called,
+    )
+
+    payload = build_trading_parameter_harness_input(
+        **paths,
+        embed_shortterm_observations=False,
+    )
+
+    assert payload["shortterm_observations"] == []
+    assert payload["builder_evidence"]["observation_counts"] == {
+        "shortterm": 2,
+        "shortterm_embedded": 0,
+        "longterm": 1,
+    }
+    universe = payload["builder_evidence"]["universe"]
+    assert universe["shortterm_code_count"] == 2
+    assert universe["shortterm_observation_code_count"] == 2
+    assert universe["shortterm_membership_valid"] is True
+    assert universe["shortterm_declared_membership_fingerprint"] == (
+        membership_fingerprint
+    )
+    assert universe["shortterm_computed_membership_fingerprint"] == (
+        membership_fingerprint
+    )
+    assert payload["provenance"]["shortterm"]["point_in_time_membership"] is True
+    assert len(
+        payload["provenance"]["shortterm"]["source_artifact_fingerprint"]
+    ) == 64
+
+
+def test_builder_reference_mode_matches_embedded_observation_evidence_for_edge_rows(
+    tmp_path: Path,
+) -> None:
+    paths = _source_paths(tmp_path)
+    source = _shortterm_base(codes=("000001", "000002", "000003"))
+    source["replays"] = [
+        {
+            "code": "000001",
+            "rows": [
+                {"date": "20260103", "close": 0},
+                "not-a-row",
+                {"date": "20260101", "close": 100},
+                {"date": "20260103", "close": 105},
+                {"date": "20260102", "close": float("nan")},
+            ],
+        },
+        {
+            "code": "000001",
+            "rows": [
+                {"date": "20260103", "close": 110},
+                {"date": "20260101", "close": 90},
+                {"date": "20260102", "close": 91},
+            ],
+        },
+        {
+            "code": "000002",
+            "rows": [
+                {"date": "20260102", "close": 0},
+                {"date": "20260101", "close": float("nan")},
+                {"date": "20260103", "close": 100},
+            ],
+        },
+        {
+            "code": "000003",
+            "rows": [
+                {"date": "20260102", "close": 103},
+                {"date": "20260102", "close": 104},
+                {"date": "20260101", "close": 102},
+                17,
+            ],
+        },
+        "not-a-replay",
+        {"code": "000004", "rows": "not-a-list"},
+    ]
+    _write_json(paths["shortterm_base_path"], source)
+
+    embedded = build_trading_parameter_harness_input(**paths)
+    reference = build_trading_parameter_harness_input(
+        **paths,
+        embed_shortterm_observations=False,
+    )
+    embedded_codes = {
+        str(row["code"]) for row in embedded["shortterm_observations"]
+    }
+    inspected_count, inspected_codes = builder_module._inspect_shortterm_observations(
+        source
+    )
+
+    assert len(embedded["shortterm_observations"]) == 5
+    assert embedded_codes == {"000001", "000003"}
+    assert inspected_count == len(embedded["shortterm_observations"])
+    assert inspected_codes == embedded_codes
+    assert reference["builder_evidence"]["observation_counts"]["shortterm"] == (
+        len(embedded["shortterm_observations"])
+    )
+    assert reference["builder_evidence"]["universe"][
+        "shortterm_observation_code_count"
+    ] == len(embedded_codes)
 
 
 def test_builder_blocks_same_count_but_different_shortterm_membership(

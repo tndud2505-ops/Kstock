@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from scripts.verify_kstock_public_site_browser import _classify_replay_requests
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -314,11 +316,58 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'rs_parameter_recompute',
             'replayCount',
             'simulation_worker_recompute',
-            'anomaly_parameter_recompute',
+            'anomaly_info_tooltip',
             'static_replay_network_contract',
+            '--require-r2-primary',
             '"/api/simulation/"',
         ):
             self.assertIn(token, content)
+
+    def test_replay_network_contract_accepts_verified_r2_primary(self) -> None:
+        object_keys = [
+            "releases/release-id/simulation/shortterm-replay-0000-a.json.gz",
+            "releases/release-id/simulation/shortterm-replay-0001-b.json.gz",
+        ]
+        replay = {
+            "path": "data/simulation/shortterm-replay-pages.json.gz",
+            "r2": {"shards": [{"object_key": key} for key in object_keys]},
+        }
+        requests = [f"https://data.kstockclock.com/{key}" for key in object_keys]
+
+        result = _classify_replay_requests(
+            replay=replay,
+            requests=requests,
+            require_r2_primary=True,
+        )
+
+        self.assertEqual(result["delivery"], "r2-sharded-v1")
+        self.assertEqual(result["r2_request_count"], 2)
+        self.assertIsNone(result["pages_replay_request"])
+
+    def test_replay_network_contract_allows_preview_pages_fallback_only_when_not_required(self) -> None:
+        object_key = "releases/release-id/simulation/shortterm-replay-0000-a.json.gz"
+        replay = {
+            "path": "data/simulation/shortterm-replay-pages.json.gz",
+            "r2": {"shards": [{"object_key": object_key}]},
+        }
+        requests = [
+            f"https://data.kstockclock.com/{object_key}",
+            "https://preview.example/data/simulation/shortterm-replay-pages.json.gz",
+        ]
+
+        result = _classify_replay_requests(
+            replay=replay,
+            requests=requests,
+            require_r2_primary=False,
+        )
+        self.assertEqual(result["delivery"], "pages-single-v1-fallback")
+
+        with self.assertRaisesRegex(RuntimeError, "R2 primary delivery was required"):
+            _classify_replay_requests(
+                replay=replay,
+                requests=requests,
+                require_r2_primary=True,
+            )
     def test_public_web_dependency_ensure_script_can_reuse_operator_install(self) -> None:
         content = self._read(ROOT / "scripts" / "ensure_public_web_dependencies.ps1")
 

@@ -26,14 +26,15 @@ elif [[ "$MODE" == "stage-only" ]]; then
   stage_only=1
   SCOPE="private"
 elif [[ "$MODE" == "activate-staged" ]]; then
-  if [[ -n "$SCOPE" || -n "$LIVE_REQUIREMENT" ]]; then
-    echo "Usage: $0 activate-staged" >&2
+  if [[ "$SCOPE" != "--require-live-orders" || -n "$LIVE_REQUIREMENT" ]]; then
+    echo "Usage: $0 activate-staged --require-live-orders" >&2
     exit 2
   fi
+  LIVE_REQUIREMENT="$SCOPE"
   activate_staged=1
   SCOPE="private"
 else
-  echo "Usage: $0 {full [--require-live-orders]|quick {public|private} [--require-live-orders]|stage-only|activate-staged}" >&2
+  echo "Usage: $0 {full [--require-live-orders]|quick {public|private} [--require-live-orders]|stage-only|activate-staged --require-live-orders}" >&2
   exit 2
 fi
 if [[ -n "$LIVE_REQUIREMENT" && "$LIVE_REQUIREMENT" != "--require-live-orders" ]]; then

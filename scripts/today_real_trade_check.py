@@ -170,13 +170,22 @@ def inspect_orders(rows: list[dict[str, Any]]) -> tuple[dict[str, int], list[str
     from domains.execution.order_store_infra import is_broker_order_record
 
     real_orders = [row for row in rows if _is_real_order(row) and is_broker_order_record(row)]
+    blocked_attempts = 0
+    for row in rows:
+        if _is_real_order(row) and is_broker_order_record(row):
+            continue
+        try:
+            attempt_count = int(row.get("attempt_count") or 1)
+        except (TypeError, ValueError):
+            attempt_count = 1
+        blocked_attempts += max(1, attempt_count)
     summary = {
         "total": len(rows),
         "real_total": len(real_orders),
         "filled": 0,
         "pending": 0,
         "rejected_or_failed": 0,
-        "blocked_attempts": len(rows) - len(real_orders),
+        "blocked_attempts": blocked_attempts,
     }
     blockers: list[str] = []
     warnings: list[str] = []

@@ -68,6 +68,19 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn('revision" == "$current_commit"', content)
         self.assertIn('revision" == "$target_commit"', content)
 
+    def test_stage_only_handoff_uses_stage_owned_pause_provenance(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('if [[ "$MODE" == "stage-only" ]]; then', content)
+        self.assertIn(
+            'pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"',
+            content,
+        )
+        self.assertIn('pause_token_prefix="kstock-stage-only-pause-v1"', content)
+        self.assertIn('token="$pause_token_prefix:$target_commit:$stamp"', content)
+
     def test_deploy_harness_releases_owned_transition_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

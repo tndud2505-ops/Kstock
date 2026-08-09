@@ -1,10 +1,23 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-07
+Last updated: 2026-08-08
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-08](2026-08-08.md): Fixed public scanner ordering so active user
+  weights drive the default ranking, and changed gear-panel sliders to apply
+  once after a short idle delay instead of recalculating on every slider step.
+  Isolated weekly parameter input/search work into credential-restricted child
+  workers, reduced a full local 946-symbol/36-profile run to 287.01 MiB peak
+  RSS. Added the fail-closed R2 shard producer, one-shot create-only publisher,
+  and sequential browser consumer; the first 946-symbol canary release was
+  uploaded and verified through `data.kstockclock.com`, while production Pages
+  remained on the single replay pending its clean-source switch. Browser
+  settings remain comparison-only; 2,000-symbol activation, broker, order,
+  risk, and autotrade behavior were not enabled or changed. Public-web
+  typecheck and production build passed against the then-fresh snapshot.
 
 - [2026-08-07](2026-08-07.md): Stopped prior public-pipeline failures from
   overriding the explicit no-run-on-restart policy, added bounded Docker image
@@ -447,3 +460,5 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-31.md`
 - `docs/daily_history/2026-08-01.md`
 - `docs/daily_history/2026-08-06.md`
+- `docs/daily_history/2026-08-08.md`
+- `docs/daily_history/2026-08-07.md`

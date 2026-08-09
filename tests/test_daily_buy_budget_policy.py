@@ -211,6 +211,14 @@ def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget() -> None
             "submitted_price": 100_000,
             "broker_mode": "real",
         },
+        {
+            "ts": "2026-07-30T09:42:00+09:00",
+            "action": "BUY",
+            "status": "BLOCKED",
+            "qty": 10,
+            "submitted_price": 100_000,
+            "broker_mode": "real",
+        },
     ]
 
     usage = daily_buy_budget_usage_today(rows, now=NOW)

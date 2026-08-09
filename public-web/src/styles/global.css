@@ -994,27 +994,6 @@ select {
   min-width: 0;
 }
 
-.public-parameter-scope-marks {
-  display: inline-flex !important;
-  align-items: center;
-  gap: 0.2rem !important;
-  flex: 0 0 auto;
-}
-
-.public-parameter-scope-mark {
-  display: inline-grid !important;
-  place-items: center;
-  width: 1.28rem;
-  height: 1.28rem;
-  border: 1px solid var(--trading-icon-line);
-  border-radius: 5px;
-  background: var(--trading-icon-soft);
-  color: #5f63de;
-  font-size: 0.62rem;
-  font-weight: 900;
-  line-height: 1;
-}
-
 .public-parameter-group summary strong {
   color: var(--text);
   font-size: 0.8rem;
@@ -1040,6 +1019,18 @@ select {
   display: grid;
   gap: 0.7rem;
   padding: 0.2rem 0 0.8rem;
+}
+
+.public-parameter-info-body {
+  display: grid;
+  gap: 0.38rem;
+  padding: 0.1rem 0 0.15rem;
+}
+
+.public-parameter-info-trigger {
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 750;
 }
 
 .public-parameter-slider {
@@ -1076,6 +1067,13 @@ select {
   align-items: end;
   padding-top: 0.7rem;
   border-top: 1px solid var(--line);
+}
+
+.public-parameter-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.2rem;
 }
 
 .public-parameter-settings-footer span {
@@ -14994,13 +14992,150 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 @media (max-width: 720px) {
-  .public-parameter-scope-mark {
-    width: 1.2rem;
-    height: 1.2rem;
-    font-size: 0.58rem;
-  }
-
   .public-shell .rs-section-label {
     min-height: 1.9rem;
+  }
+}
+
+/* Final mobile pass: keep the public research screens readable at touch width. */
+.rs-mobile-sort-controls {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .public-info-hint {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .public-info-tooltip {
+    width: min(20rem, calc(100vw - 1.5rem));
+    max-height: min(14rem, calc(100dvh - 2rem));
+    padding: 0.65rem 0.72rem;
+    font-size: 0.75rem;
+    line-height: 1.42;
+  }
+
+  .rs-mobile-sort-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: end;
+    margin: 0.5rem 0 0.75rem;
+  }
+
+  .rs-mobile-sort-controls label {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .rs-mobile-sort-controls label > span {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .rs-mobile-sort-controls select,
+  .rs-mobile-sort-controls button {
+    min-height: 44px;
+    min-width: 0;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 800;
+  }
+
+  .rs-mobile-sort-controls button {
+    align-self: end;
+    white-space: nowrap;
+  }
+
+  .rs-mobile-group-row {
+    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(3.2rem, auto));
+    grid-template-rows: auto auto;
+    align-items: center;
+  }
+
+  .rs-mobile-group-row > .rs-mobile-primary {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .rs-mobile-group-row > .rs-mobile-metric {
+    min-width: 3.2rem;
+  }
+
+  .rs-mobile-metric .public-info-hint,
+  .rs-mobile-context .public-info-hint,
+  .anomaly-mobile-risk-summary .public-info-hint,
+  .anomaly-observation-list .public-info-hint {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .industry-trend-tabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    margin-inline: -0.15rem;
+    padding-inline: 0.15rem 0.35rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .industry-trend-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .industry-trend-tabs button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .industry-return-flow,
+  .industry-return-flow-svg {
+    width: 100%;
+  }
+
+  .industry-helper-row-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem 0.6rem;
+  }
+
+  .longterm-selected-flow-chart {
+    height: 5rem;
+  }
+
+  .anomaly-mobile-risk-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .public-side-rail {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem 0.4rem;
+    max-width: 100%;
+    margin-inline: -0.25rem;
+    padding-inline: 0.25rem;
+    overflow: visible;
+  }
+
+  .public-side-rail a {
+    min-width: 0;
+    min-height: 3.35rem;
+  }
+
+  .public-shell {
+    overflow-x: clip;
   }
 }

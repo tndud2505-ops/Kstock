@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -266,6 +267,49 @@ def _membership_fingerprint(codes: set[str]) -> str:
     return hashlib.sha256("\n".join(sorted(codes)).encode("utf-8")).hexdigest()
 
 
+def _inspect_shortterm_observations(
+    payload: dict[str, Any],
+) -> tuple[int, set[str]]:
+    replays = payload.get("replays")
+    if not isinstance(replays, list):
+        raise ValueError("shortterm simulation base must contain replays.")
+    observation_count = 0
+    observation_codes: set[str] = set()
+    for replay in replays:
+        if not isinstance(replay, dict) or not isinstance(
+            replay.get("rows"),
+            list,
+        ):
+            continue
+        code = str(replay.get("code") or "").strip()
+        if not code:
+            continue
+        valid_close_count = 0
+        last_date: str | None = None
+        last_close_valid = False
+        for row in replay["rows"]:
+            if not isinstance(row, dict):
+                continue
+            try:
+                close = float(row.get("close"))
+            except (TypeError, ValueError):
+                close = None
+            close_valid = bool(
+                close is not None and math.isfinite(close) and close > 0.0
+            )
+            if close_valid:
+                valid_close_count += 1
+            row_date = str(row.get("date") or "")
+            if last_date is None or row_date >= last_date:
+                last_date = row_date
+                last_close_valid = close_valid
+        replay_observation_count = valid_close_count - int(last_close_valid)
+        if replay_observation_count > 0:
+            observation_count += replay_observation_count
+            observation_codes.add(code)
+    return observation_count, observation_codes
+
+
 def _account_source_diagnostic(
     *,
     orders_payload: dict[str, Any] | None,
@@ -399,9 +443,34 @@ def build_trading_parameter_harness_input(
     blockers: list[dict[str, Any]] = []
 
     shortterm_payload = _read_json_object(shortterm_path)
+    shortterm_source_readable = shortterm_payload is not None
+    short_meta = (
+        shortterm_payload.get("meta")
+        if isinstance(shortterm_payload, dict)
+        and isinstance(shortterm_payload.get("meta"), dict)
+        else {}
+    )
+    short_codes = _source_codes(shortterm_payload)
+    short_replay_codes = _row_codes(shortterm_payload, "replays")
     shortterm_observations: list[dict[str, Any]] = []
+    shortterm_observation_count = 0
+    shortterm_observation_codes: set[str] = set()
     if shortterm_payload is None:
         blockers.append({"scope": "shortterm", "code": "shortterm_source_unreadable"})
+    elif not embed_shortterm_observations:
+        try:
+            (
+                shortterm_observation_count,
+                shortterm_observation_codes,
+            ) = _inspect_shortterm_observations(shortterm_payload)
+        except (ValueError, TypeError) as exc:
+            blockers.append(
+                {
+                    "scope": "shortterm",
+                    "code": "shortterm_adapter_failed",
+                    "detail": type(exc).__name__,
+                }
+            )
     else:
         config = load_premarket_parameter_config()
         research_contract = (
@@ -431,7 +500,14 @@ def build_trading_parameter_harness_input(
                     "detail": type(exc).__name__,
                 }
             )
-    if not shortterm_observations:
+        shortterm_observation_count = len(shortterm_observations)
+        shortterm_observation_codes = {
+            str(row.get("code") or "")
+            for row in shortterm_observations
+            if str(row.get("code") or "")
+        }
+    shortterm_payload = None
+    if shortterm_observation_count == 0:
         blockers.append(
             {"scope": "shortterm", "code": "shortterm_observations_unavailable"}
         )
@@ -505,14 +581,6 @@ def build_trading_parameter_harness_input(
             }
         )
 
-    short_meta = (
-        shortterm_payload.get("meta")
-        if isinstance(shortterm_payload, dict)
-        and isinstance(shortterm_payload.get("meta"), dict)
-        else {}
-    )
-    short_codes = _source_codes(shortterm_payload)
-    short_replay_codes = _row_codes(shortterm_payload, "replays")
     computed_short_membership_fingerprint = _membership_fingerprint(short_codes)
     declared_short_membership_fingerprint = str(
         short_meta.get("membership_fingerprint") or ""
@@ -523,7 +591,7 @@ def build_trading_parameter_harness_input(
         and declared_short_membership_fingerprint
         == computed_short_membership_fingerprint
     )
-    if shortterm_payload is not None and not short_membership_valid:
+    if shortterm_source_readable and not short_membership_valid:
         blockers.append(
             {
                 "scope": "shortterm",
@@ -631,17 +699,13 @@ def build_trading_parameter_harness_input(
                     computed_short_membership_fingerprint
                 ),
                 "shortterm_observation_code_count": len(
-                    {
-                        str(row.get("code") or "")
-                        for row in shortterm_observations
-                        if str(row.get("code") or "")
-                    }
+                    shortterm_observation_codes
                 ),
                 "longterm_code_count": len(long_codes),
                 "common_observation_code_count": len(short_codes & long_codes),
             },
             "observation_counts": {
-                "shortterm": len(shortterm_observations),
+                "shortterm": shortterm_observation_count,
                 "shortterm_embedded": len(embedded_shortterm_observations),
                 "longterm": len(longterm_observations),
             },

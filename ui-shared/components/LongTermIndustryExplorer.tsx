@@ -683,7 +683,7 @@ export function LongTermIndustryExplorer({
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
   const [industryPageIndex, setIndustryPageIndex] = useState(0);
   const activeSelectedIndustryRow = selectedIndustry ? rows.find((row) => row.groupKey === selectedIndustry) : null;
-  const effectiveSelectedIndustryRow = activeSelectedIndustryRow || rows[0] || null;
+  const effectiveSelectedIndustryRow = activeSelectedIndustryRow || (autoSelectFirst ? rows[0] : null) || null;
   const effectiveSelectedIndustry = effectiveSelectedIndustryRow?.groupKey || null;
   const industryPages = chunkItems(rows, INDUSTRY_ROW_PAGE_SIZE);
   const selectedRowIndex = selectedIndustry ? rows.findIndex((row) => row.groupKey === selectedIndustry) : -1;

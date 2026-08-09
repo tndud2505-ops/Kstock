@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-08-07
+Last rechecked: 2026-08-08
 
 This folder holds human-facing communication artifacts for KIWOM.
 
@@ -45,7 +45,8 @@ These are the current operator-facing communication entrypoints:
   - audience: operator / reviewer / future maintainer
   - role: canonical whole-system handbook for server lifecycle, data
     collection and recovery, static deployment, short- and long-term trading
-    logic, scoring, safety gates, and 43 normal/failure/recovery scenarios
+    logic, scoring, weekly-research process isolation, R2 migration boundaries,
+    safety gates, and 43 normal/failure/recovery scenarios
 - `kiwom-trading-review-agent-guide.html`
   - audience: operator / reviewer
   - role: current trading-review workflow explainer

@@ -45,10 +45,8 @@ const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, qualit
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
 
 const RANGE_PRESET_CONFIG = [
-  { key: "1m", label: "1M", span: 20 },
-  { key: "3m", label: "3M", span: 60 },
-  { key: "6m", label: "6M", span: 120 },
-  { key: "all", label: "전체", span: null },
+  { key: "1m", label: "최근 1개월", span: 20 },
+  { key: "all", label: "전체 기간", span: null },
 ] as const;
 
 function normalizeWeightMap<T extends Record<string, number>>(weights: T): T {
@@ -582,16 +580,17 @@ export function SimulationPage() {
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
     enabled:
       !replayBaseQuery.isPending
-      && replayBase === null
+      && (replayBase === null || staticReplayQuery.isError)
       && scoreRevision > 0
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
   });
 
   const data = staticReplayQuery.data ?? summaryQuery.data;
-  const isStaticFallback = PUBLIC_API_IS_STATIC_ONLY && replayBase === null && data !== undefined;
+  const replayUnavailable = replayBase === null || staticReplayQuery.isError;
+  const isStaticFallback = PUBLIC_API_IS_STATIC_ONLY && replayUnavailable && data !== undefined;
   const controlsDisabled = (
-    (PUBLIC_API_IS_STATIC_ONLY && replayBase === null)
+    (PUBLIC_API_IS_STATIC_ONLY && replayUnavailable)
     || (replayBase !== null && !staticReplayQuery.data)
   );
   const safeTopNMin = data?.filters.top_n_min ?? 1;
@@ -604,6 +603,11 @@ export function SimulationPage() {
   const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";
   const activeModelSummary = data?.models.recommendation_lifecycle ?? null;
   const scoreSummaryText = `RS ${Math.round(normalizedMainWeights.rs)} / 차트 ${Math.round(normalizedMainWeights.chart)} / 품질 ${Math.round(normalizedMainWeights.quality)}`;
+  const anomalyInfoDetail = isStaticFallback
+    ? "공매도·대차는 이 배포본의 결과에 재계산되지 않습니다. 종목 화면에서 원자료와 적용 감점을 확인할 수 있습니다."
+    : data?.methodology.anomaly_history_mode === "derived_unverified_scored"
+      ? "당일·최근 5거래일·최근 20거래일 공매도 흐름과 대차잔고 변화를 참고한 연구용 방어적 감점입니다. 실매매·주문에는 적용하지 않습니다."
+      : "공매도·대차 과거 이력 없음 · 감점 미적용. 종목 정보에서 원자료 상태를 확인할 수 있습니다.";
   const isScoreRecomputing =
     draftScoreSignature !== committedScoreSignature ||
     staticReplayQuery.isFetching || summaryQuery.isFetching;
@@ -683,20 +687,27 @@ export function SimulationPage() {
   }, [dateOptions.length, draftEndIndex, draftStartIndex]);
   const rangePresets = useMemo(() => {
     if (!dateOptions.length) return [];
+    const safeDraftEndIndex = Math.min(draftEndIndex, Math.max(dateOptions.length - 1, 0));
+    const seen = new Set<string>();
     return RANGE_PRESET_CONFIG.map((preset) => {
       if (preset.span === null) {
         return {
           ...preset,
           startIndex: 0,
-          endIndex: draftEndIndex,
+          endIndex: safeDraftEndIndex,
         };
       }
-      const appliedSpan = Math.min(preset.span, draftEndIndex + 1);
+      const appliedSpan = Math.min(preset.span, safeDraftEndIndex + 1);
       return {
         ...preset,
-        startIndex: Math.max(0, draftEndIndex - (appliedSpan - 1)),
-        endIndex: draftEndIndex,
+        startIndex: Math.max(0, safeDraftEndIndex - (appliedSpan - 1)),
+        endIndex: safeDraftEndIndex,
       };
+    }).filter((preset) => {
+      const signature = `${preset.startIndex}:${preset.endIndex}`;
+      if (seen.has(signature)) return false;
+      seen.add(signature);
+      return true;
     });
   }, [dateOptions.length, draftEndIndex]);
 
@@ -812,13 +823,13 @@ export function SimulationPage() {
           <h1>종목검색 시뮬레이션</h1>
           {snapshotSummary ? (
             <p className="simulation-v2-title-meta workspace-context-stamp">
-              {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 · ${formatNumber(minTotalScore, 0)}점 이상`}
+              {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개`}
             </p>
           ) : null}
           <p className="simulation-v2-title-meta simulation-v2-boundary">
             <PublicInfoHint
-              label="시뮬레이션 기준"
-              detail="화면의 점수와 공매도·대차 설정은 공개 연구용 결과에만 적용합니다. 실매매·주문 설정은 바뀌지 않습니다."
+              label="공매도·대차 감점"
+              detail={anomalyInfoDetail}
             >
               <span>연구용 · 실매매 미적용</span>
             </PublicInfoHint>
@@ -857,25 +868,6 @@ export function SimulationPage() {
                     }}
                   />
                 </label>
-
-                <label>
-                  <span>최소 점수</span>
-                  <input
-                    type="number"
-                    min={safeMinTotalScoreMin}
-                    max={safeMinTotalScoreMax}
-                    step={1}
-                    disabled={controlsDisabled}
-                    value={draftMinTotalScore}
-                    onChange={(event) => setDraftMinTotalScore(event.target.value)}
-                    onBlur={(event) => commitMinTotalScore(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        commitMinTotalScore((event.target as HTMLInputElement).value);
-                      }
-                    }}
-                  />
-                </label>
               </div>
 
               <details
@@ -904,30 +896,10 @@ export function SimulationPage() {
                     <div className="simulation-v2-slider-group is-compact">
                       <div className="simulation-v2-score-note">품질 세부 기준 · ATR {Math.round(normalizedQualityWeights.atr)} / 20일선 {Math.round(normalizedQualityWeights.gap20)} / 60일선 {Math.round(normalizedQualityWeights.gap60)} / 거래량 {Math.round(normalizedQualityWeights.vol_ratio)}</div>
                     </div>
-                    <section className="anomaly-simulation-settings" aria-labelledby="anomaly-simulation-settings-title">
-                      <div className="anomaly-simulation-settings-heading">
-                        <PublicInfoHint label="공매도·대차 설정" detail="종목검색과 공매도 화면에서 공유하는 연구용 감점 설정입니다. 실매매에는 적용하지 않습니다.">
-                          <strong id="anomaly-simulation-settings-title">공매도·대차</strong>
-                        </PublicInfoHint>
-                      </div>
-                      <p className="simulation-v2-score-note">
-                        상단 ‘기준 설정’에서 변경합니다. 최대 감점 {formatNumber(committedAnomalySettings.maxPenalty, 1)}점.
-                      </p>
-                      {isStaticFallback ? (
-                        <p className="simulation-v2-score-note is-warning">
-                          이 배포본에는 재계산 원본이 없어 공매도·대차 감점 설정을 결과에 적용할 수 없습니다.
-                        </p>
-                      ) : null}
-                      {data?.methodology.anomaly_history_mode !== "derived_unverified_scored" ? (
-                        <p className="simulation-v2-score-note is-warning">
-                          공매도·대차 과거 이력 없음 · 감점 미적용
-                        </p>
-                      ) : null}
-                    </section>
                   </div>
 
                   <div className="scanner-user-score-actions">
-                    <span>공매도·대차 설정은 연구용 방어적 감점이며 실매매에는 적용하지 않습니다.</span>
+                    <span>점수 가중치만 이 브라우저에서 비교값으로 바뀝니다. 실매매·주문 설정은 바뀌지 않습니다.</span>
                   </div>
                 </div>
               </details>

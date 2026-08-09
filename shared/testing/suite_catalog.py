@@ -95,6 +95,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_anomaly_contract",
         "test_public_api_contract",
         "test_public_parameter_defaults_contract",
+        "test_public_r2_release",
         "test_public_simulation_worker_parity",
         "test_public_static_release_receipt",
         "test_public_static_export_contract",

@@ -588,16 +588,15 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     assert "각 그룹 합계는 100%로 자동 조정됩니다." in common_settings
 
     for token in (
-        "PARAMETER_SCOPES",
-        "scannerSimulation",
-        "scannerRsSimulation",
-        "scannerAnomalySimulation",
-        'aria-label={`적용 화면:',
+        "public-parameter-info-body",
+        "public-parameter-info-trigger",
         "RS 원자료가 있으면 재계산하고",
         "공매도·대차 관측값이 있으면 감점을 적용하고",
+        "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
         assert token in common_settings
+    assert "PARAMETER_SCOPES" not in common_settings
 
 
 def test_public_parameter_changes_reach_every_affected_screen_and_simulation_query() -> None:

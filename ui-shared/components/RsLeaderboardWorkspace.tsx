@@ -33,6 +33,18 @@ type RsGroupSortKey = "industry" | "stock" | "rs" | "gap" | "similarity" | "memb
 type RsMemberSortKey = "name" | "rs" | "gap" | "similarity";
 type RsSortDirection = "asc" | "desc";
 
+function groupSortDirectionLabels(sortKey: RsGroupSortKey, direction: RsSortDirection) {
+  const textSort = sortKey === "industry" || sortKey === "stock";
+  if (textSort) {
+    return direction === "desc"
+      ? { current: "역순", action: "가나다순으로 변경" }
+      : { current: "가나다순", action: "역순으로 변경" };
+  }
+  return direction === "desc"
+    ? { current: "높은 순", action: "오름차순으로 변경" }
+    : { current: "낮은 순", action: "내림차순으로 변경" };
+}
+
 function compareOptionalNumber(
   left: number | null | undefined,
   right: number | null | undefined,
@@ -299,7 +311,7 @@ export function RsLeaderboardWorkspace({
       item.members.some((member) => normalizeSearch(member.name).includes(normalizedSearch) || normalizeSearch(member.code).includes(normalizedSearch))
     );
   }), groupSortKey, groupSortDirection);
-  const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? filteredGroups[0] ?? null;
+  const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? null;
   const scannedAt = rows[0]?.scanned_at || snapshotMeta?.scanned_at || null;
   const selectedMembers = useMemo(
     () => selectedGroup ? sortRsMembers(selectedGroup.members, memberSortKey, memberSortDirection) : [],
@@ -312,8 +324,13 @@ export function RsLeaderboardWorkspace({
       setSelectedGroupKey(null);
       return;
     }
-    if (!selectedGroupKey || !filteredGroups.some((item) => item.groupKey === selectedGroupKey)) {
+    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
+    if (!selectedGroupKey && !isMobileViewport) {
       setSelectedGroupKey(filteredGroups[0].groupKey);
+      return;
+    }
+    if (selectedGroupKey && !filteredGroups.some((item) => item.groupKey === selectedGroupKey)) {
+      setSelectedGroupKey(null);
     }
   }, [filteredGroups, selectedGroupKey]);
 
@@ -342,6 +359,8 @@ export function RsLeaderboardWorkspace({
     setMemberSortKey(nextKey);
     setMemberSortDirection(nextKey === "name" ? "asc" : "desc");
   }
+
+  const groupSortLabels = groupSortDirectionLabels(groupSortKey, groupSortDirection);
 
   const rsSettingsPanel = (
     <details
@@ -441,6 +460,31 @@ export function RsLeaderboardWorkspace({
             {rsDataStatus}
           </>
         )}
+
+        <div className="rs-mobile-sort-controls" aria-label="RS 업종 정렬">
+          <label>
+            <span>정렬 기준</span>
+            <select
+              value={groupSortKey}
+              aria-label="RS 업종 정렬 기준"
+              onChange={(event) => handleGroupSort(event.target.value as RsGroupSortKey)}
+            >
+              <option value="rs">추종점수</option>
+              <option value="gap">격차</option>
+              <option value="similarity">상관</option>
+              <option value="memberCount">종목 수</option>
+              <option value="industry">업종명</option>
+              <option value="stock">대표 종목</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            aria-label={groupSortLabels.action}
+            onClick={() => setGroupSortDirection((current) => (current === "desc" ? "asc" : "desc"))}
+          >
+            {groupSortLabels.current}
+          </button>
+        </div>
 
         {!filteredGroups.length ? (
           <div className="rs-empty-block">검색 조건에 맞는 업종이나 종목이 없습니다.</div>

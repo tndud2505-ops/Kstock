@@ -90,7 +90,7 @@ current_commit="$(git rev-parse HEAD)"
   echo "Source handoff refused: current HEAD is invalid." >&2
   exit 1
 }
-for service in trading-api trading-scheduler; do
+for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
   container="$(docker compose ps -q "$service")"
   [[ -n "$container" ]] || {
     echo "Source handoff refused: $service is not running." >&2
@@ -120,7 +120,13 @@ git diff --quiet "$current_commit" "$target_commit" -- public-web/public/data ||
 }
 
 pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
-pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
+if [[ "$MODE" == "stage-only" ]]; then
+  pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"
+  pause_token_prefix="kstock-stage-only-pause-v1"
+else
+  pause_marker="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
+  pause_token_prefix="kstock-deploy-pause-v1"
+fi
 durable_brake="$PROJECT_ROOT/tmp/live_new_buys.paused"
 [[ ! -e "$pause_path" && ! -e "$pause_marker" && ! -e "$durable_brake" ]] || {
   echo "Source handoff refused: a manual or prior deployment brake already exists." >&2
@@ -133,7 +139,7 @@ install -d -m 700 "$handoff_dir"
 install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
 printf '%s\n' "$current_commit" >"$handoff_dir/previous-commit"
 printf '%s\n' "$target_commit" >"$handoff_dir/target-commit"
-token="kstock-deploy-pause-v1:$target_commit:$stamp"
+token="$pause_token_prefix:$target_commit:$stamp"
 printf '%s\n' "$token" >"$handoff_dir/pause-token"
 install -m 600 "$handoff_dir/pause-token" "$pause_path"
 install -m 600 "$handoff_dir/pause-token" "$pause_marker"

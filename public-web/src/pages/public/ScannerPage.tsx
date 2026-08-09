@@ -723,6 +723,19 @@ export function ScannerPage() {
   const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty"] as SortKey[], [includeUserScore]);
 
   useEffect(() => {
+    // Keep the default scanner order aligned with the active score basis.
+    if (userScore.customActive && sortBy === "total_score") {
+      setSortBy("user_score");
+      setSortDirection("desc");
+      return;
+    }
+    if (!userScore.customActive && sortBy === "user_score") {
+      setSortBy("total_score");
+      setSortDirection("desc");
+    }
+  }, [sortBy, userScore.customActive]);
+
+  useEffect(() => {
     const currentSearch = searchParams.toString();
     if (currentSearch === lastSyncedSearchRef.current) return;
 

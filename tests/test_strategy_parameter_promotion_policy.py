@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -12,6 +13,23 @@ from domains.strategy_parameters.promotion_policy import (
     evaluate_lane_promotion,
     write_json_atomic,
 )
+
+
+def test_canonical_fingerprint_matches_compact_json_bytes() -> None:
+    payload = {
+        "한글": [3, {"z": False, "a": None}],
+        "ascii": "value",
+    }
+    expected = hashlib.sha256(
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+    assert canonical_fingerprint(payload) == expected
 
 
 def _walk_forward(

@@ -17,6 +17,7 @@ import {
 import {
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
+  normalizeWeightMap,
   rebalanceWeightMap,
   readSharedUserScoreState,
   writeSharedUserScoreState,
@@ -185,6 +186,47 @@ export function updatePublicParameterSettings(
         ...patch.anomaly,
         ...nextPeriodWeights,
         ...nextCompositeWeights,
+      }, profileFingerprint);
+    }
+  } finally {
+    announcePublicParameterSettingsChange();
+  }
+  return readPublicParameterSettings(defaults, profileFingerprint);
+}
+
+export function commitPublicParameterSettings(
+  patch: PublicParameterSettingsPatch,
+  defaults: PublicParameterSettings = DEFAULT_PUBLIC_PARAMETER_SETTINGS,
+  profileFingerprint?: string,
+): PublicParameterSettings {
+  const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
+  const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
+  try {
+    if (patch.rs) {
+      writeSharedRsScoreSettings({
+        ...currentSettings.rs,
+        ...patch.rs,
+      });
+    }
+    if (patch.mainWeights || patch.qualityWeights) {
+      writeSharedUserScoreState({
+        ...currentUserScore,
+        preset: "custom",
+        customActive: true,
+        mainWeights: normalizeWeightMap({
+          ...currentSettings.mainWeights,
+          ...patch.mainWeights,
+        }),
+        qualityWeights: normalizeWeightMap({
+          ...currentSettings.qualityWeights,
+          ...patch.qualityWeights,
+        }),
+      });
+    }
+    if (patch.anomaly) {
+      writeAnomalySimulationSettings({
+        ...currentSettings.anomaly,
+        ...patch.anomaly,
       }, profileFingerprint);
     }
   } finally {
