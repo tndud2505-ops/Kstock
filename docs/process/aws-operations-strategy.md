@@ -172,15 +172,14 @@ intentional immediate retry after the underlying failure has been fixed.
   Its R2 `put` used `If-None-Match: *`, and the Worker was deleted immediately
   after verification. Permanent R2 credentials were not copied into the repo,
   chat, build environment, or trading runtime.
-- Production Pages still uses the existing single replay. The public simulation
-  worker can accept an optional sealed R2
-  receipt, fetch and verify one shard at a time, and restart from the full Pages
-  replay on any shard failure; if both lanes fail, the existing static summary
-  remains available. The current workspace manifest and Cloudflare preview
-  deployment `https://3e202113.kiwom-public-web.pages.dev` contain the verified
-  R2 receipt. Preview browser checks pass through the Pages fallback because
-  bucket CORS intentionally allows only the production origins. Production
-  activation remains a separate clean-source Pages deployment gate.
+- Production Pages activated sealed R2 release
+  `60dc72a2e8db9d747dc4a8831ce42c4cd3e459b70b323378dfc9f2bb52c088c6`
+  in deployment `e24fc90c-b79c-4cf5-bdb6-bf7815863d9c` on 2026-08-10. The
+  public simulation worker fetches and verifies ten shards sequentially and
+  restarts from the full Pages replay on any shard failure; if both lanes fail,
+  the existing static summary remains available. Production browser evidence
+  confirmed all ten R2 requests, zero Pages replay requests, and zero public
+  simulation API calls. The Pages manifest remains the only release pointer.
 - R2 S3 credentials belong only in an ignored copy of
   `public_r2.env.example`; never add them to `public_pipeline.env`, broker/AWS
   credential files, build subprocesses, or chat. The one-shot CLI requires

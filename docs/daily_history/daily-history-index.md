@@ -1,10 +1,18 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-08
+Last updated: 2026-08-10
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-10](2026-08-10.md): Activated the sealed 946-symbol R2 replay in
+  production Pages deployment `e24fc90c`, with ten sequential shards and the
+  existing Pages gzip retained as full fallback. The deployed browser loaded
+  all ten R2 shards, no Pages replay, and no simulation API; source, build,
+  CORS, receipt, and full-universe checks passed. The archived 2,000-symbol
+  universe remains blocked by the explicit 1,000-symbol safety caps and size
+  evidence. No broker, order, risk, or autotrade behavior changed.
 
 - [2026-08-08](2026-08-08.md): Fixed public scanner ordering so active user
   weights drive the default ranking, and changed gear-panel sliders to apply

@@ -388,8 +388,13 @@ Cloudflare token is passed only to the final Pages deploy command. Account,
 order, position, journal, and arm SQLite files stay in the private host
 `cache/` mount and are never exported.
 
-The current production delivery remains Cloudflare Pages plus one sealed gzip
-replay until the clean-source R2 Pages switch completes.
+The current production delivery is Cloudflare Pages with a sealed R2 shard
+descriptor as the primary replay lane and the prior sealed Pages gzip as the
+complete fallback. Production deployment
+`e24fc90c-b79c-4cf5-bdb6-bf7815863d9c` activated release
+`60dc72a2e8db9d747dc4a8831ce42c4cd3e459b70b323378dfc9f2bb52c088c6`
+on 2026-08-10. The deployed browser loaded all ten R2 shards and made no Pages
+replay or public simulation API request.
 `scripts/public_r2_release.py` prepares deterministic code-boundary shards with
 gzip `mtime=0`, compressed/uncompressed hashes, immutable release paths, and a
 canonical receipt. The separate one-shot `scripts/upload_public_r2_release.py`
