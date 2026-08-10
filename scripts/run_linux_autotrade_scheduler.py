@@ -1112,6 +1112,7 @@ class LinuxAutotradeScheduler:
                 return
         marker = _account_refresh_marker_path(self.root, now)
         if marker.is_file():
+            live_sync_ready = not require_prepare
             try:
                 gateway = (
                     dict(gateway_snapshot)
@@ -1138,13 +1139,35 @@ class LinuxAutotradeScheduler:
                         or gateway.get("error")
                     )
                 )
+                if require_prepare and gateway_ready:
+                    autotrade_state = _response_data(
+                        _http_json(
+                            "GET",
+                            self._trading_api_url("api/autotrade/state"),
+                            timeout_seconds=15,
+                        )
+                    )
+                    live_sync_status = str(
+                        autotrade_state.get("last_live_sync_status") or ""
+                    ).strip().upper()
+                    live_sync_age = _age_minutes(
+                        autotrade_state.get("last_live_sync_at"),
+                        now=now,
+                    )
+                    live_sync_ready = bool(
+                        live_sync_status != "ERROR"
+                        and live_sync_age is not None
+                        and live_sync_age <= 4.0
+                    )
             except Exception:
                 gateway_ready = False
-            if gateway_ready:
+                live_sync_ready = False
+            if gateway_ready and live_sync_ready:
                 self.runtime_status["last_account_refresh"] = {
                     "action": "already_done",
                     "at": now.isoformat(timespec="seconds"),
                     "gateway_revalidated": True,
+                    "live_sync_revalidated": bool(require_prepare),
                 }
                 self.runtime_status["ok"] = bool(pipeline_ok)
                 return
