@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-08
+Last updated: 2026-08-10
 
 ## Purpose
 
@@ -54,21 +54,24 @@ Code and explicit user-approved decisions win when a document disagrees.
   account/order/position caches. Public readiness remains a hard gate for
   engine start and every new BUY, and a scheduler pause prevents even the
   private readiness calls.
-- The active recent-window rule evaluates the configured short-term outer-weight
-  grid on the latest 63 completed trading sessions. A candidate may replace the
-  checked-in RS/pattern/quality fallback 50/35/15 only when that exact fallback
-  profile is present with its checked-in fingerprint and the candidate objective
-  is strictly greater on the same sessions. Ties, lower/invalid objectives,
-  missing fallback identity, or a stale comparison contract fail closed to the
-  complete fallback. There is no later validation/test window, so this is a
-  relative comparison rather than proof of profitability. Long-term, allocation,
-  risk, and order defaults stay checked in. The private scheduler prepares the
-  dated `runtime_profile:*` at 08:20 and deployment verification requires the
-  consumer's weights, comparison evidence, and profile fingerprint to match
-  exactly. Before the Sunday job rebuilds inputs or reruns the optimizer, it
-  reuses a matching cache that is less than seven days old; only an explicit
-  forced preparation bypasses that check. Parameter application never grants
-  broker or order authority.
+- The checked-in short-term fallback is RS/pattern/quality `33.3/33.3/33.4`.
+  The latest-63-session outer search remains automatic research but cannot
+  promote itself. A separate, explicitly user-approved internal-weight canary
+  runs Sunday at 21:00 on the sealed 946-symbol replay, after the public
+  pipelines. It searches outer, RS gap/similarity, and quality component
+  weights, then opens the sealed OOS receipt. Non-positive or baseline-losing
+  evidence may be used under the recorded 2026-08-10 approval, but absolute
+  drawdown above 20%, stale/tampered evidence, low host memory, worker RSS above
+  700 MiB, or any runtime-profile mismatch rejects the candidate. A valid
+  candidate is prepared at 08:20 with hard canary limits of four total
+  positions, one new BUY per day, and one per cycle. Parameter application
+  never grants broker or order authority; the normal account, brake, readiness,
+  allowlist, price, risk, and activation gates still own every order.
+- Filled-order cost learning runs after close. It records adverse fill and fee
+  basis points, keeps 40 bps as a non-decreasing evaluation floor, and never
+  changes a live order price. With no fills, the report remains `no_evidence`.
+  The production universe remains 946: 2,000-symbol producer/internal learning
+  is blocked on the current 2 GiB host by measured OOM and memory evidence.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime

@@ -53,6 +53,7 @@ SEALED_OOS_SESSION_COUNT = 12
 MINIMUM_CONSENSUS_FOLDS = 2
 ABSOLUTE_MAX_DRAWDOWN_PCT = 20.0
 EXPECTED_COST_BPS = 40.0
+MAXIMUM_RESEARCH_COST_BPS = 200.0
 EXPECTED_PORTFOLIO_CONTRACT = "public_recommendation_lifecycle_equal_weight_v1"
 SEARCH_CONTRACT_VERSION = "outer37-rs10-quality231-cross28-exact-v2"
 EVALUATOR_CONTRACT_VERSION = "public-browser-parity-net-cost-v1"
@@ -173,10 +174,26 @@ def _validated_base(
     return identity, prepared, config
 
 
-def prepare_development_lock(base_payload: dict[str, Any]) -> dict[str, Any]:
+def _validated_cost_bps(value: Any) -> float:
+    try:
+        cost = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("walk-forward cost is invalid") from exc
+    if not math.isfinite(cost) or not EXPECTED_COST_BPS <= cost <= MAXIMUM_RESEARCH_COST_BPS:
+        raise ValueError("walk-forward cost is outside the approved range")
+    return round(cost, 6)
+
+
+def prepare_development_lock(
+    base_payload: dict[str, Any],
+    *,
+    round_trip_cost_bps: float = EXPECTED_COST_BPS,
+) -> dict[str, Any]:
     identity, prepared, config = _validated_base(base_payload)
+    evaluated_cost_bps = _validated_cost_bps(round_trip_cost_bps)
     geometry = build_walk_forward_geometry(_calendar_from_prepared(prepared))
     baseline = build_default_shortterm_profile(config)
+    baseline["round_trip_cost_bps"] = evaluated_cost_bps
     baseline_fingerprint = _profile_fingerprint(baseline)
     folds: list[dict[str, Any]] = []
     winners: dict[str, dict[str, Any]] = {}
@@ -257,7 +274,7 @@ def prepare_development_lock(base_payload: dict[str, Any]) -> dict[str, Any]:
         "evaluator_contract_version": EVALUATOR_CONTRACT_VERSION,
         "search_contract_version": SEARCH_CONTRACT_VERSION,
         "cost_contract": {
-            "round_trip_cost_bps": EXPECTED_COST_BPS,
+            "round_trip_cost_bps": evaluated_cost_bps,
             "application": "equal_round_trip_factor_per_completed_trade",
         },
         "geometry": geometry,
@@ -310,10 +327,14 @@ def _verify_development_lock(
         raise ValueError("development lock base identity mismatch")
     if str(lock.get("config_fingerprint") or "") != canonical_fingerprint(config):
         raise ValueError("development lock config fingerprint mismatch")
-    if lock.get("evaluation_contract") != EXPECTED_PORTFOLIO_CONTRACT or lock.get(
-        "cost_contract"
-    ) != {
-        "round_trip_cost_bps": EXPECTED_COST_BPS,
+    locked_cost_contract = lock.get("cost_contract")
+    locked_cost_bps = _validated_cost_bps(
+        locked_cost_contract.get("round_trip_cost_bps")
+        if isinstance(locked_cost_contract, Mapping)
+        else None
+    )
+    if lock.get("evaluation_contract") != EXPECTED_PORTFOLIO_CONTRACT or locked_cost_contract != {
+        "round_trip_cost_bps": locked_cost_bps,
         "application": "equal_round_trip_factor_per_completed_trade",
     }:
         raise ValueError("development lock evaluation contract mismatch")
@@ -342,6 +363,7 @@ def _verify_development_lock(
     ):
         raise ValueError("development lock candidate fingerprint mismatch")
     expected_baseline = build_default_shortterm_profile(dict(config))
+    expected_baseline["round_trip_cost_bps"] = locked_cost_bps
     if baseline != expected_baseline or _profile_fingerprint(baseline) != str(
         lock.get("baseline_profile_fingerprint") or ""
     ):
@@ -412,16 +434,19 @@ def _verify_development_lock(
         _validate_compact_result(
             locked_fold.get("winner_test"),
             expected_sessions=10,
+            expected_cost_bps=locked_cost_bps,
             label="fold winner test",
         )
         _validate_compact_result(
             locked_fold.get("consensus_test"),
             expected_sessions=10,
+            expected_cost_bps=locked_cost_bps,
             label="fold consensus test",
         )
         _validate_compact_result(
             locked_fold.get("baseline_test"),
             expected_sessions=10,
+            expected_cost_bps=locked_cost_bps,
             label="fold baseline test",
         )
         winner_counts[winner_fingerprint] += 1
@@ -554,6 +579,7 @@ def _validate_compact_result(
     result: Any,
     *,
     expected_sessions: int,
+    expected_cost_bps: float = EXPECTED_COST_BPS,
     label: str,
 ) -> dict[str, Any]:
     if not isinstance(result, Mapping):
@@ -583,7 +609,7 @@ def _validate_compact_result(
         expected_sessions
     ):
         raise ValueError(f"{label} activity geometry mismatch")
-    if float(result["cost_bps"]) != EXPECTED_COST_BPS:
+    if float(result["cost_bps"]) != _validated_cost_bps(expected_cost_bps):
         raise ValueError(f"{label} cost contract mismatch")
     if result.get("portfolio_contract") != EXPECTED_PORTFOLIO_CONTRACT:
         raise ValueError(f"{label} portfolio contract mismatch")
@@ -775,6 +801,7 @@ def _oos_receipt_key(
     *,
     identity: Mapping[str, Any],
     geometry: Mapping[str, Any],
+    cost_bps: float = EXPECTED_COST_BPS,
 ) -> str:
     membership_fingerprint = str(identity.get("membership_fingerprint") or "")
     if len(membership_fingerprint) != 64:
@@ -785,7 +812,7 @@ def _oos_receipt_key(
             "membership_fingerprint": membership_fingerprint,
             "sealed_oos_fingerprint": geometry["sealed_oos_fingerprint"],
             "evaluation_contract": EXPECTED_PORTFOLIO_CONTRACT,
-            "cost_bps": EXPECTED_COST_BPS,
+            "cost_bps": _validated_cost_bps(cost_bps),
         }
     )
 
@@ -927,6 +954,7 @@ def _base_oos_report(
         "baseline_profile_fingerprint": development_lock[
             "baseline_profile_fingerprint"
         ],
+        "cost_contract": deepcopy(development_lock["cost_contract"]),
         "live_apply_allowed": False,
         "promotion_allowed": False,
         "promotion_blockers": [
@@ -990,11 +1018,13 @@ def _verify_completed_oos_report(
     selected = _validate_compact_result(
         payload.get("selected_result"),
         expected_sessions=SEALED_OOS_SESSION_COUNT,
+        expected_cost_bps=float(base_report["cost_contract"]["round_trip_cost_bps"]),
         label="stored sealed OOS candidate",
     )
     baseline = _validate_compact_result(
         payload.get("baseline_result"),
         expected_sessions=SEALED_OOS_SESSION_COUNT,
+        expected_cost_bps=float(base_report["cost_contract"]["round_trip_cost_bps"]),
         label="stored sealed OOS baseline",
     )
     blockers = _sealed_oos_gate_blockers(candidate=selected, baseline=baseline)
@@ -1054,6 +1084,7 @@ def evaluate_sealed_oos(
     receipt_key = _oos_receipt_key(
         identity=identity,
         geometry=geometry,
+        cost_bps=float(development_lock["cost_contract"]["round_trip_cost_bps"]),
     )
     receipt_path, completed_report = _claim_oos_receipt(
         receipt_store=receipt_store,
@@ -1080,11 +1111,13 @@ def evaluate_sealed_oos(
     _validate_compact_result(
         candidate,
         expected_sessions=SEALED_OOS_SESSION_COUNT,
+        expected_cost_bps=float(development_lock["cost_contract"]["round_trip_cost_bps"]),
         label="sealed OOS candidate",
     )
     _validate_compact_result(
         baseline,
         expected_sessions=SEALED_OOS_SESSION_COUNT,
+        expected_cost_bps=float(development_lock["cost_contract"]["round_trip_cost_bps"]),
         label="sealed OOS baseline",
     )
     research_blockers = _sealed_oos_gate_blockers(

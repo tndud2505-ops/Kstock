@@ -608,3 +608,20 @@ def test_pending_oos_receipt_requires_audited_recovery(
 
     with pytest.raises(ValueError, match="requires audited recovery"):
         walkforward.evaluate_sealed_oos({}, lock, receipt_store=receipt_store)
+
+
+def test_oos_receipt_identity_includes_the_learned_cost() -> None:
+    identity = _identity()
+    geometry = {
+        "sealed_oos_fingerprint": "f" * 64,
+    }
+
+    assert walkforward._oos_receipt_key(
+        identity=identity,
+        geometry=geometry,
+        cost_bps=40.0,
+    ) != walkforward._oos_receipt_key(
+        identity=identity,
+        geometry=geometry,
+        cost_bps=75.0,
+    )

@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import scripts.run_internal_parameter_canary as runner
+
+
+def test_weekly_internal_canary_builds_all_artifacts_without_orders(monkeypatch, tmp_path) -> None:
+    lock = {"development_lock_fingerprint": "a" * 64}
+    oos = {"artifact_fingerprint": "b" * 64}
+    cost = {"report_fingerprint": "c" * 64, "effective_round_trip_cost_bps": 75.0}
+    promotion = {
+        "mode": "operator-approved-internal-weights-canary-v1",
+        "orders_authorized": False,
+        "automatic_promotion": {"status": "auto_live_ready", "live_apply_allowed": True},
+    }
+    observed: dict[str, float] = {}
+
+    def prepare(payload, *, round_trip_cost_bps):
+        observed["cost"] = round_trip_cost_bps
+        return lock
+
+    monkeypatch.setattr(runner, "prepare_development_lock", prepare)
+    monkeypatch.setattr(
+        runner,
+        "evaluate_sealed_oos",
+        lambda payload, development_lock, receipt_store: oos,
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_execution_cost_report",
+        lambda orders, generated_at: cost,
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_operator_canary_promotion_report",
+        lambda **kwargs: promotion,
+    )
+
+    report = runner.run_weekly_internal_canary(
+        base_payload={"base": True},
+        orders=[],
+        policy={"enabled": True},
+        receipt_store=tmp_path,
+        generated_at="2026-08-10T21:00:00+09:00",
+    )
+
+    assert report["development_lock"] == lock
+    assert report["sealed_oos_report"] == oos
+    assert report["execution_cost_report"] == cost
+    assert report["orders_authorized"] is False
+    assert report["automatic_promotion"]["live_apply_allowed"] is True
+    assert observed["cost"] == 75.0

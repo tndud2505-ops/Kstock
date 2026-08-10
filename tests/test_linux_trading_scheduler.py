@@ -13,7 +13,12 @@ from scripts import run_linux_trading_scheduler as scheduler_module
 from scripts import run_trading_parameter_harness as harness_module
 from domains.risk.premarket_parameter_policy import (
     build_premarket_parameter_policy,
+    load_premarket_parameter_config,
 )
+from domains.execution.execution_cost_learning import build_execution_cost_report
+from domains.strategy_parameters.operator_canary import build_operator_canary_promotion_report
+from domains.strategy_parameters.profile_search import build_default_shortterm_profile
+from domains.strategy_parameters.promotion_policy import canonical_fingerprint
 
 
 KST = timezone(timedelta(hours=9))
@@ -92,7 +97,139 @@ def _exact_recent_report() -> dict:
     return report
 
 
+def _internal_canary_report() -> dict:
+    config = load_premarket_parameter_config()
+    profile = build_default_shortterm_profile(config)
+    profile["outer_weights"] = {"rs": 40.0, "pattern": 40.0, "quality": 20.0}
+    profile["profile_id"] = "internal-canary-fixture"
+    selected_fingerprint = canonical_fingerprint(
+        {
+            key: value
+            for key, value in profile.items()
+            if key not in {"profile_id", "mutation_paths", "search_kind"}
+        }
+    )
+    lock = {
+        "consensus_profile": profile,
+        "consensus_profile_fingerprint": selected_fingerprint,
+        "consensus_fold_count": 2,
+    }
+    lock["development_lock_fingerprint"] = canonical_fingerprint(lock)
+    oos = {
+        "sealed_oos_opened": True,
+        "selected_profile_fingerprint": selected_fingerprint,
+        "selected_result": {"net_cumulative_return_pct": -0.9, "max_drawdown_pct": -19.4},
+    }
+    oos["artifact_fingerprint"] = canonical_fingerprint(oos)
+    cost = build_execution_cost_report([], generated_at="2026-08-09T20:45:00+09:00")
+    promotion = build_operator_canary_promotion_report(
+        development_lock=lock,
+        sealed_oos_report=oos,
+        execution_cost_report=cost,
+        policy={
+            "schema_version": "internal-parameter-canary-policy-v1",
+            "enabled": True,
+            "approval_id": "user-approved-2026-08-10-internal-weights-canary",
+            "approved_at": "2026-08-10T18:30:00+09:00",
+            "approved_scope": "weekly_internal_weights_one_new_buy_canary",
+            "allow_non_positive_research_result": True,
+            "maximum_positions": 4,
+            "maximum_new_buys_per_day": 1,
+            "maximum_new_buys_per_cycle": 1,
+            "maximum_absolute_drawdown_pct": 20.0,
+        },
+    )
+    return {
+        "schema_version": "weekly-internal-parameter-canary-v1",
+        "generated_at": "2026-08-09T21:00:00+09:00",
+        "development_lock": lock,
+        "sealed_oos_report": oos,
+        "execution_cost_report": cost,
+        **promotion,
+    }
+
+
 class LinuxTradingSchedulerTests(unittest.TestCase):
+    def test_internal_canary_worker_environment_excludes_broker_credentials(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PATH": "fixture-path",
+                "KIWOM_REST_APP_SECRET": "broker-secret",
+                "KIWOM_PUBLIC_R2_SECRET_ACCESS_KEY": "r2-secret",
+                "CLOUDFLARE_API_TOKEN": "pages-secret",
+            },
+            clear=True,
+        ):
+            environment = scheduler_module.LinuxTradingScheduler._weekly_parameter_worker_environment()
+        self.assertEqual(environment["PATH"], "fixture-path")
+        self.assertNotIn("KIWOM_REST_APP_SECRET", environment)
+        self.assertNotIn("KIWOM_PUBLIC_R2_SECRET_ACCESS_KEY", environment)
+        self.assertNotIn("CLOUDFLARE_API_TOKEN", environment)
+        self.assertEqual(environment["KIWOM_LINUX_AUTOTRADE_ENABLED"], "0")
+
+    def test_weekly_internal_canary_tick_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 8, 9, 21, 0, tzinfo=KST)
+            result = {
+                "ok": True,
+                "status": "auto_live_ready",
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+            }
+            with mock.patch.object(
+                scheduler,
+                "_run_internal_canary_subprocess",
+                return_value=result,
+            ) as worker:
+                scheduler._weekly_internal_canary_tick(sunday)
+                scheduler._weekly_internal_canary_tick(sunday + timedelta(minutes=1))
+            worker.assert_called_once()
+            self.assertTrue(scheduler._marker("weekly_internal_canary", sunday).is_file())
+
+    def test_internal_canary_resource_preflight_blocks_before_process_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 8, 9, 21, 0, tzinfo=KST)
+            with mock.patch.object(
+                scheduler,
+                "_available_memory_mib",
+                return_value=400.0,
+            ), mock.patch.object(scheduler_module.subprocess, "Popen") as popen:
+                result = scheduler._run_internal_canary_subprocess(
+                    now=sunday,
+                    timeout_seconds=60,
+                )
+            self.assertEqual(result["status"], "resource_preflight_failed")
+            self.assertFalse(result["orders_authorized"])
+            popen.assert_not_called()
+
+    def test_premarket_prefers_fresh_internal_operator_canary(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.internal_canary_report_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.internal_canary_report_path.write_text(
+                json.dumps(_internal_canary_report()),
+                encoding="utf-8",
+            )
+            monday = datetime(2026, 8, 10, 8, 20, tzinfo=KST)
+            result = scheduler._prepare_premarket_runtime_profile(monday)
+            active = json.loads(scheduler.active_profile_path.read_text(encoding="utf-8"))
+            self.assertEqual(result["parameter_refresh_mode"], "weekly_internal_operator_canary")
+            self.assertEqual(active["lanes"]["shortterm"]["profile"]["maximum_positions"], 4)
+            self.assertEqual(active["lanes"]["shortterm"]["profile"]["maximum_new_buys_per_day"], 1)
+
+    def test_execution_cost_learning_tick_writes_no_evidence_floor(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            monday = datetime(2026, 8, 10, 20, 45, tzinfo=KST)
+            scheduler._execution_cost_learning_tick(monday)
+            report = json.loads(scheduler.execution_cost_report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "no_evidence")
+            self.assertEqual(report["effective_round_trip_cost_bps"], 40.0)
+            self.assertFalse(report["orders_authorized"])
+
     def test_restart_restores_premarket_result_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
