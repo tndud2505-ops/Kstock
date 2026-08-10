@@ -13,6 +13,7 @@ def test_kind_parser_keeps_only_six_digit_kospi_and_kosdaq() -> None:
       <tr><th>회사명</th><th>시장구분</th><th>종목코드</th></tr>
       <tr><td>보통회사</td><td>유가증권</td><td>000001</td></tr>
       <tr><td>코스닥회사</td><td>코스닥</td><td>000002</td></tr>
+      <tr><td>코스닥회사</td><td>코스닥</td><td>000002</td></tr>
       <tr><td>코넥스회사</td><td>코넥스</td><td>000003</td></tr>
       <tr><td>알파코드</td><td>코스닥</td><td>0218L0</td></tr>
     </table></body></html>
@@ -81,4 +82,3 @@ def test_collection_module_has_no_order_or_activation_surface() -> None:
     assert "cancel_order" not in lowered
     assert "live_orders_enabled\": true" not in lowered
     assert "activation_allowed\": true" not in lowered
-

@@ -24,11 +24,15 @@ from domains.strategy_parameters.promotion_policy import write_json_atomic
 from domains.universe.shadow_universe import (
     DEFAULT_TARGET_COUNT,
     OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
+    build_pinned_active_common_equity_evidence,
     build_shadow_universe,
     verify_legacy_common_equity_evidence,
 )
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
-from domains.universe.tradable_core import load_tradable_core_reference_codes
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_REFERENCE_PATH,
+    load_tradable_core_reference_codes,
+)
 
 
 KST = timezone(timedelta(hours=9))
@@ -128,13 +132,15 @@ def parse_kind_company_list(raw: bytes) -> list[dict[str, Any]]:
         market = _KIND_MARKETS.get(cells[1].strip())
         if code is None or market is None:
             continue
-        if code in rows_by_code:
-            raise ValueError(f"KIND company list contains duplicate code: {code}")
-        rows_by_code[code] = {
+        normalized = {
             "code": code,
             "name": cells[0].strip() or code,
             "market": market,
         }
+        existing = rows_by_code.get(code)
+        if existing is not None and existing != normalized:
+            raise ValueError(f"KIND company list contains conflicting code: {code}")
+        rows_by_code[code] = normalized
     if not rows_by_code:
         raise ValueError("KIND company list has no KOSPI/KOSDAQ six-digit codes")
     return [rows_by_code[code] for code in sorted(rows_by_code)]
@@ -336,9 +342,14 @@ def collect_shadow_universe(
     krx_rows = parse_kind_company_list(kind_raw)
     legacy = _load_legacy_evidence()
     legacy_codes = set(str(value) for value in legacy["codes"])
+    active_codes = set(load_tradable_core_reference_codes())
+    active_evidence = build_pinned_active_common_equity_evidence(
+        codes=active_codes,
+        source_bytes=TRADABLE_CORE_REFERENCE_PATH.read_bytes(),
+    )
     kiwoom_codes = {str(row["code"]) for row in kiwoom_rows}
     krx_codes = {str(row["code"]) for row in krx_rows}
-    candidates = sorted(legacy_codes & kiwoom_codes & krx_codes)
+    candidates = sorted((active_codes | legacy_codes) & kiwoom_codes & krx_codes)
 
     history_rows: list[dict[str, Any]] = []
     failures: list[dict[str, str]] = []
@@ -426,6 +437,7 @@ def collect_shadow_universe(
             "kiwoom_stock_count": len(kiwoom_rows),
             "kind_stock_count": len(krx_rows),
             "legacy_classified_count": len(legacy_codes),
+            "active_classified_count": len(active_codes),
             "candidate_intersection_count": len(candidates),
             "history_count": len(history_rows),
             "failures": failures,
@@ -438,12 +450,13 @@ def collect_shadow_universe(
         kiwoom_rows=kiwoom_rows,
         krx_rows=krx_rows,
         history_rows=history_rows,
-        active_codes=load_tradable_core_reference_codes(),
+        active_codes=active_codes,
         kiwoom_source=kiwoom_source,
         krx_source=krx_source,
         history_source=history_source,
         selection_session=selection_session,
         explicit_exclusion_codes=public_data_exclusion_codes(),
+        active_common_equity_evidence=active_evidence,
         legacy_common_equity_evidence=legacy,
         target_count=target_count,
     )

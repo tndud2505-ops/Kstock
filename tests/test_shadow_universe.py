@@ -191,6 +191,69 @@ def test_shadow_universe_uses_legacy_list_only_as_classification_evidence() -> N
     verify_shadow_universe(report)
 
 
+def test_shadow_universe_combines_pinned_active_and_legacy_classification() -> None:
+    active_evidence = shadow_cli._load_active_common_equity_reference()
+    legacy_evidence = shadow_cli._load_legacy_common_equity_reference()
+    active_code = active_evidence["codes"][0]
+    legacy_code = next(
+        code for code in legacy_evidence["codes"] if code not in active_evidence["codes"]
+    )
+    kiwoom, krx, history = _masters(2)
+    for index, code in enumerate((active_code, legacy_code)):
+        for rows in (kiwoom, krx, history):
+            rows[index]["code"] = code
+        krx[index].pop("security_type")
+        for field in EXCLUSION_FLAGS:
+            krx[index].pop(field)
+
+    report = build_shadow_universe(
+        kiwoom_rows=kiwoom,
+        krx_rows=krx,
+        history_rows=history,
+        active_codes=active_evidence["codes"],
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
+        selection_session="20260807",
+        active_common_equity_evidence=active_evidence,
+        legacy_common_equity_evidence=legacy_evidence,
+        target_count=2,
+    )
+
+    assert report["codes"] == sorted([active_code, legacy_code])
+    assert {
+        row["classification_source"] for row in report["rows"]
+    } == {
+        "active_common_equity_evidence",
+        "legacy_common_equity_evidence",
+    }
+    assert report["counts"]["active_retained"] == 1
+    assert report["sources"]["active_common_equity"]["code_count"] == 946
+
+
+def test_active_classification_requires_the_pinned_reference() -> None:
+    evidence = shadow_cli._load_active_common_equity_reference()
+    forged = deepcopy(evidence)
+    forged["codes"] = forged["codes"][:-1]
+    forged["code_count"] -= 1
+
+    with pytest.raises(ValueError, match="active classification evidence membership"):
+        build_shadow_universe(
+            kiwoom_rows=_masters(1)[0],
+            krx_rows=_masters(1)[1],
+            history_rows=_masters(1)[2],
+            active_codes=forged["codes"],
+            kiwoom_source=_source("kiwoom", _masters(1)[0]),
+            krx_source=_source("krx", _masters(1)[1]),
+            history_source=_source(
+                "kiwoom_daily", _masters(1)[2], as_of="20260807"
+            ),
+            selection_session="20260807",
+            active_common_equity_evidence=forged,
+            target_count=1,
+        )
+
+
 def test_legacy_reference_is_exactly_pinned_and_self_signed_substitutes_fail() -> None:
     evidence = shadow_cli._load_legacy_common_equity_reference()
 

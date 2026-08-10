@@ -12,11 +12,15 @@ if str(ROOT) not in sys.path:
 
 from domains.strategy_parameters.promotion_policy import write_json_atomic
 from domains.universe.shadow_universe import (
+    build_pinned_active_common_equity_evidence,
     build_shadow_universe,
     verify_legacy_common_equity_evidence,
 )
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
-from domains.universe.tradable_core import load_tradable_core_reference_codes
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_REFERENCE_PATH,
+    load_tradable_core_reference_codes,
+)
 
 
 DEFAULT_SHADOW_ROOT = ROOT / "cache" / "shadow-universe"
@@ -54,6 +58,13 @@ def _load_legacy_common_equity_reference() -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("legacy common-equity reference must be an object")
     return verify_legacy_common_equity_evidence(payload)
+
+
+def _load_active_common_equity_reference() -> dict[str, Any]:
+    return build_pinned_active_common_equity_evidence(
+        codes=load_tradable_core_reference_codes(),
+        source_bytes=TRADABLE_CORE_REFERENCE_PATH.read_bytes(),
+    )
 
 
 def _is_link_or_junction(path: Path) -> bool:
@@ -122,6 +133,7 @@ def main() -> int:
         history_source=history_source,
         selection_session=args.selection_session,
         explicit_exclusion_codes=public_data_exclusion_codes(),
+        active_common_equity_evidence=_load_active_common_equity_reference(),
         legacy_common_equity_evidence=_load_legacy_common_equity_reference(),
         target_count=args.target_count,
     )

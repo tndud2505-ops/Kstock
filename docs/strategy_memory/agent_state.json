@@ -61,7 +61,7 @@
     "kiwom-trading-review-agent"
   ],
   "watch_items_for_next_session": [
-    "Do not activate partitioned 2,000-symbol research until fresh eligible membership, point-in-time evidence, AWS memory evidence, and mobile-browser validation all pass; the bounded Python global reducer is implemented, but partition returns must still never be added or averaged.",
+    "The current official-source maximum-safe shadow membership is 1,985, not 2,000. AWS synthetic 2,000 capacity and desktop Chrome mobile-emulation gates passed, but PIT membership and physical low-memory Android evidence still block production activation; partition returns must never be added or averaged.",
     "Verify the Sunday internal child starts only after capacity preflight, inherits no broker/R2/Pages credentials, remains below 700 MiB RSS, and writes one fresh immutable-identity report.",
     "Verify Monday 08:20 applies the exact internal canary only when the report is under eight days old and all runtime semantics pass; otherwise require complete 33.3/33.3/33.4 fallback.",
     "Keep 2,000 symbols blocked on the 2 GiB host and treat filled-order cost learning as evaluation-only with a non-decreasing 40 bps floor.",
@@ -77,6 +77,11 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-08-10",
+      "summary": "Collected fresh Kiwoom/KIND sources and 252-session history into a sealed 1,985-symbol current-membership shadow artifact. An isolated AWS 2,000x252x7 batch peaked at 138,256,384 bytes RSS in 138.227s; installed Chrome mobile emulation completed 2,000x1y twice in 8.1-8.3s with identical hashes and latest-wins cancellation. Production remains 946 because this is not PIT evidence or a physical low-memory Android test.",
+      "review_path": "docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md"
+    },
     {
       "date": "2026-08-10",
       "summary": "Staged and production-validated the operator-approved 946-symbol internal canary. Exact AWS bridge 1d144a8a runs five healthy braked services; the full server worker peaked at 640.68 MiB and produced auto_live_ready. OOS selected outer 55/15/30, RS 75/25, quality 15/25/35/25 with +2.410142% return/-2.503077% MDD, still worse than baseline. Next-session profile application and staged activation remain pending.",
@@ -140,13 +145,13 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-10.md",
-    "last_entry": "Implemented and oracle-verified the research-only 1,000+1,000 global evaluator. Synthetic 2,000-symbol capacity stayed bounded locally, while fresh official membership, PIT evidence, AWS capacity, and browser/mobile validation keep production at 946 symbols."
+    "last_entry": "Fresh Kiwoom/KIND collection produced a sealed maximum-safe 1,985-symbol current-membership shadow list. Isolated AWS 2,000x252x7 and installed Chrome mobile-emulation capacity passed; PIT membership and physical low-memory Android evidence keep production at 946 symbols."
   },
   "critic_verification": {
-    "last_task_answered": "Implement a safe 1,000+1,000 storage-partition path that still evaluates one global 2,000-symbol simulation and internal-weight research portfolio.",
-    "last_critique": "The bounded global evaluator is mechanically exact against the current oracle and does not combine partition returns. It is still research-only: synthetic capacity is not strategy evidence, pattern internals are unavailable on the tape, current membership is not point-in-time, and AWS/browser/mobile gates are incomplete."
+    "last_task_answered": "Verify fresh maximum-safe membership, isolated AWS capacity, and installed-Chrome mobile-emulation capacity for the partitioned global simulation path.",
+    "last_critique": "Capacity is now evidenced: 1,985 current symbols, 138.3 MB AWS process peak for a synthetic 2,000x252x7 batch, and deterministic 2,000x1y Chrome results under nine seconds. This still does not prove PIT strategy validity, physical low-memory Android safety, or authorize production/live expansion."
   },
-  "last_review_path": "docs/daily_history/2026-08-10.md",
+  "last_review_path": "docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md",
   "last_memory_update_date": "2026-08-10",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }
