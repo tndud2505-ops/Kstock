@@ -31,7 +31,7 @@ _LONGTERM_FALLBACK_WEIGHT_GROUPS: dict[str, tuple[str, ...]] = {
 RECENT_SHORTTERM_OUTER_WEIGHTS_PATH = (
     "shortterm.scoring.final.outer_weights"
 )
-RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT = 36
+RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT = 37
 
 
 def _values(spec: dict[str, Any]) -> list[float]:

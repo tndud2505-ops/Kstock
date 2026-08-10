@@ -101,7 +101,7 @@
         }
       },
       "final": {
-        "defaults": {"rs": 50, "pattern": 35, "quality": 15},
+        "defaults": {"rs": 33.3, "pattern": 33.3, "quality": 33.4},
         "search": {
           "rs": {"min": 30, "max": 70, "step": 5},
           "pattern": {"min": 15, "max": 50, "step": 5},

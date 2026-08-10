@@ -121,14 +121,15 @@ ranking and candidate eligibility, but they do not authorize an order.
 The premarket event loads the dated runtime profile and either activates it
 while the engine is stopped or stages it for the next cycle boundary. Missing,
 stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
-complete checked-in fallback. The current AWS staged profile at 2026-08-08 is
-`fallback_applied` with RS 50 / pattern 35 / quality 15.
+complete checked-in fallback. The fallback changed on 2026-08-10 to
+`RS 33.3 / pattern 33.3 / quality 33.4`. A cache built against 50/35/15 is
+rejected by config fingerprint and cannot become the active profile.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
 For the active recent-window rule, a short outer-weight candidate is applied
-only when its objective is strictly greater than the exact checked-in 50/35/15
-profile on the same latest 63 sessions. The checked-in fallback fingerprint and
+only when its objective is strictly greater than the exact checked-in equal
+33.3/33.3/33.4 profile on the same latest 63 sessions. The checked-in fallback fingerprint and
 comparison fields are mandatory; omission, substitution, tie, non-finite value,
 or lower objective applies the complete fallback. This relative gate can still
 prefer a less-negative result when both profiles lose, so it is not a profit

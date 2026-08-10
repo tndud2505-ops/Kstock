@@ -117,9 +117,9 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     assert policy["live_applied"] is True
     assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 50.0,
-        "pattern": 35.0,
-        "quality": 15.0,
+        "rs": 33.3,
+        "pattern": 33.3,
+        "quality": 33.4,
     }
     assert (
         policy["effective"]["trade_parameters"]["shortterm"][

@@ -49,6 +49,25 @@ def _file_descriptor(path: Path, public_path: str) -> dict[str, object]:
     }
 
 
+def _checked_in_score_weights() -> dict[str, float]:
+    outer = build_public_parameter_defaults()["shortterm"]["score"]["outer"]
+    return {
+        "rs": float(outer["rs"]),
+        "pattern": float(outer["pattern"]),
+        "quality": float(outer["quality"]),
+    }
+
+
+def _weighted_total(*, rs: float, pattern: float, quality: float) -> float:
+    weights = _checked_in_score_weights()
+    return round(
+        weights["rs"] / 100.0 * rs
+        + weights["pattern"] / 100.0 * pattern
+        + weights["quality"] / 100.0 * quality,
+        2,
+    )
+
+
 def _anomaly_fixture(
     *,
     collected_age_hours: int = 0,
@@ -208,7 +227,11 @@ def _simulation_summary_fixture(
             "available_end_date": "20260702",
             "date_options": ["20260701", "20260702"],
             "score_preset": "custom",
-            "score_weights": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
+            "score_weights": {
+                "rs": _checked_in_score_weights()["rs"],
+                "chart": _checked_in_score_weights()["pattern"],
+                "quality": _checked_in_score_weights()["quality"],
+            },
             "quality_weights": {"atr": 25.0, "gap20": 25.0, "gap60": 25.0, "vol_ratio": 25.0},
             "window_options": [{"key": "1m", "label": "1m"}],
             "industry_options": [{"key": "all", "label": "all"}],
@@ -484,9 +507,10 @@ def _write_static_fixture(
             "pattern_name": "WEAK_MIXED",
             "primary_chart_state": "WEAK_MIXED",
             "scanned_at": scanner_as_of,
-            "total_score": round(
-                0.50 * (40 + index) + 0.35 * (20 + index) + 0.15 * (30 + index),
-                2,
+            "total_score": _weighted_total(
+                rs=40 + index,
+                pattern=20 + index,
+                quality=30 + index,
             ),
             "rs_score": 40 + index,
             "rs_gap": float(index),
@@ -739,7 +763,11 @@ def _write_static_fixture(
                 "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
                 "snapshot_scanned_at": simulation_meta["snapshot_scanned_at"],
                 "window": "1m",
-                "score_weights": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
+                "score_weights": {
+                    "rs": _checked_in_score_weights()["rs"],
+                    "chart": _checked_in_score_weights()["pattern"],
+                    "quality": _checked_in_score_weights()["quality"],
+                },
             },
             "candidate_weight_policy": candidate_weight_policy,
             "simulation_replay": replay_descriptor,
@@ -1338,13 +1366,11 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
     applied = exporter._apply_runtime_profile_to_scan(scan, parameter_defaults)
 
     assert research_policy["selected_weights"] == {"rs": 30.0, "pattern": 60.0, "quality": 10.0}
-    assert parameter_defaults["shortterm"]["score"]["outer"] == {
-        "rs": 50.0,
-        "pattern": 35.0,
-        "quality": 15.0,
-    }
+    assert parameter_defaults["shortterm"]["score"]["outer"] == (
+        _checked_in_score_weights()
+    )
     assert [row["code"] for row in applied["rows"]] == ["000001", "000002"]
-    assert [row["total_score"] for row in applied["rows"]] == [50.0, 35.0]
+    assert [row["total_score"] for row in applied["rows"]] == [33.3, 33.3]
     for row in applied["rows"]:
         assert "candidate_score_weights" not in row
         assert row["score_profile_source"] == "sealed_trading_parameter_profile"
@@ -2202,11 +2228,10 @@ def test_python_quality_validator_accepts_dynamic_common_count_below_stock_cap(t
     scan_path = data_root / "scan-snapshot.json"
     scan = json.loads(scan_path.read_text(encoding="utf-8"))
     for row in scan["rows"]:
-        row["total_score"] = round(
-            0.50 * float(row["rs_score"])
-            + 0.35 * float(row["pattern_score"])
-            + 0.15 * float(row["quality_score"]),
-            2,
+        row["total_score"] = _weighted_total(
+            rs=float(row["rs_score"]),
+            pattern=float(row["pattern_score"]),
+            quality=float(row["quality_score"]),
         )
         detail_path = data_root / "stocks" / f"{row['code']}.json"
         detail = json.loads(detail_path.read_text(encoding="utf-8"))
