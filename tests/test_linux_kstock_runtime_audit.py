@@ -803,7 +803,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('$pipelineArgs += "--reuse-current-cache"', powershell)
         self.assertIn('docker compose @composeFileArgs @pipelineArgs', powershell)
         self.assertIn('if (-not $cacheOnly)', powershell)
-        self.assertIn('"run", "--no-build", "--rm", "--no-deps"', powershell)
+        self.assertIn('"run", "--rm", "--no-deps"', powershell)
+        self.assertNotIn('"run", "--no-build", "--rm", "--no-deps"', powershell)
         self.assertNotIn('"run", "--build", "--rm", "--no-deps"', powershell)
 
         self.assertIn('"deploy_cached"', shell)
@@ -813,7 +814,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn('pipeline_args+=(--reuse-current-cache)', shell)
         self.assertIn('docker compose "${compose_file_args[@]}" "${pipeline_args[@]}"', shell)
         self.assertIn('if [[ "$CACHE_ONLY" == "false" ]]', shell)
-        self.assertIn("run --no-build --rm --no-deps", shell)
+        self.assertIn("run --rm --no-deps", shell)
+        self.assertNotIn("run --no-build --rm --no-deps", shell)
         self.assertNotIn("run --build --rm --no-deps", shell)
 
     def test_real_harness_propagates_post_close_event_to_pipeline(self) -> None:
