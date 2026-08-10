@@ -98,6 +98,7 @@ def _development_lock(
     baseline_return: float = 0.5,
     candidate_drawdown: float = -2.0,
     baseline_drawdown: float = -2.0,
+    learn_pattern_components: bool = False,
 ) -> tuple[dict, list[list[str]]]:
     _patch_base(monkeypatch)
     calls: list[list[str]] = []
@@ -105,17 +106,28 @@ def _development_lock(
 
     def fake_search(**kwargs):
         calls.append(list(kwargs["session_dates"]))
+        assert kwargs["learn_pattern_components"] is learn_pattern_components
         fingerprint = walkforward._profile_fingerprint(candidate)
-        return deepcopy(candidate), [
+        stages = [
             {"stage": "outer_weights", "candidate_count": 37},
             {"stage": "rs_gap_similarity", "candidate_count": 10},
             {"stage": "quality_components", "candidate_count": 231},
+        ]
+        if learn_pattern_components:
+            stages.extend(
+                [
+                    {"stage": "pattern_components_coarse", "candidate_count": 16},
+                    {"stage": "pattern_components_pairwise", "candidate_count": 57},
+                ]
+            )
+        stages.append(
             {
                 "stage": "exact_cross_replay",
-                "candidate_count": 28,
+                "candidate_count": 17 if learn_pattern_components else 28,
                 "winner_profile_fingerprint": fingerprint,
-            },
-        ]
+            }
+        )
+        return deepcopy(candidate), stages
 
     def fake_evaluate(*, profile, sessions, **_kwargs):
         calls.append(list(sessions))
@@ -134,7 +146,10 @@ def _development_lock(
 
     monkeypatch.setattr(walkforward, "run_staged_exact_search", fake_search)
     monkeypatch.setattr(walkforward, "_evaluate_profile", fake_evaluate)
-    return walkforward.prepare_development_lock({}), calls
+    return walkforward.prepare_development_lock(
+        {},
+        learn_pattern_components=learn_pattern_components,
+    ), calls
 
 
 def test_walk_forward_geometry_is_exact_and_seals_the_last_twelve() -> None:
@@ -155,6 +170,8 @@ def test_development_lock_never_evaluates_the_sealed_oos(
     assert lock["sealed_oos_evaluated"] is False
     assert lock["selection_completed_before_oos"] is True
     assert lock["consensus_fold_count"] == 3
+    assert lock["search_contract_version"] == walkforward.SEARCH_CONTRACT_VERSION
+    assert all(len(fold["training_stages"]) == 4 for fold in lock["folds"])
     assert all(not (set(call) & sealed) for call in calls)
     assert [len(call) for call in calls] == [21, 10, 10, 31, 10, 10, 41, 10, 10]
     assert lock["development_lock_fingerprint"] == canonical_fingerprint(
@@ -164,6 +181,49 @@ def test_development_lock_never_evaluates_the_sealed_oos(
             if key != "development_lock_fingerprint"
         }
     )
+
+
+def test_pattern_walk_forward_requires_explicit_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock, _calls = _development_lock(
+        monkeypatch,
+        learn_pattern_components=True,
+    )
+
+    assert lock["search_contract_version"] == (
+        walkforward.PATTERN_SEARCH_CONTRACT_VERSION
+    )
+    assert all(len(fold["training_stages"]) == 6 for fold in lock["folds"])
+    assert all(
+        fold["training_stages"][3]["stage"] == "pattern_components_coarse"
+        for fold in lock["folds"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("slope20_cap", 0.3),
+        ("pattern_adjustments", {"EARLY_TURN": 99}),
+    ],
+)
+def test_pattern_opt_in_cannot_change_ranges_or_adjustments(
+    field: str,
+    value: object,
+) -> None:
+    config = load_premarket_parameter_config()
+    baseline = build_default_shortterm_profile(config)
+    candidate = deepcopy(baseline)
+    candidate["pattern_parameters"][field] = value
+
+    with pytest.raises(ValueError, match="blocked pattern parameter"):
+        walkforward._validate_candidate_scope(
+            candidate,
+            baseline=baseline,
+            config=config,
+            learn_pattern_components=True,
+        )
 
 
 def test_sealed_oos_runs_only_locked_candidate_and_baseline_once(
@@ -561,6 +621,40 @@ def test_rehashed_grid_outside_candidate_is_rejected(
     )
 
     with pytest.raises(ValueError, match="outside the exact grid"):
+        walkforward.evaluate_sealed_oos(
+            {},
+            lock,
+            receipt_store=tmp_path / "receipts",
+        )
+
+
+def test_rehashed_pattern_outside_bounded_grid_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    lock, _calls = _development_lock(
+        monkeypatch,
+        learn_pattern_components=True,
+    )
+    for profile in [
+        lock["consensus_profile"],
+        *(fold["winner_profile"] for fold in lock["folds"]),
+    ]:
+        profile["pattern_parameters"]["slope20_weight"] = 99.0
+    fingerprint = walkforward._profile_fingerprint(lock["consensus_profile"])
+    lock["consensus_profile_fingerprint"] = fingerprint
+    for fold in lock["folds"]:
+        fold["winner_profile_fingerprint"] = fingerprint
+        fold["training_stages"][-1]["winner_profile_fingerprint"] = fingerprint
+    lock["development_lock_fingerprint"] = canonical_fingerprint(
+        {
+            key: deepcopy(value)
+            for key, value in lock.items()
+            if key != "development_lock_fingerprint"
+        }
+    )
+
+    with pytest.raises(ValueError, match="pattern weights are"):
         walkforward.evaluate_sealed_oos(
             {},
             lock,

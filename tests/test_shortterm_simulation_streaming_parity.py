@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from copy import deepcopy
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -186,8 +187,38 @@ def _stream_fixture(base: dict[str, object], partition_size: int) -> dict[str, o
     }
 
 
+def _base_partition(
+    base: dict[str, object],
+    codes: list[str],
+    *,
+    partition_index: int,
+) -> dict[str, object]:
+    result = deepcopy(base)
+    code_set = set(codes)
+    result["symbol_meta"] = [
+        row for row in result["symbol_meta"] if str(row["code"]) in code_set
+    ]
+    result["replays"] = [
+        row for row in result["replays"] if str(row["code"]) in code_set
+    ]
+    result["anomaly_history"] = [
+        row for row in result["anomaly_history"] if str(row["code"]) in code_set
+    ]
+    replay_rows = sum(len(row["rows"]) for row in result["replays"])
+    anomaly_rows = sum(len(row["rows"]) for row in result["anomaly_history"])
+    partition_base_id = f"{partition_index + 1:064x}"
+    result["base_id"] = partition_base_id
+    result["meta"]["base_id"] = partition_base_id
+    result["meta"]["universe_count"] = len(codes)
+    result["meta"]["membership_fingerprint"] = _membership_fingerprint(codes)
+    result["meta"]["replay_row_count"] = replay_rows
+    result["meta"]["rs_component_row_count"] = replay_rows
+    result["meta"]["anomaly_history_row_count"] = anomaly_rows
+    return result
+
+
 @pytest.fixture(scope="module")
-def compiled_engines(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+def compiled_engines(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
     if not shutil.which("node"):
         pytest.skip("node is unavailable")
     output = tmp_path_factory.mktemp("streaming-engine-ts")
@@ -211,18 +242,19 @@ def compiled_engines(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Pa
     return (
         next(output.rglob("shorttermSimulationEngine.js")),
         next(output.rglob("shorttermSimulationStreamingEngine.js")),
+        next(output.rglob("shorttermFeatureTapeSet.js")),
     )
 
 
 def _run_node(
-    compiled_engines: tuple[Path, Path],
+    compiled_engines: tuple[Path, Path, Path],
     *,
     base: dict[str, object],
     streams: list[dict[str, object]],
     queries: list[dict[str, object]],
     cancel_after: int | None = None,
 ) -> dict[str, object]:
-    legacy_path, streaming_path = compiled_engines
+    legacy_path, streaming_path, _partitioned_path = compiled_engines
     script = r"""
 import fs from 'node:fs';
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -302,6 +334,132 @@ process.stdout.write(JSON.stringify({ oracle, observed, reads, cancellation }));
     return json.loads(completed.stdout)
 
 
+def _run_partitioned_node(
+    compiled_engines: tuple[Path, Path, Path],
+    *,
+    base: dict[str, object],
+    combined_stream: dict[str, object],
+    child_streams: list[dict[str, object]],
+    queries: list[dict[str, object]],
+) -> dict[str, object]:
+    legacy_path, streaming_path, partitioned_path = compiled_engines
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const legacy = await import(process.argv[1]);
+const streaming = await import(process.argv[2]);
+const partitioned = await import(process.argv[3]);
+
+let activeReads = 0;
+let maxActiveReads = 0;
+const reads = [];
+const makeProviders = (streams) => streams.map((stream, partitionIndex) => {
+  const blocks = new Map(stream.blocks.map((block) => [block.index, block]));
+  return {
+    metadata: stream.metadata,
+    readBlock: async (index) => {
+      activeReads += 1;
+      maxActiveReads = Math.max(maxActiveReads, activeReads);
+      reads.push([partitionIndex, index]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const block = blocks.get(index);
+      activeReads -= 1;
+      if (!block) throw new Error(`missing partition block ${partitionIndex}:${index}`);
+      return structuredClone(block);
+    },
+  };
+});
+const summarize = async (streams) => {
+  const provider = partitioned.createPartitionedShorttermSimulationProvider(
+    structuredClone(input.combinedStream.metadata),
+    makeProviders(streams),
+  );
+  const summaries = [];
+  for (const query of input.queries) {
+    summaries.push(await streaming.summarizeShorttermSimulationStream(provider, query));
+  }
+  return { summaries, partitionCount: provider.partitionCount, runtimeConnected: provider.runtimeConnected };
+};
+const oracle = input.queries.map((query) => legacy.summarizeShorttermSimulationBase(input.base, query));
+const observed = await summarize(input.childStreams);
+const reversed = await summarize([...input.childStreams].reverse());
+const concurrentProvider = partitioned.createPartitionedShorttermSimulationProvider(
+  structuredClone(input.combinedStream.metadata),
+  makeProviders(input.childStreams),
+);
+if (input.combinedStream.metadata.blocks.length > 1) {
+  await Promise.all([concurrentProvider.readBlock(0), concurrentProvider.readBlock(1)]);
+}
+let overlapRejected = false;
+try {
+  const duplicate = makeProviders([input.childStreams[0], input.childStreams[0]]);
+  partitioned.createPartitionedShorttermSimulationProvider(
+    structuredClone(input.combinedStream.metadata),
+    duplicate,
+  );
+} catch (error) {
+  overlapRejected = String(error?.message || error).includes('overlaps');
+}
+let contractMismatchRejected = false;
+try {
+  const mismatched = structuredClone(input.childStreams);
+  mismatched[0].metadata.meta.snapshot_scanned_at = '2026-08-06T15:30:00+09:00';
+  partitioned.createPartitionedShorttermSimulationProvider(
+    structuredClone(input.combinedStream.metadata),
+    makeProviders(mismatched),
+  );
+} catch (error) {
+  contractMismatchRejected = String(error?.message || error).includes('contract mismatch');
+}
+const mutableMetadata = structuredClone(input.combinedStream.metadata);
+const mutableChildren = structuredClone(input.childStreams);
+const cloneProvider = partitioned.createPartitionedShorttermSimulationProvider(
+  mutableMetadata,
+  makeProviders(mutableChildren),
+);
+const originalName = cloneProvider.metadata.symbol_meta[0].name;
+mutableMetadata.symbol_meta[0].name = 'mutated';
+mutableChildren[0].metadata.symbol_meta[0].name = 'mutated';
+const metadataPinned = cloneProvider.metadata.symbol_meta[0].name === originalName;
+process.stdout.write(JSON.stringify({
+  oracle,
+  observed,
+  reversed,
+  maxActiveReads,
+  reads,
+  overlapRejected,
+  contractMismatchRejected,
+  metadataPinned,
+}));
+"""
+    completed = subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            script,
+            legacy_path.as_uri(),
+            streaming_path.as_uri(),
+            partitioned_path.as_uri(),
+        ],
+        input=json.dumps(
+            {
+                "base": base,
+                "combinedStream": combined_stream,
+                "childStreams": child_streams,
+                "queries": queries,
+            },
+            ensure_ascii=False,
+        ),
+        cwd=PUBLIC_WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return json.loads(completed.stdout)
+
+
 def _first_differences(left: object, right: object, path: str = "$") -> list[str]:
     if type(left) is not type(right):
         return [f"{path}: {type(left).__name__} != {type(right).__name__}"]
@@ -328,7 +486,7 @@ def _first_differences(left: object, right: object, path: str = "$") -> list[str
 
 
 def test_streaming_summary_matches_oracle_for_every_window_and_partition(
-    compiled_engines: tuple[Path, Path],
+    compiled_engines: tuple[Path, Path, Path],
 ) -> None:
     base = _base_fixture()
     queries = [
@@ -356,8 +514,72 @@ def test_streaming_summary_matches_oracle_for_every_window_and_partition(
     assert all(read_count > 0 for read_count in result["reads"])
 
 
+def test_partitioned_provider_merges_global_universe_before_one_portfolio(
+    compiled_engines: tuple[Path, Path, Path],
+) -> None:
+    base = _base_fixture()
+    combined_stream = _stream_fixture(base, 21)
+    codes = [str(row["code"]) for row in base["symbol_meta"]]
+    queries = [
+        {
+            "window": window,
+            "top_n": 2,
+            "min_total_score": 50,
+            "score_preset": "custom",
+            "score_weights": {"rs": 45, "chart": 35, "quality": 20},
+            "quality_weights": {"atr": 15, "gap20": 25, "gap60": 35, "vol_ratio": 25},
+            "rs_score_parameters": {"gap_weight": 75, "similarity_weight": 25, "score_max": 100},
+            "anomaly_score_parameters": {
+                "short_window_weights": {"short_today": 45, "short_5d": 35, "short_20d": 20},
+                "composite_weights": {"short_flow": 80, "loan_balance": 20},
+                "short_ratio_risk_start_pct": 5,
+                "short_ratio_risk_full_pct": 35,
+                "loan_change_risk_start_pct": 5,
+                "loan_change_risk_full_pct": 40,
+                "loan_requires_short_confirmation": True,
+                "net_short_balance_enabled": False,
+            },
+            "anomaly_risk_weights": {"max_penalty": 8},
+        }
+        for window in ("1m", "3m", "6m", "1y")
+    ]
+    groupings = [
+        [codes],
+        [[codes[0]], codes[1:]],
+        [codes[:2], codes[2:]],
+        [[codes[0]], [codes[1]], [codes[2]]],
+    ]
+    for groups in groupings:
+        child_streams = [
+            _stream_fixture(
+                _base_partition(base, partition_codes, partition_index=index),
+                21,
+            )
+            for index, partition_codes in enumerate(groups)
+        ]
+        result = _run_partitioned_node(
+            compiled_engines,
+            base=base,
+            combined_stream=combined_stream,
+            child_streams=child_streams,
+            queries=queries,
+        )
+
+        assert result["observed"]["summaries"] == result["oracle"]
+        assert result["reversed"]["summaries"] == result["oracle"]
+        assert result["observed"]["partitionCount"] == len(groups)
+        assert result["observed"]["runtimeConnected"] is False
+        assert result["maxActiveReads"] == 1
+        assert result["overlapRejected"] is True
+        assert result["contractMismatchRejected"] is True
+        assert result["metadataPinned"] is True
+        assert {partition for partition, _block in result["reads"]} == set(
+            range(len(groups))
+        )
+
+
 def test_streaming_preserves_block_boundary_trade_and_missing_final_row(
-    compiled_engines: tuple[Path, Path],
+    compiled_engines: tuple[Path, Path, Path],
 ) -> None:
     base = _base_fixture(30)
     sessions = [row["date"] for row in base["replays"][0]["rows"]]
@@ -386,7 +608,7 @@ def test_streaming_preserves_block_boundary_trade_and_missing_final_row(
 
 
 def test_streaming_has_cooperative_cancellation_hook(
-    compiled_engines: tuple[Path, Path],
+    compiled_engines: tuple[Path, Path, Path],
 ) -> None:
     base = _base_fixture(63)
     result = _run_node(
