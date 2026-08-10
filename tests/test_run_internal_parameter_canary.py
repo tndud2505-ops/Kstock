@@ -22,7 +22,7 @@ def test_weekly_internal_canary_builds_all_artifacts_without_orders(monkeypatch,
     monkeypatch.setattr(
         runner,
         "evaluate_sealed_oos",
-        lambda payload, development_lock, receipt_store: oos,
+        lambda payload, development_lock, receipt_store, development_gate_override_id: oos,
     )
     monkeypatch.setattr(
         runner,

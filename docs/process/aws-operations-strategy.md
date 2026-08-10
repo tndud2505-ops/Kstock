@@ -557,7 +557,9 @@ an operational trial, not a claim that the learned profile is profitable.
   child above 700 MiB RSS or after two hours. The worker is serialized with the
   other Sunday research clocks.
 - Research contract: 946 symbols only, exact outer/RS/quality search, sealed
-  walk-forward/OOS evidence, and a conservative fill-cost report.
+  walk-forward/OOS evidence, and a conservative fill-cost report. The recorded
+  operator approval may open the sealed OOS when development positivity gates
+  fail; the ordinary shadow CLI still leaves that OOS unopened.
 - Monday/first session 08:20 KST: a fresh valid canary report is preferred over
   the shadow-only outer report. The runtime profile is bounded to four total
   positions and one new BUY per day/cycle. Missing, rejected, stale, or invalid
