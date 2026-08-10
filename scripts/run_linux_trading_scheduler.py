@@ -2575,7 +2575,6 @@ class LinuxTradingScheduler:
             if not (
                 report.get("promotion_artifact") == promotion
                 and isinstance(automatic, dict)
-                and automatic.get("live_apply_allowed") is True
                 and isinstance(contract, dict)
                 and contract.get("mode") == "latest_63_session_best"
                 and not recent_window_selection_contract_valid(contract)
@@ -3024,7 +3023,7 @@ class LinuxTradingScheduler:
         self,
         *,
         worker_flag: str,
-        success_status: str,
+        success_status: str | tuple[str, ...],
         timeout_seconds: float,
     ) -> dict[str, Any]:
         command = [
@@ -3115,7 +3114,15 @@ class LinuxTradingScheduler:
                 "exit_code": return_code,
                 "reason": "harness subprocess result must be an object",
             }
-        if result.get("ok") is not True or result.get("status") != success_status:
+        accepted_statuses = (
+            {success_status}
+            if isinstance(success_status, str)
+            else set(success_status)
+        )
+        if (
+            result.get("ok") is not True
+            or result.get("status") not in accepted_statuses
+        ):
             return {
                 **failure,
                 "exit_code": return_code,
@@ -3138,7 +3145,11 @@ class LinuxTradingScheduler:
     ) -> dict[str, Any]:
         return self._run_weekly_parameter_worker_subprocess(
             worker_flag="--prepare-weekly-parameter-cache",
-            success_status="computed",
+            success_status=(
+                "computed",
+                "reused",
+                "recent_unsealed_report_retained_fallback",
+            ),
             timeout_seconds=timeout_seconds,
         )
 
@@ -4001,7 +4012,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result["ok"] else 2
     if args.prepare_weekly_parameter_cache:
-        result = scheduler.prepare_weekly_parameter_cache(force=True)
+        result = scheduler.prepare_weekly_parameter_cache(force=False)
         print(
             json.dumps(
                 result,

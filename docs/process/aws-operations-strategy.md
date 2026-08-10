@@ -90,7 +90,8 @@ refreshes use their own cooldown and do not consume the engine-start retry.
 
 - The Sunday short-term weight search and first-session catch-up are launched
   by `trading-scheduler` as bounded child workers. The long-lived scheduler
-  does not build the replay input or evaluate the 36 profiles in its own
+  does not build the replay input or evaluate the 37 profiles (36 configured
+  combinations plus the checked-in fallback) in its own
   process, so the research RSS is reclaimed when each child exits. Catch-up
   builds the semantic input in one child before the parent claims the exact
   evidence fingerprint, then runs the search in a second child only when the

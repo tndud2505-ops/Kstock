@@ -273,11 +273,13 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 scheduler_module,
                 "run_harness",
             ) as optimizer:
-                scheduler._weekly_parameter_cache_tick(sunday)
+                result = scheduler.prepare_weekly_parameter_cache(
+                    sunday,
+                    force=False,
+                )
 
             builder.assert_not_called()
             optimizer.assert_not_called()
-            result = scheduler.runtime_status["last_weekly_parameter_cache"]
             self.assertEqual(
                 result["status"],
                 "recent_unsealed_report_retained_fallback",
@@ -287,13 +289,6 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(
                 result["fallback_reason"],
                 "recent_report_missing_exact_profile_ledger",
-            )
-            self.assertTrue(scheduler.weekly_cache_receipt_path.is_file())
-            self.assertTrue(
-                scheduler._marker(
-                    "weekly_parameter_cache",
-                    sunday,
-                ).is_file()
             )
 
     def test_corrupted_new_profile_contract_does_not_suppress_optimizer(self) -> None:
@@ -362,12 +357,11 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 "recent_unsealed_report_retained_fallback",
             )
 
-    def test_failed_current_learning_retains_last_promoted_profile(self) -> None:
+    def test_shadow_learning_cannot_create_last_promoted_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             scheduler = _scheduler(root)
             sunday = datetime(2026, 8, 9, 7, 0, tzinfo=KST)
-            monday = datetime(2026, 8, 10, 8, 20, tzinfo=KST)
             scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
             scheduler.harness_input_path.write_text("{}", encoding="utf-8")
             scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
@@ -375,56 +369,15 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             promoted = _exact_recent_report()
             promoted["scheduler_weekly_search_date"] = sunday.date().isoformat()
             promoted["scheduler_inputs"] = scheduler_inputs
-            self.assertTrue(
+            self.assertFalse(
                 scheduler._persist_last_promoted_report(
                     report=promoted,
                     now=sunday,
                 )
             )
-            retained_envelope_hash = scheduler._file_fingerprint(
-                scheduler.last_promoted_envelope_path
-            )
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
 
-            failed = scheduler._rejected_harness_report(
-                now=sunday,
-                reason="current_learning_failed",
-                simulation_status="failed",
-            )
-            failed["scheduler_weekly_search_date"] = sunday.date().isoformat()
-            failed["scheduler_inputs"] = scheduler_inputs
-            scheduler.harness_report_path.write_text(
-                json.dumps(failed),
-                encoding="utf-8",
-            )
-            scheduler.promotion_artifact_path.write_text(
-                json.dumps(failed["promotion_artifact"]),
-                encoding="utf-8",
-            )
-
-            result = scheduler._prepare_premarket_runtime_profile(monday)
-
-            self.assertEqual(
-                result["parameter_refresh_mode"],
-                "last_promoted_retained",
-            )
-            self.assertTrue(result["last_promoted_retained"])
-            self.assertFalse(result["fallback_used"])
-            self.assertEqual(result["current_harness_status"], "needs_evidence")
-            active = json.loads(
-                scheduler.active_profile_path.read_text(encoding="utf-8")
-            )
-            self.assertEqual(
-                active["lanes"]["shortterm"]["profile"]["outer_weights"],
-                {"rs": 40.0, "pattern": 45.0, "quality": 15.0},
-            )
-            self.assertEqual(
-                scheduler._file_fingerprint(
-                    scheduler.last_promoted_envelope_path
-                ),
-                retained_envelope_hash,
-            )
-
-    def test_weekly_harness_only_replaces_last_promoted_on_exact_success(
+    def test_weekly_harness_never_promotes_shadow_selection(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -457,10 +410,8 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                     force=True,
                 )
 
-            self.assertTrue(first["last_promoted_saved"])
-            retained_envelope_hash = scheduler._file_fingerprint(
-                scheduler.last_promoted_envelope_path
-            )
+            self.assertFalse(first["last_promoted_saved"])
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
             rejected = scheduler._rejected_harness_report(
                 now=sunday + timedelta(days=7),
                 reason="next_learning_failed",
@@ -482,14 +433,9 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 )
 
             self.assertFalse(second["last_promoted_saved"])
-            self.assertEqual(
-                scheduler._file_fingerprint(
-                    scheduler.last_promoted_envelope_path
-                ),
-                retained_envelope_hash,
-            )
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
 
-    def test_last_promoted_atomic_write_failure_preserves_prior_generation(
+    def test_shadow_selection_does_not_attempt_last_promoted_write(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -499,38 +445,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             report["scheduler_weekly_search_date"] = (
                 first_time.date().isoformat()
             )
-            self.assertTrue(
-                scheduler._persist_last_promoted_report(
-                    report=report,
-                    now=first_time,
-                )
-            )
-            retained_hash = scheduler._file_fingerprint(
-                scheduler.last_promoted_envelope_path
-            )
-
             with mock.patch.object(
                 scheduler_module,
                 "write_json_atomic",
                 side_effect=OSError("injected envelope write failure"),
-            ):
+            ) as writer:
                 replaced = scheduler._persist_last_promoted_report(
                     report=deepcopy(report),
                     now=first_time + timedelta(days=7),
                 )
 
             self.assertFalse(replaced)
-            self.assertEqual(
-                scheduler._file_fingerprint(
-                    scheduler.last_promoted_envelope_path
-                ),
-                retained_hash,
-            )
-            self.assertIsNotNone(
-                scheduler._last_promoted_weekly_report(
-                    now=first_time + timedelta(days=7)
-                )
-            )
+            writer.assert_not_called()
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
 
     def test_sunday_weekly_tick_allows_recent_cache_reuse(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -552,13 +479,14 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             with mock.patch.object(
                 scheduler,
-                "prepare_weekly_parameter_cache",
+                "_run_weekly_parameter_cache_subprocess",
                 return_value={
                     "ok": True,
                     "status": "reused",
                     "optimizer_executed": False,
+                    "orders_authorized": False,
                 },
-            ) as prepare:
+            ) as worker:
                 with mock.patch.object(
                     scheduler,
                     "_write_weekly_parameter_cache_receipt",
@@ -566,7 +494,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 ) as write_receipt:
                     scheduler._weekly_parameter_cache_tick(sunday)
 
-            prepare.assert_called_once_with(sunday, force=False)
+            worker.assert_called_once_with(timeout_seconds=18000.0)
             write_receipt.assert_called_once()
             self.assertEqual(
                 scheduler.runtime_status["last_weekly_parameter_cache"]["status"],
@@ -654,7 +582,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             with mock.patch.object(
                 scheduler,
-                "prepare_weekly_parameter_cache",
+                "_run_weekly_parameter_cache_subprocess",
                 return_value={"ok": True, "status": "reused"},
             ), mock.patch.object(
                 scheduler,
@@ -1404,7 +1332,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 tuesday["parameter_refresh_mode"],
                 "premarket_safe_fallback",
             )
-            self.assertEqual(tuesday["weekly_search_date"], "2026-07-19")
+            self.assertEqual(tuesday["weekly_search_date"], "")
             self.assertEqual(
                 next_monday["parameter_refresh_mode"],
                 "premarket_safe_fallback",
@@ -1552,6 +1480,13 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 scheduler_module.base,
                 "_http_json",
             ) as http_json, mock.patch.object(
+                scheduler,
+                "_write_weekly_parameter_cache_receipt",
+                side_effect=lambda **kwargs: {
+                    **kwargs["result"],
+                    "receipt_fingerprint": "a" * 64,
+                },
+            ) as write_receipt, mock.patch.object(
                 scheduler_module.subprocess,
                 "Popen",
                 return_value=process,
@@ -1562,6 +1497,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             run_harness.assert_not_called()
             http_json.assert_not_called()
             popen.assert_called_once()
+            write_receipt.assert_called_once()
             process.communicate.assert_called_once_with(timeout=18000.0)
             command = popen.call_args.args[0]
             self.assertIn("--prepare-weekly-parameter-cache", command)

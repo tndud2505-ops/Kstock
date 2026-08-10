@@ -55,7 +55,7 @@ def test_internal_shadow_candidate_geometry_is_bounded_and_exact() -> None:
         quality_top=quality[:3],
     )
 
-    assert len(outer) == 36
+    assert len(outer) == 37
     assert len(rs) == 10
     assert len(quality) == 231
     assert len(final) <= 28
@@ -103,7 +103,7 @@ def test_internal_shadow_report_cannot_be_promoted(monkeypatch: pytest.MonkeyPat
     assert report["search_contract"]["return_interpolation_used"] is False
     assert report["search_contract"]["anomaly_parameters_learned"] is False
     assert [stage["candidate_count"] for stage in report["stages"][:3]] == [
-        36,
+        37,
         10,
         231,
     ]

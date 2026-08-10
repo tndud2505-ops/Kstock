@@ -117,8 +117,9 @@ The exact defaults and search domains in
 truth; this table names every searched family without becoming a duplicate
 configuration file.
 
-This is a bounded 36-profile outer-weight grid, not every mathematical
-combination or a global optimum. The checked-in defaults are included. The
+This is a bounded 37-profile outer-weight set: 36 configured grid combinations
+plus the exact checked-in fallback baseline. It is not every mathematical
+combination or a global optimum. The checked-in default is always included. The
 prior broader coordinate/walk-forward implementation remains dormant as a
 rollback/research path. EMA, maximum daily target movement, minimum profile hold, hard
 ceilings, loss/stop gates, and no-force-BUY/SELL rules remain fixed safety
@@ -134,7 +135,7 @@ market strength does not refit score weights or anomaly coefficients.
 | Stage | What happens | What is deliberately not done |
 |---|---|---|
 | 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
-| 2. Candidate generation | The checked-in equal profile plus all 36 configured grid combinations are evaluated | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
+| 2. Candidate generation | The checked-in equal fallback plus all 36 configured grid combinations are evaluated, for 37 exact profiles total | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
 | 3. Recent window | Exactly the latest 63 completed trading sessions are used | No following validation or test period is reserved |
 | 4. Selection | The highest short objective is the research winner, but live promotion also requires it to be strictly greater than the exact checked-in 33.3/33.3/33.4 objective on the same sessions | Ties, lower/invalid comparisons, or missing/substituted fallback identity apply the complete fallback; no fold consensus or later validation gate is applied |
 | 5. Runtime packaging | The winner's exact weights are packaged with checked-in long-term/shared defaults | A weight mismatch or profile-fingerprint mismatch is rejected before deployment verification succeeds |

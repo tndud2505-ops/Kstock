@@ -140,8 +140,8 @@ def _outer_profiles(config: dict[str, Any]) -> list[dict[str, Any]]:
         if not profile.get("mutation_paths")
         or list(profile.get("mutation_paths") or []) == [target]
     ]
-    if len(profiles) != 36:
-        raise ValueError(f"outer shadow grid must contain 36 profiles, got {len(profiles)}")
+    if len(profiles) != 37:
+        raise ValueError(f"outer shadow grid must contain 37 profiles, got {len(profiles)}")
     return profiles
 
 
@@ -456,7 +456,7 @@ def run_internal_shadow(
         "search_contract": {
             "all_metrics_from_exact_replay": True,
             "return_interpolation_used": False,
-            "outer_grid": "all_36",
+            "outer_grid": "all_36_plus_checked_in_fallback",
             "rs_grid": "gap_similarity_10",
             "quality_grid": "four_component_joint_231",
             "final_cross": "top3_each_plus_checked_in_baseline",

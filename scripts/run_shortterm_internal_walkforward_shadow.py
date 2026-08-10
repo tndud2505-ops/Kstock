@@ -54,7 +54,7 @@ MINIMUM_CONSENSUS_FOLDS = 2
 ABSOLUTE_MAX_DRAWDOWN_PCT = 20.0
 EXPECTED_COST_BPS = 40.0
 EXPECTED_PORTFOLIO_CONTRACT = "public_recommendation_lifecycle_equal_weight_v1"
-SEARCH_CONTRACT_VERSION = "outer36-rs10-quality231-cross28-exact-v1"
+SEARCH_CONTRACT_VERSION = "outer37-rs10-quality231-cross28-exact-v2"
 EVALUATOR_CONTRACT_VERSION = "public-browser-parity-net-cost-v1"
 DEFAULT_OOS_RECEIPT_STORE = ROOT / "cache" / "strategy-parameter-oos-receipts"
 
@@ -365,7 +365,7 @@ def _verify_development_lock(
         "quality_components",
         "exact_cross_replay",
     )
-    expected_stage_counts = (36, 10, 231)
+    expected_stage_counts = (37, 10, 231)
     for locked_fold, expected_fold in zip(locked_folds, geometry_folds):
         if not isinstance(locked_fold, Mapping):
             raise ValueError("development lock fold is invalid")

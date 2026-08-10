@@ -107,7 +107,7 @@ def _development_lock(
         calls.append(list(kwargs["session_dates"]))
         fingerprint = walkforward._profile_fingerprint(candidate)
         return deepcopy(candidate), [
-            {"stage": "outer_weights", "candidate_count": 36},
+            {"stage": "outer_weights", "candidate_count": 37},
             {"stage": "rs_gap_similarity", "candidate_count": 10},
             {"stage": "quality_components", "candidate_count": 231},
             {
@@ -450,7 +450,7 @@ def test_consensus_profile_must_pass_every_fold_test(
         search_calls += 1
         fingerprint = walkforward._profile_fingerprint(profile)
         return deepcopy(profile), [
-            {"stage": "outer_weights", "candidate_count": 36},
+            {"stage": "outer_weights", "candidate_count": 37},
             {"stage": "rs_gap_similarity", "candidate_count": 10},
             {"stage": "quality_components", "candidate_count": 231},
             {
