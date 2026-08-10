@@ -573,6 +573,11 @@ an operational trial, not a claim that the learned profile is profitable.
   mandatory. Parameter application reports `orders_authorized=false`.
 - Rollback is automatic profile fallback plus retained BUY brakes. The current
   2 GiB AWS host is not approved for 2,000-symbol generation or learning.
+- First production bootstrap evidence on 2026-08-10: exact 946-symbol report
+  `auto_live_ready`, worker peak RSS `640.68 MiB`, broker/R2/Pages credentials
+  absent, orders authorized `false`, and 107 eligible historical fill rows with
+  the conservative 40 bps floor retained. The staged runtime remained stopped
+  with zero deployment orders and both BUY brakes engaged.
 
 ## Fail-Closed Gates
 
