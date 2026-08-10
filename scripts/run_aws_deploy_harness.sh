@@ -939,6 +939,34 @@ if gateway.get("durable_buy_brake_engaged") is not False:
 PY
 }
 
+wait_for_scheduler_active_observation() {
+  python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
+import json
+import time
+from pathlib import Path
+
+path = Path(__import__("sys").argv[1])
+deadline = time.monotonic() + 120
+last_action = "missing"
+while time.monotonic() < deadline:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        last = payload.get("last_autotrade")
+        last = last if isinstance(last, dict) else {}
+        last_action = str(last.get("action") or "missing")
+        if last_action in {"already_active", "started"}:
+            print(f"scheduler_autotrade_observation={last_action}")
+            raise SystemExit(0)
+    except (OSError, ValueError, TypeError):
+        last_action = "unreadable"
+    time.sleep(2)
+raise SystemExit(
+    "trading scheduler did not observe the active engine after release; "
+    f"last_action={last_action}"
+)
+PY
+}
+
 account_prepare_report_ready() {
   local report_path="$1"
   python3 - "$report_path" <<'PY'
@@ -1081,7 +1109,10 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(call, timeout=30) as response:
+    with urllib.request.urlopen(
+        call,
+        timeout=90 if body is not None else 60,
+    ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -1372,7 +1403,10 @@ def read_json(url, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(
+        request,
+        timeout=90 if body is not None else 60,
+    ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -2318,6 +2352,10 @@ if payload.get("durable_buy_brake_engaged") is not False:
       if ! verify_activation_brakes_released \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
+        exit 1
+      fi
+      if ! wait_for_scheduler_active_observation >>"$LOG_PATH" 2>&1; then
+        echo "deploy=failed phase=verify-scheduler-active-observation safety=fail-closed" >&2
         exit 1
       fi
     fi

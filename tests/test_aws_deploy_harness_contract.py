@@ -727,6 +727,23 @@ exit 137
             activate_body,
         )
 
+        final_start = content.split(
+            "start_current_real_engine_while_api_paused() {", 1
+        )[1].split("\n}", 1)[0]
+        self.assertIn("timeout=90 if body is not None else 60", final_start)
+        self.assertIn("wait_for_scheduler_active_observation()", content)
+        scheduler_observation = content.index(
+            "wait_for_scheduler_active_observation >>"
+        )
+        self.assertGreater(
+            scheduler_observation,
+            content.index("verify_activation_brakes_released"),
+        )
+        self.assertLess(
+            scheduler_observation,
+            content.index('audit_args=(audit)', scheduler_observation),
+        )
+
     def test_activate_staged_requires_strict_live_order_audit(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
