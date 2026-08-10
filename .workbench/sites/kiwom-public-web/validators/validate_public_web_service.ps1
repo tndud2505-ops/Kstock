@@ -734,13 +734,13 @@ function Test-SimulationSummaryContract(
         Add-Failure "short-term simulation snapshot timestamp must match scanner data_as_of"
     }
     if ($null -eq $ExpectedScoreWeights) {
-        Add-Failure "short-term simulation candidate-policy weights are missing"
+        Add-Failure "short-term simulation effective-profile weights are missing"
     } elseif (
         [double]$filters.score_weights.rs -ne [double]$ExpectedScoreWeights.rs -or
         [double]$filters.score_weights.chart -ne [double]$ExpectedScoreWeights.pattern -or
         [double]$filters.score_weights.quality -ne [double]$ExpectedScoreWeights.quality
     ) {
-        Add-Failure "short-term simulation weights must match the current candidate policy"
+        Add-Failure "short-term simulation weights must match the effective runtime profile"
     }
 
     foreach ($field in @("source_symbols", "simulated_symbols", "recommendation_episodes", "completed_trades", "excluded_symbols")) {
@@ -897,6 +897,7 @@ $scanSnapshot = Read-JsonFile -Path $scanSnapshotPath -Label "scan-snapshot.json
 $simulationReplaySummary = Read-JsonFile -Path (Join-Path $dataDir "shortterm-simulation-summary.json") -Label "shortterm-simulation-summary.json"
 $longtermSummary = Read-JsonFile -Path $longtermSummaryPath -Label "longterm-summary.json"
 $anomalySummary = Read-JsonFile -Path $anomalySummaryPath -Label "anomaly-summary.json"
+$parameterDefaults = Read-JsonFile -Path (Join-Path $dataDir "parameter-defaults.json") -Label "parameter-defaults.json"
 $candidateWeightPolicyPath = Join-Path $dataDir "candidate-weight-policy.json"
 $candidateWeightPolicy = if (Test-Path -LiteralPath $candidateWeightPolicyPath -PathType Leaf) {
     Read-JsonFile -Path $candidateWeightPolicyPath -Label "candidate-weight-policy.json"
@@ -1055,8 +1056,13 @@ if ($null -ne $scanSnapshot) {
         )
     }
 }
-$expectedScoreWeights = if ($null -ne $candidateWeightPolicy -and $null -ne $candidateWeightPolicy.selected_weights) {
-    $candidateWeightPolicy.selected_weights
+$expectedScoreWeights = if (
+    $null -ne $parameterDefaults -and
+    $null -ne $parameterDefaults.shortterm -and
+    $null -ne $parameterDefaults.shortterm.score -and
+    $null -ne $parameterDefaults.shortterm.score.outer
+) {
+    $parameterDefaults.shortterm.score.outer
 } else {
     [pscustomobject]@{
         rs = $simulationReplaySummary.filters.score_weights.rs

@@ -84,7 +84,7 @@ need post-market review evidence.
     all-lane runtime profile. A non-default profile still requires exact OOS
     promotion evidence; otherwise both lanes use the checked-in fallback.
   - Missing, stale, corrupt, or non-promotable runtime-profile input falls back
-    to the checked-in short-term weights `RS 50 / pattern 35 / quality 15` and
+    to the checked-in short-term weights `RS 33.3 / pattern 33.3 / quality 33.4` and
     the complete checked-in long-term/anomaly profile. The fallback does not
     bypass execution safety gates.
   - Public short-sale/lending display rows and private scoring rows are
@@ -343,18 +343,18 @@ need post-market review evidence.
   - Market strength uses market/breadth/context risk with a five-session EMA,
     2.5 percentage-point daily target change cap, and three-session minimum
     hold for the displayed regime label.
-  - The active weekly search evaluates only the 36 configured short-term
+  - The active weekly search evaluates only the 37 configured short-term
     RS/pattern/quality outer-weight profiles on the latest 63 completed trading
     sessions. Score internals, anomaly, entry/activity controls, long-term,
     allocation, risk, and order settings remain checked-in defaults.
   - Research selection and live promotion are separate. The selected profile's
     existing objective must be strictly greater than the same-window objective
-    of the checked-in 50/35/15 short-term default. A tie, lower value, missing
+    of the checked-in equal 33.3/33.3/33.4 short-term default. A tie, lower value, missing
     baseline, or non-finite comparison keeps the complete checked-in fallback
     and records a promotion blocker. There is no epsilon or minimum uplift
     beyond strict `candidate objective > fallback objective`.
   - The exact checked-in short-term profile fingerprint is part of the runtime
-    contract. Omitting or substituting the 50/35/15 baseline fails closed; the
+    contract. Omitting or substituting the 33.3/33.3/33.4 baseline fails closed; the
     harness never substitutes the first candidate as a comparison baseline.
   - At 08:20, a weekly result younger than seven days is reused only when its
     evidence fingerprint is unchanged. If it is stale or a midweek evidence
@@ -430,12 +430,12 @@ need post-market review evidence.
     55/15/30 replay. A future dated result must pass the strict same-window
     fallback comparison before it can become live-eligible.
   - AWS source commit `cdf5f55ffcf84b5a3a6981046a7f337ae5b44b61`
-    contains the gate. The staged runtime still uses 50/35/15 and remains
-    BUY-braked until the guarded Monday activation path succeeds.
+    contains the historical gate. The 2026-08-10 operator amendment invalidates
+    its 50/35/15 cache and requires a new 37-profile result against the equal fallback.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
-  - Use the checked-in 50/35/15, minimum score 55, anomaly maximum deduction
+  - Use the checked-in 33.3/33.3/33.4, minimum score 55, anomaly maximum deduction
     10, and price-confirmed exits. Because that checked-in profile still enables
     continuous allocation when readiness passes, a true cash-allocation rollback
     requires an explicit runtime-allocation disable or new-BUY pause; keep SELL

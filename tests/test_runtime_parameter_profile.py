@@ -305,7 +305,7 @@ def test_recent_window_selection_outside_exact_profile_set_falls_back(
 ) -> None:
     report = _recent_harness_report(monkeypatch)
     selected = deepcopy(report["shortterm"]["selected_profile_payload"])
-    selected["profile_id"] = "not-in-the-configured-36-profile-set"
+    selected["profile_id"] = "not-in-the-configured-37-profile-set"
     selected_fingerprint = profile_fingerprint(selected)
     report["shortterm"]["selected_profile_payload"] = deepcopy(selected)
     report["shortterm"]["selected_profile_fingerprint"] = selected_fingerprint

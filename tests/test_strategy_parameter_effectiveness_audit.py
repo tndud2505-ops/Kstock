@@ -368,7 +368,7 @@ def test_harness_fails_closed_without_observations() -> None:
         "minimum_objective_improvement": 0.0,
         "longterm_policy": "checked_in_default_retained",
         "exact_profile_set_required": True,
-        "expected_profile_count": 36,
+        "expected_profile_count": 37,
         "evaluated_profile_count": 0,
         "expected_profile_set_fingerprint": exact_profiles[
             "expected_profile_set_fingerprint"
@@ -434,9 +434,9 @@ def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> Non
     assert report["shortterm"]["post_selection_validation_performed"] is False
     assert report["shortterm"]["promotion_eligible"] is True
     assert report["shortterm"]["objective_improvement"] == 9.0
-    assert report["profile_counts"]["shortterm"] == 36
-    assert report["shortterm"]["evaluated_candidate_count"] == 36
-    assert len(report["shortterm"]["evaluated_results"]) == 36
+    assert report["profile_counts"]["shortterm"] == 37
+    assert report["shortterm"]["evaluated_candidate_count"] == 37
+    assert len(report["shortterm"]["evaluated_results"]) == 37
     assert report["shortterm"]["evaluated_results"][0][
         "profile_fingerprint"
     ] == report["shortterm"]["selected_profile_fingerprint"]
@@ -444,8 +444,8 @@ def test_recent_63_day_weight_winner_reaches_runtime_profile(monkeypatch) -> Non
         "evaluation_ledger_fingerprint"
     ] == report["shortterm"]["evaluation_ledger_fingerprint"]
     assert report["selection_contract"]["exact_profile_set_required"] is True
-    assert report["selection_contract"]["expected_profile_count"] == 36
-    assert report["selection_contract"]["evaluated_profile_count"] == 36
+    assert report["selection_contract"]["expected_profile_count"] == 37
+    assert report["selection_contract"]["evaluated_profile_count"] == 37
     assert report["selection_contract"][
         "evaluated_profile_set_fingerprint"
     ] == report["selection_contract"]["expected_profile_set_fingerprint"]
@@ -571,9 +571,9 @@ def test_recent_63_day_weight_search_requires_exact_checked_in_fallback(
     "variant,expected_supplied_count",
     [
         ("fallback_and_candidate_only", 2),
-        ("missing_profile", 35),
-        ("duplicate_profile", 37),
-        ("unconfigured_substitution", 36),
+        ("missing_profile", 36),
+        ("duplicate_profile", 38),
+        ("unconfigured_substitution", 37),
     ],
 )
 def test_recent_weight_harness_rejects_any_non_exact_profile_set(
@@ -617,7 +617,7 @@ def test_recent_weight_harness_rejects_any_non_exact_profile_set(
     assert report["status"] == "needs_evidence"
     assert report["live_apply_allowed"] is False
     assert report["shortterm"]["evaluated_candidate_count"] == 0
-    assert report["shortterm"]["expected_profile_count"] == 36
+    assert report["shortterm"]["expected_profile_count"] == 37
     assert report["shortterm"]["supplied_profile_count"] == (
         expected_supplied_count
     )

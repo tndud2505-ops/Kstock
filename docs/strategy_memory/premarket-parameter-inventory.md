@@ -36,15 +36,15 @@ when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
 minimum RR, and WAIT tolerance. Under the active recent-window rule, only the
 short-term RS/pattern/quality outer weights are compared on the latest 63
-completed sessions. A candidate may replace the exact checked-in 50/35/15
+completed sessions. A candidate may replace the exact checked-in 33.3/33.3/33.4
 profile only when its objective is strictly greater on the same sessions and
 the checked-in fallback fingerprint matches. Long-term, allocation, risk, and
 order settings retain their checked-in defaults. Parameter application reports
 `orders_authorized=false` and does not grant broker authority. The strict
-comparison contract is staged on AWS. The 2026-08-08 reusable weekly cache
-selects 40/45/15, but current effective weights remain the checked-in fallback
-until a current-session 08:20 application passes every readiness and identity
-check.
+comparison contract is staged on AWS. The 2026-08-08 40/45/15 cache belongs to
+the former 50/35/15 config fingerprint and is invalid after the 2026-08-10
+fallback amendment. The equal fallback remains effective until a new exact
+37-profile result passes every readiness and identity check.
 
 ## Current Automatic Authority And Remaining Evidence Gap
 
@@ -53,7 +53,7 @@ The 2026-08-03 operator decision supersedes the earlier manual
 Sunday harness evaluates the short-term outer-weight grid on the latest 63
 completed sessions. No later validation window, test window, fold consensus,
 or long-term-evidence gate is used. Live selection is nevertheless conditional:
-the exact checked-in 50/35/15 profile must be included and fingerprinted, and a
+the exact checked-in 33.3/33.3/33.4 profile must be included and fingerprinted, and a
 candidate objective must be strictly greater on the same sessions. The 08:20
 scheduler packages the winning candidate only after that comparison; otherwise
 it packages the checked-in fallback with the checked-in long-term/shared
@@ -134,9 +134,9 @@ market strength does not refit score weights or anomaly coefficients.
 | Stage | What happens | What is deliberately not done |
 |---|---|---|
 | 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
-| 2. Candidate generation | The checked-in profile plus all 35 other configured short outer-weight combinations are evaluated | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
+| 2. Candidate generation | The checked-in equal profile plus all 36 configured grid combinations are evaluated | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
 | 3. Recent window | Exactly the latest 63 completed trading sessions are used | No following validation or test period is reserved |
-| 4. Selection | The highest short objective is the research winner, but live promotion also requires it to be strictly greater than the exact checked-in 50/35/15 objective on the same sessions | Ties, lower/invalid comparisons, or missing/substituted fallback identity apply the complete fallback; no fold consensus or later validation gate is applied |
+| 4. Selection | The highest short objective is the research winner, but live promotion also requires it to be strictly greater than the exact checked-in 33.3/33.3/33.4 objective on the same sessions | Ties, lower/invalid comparisons, or missing/substituted fallback identity apply the complete fallback; no fold consensus or later validation gate is applied |
 | 5. Runtime packaging | The winner's exact weights are packaged with checked-in long-term/shared defaults | A weight mismatch or profile-fingerprint mismatch is rejected before deployment verification succeeds |
 | 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
 
@@ -150,7 +150,7 @@ historical fit, not proof of future profit.
 
 | Class | Values |
 |---|---|
-| Weekly searched | only the 36 configured short RS/pattern/quality outer-weight profiles; every other parameter family remains checked in |
+| Weekly searched | only the 37 configured short RS/pattern/quality outer-weight profiles; every other parameter family remains checked in |
 | Fixed during comparison | simplified next-open/stop/target-1/one-session-close outcome contract, TOP 3, cost assumptions, direct-SELL prohibition, broker/order gates |
 | Daily recalculated | evidence/profile freshness, account net equity, market strength, EMA/change/hold stability, exposure gap, and daily/5/20-session remaining BUY capacity |
 | Fixed safety envelope | allocation ceilings, checked-in maximum daily/5/20-session BUY ratios, EMA/change/hold smoothing, absolute score floors/ceilings, long hold/trim/exit thresholds, hard losses/stops, and no-force-BUY/SELL rules |
@@ -188,10 +188,10 @@ semantic evidence identity excludes `generated_at`, and new Tuesday-Friday
 journal rows are inputs for the next weekly cycle rather than a reason to rerun
 the optimizer every day.
 
-The active weekly search covers only the 36 configured short-term
+The active weekly search covers only the 37 configured short-term
 RS/pattern/quality outer-weight profiles. It evaluates them on exactly the
 latest 63 completed sessions and records the selected and exact checked-in
-50/35/15 objectives. The candidate must be strictly better for live promotion;
+33.3/33.3/33.4 objectives. The candidate must be strictly better for live promotion;
 a tie, lower/invalid comparison, missing exact baseline profile, or baseline
 fingerprint mismatch applies the complete fallback. There is no following
 validation/test window or fold-consensus requirement.
@@ -463,9 +463,9 @@ retroactively.
 Selection and application require:
 
 1. exactly the latest 63 completed short-term replay sessions
-2. all 36 configured RS/pattern/quality outer-weight profiles evaluated under
+2. all 37 configured RS/pattern/quality outer-weight profiles evaluated under
    the same fixed replay contract
-3. exact presence and checked-in fingerprint identity of the 50/35/15 fallback
+3. exact presence and checked-in fingerprint identity of the 33.3/33.3/33.4 fallback
 4. candidate objective strictly greater than that fallback objective on the
    same sessions; tie, lower, missing, or invalid comparison applies fallback
 5. no later validation, test, holdout, or fold-consensus gate
@@ -476,7 +476,7 @@ Selection and application require:
    runtime profile, 08:20 consumer response, and deployment verification
 
 Rollback is the checked-in fallback plus current live order gates: outer
-weights 50/35/15, minimum score 55, `short-loan-composite-risk-v2` maximum
+weights 33.3/33.3/33.4, minimum score 55, `short-loan-composite-risk-v2` maximum
 deduction 10, price-confirmed exits, and new BUY pause during reconciliation.
 The manual parameter approval switch is retired. Missing, stale, incomplete,
 or mismatched selection evidence uses that fallback and existing broker/order
