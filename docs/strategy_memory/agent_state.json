@@ -1,18 +1,19 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-08-10",
-  "last_run_status": "maximum_safe_partitioned_research_automation_ready_for_aws_deploy",
-  "review_run_count": 32,
+  "last_completed_review_date": "2026-08-11",
+  "last_run_status": "relative_winner_grid_implemented_pending_aws_946_evidence",
+  "review_run_count": 33,
   "current_contract": {
     "universe": "public_scan_common_equity_v1 remains the 946-symbol production authority for site, runtime, and orders. A separate Sunday 12:30 maximum-safe current-membership research lane targets up to 2,000 classified symbols in <=1000-symbol storage partitions under a 700 MiB child RSS ceiling; its reports cannot promote, connect to runtime, or authorize orders. PIT membership and physical low-memory Android evidence still block production expansion.",
-    "premarket": "The Sunday 07:00 outer-weight harness remains shadow-only. The Sunday 12:30 maximum-safe partitioned lane refreshes and evaluates current-membership research only, strips broker/R2/Pages/AWS credentials, and defers the separate Sunday 21:00 946-symbol internal canary while active. The user-approved 21:00 canary searches the exact 946-symbol outer/RS/quality space, rejects below 512 MiB host availability, above 700 MiB RSS, after two hours, on evidence/profile mismatch, or above 20% absolute drawdown. A fresh accepted report is prepared at 08:20 with maximum positions 4 and maximum new BUYs 1 per day/cycle; otherwise the complete checked-in 33.3/33.3/33.4 fallback is used. Parameter application grants no broker or order authority.",
+    "premarket": "The Sunday 07:00 outer-weight harness remains shadow-only. The Sunday 12:30 maximum-safe partitioned lane refreshes current-membership research only and cannot promote. The separate Sunday 21:00 946-symbol internal canary evaluates all 36 positive 10-point outer combinations plus the exact baseline, RS internals, and quality internals. A negative result is packageable only when net return and objective are strictly higher than the sealed baseline and drawdown is not worse; absolute drawdown above 20%, host memory below 512 MiB, worker RSS above 700 MiB, timeout, or identity mismatch rejects it. A fresh v2 report is prepared at 08:20 with maximum positions 4 and maximum new BUYs 1 per day/cycle; otherwise the complete checked-in 33.3/33.3/33.4 fallback is used. Parameter application grants no broker or order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "Shared allocation parameters remain at checked-in defaults under the active outer-weight-only search. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Wrapped Kiwoom 8005 responses invalidate and retry read calls once; order and cancel submissions are never replayed. A failed public pipeline remains a hard stop before engine start or any new BUY. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, waits for the existing scheduler to observe the active engine, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Verify the first automatic Sunday maximum-safe run writes one sealed research-only receipt below 700 MiB RSS with no broker/R2/Pages credentials and no runtime pointer; separately verify the normal 946-symbol 08:20 profile and staged-activation gates before any brake release. Continue recording actual fills without manufacturing an order.",
+  "active_review_task": "Deploy the v2 strict-relative canary behind all BUY brakes, generate a fresh exact 946-symbol report under the 10-point outer grid, and prepare the winner only if all three baseline comparisons and the 20% drawdown ceiling pass. Do not reuse the v1 candidate or the 1,985-symbol research result.",
   "completed_review_tasks": [
+    "Replaced the asymmetric 5-point outer search with all 36 positive 10-point RS/pattern/quality combinations plus the exact equal baseline, and replaced the baseline-losing v1 operator exception with a v2 contract requiring higher net return, higher objective, and no worse drawdown. Stale v1 artifacts fail closed and all order-authority gates remain separate.",
     "Automated the maximum-safe current-membership research lane for Sunday 12:30-20:30 with external storage, official-source refresh, partitioned global replay, exact research-only receipts, 768 MiB host preflight, 700 MiB child RSS kill gate, bounded timeout, canary serialization, and explicit no-promotion/no-runtime/no-order authority. Production site and trading remain on 946 symbols.",
     "Implemented a bounded research-only Python evaluator for one global TOP-N and one portfolio across up to three storage partitions. One-, two-, and three-partition results match the full-base oracle; a synthetic 2,000-symbol/63-session run stayed near 82.7 MiB sampled working set, but fresh official membership, PIT evidence, AWS capacity, and browser/mobile gates remain missing, so production stays at 946 symbols.",
     "Added a research-only feature-tape set that merges up to three 1,000-symbol storage partitions before one global TOP-N and portfolio replay, plus bounded exact pattern-component shadow search. It remains disconnected from the public manifest, scheduler, runtime profile, broker, and orders.",
@@ -44,7 +45,7 @@
     "Collected and atomically published the first complete dynamic-universe anomaly v2 pair on AWS, ran the Sunday weekly precompute fail-closed as needs_evidence, and verified exact-source four-service staging with zero orders and all BUY brakes retained."
   ],
   "failed_review_tasks": [
-    "The 2026-08-10 internal canary is not validated edge: its production sealed OOS return +2.410142%, MDD -2.503077%, and objective all failed to beat baseline +2.428596%/-1.725182%. It is eligible only because the user explicitly approved a one-new-BUY bounded trial.",
+    "The 2026-08-10 internal canary is rejected by the new v2 rule: its production sealed OOS return +2.410142%, MDD -2.503077%, and objective failed to beat baseline +2.428596%/-1.725182%. Its v1 artifact is not reusable even though the old policy allowed a bounded trial.",
     "The 2026-08-08 relative winner 40/45/15 is not profitable evidence: its 63-session replay returned -76.4560% with -79.7577% maximum drawdown, while fallback 50/35/15 returned -87.2211% with -87.9219% drawdown. It wins only the operator-approved same-window objective comparison.",
     "The intended small-activity policy is not proven in production: maximum BUY counts are caps rather than minimum activity targets, and the selected 55/15/30 profile has not been deployed.",
     "The requested latest-63-session rule selected a profile, but its -52.9218% return and -66.6604% maximum drawdown do not establish a safe live edge.",
@@ -64,7 +65,7 @@
   "watch_items_for_next_session": [
     "The current official-source maximum-safe shadow membership is 1,985, not 2,000. AWS synthetic 2,000 capacity and desktop Chrome mobile-emulation gates passed, but PIT membership and physical low-memory Android evidence still block production activation; partition returns must never be added or averaged.",
     "Verify the Sunday internal child starts only after capacity preflight, inherits no broker/R2/Pages credentials, remains below 700 MiB RSS, and writes one fresh immutable-identity report.",
-    "Verify Monday 08:20 applies the exact internal canary only when the report is under eight days old and all runtime semantics pass; otherwise require complete 33.3/33.3/33.4 fallback.",
+    "Verify Monday 08:20 applies only a fresh v2 internal canary whose return and objective beat the baseline and whose drawdown is not worse; otherwise require complete 33.3/33.3/33.4 fallback.",
     "Keep 2,000 symbols blocked on the 2 GiB host and treat filled-order cost learning as evaluation-only with a non-decreasing 40 bps floor.",
     "Verify the existing 08:20 premarket event records a fresh live position sync before profile application and does not trust a date-only account marker after runtime recreation.",
     "Keep the manual parameter approval switch retired; verify the runtime either applies a fully matching promoted profile or fails closed to exact 33.3/33.3/33.4 without bypassing broker safety.",
@@ -78,6 +79,11 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-08-11",
+      "summary": "Implemented the user-approved strict-relative v2 canary and complete 10-point outer simplex. The window remains 63 sessions; 36 grid profiles plus the equal baseline are evaluated, quality can reach 80, and a negative candidate must beat baseline return and objective without worse drawdown. AWS v1 activation was cancelled and brakes retained pending a fresh 946 run.",
+      "review_path": "docs/strategy_reviews/2026-08-11-relative-winner-grid-review.md"
+    },
     {
       "date": "2026-08-10",
       "summary": "Collected fresh Kiwoom/KIND sources and 252-session history into a sealed 1,985-symbol current-membership shadow artifact. An isolated AWS 2,000x252x7 batch peaked at 138,256,384 bytes RSS in 138.227s; installed Chrome mobile emulation completed 2,000x1y twice in 8.1-8.3s with identical hashes and latest-wins cancellation. Production remains 946 because this is not PIT evidence or a physical low-memory Android test.",
@@ -145,14 +151,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-08-10.md",
-    "last_entry": "Fresh Kiwoom/KIND collection produced a sealed maximum-safe 1,985-symbol current-membership shadow list. Isolated AWS 2,000x252x7 and installed Chrome mobile-emulation capacity passed; PIT membership and physical low-memory Android evidence keep production at 946 symbols."
+    "path": "docs/daily_history/2026-08-11.md",
+    "last_entry": "The external search now covers all 36 positive 10-point combinations plus the equal baseline. The v2 internal canary accepts a negative candidate only when return and objective strictly beat baseline and drawdown is no worse; stale v1 reports fail closed."
   },
   "critic_verification": {
-    "last_task_answered": "Verify fresh maximum-safe membership, isolated AWS capacity, and installed-Chrome mobile-emulation capacity for the partitioned global simulation path.",
-    "last_critique": "Capacity is now evidenced: 1,985 current symbols, 138.3 MB AWS process peak for a synthetic 2,000x252x7 batch, and deterministic 2,000x1y Chrome results under nine seconds. This still does not prove PIT strategy validity, physical low-memory Android safety, or authorize production/live expansion."
+    "last_task_answered": "Change the live canary to accept only strict relative winners and widen the outer grid without increasing candidate count.",
+    "last_critique": "The v2 rule is safer than the prior exception because a baseline-losing candidate cannot be packaged. It still permits an absolute loss and therefore remains a bounded evidence-collection canary, not profitability proof."
   },
-  "last_review_path": "docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md",
-  "last_memory_update_date": "2026-08-10",
+  "last_review_path": "docs/strategy_reviews/2026-08-11-relative-winner-grid-review.md",
+  "last_memory_update_date": "2026-08-11",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

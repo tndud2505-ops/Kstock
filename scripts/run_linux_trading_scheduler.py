@@ -3267,7 +3267,10 @@ class LinuxTradingScheduler:
             if not (timedelta(0) <= age < timedelta(days=8)):
                 return None
             if (
-                report.get("mode") != "operator-approved-internal-weights-canary-v1"
+                report.get("schema_version")
+                != "weekly-internal-parameter-canary-v2"
+                or report.get("mode")
+                != "relative-winner-internal-weights-canary-v2"
                 or report.get("orders_authorized") is not False
                 or report.get("automatic_promotion", {}).get("live_apply_allowed") is not True
             ):

@@ -42,9 +42,9 @@ def _validated_runtime_profile(
     longterm = lane_profile(checked_in, "longterm")
     shortterm["profile_id"] = "shortterm-auto-test"
     shortterm["outer_weights"] = {
-        "rs": 55,
+        "rs": 50,
         "pattern": 30,
-        "quality": 15,
+        "quality": 20,
     }
     shortterm["minimum_total_score"] = 54
     shortterm["max_penalty"] = 7
@@ -370,14 +370,14 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert policy["fallback_used"] is False
     assert policy["atomic_application"]["status"] == "applied"
     assert policy["candidate_score_weights"] == {
-        "rs": 55.0,
+        "rs": 50.0,
         "pattern": 30.0,
-        "quality": 15.0,
+        "quality": 20.0,
     }
     effective = policy["effective"]
     assert effective["shortterm_profile"]["minimum_total_score"] == 53
     assert effective["longterm_profile"]["watch_score"] == 55.5
-    assert effective["outer_weights"]["shortterm"]["rs"] == 55.0
+    assert effective["outer_weights"]["shortterm"]["rs"] == 50.0
     assert effective["anomaly_parameters"]["max_penalty"] == 7.0
     assert effective["anomaly_parameters"]["composite_weights"] == {
         "short_flow": 80,

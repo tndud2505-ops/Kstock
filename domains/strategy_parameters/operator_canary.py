@@ -19,8 +19,8 @@ from domains.strategy_parameters.runtime_profile import (
 )
 
 
-POLICY_SCHEMA_VERSION = "internal-parameter-canary-policy-v1"
-CANARY_CONTRACT_VERSION = "operator-approved-internal-weights-canary-v1"
+POLICY_SCHEMA_VERSION = "internal-parameter-canary-policy-v2"
+CANARY_CONTRACT_VERSION = "relative-winner-internal-weights-canary-v2"
 _POLICY_KEYS = {
     "schema_version",
     "enabled",
@@ -28,6 +28,7 @@ _POLICY_KEYS = {
     "approved_at",
     "approved_scope",
     "allow_non_positive_research_result",
+    "require_strict_baseline_improvement",
     "maximum_positions",
     "maximum_new_buys_per_day",
     "maximum_new_buys_per_cycle",
@@ -52,9 +53,14 @@ def _validate_policy_payload(payload: Any) -> dict[str, Any]:
         raise ValueError("internal canary policy is not enabled")
     if payload.get("allow_non_positive_research_result") is not True:
         raise ValueError("internal canary loss-result approval is missing")
+    if payload.get("require_strict_baseline_improvement") is not True:
+        raise ValueError("internal canary baseline-improvement requirement is missing")
     if not str(payload.get("approval_id") or "").startswith("user-approved-"):
         raise ValueError("internal canary approval id is invalid")
-    if payload.get("approved_scope") != "weekly_internal_weights_one_new_buy_canary":
+    if (
+        payload.get("approved_scope")
+        != "weekly_internal_weights_strict_relative_winner_canary"
+    ):
         raise ValueError("internal canary approval scope mismatch")
     expected_limits = {
         "maximum_positions": 4,
@@ -93,6 +99,47 @@ def _internal_profile_fingerprint(profile: Mapping[str, Any]) -> str:
             if key not in {"profile_id", "mutation_paths", "search_kind"}
         }
     )
+
+
+def _relative_baseline_comparison(
+    *,
+    selected: Mapping[str, Any],
+    baseline: Mapping[str, Any],
+) -> tuple[dict[str, Any], list[str]]:
+    selected_return = _finite(selected.get("cumulative_return_pct"))
+    baseline_return = _finite(baseline.get("cumulative_return_pct"))
+    selected_objective = _finite(selected.get("objective"))
+    baseline_objective = _finite(baseline.get("objective"))
+    selected_drawdown = _finite(selected.get("max_drawdown_pct"))
+    baseline_drawdown = _finite(baseline.get("max_drawdown_pct"))
+    blockers: list[str] = []
+    if selected_return is None or baseline_return is None:
+        blockers.append("operator_canary_return_comparison_missing")
+    elif selected_return <= baseline_return:
+        blockers.append("operator_canary_net_return_not_better_than_baseline")
+    if selected_objective is None or baseline_objective is None:
+        blockers.append("operator_canary_objective_comparison_missing")
+    elif selected_objective <= baseline_objective:
+        blockers.append("operator_canary_objective_not_better_than_baseline")
+    if selected_drawdown is None or baseline_drawdown is None:
+        blockers.append("operator_canary_drawdown_comparison_missing")
+    elif selected_drawdown < baseline_drawdown:
+        blockers.append("operator_canary_drawdown_worse_than_baseline")
+    comparison = {
+        "strictly_better": not blockers,
+        "selected_cumulative_return_pct": selected_return,
+        "baseline_cumulative_return_pct": baseline_return,
+        "selected_objective": selected_objective,
+        "baseline_objective": baseline_objective,
+        "selected_max_drawdown_pct": selected_drawdown,
+        "baseline_max_drawdown_pct": baseline_drawdown,
+        "requirements": {
+            "cumulative_return_strictly_higher": True,
+            "objective_strictly_higher": True,
+            "maximum_drawdown_not_worse": True,
+        },
+    }
+    return comparison, blockers
 
 
 def _rejected_report(*, blockers: list[str], config: dict[str, Any]) -> dict[str, Any]:
@@ -140,6 +187,7 @@ def build_operator_canary_promotion_report(
     candidate = development_lock.get("consensus_profile")
     candidate_fingerprint = str(development_lock.get("consensus_profile_fingerprint") or "")
     result = sealed_oos_report.get("selected_result")
+    baseline_result = sealed_oos_report.get("baseline_result")
     blockers: list[str] = []
     if not isinstance(candidate, dict) or _internal_profile_fingerprint(candidate) != candidate_fingerprint:
         blockers.append("consensus_profile_identity_invalid")
@@ -147,6 +195,8 @@ def build_operator_canary_promotion_report(
         blockers.append("consensus_below_two_folds")
     if sealed_oos_report.get("sealed_oos_opened") is not True or not isinstance(result, Mapping):
         blockers.append("sealed_oos_evidence_missing")
+    if not isinstance(baseline_result, Mapping):
+        blockers.append("sealed_oos_baseline_evidence_missing")
     selected_result_fingerprint = str(sealed_oos_report.get("selected_profile_fingerprint") or "")
     if selected_result_fingerprint != candidate_fingerprint:
         blockers.append("sealed_oos_profile_identity_mismatch")
@@ -154,6 +204,13 @@ def build_operator_canary_promotion_report(
     drawdown_ceiling = _finite(approval.get("maximum_absolute_drawdown_pct")) or 0.0
     if max_drawdown is None or abs(min(0.0, max_drawdown)) > drawdown_ceiling:
         blockers.append("operator_canary_drawdown_ceiling_exceeded")
+    comparison: dict[str, Any] | None = None
+    if isinstance(result, Mapping) and isinstance(baseline_result, Mapping):
+        comparison, comparison_blockers = _relative_baseline_comparison(
+            selected=result,
+            baseline=baseline_result,
+        )
+        blockers.extend(comparison_blockers)
     if blockers:
         return _rejected_report(blockers=blockers, config=resolved)
 
@@ -180,7 +237,9 @@ def build_operator_canary_promotion_report(
         "approval_id": approval["approval_id"],
         "selected_profile_fingerprint": candidate_fingerprint,
         "canary_profile_fingerprint": profile_fingerprint(shortterm),
-        "known_non_positive_result_allowed": True,
+        "non_positive_relative_winner_allowed": True,
+        "strict_baseline_improvement_required": True,
+        "relative_baseline_comparison": deepcopy(comparison),
         "maximum_absolute_drawdown_pct": drawdown_ceiling,
     }
     return {

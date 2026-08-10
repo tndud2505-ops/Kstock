@@ -37,8 +37,15 @@ def _artifacts() -> tuple[dict, dict, dict, dict]:
         "sealed_oos_opened": True,
         "selected_profile_fingerprint": fingerprint,
         "selected_result": {
-            "net_cumulative_return_pct": -0.9,
-            "max_drawdown_pct": -19.4,
+            "cumulative_return_pct": -11.0,
+            "objective": -29.0,
+            "max_drawdown_pct": -18.7,
+            "trade_count": 8,
+        },
+        "baseline_result": {
+            "cumulative_return_pct": -22.0,
+            "objective": -48.0,
+            "max_drawdown_pct": -19.5,
             "trade_count": 8,
         },
         "research_gate_passed": False,
@@ -50,7 +57,7 @@ def _artifacts() -> tuple[dict, dict, dict, dict]:
     return lock, oos, cost, policy
 
 
-def test_operator_canary_applies_internal_weights_with_one_buy_limits() -> None:
+def test_operator_canary_applies_a_negative_strict_relative_winner_with_one_buy_limits() -> None:
     lock, oos, cost, policy = _artifacts()
     report = build_operator_canary_promotion_report(
         development_lock=lock,
@@ -68,6 +75,10 @@ def test_operator_canary_applies_internal_weights_with_one_buy_limits() -> None:
     assert shortterm["maximum_new_buys_per_cycle"] == 1
     assert report["orders_authorized"] is False
     assert runtime["automatic_validation"]["live_apply_allowed"] is True
+    comparison = report["operator_canary"]["relative_baseline_comparison"]
+    assert comparison["strictly_better"] is True
+    assert comparison["selected_cumulative_return_pct"] == -11.0
+    assert comparison["baseline_cumulative_return_pct"] == -22.0
 
 
 def test_operator_canary_accepts_known_loss_but_not_excess_drawdown() -> None:
@@ -84,6 +95,46 @@ def test_operator_canary_accepts_known_loss_but_not_excess_drawdown() -> None:
     )
     assert report["automatic_promotion"]["live_apply_allowed"] is False
     assert "operator_canary_drawdown_ceiling_exceeded" in report["automatic_promotion"]["blockers"]
+
+
+def test_operator_canary_rejects_a_candidate_that_does_not_beat_the_baseline() -> None:
+    lock, oos, cost, policy = _artifacts()
+    oos["selected_result"]["cumulative_return_pct"] = -22.1
+    oos["artifact_fingerprint"] = canonical_fingerprint(
+        {key: value for key, value in oos.items() if key != "artifact_fingerprint"}
+    )
+
+    report = build_operator_canary_promotion_report(
+        development_lock=lock,
+        sealed_oos_report=oos,
+        execution_cost_report=cost,
+        policy=policy,
+    )
+
+    assert report["automatic_promotion"]["live_apply_allowed"] is False
+    assert "operator_canary_net_return_not_better_than_baseline" in report[
+        "automatic_promotion"
+    ]["blockers"]
+
+
+def test_operator_canary_rejects_worse_drawdown_even_when_return_improves() -> None:
+    lock, oos, cost, policy = _artifacts()
+    oos["selected_result"]["max_drawdown_pct"] = -19.6
+    oos["artifact_fingerprint"] = canonical_fingerprint(
+        {key: value for key, value in oos.items() if key != "artifact_fingerprint"}
+    )
+
+    report = build_operator_canary_promotion_report(
+        development_lock=lock,
+        sealed_oos_report=oos,
+        execution_cost_report=cost,
+        policy=policy,
+    )
+
+    assert report["automatic_promotion"]["live_apply_allowed"] is False
+    assert "operator_canary_drawdown_worse_than_baseline" in report[
+        "automatic_promotion"
+    ]["blockers"]
 
 
 def test_operator_canary_rejects_tampered_development_lock() -> None:

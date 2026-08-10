@@ -944,7 +944,9 @@ class LinuxAutotradeScheduler:
 
     def _partitioned_research_tick(self, now: datetime) -> None:
         current = now.astimezone(KST)
-        if not bool(self.args.partitioned_research_enabled) or current.weekday() != 6:
+        if not bool(
+            getattr(self.args, "partitioned_research_enabled", False)
+        ) or current.weekday() != 6:
             return
         start = _kst_clock(current, self.args.partitioned_research_at)
         end = _kst_clock(current, self.args.partitioned_research_window_end)
@@ -1851,7 +1853,7 @@ class LinuxAutotradeScheduler:
             "partitioned_research": _next_weekly_kst_clock(
                 now,
                 6,
-                self.args.partitioned_research_at,
+                getattr(self.args, "partitioned_research_at", "12:30"),
             ).isoformat(timespec="seconds"),
         }
         payload = dict(self.runtime_status)

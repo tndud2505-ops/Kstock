@@ -343,8 +343,9 @@ need post-market review evidence.
   - Market strength uses market/breadth/context risk with a five-session EMA,
     2.5 percentage-point daily target change cap, and three-session minimum
     hold for the displayed regime label.
-  - The active weekly search evaluates the 36 configured short-term
-    RS/pattern/quality outer-weight combinations plus the exact checked-in
+  - The active weekly search evaluates all 36 positive 10-point
+    RS/pattern/quality outer-weight combinations (each 10 through 80, sum 100)
+    plus the exact checked-in
     fallback baseline, for 37 profiles total, on the latest 63 completed trading
     sessions. Score internals, anomaly, entry/activity controls, long-term,
     allocation, risk, and order settings remain checked-in defaults.
@@ -431,12 +432,13 @@ need post-market review evidence.
   - `scripts/run_trading_parameter_harness.py`
   - `platform/api/web_shell_service.py`
 - Required next evidence:
-  - A separate explicit operator decision before deploying the selected losing
-    replay profile to AWS/live trading.
+  - A fresh v2 946-symbol canary proving strictly higher net return and
+    objective than the sealed baseline with no worse drawdown before AWS/live
+    profile packaging.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
-  - Use the checked-in 50/35/15, minimum score 55, anomaly maximum deduction
+  - Use the checked-in 33.3/33.3/33.4, minimum score 55, anomaly maximum deduction
     10, and price-confirmed exits. Because that checked-in profile still enables
     continuous allocation when readiness passes, a true cash-allocation rollback
     requires an explicit runtime-allocation disable or new-BUY pause; keep SELL
@@ -989,12 +991,13 @@ need post-market review evidence.
 
 ## Strategy: Operator-Approved Internal-Weight Canary
 
-- Status: `approved canary`, limited to the canonical 946-symbol universe.
+- Status: `strict relative-winner canary`, limited to the canonical 946-symbol universe.
 - Purpose: Apply the internally searched short-term score weights automatically
   while keeping exposure small enough to collect real execution evidence.
 - Inputs:
   - sealed one-year public replay and exact 63-session walk-forward geometry
-  - outer 37, RS 10, quality 231, and bounded exact cross replay
+  - outer 37 (36 complete 10-point combinations plus fallback), RS 10,
+    quality 231, and bounded exact cross replay
   - sealed OOS result and filled-order execution-cost report
   - checked-in approval policy
 - Current selected profile from the 2026-08-10 production actual-946 run:
@@ -1005,7 +1008,12 @@ need post-market review evidence.
   - baseline returned `+2.428596%` with `-1.725182%` MDD; candidate return,
     drawdown, and objective did not beat it, so this is not proven edge
   - the operator-approved lane may open OOS after weak development folds, but
-    the default shadow lane remains fail-closed and no artifact authorizes orders
+    live packaging requires strictly higher net return and objective than the
+    sealed baseline with no worse drawdown; a negative result is allowed only
+    when all three relative comparisons pass
+  - the 2026-08-10 55/15/30 candidate fails that new relative gate and its v1
+    canary artifact is rejected by contract version
+  - the default shadow lane remains fail-closed and no artifact authorizes orders
 - Runtime bounds:
   - maximum positions `4`
   - maximum new BUYs per day `1`
@@ -1013,6 +1021,7 @@ need post-market review evidence.
   - no change to SELL, order type, price, account, allowlist, or broker gates
 - Automatic rejection and rollback:
   - absolute MDD over 20%
+  - net return or objective not strictly better than baseline, or drawdown worse
   - consensus below two of three folds
   - missing/tampered/stale lock, OOS, cost, config, or profile fingerprints
   - Sunday worker host available memory below 512 MiB, RSS above 700 MiB, or
