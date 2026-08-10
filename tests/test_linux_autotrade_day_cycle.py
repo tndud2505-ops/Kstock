@@ -54,6 +54,19 @@ def _args(root: Path) -> Namespace:
     )
 
 
+def _ready_account_refresh() -> dict:
+    return {
+        "ok": True,
+        "data": {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "resolved_account_no": "1234567890",
+        },
+    }
+
+
 def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: datetime) -> dict:
     stages = {name: {"exit_code": 0} for name in REQUIRED_STAGES}
     payload = {
@@ -210,7 +223,7 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 raise AssertionError(f"unexpected private API request: {method} {url}")
 
             with mock.patch.dict(
@@ -263,7 +276,7 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING", "rehearsal": True}}
                 raise AssertionError(url)

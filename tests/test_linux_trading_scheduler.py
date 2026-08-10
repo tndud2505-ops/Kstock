@@ -847,8 +847,22 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             calls: list[str] = []
 
             def fake_http(method: str, url: str, **_kwargs):
-                self.assertTrue(scheduler.active_profile_path.is_file())
                 calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        }
+                    }
+                self.assertTrue(scheduler.active_profile_path.is_file())
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
                 )
@@ -870,7 +884,11 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertTrue(payload["last_premarket_weights"]["ok"])
             self.assertEqual(
                 calls,
-                ["POST http://trading-api:8200/api/autotrade/premarket/weights"],
+                [
+                    "GET http://trading-api:8200/health",
+                    "POST http://trading-api:8200/api/account/prepare",
+                    "POST http://trading-api:8200/api/autotrade/premarket/weights",
+                ],
             )
             self.assertEqual(
                 payload["last_premarket_weights"][
@@ -886,6 +904,59 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertFalse(scheduler.harness_report_path.exists())
             self.assertFalse(scheduler.promotion_artifact_path.exists())
 
+    def test_daily_account_preflight_runs_behind_pause_before_premarket_weights(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.delegate.pause_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.delegate.pause_path.write_text("aws_stage_only\n", encoding="utf-8")
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, **_kwargs):
+                calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        }
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                payload = scheduler.run_once(
+                    datetime(2026, 7, 20, 8, 5, tzinfo=KST)
+                )
+
+            self.assertEqual(
+                calls,
+                [
+                    "GET http://trading-api:8200/health",
+                    "POST http://trading-api:8200/api/account/prepare",
+                ],
+            )
+            self.assertEqual(payload["last_account_refresh"]["action"], "refreshed")
+            self.assertTrue(
+                scheduler_module.base._account_refresh_marker_path(
+                    scheduler.root,
+                    datetime(2026, 7, 20, 8, 5, tzinfo=KST),
+                ).is_file()
+            )
+
     def test_premarket_weights_retry_until_staged_weights_are_applied(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
@@ -893,6 +964,21 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             statuses = iter(("staged", "ready"))
 
             def fake_http(*_args, **_kwargs):
+                url = str(_args[1])
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        }
+                    }
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
                 )
