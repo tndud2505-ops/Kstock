@@ -18,7 +18,7 @@ from domains.recommendation.shortterm_feature_tape import (
 
 SCHEMA_VERSION = "shortterm-feature-tape-set-v1"
 AUTHORITY_CONTRACT = "research_only_runtime_disconnected"
-MAX_PARTITION_COUNT = 3
+MAX_PARTITION_COUNT = 4
 MAX_PARTITION_UNIVERSE_COUNT = 1_000
 MAX_GLOBAL_UNIVERSE_COUNT = 2_500
 MAX_SET_MANIFEST_BYTES = 2 * 1024 * 1024
@@ -180,7 +180,11 @@ def write_feature_tape_set_manifest(
         )
 
     codes = sorted(observed_codes)
-    if observed_codes != codes or not 1 <= len(codes) <= MAX_GLOBAL_UNIVERSE_COUNT:
+    if (
+        len(observed_codes) != len(codes)
+        or len(set(observed_codes)) != len(codes)
+        or not 1 <= len(codes) <= MAX_GLOBAL_UNIVERSE_COUNT
+    ):
         raise ValueError("feature tape set global codes must be ordered and bounded")
     symbol_meta = _symbol_dictionary(global_symbol_meta, ordered_codes=codes)
     membership = _ordered_fingerprint(codes)

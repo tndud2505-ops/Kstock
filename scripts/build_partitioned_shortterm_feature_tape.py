@@ -1,0 +1,682 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import heapq
+import json
+import math
+import os
+import re
+import stat
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+import pandas as pd
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.recommendation.shortterm_feature_tape import (
+    DEFAULT_BLOCK_SESSION_COUNT,
+    iter_feature_tape_rows,
+    write_feature_tape,
+)
+from domains.recommendation.shortterm_feature_tape_set import (
+    MAX_GLOBAL_UNIVERSE_COUNT,
+    MAX_PARTITION_UNIVERSE_COUNT,
+    iter_feature_tape_set_rows,
+    read_feature_tape_set_manifest,
+    write_feature_tape_set_manifest,
+)
+from domains.recommendation.simulation_service import (
+    build_shortterm_simulation_base,
+    validate_shortterm_simulation_base_identity,
+)
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+)
+from domains.strategy_parameters.profile_search import (
+    build_default_shortterm_profile,
+)
+from domains.universe.shadow_universe import verify_shadow_universe
+RECEIPT_SCHEMA_VERSION = "partitioned-shortterm-feature-tape-build-v1"
+RECEIPT_FILENAME = "set-build-receipt.json"
+MINIMUM_DAILY_ROWS = 252
+DEFAULT_AWS_PARTITION_UNIVERSE_COUNT = 625
+_CODE = re.compile(r"[0-9]{6}")
+_REPLAY_FLOAT_FIELDS = (
+    "open",
+    "high",
+    "low",
+    "close",
+    "total_score",
+    "pattern_score",
+    "rs_score",
+    "rs_gap",
+    "similarity",
+    "quality_score",
+    "atr",
+    "gap20",
+    "gap60",
+    "vol_ratio",
+    "stop_loss",
+    "target_1",
+)
+_REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side")
+_ANOMALY_FIELDS = (
+    "short_trade_ratio",
+    "short_trade_ratio_5d",
+    "short_trade_ratio_20d",
+    "loan_change_5d_pct",
+)
+
+
+def _canonical_bytes(value: Any) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _sha256(value: bytes | Any) -> str:
+    raw = value if isinstance(value, bytes) else _canonical_bytes(value)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _progress(stage: str, **values: Any) -> None:
+    print(
+        json.dumps(
+            {"progress": True, "stage": stage, **values},
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _membership_fingerprint(codes: Iterable[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+
+
+def _is_reparse(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return True
+    return bool(
+        path.is_symlink()
+        or (
+            getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+            and getattr(info, "st_file_attributes", 0)
+            & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+    )
+
+
+def _validated_codes(values: Iterable[Any]) -> list[str]:
+    codes = [str(value or "").strip() for value in values]
+    if (
+        not codes
+        or codes != sorted(set(codes))
+        or len(codes) > MAX_GLOBAL_UNIVERSE_COUNT
+        or any(_CODE.fullmatch(code) is None for code in codes)
+    ):
+        raise ValueError("partitioned feature-tape codes are invalid")
+    return codes
+
+
+def resolve_shadow_symbol_metadata(
+    shadow_rows: Sequence[Mapping[str, Any]],
+    *,
+    metadata_references: Sequence[Sequence[Mapping[str, Any]]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if not isinstance(shadow_rows, Sequence) or not shadow_rows:
+        raise ValueError("partitioned feature-tape shadow rows are missing")
+    selected_by_code: dict[str, dict[str, Any]] = {}
+    for raw in shadow_rows:
+        if not isinstance(raw, Mapping):
+            raise ValueError("partitioned feature-tape shadow row is invalid")
+        code = str(raw.get("code") or "").strip()
+        if _CODE.fullmatch(code) is None or code in selected_by_code:
+            raise ValueError("partitioned feature-tape shadow membership is invalid")
+        selected_by_code[code] = dict(raw)
+
+    reference_by_code: dict[str, dict[str, Any]] = {}
+    reference_hashes: list[str] = []
+    for rows in metadata_references:
+        normalized: list[dict[str, Any]] = []
+        for raw in rows:
+            if not isinstance(raw, Mapping):
+                raise ValueError("partitioned feature-tape metadata row is invalid")
+            code = str(raw.get("code") or "").strip()
+            if _CODE.fullmatch(code) is None:
+                raise ValueError("partitioned feature-tape metadata code is invalid")
+            row = dict(raw)
+            normalized.append(row)
+            reference_by_code.setdefault(code, row)
+        reference_hashes.append(_sha256(normalized))
+
+    resolved: list[dict[str, Any]] = []
+    unclassified: list[str] = []
+    for code in sorted(selected_by_code):
+        selected = selected_by_code[code]
+        reference = reference_by_code.get(code) or {}
+        group_key = str(reference.get("group_key") or "").strip()
+        if not group_key:
+            group_key = f"unclassified_{code}"
+            unclassified.append(code)
+        name = str(selected.get("name") or reference.get("name") or code).strip()
+        if not name or len(name) > 200 or len(group_key) > 100:
+            raise ValueError("partitioned feature-tape symbol metadata is incomplete")
+        resolved.append(
+            {
+                "code": code,
+                "name": name,
+                "group_key": group_key,
+                "rs_score": 0.0,
+            }
+        )
+    return resolved, {
+        "metadata_reference_sha256": reference_hashes,
+        "classified_count": len(resolved) - len(unclassified),
+        "unclassified_count": len(unclassified),
+        "unclassified_codes_sha256": _sha256(unclassified),
+        "unclassified_rs_policy": "isolated_group_zero_point_in_time_rs",
+    }
+
+
+def partition_symbol_metadata_by_group(
+    symbol_meta: Sequence[Mapping[str, Any]],
+    *,
+    partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
+) -> list[list[dict[str, Any]]]:
+    if not 1 <= int(partition_limit) <= MAX_PARTITION_UNIVERSE_COUNT:
+        raise ValueError("partitioned feature-tape partition limit is invalid")
+    codes = _validated_codes(row.get("code") for row in symbol_meta)
+    if len(codes) != len(symbol_meta):
+        raise ValueError("partitioned feature-tape symbol metadata is invalid")
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for raw in symbol_meta:
+        row = dict(raw)
+        group_key = str(row.get("group_key") or "").strip()
+        if not group_key:
+            raise ValueError("partitioned feature-tape group is missing")
+        groups[group_key].append(row)
+    if any(len(rows) > partition_limit for rows in groups.values()):
+        raise ValueError("partitioned feature-tape group exceeds one partition")
+    partition_count = math.ceil(len(codes) / partition_limit)
+    if not 1 <= partition_count <= 4:
+        raise ValueError("partitioned feature-tape partition count is invalid")
+    partitions: list[list[dict[str, Any]]] = [[] for _ in range(partition_count)]
+    for _, rows in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0])):
+        candidates = sorted(
+            range(partition_count),
+            key=lambda index: (len(partitions[index]), index),
+        )
+        target = next(
+            (
+                index
+                for index in candidates
+                if len(partitions[index]) + len(rows) <= partition_limit
+            ),
+            None,
+        )
+        if target is None:
+            raise ValueError("partitioned feature-tape groups cannot fit safely")
+        partitions[target].extend(dict(row) for row in rows)
+    for rows in partitions:
+        rows.sort(key=lambda row: str(row["code"]))
+    if sorted(row["code"] for rows in partitions for row in rows) != codes:
+        raise ValueError("partitioned feature-tape partition membership mismatch")
+    return partitions
+
+
+def _read_daily_frame(cache_root: Path, code: str, *, as_of: str) -> pd.DataFrame:
+    root = cache_root.resolve()
+    path = root / f"{code}.pkl"
+    if _is_reparse(root) or _is_reparse(path) or root not in path.resolve().parents:
+        raise ValueError("partitioned feature-tape daily cache path is unsafe")
+    if not path.is_file():
+        raise ValueError(f"partitioned feature-tape daily cache is missing: {code}")
+    try:
+        frame = pd.read_pickle(path)
+    except Exception as exc:
+        raise ValueError(f"partitioned feature-tape daily cache is unreadable: {code}") from exc
+    required = {"date", "open", "high", "low", "close", "volume"}
+    if not isinstance(frame, pd.DataFrame) or not required.issubset(frame.columns):
+        raise ValueError(f"partitioned feature-tape daily cache schema is invalid: {code}")
+    dates = frame["date"].astype(str).str.strip()
+    if (
+        len(frame) < MINIMUM_DAILY_ROWS
+        or dates.str.fullmatch(r"[0-9]{8}", na=False).sum() != len(frame)
+        or dates.duplicated().any()
+        or list(dates) != sorted(dates)
+        or str(dates.iloc[-1]) != as_of
+    ):
+        raise ValueError(f"partitioned feature-tape daily cache coverage is invalid: {code}")
+    for field in ("open", "high", "low", "close"):
+        values = pd.to_numeric(frame[field], errors="coerce")
+        if values.isna().any() or (values <= 0).any():
+            raise ValueError(f"partitioned feature-tape daily cache prices are invalid: {code}")
+    return frame.copy()
+
+
+def _attach_shadow_meta(
+    base: dict[str, Any],
+    *,
+    snapshot_scanned_at: str,
+    source_row_count: int,
+) -> dict[str, Any]:
+    meta = dict(base.get("meta") or {})
+    meta.update(
+        {
+            "snapshot_scanned_at": snapshot_scanned_at,
+            "simulation_filter_version": 5,
+            "raw_row_count": source_row_count,
+            "raw_bullish_count": 0,
+            "included_row_count": source_row_count,
+            "included_bullish_count": 0,
+            "excluded_row_count": 0,
+            "excluded_bullish_count": 0,
+            "shadow_only": True,
+            "point_in_time_membership": False,
+            "orders_authorized": False,
+        }
+    )
+    base["meta"] = meta
+    return base
+
+
+def _base_sessions(base: Mapping[str, Any]) -> list[str]:
+    sessions = sorted(
+        {
+            str(row.get("date") or "")
+            for group in base.get("replays") or []
+            for row in group.get("rows") or []
+            if isinstance(group, Mapping) and isinstance(row, Mapping)
+        }
+    )
+    if not sessions or any(re.fullmatch(r"[0-9]{8}", value) is None for value in sessions):
+        raise ValueError("partitioned feature-tape replay calendar is invalid")
+    return sessions
+
+
+def _iter_base_tape_rows(base: Mapping[str, Any]) -> Iterable[dict[str, Any]]:
+    raw_replays = base.get("replays")
+    if not isinstance(raw_replays, list) or not raw_replays:
+        raise ValueError("partitioned feature-tape replays are missing")
+    heap: list[tuple[str, str, int, int]] = []
+    for group_index, group in enumerate(raw_replays):
+        if not isinstance(group, Mapping) or not isinstance(group.get("rows"), list):
+            raise ValueError("partitioned feature-tape replay group is invalid")
+        code = str(group.get("code") or "")
+        rows = group["rows"]
+        if rows:
+            first = rows[0]
+            if not isinstance(first, Mapping):
+                raise ValueError("partitioned feature-tape replay row is invalid")
+            heapq.heappush(
+                heap,
+                (str(first.get("date") or ""), code, group_index, 0),
+            )
+    while heap:
+        session, code, group_index, row_index = heapq.heappop(heap)
+        group = raw_replays[group_index]
+        raw = group["rows"][row_index]
+        if not isinstance(raw, Mapping):
+            raise ValueError("partitioned feature-tape replay row is invalid")
+        yield {
+            "session": session,
+            "code": code,
+            **{field: raw.get(field) for field in _REPLAY_FLOAT_FIELDS},
+            **{field: raw.get(field) for field in _REPLAY_TEXT_FIELDS},
+            **{field: None for field in _ANOMALY_FIELDS},
+            "anomaly_availability_status": "unavailable",
+        }
+        next_index = row_index + 1
+        rows = group["rows"]
+        if next_index < len(rows):
+            next_row = rows[next_index]
+            if not isinstance(next_row, Mapping):
+                raise ValueError("partitioned feature-tape replay row is invalid")
+            heapq.heappush(
+                heap,
+                (str(next_row.get("date") or ""), code, group_index, next_index),
+            )
+
+
+def _write_and_verify_child_tape(
+    *,
+    base: Mapping[str, Any],
+    child_root: Path,
+    block_session_count: int,
+) -> dict[str, Any]:
+    identity = validate_shortterm_simulation_base_identity(dict(base))
+    codes = [str(row.get("code") or "") for row in base.get("symbol_meta") or []]
+    sessions = _base_sessions(base)
+    manifest = write_feature_tape(
+        child_root,
+        base_identity=identity,
+        simulation_meta=dict(base.get("meta") or {}),
+        codes=codes,
+        symbol_meta=base.get("symbol_meta") or [],
+        sessions=sessions,
+        rows=_iter_base_tape_rows(base),
+        block_session_count=block_session_count,
+    )
+    observed_rows = sum(
+        1
+        for _ in iter_feature_tape_rows(
+            child_root,
+            expected_base_identity=identity,
+            expected_simulation_meta=dict(base.get("meta") or {}),
+            expected_tape_id=str(manifest["tape_id"]),
+        )
+    )
+    if observed_rows != int(manifest["simulation_meta"]["replay_row_count"]):
+        raise ValueError("partitioned feature-tape child row verification mismatch")
+    return manifest
+
+
+def _global_contract(
+    *,
+    child_manifests: Sequence[Mapping[str, Any]],
+    symbol_meta: Sequence[Mapping[str, Any]],
+    snapshot_scanned_at: str,
+    shadow_artifact_fingerprint: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    codes = [str(row["code"]) for row in symbol_meta]
+    membership = _membership_fingerprint(codes)
+    child_identity = [dict(row["base_identity"]) for row in child_manifests]
+    source_identity_sha256 = _sha256(
+        {
+            "contract": "partitioned-feature-source-v1",
+            "shadow_artifact_fingerprint": shadow_artifact_fingerprint,
+            "child_base_identity": child_identity,
+            "ordered_codes": codes,
+        }
+    )
+    base_id = _sha256(
+        {
+            "contract": "partitioned-global-base-v1",
+            "source_identity_sha256": source_identity_sha256,
+            "snapshot_scanned_at": snapshot_scanned_at,
+        }
+    )
+    first_identity = child_manifests[0]["base_identity"]
+    first_meta = child_manifests[0]["simulation_meta"]
+    identity = {
+        "base_id": base_id,
+        "schema_version": int(first_identity["schema_version"]),
+        "simulation_logic_version": first_identity["simulation_logic_version"],
+        "rs_scoring_version": first_identity["rs_scoring_version"],
+        "universe_id": first_identity["universe_id"],
+        "universe_count": len(codes),
+        "membership_fingerprint": membership,
+        "snapshot_scanned_at": snapshot_scanned_at,
+        "source_identity_kind": "streaming_feature_source_v1",
+        "source_identity_sha256": source_identity_sha256,
+    }
+    replay_rows = sum(int(row["simulation_meta"]["replay_row_count"]) for row in child_manifests)
+    rs_rows = sum(int(row["simulation_meta"]["rs_component_row_count"]) for row in child_manifests)
+    meta = {
+        **{
+            field: first_meta[field]
+            for field in (
+                "simulation_logic_version",
+                "rs_scoring_version",
+                "universe_id",
+                "membership_mode",
+                "selection_mode",
+                "signal_price_cutoff",
+                "execution_price_basis",
+                "anomaly_history_mode",
+                "anomaly_scoring_version",
+                "simulation_filter_version",
+            )
+        },
+        "base_id": base_id,
+        "universe_count": len(codes),
+        "membership_fingerprint": membership,
+        "snapshot_scanned_at": snapshot_scanned_at,
+        "raw_row_count": sum(int(row["simulation_meta"]["raw_row_count"]) for row in child_manifests),
+        "raw_bullish_count": sum(int(row["simulation_meta"]["raw_bullish_count"]) for row in child_manifests),
+        "included_row_count": sum(int(row["simulation_meta"]["included_row_count"]) for row in child_manifests),
+        "included_bullish_count": sum(int(row["simulation_meta"]["included_bullish_count"]) for row in child_manifests),
+        "excluded_row_count": sum(int(row["simulation_meta"]["excluded_row_count"]) for row in child_manifests),
+        "excluded_bullish_count": sum(int(row["simulation_meta"]["excluded_bullish_count"]) for row in child_manifests),
+        "anomaly_history_row_count": sum(int(row["simulation_meta"]["anomaly_history_row_count"]) for row in child_manifests),
+        "replay_row_count": replay_rows,
+        "rs_component_row_count": rs_rows,
+        "rs_component_coverage_ratio": round(rs_rows / replay_rows, 6) if replay_rows else 0.0,
+        "shadow_only": True,
+        "point_in_time_membership": False,
+        "orders_authorized": False,
+    }
+    return identity, meta
+
+
+def build_partitioned_shortterm_feature_tape(
+    *,
+    shadow_payload: Mapping[str, Any],
+    metadata_references: Sequence[Sequence[Mapping[str, Any]]],
+    daily_cache_root: Path,
+    destination: Path,
+    selected_profile: Mapping[str, Any],
+    partition_limit: int = MAX_PARTITION_UNIVERSE_COUNT,
+    block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
+) -> dict[str, Any]:
+    shadow = verify_shadow_universe(shadow_payload)
+    if (
+        shadow.get("research_only") is not True
+        or shadow.get("live_authority") is not False
+        or shadow.get("activation_allowed") is not False
+        or shadow.get("point_in_time_membership") is not False
+    ):
+        raise ValueError("partitioned feature-tape shadow authority is invalid")
+    codes = _validated_codes(shadow.get("codes") or [])
+    if int(shadow.get("actual_count") or 0) != len(codes):
+        raise ValueError("partitioned feature-tape shadow count mismatch")
+    rows = shadow.get("rows")
+    if not isinstance(rows, list) or [str(row.get("code") or "") for row in rows] != codes:
+        raise ValueError("partitioned feature-tape shadow rows mismatch")
+    symbol_meta, metadata_audit = resolve_shadow_symbol_metadata(
+        rows,
+        metadata_references=metadata_references,
+    )
+    partitions = partition_symbol_metadata_by_group(
+        symbol_meta,
+        partition_limit=partition_limit,
+    )
+    cache_root = Path(daily_cache_root).resolve()
+    if not cache_root.is_dir() or _is_reparse(cache_root):
+        raise ValueError("partitioned feature-tape daily cache root is unsafe")
+    observed_cache_codes = sorted(path.stem for path in cache_root.glob("*.pkl"))
+    if observed_cache_codes != codes:
+        raise ValueError("partitioned feature-tape daily cache inventory mismatch")
+    as_of = str(shadow.get("selection_session") or "")
+    if not re.fullmatch(r"[0-9]{8}", as_of):
+        raise ValueError("partitioned feature-tape selection session is invalid")
+    history_source = dict((shadow.get("sources") or {}).get("history") or {})
+    snapshot_scanned_at = str(history_source.get("fetched_at") or "").strip()
+    if not snapshot_scanned_at:
+        raise ValueError("partitioned feature-tape source timestamp is missing")
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        lock_fd = os.open(
+            destination.with_name(f".{destination.name}.create.lock"),
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+        )
+    except FileExistsError as exc:
+        raise ValueError("partitioned feature-tape create lock exists") from exc
+    os.close(lock_fd)
+    try:
+        if destination.exists():
+            raise ValueError("partitioned feature-tape destination must be create-only")
+        destination.mkdir()
+        partition_root = destination / "partitions"
+        partition_root.mkdir()
+        child_roots: list[Path] = []
+        child_manifests: list[dict[str, Any]] = []
+        profile = dict(selected_profile)
+        if not str(profile.get("profile_id") or ""):
+            raise ValueError("partitioned feature-tape selected profile is invalid")
+        for index, partition in enumerate(partitions):
+            _progress(
+                "partition_build",
+                partition_index=index,
+                partition_count=len(partitions),
+                universe_count=len(partition),
+            )
+            snapshot_rows = [dict(row) for row in partition]
+            base = build_shortterm_simulation_base(
+                snapshot_rows=snapshot_rows,
+                load_daily_df=lambda code, root=cache_root: _read_daily_frame(root, code, as_of=as_of),
+                max_window="1y",
+                anomaly_history_by_code=None,
+            )
+            _attach_shadow_meta(
+                base,
+                snapshot_scanned_at=snapshot_scanned_at,
+                source_row_count=len(partition),
+            )
+            child_root = partition_root / f"part-{index:04d}"
+            child_manifest = _write_and_verify_child_tape(
+                base=base,
+                child_root=child_root,
+                block_session_count=block_session_count,
+            )
+            child_roots.append(child_root)
+            child_manifests.append(child_manifest)
+            _progress(
+                "partition_verified",
+                partition_index=index,
+                partition_count=len(partitions),
+                tape_id=child_manifest["tape_id"],
+                replay_row_count=child_manifest["simulation_meta"]["replay_row_count"],
+            )
+            del base
+
+        global_identity, global_meta = _global_contract(
+            child_manifests=child_manifests,
+            symbol_meta=symbol_meta,
+            snapshot_scanned_at=snapshot_scanned_at,
+            shadow_artifact_fingerprint=str(shadow.get("artifact_fingerprint") or ""),
+        )
+        set_manifest = write_feature_tape_set_manifest(
+            destination / "manifest.json",
+            partition_roots=child_roots,
+            global_base_identity=global_identity,
+            global_simulation_meta=global_meta,
+            global_symbol_meta=symbol_meta,
+        )
+        validated_set = read_feature_tape_set_manifest(
+            destination / "manifest.json",
+            expected_set_id=str(set_manifest["set_id"]),
+        )
+        row_count = sum(1 for _ in iter_feature_tape_set_rows(destination / "manifest.json"))
+        if row_count != int(validated_set["row_count"]):
+            raise ValueError("partitioned feature-tape row verification mismatch")
+        receipt: dict[str, Any] = {
+            "schema_version": RECEIPT_SCHEMA_VERSION,
+            "authority_contract": "research_only_runtime_disconnected",
+            "research_only": True,
+            "live_authority": False,
+            "activation_allowed": False,
+            "runtime_connected": False,
+            "orders_authorized": False,
+            "point_in_time_membership": False,
+            "shadow_universe_artifact_fingerprint": shadow.get("artifact_fingerprint"),
+            "shadow_membership_fingerprint": shadow.get("membership_fingerprint"),
+            "universe_count": len(codes),
+            "partition_count": len(partitions),
+            "partition_counts": [len(partition) for partition in partitions],
+            "group_aligned_partitions": True,
+            "metadata_audit": metadata_audit,
+            "daily_cache_as_of": as_of,
+            "set_id": set_manifest["set_id"],
+            "set_manifest_sha256": _sha256((destination / "manifest.json").read_bytes()),
+            "child_tape_ids": [manifest["tape_id"] for manifest in child_manifests],
+            "selected_profile_id": profile["profile_id"],
+            "selected_profile_sha256": _sha256(profile),
+            "row_count": row_count,
+        }
+        receipt["receipt_id"] = _sha256(receipt)
+        (destination / RECEIPT_FILENAME).write_bytes(_canonical_bytes(receipt) + b"\n")
+        _progress(
+            "set_verified",
+            set_id=set_manifest["set_id"],
+            universe_count=len(codes),
+            partition_count=len(partitions),
+            row_count=row_count,
+        )
+        return receipt
+    finally:
+        destination.with_name(f".{destination.name}.create.lock").unlink(missing_ok=True)
+
+
+def _load_json(path: Path) -> Any:
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def _rows(payload: Any) -> list[dict[str, Any]]:
+    rows = payload.get("rows") if isinstance(payload, Mapping) else payload
+    if not isinstance(rows, list) or any(not isinstance(row, Mapping) for row in rows):
+        raise ValueError("partitioned feature-tape metadata reference is invalid")
+    return [dict(row) for row in rows]
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shadow-universe", type=Path, required=True)
+    parser.add_argument("--metadata-reference", type=Path, action="append", required=True)
+    parser.add_argument("--daily-cache-root", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, required=True)
+    parser.add_argument(
+        "--partition-limit",
+        type=int,
+        default=DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
+    )
+    parser.add_argument("--block-session-count", type=int, default=DEFAULT_BLOCK_SESSION_COUNT)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    shadow = _load_json(args.shadow_universe)
+    references = [_rows(_load_json(path)) for path in args.metadata_reference]
+    profile = build_default_shortterm_profile(load_premarket_parameter_config())
+    receipt = build_partitioned_shortterm_feature_tape(
+        shadow_payload=shadow,
+        metadata_references=references,
+        daily_cache_root=args.daily_cache_root,
+        destination=args.destination,
+        selected_profile=profile,
+        partition_limit=args.partition_limit,
+        block_session_count=args.block_session_count,
+    )
+    print(json.dumps(receipt, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = [
+    "RECEIPT_FILENAME",
+    "RECEIPT_SCHEMA_VERSION",
+    "DEFAULT_AWS_PARTITION_UNIVERSE_COUNT",
+    "build_partitioned_shortterm_feature_tape",
+    "partition_symbol_metadata_by_group",
+    "resolve_shadow_symbol_metadata",
+]

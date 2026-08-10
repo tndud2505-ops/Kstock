@@ -75,7 +75,7 @@ def _anomaly(*, session: str, code_index: int) -> dict[str, object]:
 
 def _base_fixture(session_count: int = 252) -> dict[str, object]:
     sessions = _sessions(session_count)
-    codes = ["000001", "000002", "000003"]
+    codes = ["000001", "000002", "000003", "000004"]
     symbol_meta = [
         {
             "code": code,
@@ -547,7 +547,7 @@ def test_partitioned_provider_merges_global_universe_before_one_portfolio(
         [codes],
         [[codes[0]], codes[1:]],
         [codes[:2], codes[2:]],
-        [[codes[0]], [codes[1]], [codes[2]]],
+        [[codes[0]], [codes[1]], [codes[2]], [codes[3]]],
     ]
     for groups in groupings:
         child_streams = [

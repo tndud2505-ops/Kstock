@@ -8,7 +8,7 @@ import type {
 
 export const SHORTTERM_FEATURE_TAPE_SET_AUTHORITY = "runtime_disconnected" as const;
 
-const MAX_PARTITION_COUNT = 3;
+const MAX_PARTITION_COUNT = 4;
 const MAX_PARTITION_UNIVERSE = 1_000;
 const MAX_GLOBAL_UNIVERSE = 2_500;
 
