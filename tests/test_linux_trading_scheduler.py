@@ -33,6 +33,30 @@ def _scheduler(root: Path) -> scheduler_module.LinuxTradingScheduler:
     return scheduler
 
 
+def _account_prepare_response() -> dict:
+    return {
+        "data": {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "resolved_account_no": "1234567890",
+            "account_queries_complete": True,
+            "prepare_completed": True,
+        }
+    }
+
+
+def _gateway_ready_response() -> dict:
+    return {
+        "data": {
+            "connected": True,
+            "account_resolved": True,
+            "financial_snapshot_ready": True,
+        }
+    }
+
+
 def _exact_recent_report() -> dict:
     target_weights = {
         "rs": 40.0,
@@ -904,7 +928,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertFalse(scheduler.harness_report_path.exists())
             self.assertFalse(scheduler.promotion_artifact_path.exists())
 
-    def test_daily_account_preflight_runs_behind_pause_before_premarket_weights(self) -> None:
+    def test_account_prepare_runs_behind_pause_inside_existing_premarket_event(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             scheduler.delegate.pause_path.parent.mkdir(parents=True, exist_ok=True)
@@ -927,6 +951,17 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                             "prepare_completed": True,
                         }
                     }
+                if url.endswith("/api/autotrade/premarket/weights"):
+                    profile = json.loads(
+                        scheduler.active_profile_path.read_text(encoding="utf-8")
+                    )
+                    return {
+                        "data": {
+                            "ok": True,
+                            "status": "ready",
+                            "profile_fingerprint": profile["profile_fingerprint"],
+                        }
+                    }
                 raise AssertionError(url)
 
             with mock.patch.dict(
@@ -939,7 +974,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 side_effect=fake_http,
             ):
                 payload = scheduler.run_once(
-                    datetime(2026, 7, 20, 8, 5, tzinfo=KST)
+                    datetime(2026, 7, 20, 8, 20, tzinfo=KST)
                 )
 
             self.assertEqual(
@@ -947,13 +982,15 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 [
                     "GET http://trading-api:8200/health",
                     "POST http://trading-api:8200/api/account/prepare",
+                    "POST http://trading-api:8200/api/autotrade/premarket/weights",
                 ],
             )
             self.assertEqual(payload["last_account_refresh"]["action"], "refreshed")
+            self.assertTrue(payload["last_premarket_weights"]["ok"])
             self.assertTrue(
                 scheduler_module.base._account_refresh_marker_path(
                     scheduler.root,
-                    datetime(2026, 7, 20, 8, 5, tzinfo=KST),
+                    datetime(2026, 7, 20, 8, 20, tzinfo=KST),
                 ).is_file()
             )
 
@@ -968,17 +1005,9 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/account/prepare"):
-                    return {
-                        "data": {
-                            "connected": True,
-                            "server_mode": "real",
-                            "auth_status": "ready",
-                            "financial_snapshot_ready": True,
-                            "resolved_account_no": "1234567890",
-                            "account_queries_complete": True,
-                            "prepare_completed": True,
-                        }
-                    }
+                    return _account_prepare_response()
+                if url.endswith("/api/gateway/status"):
+                    return _gateway_ready_response()
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
                 )
@@ -1068,6 +1097,24 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+
+            def fake_http(_method: str, url: str, **_kwargs):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": json.loads(
+                            scheduler.active_profile_path.read_text(
+                                encoding="utf-8"
+                            )
+                        )["profile_fingerprint"],
+                    }
+                }
+
             with mock.patch.dict(
                 os.environ,
                 {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
@@ -1078,17 +1125,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ) as run_harness, mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-                side_effect=lambda *_args, **_kwargs: {
-                    "data": {
-                        "ok": True,
-                        "status": "ready",
-                        "profile_fingerprint": json.loads(
-                            scheduler.active_profile_path.read_text(
-                                encoding="utf-8"
-                            )
-                        )["profile_fingerprint"],
-                    }
-                },
+                side_effect=fake_http,
             ):
                 payload = scheduler.run_once(now)
 
@@ -1130,6 +1167,10 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             marker = scheduler._marker("premarket_weights", now)
 
             def fake_http(method: str, url: str, **_kwargs):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
                 self.assertTrue(scheduler.active_profile_path.is_file())
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
@@ -1175,6 +1216,11 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             events: list[str] = []
 
             def fake_http(*_args, **_kwargs):
+                url = str(_args[1])
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
                 events.append("profile_applied")
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
@@ -1231,6 +1277,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             scheduler = _scheduler(Path(temp_dir))
             now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
 
+            def fake_http(_method: str, url: str, **_kwargs):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": "f" * 64,
+                    }
+                }
+
             with mock.patch.dict(
                 os.environ,
                 {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
@@ -1238,13 +1297,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ), mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-                return_value={
-                    "data": {
-                        "ok": True,
-                        "status": "ready",
-                        "profile_fingerprint": "f" * 64,
-                    }
-                },
+                side_effect=fake_http,
             ):
                 payload = scheduler.run_once(now)
 

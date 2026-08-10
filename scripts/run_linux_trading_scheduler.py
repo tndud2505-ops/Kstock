@@ -3330,6 +3330,37 @@ class LinuxTradingScheduler:
         if marker.is_file() or not self._retry_due("premarket_weights", now):
             return
         try:
+            pipeline_ready, _reason, _status = base._trading_data_success_from_events(
+                (
+                    ("morning", self.delegate._event_status_path("morning")),
+                    ("startup", self.delegate._event_status_path("startup")),
+                ),
+                self.root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=float(self.delegate.args.pipeline_max_age_minutes),
+            )
+            self.delegate._refresh_private_account(
+                now,
+                pipeline_ok=pipeline_ready,
+                require_prepare=True,
+            )
+            account_refresh = self.delegate.runtime_status.get(
+                "last_account_refresh"
+            )
+            account_action = (
+                account_refresh.get("action")
+                if isinstance(account_refresh, dict)
+                else None
+            )
+            if account_action not in {"refreshed", "already_done"}:
+                account_reason = (
+                    account_refresh.get("reason")
+                    if isinstance(account_refresh, dict)
+                    else None
+                )
+                raise RuntimeError(
+                    str(account_reason or "premarket account prepare is not ready")
+                )
             profile_preparation = (
                 self._prepare_safe_same_session_catchup_profile(now)
                 if current_minute >= autotrade_start_minute
@@ -3397,34 +3428,6 @@ class LinuxTradingScheduler:
                 "status": "failed",
                 "reason": str(exc)[:500],
             }
-
-    def _account_preflight_tick(self, now: datetime) -> None:
-        if not base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
-            return
-        current_minute = _minutes_now(now)
-        if not (
-            _clock_minutes(self.args.account_preflight_at)
-            <= current_minute
-            < _clock_minutes(self.args.autotrade_start_at)
-        ):
-            return
-        marker = base._account_refresh_marker_path(self.root, now)
-        if marker.is_file():
-            return
-        pipeline_ready, _reason, _status = base._trading_data_success_from_events(
-            (
-                ("morning", self.delegate._event_status_path("morning")),
-                ("startup", self.delegate._event_status_path("startup")),
-            ),
-            self.root / "cache" / "latest_scan.json",
-            now=now,
-            max_age_minutes=float(self.delegate.args.pipeline_max_age_minutes),
-        )
-        self.delegate._refresh_private_account(
-            now,
-            pipeline_ok=pipeline_ready,
-            require_prepare=True,
-        )
 
     def _longterm_close_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1")):
@@ -3711,10 +3714,6 @@ class LinuxTradingScheduler:
                     current,
                     self.args.research_journal_premarket_at,
                 ).isoformat(timespec="seconds"),
-                "account_preflight": base._next_kst_clock(
-                    current,
-                    self.args.account_preflight_at,
-                ).isoformat(timespec="seconds"),
                 "premarket_weights": base._next_kst_clock(current, self.args.premarket_weights_at).isoformat(timespec="seconds"),
                 "longterm_open": base._next_kst_clock(current, self.args.longterm_open_at).isoformat(timespec="seconds"),
                 "preclose_prepare": base._next_kst_clock(current, self.args.preclose_prepare_at).isoformat(timespec="seconds"),
@@ -3731,8 +3730,6 @@ class LinuxTradingScheduler:
     def run_once(self, now: datetime | None = None) -> dict[str, Any]:
         current = (now or self.now()).astimezone(base.KST)
         self._write_status(self._status_payload(current))
-        if current.weekday() < 5:
-            self._account_preflight_tick(current)
         self._weekly_parameter_cache_tick(current)
         self._weekly_parameter_catchup_tick(current)
         if current.weekday() < 5:
@@ -3852,10 +3849,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.environ.get("KIWOM_RESEARCH_JOURNAL_PREMARKET_AT", "08:10"),
     )
     parser.add_argument(
-        "--account-preflight-at",
-        default=os.environ.get("KIWOM_ACCOUNT_PREFLIGHT_AT", "08:05"),
-    )
-    parser.add_argument(
         "--research-journal-close-at",
         default=os.environ.get("KIWOM_RESEARCH_JOURNAL_CLOSE_AT", "18:10"),
     )
@@ -3907,7 +3900,6 @@ def main(argv: list[str] | None = None) -> int:
     for clock in (
         args.weekly_parameter_search_at,
         args.weekly_parameter_search_window_end,
-        args.account_preflight_at,
         args.research_journal_premarket_at,
         args.premarket_weights_at,
         args.autotrade_start_at,
@@ -3931,10 +3923,6 @@ def main(argv: list[str] | None = None) -> int:
         args.premarket_weights_at
     ):
         raise SystemExit("research journal premarket capture must run before premarket weights")
-    if _clock_minutes(args.account_preflight_at) >= _clock_minutes(
-        args.premarket_weights_at
-    ):
-        raise SystemExit("account preflight must run before premarket weights")
     if _clock_minutes(args.research_journal_close_at) >= _clock_minutes(
         args.research_journal_close_window_end
     ):
