@@ -44,8 +44,9 @@ class _RestClient:
     account_password_required = False
     strict_account_query_errors = True
 
-    def __init__(self, *, connected: bool = True) -> None:
+    def __init__(self, *, connected: bool = True, reconciliation_required: bool = False) -> None:
         self.connected = connected
+        self.reconciliation_required = reconciliation_required
         self.ensure_login_calls = 0
 
     def ensure_login(self) -> None:
@@ -54,6 +55,9 @@ class _RestClient:
 
     def is_connected(self) -> bool:
         return self.connected
+
+    def get_account_numbers(self) -> list[str]:
+        return ["1234567890"] if self.connected else []
 
     def backend_status(self) -> dict:
         return {
@@ -64,6 +68,7 @@ class _RestClient:
             "accounts": ["1234567890"],
             "resolved_account_no": "1234567890",
             "financial_snapshot_ready": True,
+            "reconciliation_required": self.reconciliation_required,
             "live_orders_enabled": True,
             "max_buy_qty": 1,
             "max_buy_notional": 100_000,
@@ -111,6 +116,49 @@ class RestWebShellAccountContractTests(unittest.TestCase):
                 }
             )
         )
+
+    def test_rest_auth_is_not_ready_while_order_journal_needs_reconciliation(self) -> None:
+        service = self._service(_RestClient(reconciliation_required=True))
+        service._load_account_credentials = lambda: ("1234567890", "", "runtime")
+        service._cached_account_payload = lambda: {
+            "resolved_account_no": "1234567890",
+            "deposit": 20_000_000,
+            "orderable_cash": 19_000_000,
+            "withdrawable_cash": 19_000_000,
+            "d2_estimated_cash": 19_000_000,
+            "total_eval_amount": 1_000_000,
+            "total_buy_amount": 1_000_000,
+            "total_pnl_amount": 0,
+        }
+
+        payload = service._external_gateway_account_auth_payload(refresh=False)
+
+        self.assertEqual(payload["auth_status"], "error")
+        self.assertTrue(payload["reconciliation_required"])
+        self.assertIn("reconciliation", str(payload["last_error"]).lower())
+
+    def test_rest_overview_is_not_ready_while_order_journal_needs_reconciliation(self) -> None:
+        service = self._service(_RestClient(reconciliation_required=True))
+        service._load_account_credentials = lambda: ("1234567890", "", "runtime")
+        service._snapshot_to_dict = lambda _snapshot: {
+            "account_no": "1234567890",
+            "deposit": 20_000_000,
+            "orderable_cash": 19_000_000,
+            "withdrawable_cash": 19_000_000,
+            "d2_estimated_cash": 19_000_000,
+            "total_eval_amount": 1_000_000,
+            "total_buy_amount": 1_000_000,
+            "total_pnl_amount": 0,
+        }
+        service._build_account_pipeline = lambda *_args, **_kwargs: {"ready": False}
+        service._next_step_from_account_pipeline = lambda _pipeline: None
+        service._invalidate_account_auth_cache = lambda: None
+
+        payload = service._build_account_overview_payload(snapshot=object(), persist=False)
+
+        self.assertEqual(payload["auth_status"], "error")
+        self.assertTrue(payload["reconciliation_required"])
+        self.assertIn("reconciliation", str(payload["last_error"]).lower())
 
     def test_rest_login_uses_oauth_without_helper_probe(self) -> None:
         client = _RestClient(connected=False)

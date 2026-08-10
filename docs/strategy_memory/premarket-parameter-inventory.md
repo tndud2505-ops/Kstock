@@ -1,8 +1,8 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-08-03 KST
+Last updated: 2026-08-08 KST
 
-status: `recent_63_weight_rule_implemented_local_not_deployed`
+status: `strict_recent_63_cache_ready_aws_stage_only`
 
 ## Operating Meaning
 
@@ -34,23 +34,30 @@ The config and builder emit `mode=automatic`, `shadow_only=false`, and
 complete checked-in fallback. WebShell loads the selected profile, activates it
 when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
-minimum RR, and WAIT tolerance. Under the 2026-08-03 rule, only the short-term
-RS/pattern/quality outer weights are selected from the configured grid on the
-latest 63 completed sessions. Long-term, allocation, risk, and order settings
-retain their checked-in defaults. Parameter application reports
-`orders_authorized=false` and does not grant broker authority. This rule is
-implemented and locally verified but has not been deployed to AWS.
+minimum RR, and WAIT tolerance. Under the active recent-window rule, only the
+short-term RS/pattern/quality outer weights are compared on the latest 63
+completed sessions. A candidate may replace the exact checked-in 33.3/33.3/33.4
+profile only when its objective is strictly greater on the same sessions and
+the checked-in fallback fingerprint matches. Long-term, allocation, risk, and
+order settings retain their checked-in defaults. Parameter application reports
+`orders_authorized=false` and does not grant broker authority. The strict
+comparison contract is staged on AWS. The 2026-08-08 40/45/15 cache belongs to
+the former 50/35/15 config fingerprint and is invalid after the 2026-08-10
+fallback amendment. The equal fallback remains effective until a new exact
+37-profile result passes every readiness and identity check.
 
 ## Current Automatic Authority And Remaining Evidence Gap
 
 The 2026-08-03 operator decision supersedes the earlier manual
 `operator_approved_auto_3m` switch and walk-forward/holdout promotion rule. The
-Sunday harness selects one short-term outer-weight profile from the latest 63
+Sunday harness evaluates the short-term outer-weight grid on the latest 63
 completed sessions. No later validation window, test window, fold consensus,
-or long-term-evidence gate is used for that weight selection. The 08:20
-scheduler packages those exact weights with the checked-in long-term/shared
-defaults. Missing or invalid evidence uses the complete checked-in fallback.
-Parameter application itself never grants broker or order authority.
+or long-term-evidence gate is used. Live selection is nevertheless conditional:
+the exact checked-in 33.3/33.3/33.4 profile must be included and fingerprinted, and a
+candidate objective must be strictly greater on the same sessions. The 08:20
+scheduler packages the winning candidate only after that comparison; otherwise
+it packages the checked-in fallback with the checked-in long-term/shared
+defaults. Parameter application itself never grants broker or order authority.
 
 Candidate ranking and candidate-level entry thresholds consume the profile.
 WebShell calls `ExecutionService.apply_runtime_parameters`, which forwards the
@@ -110,8 +117,9 @@ The exact defaults and search domains in
 truth; this table names every searched family without becoming a duplicate
 configuration file.
 
-This is a bounded 36-profile outer-weight grid, not every mathematical
-combination or a global optimum. The checked-in defaults are included. The
+This is a bounded 37-profile outer-weight set: 36 configured grid combinations
+plus the exact checked-in fallback baseline. It is not every mathematical
+combination or a global optimum. The checked-in default is always included. The
 prior broader coordinate/walk-forward implementation remains dormant as a
 rollback/research path. EMA, maximum daily target movement, minimum profile hold, hard
 ceilings, loss/stop gates, and no-force-BUY/SELL rules remain fixed safety
@@ -127,9 +135,9 @@ market strength does not refit score weights or anomaly coefficients.
 | Stage | What happens | What is deliberately not done |
 |---|---|---|
 | 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
-| 2. Candidate generation | The checked-in profile plus all 35 other configured short outer-weight combinations are evaluated | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
+| 2. Candidate generation | The checked-in equal fallback plus all 36 configured grid combinations are evaluated, for 37 exact profiles total | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
 | 3. Recent window | Exactly the latest 63 completed trading sessions are used | No following validation or test period is reserved |
-| 4. Selection | The highest short objective wins; ties use return, drawdown, evidence count, and stable profile ID | No fold consensus or post-selection validation gate is applied |
+| 4. Selection | The highest short objective is the research winner, but live promotion also requires it to be strictly greater than the exact checked-in 33.3/33.3/33.4 objective on the same sessions | Ties, lower/invalid comparisons, or missing/substituted fallback identity apply the complete fallback; no fold consensus or later validation gate is applied |
 | 5. Runtime packaging | The winner's exact weights are packaged with checked-in long-term/shared defaults | A weight mismatch or profile-fingerprint mismatch is rejected before deployment verification succeeds |
 | 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
 
@@ -143,7 +151,7 @@ historical fit, not proof of future profit.
 
 | Class | Values |
 |---|---|
-| Weekly searched | short RS/pattern/quality internals and outer weights; anomaly internals and maximum deduction; minimum score/RR/WAIT and activity limits; long score internals/outer weights and portfolio thresholds/caps; one shared allocation/ramp/daily-response profile evaluated on the combined short/long objective |
+| Weekly searched | only the 37 configured short RS/pattern/quality outer-weight profiles; every other parameter family remains checked in |
 | Fixed during comparison | simplified next-open/stop/target-1/one-session-close outcome contract, TOP 3, cost assumptions, direct-SELL prohibition, broker/order gates |
 | Daily recalculated | evidence/profile freshness, account net equity, market strength, EMA/change/hold stability, exposure gap, and daily/5/20-session remaining BUY capacity |
 | Fixed safety envelope | allocation ceilings, checked-in maximum daily/5/20-session BUY ratios, EMA/change/hold smoothing, absolute score floors/ceilings, long hold/trim/exit thresholds, hard losses/stops, and no-force-BUY/SELL rules |
@@ -159,7 +167,10 @@ trading API or starts an engine. At 08:20 on each trading day the scheduler only
 applies a reusable weekly result. A missing, seven-day-old, or evidence-mismatched
 cache causes an immediate complete checked-in fallback; it never starts the
 search in the market-start critical path. A Sunday cache remains
-valid on Monday when its evidence fingerprint is unchanged.
+valid on Monday when its evidence fingerprint is unchanged. The automatic
+Sunday tick checks for that reusable cache before rebuilding the harness input
+or starting the optimizer, so a completed manual/recent run is not duplicated.
+Only an explicit forced preparation bypasses this reuse check.
 
 At 08:10 KST the private scheduler first writes the immutable premarket account
 research anchor. Only a complete candidate set, account/position/pending state,
@@ -178,10 +189,13 @@ semantic evidence identity excludes `generated_at`, and new Tuesday-Friday
 journal rows are inputs for the next weekly cycle rather than a reason to rerun
 the optimizer every day.
 
-The active weekly search covers only the 36 configured short-term
+The active weekly search covers only the 37 configured short-term
 RS/pattern/quality outer-weight profiles. It evaluates them on exactly the
-latest 63 completed sessions and records the selected and baseline objectives.
-There is no following validation/test window or fold-consensus requirement.
+latest 63 completed sessions and records the selected and exact checked-in
+33.3/33.3/33.4 objectives. The candidate must be strictly better for live promotion;
+a tie, lower/invalid comparison, missing exact baseline profile, or baseline
+fingerprint mismatch applies the complete fallback. There is no following
+validation/test window or fold-consensus requirement.
 Long-term parameters, shared allocation, daily overlay, anomaly, thresholds,
 and activity/risk/order limits retain their checked-in defaults. The older
 walk-forward, sealed-holdout, and combined-ledger evaluator remains available
@@ -305,6 +319,34 @@ SELL path can be enabled.
 
 ## Current Evidence
 
+The 2026-08-08 server-safe manual run used exact SHA-256 copies of the AWS
+`trading_parameter_harness_input.json` and Friday
+`public_shortterm_simulation_base.json`, evaluated off-host with deployed source
+commit `6a6c2c95` and no network or broker/order API access:
+
+- 63 complete sessions from 2026-05-07 through 2026-08-06
+- all 36 short outer-weight profiles evaluated
+- exact fallback 50/35/15 objective -184.666810, cumulative return -87.2211%,
+  maximum drawdown -87.9219%
+- selected 40/45/15 objective -164.943859, cumulative return -76.4560%,
+  maximum drawdown -79.7577%
+- objective improvement 19.722951, so the candidate is eligible under the
+  operator-approved strict relative comparison
+- both profiles lost heavily; this is not profitability evidence
+- AWS current-code validation accepts the report as a reusable weekly cache and
+  validates a hypothetical Monday `recent_window_best_applied` profile, while
+  the actual active runtime remains 50/35/15 behind all BUY brakes
+
+The first AWS-isolated attempt used a 900 MiB hard memory cap and only its
+disposable container was OOM-killed. It changed no report, active profile,
+engine, order, or brake state. The prior report and promotion artifact are
+backed up at
+`/home/ubuntu/Kstock/cache/manual_weight_learning_backups/20260808T0145KST`.
+A temporary pre-created Sunday marker was removed after independent review:
+marker-first return would bypass fingerprint validation if evidence changed.
+The deployed scheduler instead validates the recent cache at the Sunday tick
+and writes the normal success marker only after `status=reused` is confirmed.
+
 The 2026-08-03 local recent-window harness used
 `cache/public_shortterm_simulation_base.json` and completed successfully:
 
@@ -313,15 +355,17 @@ The 2026-08-03 local recent-window harness used
 - selected RS 55 / pattern 15 / quality 30
 - 130 modeled trades and 11 no-trade sessions
 - objective -128.312359, cumulative return -52.9218%, maximum drawdown -66.6604%
-- runtime status `recent_window_best_applied`; selected, runtime, and deployment
-  verification weights are required to match exactly
+- research winner 55/15/30; the historical artifact did not satisfy the later
+  strict checked-in-fallback comparison contract, so current AWS runtime uses
+  `fallback_applied` at 50/35/15
 - no AWS deployment and no live order occurred
 
-This result proves the requested selection and deployment-parity mechanism, not
-that the strategy is profitable. Even the best configured weight profile lost
-heavily in this replay, so actual live deployment requires a separate explicit
-operator decision. The following 2026-08-01 result is retained as historical
-evidence from the superseded walk-forward rule.
+This result proves the research selection mechanism, not profitability or live
+promotion. Even the best configured weight profile lost heavily in this replay.
+The strict relative comparison gate can accept a less-negative candidate when
+both profiles lose, so it must not be described as an absolute safety or profit
+gate. The following 2026-08-01 result is retained as historical evidence from
+the superseded walk-forward rule.
 
 The 2026-08-01 harness used
 `cache/public_shortterm_simulation_base.json` and the final config fingerprint
@@ -369,11 +413,15 @@ every raw scoring input, signal close/date, and selected benchmark. This enables
 future evidence to mature without making existing legacy reviews eligible
 retroactively.
 
-## AWS Staged Runtime And Automatic Recovery At 2026-08-02
+## AWS Staged Runtime And Automatic Recovery At 2026-08-08
 
-- Exact commit `1de63fdf` is staged on all four AWS services. OCI revision and
+- Exact commit `6a6c2c95` is staged on all five AWS services. OCI revision and
   `/opt/kstock/source-commit` match; the containers are healthy, the private
-  engine is `STOPPED`, all three BUY brakes remain engaged, and orders are zero.
+  engine is `STOPPED`, API/stage-owned/durable BUY brakes remain engaged, three
+  positions and zero open orders are reconciled, and the effective profile is
+  the checked-in 50/35/15 fallback. The reusable 40/45/15 cache is research
+  input for the next 08:20 profile build; it is not yet the active consumer
+  profile.
 - The active common universe is never authorized by a fixed count. Canonical
   reference starts collection; its validated scan, anomaly pair,
   recommendation/simulation inputs, static release, and execution allowlist
@@ -391,15 +439,17 @@ retroactively.
   simulation API, or stock-detail API export. A complete static-tree SHA-256
   receipt must match source data and `dist/data` before upload.
 - Staged activation uses a two-state receipt. It keeps the engine stopped and
-  every BUY path blocked through validation, starts the real engine only while
-  the API BUY pause is still engaged, records `activated`, clears the unfinished
-  guard, and releases the API pause last. systemd `OOMPolicy=stop` and
-  `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
+  every BUY path blocked through initial validation, starts the real engine only
+  while API and stage-owned pauses fence new BUYs, then reruns the strict live
+  audit after startup. Exact container/source identity is rechecked, the
+  stage-owned scheduler pause is released next, and the API BUY pause is the
+  final authority released. systemd `OOMPolicy=stop` and `ExecStopPost` restore
+  the durable brake if SIGKILL/OOM leaves the guard.
 - The earlier OAuth maintenance failures published no partial data. The later
-  read-only retry completed the full v2 pair and archive. Sunday precompute ran
-  as `needs_evidence`; the next KRX session still must prove automatic 08:20
-  fallback/profile application and the staged 08:30/08:38/08:50 activation
-  checks with current-session account evidence.
+  read-only retry completed the full v2 pair and archive. The next KRX session
+  still must prove automatic 08:20 selected/fallback profile application and
+  the staged 08:30/08:38/08:50 activation checks with current-session account
+  evidence.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current
   profile, account reconciliation, container identity, or strict audit failure
   retains every BUY brake. A healthy container, checked-out commit, or stored
@@ -410,17 +460,20 @@ retroactively.
 Selection and application require:
 
 1. exactly the latest 63 completed short-term replay sessions
-2. all 36 configured RS/pattern/quality outer-weight profiles evaluated under
+2. all 37 configured RS/pattern/quality outer-weight profiles evaluated under
    the same fixed replay contract
-3. no later validation, test, holdout, or fold-consensus gate
-4. checked-in long-term, shared allocation, daily overlay, anomaly, threshold,
+3. exact presence and checked-in fingerprint identity of the 33.3/33.3/33.4 fallback
+4. candidate objective strictly greater than that fallback objective on the
+   same sessions; tie, lower, missing, or invalid comparison applies fallback
+5. no later validation, test, holdout, or fold-consensus gate
+6. checked-in long-term, shared allocation, daily overlay, anomaly, threshold,
    activity, risk, and order settings retained
-5. a valid selected profile and artifact fingerprint
-6. exact RS/pattern/quality equality between the selected harness result, dated
+7. a valid selected profile and artifact fingerprint
+8. exact RS/pattern/quality equality between the selected harness result, dated
    runtime profile, 08:20 consumer response, and deployment verification
 
 Rollback is the checked-in fallback plus current live order gates: outer
-weights 50/35/15, minimum score 55, `short-loan-composite-risk-v2` maximum
+weights 33.3/33.3/33.4, minimum score 55, `short-loan-composite-risk-v2` maximum
 deduction 10, price-confirmed exits, and new BUY pause during reconciliation.
 The manual parameter approval switch is retired. Missing, stale, incomplete,
 or mismatched selection evidence uses that fallback and existing broker/order

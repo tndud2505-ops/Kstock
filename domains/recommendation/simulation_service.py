@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from statistics import median
 from typing import Any, Callable
@@ -1152,6 +1153,103 @@ def _simulation_base_id(payload: dict[str, Any]) -> str:
     return digest.hexdigest()
 
 
+def validate_shortterm_simulation_base_identity(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Seal the exact public replay consumed by research/browser evaluation."""
+    if payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
+        raise ValueError("shortterm simulation base schema/window is invalid")
+    meta = payload.get("meta")
+    symbols = payload.get("symbol_meta")
+    replays = payload.get("replays")
+    anomaly_history = payload.get("anomaly_history")
+    if (
+        not isinstance(meta, dict)
+        or not isinstance(symbols, list)
+        or not isinstance(replays, list)
+        or not isinstance(anomaly_history, list)
+    ):
+        raise ValueError("shortterm simulation base sections are invalid")
+    codes = [
+        str(row.get("code") or "")
+        for row in symbols
+        if isinstance(row, dict)
+    ]
+    if (
+        len(codes) != len(symbols)
+        or not codes
+        or len(set(codes)) != len(codes)
+        or any(not re.fullmatch(r"[0-9]{6}", code) for code in codes)
+    ):
+        raise ValueError("shortterm simulation symbol identity is invalid")
+    replay_codes = [
+        str(row.get("code") or "")
+        for row in replays
+        if isinstance(row, dict) and isinstance(row.get("rows"), list)
+    ]
+    if replay_codes != codes:
+        raise ValueError("shortterm simulation replay membership/order mismatch")
+    anomaly_codes = [
+        str(row.get("code") or "")
+        for row in anomaly_history
+        if isinstance(row, dict) and isinstance(row.get("rows"), list)
+    ]
+    if (
+        len(anomaly_codes) != len(anomaly_history)
+        or len(set(anomaly_codes)) != len(anomaly_codes)
+        or any(code not in set(codes) for code in anomaly_codes)
+        or anomaly_codes != [code for code in codes if code in set(anomaly_codes)]
+    ):
+        raise ValueError("shortterm simulation anomaly membership/order mismatch")
+    universe_count = int(meta.get("universe_count") or 0)
+    if universe_count != len(codes):
+        raise ValueError("shortterm simulation universe_count mismatch")
+    membership_fingerprint = hashlib.sha256(
+        "\n".join(sorted(codes)).encode("ascii")
+    ).hexdigest()
+    if meta.get("membership_fingerprint") != membership_fingerprint:
+        raise ValueError("shortterm simulation membership fingerprint mismatch")
+    expected_versions = {
+        "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
+        "rs_scoring_version": _RS_SCORING_VERSION,
+        "universe_id": _UNIVERSE_ID,
+    }
+    for field, expected in expected_versions.items():
+        if meta.get(field) != expected:
+            raise ValueError(f"shortterm simulation {field} mismatch")
+    base_id = str(payload.get("base_id") or "")
+    if (
+        not re.fullmatch(r"[0-9a-f]{64}", base_id)
+        or meta.get("base_id") != base_id
+    ):
+        raise ValueError("shortterm simulation base_id mismatch")
+    # The public API rounds and filters replay fields after the upstream base_id
+    # is created, while deliberately preserving that upstream identity.  The
+    # exact sanitized research payload therefore cannot be authenticated by
+    # recomputing _simulation_base_id.  Seal the bytes consumed by research with
+    # the canonical payload hash below and keep base_id as upstream provenance.
+    canonical_payload_sha256 = hashlib.sha256(
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    return {
+        "base_id": base_id,
+        "schema_version": 5,
+        "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
+        "rs_scoring_version": _RS_SCORING_VERSION,
+        "universe_id": _UNIVERSE_ID,
+        "universe_count": universe_count,
+        "membership_fingerprint": membership_fingerprint,
+        "snapshot_scanned_at": meta.get("snapshot_scanned_at"),
+        "identity_contract": "sanitized_payload_sha256_v1",
+        "canonical_payload_sha256": canonical_payload_sha256,
+    }
+
+
 def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
     close = float(payload.get("close") or 0.0)
     return ReplayRow(
@@ -1479,6 +1577,81 @@ def _build_shortterm_simulation_summary_from_replays(
     }
 
 
+def prepare_shortterm_simulation_base(
+    base_payload: dict[str, Any],
+    *,
+    window: str,
+    validate_identity: bool = False,
+) -> dict[str, Any]:
+    identity = (
+        validate_shortterm_simulation_base_identity(base_payload)
+        if validate_identity
+        else None
+    )
+    symbol_meta, replays = _load_replays_from_base(base_payload, window=window)
+    anomaly_history = _load_anomaly_history_from_base(base_payload)
+    return {
+        "identity": identity,
+        "window": _normalize_window(window),
+        "symbol_meta": symbol_meta,
+        "replays": replays,
+        "row_maps": _build_row_maps(replays),
+        "anomaly_history": anomaly_history,
+        "anomaly_history_mode": str(
+            (base_payload.get("meta") or {}).get("anomaly_history_mode")
+            or "unavailable_not_scored"
+        ),
+    }
+
+
+def summarize_prepared_shortterm_simulation_base(
+    prepared: dict[str, Any],
+    *,
+    window: str = "1m",
+    industry: str = "all",
+    top_n: int = _DEFAULT_TOP_N,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    score_preset: str = DEFAULT_SCORE_PRESET,
+    score_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+    rs_score_parameters: dict[str, Any] | None = None,
+    min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
+    anomaly_risk_weights: dict[str, Any] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if prepared.get("window") != _normalize_window(window):
+        raise ValueError("prepared shortterm simulation window mismatch")
+    symbol_meta = prepared.get("symbol_meta")
+    replays = prepared.get("replays")
+    anomaly_history = prepared.get("anomaly_history")
+    if not isinstance(symbol_meta, dict) or not isinstance(replays, dict):
+        raise ValueError("prepared shortterm simulation base is invalid")
+    return _build_shortterm_simulation_summary_from_replays(
+        symbol_meta=symbol_meta,
+        replays=replays,
+        window=window,
+        industry=industry,
+        top_n=top_n,
+        start_date=start_date,
+        end_date=end_date,
+        score_preset=score_preset,
+        score_weights=score_weights,
+        quality_weights=quality_weights,
+        rs_score_parameters=rs_score_parameters,
+        min_total_score=min_total_score,
+        anomaly_risk_weights=anomaly_risk_weights,
+        anomaly_score_parameters=anomaly_score_parameters,
+        anomaly_history=(
+            anomaly_history if isinstance(anomaly_history, dict) else {}
+        ),
+        anomaly_history_mode=str(
+            prepared.get("anomaly_history_mode")
+            or "unavailable_not_scored"
+        ),
+    )
+
+
 def summarize_shortterm_simulation_base(
     base_payload: dict[str, Any],
     *,
@@ -1495,15 +1668,12 @@ def summarize_shortterm_simulation_base(
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    symbol_meta, replays = _load_replays_from_base(base_payload, window=window)
-    anomaly_history = _load_anomaly_history_from_base(base_payload)
-    anomaly_history_mode = str(
-        (base_payload.get("meta") or {}).get("anomaly_history_mode")
-        or "unavailable_not_scored"
+    prepared = prepare_shortterm_simulation_base(
+        base_payload,
+        window=window,
     )
-    return _build_shortterm_simulation_summary_from_replays(
-        symbol_meta=symbol_meta,
-        replays=replays,
+    return summarize_prepared_shortterm_simulation_base(
+        prepared,
         window=window,
         industry=industry,
         top_n=top_n,
@@ -1516,8 +1686,6 @@ def summarize_shortterm_simulation_base(
         min_total_score=min_total_score,
         anomaly_risk_weights=anomaly_risk_weights,
         anomaly_score_parameters=anomaly_score_parameters,
-        anomaly_history=anomaly_history,
-        anomaly_history_mode=anomaly_history_mode,
     )
 
 

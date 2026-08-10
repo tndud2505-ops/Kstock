@@ -99,7 +99,11 @@ def _base_fixture() -> dict[str, object]:
     }
 
 
-def _browser_summary(tmp_path: Path, base: dict[str, object], query: dict[str, object]) -> dict[str, object]:
+def _browser_summaries(
+    tmp_path: Path,
+    base: dict[str, object],
+    queries: list[dict[str, object]],
+) -> list[dict[str, object]]:
     if not shutil.which("node"):
         pytest.skip("node is unavailable")
     output = tmp_path / "compiled"
@@ -125,11 +129,13 @@ def _browser_summary(tmp_path: Path, base: dict[str, object], query: dict[str, o
 import fs from 'node:fs';
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const engine = await import(process.argv[1]);
-process.stdout.write(JSON.stringify(engine.summarizeShorttermSimulationBase(input.base, input.query)));
+process.stdout.write(JSON.stringify(input.queries.map(
+  (query) => engine.summarizeShorttermSimulationBase(input.base, query),
+)));
 """
     completed = subprocess.run(
         ["node", "--input-type=module", "-e", script, engine_path.as_uri()],
-        input=json.dumps({"base": base, "query": query}, ensure_ascii=False),
+        input=json.dumps({"base": base, "queries": queries}, ensure_ascii=False),
         cwd=PUBLIC_WEB,
         check=True,
         capture_output=True,
@@ -137,6 +143,10 @@ process.stdout.write(JSON.stringify(engine.summarizeShorttermSimulationBase(inpu
         encoding="utf-8",
     )
     return json.loads(completed.stdout)
+
+
+def _browser_summary(tmp_path: Path, base: dict[str, object], query: dict[str, object]) -> dict[str, object]:
+    return _browser_summaries(tmp_path, base, [query])[0]
 
 
 def _r2_worker_fixture(tmp_path: Path) -> dict[str, object]:
@@ -175,6 +185,46 @@ def _r2_worker_fixture(tmp_path: Path) -> dict[str, object]:
         "pages_path": f"/{descriptor['path']}",
         "pages_bytes": base64.b64encode(compressed).decode("ascii"),
         "shards": {
+            item.relative_path: base64.b64encode(item.content).decode("ascii")
+            for item in prepared.objects
+        },
+    }
+
+
+def _r2_session_worker_fixture(tmp_path: Path) -> dict[str, object]:
+    base = _base_fixture()
+    data_root = tmp_path / "data"
+    replay_relative = "simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
+    replay_path = data_root / replay_relative
+    replay_path.parent.mkdir(parents=True)
+    raw = json.dumps(base, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+    replay_path.write_bytes(compressed)
+    descriptor = {
+        "path": f"data/{replay_relative}",
+        "bytes": len(compressed),
+        "sha256": hashlib.sha256(compressed).hexdigest(),
+        "schema_version": 5,
+        "base_id": base["base_id"],
+        "membership_fingerprint": base["meta"]["membership_fingerprint"],  # type: ignore[index]
+        "universe_count": 2,
+        "snapshot_scanned_at": base["meta"]["snapshot_scanned_at"],  # type: ignore[index]
+        "replay_count": 2,
+        "encoding": "gzip",
+        "uncompressed_bytes": len(raw),
+    }
+    prepared = public_r2_release.prepare_session_block_release(
+        data_root=data_root,
+        descriptor=descriptor,
+        session_block_size=21,
+        expected_universe_count=2,
+        expected_membership_fingerprint=descriptor["membership_fingerprint"],
+    )
+    return {
+        "manifest": {"simulation_replay": {**descriptor, "r2": prepared.receipt}},
+        "pages_path": f"/{descriptor['path']}",
+        "pages_bytes": base64.b64encode(compressed).decode("ascii"),
+        "objects": {
             item.relative_path: base64.b64encode(item.content).decode("ascii")
             for item in prepared.objects
         },
@@ -297,6 +347,227 @@ process.stdout.write(JSON.stringify({
     return json.loads(completed.stdout)
 
 
+def _browser_r2_session_worker_runs(tmp_path: Path) -> dict[str, object]:
+    if not shutil.which("node"):
+        pytest.skip("node is unavailable")
+    fixture = _r2_session_worker_fixture(tmp_path)
+    output = tmp_path / "compiled-r2-session"
+    subprocess.run(
+        [
+            "node",
+            str(PUBLIC_WEB / "node_modules" / "typescript" / "bin" / "tsc"),
+            "-p",
+            str(PUBLIC_WEB / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=PUBLIC_WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    static_path = next(output.rglob("staticSimulationBase.js"))
+    worker_path = next(output.rglob("shorttermSimulation.worker.js"))
+    worker_path.write_text(
+        worker_path.read_text(encoding="utf-8")
+        .replace('from "../api/staticSimulationBase"', 'from "../api/staticSimulationBase.js"')
+        .replace('from "./shorttermSimulationEngine"', 'from "./shorttermSimulationEngine.js"'),
+        encoding="utf-8",
+    )
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const staticReplay = await import(process.argv[1]);
+const replayWorker = await import(process.argv[2]);
+let r2Fetches = 0;
+let pagesFetches = 0;
+
+globalThis.fetch = async (rawUrl) => {
+  const url = String(rawUrl);
+  if (url === '/data/manifest.json') {
+    return new Response(JSON.stringify(input.manifest), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  if (url === input.pages_path) {
+    pagesFetches += 1;
+    return new Response(Buffer.from(input.pages_bytes, 'base64'), { status: 200 });
+  }
+  const prefix = `${staticReplay.STATIC_R2_REPLAY_ORIGIN}/`;
+  if (url.startsWith(prefix)) {
+    r2Fetches += 1;
+    const encoded = input.objects[url.slice(prefix.length)];
+    if (!encoded) return new Response('', { status: 404 });
+    const bytes = Buffer.from(encoded, 'base64');
+    if (input.mode === 'corrupt' && r2Fetches === 2) bytes[0] ^= 0xff;
+    return new Response(bytes, { status: 200 });
+  }
+  return new Response('', { status: 404 });
+};
+
+const source = await staticReplay.fetchStaticShorttermSimulationBase();
+const oneMonth = source ? await replayWorker.decodeReplaySource(source, '1m') : null;
+const afterOneMonthFetches = r2Fetches;
+const full = source ? await replayWorker.decodeReplaySource(source, '1y') : null;
+const rowCount = (base) => base?.replays?.reduce((sum, replay) => sum + replay.rows.length, 0) ?? 0;
+
+process.stdout.write(JSON.stringify({
+  delivery: source?.delivery ?? null,
+  oneMonthRows: rowCount(oneMonth),
+  fullRows: rowCount(full),
+  afterOneMonthFetches,
+  finalFetches: r2Fetches,
+  pagesFetches,
+}));
+"""
+    observed: dict[str, object] = {}
+    for mode in ("valid", "corrupt"):
+        completed = subprocess.run(
+            [
+                "node",
+                "--experimental-specifier-resolution=node",
+                "--input-type=module",
+                "-e",
+                script,
+                static_path.as_uri(),
+                worker_path.as_uri(),
+            ],
+            input=json.dumps({**fixture, "mode": mode}, ensure_ascii=False),
+            cwd=PUBLIC_WEB,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(completed.stderr)
+        observed[mode] = json.loads(completed.stdout)
+    return observed
+
+
+def _browser_r2_session_concurrent_failure_run(tmp_path: Path) -> dict[str, object]:
+    if not shutil.which("node"):
+        pytest.skip("node is unavailable")
+    fixture = _r2_session_worker_fixture(tmp_path)
+    output = tmp_path / "compiled-r2-session-race"
+    subprocess.run(
+        [
+            "node",
+            str(PUBLIC_WEB / "node_modules" / "typescript" / "bin" / "tsc"),
+            "-p",
+            str(PUBLIC_WEB / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=PUBLIC_WEB,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    static_path = next(output.rglob("staticSimulationBase.js"))
+    worker_path = next(output.rglob("shorttermSimulation.worker.js"))
+    worker_path.write_text(
+        worker_path.read_text(encoding="utf-8")
+        .replace('from "../api/staticSimulationBase"', 'from "../api/staticSimulationBase.js"')
+        .replace('from "./shorttermSimulationEngine"', 'from "./shorttermSimulationEngine.js"'),
+        encoding="utf-8",
+    )
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const staticReplay = await import(process.argv[1]);
+const replayWorker = await import(process.argv[2]);
+const messages = [];
+let pagesFetches = 0;
+let r2Fetches = 0;
+globalThis.postMessage = (message) => messages.push(message);
+
+const oldestBlockKey = input.manifest.simulation_replay.r2.blocks[0].object_key;
+globalThis.fetch = async (rawUrl) => {
+  const url = String(rawUrl);
+  if (url === '/data/manifest.json') {
+    return new Response(JSON.stringify(input.manifest), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  if (url === input.pages_path) {
+    pagesFetches += 1;
+    return new Response(Buffer.from(input.pages_bytes, 'base64'), { status: 200 });
+  }
+  const prefix = `${staticReplay.STATIC_R2_REPLAY_ORIGIN}/`;
+  if (url.startsWith(prefix)) {
+    r2Fetches += 1;
+    const key = url.slice(prefix.length);
+    const encoded = input.objects[key];
+    if (!encoded) return new Response('', { status: 404 });
+    await new Promise((resolve) => setTimeout(resolve, key === oldestBlockKey ? 5 : 15));
+    const bytes = Buffer.from(encoded, 'base64');
+    if (key === oldestBlockKey) bytes[0] ^= 0xff;
+    return new Response(bytes, { status: 200 });
+  }
+  return new Response('', { status: 404 });
+};
+
+const waitFor = async (id) => {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const message = messages.find((candidate) => candidate.id === id);
+    if (message) return message;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  throw new Error(`worker response ${id} timed out`);
+};
+const query = (window) => ({
+  window,
+  industry: 'all',
+  top_n: 1,
+  min_total_score: 0,
+  score_preset: 'default',
+});
+const source = await staticReplay.fetchStaticShorttermSimulationBase();
+globalThis.onmessage({ data: { id: 1, type: 'initialize', source } });
+globalThis.onmessage({ data: { id: 2, type: 'summarize', query: query('1y') } });
+globalThis.onmessage({ data: { id: 3, type: 'summarize', query: query('1m') } });
+await Promise.all([waitFor(1), waitFor(3)]);
+globalThis.onmessage({ data: { id: 4, type: 'summarize', query: query('1y') } });
+const finalMessage = await waitFor(4);
+
+process.stdout.write(JSON.stringify({
+  finalOk: finalMessage.ok,
+  finalSessionCount: finalMessage.summary?.filters?.date_options?.length ?? 0,
+  pagesFetches,
+  r2Fetches,
+}));
+"""
+    completed = subprocess.run(
+        [
+            "node",
+            "--experimental-specifier-resolution=node",
+            "--input-type=module",
+            "-e",
+            script,
+            static_path.as_uri(),
+            worker_path.as_uri(),
+        ],
+        input=json.dumps(fixture, ensure_ascii=False),
+        cwd=PUBLIC_WEB,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr)
+    return json.loads(completed.stdout)
+
+
 def test_browser_worker_matches_canonical_python_simulation(tmp_path: Path) -> None:
     base = _base_fixture()
     query = {
@@ -366,6 +637,108 @@ def test_browser_worker_recomputes_when_rs_formula_weights_change(tmp_path: Path
     assert similarity_summary["trade_rows"][0]["code"] == "000002"
 
 
+def test_browser_and_python_match_each_quality_component_axis(tmp_path: Path) -> None:
+    base = _base_fixture()
+    for row in base["replays"][0]["rows"]:  # type: ignore[index]
+        row.update(atr=0.5, gap20=1.5, gap60=9.0, vol_ratio=2.8)
+    for row in base["replays"][1]["rows"]:  # type: ignore[index]
+        row.update(atr=2.8, gap20=7.0, gap60=2.0, vol_ratio=1.2)
+    axes = ("atr", "gap20", "gap60", "vol_ratio")
+    queries = [
+        {
+            "window": "1m",
+            "top_n": 1,
+            "min_total_score": 0.0,
+            "score_preset": "custom",
+            "score_weights": {"rs": 0.0, "chart": 0.0, "quality": 100.0},
+            "quality_weights": {
+                key: 100.0 if key == axis else 0.0 for key in axes
+            },
+            "anomaly_risk_weights": {"max_penalty": 0.0},
+        }
+        for axis in axes
+    ]
+    expected = [
+        summarize_shortterm_simulation_base(
+            base,
+            window="1m",
+            top_n=1,
+            min_total_score=0.0,
+            score_preset="custom",
+            score_weights=query["score_weights"],
+            quality_weights=query["quality_weights"],
+            anomaly_risk_weights=query["anomaly_risk_weights"],
+        )
+        for query in queries
+    ]
+    observed = _browser_summaries(tmp_path, base, queries)
+
+    for browser, python in zip(observed, expected):
+        for field in ("filters", "coverage", "models", "trade_rows", "methodology"):
+            assert browser[field] == python[field]
+    assert [summary["trade_rows"][0]["code"] for summary in observed] == [
+        "000001",
+        "000001",
+        "000002",
+        "000002",
+    ]
+
+
+def test_browser_and_python_match_all_anomaly_internal_axes(tmp_path: Path) -> None:
+    base = _base_fixture()
+    common = {
+        "window": "1m",
+        "top_n": 2,
+        "min_total_score": 0.0,
+        "score_preset": "custom",
+        "score_weights": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
+    }
+    cases = [
+        ({"short_today": 100.0, "short_5d": 0.0, "short_20d": 0.0}, {"short_flow": 100.0, "loan_balance": 0.0}, 40.0, 50.0, 10.0),
+        ({"short_today": 0.0, "short_5d": 0.0, "short_20d": 100.0}, {"short_flow": 100.0, "loan_balance": 0.0}, 40.0, 50.0, 10.0),
+        ({"short_today": 100.0, "short_5d": 0.0, "short_20d": 0.0}, {"short_flow": 0.0, "loan_balance": 100.0}, 40.0, 50.0, 10.0),
+        ({"short_today": 100.0, "short_5d": 0.0, "short_20d": 0.0}, {"short_flow": 100.0, "loan_balance": 0.0}, 100.0, 100.0, 10.0),
+        ({"short_today": 100.0, "short_5d": 0.0, "short_20d": 0.0}, {"short_flow": 100.0, "loan_balance": 0.0}, 40.0, 50.0, 2.0),
+    ]
+    queries: list[dict[str, object]] = []
+    for windows, composite, short_full, loan_full, max_penalty in cases:
+        queries.append(
+            {
+                **common,
+                "anomaly_risk_weights": {"max_penalty": max_penalty},
+                "anomaly_score_parameters": {
+                    "short_window_weights": windows,
+                    "composite_weights": composite,
+                    "short_ratio_risk_start_pct": 10.0,
+                    "short_ratio_risk_full_pct": short_full,
+                    "loan_change_risk_start_pct": 10.0,
+                    "loan_change_risk_full_pct": loan_full,
+                    "loan_requires_short_confirmation": True,
+                    "net_short_balance_enabled": False,
+                },
+            }
+        )
+    expected = [
+        summarize_shortterm_simulation_base(
+            base,
+            window="1m",
+            top_n=2,
+            min_total_score=0.0,
+            score_preset="custom",
+            score_weights=query["score_weights"],
+            anomaly_risk_weights=query["anomaly_risk_weights"],
+            anomaly_score_parameters=query["anomaly_score_parameters"],
+        )
+        for query in queries
+    ]
+    observed = _browser_summaries(tmp_path, base, queries)
+
+    for browser, python in zip(observed, expected):
+        for field in ("filters", "coverage", "models", "trade_rows", "methodology"):
+            assert browser[field] == python[field]
+    assert len({json.dumps(summary["trade_rows"], sort_keys=True) for summary in observed}) == 5
+
+
 def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(tmp_path: Path) -> None:
     observed = _browser_r2_worker_runs(tmp_path)
 
@@ -396,6 +769,40 @@ def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(tmp
         "r2Fetches": 0,
         "pagesFetches": 1,
         "maxActiveR2": 0,
+    }
+
+
+def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(tmp_path: Path) -> None:
+    observed = _browser_r2_session_worker_runs(tmp_path)
+
+    assert observed["valid"] == {
+        "delivery": "r2-session-blocks-v2",
+        "oneMonthRows": 42,
+        "fullRows": 50,
+        "afterOneMonthFetches": 2,
+        "finalFetches": 3,
+        "pagesFetches": 0,
+    }
+    assert observed["corrupt"] == {
+        "delivery": "r2-session-blocks-v2",
+        "oneMonthRows": 50,
+        "fullRows": 50,
+        "afterOneMonthFetches": 2,
+        "finalFetches": 2,
+        "pagesFetches": 1,
+    }
+
+
+def test_browser_worker_concurrent_r2_failure_cannot_leave_partial_active_base(
+    tmp_path: Path,
+) -> None:
+    observed = _browser_r2_session_concurrent_failure_run(tmp_path)
+
+    assert observed == {
+        "finalOk": True,
+        "finalSessionCount": 25,
+        "pagesFetches": 1,
+        "r2Fetches": 3,
     }
 
 

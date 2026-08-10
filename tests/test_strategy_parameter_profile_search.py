@@ -23,9 +23,9 @@ def test_default_profiles_match_checked_in_policy() -> None:
     longterm = build_default_longterm_profile()
 
     assert shortterm["outer_weights"] == {
-        "rs": 50,
-        "pattern": 35,
-        "quality": 15,
+        "rs": 33.3,
+        "pattern": 33.3,
+        "quality": 33.4,
     }
     assert shortterm["anomaly_parameters"]["short_window_weights"] == {
         "today": 50,

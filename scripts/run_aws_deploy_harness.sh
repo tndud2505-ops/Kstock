@@ -959,6 +959,83 @@ if gateway.get("durable_buy_brake_engaged") is not False:
 PY
 }
 
+wait_for_scheduler_active_observation() {
+  python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
+import json
+import time
+from pathlib import Path
+
+path = Path(__import__("sys").argv[1])
+deadline = time.monotonic() + 120
+last_action = "missing"
+while time.monotonic() < deadline:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        last = payload.get("last_autotrade")
+        last = last if isinstance(last, dict) else {}
+        last_action = str(last.get("action") or "missing")
+        if last_action in {"already_active", "started"}:
+            print(f"scheduler_autotrade_observation={last_action}")
+            raise SystemExit(0)
+    except (OSError, ValueError, TypeError):
+        last_action = "unreadable"
+    time.sleep(2)
+raise SystemExit(
+    "trading scheduler did not observe the active engine after release; "
+    f"last_action={last_action}"
+)
+PY
+}
+
+account_prepare_report_ready() {
+  local report_path="$1"
+  python3 - "$report_path" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+checks = {
+    str(row.get("name") or ""): row
+    for row in payload.get("endpoint_checks", [])
+    if isinstance(row, dict)
+}
+prepare_check = checks.get("account_prepare") or {}
+auth_check = checks.get("account_auth_status") or {}
+prepare = prepare_check.get("data") if isinstance(prepare_check.get("data"), dict) else {}
+auth = auth_check.get("data") if isinstance(auth_check.get("data"), dict) else {}
+
+prepare_ready = bool(
+    prepare_check.get("ok") is True
+    and prepare.get("prepare_completed") is True
+    and prepare.get("connected") is True
+    and str(prepare.get("server_mode") or "").strip().lower() == "real"
+    and str(prepare.get("auth_status") or "").strip().lower() == "ready"
+    and prepare.get("financial_snapshot_ready") is True
+    and str(prepare.get("resolved_account_no") or "").strip()
+    and prepare.get("account_queries_complete") is True
+)
+auth_ready = bool(
+    auth_check.get("ok") is True
+    and auth.get("connected") is True
+    and str(auth.get("server_mode") or "").strip().lower() == "real"
+    and str(auth.get("auth_status") or "").strip().lower() == "ready"
+    and auth.get("financial_snapshot_ready") is True
+    and str(auth.get("resolved_account_no") or "").strip()
+)
+if not (prepare_ready and auth_ready):
+    reason = (
+        prepare.get("last_error")
+        or auth.get("last_error")
+        or prepare.get("next_step")
+        or "account prepare/auth semantic readiness is incomplete"
+    )
+    print(f"account_prepare_ready=false reason={reason}", file=sys.stderr)
+    raise SystemExit(1)
+print("account_prepare_ready=true")
+PY
+}
+
 stop_current_autotrade_engine() {
   local trading_container_id="$1"
   docker exec -i "$trading_container_id" python - <<'PY'
@@ -1052,7 +1129,10 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(call, timeout=30) as response:
+    with urllib.request.urlopen(
+        call,
+        timeout=90 if body is not None else 60,
+    ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -1343,7 +1423,10 @@ def read_json(url, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(
+        request,
+        timeout=90 if body is not None else 60,
+    ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -1690,10 +1773,9 @@ rollback_private_runtime() {
       fi
       if [[ "$stage_only" -eq 0 ]]; then
         docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
+        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 --json \
         >"$backup_path/rollback-account-prepare.log" 2>&1 || true
-      if ! grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" \
-          || ! grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"; then
+      if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
         rollback_failures+=("rollback_account_auth")
       fi
       fi
@@ -1918,10 +2000,9 @@ if [[ "$activate_staged" -eq 1 ]]; then
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
   docker exec -i "$activation_trading_container_id" \
     python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 30 \
+    --base-url http://127.0.0.1:8200 --timeout 30 --json \
     >"$prepare_log" 2>&1 || true
-  if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
-    || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
+  if ! account_prepare_report_ready "$prepare_log"; then
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi
@@ -2031,10 +2112,9 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
     docker compose exec -T trading-api \
       python scripts/today_real_trade_check.py \
-      --base-url http://127.0.0.1:8200 --timeout 30 \
+      --base-url http://127.0.0.1:8200 --timeout 30 --json \
       >"$prepare_log" 2>&1 || true
-    if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
-      || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
+    if ! account_prepare_report_ready "$prepare_log"; then
       echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
       exit 1
     fi
@@ -2228,17 +2308,21 @@ if payload.get("durable_buy_brake_engaged") is not False:
       echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
       exit 1
     fi
-    write_current_activation_receipt activated \
-      "$activation_trading_container_id" "$activation_scheduler_container_id" \
-      >>"$LOG_PATH" 2>&1
-    # This is the key SIGKILL invariant: the unfinished guard disappears
-    # before the final API BUY authority is released. Until this point the API
-    # pause is still true; after this point no unfinished guard can coexist
-    # with live BUY authority.
-    clear_activation_guard
-    set_current_new_buys_pause false aws_deploy_verified \
-      "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
-    new_buys_pause_engaged=0
+    # The start endpoint may recover live account sync only after the engine is
+    # running. Re-run the strict live audit now, while both the stage-owned
+    # scheduler pause and API BUY pause still fence every new BUY. No BUY
+    # authority is released unless this post-start state is fully current.
+    if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" \
+        >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=post-start-paused-live-audit safety=fail-closed" >&2
+      exit 1
+    fi
+    if ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=post-start-container-identity-changed safety=brakes-retained" >&2
+      exit 1
+    fi
   fi
   if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then
     set_current_new_buys_pause false aws_deploy_verified \
@@ -2276,9 +2360,24 @@ if payload.get("durable_buy_brake_engaged") is not False:
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1
     else
+      write_current_activation_receipt activated \
+        "$activation_trading_container_id" "$activation_scheduler_container_id" \
+        >>"$LOG_PATH" 2>&1
+      # This is the key SIGKILL invariant: the unfinished guard disappears
+      # immediately before the final API BUY authority is released. The
+      # durable brake and stage-owned scheduler pause are already released,
+      # but the API BUY pause remains the final fence until this point.
+      clear_activation_guard
+      set_current_new_buys_pause false aws_deploy_verified \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+      new_buys_pause_engaged=0
       if ! verify_activation_brakes_released \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
+        exit 1
+      fi
+      if ! wait_for_scheduler_active_observation >>"$LOG_PATH" 2>&1; then
+        echo "deploy=failed phase=verify-scheduler-active-observation safety=fail-closed" >&2
         exit 1
       fi
     fi

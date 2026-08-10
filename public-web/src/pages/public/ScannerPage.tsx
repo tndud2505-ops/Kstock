@@ -104,8 +104,8 @@ type ScannerRouteState = {
 
 const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
   { value: "total_score", label: "종합 필터값" },
-  { value: "rs_score", label: "리더 추종 비교점수" },
-  { value: "quality_score", label: "품질값" },
+  { value: "rs_score", label: "리더 후발연동 점수" },
+  { value: "quality_score", label: "가격·거래 안정성" },
   { value: "pattern_score", label: "차트 유형 점수" },
   { value: "similarity", label: "리더 일간수익률 상관" },
   { value: "bullish_score", label: "상단 비교값" },
@@ -221,8 +221,8 @@ const SORT_LABELS: Record<string, string> = {
   bullish_score: "상단 비교값",
   bearish_score: "하단 비교값",
   breakdown_score: "범위 밖 값",
-  rs_score: "리더 추종 비교점수",
-  quality_score: "품질값",
+  rs_score: "리더 후발연동 점수",
+  quality_score: "가격·거래 안정성",
   pattern_score: "차트 유형 점수",
   anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
@@ -335,12 +335,12 @@ function formatCompactPatternLabel(value: string | null | undefined) {
 
 function mobileSignalLabel(value: string | null | undefined) {
   const labels: Record<string, string> = {
-    BULLISH_CANDIDATE: "상승 후보",
-    NEUTRAL: "관망",
-    BEARISH_WATCH: "하락 주의",
-    BREAKDOWN: "이탈 주의",
+    BULLISH_CANDIDATE: "상승형 분류",
+    NEUTRAL: "중립",
+    BEARISH_WATCH: "주의형 분류",
+    BREAKDOWN: "범위 이탈",
   };
-  return value ? labels[value] || value : "관망";
+  return value ? labels[value] || value : "중립";
 }
 
 function primaryChartState(row: PublicSignalRow) {
@@ -715,8 +715,8 @@ export function ScannerPage() {
       ]),
     );
   }, [anomalySettings, rows, rsDisplayScoreByCode, userScore]);
-  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 기준 점수" : "화면 종합";
-  const currentSortDisplayLabel = sortBy === "user_score" ? "사용자 기준 점수" : formatSortLabel(sortBy);
+  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
+  const currentSortDisplayLabel = sortBy === "user_score" ? "사용자 점수" : formatSortLabel(sortBy);
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
@@ -1077,6 +1077,48 @@ export function ScannerPage() {
     );
   };
 
+  const mobileSortLabels: Partial<Record<SortKey, string>> = {
+    total_score: "비교점수",
+    user_score: "사용자 점수",
+    rs_score: "후발연동",
+    quality_score: "안정성",
+    pattern_score: "차트 유형",
+    anomaly_penalty: "공매도 감점",
+  };
+  const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
+    userScore.customActive ? key !== "total_score" : key !== "user_score"
+  ));
+  const mobileSortControls = (
+    <div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
+      <label>
+        <span>정렬</span>
+        <select
+          value={sortBy}
+          onChange={(event) => {
+            const nextSort = event.target.value as SortKey;
+            setSortBy(nextSort);
+            setSortDirection("desc");
+            setCurrentPage(1);
+          }}
+        >
+          {mobileSortKeyOptions.map((key) => (
+            <option key={key} value={key}>{mobileSortLabels[key] || formatSortLabel(key)}</option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        aria-label={sortDirection === "desc" ? "낮은 순으로 변경" : "높은 순으로 변경"}
+        onClick={() => {
+          setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+          setCurrentPage(1);
+        }}
+      >
+        {sortDirection === "desc" ? "높은 순" : "낮은 순"}
+      </button>
+    </div>
+  );
+
   return (
     <div className="page-grid">
       <PageMeta
@@ -1123,6 +1165,7 @@ export function ScannerPage() {
             </div>
           )}
           notices={hasDataConnectionIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
+          mobileSort={mobileSortControls}
         >
 
         <details
@@ -1318,7 +1361,7 @@ export function ScannerPage() {
                   </div>
                   <div className="scanner-user-score-copy">
                     <p>{userScore.customActive ? "사용자 기준 점수 순서로 다시 보고 있습니다." : "기본 점수 순서를 그대로 보고 있습니다."}</p>
-                    <span>{`현재 기준: ${currentPrimaryScoreLabel} · RS ${Math.round(activeMainWeights.rs)} / 차트 ${Math.round(activeMainWeights.chart)} / 품질 ${Math.round(activeMainWeights.quality)}`}</span>
+                    <span>{`현재 기준: ${currentPrimaryScoreLabel} · 후발연동 ${Math.round(activeMainWeights.rs)} / 차트 유형 ${Math.round(activeMainWeights.chart)} / 가격·거래 안정성 ${Math.round(activeMainWeights.quality)}`}</span>
                   </div>
                   <p className="scanner-user-score-copy">공통 기준은 상단 ‘기준 설정’에서 변경합니다. 공매도·대차는 연구용 방어적 감점이며 실매매에는 적용하지 않습니다.</p>
                 </div>
@@ -1342,15 +1385,18 @@ export function ScannerPage() {
 
         <ScannerPublicOverview
           rows={visibleRows}
+          summaryRows={filteredRows}
           snapshotMeta={snapshotMeta}
           showStateColumn={false}
           showSnapshotStrip
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
           tableStyle={scannerTableStyle}
+          mobileVariant="decision"
+          mobileRankOffset={pageStart}
           onNameColumnResizeStart={handleNameColumnResizeStart}
-          renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", userScore.customActive ? "사용자" : "종합")}
-          renderPatternHeader={renderSortHeader("pattern_score", "차트")}
+          renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
+          renderPatternHeader={renderSortHeader("pattern_score", "차트 유형")}
           renderCodeCell={(row) => <Link to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
@@ -1371,25 +1417,16 @@ export function ScannerPage() {
             const qualityScore = userScore.customActive
               ? computeUserQualityScore(row, activeQualityWeights)
               : row.quality_score;
-            const secondaryMetrics = userScore.customActive
-              ? formatMetricParts([
-                  { label: "화면 종합", value: displayTotalScoreByCode.get(row.code) },
-                  { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
-                ])
-              : formatMetricParts([
-                  { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
-                  { label: "안정성", value: row.quality_score },
-                ]);
             return (
               <ScannerHoverHint
-                label={`${currentPrimaryScoreLabel} 점수 상세`}
+                label={`${currentPrimaryScoreLabel} 상세`}
                 detail={(
                   <ScannerScoreDetail
                     title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                     rows={[
                       { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
-                      { label: "차트", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
-                      { label: "안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
+                      { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
+                      { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                     ]}
                     footer={baseRecommendationScore != null
@@ -1401,10 +1438,9 @@ export function ScannerPage() {
                 <div className="cell-stack">
                   <strong className="table-emphasis">
                     {userScore.customActive
-                      ? `사용자 기준 ${formatNumber(finalScore, 1)}`
+                      ? `사용자 점수 ${formatNumber(finalScore, 1)}`
                       : `${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                   </strong>
-                {secondaryMetrics ? <span className="cell-subtle scanner-single-line">{secondaryMetrics}</span> : null}
                 </div>
               </ScannerHoverHint>
             );
@@ -1417,12 +1453,12 @@ export function ScannerPage() {
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
               <ScannerHoverHint
-                label="차트 점수 상세"
+                label="차트 유형 구성"
                 detail={(
                   <ScannerScoreDetail
                     title={formatPatternLabel(primaryChartState(row))}
                     rows={[
-                      { label: "유형점수", value: `${formatNumber(row.pattern_score, 1)}점` },
+                      { label: "차트 유형 점수", value: `${formatNumber(row.pattern_score, 1)}점` },
                       { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
                       { label: "조건", value: chartConditions || "해당 없음" },
                     ]}
@@ -1440,33 +1476,35 @@ export function ScannerPage() {
             const primaryReason = (row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0];
             return (
               <>
-                <span>{formatRowCategoryLabel(row)}</span>
                 <strong>{formatPatternLabel(primaryChartState(row))}</strong>
-                {primaryReason ? <small>{primaryReason}</small> : null}
+                <small>{primaryReason || "분류 사유 미관측"}</small>
               </>
             );
           }}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
+            const penaltySource = anomalyPenaltyByCode.get(row.code);
             return (
               <>
                 <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>
-                <StatusBadge tone={anomalyPenaltyTone(anomalyPenaltyByCode.get(row.code), anomalySettings.maxPenalty)}>
-                  {anomalyPenaltyByCode.get(row.code) == null
-                    ? "공매도 — · 미관측"
-                    : `공매도·대차 -${formatNumber(appliedDeduction, 1)}점`}
-                </StatusBadge>
+                {penaltySource == null ? <StatusBadge tone="muted">공매도 미관측</StatusBadge> : null}
+                {penaltySource != null && appliedDeduction > 0 ? (
+                  <StatusBadge tone={anomalyPenaltyTone(penaltySource, anomalySettings.maxPenalty)}>
+                    {`공매도 감점 -${formatNumber(appliedDeduction, 1)}점`}
+                  </StatusBadge>
+                ) : null}
               </>
             );
           }}
           renderMobilePrimaryMetric={(row) =>
             userScore.customActive
-              ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
-              : `종합 ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`
+              ? formatNumber(derivedScoreByCode.get(row.code), 1)
+              : formatNumber(displayTotalScoreByCode.get(row.code), 1)
           }
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
-              { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
+              { label: "후발연동", value: rsDisplayScoreByCode.get(row.code) },
+              { label: "차트", value: row.pattern_score },
               { label: "안정성", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
             ])
           }
@@ -1486,12 +1524,15 @@ export function ScannerPage() {
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
               <>
+                <p className="mobile-result-score-boundary">
+                  현재 스냅샷의 비교·정렬값입니다. 매수 신호·상승확률·수익 예측이 아닙니다.
+                </p>
                 <ScannerScoreDetail
-                  title={`종합 ${formatNumber(finalScore, 1)}`}
+                  title={`비교점수 ${formatNumber(finalScore, 1)}`}
                   rows={[
-                    { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
-                    { label: "차트", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
-                    { label: "안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
+                    { label: "후발연동", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                    { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
+                    { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                   ]}
                   footer={baseRecommendationScore != null
@@ -1501,21 +1542,27 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={formatPatternLabel(primaryChartState(row))}
                   rows={[
-                    { label: "유형점수", value: `${formatNumber(row.pattern_score, 1)}점` },
+                    { label: "차트 유형 점수", value: `${formatNumber(row.pattern_score, 1)}점` },
                     { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
                     { label: "조건", value: chartConditions || "해당 없음" },
                   ]}
                 />
                 <ScannerScoreDetail
-                  title={`안정성 ${formatNumber(qualityScore, 1)}`}
+                  title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}
                   rows={qualityDetailRows(row, activeQualityWeights)}
                   footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                 />
               </>
             );
           }}
-          mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "종합"}
+          mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "비교점수"}
+          mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
+          renderMobileTitleLink={(href, _row, _normalized, children) => (
+            <Link className="mobile-result-title-link" to={href} state={{ from: stockDetailReturnLocation }}>
+              {children}
+            </Link>
+          )}
           renderMobileDetailLink={(href) => (
             <Link
               className="mobile-result-action"
@@ -1527,8 +1574,8 @@ export function ScannerPage() {
           )}
           trailingColumns={[
             {
-              header: renderSortHeader("rs_score", "리더 추종"),
-              dataLabel: "리더 추종",
+              header: renderSortHeader("rs_score", "후발연동"),
+              dataLabel: "후발연동",
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
@@ -1558,8 +1605,8 @@ export function ScannerPage() {
               },
             },
             {
-              header: renderSortHeader("quality_score", "안정성/과열"),
-              dataLabel: "안정성/과열",
+              header: renderSortHeader("quality_score", "가격·거래 안정성"),
+              dataLabel: "가격·거래 안정성",
               renderCell: (row) => {
                 const qualityScore = userScore.customActive
                   ? computeUserQualityScore(row, activeQualityWeights)
@@ -1570,10 +1617,10 @@ export function ScannerPage() {
                 ]);
                 return (
                   <ScannerHoverHint
-                    label="안정성 점수 상세"
+                    label="가격·거래 안정성 구성"
                     detail={(
                       <ScannerScoreDetail
-                        title={`안정성 ${formatNumber(qualityScore, 1)}`}
+                        title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}
                         rows={qualityDetailRows(row, activeQualityWeights)}
                         footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                       />

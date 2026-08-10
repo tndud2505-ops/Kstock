@@ -387,6 +387,7 @@ exit 137
         )
 
         self.assertIn("scripts/run_linux_trading_scheduler.py", content)
+        self.assertIn(": > kiwoom.rest.execution.allowlist.env", content)
         self.assertIn(
             "docker compose build --pull public-api trading-api morning-pipeline public-research-scheduler trading-scheduler",
             content,
@@ -496,7 +497,7 @@ exit 137
         self.assertIn('--force-recreate --no-deps --wait "$service"', content)
         self.assertIn("staged_runtime_source_identity_matches", content)
         self.assertIn('[[ "$SCOPE" == "private" ]] && runtime_audit_scope="private"', content)
-        self.assertEqual(content.count('KSTOCK_AUDIT_SCOPE="$runtime_audit_scope"'), 2)
+        self.assertEqual(content.count('KSTOCK_AUDIT_SCOPE="$runtime_audit_scope"'), 3)
         self.assertNotIn("staged_runtime_image_identity_matches", content)
         self.assertIn('export KSTOCK_SOURCE_COMMIT="$deployed_commit"', content)
         self.assertLess(
@@ -706,6 +707,9 @@ exit 137
         self.assertIn("stop_current_autotrade_engine", activate_body)
         self.assertIn("verify_stage_only_runtime 1", activate_body)
         self.assertIn("today_real_trade_check.py", activate_body)
+        self.assertIn("--json", activate_body)
+        self.assertIn("account_prepare_report_ready", activate_body)
+        self.assertNotIn('grep -q -- "- OK account_prepare:"', activate_body)
         self.assertIn("activate-staged-provenance-missing", activate_body)
         self.assertIn(
             "result=already-activated action=no-op brakes=verified-released",
@@ -733,6 +737,23 @@ exit 137
         self.assertIn(
             '"$activation_trading_container_id" "$activation_scheduler_container_id"',
             activate_body,
+        )
+
+        final_start = content.split(
+            "start_current_real_engine_while_api_paused() {", 1
+        )[1].split("\n}", 1)[0]
+        self.assertIn("timeout=90 if body is not None else 60", final_start)
+        self.assertIn("wait_for_scheduler_active_observation()", content)
+        scheduler_observation = content.index(
+            "wait_for_scheduler_active_observation >>"
+        )
+        self.assertGreater(
+            scheduler_observation,
+            content.index("verify_activation_brakes_released"),
+        )
+        self.assertLess(
+            scheduler_observation,
+            content.index('audit_args=(audit)', scheduler_observation),
         )
 
     def test_activate_staged_requires_strict_live_order_audit(self) -> None:
@@ -867,24 +888,28 @@ exit 137
         guarded_start = content.index(
             "start_staged_current_real_engine_while_api_paused", release_ready_check
         )
+        post_start_audit = content.index(
+            "post-start-paused-live-audit", guarded_start
+        )
+        scheduler_release = content.index(
+            "release_stage_owned_pause >>", post_start_audit
+        )
         receipt_write = content.index(
-            "write_current_activation_receipt activated", guarded_start
+            "write_current_activation_receipt activated", scheduler_release
         )
         guard_clear = content.index("clear_activation_guard", receipt_write)
         api_release = content.index(
             "set_current_new_buys_pause false aws_deploy_verified", guard_clear
         )
-        scheduler_release = content.index(
-            "release_stage_owned_pause >>", api_release
-        )
 
         self.assertLess(activation_release, durable_release)
         self.assertLess(durable_release, release_ready_check)
         self.assertLess(release_ready_check, guarded_start)
-        self.assertLess(guarded_start, receipt_write)
+        self.assertLess(guarded_start, post_start_audit)
+        self.assertLess(post_start_audit, scheduler_release)
+        self.assertLess(scheduler_release, receipt_write)
         self.assertLess(receipt_write, guard_clear)
         self.assertLess(guard_clear, api_release)
-        self.assertLess(api_release, scheduler_release)
         self.assertIn('if pause_owned_by_stage_only; then', content)
         self.assertIn('if ! pause_owned_by_stage_only; then', content)
         final_guarded_start = content.split(
@@ -909,11 +934,12 @@ exit 137
         activation_tail = content[activation_release:]
         guard_clear = activation_tail.index("clear_activation_guard")
         api_release = activation_tail.index(
-            "set_current_new_buys_pause false aws_deploy_verified"
+            "set_current_new_buys_pause false aws_deploy_verified", guard_clear
         )
         self.assertLess(guard_clear, api_release)
         self.assertNotIn(
-            "set_current_new_buys_pause false",
+            "set_current_new_buys_pause false aws_deploy_verified \\\n"
+            '        "$activation_trading_container_id"',
             activation_tail[:guard_clear],
         )
         self.assertIn(
@@ -940,10 +966,15 @@ exit 137
             ("receipt_release_ready", "write_current_activation_receipt release_ready"),
             ("durable_off", 'sudo rm -- "$durable_buy_brake_path"'),
             ("engine_guarded_start", "start_staged_current_real_engine_while_api_paused"),
+            ("post_start_audit", "post-start-paused-live-audit"),
+            ("scheduler_pause_off", "release_stage_owned_pause >>"),
             ("receipt_activated", "write_current_activation_receipt activated"),
             ("guard_off", "clear_activation_guard"),
-            ("api_pause_off", "set_current_new_buys_pause false aws_deploy_verified"),
-            ("scheduler_pause_off", "release_stage_owned_pause >>"),
+            (
+                "api_pause_off",
+                "set_current_new_buys_pause false aws_deploy_verified \\\n"
+                '        "$activation_trading_container_id"',
+            ),
         )
         offsets = [tail.index(token) for _name, token in operations]
         self.assertEqual(offsets, sorted(offsets))
@@ -990,8 +1021,10 @@ exit 137
             )
             if not complete and not state["guard"]:
                 self.assertTrue(
-                    state["scheduler_pause"],
-                    f"SIGKILL after {name} loses the automatic retry marker",
+                    state["durable_brake"]
+                    or state["api_pause"]
+                    or state["scheduler_pause"],
+                    f"SIGKILL after {name} leaves an incomplete activation unfenced",
                 )
 
     def test_activation_interruption_relocks_and_retries_full_validation(self) -> None:

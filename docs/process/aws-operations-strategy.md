@@ -27,6 +27,16 @@ recreation waits for the next 06:20/16:20 schedule instead of launching an
 expensive public replay at startup. Set the recovery flag to `1` only for an
 intentional immediate retry after the underlying failure has been fixed.
 
+Private account readiness is not a public-pipeline success condition. At the
+08:40 autotrade clock, `trading-scheduler` may health-check and reconnect the
+private gateway and refresh account/order/position caches even when the current
+public pipeline artifact is failed or missing. That path still requires the
+explicit Linux autotrade and live-confirmation flags and is disabled by the
+scheduler pause file. A failed public pipeline remains a hard stop before
+engine start or any new BUY. The daily refresh marker is revalidated against
+connected, resolved-account, financial-snapshot-ready gateway state; failed
+refreshes use their own cooldown and do not consume the engine-start retry.
+
 ### Public weight-research schedule
 
 - `public-research-scheduler` runs independently from site deployment. Its
@@ -80,7 +90,8 @@ intentional immediate retry after the underlying failure has been fixed.
 
 - The Sunday short-term weight search and first-session catch-up are launched
   by `trading-scheduler` as bounded child workers. The long-lived scheduler
-  does not build the replay input or evaluate the 36 profiles in its own
+  does not build the replay input or evaluate the 37 profiles (36 configured
+  combinations plus the checked-in fallback) in its own
   process, so the research RSS is reclaimed when each child exits. Catch-up
   builds the semantic input in one child before the parent claims the exact
   evidence fingerprint, then runs the search in a second child only when the

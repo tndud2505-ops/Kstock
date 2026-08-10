@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import run_linux_trading_scheduler as scheduler_module
+from scripts import run_trading_parameter_harness as harness_module
 from domains.risk.premarket_parameter_policy import (
     build_premarket_parameter_policy,
 )
@@ -30,6 +31,65 @@ def _scheduler(root: Path) -> scheduler_module.LinuxTradingScheduler:
     scheduler = scheduler_module.LinuxTradingScheduler(args)
     scheduler.delegate._autotrade_tick = lambda now: None
     return scheduler
+
+
+def _account_prepare_response() -> dict:
+    return {
+        "data": {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "resolved_account_no": "1234567890",
+            "account_queries_complete": True,
+            "prepare_completed": True,
+        }
+    }
+
+
+def _gateway_ready_response() -> dict:
+    return {
+        "data": {
+            "connected": True,
+            "account_resolved": True,
+            "financial_snapshot_ready": True,
+        }
+    }
+
+
+def _exact_recent_report() -> dict:
+    target_weights = {
+        "rs": 40.0,
+        "pattern": 45.0,
+        "quality": 15.0,
+    }
+
+    def evaluate(rows, profile, **_kwargs):
+        selected = profile["outer_weights"] == target_weights
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 10.0 if selected else 1.0,
+            "cumulative_return_pct": 3.0 if selected else 1.0,
+            "max_drawdown_pct": -2.0,
+            "trade_count": len(rows),
+        }
+
+    with mock.patch.object(
+        harness_module,
+        "evaluate_shortterm_profile",
+        side_effect=evaluate,
+    ):
+        report = harness_module.run_harness(
+            {
+                "shortterm_observations": [
+                    {"session": f"2026-session-{index:03d}"}
+                    for index in range(1, 64)
+                ]
+            }
+        )
+    if report.get("status") != "selected":
+        raise AssertionError("exact recent-window fixture was not selected")
+    return report
 
 
 class LinuxTradingSchedulerTests(unittest.TestCase):
@@ -116,6 +176,433 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(
                 report["scheduler_input_builder"]["status"],
                 "needs_evidence",
+            )
+
+    def test_weekly_cache_reuses_matching_report_before_rebuilding_input(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            report = scheduler._rejected_harness_report(
+                now=now,
+                reason="fixture_reusable",
+                simulation_status="needs_evidence",
+            )
+            report["scheduler_weekly_search_date"] = now.date().isoformat()
+            report["scheduler_inputs"] = scheduler._current_scheduler_inputs()
+            scheduler.harness_report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+            scheduler.promotion_artifact_path.write_text(
+                json.dumps(report["promotion_artifact"]),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+            ) as builder, mock.patch.object(
+                scheduler_module,
+                "run_harness",
+            ) as harness:
+                result = scheduler.prepare_weekly_parameter_cache(
+                    now,
+                    force=False,
+                )
+
+            self.assertEqual(result["status"], "reused")
+            self.assertEqual(result["weekly_search_date"], "2026-07-19")
+            self.assertFalse(result["optimizer_executed"])
+            builder.assert_not_called()
+            harness.assert_not_called()
+
+    def test_recent_unsealed_report_retains_fallback_without_rerunning_optimizer(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            report_date = datetime(2026, 8, 8, 7, 0, tzinfo=KST)
+            sunday = datetime(2026, 8, 9, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            report = _exact_recent_report()
+            exact_fields = {
+                "exact_profile_set_required",
+                "expected_profile_count",
+                "evaluated_profile_count",
+                "expected_profile_set_fingerprint",
+                "evaluated_profile_set_fingerprint",
+                "evaluation_ledger_fingerprint",
+            }
+            legacy_contract = {
+                key: value
+                for key, value in report["selection_contract"].items()
+                if key not in exact_fields
+            }
+            report["selection_contract"] = deepcopy(legacy_contract)
+            report["automatic_promotion"]["selection_contract"] = deepcopy(
+                legacy_contract
+            )
+            promotion = report["promotion_artifact"]
+            promotion["selection_contract"] = deepcopy(legacy_contract)
+            promotion.pop("artifact_fingerprint")
+            promotion["artifact_fingerprint"] = (
+                scheduler_module.canonical_fingerprint(promotion)
+            )
+            report["scheduler_weekly_search_date"] = (
+                report_date.date().isoformat()
+            )
+            report["scheduler_inputs"] = scheduler._current_scheduler_inputs()
+            scheduler.harness_report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+            scheduler.promotion_artifact_path.write_text(
+                json.dumps(promotion),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+            ) as builder, mock.patch.object(
+                scheduler_module,
+                "run_harness",
+            ) as optimizer:
+                result = scheduler.prepare_weekly_parameter_cache(
+                    sunday,
+                    force=False,
+                )
+
+            builder.assert_not_called()
+            optimizer.assert_not_called()
+            self.assertEqual(
+                result["status"],
+                "recent_unsealed_report_retained_fallback",
+            )
+            self.assertFalse(result["optimizer_executed"])
+            self.assertFalse(result["live_apply_allowed"])
+            self.assertEqual(
+                result["fallback_reason"],
+                "recent_report_missing_exact_profile_ledger",
+            )
+
+    def test_corrupted_new_profile_contract_does_not_suppress_optimizer(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 8, 9, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            report = _exact_recent_report()
+            report["selection_contract"]["evaluated_profile_count"] = 35
+            report["automatic_promotion"]["selection_contract"] = deepcopy(
+                report["selection_contract"]
+            )
+            promotion = report["promotion_artifact"]
+            promotion["selection_contract"] = deepcopy(
+                report["selection_contract"]
+            )
+            promotion.pop("artifact_fingerprint")
+            promotion["artifact_fingerprint"] = (
+                scheduler_module.canonical_fingerprint(promotion)
+            )
+            report["scheduler_weekly_search_date"] = sunday.date().isoformat()
+            report["scheduler_inputs"] = scheduler._current_scheduler_inputs()
+            scheduler.harness_report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+            scheduler.promotion_artifact_path.write_text(
+                json.dumps(promotion),
+                encoding="utf-8",
+            )
+            rejected = scheduler._rejected_harness_report(
+                now=sunday,
+                reason="replacement_run",
+                simulation_status="failed",
+            )
+            builder_result = {
+                "status": "ready",
+                "builder_evidence": {
+                    "observation_counts": {"shortterm": 63, "longterm": 0},
+                    "blockers": [],
+                    "shortterm_observations_embedded": True,
+                },
+            }
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                return_value=builder_result,
+            ) as builder, mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value=rejected,
+            ) as optimizer:
+                result = scheduler.prepare_weekly_parameter_cache(
+                    sunday,
+                    force=False,
+                )
+
+            builder.assert_called_once()
+            optimizer.assert_called_once()
+            self.assertTrue(result["optimizer_executed"])
+            self.assertNotEqual(
+                result["status"],
+                "recent_unsealed_report_retained_fallback",
+            )
+
+    def test_shadow_learning_cannot_create_last_promoted_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = _scheduler(root)
+            sunday = datetime(2026, 8, 9, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            scheduler_inputs = scheduler._current_scheduler_inputs()
+            promoted = _exact_recent_report()
+            promoted["scheduler_weekly_search_date"] = sunday.date().isoformat()
+            promoted["scheduler_inputs"] = scheduler_inputs
+            self.assertFalse(
+                scheduler._persist_last_promoted_report(
+                    report=promoted,
+                    now=sunday,
+                )
+            )
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+
+    def test_weekly_harness_never_promotes_shadow_selection(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 8, 9, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            successful = _exact_recent_report()
+            builder_result = {
+                "status": "ready",
+                "builder_evidence": {
+                    "observation_counts": {"shortterm": 63, "longterm": 0},
+                    "blockers": [],
+                    "shortterm_observations_embedded": True,
+                },
+            }
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                return_value=builder_result,
+            ), mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value=deepcopy(successful),
+            ):
+                first = scheduler.prepare_weekly_parameter_cache(
+                    sunday,
+                    force=True,
+                )
+
+            self.assertFalse(first["last_promoted_saved"])
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+            rejected = scheduler._rejected_harness_report(
+                now=sunday + timedelta(days=7),
+                reason="next_learning_failed",
+                simulation_status="failed",
+            )
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                return_value=builder_result,
+            ), mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value=rejected,
+            ):
+                second = scheduler.prepare_weekly_parameter_cache(
+                    sunday + timedelta(days=7),
+                    force=True,
+                )
+
+            self.assertFalse(second["last_promoted_saved"])
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+
+    def test_shadow_selection_does_not_attempt_last_promoted_write(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            first_time = datetime(2026, 8, 9, 7, 0, tzinfo=KST)
+            report = _exact_recent_report()
+            report["scheduler_weekly_search_date"] = (
+                first_time.date().isoformat()
+            )
+            with mock.patch.object(
+                scheduler_module,
+                "write_json_atomic",
+                side_effect=OSError("injected envelope write failure"),
+            ) as writer:
+                replaced = scheduler._persist_last_promoted_report(
+                    report=deepcopy(report),
+                    now=first_time + timedelta(days=7),
+                )
+
+            self.assertFalse(replaced)
+            writer.assert_not_called()
+            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+
+    def test_sunday_weekly_tick_allows_recent_cache_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            marker = scheduler._marker("weekly_parameter_cache", sunday)
+
+            def seal_receipt(*, now, result):
+                self.assertEqual(now, sunday)
+                self.assertEqual(result["status"], "reused")
+                self.assertFalse(marker.exists())
+                return {
+                    "ok": True,
+                    "status": "reused",
+                    "at": sunday.isoformat(timespec="seconds"),
+                    "optimizer_executed": False,
+                    "receipt_fingerprint": "a" * 64,
+                }
+
+            with mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_cache_subprocess",
+                return_value={
+                    "ok": True,
+                    "status": "reused",
+                    "optimizer_executed": False,
+                    "orders_authorized": False,
+                },
+            ) as worker:
+                with mock.patch.object(
+                    scheduler,
+                    "_write_weekly_parameter_cache_receipt",
+                    side_effect=seal_receipt,
+                ) as write_receipt:
+                    scheduler._weekly_parameter_cache_tick(sunday)
+
+            worker.assert_called_once_with(timeout_seconds=18000.0)
+            write_receipt.assert_called_once()
+            self.assertEqual(
+                scheduler.runtime_status["last_weekly_parameter_cache"]["status"],
+                "reused",
+            )
+            self.assertFalse(
+                scheduler.runtime_status["last_weekly_parameter_cache"][
+                    "optimizer_executed"
+                ]
+            )
+            self.assertTrue(
+                marker.is_file()
+            )
+
+    def test_weekly_cache_receipt_survives_scheduler_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = _scheduler(root)
+            sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text("{}", encoding="utf-8")
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            report = scheduler._rejected_harness_report(
+                now=sunday,
+                reason="fixture_reusable",
+                simulation_status="needs_evidence",
+            )
+            report["scheduler_weekly_search_date"] = "2026-07-19"
+            scheduler.harness_report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+            scheduler.promotion_artifact_path.write_text(
+                json.dumps(report["promotion_artifact"]),
+                encoding="utf-8",
+            )
+            receipt = scheduler._write_weekly_parameter_cache_receipt(
+                now=sunday,
+                result={
+                    "ok": True,
+                    "status": "reused",
+                    "weekly_search_date": "2026-07-19",
+                    "optimizer_executed": False,
+                },
+            )
+
+            restarted = _scheduler(root)
+
+            restored = restarted.runtime_status[
+                "last_weekly_parameter_cache"
+            ]
+            self.assertEqual(
+                restored["receipt_fingerprint"],
+                receipt["receipt_fingerprint"],
+            )
+            self.assertTrue(restored["restored_from_receipt"])
+            self.assertTrue(restored["artifacts_current_match"])
+            self.assertEqual(restored["changed_artifacts"], [])
+            self.assertEqual(set(restored["artifacts"]), {
+                "harness_input",
+                "shortterm_base",
+                "harness_report",
+                "promotion_artifact",
+                "active_profile",
+                "last_promoted_envelope",
+            })
+
+            scheduler.harness_input_path.write_text(
+                '{"changed": true}',
+                encoding="utf-8",
+            )
+            changed_restart = _scheduler(root)
+            changed = changed_restart.runtime_status[
+                "last_weekly_parameter_cache"
+            ]
+            self.assertTrue(changed["restored_from_receipt"])
+            self.assertFalse(changed["artifacts_current_match"])
+            self.assertEqual(changed["changed_artifacts"], ["harness_input"])
+
+    def test_weekly_cache_receipt_write_failure_never_creates_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            sunday = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            marker = scheduler._marker("weekly_parameter_cache", sunday)
+
+            with mock.patch.object(
+                scheduler,
+                "_run_weekly_parameter_cache_subprocess",
+                return_value={"ok": True, "status": "reused"},
+            ), mock.patch.object(
+                scheduler,
+                "_write_weekly_parameter_cache_receipt",
+                side_effect=OSError("receipt disk failure"),
+            ):
+                scheduler._weekly_parameter_cache_tick(sunday)
+
+            self.assertFalse(marker.exists())
+            self.assertEqual(
+                scheduler.runtime_status["last_weekly_parameter_cache"][
+                    "status"
+                ],
+                "failed",
+            )
+            self.assertIn(
+                "receipt disk failure",
+                scheduler.runtime_status["last_weekly_parameter_cache"][
+                    "reason"
+                ],
             )
 
     def test_weekly_cache_never_reuses_old_input_after_builder_failure(self) -> None:
@@ -280,6 +767,10 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             current = datetime(2026, 7, 20, 13, 50, tzinfo=KST)
+            scheduler.delegate.runtime_status["last_account_refresh"] = {
+                "action": "refreshed",
+                "at": current.isoformat(),
+            }
 
             with mock.patch.dict(
                 os.environ,
@@ -296,6 +787,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertTrue(payload["autotrade_enabled"])
             self.assertFalse(payload["live_confirmation_enabled"])
             self.assertFalse(payload["longterm_live_execution_enabled"])
+            self.assertEqual(payload["last_account_refresh"]["action"], "refreshed")
             self.assertEqual(
                 payload["next_events"]["preclose_prepare"],
                 "2026-07-21T13:50:00+09:00",
@@ -307,8 +799,22 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             calls: list[str] = []
 
             def fake_http(method: str, url: str, **_kwargs):
-                self.assertTrue(scheduler.active_profile_path.is_file())
                 calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        }
+                    }
+                self.assertTrue(scheduler.active_profile_path.is_file())
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
                 )
@@ -330,7 +836,11 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertTrue(payload["last_premarket_weights"]["ok"])
             self.assertEqual(
                 calls,
-                ["POST http://trading-api:8200/api/autotrade/premarket/weights"],
+                [
+                    "GET http://trading-api:8200/health",
+                    "POST http://trading-api:8200/api/account/prepare",
+                    "POST http://trading-api:8200/api/autotrade/premarket/weights",
+                ],
             )
             self.assertEqual(
                 payload["last_premarket_weights"][
@@ -346,6 +856,72 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertFalse(scheduler.harness_report_path.exists())
             self.assertFalse(scheduler.promotion_artifact_path.exists())
 
+    def test_account_prepare_runs_behind_pause_inside_existing_premarket_event(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.delegate.pause_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.delegate.pause_path.write_text("aws_stage_only\n", encoding="utf-8")
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, **_kwargs):
+                calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        }
+                    }
+                if url.endswith("/api/autotrade/premarket/weights"):
+                    profile = json.loads(
+                        scheduler.active_profile_path.read_text(encoding="utf-8")
+                    )
+                    return {
+                        "data": {
+                            "ok": True,
+                            "status": "ready",
+                            "profile_fingerprint": profile["profile_fingerprint"],
+                        }
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                payload = scheduler.run_once(
+                    datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+                )
+
+            self.assertEqual(
+                calls,
+                [
+                    "GET http://trading-api:8200/health",
+                    "POST http://trading-api:8200/api/account/prepare",
+                    "POST http://trading-api:8200/api/autotrade/premarket/weights",
+                ],
+            )
+            self.assertEqual(payload["last_account_refresh"]["action"], "refreshed")
+            self.assertTrue(payload["last_premarket_weights"]["ok"])
+            self.assertTrue(
+                scheduler_module.base._account_refresh_marker_path(
+                    scheduler.root,
+                    datetime(2026, 7, 20, 8, 20, tzinfo=KST),
+                ).is_file()
+            )
+
     def test_premarket_weights_retry_until_staged_weights_are_applied(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
@@ -353,13 +929,31 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             statuses = iter(("staged", "ready"))
 
             def fake_http(*_args, **_kwargs):
+                url = str(_args[1])
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                if url.endswith("/api/gateway/status"):
+                    return _gateway_ready_response()
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "last_live_sync_status": "OK",
+                            "last_live_sync_at": "2026-07-20T08:20:00+09:00",
+                        }
+                    }
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
                 )
+                weights = profile["lanes"]["shortterm"]["profile"][
+                    "outer_weights"
+                ]
                 return {
                     "data": {
                         "ok": True,
                         "status": next(statuses),
+                        "selected_weights": weights,
                         "profile_fingerprint": profile["profile_fingerprint"],
                     }
                 }
@@ -424,6 +1018,62 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 profile["profile_fingerprint"],
             )
 
+    def test_stale_daily_marker_reapplies_current_runtime_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            marker = scheduler._marker("premarket_weights", now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("prior deployment\n", encoding="utf-8")
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, **_kwargs):
+                calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                profile = json.loads(
+                    scheduler.active_profile_path.read_text(encoding="utf-8")
+                )
+                weights = profile["lanes"]["shortterm"]["profile"][
+                    "outer_weights"
+                ]
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "selected_weights": weights,
+                        "runtime_parameter_profile_fingerprint": profile[
+                            "profile_fingerprint"
+                        ],
+                    }
+                }
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._premarket_weights_tick(now)
+                first_calls = list(calls)
+                scheduler._premarket_weights_tick(now)
+
+            self.assertEqual(len(calls), len(first_calls))
+            self.assertIn(
+                "POST http://trading-api:8200/api/autotrade/premarket/weights",
+                first_calls,
+            )
+            self.assertTrue(scheduler._premarket_marker_matches_runtime(now))
+            self.assertNotEqual(
+                marker.read_text(encoding="utf-8"),
+                "prior deployment\n",
+            )
+
     def test_premarket_never_runs_expensive_harness_when_weekly_cache_is_missing(
         self,
     ) -> None:
@@ -442,6 +1092,24 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+
+            def fake_http(_method: str, url: str, **_kwargs):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": json.loads(
+                            scheduler.active_profile_path.read_text(
+                                encoding="utf-8"
+                            )
+                        )["profile_fingerprint"],
+                    }
+                }
+
             with mock.patch.dict(
                 os.environ,
                 {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
@@ -452,17 +1120,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ) as run_harness, mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-                side_effect=lambda *_args, **_kwargs: {
-                    "data": {
-                        "ok": True,
-                        "status": "ready",
-                        "profile_fingerprint": json.loads(
-                            scheduler.active_profile_path.read_text(
-                                encoding="utf-8"
-                            )
-                        )["profile_fingerprint"],
-                    }
-                },
+                side_effect=fake_http,
             ):
                 payload = scheduler.run_once(now)
 
@@ -504,6 +1162,10 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             marker = scheduler._marker("premarket_weights", now)
 
             def fake_http(method: str, url: str, **_kwargs):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
                 self.assertTrue(scheduler.active_profile_path.is_file())
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
@@ -549,6 +1211,11 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             events: list[str] = []
 
             def fake_http(*_args, **_kwargs):
+                url = str(_args[1])
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
                 events.append("profile_applied")
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
@@ -605,6 +1272,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             scheduler = _scheduler(Path(temp_dir))
             now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
 
+            def fake_http(_method: str, url: str, **_kwargs):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": "f" * 64,
+                    }
+                }
+
             with mock.patch.dict(
                 os.environ,
                 {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
@@ -612,13 +1292,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ), mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-                return_value={
-                    "data": {
-                        "ok": True,
-                        "status": "ready",
-                        "profile_fingerprint": "f" * 64,
-                    }
-                },
+                side_effect=fake_http,
             ):
                 payload = scheduler.run_once(now)
 
@@ -652,13 +1326,13 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(cache["status"], "computed")
             self.assertEqual(
                 first["parameter_refresh_mode"],
-                "weekly_reused",
+                "premarket_safe_fallback",
             )
             self.assertEqual(
                 tuesday["parameter_refresh_mode"],
-                "weekly_reused",
+                "premarket_safe_fallback",
             )
-            self.assertEqual(tuesday["weekly_search_date"], "2026-07-19")
+            self.assertEqual(tuesday["weekly_search_date"], "")
             self.assertEqual(
                 next_monday["parameter_refresh_mode"],
                 "premarket_safe_fallback",
@@ -806,6 +1480,13 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 scheduler_module.base,
                 "_http_json",
             ) as http_json, mock.patch.object(
+                scheduler,
+                "_write_weekly_parameter_cache_receipt",
+                side_effect=lambda **kwargs: {
+                    **kwargs["result"],
+                    "receipt_fingerprint": "a" * 64,
+                },
+            ) as write_receipt, mock.patch.object(
                 scheduler_module.subprocess,
                 "Popen",
                 return_value=process,
@@ -816,6 +1497,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             run_harness.assert_not_called()
             http_json.assert_not_called()
             popen.assert_called_once()
+            write_receipt.assert_called_once()
             process.communicate.assert_called_once_with(timeout=18000.0)
             command = popen.call_args.args[0]
             self.assertIn("--prepare-weekly-parameter-cache", command)

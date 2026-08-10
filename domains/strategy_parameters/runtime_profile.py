@@ -15,10 +15,12 @@ from domains.risk.premarket_parameter_policy import (
     normalize_daily_overlay_parameters,
 )
 from domains.strategy_parameters.profile_search import (
+    RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT,
     build_allocation_search_profiles,
     build_default_longterm_profile,
     build_default_shortterm_profile,
     build_longterm_search_profiles,
+    build_recent_shortterm_outer_weight_profiles,
     build_shortterm_search_profiles,
     _profile_constraints_hold,
 )
@@ -33,6 +35,384 @@ DEFAULT_ACTIVE_PROFILE_PATH = ROOT / "cache" / "active_trading_parameter_profile
 RECENT_WINDOW_SELECTION_MODE = "latest_63_session_best"
 RECENT_WINDOW_PROFILE_SOURCE = "automatic_recent_63_session_best"
 RECENT_WINDOW_PROFILE_STATUS = "recent_window_best_applied"
+RECENT_WINDOW_PROMOTION_BASELINE = "checked_in_shortterm_default"
+RECENT_WINDOW_EXACT_CONTRACT_FIELDS = frozenset(
+    {
+        "exact_profile_set_required",
+        "expected_profile_count",
+        "evaluated_profile_count",
+        "expected_profile_set_fingerprint",
+        "evaluated_profile_set_fingerprint",
+        "evaluation_ledger_fingerprint",
+    }
+)
+
+
+def _recent_window_selection_contract_valid(
+    value: Any,
+    *,
+    expected_baseline_profile_fingerprint: str,
+    expected_profile_set_fingerprint: str,
+) -> bool:
+    if not isinstance(value, dict):
+        return False
+    try:
+        window_sessions = int(value.get("window_sessions") or 0)
+        minimum_improvement = float(value.get("minimum_objective_improvement"))
+        expected_profile_count = int(
+            value.get("expected_profile_count") or 0
+        )
+        evaluated_profile_count = int(
+            value.get("evaluated_profile_count") or 0
+        )
+    except (TypeError, ValueError):
+        return False
+    return bool(
+        value.get("mode") == RECENT_WINDOW_SELECTION_MODE
+        and window_sessions == 63
+        and value.get("post_selection_validation") is False
+        and value.get("profile_scope")
+        == "shortterm_outer_weights_only"
+        and value.get("longterm_policy")
+        == "checked_in_default_retained"
+        and value.get("promotion_baseline") == RECENT_WINDOW_PROMOTION_BASELINE
+        and value.get("promotion_baseline_profile_fingerprint")
+        == expected_baseline_profile_fingerprint
+        and value.get("strict_objective_improvement_required") is True
+        and value.get("exact_profile_set_required") is True
+        and expected_profile_count
+        == RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        and evaluated_profile_count
+        == RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        and value.get("expected_profile_set_fingerprint")
+        == expected_profile_set_fingerprint
+        and value.get("evaluated_profile_set_fingerprint")
+        == expected_profile_set_fingerprint
+        and len(str(value.get("evaluation_ledger_fingerprint") or "")) == 64
+        and all(
+            character in "0123456789abcdef"
+            for character in str(
+                value.get("evaluation_ledger_fingerprint") or ""
+            )
+        )
+        and math.isfinite(minimum_improvement)
+        and minimum_improvement == 0.0
+    )
+
+
+def recent_window_profile_set_contract(
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    fingerprints = sorted(
+        profile_fingerprint(profile)
+        for profile in build_recent_shortterm_outer_weight_profiles(resolved)
+    )
+    return {
+        "exact_profile_set_required": True,
+        "expected_profile_count": len(fingerprints),
+        "expected_profile_set_fingerprint": _canonical_fingerprint(
+            {"profile_fingerprints": fingerprints}
+        ),
+        "profile_fingerprints": fingerprints,
+        "required_profile_count": (
+            RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        ),
+        "configured_count_valid": (
+            len(fingerprints)
+            == RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        ),
+    }
+
+
+def _recent_window_expected_profile_set_fingerprint(
+    config: dict[str, Any],
+) -> str:
+    contract = recent_window_profile_set_contract(config)
+    if contract["configured_count_valid"] is not True:
+        return ""
+    return str(contract["expected_profile_set_fingerprint"])
+
+
+def recent_window_selection_contract_valid(
+    value: Any,
+    *,
+    config: dict[str, Any] | None = None,
+) -> bool:
+    resolved = _resolved_config(config)
+    return _recent_window_selection_contract_valid(
+        value,
+        expected_baseline_profile_fingerprint=profile_fingerprint(
+            build_default_shortterm_profile(resolved)
+        ),
+        expected_profile_set_fingerprint=(
+            _recent_window_expected_profile_set_fingerprint(resolved)
+        ),
+    )
+
+
+def recent_window_report_evidence_valid(
+    report: dict[str, Any],
+    promotion: dict[str, Any],
+    *,
+    config: dict[str, Any],
+) -> bool:
+    contract = promotion.get("selection_contract")
+    artifact = report.get("promotion_artifact")
+    shortterm = report.get("shortterm")
+    longterm = report.get("longterm")
+    profile_counts = report.get("profile_counts")
+    evidence_fingerprints = report.get("evidence_fingerprints")
+    promotion_lanes = promotion.get("lanes")
+    if not all(
+        isinstance(value, dict)
+        for value in (
+            contract,
+            artifact,
+            shortterm,
+            longterm,
+            profile_counts,
+            evidence_fingerprints,
+            promotion_lanes,
+        )
+    ):
+        return False
+    if (
+        report.get("selection_contract") != contract
+        or artifact.get("selection_contract") != contract
+        or report.get("config_fingerprint") != config_fingerprint(config)
+        or artifact.get("config_fingerprint") != config_fingerprint(config)
+    ):
+        return False
+    artifact_core = deepcopy(artifact)
+    artifact_fingerprint = str(
+        artifact_core.pop("artifact_fingerprint", "")
+    )
+    if artifact_fingerprint != _canonical_fingerprint(artifact_core):
+        return False
+
+    expected = recent_window_profile_set_contract(config)
+    expected_fingerprints = list(expected["profile_fingerprints"])
+    expected_set_fingerprint = str(
+        expected["expected_profile_set_fingerprint"]
+    )
+    if (
+        expected.get("configured_count_valid") is not True
+        or int(profile_counts.get("shortterm") or 0)
+        != RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        or int(shortterm.get("expected_profile_count") or 0)
+        != RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        or int(shortterm.get("supplied_profile_count") or 0)
+        != RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        or int(shortterm.get("evaluated_candidate_count") or 0)
+        != RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        or list(shortterm.get("expected_profile_fingerprints") or [])
+        != expected_fingerprints
+        or list(shortterm.get("supplied_profile_fingerprints") or [])
+        != expected_fingerprints
+        or list(shortterm.get("evaluated_profile_fingerprints") or [])
+        != expected_fingerprints
+        or shortterm.get("expected_profile_set_fingerprint")
+        != expected_set_fingerprint
+        or shortterm.get("supplied_profile_set_fingerprint")
+        != expected_set_fingerprint
+        or shortterm.get("evaluated_profile_set_fingerprint")
+        != expected_set_fingerprint
+    ):
+        return False
+
+    evaluated_results = list(shortterm.get("evaluated_results") or [])
+    if (
+        len(evaluated_results)
+        != RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT
+        or any(not isinstance(row, dict) for row in evaluated_results)
+        or [int(row.get("rank") or 0) for row in evaluated_results]
+        != list(range(1, RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT + 1))
+        or sorted(
+            str(row.get("profile_fingerprint") or "")
+            for row in evaluated_results
+        )
+        != expected_fingerprints
+        or _canonical_fingerprint(
+            {"evaluated_results": evaluated_results}
+        )
+        != str(contract.get("evaluation_ledger_fingerprint") or "")
+        or shortterm.get("evaluation_ledger_fingerprint")
+        != contract.get("evaluation_ledger_fingerprint")
+        or list(shortterm.get("top_results") or [])
+        != evaluated_results[:5]
+    ):
+        return False
+    try:
+        ranking_keys = [
+            (
+                float(row.get("objective")),
+                float(row.get("cumulative_return_pct")),
+                float(row.get("max_drawdown_pct")),
+                int(row.get("evidence_count") or 0),
+                str(row.get("profile_id") or ""),
+            )
+            for row in evaluated_results
+        ]
+    except (TypeError, ValueError):
+        return False
+    if (
+        any(
+            not all(math.isfinite(value) for value in key[:3])
+            for key in ranking_keys
+        )
+        or ranking_keys != sorted(ranking_keys, reverse=True)
+    ):
+        return False
+
+    window = shortterm.get("window")
+    if not isinstance(window, dict):
+        return False
+    sessions = [str(value) for value in list(window.get("sessions") or [])]
+    if (
+        int(window.get("required_session_count") or 0) != 63
+        or len(sessions) != 63
+        or len(set(sessions)) != 63
+        or str(window.get("start_session") or "") != sessions[0]
+        or str(window.get("end_session") or "") != sessions[-1]
+    ):
+        return False
+
+    selected_payload = shortterm.get("selected_profile_payload")
+    selected_fingerprint = str(
+        shortterm.get("selected_profile_fingerprint") or ""
+    )
+    automatic_shortterm = promotion_lanes.get("shortterm")
+    artifact_lanes = artifact.get("lanes")
+    artifact_shortterm = (
+        artifact_lanes.get("shortterm")
+        if isinstance(artifact_lanes, dict)
+        else None
+    )
+    automatic_longterm = promotion_lanes.get("longterm")
+    artifact_longterm = (
+        artifact_lanes.get("longterm")
+        if isinstance(artifact_lanes, dict)
+        else None
+    )
+    expected_longterm = build_default_longterm_profile(config)
+    expected_longterm_fingerprint = profile_fingerprint(expected_longterm)
+    report_longterm_payload = longterm.get("selected_profile_payload")
+    if (
+        not isinstance(selected_payload, dict)
+        or not isinstance(automatic_shortterm, dict)
+        or not isinstance(artifact_shortterm, dict)
+        or selected_fingerprint not in expected_fingerprints
+        or profile_fingerprint(selected_payload) != selected_fingerprint
+        or automatic_shortterm.get("selected_profile") != selected_payload
+        or automatic_shortterm.get("selected_profile_fingerprint")
+        != selected_fingerprint
+        or artifact_shortterm.get("profile_payload") != selected_payload
+        or artifact_shortterm.get("profile_fingerprint")
+        != selected_fingerprint
+        or report.get("selected_weights")
+        != selected_payload.get("outer_weights")
+        or not isinstance(automatic_longterm, dict)
+        or not isinstance(artifact_longterm, dict)
+        or report_longterm_payload != expected_longterm
+        or automatic_longterm.get("selected_profile") != expected_longterm
+        or automatic_longterm.get("selected_profile_fingerprint")
+        != expected_longterm_fingerprint
+        or artifact_longterm.get("profile_payload") != expected_longterm
+        or artifact_longterm.get("profile_fingerprint")
+        != expected_longterm_fingerprint
+    ):
+        return False
+
+    try:
+        baseline_objective = float(shortterm.get("baseline_objective"))
+        selected_objective = float(shortterm.get("selected_objective"))
+        objective_improvement = float(shortterm.get("objective_improvement"))
+    except (TypeError, ValueError):
+        return False
+    evidence_fingerprint = str(promotion.get("evidence_fingerprint") or "")
+    artifact_provenance = artifact_shortterm.get("provenance")
+    artifact_longterm_provenance = artifact_longterm.get("provenance")
+    selected_result = shortterm.get("selected_result")
+    winner = evaluated_results[0]
+    baseline_rows = [
+        row
+        for row in evaluated_results
+        if row.get("profile_fingerprint")
+        == shortterm.get("baseline_profile_fingerprint")
+    ]
+    if not isinstance(selected_result, dict) or len(baseline_rows) != 1:
+        return False
+    try:
+        winner_objective = float(winner.get("objective"))
+        winner_return = float(winner.get("cumulative_return_pct"))
+        winner_drawdown = float(winner.get("max_drawdown_pct"))
+        selected_result_objective = float(selected_result.get("objective"))
+        selected_result_return = float(
+            selected_result.get("cumulative_return_pct")
+        )
+        selected_result_drawdown = float(
+            selected_result.get("max_drawdown_pct")
+        )
+        baseline_ledger_objective = float(
+            baseline_rows[0].get("objective")
+        )
+    except (TypeError, ValueError):
+        return False
+    return bool(
+        all(
+            math.isfinite(value)
+            for value in (
+                baseline_objective,
+                selected_objective,
+                objective_improvement,
+            )
+        )
+        and selected_objective > baseline_objective
+        and objective_improvement > 0.0
+        and math.isclose(
+            selected_objective - baseline_objective,
+            objective_improvement,
+            abs_tol=1e-6,
+        )
+        and winner.get("profile_id") == shortterm.get("selected_profile_id")
+        and winner.get("profile_fingerprint") == selected_fingerprint
+        and math.isclose(
+            winner_objective,
+            selected_objective,
+            abs_tol=1e-6,
+        )
+        and math.isclose(
+            winner_objective,
+            selected_result_objective,
+            abs_tol=1e-6,
+        )
+        and math.isclose(
+            winner_return,
+            selected_result_return,
+            abs_tol=1e-6,
+        )
+        and math.isclose(
+            winner_drawdown,
+            selected_result_drawdown,
+            abs_tol=1e-6,
+        )
+        and int(winner.get("trade_count") or 0)
+        == int(selected_result.get("trade_count") or 0)
+        and math.isclose(
+            baseline_ledger_objective,
+            baseline_objective,
+            abs_tol=1e-6,
+        )
+        and evidence_fingerprints.get("combined") == evidence_fingerprint
+        and evidence_fingerprints.get("shortterm") == evidence_fingerprint
+        and isinstance(artifact_provenance, dict)
+        and artifact_provenance.get("evidence_fingerprint")
+        == evidence_fingerprint
+        and isinstance(artifact_longterm_provenance, dict)
+        and artifact_longterm_provenance.get("evidence_fingerprint")
+        == evidence_fingerprint
+    )
 
 
 def _canonical_fingerprint(value: Any) -> str:
@@ -497,15 +877,43 @@ def build_runtime_profile_from_harness(
     )
     selection_mode = str((selection_contract or {}).get("mode") or "")
     recent_window_selection = selection_mode == RECENT_WINDOW_SELECTION_MODE
-    if recent_window_selection and (
-        int((selection_contract or {}).get("window_sessions") or 0) != 63
-        or (selection_contract or {}).get("post_selection_validation") is not False
-    ):
+    if recent_window_selection:
+        expected_baseline_fingerprint = profile_fingerprint(
+            build_default_shortterm_profile(resolved)
+        )
+        expected_profile_set_fingerprint = (
+            _recent_window_expected_profile_set_fingerprint(resolved)
+        )
+        if not _recent_window_selection_contract_valid(
+            selection_contract,
+            expected_baseline_profile_fingerprint=expected_baseline_fingerprint,
+            expected_profile_set_fingerprint=expected_profile_set_fingerprint,
+        ):
+            return build_checked_in_runtime_profile(
+                config=resolved,
+                session_date=session_date,
+                generated_at=generated_at,
+                fallback_reasons=["recent_window_selection_contract_invalid"],
+                source_report=source_report,
+            )
+        if not recent_window_report_evidence_valid(
+            report,
+            promotion,
+            config=resolved,
+        ):
+            return build_checked_in_runtime_profile(
+                config=resolved,
+                session_date=session_date,
+                generated_at=generated_at,
+                fallback_reasons=["recent_window_report_evidence_invalid"],
+                source_report=source_report,
+            )
+    if recent_window_selection:
         return build_checked_in_runtime_profile(
             config=resolved,
             session_date=session_date,
             generated_at=generated_at,
-            fallback_reasons=["recent_window_selection_contract_invalid"],
+            fallback_reasons=["recent_window_selection_shadow_only"],
             source_report=source_report,
         )
     lane_source = (
@@ -1036,24 +1444,9 @@ def validate_runtime_profile(
         expected_atomic_status = "applied"
         expected_selection_contract = None
     elif recent_window_sources == set(lane_order):
-        expected_status = RECENT_WINDOW_PROFILE_STATUS
-        expected_fallback_used = False
-        expected_applied_lanes = lane_order
-        expected_fallback_lanes = []
-        expected_atomic_status = "applied"
-        expected_selection_contract = payload.get("selection_contract")
-        if not (
-            isinstance(expected_selection_contract, dict)
-            and expected_selection_contract.get("mode")
-            == RECENT_WINDOW_SELECTION_MODE
-            and int(expected_selection_contract.get("window_sessions") or 0)
-            == 63
-            and expected_selection_contract.get("post_selection_validation")
-            is False
-        ):
-            raise ValueError(
-                "runtime parameter recent-window selection contract is invalid."
-            )
+        raise ValueError(
+            "runtime parameter recent-window profiles are shadow-only."
+        )
     elif fallback_sources == set(lane_order):
         expected_status = "fallback_applied"
         expected_fallback_used = True

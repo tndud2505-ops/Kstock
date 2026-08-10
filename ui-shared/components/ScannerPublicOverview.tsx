@@ -8,6 +8,7 @@ type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "
 
 export function ScannerPublicOverview<T extends SignalRowLike>({
   rows,
+  summaryRows,
   snapshotMeta,
   showStateColumn = true,
   renderCodeCell,
@@ -33,10 +34,14 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderMobileExplanation,
   renderMobileDetailHref,
   renderMobileDetailLink,
+  renderMobileTitleLink,
+  mobileVariant,
+  mobileRankOffset,
   emptyTitle = "종목 흐름 데이터가 없습니다",
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
   rows: T[];
+  summaryRows?: T[];
   snapshotMeta?: PublicSnapshotMeta | null;
   showStateColumn?: boolean;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
@@ -68,6 +73,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderMobileExplanation?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileTitleLink?: (href: string, row: T, normalized: PublicSignalRow, children: ReactNode) => ReactNode;
+  mobileVariant?: "standard" | "decision";
+  mobileRankOffset?: number;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
@@ -76,7 +84,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   return (
     <section className="shared-overview-block">
       {showSnapshotStrip ? (
-        <SignalSnapshotStrip rows={rows} snapshotMeta={snapshotMeta} />
+        <SignalSnapshotStrip rows={summaryRows ?? rows} snapshotMeta={snapshotMeta} />
       ) : null}
       {!visibleRows.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
@@ -104,6 +112,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
           renderMobileExplanation={renderMobileExplanation}
           renderMobileDetailHref={renderMobileDetailHref}
           renderMobileDetailLink={renderMobileDetailLink}
+          renderMobileTitleLink={renderMobileTitleLink}
+          mobileVariant={mobileVariant}
+          mobileRankOffset={mobileRankOffset}
           trailingColumns={trailingColumns}
         />
       )}

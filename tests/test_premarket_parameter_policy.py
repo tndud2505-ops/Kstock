@@ -5,6 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+import scripts.run_trading_parameter_harness as harness_module
 
 from domains.risk.premarket_parameter_policy import (
     _daily_overlay_parameter_source,
@@ -30,7 +31,6 @@ def _validated_runtime_profile(
     *,
     allocation_parameters: dict | None = None,
     daily_overlay_parameters: dict | None = None,
-    recent_window: bool = False,
 ) -> dict:
     config = load_premarket_parameter_config()
     checked_in = build_checked_in_runtime_profile(
@@ -93,15 +93,6 @@ def _validated_runtime_profile(
                     },
                 },
     }
-    if recent_window:
-        promotion["selection_contract"] = {
-            "mode": "latest_63_session_best",
-            "window_sessions": 63,
-            "post_selection_validation": False,
-            "promotion_baseline": "checked_in_shortterm_default",
-            "strict_objective_improvement_required": True,
-            "minimum_objective_improvement": 0.0,
-        }
     return build_runtime_profile_from_harness(
         {"automatic_promotion": promotion},
         config=config,
@@ -126,9 +117,9 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     assert policy["live_applied"] is True
     assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 50.0,
-        "pattern": 35.0,
-        "quality": 15.0,
+        "rs": 33.3,
+        "pattern": 33.3,
+        "quality": 33.4,
     }
     assert (
         policy["effective"]["trade_parameters"]["shortterm"][
@@ -399,8 +390,20 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert "manual_live_approval_required" not in policy
 
 
-def test_recent_window_runtime_profile_applies_the_selected_weights() -> None:
-    runtime_profile = _validated_runtime_profile(recent_window=True)
+def test_recent_window_runtime_profile_falls_back_to_checked_in_weights() -> None:
+    runtime_profile = build_runtime_profile_from_harness(
+        {
+            "automatic_promotion": {
+                "selection_contract": {
+                    "mode": "latest_63_session_best",
+                    "window_sessions": 63,
+                    "post_selection_validation": False,
+                }
+            }
+        },
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:15:00+09:00",
+    )
     policy = build_premarket_parameter_policy(
         runtime_profile=runtime_profile,
         account_equity_krw=20_000_000,
@@ -415,12 +418,12 @@ def test_recent_window_runtime_profile_applies_the_selected_weights() -> None:
         generated_at="2026-07-31T08:20:00+09:00",
     )
 
-    assert runtime_profile["status"] == "recent_window_best_applied"
-    assert policy["fallback_used"] is False
+    assert runtime_profile["status"] == "fallback_applied"
+    assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 55.0,
-        "pattern": 30.0,
-        "quality": 15.0,
+        "rs": 33.3,
+        "pattern": 33.3,
+        "quality": 33.4,
     }
 
 

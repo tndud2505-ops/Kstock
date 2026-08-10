@@ -462,23 +462,25 @@ def test_public_defaults_exclude_account_and_live_order_values() -> None:
     validate_public_parameter_defaults(payload)
 
 
-def test_checked_in_artifact_matches_safe_automatic_fallback_default() -> None:
-    persisted = json.loads(CHECKED_IN_ARTIFACT.read_text(encoding="utf-8-sig"))
+def test_exported_artifact_matches_safe_automatic_fallback_default(
+    tmp_path: Path,
+) -> None:
     expected = build_public_parameter_defaults()
+    exported = export_parameter_defaults(tmp_path / "parameter-defaults.json")
 
-    validate_public_parameter_defaults(persisted)
-    assert persisted == expected
-    assert persisted["selection"]["effective_profile_id"] == expected["profile_id"]
-    assert persisted["selection"]["source"] == "config/premarket_parameter_policy.json"
-    assert persisted["selection"]["status"] == (
+    validate_public_parameter_defaults(exported)
+    assert exported == expected
+    assert exported["selection"]["effective_profile_id"] == expected["profile_id"]
+    assert exported["selection"]["source"] == "config/premarket_parameter_policy.json"
+    assert exported["selection"]["status"] == (
         "checked_in_fallback_automatically_applied"
     )
-    assert persisted["shortterm"]["score"]["outer"] == expected["shortterm"]["score"]["outer"]
-    assert persisted["shortterm"]["trade"]["wait_now_tolerance_pct"] == 0.0
-    assert persisted["longterm"]["score"]["industry_turnaround_weight"] == 60
-    assert persisted["longterm"]["score"]["stock_recovery_weight"] == 25
-    assert persisted["longterm"]["score"]["liquidity_stability_weight"] == 15
-    assert persisted["anomaly"]["score_parameters"] == {
+    assert exported["shortterm"]["score"]["outer"] == expected["shortterm"]["score"]["outer"]
+    assert exported["shortterm"]["trade"]["wait_now_tolerance_pct"] == 0.0
+    assert exported["longterm"]["score"]["industry_turnaround_weight"] == 60
+    assert exported["longterm"]["score"]["stock_recovery_weight"] == 25
+    assert exported["longterm"]["score"]["liquidity_stability_weight"] == 15
+    assert exported["anomaly"]["score_parameters"] == {
         "short_today_weight": 50.0,
         "short_5d_weight": 30.0,
         "short_flow_weight": 85.0,

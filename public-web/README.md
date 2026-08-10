@@ -381,6 +381,11 @@ origin:
 https://web-service.kiwom-public-web.pages.dev
 ```
 
+This branch alias is preview-only and may contain old test data. It is not the
+production freshness check. Production verification must use
+`https://kstockclock.com` (or `https://kiwom-public-web.pages.dev`) and compare
+`/data/scan-snapshot.json` with the sealed AWS release receipt.
+
 Switch that to the production Pages origin after moving the branch to `main` or
 after replacing the Quick Tunnel with a stable hosted public API.
 

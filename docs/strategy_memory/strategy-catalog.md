@@ -343,8 +343,9 @@ need post-market review evidence.
   - Market strength uses market/breadth/context risk with a five-session EMA,
     2.5 percentage-point daily target change cap, and three-session minimum
     hold for the displayed regime label.
-  - The active weekly search evaluates only the 36 configured short-term
-    RS/pattern/quality outer-weight profiles on the latest 63 completed trading
+  - The active weekly search evaluates the 36 configured short-term
+    RS/pattern/quality outer-weight combinations plus the exact checked-in
+    fallback baseline, for 37 profiles total, on the latest 63 completed trading
     sessions. Score internals, anomaly, entry/activity controls, long-term,
     allocation, risk, and order settings remain checked-in defaults.
   - The weekly input builder now inspects reference-mode replay counts and

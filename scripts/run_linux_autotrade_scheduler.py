@@ -6,10 +6,10 @@ credentials and it never publishes account, order, or position payloads.
 
 The scheduler is fail-closed:
 
-* data collection must finish successfully before the pre-market start;
+* the fresh trading-data checkpoint must finish before the pre-market start;
 * live autotrade requires two explicit Linux flags plus the REST execution
   adapter's own live-order gates;
-* a stale or failed collection never starts the engine;
+* stale, incomplete, or identity-mismatched trading data never starts the engine;
 * a failed Pages deployment does not replace the last successful bundle.
 """
 
@@ -52,6 +52,46 @@ DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS = 3600.0
 DEFAULT_PRECLOSE_PREPARE_TIMEOUT_SECONDS = 3600.0
 DEFAULT_PRECLOSE_RERANK_TIMEOUT_SECONDS = 900.0
 DEFAULT_SCHEDULER_HEARTBEAT_SECONDS = 30
+FULL_PUBLIC_REQUIRED_STAGES = (
+    "rest_daily_core",
+    "rest_scan_core",
+    "rest_anomaly_core",
+    "longterm_research",
+    "public_static_export",
+    "public_source_quality",
+    "public_release_receipt_write",
+    "public_web_build",
+    "public_bundle_quality",
+    "public_release_receipt_dist_verify",
+)
+CACHE_ONLY_PUBLIC_REQUIRED_STAGES = (
+    "public_release_receipt_source_verify",
+    "public_source_quality",
+    "public_web_build",
+    "public_bundle_quality",
+    "public_release_receipt_dist_verify",
+)
+FULL_TRADING_DATA_REQUIRED_STAGES = (
+    "rest_daily_core",
+    "rest_scan_core",
+    "rest_anomaly_core",
+    "longterm_research",
+    "public_static_export",
+    "public_source_quality",
+    "public_release_receipt_write",
+)
+CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES = (
+    "public_release_receipt_source_verify",
+    "public_source_quality",
+)
+PUBLIC_SITE_FAILURE_STAGES = frozenset(
+    {
+        "public_web_build",
+        "public_bundle_quality",
+        "public_release_receipt_dist_verify",
+        "public_deploy",
+    }
+)
 
 
 def _truthy(value: Any) -> bool:
@@ -204,12 +244,16 @@ def _anomaly_artifacts_ready(
     )
 
 
-def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:
-    status = _json_load(status_path)
-    if not status:
-        return False, f"pipeline status is missing: {status_path}", {}
-    if str(status.get("status") or "") != "ok" or status.get("ok") is not True:
-        return False, f"pipeline did not finish successfully: {status.get('status') or 'unknown'}", status
+def _pipeline_artifacts_ready(
+    status: dict[str, Any],
+    status_path: Path,
+    scan_path: Path,
+    *,
+    now: datetime,
+    max_age_minutes: float,
+    full_required_stages: tuple[str, ...],
+    cache_only_required_stages: tuple[str, ...],
+) -> tuple[bool, str, dict[str, Any]]:
     finished_at = status.get("finished_at")
     age = _age_minutes(finished_at, now=now)
     if age is None or age > max_age_minutes:
@@ -237,26 +281,9 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
         }
         if not required_skips.issubset(skipped_collection_stages):
             return False, "cache-only pipeline skip contract is incomplete", status
-        required_stages = (
-            "public_release_receipt_source_verify",
-            "public_source_quality",
-            "public_web_build",
-            "public_bundle_quality",
-            "public_release_receipt_dist_verify",
-        )
+        required_stages = cache_only_required_stages
     else:
-        required_stages = (
-            "rest_daily_core",
-            "rest_scan_core",
-            "rest_anomaly_core",
-            "longterm_research",
-            "public_static_export",
-            "public_source_quality",
-            "public_release_receipt_write",
-            "public_web_build",
-            "public_bundle_quality",
-            "public_release_receipt_dist_verify",
-        )
+        required_stages = full_required_stages
     for required in required_stages:
         stage = stages.get(required) if isinstance(stages, dict) else None
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
@@ -306,10 +333,72 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     )
     if not anomaly_ready:
         return False, anomaly_reason, status
+    return True, "fresh pipeline artifacts are ready", status
+
+
+def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:
+    status = _json_load(status_path)
+    if not status:
+        return False, f"pipeline status is missing: {status_path}", {}
+    if str(status.get("status") or "") != "ok" or status.get("ok") is not True:
+        return False, f"pipeline did not finish successfully: {status.get('status') or 'unknown'}", status
+    ready, reason, status = _pipeline_artifacts_ready(
+        status,
+        status_path,
+        scan_path,
+        now=now,
+        max_age_minutes=max_age_minutes,
+        full_required_stages=FULL_PUBLIC_REQUIRED_STAGES,
+        cache_only_required_stages=CACHE_ONLY_PUBLIC_REQUIRED_STAGES,
+    )
+    if not ready:
+        return ready, reason, status
     return True, "fresh pipeline and scan are ready", status
 
 
-def _pipeline_success_from_events(
+def _trading_data_success(
+    status_path: Path,
+    scan_path: Path,
+    *,
+    now: datetime,
+    max_age_minutes: float,
+) -> tuple[bool, str, dict[str, Any]]:
+    status = _json_load(status_path)
+    if not status:
+        return False, f"pipeline status is missing: {status_path}", {}
+    pipeline_ok = bool(
+        str(status.get("status") or "") == "ok"
+        and status.get("ok") is True
+    )
+    failed_stage = str(status.get("failed_stage") or "")
+    public_site_only_failure = bool(
+        str(status.get("status") or "") == "failed"
+        and status.get("ok") is False
+        and failed_stage in PUBLIC_SITE_FAILURE_STAGES
+    )
+    if not pipeline_ok and not public_site_only_failure:
+        return False, f"pipeline did not reach the trading-data checkpoint: {status.get('status') or 'unknown'}", status
+    ready, reason, status = _pipeline_artifacts_ready(
+        status,
+        status_path,
+        scan_path,
+        now=now,
+        max_age_minutes=max_age_minutes,
+        full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
+        cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
+    )
+    if not ready:
+        return ready, reason, status
+    if public_site_only_failure:
+        return (
+            True,
+            f"fresh trading data is ready; public site stage failed separately: {failed_stage}",
+            status,
+        )
+    return True, "fresh trading data is ready", status
+
+
+def _trading_data_success_from_events(
     event_paths: tuple[tuple[str, Path], ...],
     scan_path: Path,
     *,
@@ -319,7 +408,7 @@ def _pipeline_success_from_events(
     """Return the first fresh successful pipeline from an ordered event list."""
     reasons: list[str] = []
     for event, status_path in event_paths:
-        ready, reason, status = _pipeline_success(
+        ready, reason, status = _trading_data_success(
             status_path,
             scan_path,
             now=now,
@@ -385,6 +474,28 @@ def _is_terminal_production_failure(status: Mapping[str, Any], *, now: datetime)
 
 def _account_refresh_marker_path(root: Path, now: datetime) -> Path:
     return root / "tmp" / f"linux_orchestrator_account_refresh_{now.astimezone(KST):%Y-%m-%d}.done"
+
+
+def _account_prepare_ready(payload: Mapping[str, Any]) -> bool:
+    return bool(
+        payload.get("prepare_completed") is True
+        and payload.get("connected") is True
+        and str(payload.get("server_mode") or "").strip().lower() == "real"
+        and str(payload.get("auth_status") or "").strip().lower() == "ready"
+        and payload.get("financial_snapshot_ready") is True
+        and str(payload.get("resolved_account_no") or "").strip()
+        and payload.get("account_queries_complete") is True
+    )
+
+
+def _account_refresh_ready(payload: Mapping[str, Any]) -> bool:
+    return bool(
+        payload.get("connected") is True
+        and str(payload.get("server_mode") or "").strip().lower() == "real"
+        and str(payload.get("auth_status") or "").strip().lower() == "ready"
+        and payload.get("financial_snapshot_ready") is True
+        and str(payload.get("resolved_account_no") or "").strip()
+    )
 
 
 def _run_pipeline(
@@ -970,7 +1081,15 @@ class LinuxAutotradeScheduler:
             return False
 
 
-    def _refresh_private_account(self, now: datetime, *, pipeline_ok: bool) -> None:
+    def _refresh_private_account(
+        self,
+        now: datetime,
+        *,
+        pipeline_ok: bool,
+        health_checked: bool = False,
+        gateway_snapshot: Mapping[str, Any] | None = None,
+        require_prepare: bool = False,
+    ) -> None:
         """Refresh private account/order/position caches without persisting payloads here."""
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
             self.runtime_status["last_account_refresh"] = {
@@ -993,12 +1112,17 @@ class LinuxAutotradeScheduler:
                 return
         marker = _account_refresh_marker_path(self.root, now)
         if marker.is_file():
+            live_sync_ready = not require_prepare
             try:
-                gateway = _response_data(
-                    _http_json(
-                        "GET",
-                        self._trading_api_url("api/gateway/status"),
-                        timeout_seconds=15,
+                gateway = (
+                    dict(gateway_snapshot)
+                    if isinstance(gateway_snapshot, Mapping)
+                    else _response_data(
+                        _http_json(
+                            "GET",
+                            self._trading_api_url("api/gateway/status"),
+                            timeout_seconds=15,
+                        )
                     )
                 )
                 account_resolved = bool(
@@ -1015,34 +1139,78 @@ class LinuxAutotradeScheduler:
                         or gateway.get("error")
                     )
                 )
+                if require_prepare and gateway_ready:
+                    autotrade_state = _response_data(
+                        _http_json(
+                            "GET",
+                            self._trading_api_url("api/autotrade/state"),
+                            timeout_seconds=15,
+                        )
+                    )
+                    live_sync_status = str(
+                        autotrade_state.get("last_live_sync_status") or ""
+                    ).strip().upper()
+                    live_sync_age = _age_minutes(
+                        autotrade_state.get("last_live_sync_at"),
+                        now=now,
+                    )
+                    live_sync_ready = bool(
+                        live_sync_status == "OK"
+                        and live_sync_age is not None
+                        and live_sync_age <= 4.0
+                    )
             except Exception:
                 gateway_ready = False
-            if gateway_ready:
+                live_sync_ready = False
+            if gateway_ready and live_sync_ready:
                 self.runtime_status["last_account_refresh"] = {
                     "action": "already_done",
                     "at": now.isoformat(timespec="seconds"),
                     "gateway_revalidated": True,
+                    "live_sync_revalidated": bool(require_prepare),
                 }
                 self.runtime_status["ok"] = bool(pipeline_ok)
                 return
         try:
-            health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
-            if health.get("ok") is False:
-                raise RuntimeError("private trading API health is not ready")
-            refreshed = _http_json(
-                "POST",
-                self._trading_api_url("api/account/refresh"),
-                payload={},
-                timeout_seconds=1200,
+            if not health_checked:
+                health = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("health"),
+                        timeout_seconds=15,
+                    )
+                )
+                if health.get("ok") is False:
+                    raise RuntimeError("private trading API health is not ready")
+            endpoint = "api/account/prepare" if require_prepare else "api/account/refresh"
+            prepared = _response_data(
+                _http_json(
+                    "POST",
+                    self._trading_api_url(endpoint),
+                    payload={},
+                    timeout_seconds=1200,
+                )
             )
+            ready = (
+                _account_prepare_ready(prepared)
+                if require_prepare
+                else _account_refresh_ready(prepared)
+            )
+            if not ready:
+                reason = str(
+                    prepared.get("last_error")
+                    or prepared.get("reason")
+                    or prepared.get("next_step")
+                    or "private account refresh returned incomplete readiness"
+                ).strip()
+                raise RuntimeError(f"private account readiness is incomplete: {reason}")
             self.runtime_status["last_account_refresh"] = {
                 "action": "refreshed",
                 "at": now.isoformat(timespec="seconds"),
                 "pipeline_ok": bool(pipeline_ok),
-                "response_ok": bool(refreshed.get("ok", True)),
+                "response_ok": True,
+                "prepare_completed": True,
             }
-            if refreshed.get("ok") is False:
-                raise RuntimeError("private account refresh returned ok=false")
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
             self.runtime_status["ok"] = bool(pipeline_ok)
@@ -1184,20 +1352,12 @@ class LinuxAutotradeScheduler:
             # sufficient for position monitoring and engine recovery. It is
             # never used to authorize a new morning buy window.
             pipeline_events.append(("post_close", self._event_status_path("post_close")))
-        ready, reason, pipeline_status = _pipeline_success_from_events(
+        ready, reason, pipeline_status = _trading_data_success_from_events(
             tuple(pipeline_events),
             self.root / "cache" / "latest_scan.json",
             now=now,
             max_age_minutes=float(self.args.pipeline_max_age_minutes),
         )
-        if not ready:
-            self.runtime_status["last_autotrade"] = {
-                "action": "blocked_by_pipeline",
-                "at": now.isoformat(timespec="seconds"),
-                "reason": reason,
-                "pipeline_status": pipeline_status.get("status"),
-            }
-            return
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE")):
             self.runtime_status["last_autotrade"] = {
                 "action": "blocked_by_confirmation",
@@ -1206,11 +1366,19 @@ class LinuxAutotradeScheduler:
             }
             return
         attempts = self.runtime_status.setdefault("autotrade_attempts", {})
-        last_attempt = attempts.get("start") if isinstance(attempts, dict) else None
-        if _age_minutes(last_attempt, now=now) is not None and _age_minutes(last_attempt, now=now) < float(self.args.autotrade_retry_seconds) / 60.0:
-            return
-        if isinstance(attempts, dict):
-            attempts["start"] = now.isoformat(timespec="seconds")
+        if ready:
+            last_attempt = (
+                attempts.get("start") if isinstance(attempts, dict) else None
+            )
+            last_attempt_age = _age_minutes(last_attempt, now=now)
+            if (
+                last_attempt_age is not None
+                and last_attempt_age
+                < float(self.args.autotrade_retry_seconds) / 60.0
+            ):
+                return
+            if isinstance(attempts, dict):
+                attempts["start"] = now.isoformat(timespec="seconds")
         try:
             health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
             if health.get("ok") is False:
@@ -1240,12 +1408,57 @@ class LinuxAutotradeScheduler:
                 )
             if self._record_autotrade_pause(now):
                 return
-            state = _response_data(_http_json("GET", self._trading_api_url("api/autotrade/state"), timeout_seconds=30))
+            # Always observe an engine that is already active. A guarded deploy
+            # can start position monitoring while the independent public-data
+            # pipeline is still running. The pipeline gate must continue to
+            # block a *new* start, but it must not hide the active engine from
+            # the private scheduler or make activation look unsuccessful.
+            state: dict[str, Any] | None = _response_data(
+                _http_json(
+                    "GET",
+                    self._trading_api_url("api/autotrade/state"),
+                    timeout_seconds=30,
+                )
+            )
             if bool(state.get("is_engine_active")):
                 self.runtime_status["last_autotrade"] = {
                     "action": "already_active",
                     "at": now.isoformat(timespec="seconds"),
                     "engine_state": state.get("engine_state"),
+                    "trading_data_ready": ready,
+                    "trading_data_readiness": reason,
+                }
+                return
+            self._refresh_private_account(
+                now,
+                pipeline_ok=ready,
+                health_checked=True,
+                gateway_snapshot=gateway,
+            )
+            if self._record_autotrade_pause(now):
+                return
+            account_refresh = self.runtime_status.get("last_account_refresh")
+            account_refresh_action = (
+                account_refresh.get("action")
+                if isinstance(account_refresh, Mapping)
+                else None
+            )
+            if account_refresh_action not in {"refreshed", "already_done"}:
+                account_refresh_reason = (
+                    account_refresh.get("reason")
+                    if isinstance(account_refresh, Mapping)
+                    else None
+                )
+                raise RuntimeError(
+                    str(account_refresh_reason or "private account refresh is not ready")
+                )
+            if not ready:
+                self.runtime_status["last_autotrade"] = {
+                    "action": "blocked_by_pipeline",
+                    "at": now.isoformat(timespec="seconds"),
+                    "reason": reason,
+                    "pipeline_status": pipeline_status.get("status"),
+                    "account_refresh_action": account_refresh_action,
                 }
                 return
             if now > end_at:
@@ -1277,9 +1490,6 @@ class LinuxAutotradeScheduler:
                 raise RuntimeError("Kiwoom REST live order capability is not enabled")
             if self._record_autotrade_pause(now):
                 return
-            _http_json("POST", self._trading_api_url("api/account/refresh"), payload={}, timeout_seconds=120)
-            if self._record_autotrade_pause(now):
-                return
             _http_json(
                 "POST",
                 self._trading_api_url("api/autotrade/start"),
@@ -1297,6 +1507,11 @@ class LinuxAutotradeScheduler:
                 "at": now.isoformat(timespec="seconds"),
                 "engine_state": "STARTING",
                 "pipeline_finished_at": pipeline_status.get("finished_at"),
+                "trading_data_readiness": reason,
+                "public_pipeline_status": pipeline_status.get("status"),
+                "public_pipeline_failed_stage": pipeline_status.get(
+                    "failed_stage"
+                ),
             }
         except Exception as exc:
             self.runtime_status["last_autotrade"] = {

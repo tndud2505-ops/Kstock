@@ -16,6 +16,9 @@ ACCOUNT_PATH = "/api/dostk/acnt"
 ORDER_PATH = "/api/dostk/ordr"
 STOCK_INFO_PATH = "/api/dostk/stkinfo"
 TOKEN_INVALID_RETURN_CODE = 8005
+TOKEN_INVALID_MESSAGE_PATTERN = re.compile(
+    rf"\[\s*{TOKEN_INVALID_RETURN_CODE}(?:\s*:|\s*\])"
+)
 READ_API_TARGETS = frozenset(
     {
         ("ka00001", ACCOUNT_PATH),
@@ -62,6 +65,12 @@ def _return_code(value: Any) -> int | None:
     if not text or not text.lstrip("-").isdigit():
         return None
     return int(text)
+
+
+def _is_token_invalid_response(return_code: int | None, return_msg: Any) -> bool:
+    if return_code == TOKEN_INVALID_RETURN_CODE:
+        return True
+    return bool(TOKEN_INVALID_MESSAGE_PATTERN.search(str(return_msg or "")))
 
 
 def _header(headers: Mapping[str, Any], name: str) -> str | None:
@@ -289,9 +298,10 @@ class KiwoomRestExecutionAdapter:
     """KiwoomSessionPort-compatible REST adapter with fail-closed order gates.
 
     The adapter performs no automatic transport retry. An allowlisted read
-    that explicitly returns broker code 8005 gets one token re-authentication
-    retry. Order and cancel requests are never resent by this boundary; an
-    ambiguous result remains RECONCILIATION_REQUIRED.
+    that returns broker code 8005, either directly or inside Kiwoom's wrapped
+    error message, gets one token re-authentication retry. Order and cancel
+    requests are never resent by this boundary; an ambiguous result remains
+    RECONCILIATION_REQUIRED.
     """
 
     kiwoom_session_port = True
@@ -849,7 +859,7 @@ class KiwoomRestExecutionAdapter:
             )
         status_code = int(getattr(response, "status_code", 0) or 0)
         return_code = _return_code(payload.get("return_code"))
-        if return_code == TOKEN_INVALID_RETURN_CODE:
+        if _is_token_invalid_response(return_code, payload.get("return_msg")):
             self._invalidate_token(verified_token)
         response_message = _safe_error_text(
             payload.get("return_msg") or "request failed",
@@ -1034,7 +1044,7 @@ class KiwoomRestExecutionAdapter:
             for key, value in dict(getattr(response, "headers", {}) or {}).items()
         }
         return_code = _return_code(payload.get("return_code"))
-        if return_code == TOKEN_INVALID_RETURN_CODE:
+        if _is_token_invalid_response(return_code, payload.get("return_msg")):
             self._invalidate_token(token)
             if _auth_retry_allowed:
                 return self._post_api(

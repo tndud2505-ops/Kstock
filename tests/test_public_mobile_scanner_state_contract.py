@@ -13,6 +13,8 @@ STOCK_PRICE_CHART = ROOT / "ui-shared" / "components" / "StockPriceChart.tsx"
 STOCK_TYPES = ROOT / "ui-shared" / "types" / "publicStocks.ts"
 STATIC_FALLBACK = ROOT / "public-web" / "src" / "api" / "staticFallback.ts"
 METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
+PUBLIC_CONTROL_SHELL = ROOT / "ui-shared" / "components" / "PublicControlShell.tsx"
+GLOBAL_CSS = ROOT / "public-web" / "src" / "styles" / "global.css"
 
 
 class PublicMobileScannerStateContractTest(unittest.TestCase):
@@ -55,6 +57,10 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "useNavigationType",
             'navigationType === "POP"',
             "scrollPositionsByLocationKey",
+            "restoreScrollPositionWhenReady",
+            "new ResizeObserver(attempt)",
+            "window.setInterval(attempt, 100)",
+            "savedPosition <= maxScrollTop + 1",
             'window.history.scrollRestoration = "manual"',
             "pathnameChanged",
         ):
@@ -95,6 +101,80 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "panel.scrollIntoView",
         ):
             self.assertIn(token, methodology)
+
+    def test_mobile_scanner_sort_and_compact_decision_rows_preserve_url_contract(self) -> None:
+        scanner = SCANNER_PAGE.read_text(encoding="utf-8")
+        results = SCANNER_RESULTS.read_text(encoding="utf-8")
+        control_shell = PUBLIC_CONTROL_SHELL.read_text(encoding="utf-8")
+
+        for token in (
+            "mobileSort?: ReactNode",
+            'className="public-control-mobile-sort"',
+        ):
+            self.assertIn(token, control_shell)
+        for token in (
+            'mobileSort={mobileSortControls}',
+            'total_score: "비교점수"',
+            'user_score: "사용자 점수"',
+            'rs_score: "후발연동"',
+            'quality_score: "안정성"',
+            'pattern_score: "차트 유형"',
+            'anomaly_penalty: "공매도 감점"',
+            'userScore.customActive ? key !== "total_score" : key !== "user_score"',
+            'mobileVariant="decision"',
+            "mobileRankOffset={pageStart}",
+            "summaryRows={filteredRows}",
+            'mobileSecondaryLabel="구성 점수"',
+            '{ label: "차트", value: row.pattern_score }',
+            "매수 신호·상승확률·수익 예측이 아닙니다.",
+            "renderMobileTitleLink",
+            'state={{ from: stockDetailReturnLocation }}',
+        ):
+            self.assertIn(token, scanner)
+        for token in (
+            'mobileVariant?: "standard" | "decision"',
+            "mobileRankOffset?: number",
+            "mobile-result-decision-head",
+            "점수 구성",
+        ):
+            self.assertIn(token, results)
+
+    def test_mobile_bottom_navigation_has_safe_area_and_dismissible_more_menu(self) -> None:
+        layout = APP_LAYOUT.read_text(encoding="utf-8")
+        css = GLOBAL_CSS.read_text(encoding="utf-8")
+
+        for label in ("검색", "RS", "공매도", "시뮬", "산업", "더보기"):
+            self.assertIn(label, layout)
+        for token in (
+            "isMobileMoreOpen",
+            "closeOnOutsidePointer",
+            'event.key === "Escape"',
+            "mobileMoreButtonRef.current?.focus()",
+            'aria-expanded={isMobileMoreOpen}',
+            'aria-controls="public-mobile-more-menu"',
+            "const isRouteActive",
+            'aria-current={isMobileActive ? "page" : undefined}',
+        ):
+            self.assertIn(token, layout)
+        self.assertLess(
+            layout.index('<nav className="public-mobile-nav"'),
+            layout.index('id="public-mobile-more-menu"'),
+        )
+        for token in (
+            "@media (max-width: 720px)",
+            "position: fixed",
+            "safe-area-inset-bottom",
+            "grid-template-columns: repeat(6, minmax(0, 1fr))",
+            "min-height: 44px",
+            "position: fixed",
+            ".public-shell .public-parameter-settings-panel",
+            "top: 0.75rem",
+            "right: 0.8rem",
+            "left: 0.8rem",
+            "width: auto",
+            "max-height: calc(100dvh - 5.8rem - env(safe-area-inset-bottom))",
+        ):
+            self.assertIn(token, css)
 
 
 if __name__ == "__main__":

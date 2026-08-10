@@ -1,18 +1,23 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-08-04",
-  "last_run_status": "aws_deploy_rollback_pause_no_trade_confirmed",
-  "review_run_count": 25,
+  "last_completed_review_date": "2026-08-10",
+  "last_run_status": "equal_fallback_deployed_engine_active_no_actionable_signal",
+  "review_run_count": 29,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
-    "premarket": "The active Sunday 07:00 harness evaluates the 36 configured short-term RS/pattern/quality outer-weight profiles on exactly the latest 63 completed trading sessions. The highest existing return/drawdown/activity objective is selected without a later validation, test, holdout, or consensus gate. Long-term, allocation, daily-overlay, anomaly, threshold, activity, risk, and order settings retain checked-in defaults. The 08:20 path applies the reusable selected weights only when profile identity, fingerprints, and consumer-reported weights match exactly; missing, stale, incomplete, or mismatched evidence uses the complete checked-in fallback. Parameter application grants no broker or order authority.",
+    "premarket": "The active Sunday 07:00 harness evaluates the 37 configured short-term RS/pattern/quality outer-weight profiles on exactly the latest 63 completed trading sessions. The exact checked-in 33.3/33.3/33.4 profile and fingerprint must be present, and a candidate is promotion-eligible only when its objective is strictly greater on the same sessions; ties, lower/invalid values, or baseline substitution fail closed. The automatic Sunday tick checks a matching less-than-seven-day cache before rebuilding inputs or rerunning the optimizer; only explicit force bypasses reuse. Long-term, allocation, daily-overlay, anomaly, threshold, activity, risk, and order settings retain checked-in defaults. The single 08:20 path first requires semantic real-account preparation, then applies reusable selected weights only when current-session identity, config/profile fingerprints, consumer-reported weights, and fresh position sync match exactly; otherwise the same path reissues account/profile preparation and uses the complete fallback. Parameter application grants no broker or order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
-    "allocation": "The shared weekly search evaluates market-risk/breadth/CTX weights, target-curve scale, defensive BUY pace, short/long share, 20/40/60/80-session ramp, and bounded daily short/long entry response on a candidate-specific combined account ledger. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
+    "allocation": "Shared allocation parameters remain at checked-in defaults under the active outer-weight-only search. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
-    "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
+    "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Wrapped Kiwoom 8005 responses invalidate and retry read calls once; order and cancel submissions are never replayed. A failed public pipeline remains a hard stop before engine start or any new BUY. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, waits for the existing scheduler to observe the active engine, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Keep the AWS durable pause and new-BUY brake engaged until the failed private deploy rollback/account prepare is completed, the Kiwoom REST token and financial snapshot are current, today's scan/live sync are fresh, and passive audit proves active monitoring for the three recorded positions. Do not use ATR or score relaxation to bypass this recovery sequence.",
+  "active_review_task": "At the next 08:20 KST premarket event, verify the existing event reuses completion only when the current config/profile/consumer identity and live position sync match, with no separate clock or operator action. Continue to verify candidate conversion, chase-gate outcomes, BUY-budget capacity, and actual order outcomes without manufacturing an order or bypassing a brake.",
   "completed_review_tasks": [
+    "Activated exact 7dd66d3a with the checked-in 33.3/33.3/33.4 fallback after reissuing the existing account/profile path under all BUY brakes. All five services are healthy, both engines are RUNNING, three positions and zero pending orders are synchronized, all brakes are released, and the live cycle has 81 candidates but zero actionable signals; 104700 is blocked only because its live price is above the no-chase entry ceiling.",
+    "Recovered the August 10 AWS engine by fixing wrapped Kiwoom 8005 detection, one-time read retry, semantic account readiness, and staged-activation scheduler observation. Deployed exact 26088fee across five healthy services, activated three monitored positions, retained zero pending and zero today orders, and released all deployment brakes only after strict live audit.",
+    "Removed the remaining public/private readiness coupling: a failed public pipeline can no longer suppress confirmed private gateway/account cache preparation, while engine start and new BUY remain fail-closed. Deployed exact a334b2cc stage-only across five healthy services with all three BUY brakes retained, engine STOPPED, three positions, zero working orders, and zero deployment orders.",
+    "Verified Friday production-site freshness, fixed the staged-activation release order after an independent BLOCK review, deployed 6a6c2c95 and the final recent-cache reuse commit 75a094e4 stage-only across five healthy services, and retained engine STOPPED, all three BUY brakes, three positions, zero open orders, and zero deployment orders.",
+    "Rejected the stale August 1 weekly artifact, completed a server-safe off-host manual 63-session/36-profile cache from exact AWS evidence, selected 40/45/15 over exact fallback by objective, kept the active runtime at 50/35/15, and made automatic Sunday work reuse a matching recent cache before rebuilding inputs or rerunning the optimizer.",
     "Confirmed the August 4 zero-trade session was operational fail-closed: the engine never started because the August 3 private deploy left a retry-required rollback and durable pause; the current account token, scan, sync, and candidate preflight were also invalid or stale. No live state was changed.",
     "Replaced the active walk-forward/holdout promotion rule with the operator-requested latest-63-session 36-profile short outer-weight search, retained every non-weight default, and enforced exact harness/runtime/08:20 deployment weight parity. The local winner was 55/15/30, but no AWS deployment or order occurred because its replay was deeply negative.",
     "Confirmed that the three-week no-trade period is a live execution-funnel mismatch: July replay contained 22 modeled entries, July 27 produced 211 rule-engine attempts with 209 authorizer rejections, current learned promotion is rejected to the 50/35/15 fallback, and current bullish candidates convert poorly into supported actionable setups.",
@@ -35,6 +40,7 @@
     "Collected and atomically published the first complete dynamic-universe anomaly v2 pair on AWS, ran the Sunday weekly precompute fail-closed as needs_evidence, and verified exact-source four-service staging with zero orders and all BUY brakes retained."
   ],
   "failed_review_tasks": [
+    "The 2026-08-08 relative winner 40/45/15 is not profitable evidence: its 63-session replay returned -76.4560% with -79.7577% maximum drawdown, while fallback 50/35/15 returned -87.2211% with -87.9219% drawdown. It wins only the operator-approved same-window objective comparison.",
     "The intended small-activity policy is not proven in production: maximum BUY counts are caps rather than minimum activity targets, and the selected 55/15/30 profile has not been deployed.",
     "The requested latest-63-session rule selected a profile, but its -52.9218% return and -66.6604% maximum drawdown do not establish a safe live edge.",
     "Maximum or near-maximum profit is not established: the bounded search is not a global optimizer, future complete daily account windows have not accumulated, and mature benchmark-aligned long-term observations remain zero."
@@ -51,8 +57,10 @@
     "kiwom-trading-review-agent"
   ],
   "watch_items_for_next_session": [
-    "Keep the manual parameter approval switch retired; verify the next healthy 08:20 scheduler run creates and applies the current-session fallback automatically without bypassing broker safety.",
-    "Require exactly 63 completed sessions and all 36 configured outer-weight results before accepting the active recent-window selection.",
+    "Verify the existing 08:20 premarket event records a fresh live position sync before profile application and does not trust a date-only account marker after runtime recreation.",
+    "Keep the manual parameter approval switch retired; verify the runtime either applies a fully matching promoted profile or fails closed to exact 33.3/33.3/33.4 without bypassing broker safety.",
+    "Verify Sunday 07:00 validates and reuses the completed manual cache before writing its normal success marker, without launching another optimizer run when the evidence fingerprint is unchanged.",
+    "Require exactly 63 completed sessions and all 37 configured outer-weight results before accepting the active recent-window selection.",
     "Retain semantic lane, configured-domain, cross-field, current-session, fingerprint, and exact selected/runtime/consumer weight validation; none grants order authority.",
     "Treat the dormant walk-forward/holdout evaluator as research or rollback tooling, not an active deployment gate.",
     "Build long-term 1/3/6-month benchmark outcomes and populate the implemented account-ledger adapter with point-in-time combined-exposure evidence.",
@@ -61,6 +69,21 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-08-10",
+      "summary": "Activated exact 7dd66d3a with equal 33.3/33.3/33.4 fallback after same-session account/profile reissue and a 946-symbol rescan. Both engines are RUNNING with three positions, zero pending/today orders, no brakes, and zero actionable signals; the top 104700 setup is currently chase-forbidden rather than authorization-blocked.",
+      "review_path": "docs/daily_history/2026-08-10.md"
+    },
+    {
+      "date": "2026-08-10",
+      "summary": "Fixed wrapped Kiwoom 8005 token recovery for reads only, folded semantic account preparation into the existing 08:20 premarket event, deployed exact 26088fee, and completed strict AWS activation with five healthy services, three monitored positions, zero pending/today orders, and no remaining deployment brakes.",
+      "review_path": "docs/daily_history/2026-08-10.md"
+    },
+    {
+      "date": "2026-08-08",
+      "summary": "Verified the Friday production site at 946 rows, completed a server-safe 63-session/36-profile off-host cache that selected 40/45/15 only as a deeply loss-making relative winner, deployed exact a334b2cc stage-only, and retained five healthy services, engine STOPPED, all three BUY brakes, three positions, and zero working/deployment orders. Public pipeline failure no longer blocks confirmed private gateway/account readiness, but still blocks engine start and new BUY. Active weights remain 50/35/15 until Monday 08:20 current-session application.",
+      "review_path": "docs/daily_history/2026-08-08.md"
+    },
     {
       "date": "2026-08-04",
       "summary": "Read-only AWS inspection at 14:58-15:01 KST confirmed the real-mode engine was STOPPED behind the durable aws_deploy_rollback pause after a permission-denied build and incomplete rollback_account_prepare. Current API readiness also showed Kiwoom REST 8005 token failure, stale scan/live sync, three recorded positions, and zero actionable candidates. No service, brake, account session, or order state was changed.",
@@ -103,14 +126,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-08-03.md",
-    "last_entry": "Confirmed a three-week live execution-funnel mismatch: replay modeled opportunities, but authority/readiness failures and sparse supported-setup conversion produced no verified autonomous broker fill. No live gate changed."
+    "path": "docs/daily_history/2026-08-08.md",
+    "last_entry": "Deployed public/private account-readiness decoupling as exact a334b2cc stage-only, retained all live BUY brakes and active 50/35/15, and left Monday current-session activation/order proof pending."
   },
   "critic_verification": {
-    "last_task_answered": "Determine whether more than three weeks without autonomous trades indicates a fundamental problem despite automatic weight setup.",
-    "last_critique": "Yes: the observed period was not three weeks of a continuously healthy engine declining valid signals. Replay modeled 22 entries, while live authority/readiness failures blocked execution and the current funnel converts most bullish rows into unsupported setups. The learner is rejected to fallback, and BUY-count settings are maximum caps rather than activity floors."
+    "last_task_answered": "Verify and deploy trading normalization, strict fallback-relative weight promotion, Friday site freshness, a server-safe recent weekly cache, and public/private account-readiness decoupling without manufacturing orders.",
+    "last_critique": "The remaining account-readiness coupling is removed and staged safely, but Monday current-session activation and order-funnel behavior remain future evidence. The selected 40/45/15 profile is less bad than fallback under the approved objective, yet its -76.4560% replay and -79.7577% drawdown do not establish a live edge."
   },
-  "last_review_path": "docs/strategy_reviews/2026-08-04-no-trade-runtime-blocker.md",
-  "last_memory_update_date": "2026-08-04",
+  "last_review_path": "docs/daily_history/2026-08-08.md",
+  "last_memory_update_date": "2026-08-08",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

@@ -3,6 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
+from datetime import date, timedelta
+
+import pytest
 
 from domains.strategy_parameters.evaluation_harness import (
     build_walk_forward_folds,
@@ -10,8 +13,13 @@ from domains.strategy_parameters.evaluation_harness import (
     evaluate_longterm_profile,
     evaluate_shared_deployment_profile,
     evaluate_shortterm_profile,
+    evaluate_shortterm_public_base_profile,
     run_recent_window_search,
     run_walk_forward_search,
+)
+from domains.recommendation.simulation_service import (
+    prepare_shortterm_simulation_base,
+    summarize_shortterm_simulation_base,
 )
 from domains.strategy_parameters.effectiveness_audit import audit_profile_effects
 from domains.strategy_parameters.profile_search import (
@@ -64,6 +72,259 @@ def _fingerprint(profile: dict) -> str:
     ).hexdigest()
 
 
+def _canonical_shortterm_base() -> dict:
+    dates = [f"202601{day:02d}" for day in range(2, 10)]
+    replays = []
+    anomaly_history = []
+    for code, rs_gap, similarity, pattern, drift in (
+        ("000001", 80.0, 0.1, 40.0, 2.0),
+        ("000002", 20.0, 0.9, 90.0, -1.0),
+    ):
+        rows = []
+        anomaly_rows = []
+        for index, date in enumerate(dates):
+            base_price = 100.0 + index * drift
+            active = index in {1, 2, 4, 5}
+            rows.append(
+                {
+                    "date": date,
+                    "open": base_price,
+                    "high": base_price + 3.0,
+                    "low": base_price - 2.0,
+                    "close": base_price + drift / 2.0,
+                    "trade_setup": "breakout" if active else "none",
+                    "trade_side": "long" if active else "",
+                    "pattern_score": pattern,
+                    "rs_score": 50.0,
+                    "rs_gap": rs_gap,
+                    "similarity": similarity,
+                    "quality_score": 60.0,
+                    "atr": 1.0,
+                    "gap20": 1.5,
+                    "gap60": 2.0,
+                    "vol_ratio": None if index == 4 else 1.2,
+                    "stop_loss": base_price - 8.0,
+                    "target_1": base_price + 20.0,
+                }
+            )
+            anomaly_rows.append(
+                {
+                    "date": date,
+                    "short_trade_ratio": 5.0,
+                    "short_trade_ratio_5d": 5.0,
+                    "short_trade_ratio_20d": 5.0,
+                    "loan_change_5d_pct": 0.0,
+                }
+            )
+        replays.append({"code": code, "name": code, "rows": rows})
+        anomaly_history.append({"code": code, "rows": anomaly_rows})
+    return {
+        "schema_version": 5,
+        "base_id": "a" * 64,
+        "max_window": "1y",
+        "symbol_meta": [
+            {"code": "000001", "name": "첫째", "group_key": "테스트"},
+            {"code": "000002", "name": "둘째", "group_key": "테스트"},
+        ],
+        "replays": replays,
+        "anomaly_history": anomaly_history,
+        "meta": {"anomaly_history_mode": "derived_unverified_scored"},
+    }
+
+
+def test_canonical_shortterm_profile_uses_browser_lifecycle_and_separate_net_costs() -> None:
+    base = _canonical_shortterm_base()
+    profile = {
+        "profile_id": "canonical",
+        "outer_weights": {"rs": 70, "pattern": 20, "quality": 10},
+        "rs_parameters": {
+            "gap_weight": 65,
+            "similarity_weight": 35,
+            "score_max": 100,
+        },
+        "quality_parameters": {
+            "atr_weight": 20,
+            "gap20_weight": 30,
+            "gap60_weight": 30,
+            "volume_weight": 20,
+        },
+        "anomaly_parameters": {},
+        "max_penalty": 8,
+        "minimum_total_score": 50,
+        "top_k": 1,
+        "round_trip_cost_bps": 40,
+    }
+    expected = summarize_shortterm_simulation_base(
+        base,
+        window="3m",
+        top_n=1,
+        min_total_score=50,
+        score_preset="custom",
+        score_weights={"rs": 70, "chart": 20, "quality": 10},
+        quality_weights={"atr": 20, "gap20": 30, "gap60": 30, "vol_ratio": 20},
+        rs_score_parameters=profile["rs_parameters"],
+        anomaly_risk_weights={"max_penalty": 8},
+        anomaly_score_parameters={},
+    )
+
+    result = evaluate_shortterm_public_base_profile(
+        base,
+        profile,
+        window_sessions=63,
+    )
+
+    expected_model = expected["models"]["recommendation_lifecycle"]
+    assert result["portfolio_contract"] == "public_recommendation_lifecycle_equal_weight_v1"
+    assert result["gross_portfolio"]["trade_rows"] == expected_model["trade_rows"]
+    assert result["gross_portfolio"]["cumulative_return_pct"] == expected_model[
+        "cumulative_return_pct"
+    ]
+    assert result["gross_portfolio"]["max_drawdown_pct"] == expected_model[
+        "max_drawdown_pct"
+    ]
+    assert result["cost_bps"] == 40
+    assert result["cumulative_return_pct"] < result["gross_portfolio"][
+        "cumulative_return_pct"
+    ]
+    assert result["trade_count"] == expected_model["trade_count"]
+
+
+def test_canonical_shortterm_profile_scores_exactly_63_union_sessions() -> None:
+    sessions = [
+        (date(2026, 1, 1) + timedelta(days=index)).strftime("%Y%m%d")
+        for index in range(65)
+    ]
+    base = _canonical_shortterm_base()
+    for replay_index, replay in enumerate(base["replays"]):
+        selected = sessions[1:] if replay_index == 0 else sessions[:-1]
+        replay["rows"] = [
+            {
+                "date": session,
+                "open": 100,
+                "high": 101,
+                "low": 99,
+                "close": 100,
+                "trade_setup": "none",
+                "trade_side": "",
+                "pattern_score": 0,
+                "rs_score": 0,
+                "rs_gap": 0,
+                "similarity": 0,
+                "quality_score": 0,
+                "atr": 1,
+                "gap20": 1.5,
+                "gap60": 2,
+                "vol_ratio": 1.2,
+                "stop_loss": None,
+                "target_1": None,
+            }
+            for session in selected
+        ]
+    base["anomaly_history"] = []
+
+    result = evaluate_shortterm_public_base_profile(
+        base,
+        {
+            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "top_k": 1,
+            "round_trip_cost_bps": 40,
+        },
+        window_sessions=63,
+    )
+
+    assert result["total_sessions"] == 63
+    assert len(result["net_portfolio"]["equity_curve"]) == 63
+
+
+def test_canonical_shortterm_profile_accepts_an_exact_explicit_session_slice() -> None:
+    sessions = [
+        (date(2026, 1, 1) + timedelta(days=index)).strftime("%Y%m%d")
+        for index in range(65)
+    ]
+    base = _canonical_shortterm_base()
+    for replay in base["replays"]:
+        replay["rows"] = [
+            {
+                "date": session,
+                "open": 100,
+                "high": 101,
+                "low": 99,
+                "close": 100,
+                "trade_setup": "none",
+                "trade_side": "",
+                "pattern_score": 0,
+                "rs_score": 0,
+                "rs_gap": 0,
+                "similarity": 0,
+                "quality_score": 0,
+                "atr": 1,
+                "gap20": 1.5,
+                "gap60": 2,
+                "vol_ratio": 1.2,
+                "stop_loss": None,
+                "target_1": None,
+            }
+            for session in sessions
+        ]
+    base["anomaly_history"] = []
+    prepared = prepare_shortterm_simulation_base(base, window="1y")
+    requested = sessions[21:31]
+
+    result = evaluate_shortterm_public_base_profile(
+        None,
+        {
+            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "top_k": 1,
+            "round_trip_cost_bps": 40,
+        },
+        prepared_base=prepared,
+        session_dates=requested,
+    )
+
+    assert result["total_sessions"] == 10
+    assert len(result["net_portfolio"]["equity_curve"]) == 10
+
+
+def test_canonical_shortterm_profile_rejects_noncanonical_explicit_sessions() -> None:
+    with pytest.raises(ValueError, match="ordered and unique"):
+        evaluate_shortterm_public_base_profile(
+            None,
+            {"outer_weights": {"rs": 50, "pattern": 35, "quality": 15}},
+            prepared_base={"window": "1y"},
+            session_dates=["20260102", "20260101"],
+        )
+
+
+def test_canonical_profile_maps_internal_anomaly_window_names_to_browser_contract() -> None:
+    result = evaluate_shortterm_public_base_profile(
+        _canonical_shortterm_base(),
+        {
+            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "top_k": 1,
+            "minimum_total_score": 0,
+            "anomaly_parameters": {
+                "short_window_weights": {
+                    "today": 70,
+                    "five_day": 20,
+                    "twenty_day": 10,
+                },
+                "composite_weights": {"short_flow": 80, "loan_balance": 20},
+                "short_ratio_risk_start_pct": 10,
+                "short_ratio_risk_full_pct": 40,
+                "loan_change_risk_start_pct": 10,
+                "loan_change_risk_full_pct": 50,
+                "loan_requires_short_confirmation": True,
+                "net_short_balance_enabled": False,
+            },
+        },
+        window_sessions=63,
+    )
+
+    assert result["browser_query"]["anomaly_score_parameters"][
+        "short_window_weights"
+    ] == {"short_today": 70.0, "short_5d": 20.0, "short_20d": 10.0}
+
+
 def test_recent_window_search_uses_only_latest_sessions_without_post_validation() -> None:
     sessions = [f"2026-session-{index:03d}" for index in range(1, 71)]
     observations = [
@@ -95,7 +356,12 @@ def test_recent_window_search_uses_only_latest_sessions_without_post_validation(
     result = run_recent_window_search(
         observations=observations,
         profiles=profiles,
+        baseline_profile=profiles[0],
         evaluator=evaluator,
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
         window_sessions=63,
     )
 
@@ -106,6 +372,113 @@ def test_recent_window_search_uses_only_latest_sessions_without_post_validation(
     assert result["validation_sessions"] == []
     assert result["test_sessions"] == []
     assert result["consensus_required"] is False
+    assert result["promotion_eligible"] is True
+    assert result["baseline_objective"] == 0.0
+    assert result["selected_objective"] == 63.0
+    assert result["objective_improvement"] == 63.0
+
+
+def test_recent_window_search_requires_strict_improvement_over_fallback() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": []},
+        {
+            "profile_id": "tie-break-winner",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+        },
+    ]
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        is_candidate = profile["profile_id"] == "tie-break-winner"
+        return {
+            "objective": 5.0,
+            "cumulative_return_pct": 2.0 if is_candidate else 1.0,
+            "max_drawdown_pct": -1.0,
+            "trade_count": len(rows),
+        }
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        baseline_profile=profiles[0],
+        evaluator=evaluator,
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
+        window_sessions=63,
+    )
+
+    assert result["status"] == "selected"
+    assert result["selected_profile_id"] == "tie-break-winner"
+    assert result["promotion_eligible"] is False
+    assert result["baseline_objective"] == 5.0
+    assert result["selected_objective"] == 5.0
+    assert result["objective_improvement"] == 0.0
+    assert result["blockers"] == [
+        {
+            "code": "recent_window_selected_not_better_than_fallback",
+            "baseline_objective": 5.0,
+            "selected_objective": 5.0,
+            "objective_improvement": 0.0,
+            "minimum_objective_improvement": 0.0,
+            "strict_improvement_required": True,
+        }
+    ]
+
+
+def test_recent_window_search_blocks_non_finite_fallback_comparison() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": []},
+        {
+            "profile_id": "finite-candidate",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+        },
+    ]
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        return {
+            "objective": (
+                float("nan")
+                if profile["profile_id"] == "baseline"
+                else 5.0
+            ),
+            "cumulative_return_pct": 1.0,
+            "max_drawdown_pct": -1.0,
+            "trade_count": len(rows),
+        }
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        baseline_profile=profiles[0],
+        evaluator=evaluator,
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
+        window_sessions=63,
+    )
+
+    assert result["selected_profile_id"] == "finite-candidate"
+    assert result["promotion_eligible"] is False
+    assert result["baseline_objective"] is None
+    assert result["selected_objective"] == 5.0
+    assert result["objective_improvement"] is None
+    assert result["blockers"] == [
+        {
+            "code": "recent_window_fallback_comparison_invalid",
+            "baseline_objective": None,
+            "selected_objective": 5.0,
+        }
+    ]
 
 
 def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() -> None:
@@ -114,13 +487,17 @@ def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() 
         for index in range(1, 63)
     ]
 
+    baseline = {"profile_id": "baseline", "mutation_paths": []}
     result = run_recent_window_search(
         observations=observations,
-        profiles=[{"profile_id": "baseline", "mutation_paths": []}],
+        profiles=[baseline],
+        baseline_profile=baseline,
         evaluator=lambda rows, _profile: {
             "objective": 1.0,
             "trade_count": len(rows),
         },
+        expected_profile_fingerprints=[_fingerprint(baseline)],
+        required_profile_count=1,
         window_sessions=63,
     )
 
@@ -133,6 +510,52 @@ def test_recent_window_search_fails_closed_when_63_sessions_are_not_available() 
             "required_sessions": 63,
         }
     ]
+
+
+def test_recent_window_search_fails_closed_when_exact_fallback_is_missing() -> None:
+    observations = [
+        {"session": f"2026-session-{index:03d}"}
+        for index in range(1, 64)
+    ]
+    expected_baseline = {
+        "profile_id": "checked-in-50-35-15",
+        "mutation_paths": [],
+        "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+    }
+    profiles = [
+        {
+            "profile_id": "55-30-15",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+            "outer_weights": {"rs": 55, "pattern": 30, "quality": 15},
+        },
+        {
+            "profile_id": "60-25-15",
+            "mutation_paths": ["shortterm.scoring.final.outer_weights"],
+            "outer_weights": {"rs": 60, "pattern": 25, "quality": 15},
+        },
+    ]
+
+    result = run_recent_window_search(
+        observations=observations,
+        profiles=profiles,
+        baseline_profile=expected_baseline,
+        evaluator=lambda rows, profile: {
+            "objective": 2.0 if profile["profile_id"] == "60-25-15" else 1.0,
+            "trade_count": len(rows),
+        },
+        expected_profile_fingerprints=[
+            _fingerprint(profile) for profile in profiles
+        ],
+        required_profile_count=len(profiles),
+        window_sessions=63,
+    )
+
+    assert result["status"] == "needs_evidence"
+    assert result["promotion_eligible"] is False
+    assert result["selected_profile_id"] is None
+    assert result["blockers"][0]["code"] == (
+        "recent_window_fallback_profile_missing"
+    )
 
 
 def _seal_overlay_source(window: dict, prior_session_date: str) -> dict:

@@ -1,0 +1,526 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from domains.recommendation.shortterm_feature_tape import (
+    iter_feature_tape_rows,
+    read_feature_tape_manifest,
+    write_feature_tape,
+)
+
+
+def _fingerprint(codes: list[str]) -> str:
+    return hashlib.sha256("\n".join(codes).encode("utf-8")).hexdigest()
+
+
+def _identity(codes: list[str]) -> dict:
+    return {
+        "base_id": "a" * 64,
+        "canonical_payload_sha256": "b" * 64,
+        "membership_fingerprint": _fingerprint(codes),
+        "universe_count": len(codes),
+        "schema_version": 5,
+        "simulation_logic_version": "shortterm-public-simulation-v3",
+        "rs_scoring_version": "rs-v1",
+        "universe_id": "common-tradable-core",
+    }
+
+
+def _simulation_meta(codes: list[str], sessions: list[str]) -> dict:
+    identity = _identity(codes)
+    row_count = len(codes) * len(sessions)
+    return {
+        "base_id": identity["base_id"],
+        "simulation_logic_version": identity["simulation_logic_version"],
+        "rs_scoring_version": identity["rs_scoring_version"],
+        "universe_id": identity["universe_id"],
+        "universe_count": len(codes),
+        "membership_fingerprint": identity["membership_fingerprint"],
+        "snapshot_scanned_at": None,
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "execution_price_basis": "next_session_open",
+        "anomaly_history_mode": "point_in_time_verified_scored",
+        "simulation_filter_version": 5,
+        "raw_row_count": len(codes),
+        "raw_bullish_count": len(codes),
+        "included_row_count": len(codes),
+        "included_bullish_count": len(codes),
+        "excluded_row_count": 0,
+        "excluded_bullish_count": 0,
+        "anomaly_history_row_count": row_count,
+        "replay_row_count": row_count,
+        "rs_component_row_count": 0,
+        "rs_component_coverage_ratio": 0.0,
+        "extra_exact_meta": {"tiny": 1e-7, "negative_zero": -0.0},
+    }
+
+
+def _meta(codes: list[str]) -> list[dict]:
+    return [
+        {
+            "code": code,
+            "name": f"stock-{code}",
+            "group_key": "other",
+            "rs_score": 60,
+        }
+        for code in codes
+    ]
+
+
+def _row(*, session: str, code: str, rs_gap=None) -> dict:
+    return {
+        "session": session,
+        "code": code,
+        "open": 100.123456,
+        "high": 101.987654,
+        "low": 99.111149,
+        "close": 100.55555,
+        "total_score": 65.43219,
+        "pattern_score": 40.12345,
+        "rs_score": 70.98765,
+        "rs_gap": rs_gap,
+        "similarity": 80,
+        "quality_score": 60,
+        "atr": 1.23456,
+        "gap20": 2.34567,
+        "gap60": 3.45678,
+        "vol_ratio": 1.45678,
+        "stop_loss": None,
+        "target_1": 110,
+        "short_trade_ratio": 0,
+        "short_trade_ratio_5d": 0,
+        "short_trade_ratio_20d": 0,
+        "loan_change_5d_pct": 0,
+        "trade_setup": "pullback",
+        "trade_side": "long",
+        "anomaly_availability_status": "point_in_time_verified",
+    }
+
+
+def test_feature_tape_is_deterministic_and_preserves_nulls_and_source_floats(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001", "000002"]
+    sessions = ["20260102", "20260105"]
+    rows = [
+        _row(session=session, code=code, rs_gap=(None if code == "000001" else 0))
+        for session in sessions
+        for code in codes
+    ]
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+
+    first_manifest = write_feature_tape(
+        first,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, sessions),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=rows,
+        block_session_count=1,
+    )
+    second_manifest = write_feature_tape(
+        second,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, sessions),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=rows,
+        block_session_count=1,
+    )
+
+    assert first_manifest == second_manifest
+    assert (first / "manifest.json").read_bytes() == (
+        second / "manifest.json"
+    ).read_bytes()
+    assert [path.read_bytes() for path in sorted((first / "blocks").iterdir())] == [
+        path.read_bytes() for path in sorted((second / "blocks").iterdir())
+    ]
+    restored = list(
+        iter_feature_tape_rows(
+            first,
+            expected_base_identity=_identity(codes),
+        )
+    )
+    assert [(row["session"], row["code"]) for row in restored] == [
+        (session, code) for session in sessions for code in codes
+    ]
+    assert restored[0]["open"] == 100.123456
+    assert restored[0]["close"] == 100.55555
+    assert restored[0]["rs_gap"] is None
+    assert restored[1]["rs_gap"] == 0.0
+    assert restored[0]["trade_setup"] == "pullback"
+    assert restored[0]["trade_side"] == "long"
+    assert restored[0]["anomaly_availability_status"] == (
+        "point_in_time_verified"
+    )
+    assert first_manifest["research_only"] is True
+    assert first_manifest["live_authority"] is False
+    assert first_manifest["activation_allowed"] is False
+
+
+def test_feature_tape_rejects_unsorted_or_duplicate_rows(tmp_path: Path) -> None:
+    codes = ["000001", "000002"]
+    sessions = ["20260102"]
+    rows = [
+        _row(session=sessions[0], code="000002"),
+        _row(session=sessions[0], code="000001"),
+    ]
+
+    with pytest.raises(ValueError, match="ordered and unique"):
+        write_feature_tape(
+            tmp_path / "tape",
+            base_identity=_identity(codes),
+            simulation_meta=_simulation_meta(codes, sessions),
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=sessions,
+            rows=rows,
+        )
+
+
+def test_feature_tape_detects_block_corruption(tmp_path: Path) -> None:
+    codes = ["000001"]
+    sessions = ["20260102"]
+    destination = tmp_path / "tape"
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, sessions),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=[_row(session=sessions[0], code=codes[0])],
+    )
+    block = destination / manifest["blocks"][0]["path"]
+    payload = bytearray(block.read_bytes())
+    payload[-1] ^= 0x01
+    block.write_bytes(payload)
+
+    with pytest.raises(ValueError, match="compressed block mismatch"):
+        list(iter_feature_tape_rows(destination))
+
+
+def test_feature_tape_accepts_a_two_thousand_symbol_shadow_membership(
+    tmp_path: Path,
+) -> None:
+    codes = [f"{index:06d}" for index in range(1, 2_001)]
+    session = "20260102"
+    destination = tmp_path / "tape"
+
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, [session]),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=[session],
+        rows=(_row(session=session, code=code) for code in codes),
+    )
+
+    assert manifest["universe_count"] == 2_000
+    assert sum(1 for _row_value in iter_feature_tape_rows(destination)) == 2_000
+
+
+def test_feature_tape_handles_one_full_two_thousand_symbol_month_block(
+    tmp_path: Path,
+) -> None:
+    codes = [f"{index:06d}" for index in range(1, 2_001)]
+    sessions = [f"202601{day:02d}" for day in range(1, 22)]
+    destination = tmp_path / "tape"
+
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, sessions),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=(
+            _row(session=session, code=code)
+            for session in sessions
+            for code in codes
+        ),
+    )
+
+    assert manifest["block_session_count"] == 21
+    assert manifest["blocks"][0]["row_count"] == 42_000
+    assert sum(1 for _row_value in iter_feature_tape_rows(destination)) == 42_000
+
+
+def test_feature_tape_manifest_identity_is_fail_closed(tmp_path: Path) -> None:
+    codes = ["000001"]
+    destination = tmp_path / "tape"
+    write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, ["20260102"]),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=["20260102"],
+        rows=[_row(session="20260102", code=codes[0])],
+    )
+    manifest_path = destination / "manifest.json"
+    payload = manifest_path.read_text(encoding="utf-8").replace(
+        '"universe_count":1',
+        '"universe_count":2',
+    )
+    manifest_path.write_text(payload, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="manifest identity mismatch"):
+        read_feature_tape_manifest(destination)
+
+
+def test_feature_tape_requires_the_external_expected_base_identity(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    destination = tmp_path / "tape"
+    write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, ["20260102"]),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=["20260102"],
+        rows=[_row(session="20260102", code=codes[0])],
+    )
+    wrong_identity = _identity(codes)
+    wrong_identity["canonical_payload_sha256"] = "c" * 64
+
+    with pytest.raises(ValueError, match="expected base identity mismatch"):
+        list(
+            iter_feature_tape_rows(
+                destination,
+                expected_base_identity=wrong_identity,
+            )
+        )
+
+
+def test_feature_tape_can_be_pinned_to_an_external_tape_identity(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    destination = tmp_path / "tape"
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, ["20260102"]),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=["20260102"],
+        rows=[_row(session="20260102", code=codes[0])],
+    )
+
+    assert len(
+        list(
+            iter_feature_tape_rows(
+                destination,
+                expected_base_identity=_identity(codes),
+                expected_tape_id=manifest["tape_id"],
+            )
+        )
+    ) == 1
+    with pytest.raises(ValueError, match="expected tape identity mismatch"):
+        list(
+            iter_feature_tape_rows(
+                destination,
+                expected_tape_id="f" * 64,
+            )
+        )
+
+
+@pytest.mark.parametrize("session", ["20261301", "20260230"])
+def test_feature_tape_rejects_non_calendar_sessions(
+    tmp_path: Path,
+    session: str,
+) -> None:
+    codes = ["000001"]
+    with pytest.raises(ValueError, match="calendar date"):
+        write_feature_tape(
+            tmp_path / session,
+            base_identity=_identity(codes),
+            simulation_meta=_simulation_meta(codes, [session]),
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=[session],
+            rows=[_row(session=session, code=codes[0])],
+        )
+
+
+def test_feature_tape_binds_anomaly_status_to_raw_component_coverage(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    incomplete_pit = _row(session="20260102", code=codes[0])
+    incomplete_pit["loan_change_5d_pct"] = None
+    with pytest.raises(ValueError, match="require every raw value"):
+        write_feature_tape(
+            tmp_path / "incomplete-pit",
+            base_identity=_identity(codes),
+            simulation_meta=_simulation_meta(codes, ["20260102"]),
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=["20260102"],
+            rows=[incomplete_pit],
+        )
+
+    unavailable = _row(session="20260102", code=codes[0])
+    unavailable["anomaly_availability_status"] = "unavailable"
+    with pytest.raises(ValueError, match="must not carry raw values"):
+        write_feature_tape(
+            tmp_path / "unavailable-with-values",
+            base_identity=_identity(codes),
+            simulation_meta=_simulation_meta(codes, ["20260102"]),
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=["20260102"],
+            rows=[unavailable],
+        )
+
+
+def test_feature_tape_accepts_a_streaming_source_identity_without_full_json(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    identity = _identity(codes)
+    del identity["canonical_payload_sha256"]
+    identity["source_identity_kind"] = "streaming_feature_source_v1"
+    identity["source_identity_sha256"] = "d" * 64
+
+    manifest = write_feature_tape(
+        tmp_path / "tape",
+        base_identity=identity,
+        simulation_meta={
+            **_simulation_meta(codes, ["20260102"]),
+            "base_id": identity["base_id"],
+        },
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=["20260102"],
+        rows=[_row(session="20260102", code=codes[0])],
+    )
+
+    assert manifest["base_identity"]["source_identity_kind"] == (
+        "streaming_feature_source_v1"
+    )
+
+
+def test_feature_tape_identity_and_binary_preserve_tiny_and_negative_zero_floats(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    row = _row(session="20260102", code=codes[0], rs_gap=1e-7)
+    row["vol_ratio"] = -0.0
+    meta = _meta(codes)
+    meta[0]["rs_score"] = -0.0
+    destination = tmp_path / "tape"
+
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, ["20260102"]),
+        codes=codes,
+        symbol_meta=meta,
+        sessions=["20260102"],
+        rows=[row],
+    )
+
+    payload = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
+    identity_payload = payload["manifest_identity_payload"]
+    assert hashlib.sha256(identity_payload.encode("utf-8")).hexdigest() == manifest[
+        "tape_id"
+    ]
+    assert json.loads(identity_payload)["symbol_meta"][0]["rs_score"] == -0.0
+    restored = list(
+        iter_feature_tape_rows(
+            destination,
+            expected_base_identity=_identity(codes),
+            expected_tape_id=manifest["tape_id"],
+        )
+    )[0]
+    assert restored["rs_gap"] == 1e-7
+    assert restored["vol_ratio"] == 0.0
+    assert math.copysign(1.0, restored["vol_ratio"]) == -1.0
+
+
+def test_feature_tape_seals_full_simulation_meta_and_external_pin(tmp_path: Path) -> None:
+    codes = ["000001"]
+    sessions = ["20260102"]
+    simulation_meta = _simulation_meta(codes, sessions)
+    destination = tmp_path / "tape"
+
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        simulation_meta=simulation_meta,
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=[_row(session=sessions[0], code=codes[0])],
+    )
+
+    assert manifest["simulation_meta"] == simulation_meta
+    assert json.loads(manifest["manifest_identity_payload"])[
+        "simulation_meta"
+    ] == simulation_meta
+    assert read_feature_tape_manifest(
+        destination,
+        expected_base_identity=_identity(codes),
+        expected_simulation_meta=simulation_meta,
+        expected_tape_id=manifest["tape_id"],
+    )["simulation_meta"] == simulation_meta
+
+    wrong_meta = {**simulation_meta, "extra_exact_meta": {"tiny": 2e-7}}
+    with pytest.raises(ValueError, match="expected simulation_meta mismatch"):
+        read_feature_tape_manifest(
+            destination,
+            expected_base_identity=_identity(codes),
+            expected_simulation_meta=wrong_meta,
+            expected_tape_id=manifest["tape_id"],
+        )
+
+
+def test_feature_tape_rejects_simulation_meta_identity_and_count_mismatch(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    sessions = ["20260102"]
+    wrong_identity_meta = {
+        **_simulation_meta(codes, sessions),
+        "membership_fingerprint": "f" * 64,
+    }
+    with pytest.raises(ValueError, match="does not match base identity"):
+        write_feature_tape(
+            tmp_path / "identity-mismatch",
+            base_identity=_identity(codes),
+            simulation_meta=wrong_identity_meta,
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=sessions,
+            rows=[_row(session=sessions[0], code=codes[0])],
+        )
+
+    wrong_count_meta = {
+        **_simulation_meta(codes, sessions),
+        "replay_row_count": 2,
+    }
+    with pytest.raises(ValueError, match="replay_row_count is inconsistent"):
+        write_feature_tape(
+            tmp_path / "count-mismatch",
+            base_identity=_identity(codes),
+            simulation_meta=wrong_count_meta,
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=sessions,
+            rows=[_row(session=sessions[0], code=codes[0])],
+        )

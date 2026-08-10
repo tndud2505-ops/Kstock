@@ -930,6 +930,7 @@ $simulationReplaySummary = Read-JsonFile -Path (Join-Path $dataDir "shortterm-si
 $parameterDefaults = Read-JsonFile -Path (Join-Path $dataDir "parameter-defaults.json") -Label "parameter-defaults.json"
 $longtermSummary = Read-JsonFile -Path $longtermSummaryPath -Label "longterm-summary.json"
 $anomalySummary = Read-JsonFile -Path $anomalySummaryPath -Label "anomaly-summary.json"
+$parameterDefaults = Read-JsonFile -Path (Join-Path $dataDir "parameter-defaults.json") -Label "parameter-defaults.json"
 $candidateWeightPolicyPath = Join-Path $dataDir "candidate-weight-policy.json"
 $candidateWeightPolicy = if (Test-Path -LiteralPath $candidateWeightPolicyPath -PathType Leaf) {
     Read-JsonFile -Path $candidateWeightPolicyPath -Label "candidate-weight-policy.json"

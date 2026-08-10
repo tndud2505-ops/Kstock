@@ -20,6 +20,7 @@ from domains.execution.kiwoom_rest_execution_adapter import (
     KiwoomRestExecutionConfig,
     KiwoomRestOrderIntent,
 )
+from domains.execution.order_store_infra import OrderStore
 from domains.execution.preclose_rerank_contract import (
     STRATEGY_ID as PRECLOSE_STRATEGY_ID,
     SUBMIT_WINDOW_END as PRECLOSE_SUBMIT_WINDOW_END,
@@ -1126,6 +1127,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self.symbol_allowlist_source_commit = _text(symbol_allowlist_source_commit)
         self.durable_buy_brake_path = Path(durable_buy_brake_path)
         self.project_root = Path(project_root).resolve()
+        self._broker_order_store = OrderStore(self.project_root / "cache" / "orders.json")
         self._general_now = now or (lambda: datetime.now(KST))
         self._general_lock = threading.Lock()
         self._pending_authorizations: dict[str, _PendingAuthorization] = {}
@@ -1288,6 +1290,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             submitted = self.order_journal.submitted_trade_orders(authority_nonce=self.authority_nonce)
             if not submitted:
                 return False
+            reconciled = self._broker_synced_terminal_order_numbers(submitted)
+            pending_reconciliation = tuple(
+                row
+                for row in submitted
+                if _text(row.get("broker_order_no")) not in reconciled
+            )
+            if not pending_reconciliation:
+                return False
             observed = {
                 _text(row.get("order_no"))
                 for row in (
@@ -1296,9 +1306,67 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 )
                 if _text(row.get("order_no"))
             }
-            return any(_text(row.get("broker_order_no")) not in observed for row in submitted)
+            return any(
+                _text(row.get("broker_order_no")) not in observed
+                for row in pending_reconciliation
+            )
         except Exception:
             return True
+
+    def _broker_synced_terminal_order_numbers(
+        self,
+        submitted: tuple[dict[str, str], ...],
+    ) -> frozenset[str]:
+        """Resolve old submitted intents only from exact broker-synced terminal rows."""
+
+        submitted_by_order_no = {
+            _text(row.get("broker_order_no")): row
+            for row in submitted
+            if _text(row.get("broker_order_no"))
+        }
+        if not submitted_by_order_no:
+            return frozenset()
+        reconciled: set[str] = set()
+        for row in self._broker_order_store.list_all():
+            order_no = _text(row.get("order_no"))
+            journal_row = submitted_by_order_no.get(order_no)
+            if journal_row is None:
+                continue
+            if _text(row.get("sync_source")).lower() != "ka10076":
+                continue
+            if _text(row.get("broker_mode")).lower() != "real":
+                continue
+            try:
+                if _normalize_account(row.get("account_no")) != self.intended_account_no:
+                    continue
+            except ValueError:
+                continue
+            try:
+                if _normalize_symbol(row.get("code")) != _normalize_symbol(journal_row.get("code")):
+                    continue
+            except ValueError:
+                continue
+            expected_action = "BUY" if _text(journal_row.get("side")).lower() == "buy" else "SELL"
+            if _text(row.get("action")).upper() != expected_action:
+                continue
+            status = _text(row.get("normalized_status") or row.get("status")).upper()
+            if status not in {"FILLED", "CANCELLED", "CANCELED", "EXPIRED", "REJECTED"}:
+                continue
+            if row.get("fill_pending") is not False:
+                continue
+            try:
+                remaining_raw = row.get("remaining_qty")
+                filled_raw = row.get("filled_qty")
+                if remaining_raw is None or remaining_raw == "":
+                    continue
+                remaining_qty = int(float(str(remaining_raw).strip().replace(",", "")))
+                filled_qty = int(float(str(filled_raw or 0).strip().replace(",", "")))
+            except (TypeError, ValueError):
+                continue
+            if remaining_qty != 0 or (status == "FILLED" and filled_qty <= 0):
+                continue
+            reconciled.add(order_no)
+        return frozenset(reconciled)
 
     def preflight_account(self) -> dict[str, Any]:
         try:
