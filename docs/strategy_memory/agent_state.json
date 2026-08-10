@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-10",
-  "last_run_status": "operator_canary_implemented_actual946_validated_deployment_pending",
+  "last_run_status": "operator_canary_staged_actual946_report_ready_activation_pending",
   "review_run_count": 30,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
@@ -11,9 +11,9 @@
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Wrapped Kiwoom 8005 responses invalidate and retry read calls once; order and cancel submissions are never replayed. A failed public pipeline remains a hard stop before engine start or any new BUY. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, waits for the existing scheduler to observe the active engine, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Deploy the bounded 946-symbol internal canary stage-only, retain every BUY brake until the next fresh anomaly/account/profile audit, then verify Sunday 21:00 resource-gated research and Monday 08:20 application of 55/15/30, RS 75/25, quality 15/25/35/25 with four-position and one-new-BUY limits. Record actual fill/slippage evidence without manufacturing an order.",
+  "active_review_task": "At the next 08:20 KST event, verify exact application of the ready 55/15/30, RS 75/25, quality 15/25/35/25 canary with four-position and one-new-BUY limits, then require the 08:30 staged-activation audit to prove fresh account/anomaly/profile consumer parity before releasing any brake. Continue recording actual fills without manufacturing an order.",
   "completed_review_tasks": [
-    "Implemented the explicitly user-approved 946-symbol internal-weight canary and conservative fill-cost learner. The actual sealed run selected outer 55/15/30, RS 75/25, quality 15/25/35/25; OOS returned +5.087999% with -2.510229% MDD but lost the baseline objective, so runtime is bounded to four positions and one new BUY per day/cycle with automatic fallback and no parameter-derived order authority.",
+    "Implemented and staged the explicitly user-approved 946-symbol internal-weight canary and conservative fill-cost learner. The production sealed run selected outer 55/15/30, RS 75/25, quality 15/25/35/25; OOS returned +2.410142% with -2.503077% MDD versus baseline +2.428596%/-1.725182%, so runtime is bounded to four positions and one new BUY per day/cycle with automatic fallback and no parameter-derived order authority.",
     "Activated exact 7dd66d3a with the checked-in 33.3/33.3/33.4 fallback after reissuing the existing account/profile path under all BUY brakes. All five services are healthy, both engines are RUNNING, three positions and zero pending orders are synchronized, all brakes are released, and the live cycle has 81 candidates but zero actionable signals; 104700 is blocked only because its live price is above the no-chase entry ceiling.",
     "Recovered the August 10 AWS engine by fixing wrapped Kiwoom 8005 detection, one-time read retry, semantic account readiness, and staged-activation scheduler observation. Deployed exact 26088fee across five healthy services, activated three monitored positions, retained zero pending and zero today orders, and released all deployment brakes only after strict live audit.",
     "Removed the remaining public/private readiness coupling: a failed public pipeline can no longer suppress confirmed private gateway/account cache preparation, while engine start and new BUY remain fail-closed. Deployed exact a334b2cc stage-only across five healthy services with all three BUY brakes retained, engine STOPPED, three positions, zero working orders, and zero deployment orders.",
@@ -41,7 +41,7 @@
     "Collected and atomically published the first complete dynamic-universe anomaly v2 pair on AWS, ran the Sunday weekly precompute fail-closed as needs_evidence, and verified exact-source four-service staging with zero orders and all BUY brakes retained."
   ],
   "failed_review_tasks": [
-    "The 2026-08-10 internal canary is not validated edge: its sealed OOS objective did not beat baseline even though return was +5.087999% and MDD -2.510229%. It is eligible only because the user explicitly approved a one-new-BUY bounded trial.",
+    "The 2026-08-10 internal canary is not validated edge: its production sealed OOS return +2.410142%, MDD -2.503077%, and objective all failed to beat baseline +2.428596%/-1.725182%. It is eligible only because the user explicitly approved a one-new-BUY bounded trial.",
     "The 2026-08-08 relative winner 40/45/15 is not profitable evidence: its 63-session replay returned -76.4560% with -79.7577% maximum drawdown, while fallback 50/35/15 returned -87.2211% with -87.9219% drawdown. It wins only the operator-approved same-window objective comparison.",
     "The intended small-activity policy is not proven in production: maximum BUY counts are caps rather than minimum activity targets, and the selected 55/15/30 profile has not been deployed.",
     "The requested latest-63-session rule selected a profile, but its -52.9218% return and -66.6604% maximum drawdown do not establish a safe live edge.",
@@ -76,7 +76,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-10",
-      "summary": "Implemented and locally validated the operator-approved 946-symbol internal canary. Actual sealed evidence selected outer 55/15/30, RS 75/25, quality 15/25/35/25; OOS was +5.087999% with -2.510229% MDD but baseline-objective inferior. The runtime profile validates with four positions and one new BUY per day/cycle; deployment and next-session activation remain pending.",
+      "summary": "Staged and production-validated the operator-approved 946-symbol internal canary. Exact AWS bridge 1d144a8a runs five healthy braked services; the full server worker peaked at 640.68 MiB and produced auto_live_ready. OOS selected outer 55/15/30, RS 75/25, quality 15/25/35/25 with +2.410142% return/-2.503077% MDD, still worse than baseline. Next-session profile application and staged activation remain pending.",
       "review_path": "docs/daily_history/2026-08-10.md"
     },
     {
@@ -137,11 +137,11 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-10.md",
-    "last_entry": "Implemented the bounded 946-symbol internal-weight canary and fill-cost learner with resource gates, exact runtime validation, one-new-BUY limits, and automatic fallback; deployment remains pending."
+    "last_entry": "Staged exact AWS bridge 1d144a8a with the bounded 946-symbol internal-weight canary; full server research returned auto_live_ready at 640.68 MiB peak RSS, while next-session profile application and activation remain pending behind both BUY brakes."
   },
   "critic_verification": {
     "last_task_answered": "Automate internal weights and fill-cost learning within the current server capacity, apply the unproven result as a bounded live canary, and keep 2,000 symbols blocked until capacity is real.",
-    "last_critique": "The actual 946 canary is mechanically valid and has positive sealed OOS return, but it does not beat the baseline objective and remains unproven. Four-position and one-new-BUY limits, resource gates, exact fingerprints, ordinary broker safety, and automatic fallback are mandatory."
+    "last_critique": "The production 946 canary is mechanically valid and has positive sealed OOS return, but candidate return, drawdown, and objective all trail baseline. Four-position and one-new-BUY limits, resource gates, exact fingerprints, ordinary broker safety, and automatic fallback are mandatory."
   },
   "last_review_path": "docs/daily_history/2026-08-10.md",
   "last_memory_update_date": "2026-08-10",

@@ -997,12 +997,13 @@ need post-market review evidence.
   - outer 37, RS 10, quality 231, and bounded exact cross replay
   - sealed OOS result and filled-order execution-cost report
   - checked-in approval policy
-- Current selected profile from the 2026-08-10 actual-946 run:
+- Current selected profile from the 2026-08-10 production actual-946 run:
   - outer RS/pattern/quality: `55/15/30`
   - RS gap/similarity: `75/25`
   - quality ATR/gap20/gap60/volume: `15/25/35/25`
-  - OOS cumulative return `+5.087999%`, MDD `-2.510229%`, six trades
-  - the OOS objective did not beat the baseline; this is not proven edge
+  - OOS cumulative return `+2.410142%`, MDD `-2.503077%`, six trades
+  - baseline returned `+2.428596%` with `-1.725182%` MDD; candidate return,
+    drawdown, and objective did not beat it, so this is not proven edge
   - the operator-approved lane may open OOS after weak development folds, but
     the default shadow lane remains fail-closed and no artifact authorizes orders
 - Runtime bounds:
@@ -1022,6 +1023,8 @@ need post-market review evidence.
   - filled BUY/SELL adverse price and fees are summarized after close
   - the 40 bps evaluation floor can rise but cannot fall automatically
   - no learned cost changes a submitted order price
+  - the first production report found 107 eligible historical real-mode fills;
+    observed median adverse cost was 0 bps, so the 40 bps floor remained active
 - Explicit exclusions:
   - anomaly internal weights remain unlearned until point-in-time evidence exists
   - 2,000 symbols remain blocked on the current 2 GiB server
