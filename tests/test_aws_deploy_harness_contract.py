@@ -695,6 +695,9 @@ exit 137
         self.assertIn("stop_current_autotrade_engine", activate_body)
         self.assertIn("verify_stage_only_runtime 1", activate_body)
         self.assertIn("today_real_trade_check.py", activate_body)
+        self.assertIn("--json", activate_body)
+        self.assertIn("account_prepare_report_ready", activate_body)
+        self.assertNotIn('grep -q -- "- OK account_prepare:"', activate_body)
         self.assertIn("activate-staged-provenance-missing", activate_body)
         self.assertIn(
             "result=already-activated action=no-op brakes=verified-released",

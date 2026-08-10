@@ -46,6 +46,19 @@ def _args(root: Path) -> Namespace:
     )
 
 
+def _ready_account_refresh() -> dict:
+    return {
+        "ok": True,
+        "data": {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "resolved_account_no": "1234567890",
+        },
+    }
+
+
 def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple[dict, dict]:
     fingerprint = hashlib.sha256("\n".join(sorted(active_codes)).encode("ascii")).hexdigest()
     snapshot_id = f"test-anomaly-v2-{fingerprint[:12]}"
@@ -372,7 +385,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
                 raise AssertionError(url)
@@ -1476,7 +1489,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         }
                     }
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/autotrade/start"):
@@ -1573,7 +1586,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
                 raise AssertionError(url)
@@ -1638,7 +1651,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
                 raise AssertionError(url)
@@ -1682,7 +1695,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     observed_timeout = timeout_seconds
                     return {"data": {"engine_state": "STARTING"}}
@@ -1729,7 +1742,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if url.endswith("/api/account/connect"):
                     return {"data": {"connected": True}}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
                 raise AssertionError(url)
@@ -1821,7 +1834,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         }
                     }
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
                 raise AssertionError(url)
@@ -1865,7 +1878,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         }
                     }
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return _ready_account_refresh()
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
                 raise AssertionError(url)
@@ -2098,6 +2111,13 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "ok": True,
                 "data": {
                     "account_no": "1234567890",
+                    "connected": True,
+                    "server_mode": "real",
+                    "auth_status": "ready",
+                    "financial_snapshot_ready": True,
+                    "resolved_account_no": "1234567890",
+                    "account_queries_complete": True,
+                    "prepare_completed": True,
                     "holdings": [{"code": "005930", "qty": 1}],
                     "orders": [{"order_no": "abc"}],
                 },
@@ -2154,7 +2174,18 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/account/refresh"):
-                    return {"ok": True}
+                    return {
+                        "ok": True,
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        },
+                    }
                 raise AssertionError(url)
 
             with mock.patch.dict(
@@ -2175,6 +2206,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertIn(
                 ("POST", "http://trading-api:8200/api/account/refresh"),
                 calls,
+            )
+
+    def test_http_ok_account_prepare_failure_does_not_write_daily_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            now = datetime(2026, 7, 20, 8, 5, tzinfo=KST)
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/refresh"):
+                    return {
+                        "ok": True,
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "error",
+                            "financial_snapshot_ready": False,
+                            "resolved_account_no": "",
+                            "account_queries_complete": False,
+                            "prepare_completed": False,
+                            "last_error": "token invalid",
+                        },
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._refresh_private_account(now, pipeline_ok=True)
+
+            refresh = scheduler.runtime_status["last_account_refresh"]
+            self.assertEqual(refresh["action"], "failed")
+            self.assertIn("token invalid", refresh["reason"])
+            self.assertFalse(
+                scheduler_module._account_refresh_marker_path(root, now).exists()
             )
 
     def test_failed_private_account_refresh_marks_scheduler_unhealthy_and_retries_after_cooldown(self) -> None:

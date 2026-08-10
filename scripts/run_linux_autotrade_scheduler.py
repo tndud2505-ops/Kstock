@@ -476,6 +476,28 @@ def _account_refresh_marker_path(root: Path, now: datetime) -> Path:
     return root / "tmp" / f"linux_orchestrator_account_refresh_{now.astimezone(KST):%Y-%m-%d}.done"
 
 
+def _account_prepare_ready(payload: Mapping[str, Any]) -> bool:
+    return bool(
+        payload.get("prepare_completed") is True
+        and payload.get("connected") is True
+        and str(payload.get("server_mode") or "").strip().lower() == "real"
+        and str(payload.get("auth_status") or "").strip().lower() == "ready"
+        and payload.get("financial_snapshot_ready") is True
+        and str(payload.get("resolved_account_no") or "").strip()
+        and payload.get("account_queries_complete") is True
+    )
+
+
+def _account_refresh_ready(payload: Mapping[str, Any]) -> bool:
+    return bool(
+        payload.get("connected") is True
+        and str(payload.get("server_mode") or "").strip().lower() == "real"
+        and str(payload.get("auth_status") or "").strip().lower() == "ready"
+        and payload.get("financial_snapshot_ready") is True
+        and str(payload.get("resolved_account_no") or "").strip()
+    )
+
+
 def _run_pipeline(
     *,
     project_root: Path,
@@ -1066,6 +1088,7 @@ class LinuxAutotradeScheduler:
         pipeline_ok: bool,
         health_checked: bool = False,
         gateway_snapshot: Mapping[str, Any] | None = None,
+        require_prepare: bool = False,
     ) -> None:
         """Refresh private account/order/position caches without persisting payloads here."""
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
@@ -1136,20 +1159,35 @@ class LinuxAutotradeScheduler:
                 )
                 if health.get("ok") is False:
                     raise RuntimeError("private trading API health is not ready")
-            refreshed = _http_json(
-                "POST",
-                self._trading_api_url("api/account/refresh"),
-                payload={},
-                timeout_seconds=1200,
+            endpoint = "api/account/prepare" if require_prepare else "api/account/refresh"
+            prepared = _response_data(
+                _http_json(
+                    "POST",
+                    self._trading_api_url(endpoint),
+                    payload={},
+                    timeout_seconds=1200,
+                )
             )
+            ready = (
+                _account_prepare_ready(prepared)
+                if require_prepare
+                else _account_refresh_ready(prepared)
+            )
+            if not ready:
+                reason = str(
+                    prepared.get("last_error")
+                    or prepared.get("reason")
+                    or prepared.get("next_step")
+                    or "private account refresh returned incomplete readiness"
+                ).strip()
+                raise RuntimeError(f"private account readiness is incomplete: {reason}")
             self.runtime_status["last_account_refresh"] = {
                 "action": "refreshed",
                 "at": now.isoformat(timespec="seconds"),
                 "pipeline_ok": bool(pipeline_ok),
-                "response_ok": bool(refreshed.get("ok", True)),
+                "response_ok": True,
+                "prepare_completed": True,
             }
-            if refreshed.get("ok") is False:
-                raise RuntimeError("private account refresh returned ok=false")
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
             self.runtime_status["ok"] = bool(pipeline_ok)

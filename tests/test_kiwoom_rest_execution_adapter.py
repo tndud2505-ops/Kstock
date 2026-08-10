@@ -234,6 +234,62 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertEqual(len(session.calls), 4)
         self.assertEqual(sum(call["url"].endswith("/oauth2/token") for call in session.calls), 2)
 
+    def test_wrapped_8005_read_invalidates_reauthenticates_and_retries_once(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("expired-token"),
+                _FakeResponse(
+                    {
+                        "return_code": 3,
+                        "return_msg": "인증에 실패했습니다 [8005:Token이 유효하지 않습니다]",
+                    }
+                ),
+                _token_response("replacement-token"),
+                _account_response(),
+            ]
+        )
+
+        self.assertEqual(adapter.get_account_numbers(), ["1234567890"])
+        self.assertTrue(adapter.is_connected())
+        self.assertEqual(
+            [call["url"].endswith("/oauth2/token") for call in session.calls],
+            [True, False, True, False],
+        )
+        self.assertEqual(
+            session.calls[3]["headers"]["authorization"],
+            "Bearer replacement-token",
+        )
+
+    def test_wrapped_8005_read_retries_at_most_once_and_leaves_token_invalid(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("expired-token"),
+                _FakeResponse(
+                    {
+                        "return_code": 3,
+                        "return_msg": "인증에 실패했습니다 [8005:Token이 유효하지 않습니다]",
+                    }
+                ),
+                _token_response("still-invalid-token"),
+                _FakeResponse(
+                    {
+                        "return_code": 3,
+                        "return_msg": "인증에 실패했습니다 [8005:Token이 유효하지 않습니다]",
+                    }
+                ),
+            ]
+        )
+
+        with self.assertRaisesRegex(Exception, "8005|유효하지"):
+            adapter.get_account_numbers()
+
+        self.assertFalse(adapter.is_connected())
+        self.assertEqual(len(session.calls), 4)
+        self.assertEqual(
+            sum(call["url"].endswith("/oauth2/token") for call in session.calls),
+            2,
+        )
+
     def test_private_read_transport_rejects_order_targets_before_network(self) -> None:
         adapter, session = _adapter([])
 
@@ -771,6 +827,44 @@ class KiwoomRestExecutionOrderTest(unittest.TestCase):
         self.assertEqual(len(session.calls), 3)
         self.assertEqual(sum(call["url"].endswith("/api/dostk/ordr") for call in session.calls), 1)
         self.assertEqual(sum(call["url"].endswith("/oauth2/token") for call in session.calls), 1)
+
+    def test_live_order_wrapped_8005_invalidates_token_without_resubmitting(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("order-token"),
+                _account_response(),
+                _FakeResponse(
+                    {
+                        "return_code": 3,
+                        "return_msg": "인증에 실패했습니다 [8005:Token이 유효하지 않습니다]",
+                    }
+                ),
+            ],
+            live_orders_enabled=True,
+            idempotency_guard=lambda _key, _record: True,
+        )
+
+        result = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="005930",
+            side="buy",
+            qty=1,
+            price=70_000,
+            hoga="00",
+            rqname="order-wrapped-token-invalid",
+        )
+
+        self.assertFalse(result["submitted"])
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertFalse(adapter.is_connected())
+        self.assertEqual(
+            sum(call["url"].endswith("/api/dostk/ordr") for call in session.calls),
+            1,
+        )
+        self.assertEqual(
+            sum(call["url"].endswith("/oauth2/token") for call in session.calls),
+            1,
+        )
 
     def test_pre_submit_account_read_reauth_uses_replacement_token_for_order(self) -> None:
         adapter, session = _adapter(

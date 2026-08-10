@@ -939,6 +939,55 @@ if gateway.get("durable_buy_brake_engaged") is not False:
 PY
 }
 
+account_prepare_report_ready() {
+  local report_path="$1"
+  python3 - "$report_path" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+checks = {
+    str(row.get("name") or ""): row
+    for row in payload.get("endpoint_checks", [])
+    if isinstance(row, dict)
+}
+prepare_check = checks.get("account_prepare") or {}
+auth_check = checks.get("account_auth_status") or {}
+prepare = prepare_check.get("data") if isinstance(prepare_check.get("data"), dict) else {}
+auth = auth_check.get("data") if isinstance(auth_check.get("data"), dict) else {}
+
+prepare_ready = bool(
+    prepare_check.get("ok") is True
+    and prepare.get("prepare_completed") is True
+    and prepare.get("connected") is True
+    and str(prepare.get("server_mode") or "").strip().lower() == "real"
+    and str(prepare.get("auth_status") or "").strip().lower() == "ready"
+    and prepare.get("financial_snapshot_ready") is True
+    and str(prepare.get("resolved_account_no") or "").strip()
+    and prepare.get("account_queries_complete") is True
+)
+auth_ready = bool(
+    auth_check.get("ok") is True
+    and auth.get("connected") is True
+    and str(auth.get("server_mode") or "").strip().lower() == "real"
+    and str(auth.get("auth_status") or "").strip().lower() == "ready"
+    and auth.get("financial_snapshot_ready") is True
+    and str(auth.get("resolved_account_no") or "").strip()
+)
+if not (prepare_ready and auth_ready):
+    reason = (
+        prepare.get("last_error")
+        or auth.get("last_error")
+        or prepare.get("next_step")
+        or "account prepare/auth semantic readiness is incomplete"
+    )
+    print(f"account_prepare_ready=false reason={reason}", file=sys.stderr)
+    raise SystemExit(1)
+print("account_prepare_ready=true")
+PY
+}
+
 stop_current_autotrade_engine() {
   local trading_container_id="$1"
   docker exec -i "$trading_container_id" python - <<'PY'
@@ -1670,10 +1719,9 @@ rollback_private_runtime() {
       fi
       if [[ "$stage_only" -eq 0 ]]; then
         docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
+        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 --json \
         >"$backup_path/rollback-account-prepare.log" 2>&1 || true
-      if ! grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" \
-          || ! grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"; then
+      if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
         rollback_failures+=("rollback_account_auth")
       fi
       fi
@@ -1898,10 +1946,9 @@ if [[ "$activate_staged" -eq 1 ]]; then
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
   docker exec -i "$activation_trading_container_id" \
     python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 30 \
+    --base-url http://127.0.0.1:8200 --timeout 30 --json \
     >"$prepare_log" 2>&1 || true
-  if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
-    || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
+  if ! account_prepare_report_ready "$prepare_log"; then
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi
@@ -2011,10 +2058,9 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
     docker compose exec -T trading-api \
       python scripts/today_real_trade_check.py \
-      --base-url http://127.0.0.1:8200 --timeout 30 \
+      --base-url http://127.0.0.1:8200 --timeout 30 --json \
       >"$prepare_log" 2>&1 || true
-    if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
-      || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
+    if ! account_prepare_report_ready "$prepare_log"; then
       echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
       exit 1
     fi
