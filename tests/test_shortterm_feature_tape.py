@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import math
 from pathlib import Path
 
 import pytest
@@ -71,7 +73,7 @@ def _row(*, session: str, code: str, rs_gap=None) -> dict:
     }
 
 
-def test_feature_tape_is_deterministic_and_preserves_nulls_and_rounding(
+def test_feature_tape_is_deterministic_and_preserves_nulls_and_source_floats(
     tmp_path: Path,
 ) -> None:
     codes = ["000001", "000002"]
@@ -119,8 +121,8 @@ def test_feature_tape_is_deterministic_and_preserves_nulls_and_rounding(
     assert [(row["session"], row["code"]) for row in restored] == [
         (session, code) for session in sessions for code in codes
     ]
-    assert restored[0]["open"] == 100.1235
-    assert restored[0]["close"] == round(100.55555, 4)
+    assert restored[0]["open"] == 100.123456
+    assert restored[0]["close"] == 100.55555
     assert restored[0]["rs_gap"] is None
     assert restored[1]["rs_gap"] == 0.0
     assert restored[0]["trade_setup"] == "pullback"
@@ -364,3 +366,40 @@ def test_feature_tape_accepts_a_streaming_source_identity_without_full_json(
     assert manifest["base_identity"]["source_identity_kind"] == (
         "streaming_feature_source_v1"
     )
+
+
+def test_feature_tape_identity_and_binary_preserve_tiny_and_negative_zero_floats(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    row = _row(session="20260102", code=codes[0], rs_gap=1e-7)
+    row["vol_ratio"] = -0.0
+    meta = _meta(codes)
+    meta[0]["rs_score"] = -0.0
+    destination = tmp_path / "tape"
+
+    manifest = write_feature_tape(
+        destination,
+        base_identity=_identity(codes),
+        codes=codes,
+        symbol_meta=meta,
+        sessions=["20260102"],
+        rows=[row],
+    )
+
+    payload = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
+    identity_payload = payload["manifest_identity_payload"]
+    assert hashlib.sha256(identity_payload.encode("utf-8")).hexdigest() == manifest[
+        "tape_id"
+    ]
+    assert json.loads(identity_payload)["symbol_meta"][0]["rs_score"] == -0.0
+    restored = list(
+        iter_feature_tape_rows(
+            destination,
+            expected_base_identity=_identity(codes),
+            expected_tape_id=manifest["tape_id"],
+        )
+    )[0]
+    assert restored["rs_gap"] == 1e-7
+    assert restored["vol_ratio"] == 0.0
+    assert math.copysign(1.0, restored["vol_ratio"]) == -1.0

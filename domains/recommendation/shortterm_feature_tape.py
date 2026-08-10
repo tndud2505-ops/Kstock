@@ -121,7 +121,7 @@ def _normalized_float(value: Any, *, nullable: bool) -> float | None:
         raise ValueError("feature tape numeric value is invalid") from exc
     if not math.isfinite(number):
         raise ValueError("feature tape numeric value must be finite")
-    return round(number, 4)
+    return number
 
 
 def _validity_bitmap(values: list[float | None]) -> bytes:
@@ -296,7 +296,7 @@ def _column_contract() -> dict[str, Any]:
         "required_float64": list(REQUIRED_FLOAT_COLUMNS),
         "nullable_float64": list(NULLABLE_FLOAT_COLUMNS),
         "null_encoding": "validity-bitmap-lsb-first",
-        "float_rounding": "four_decimal_places_before_binary_encoding",
+        "float_rounding": "none_raw_float64",
         "enum_uint8": {
             column: dict(values) for column, values in ENUM_COLUMNS.items()
         },
@@ -537,7 +537,9 @@ def write_feature_tape(
             "column_contract": _column_contract(),
             "blocks": manifests,
         }
-        manifest["tape_id"] = _sha256(_canonical_json_bytes(manifest))
+        manifest_identity_payload = _canonical_json_bytes(manifest).decode("utf-8")
+        manifest["manifest_identity_payload"] = manifest_identity_payload
+        manifest["tape_id"] = _sha256(manifest_identity_payload.encode("utf-8"))
         manifest_bytes = _canonical_json_bytes(manifest) + b"\n"
         if len(manifest_bytes) > MAX_MANIFEST_BYTES:
             raise ValueError("feature tape manifest exceeds the byte cap")
@@ -699,8 +701,24 @@ def read_feature_tape_manifest(
     if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("feature tape manifest schema is invalid")
     tape_id = str(payload.get("tape_id") or "")
-    body = {key: value for key, value in payload.items() if key != "tape_id"}
-    if tape_id != _sha256(_canonical_json_bytes(body)):
+    identity_payload = payload.get("manifest_identity_payload")
+    body = {
+        key: value
+        for key, value in payload.items()
+        if key not in {"tape_id", "manifest_identity_payload"}
+    }
+    if not isinstance(identity_payload, str) or len(identity_payload.encode("utf-8")) > MAX_MANIFEST_BYTES:
+        raise ValueError("feature tape manifest identity payload is invalid")
+    try:
+        identity_body = json.loads(identity_payload)
+    except json.JSONDecodeError as exc:
+        raise ValueError("feature tape manifest identity payload is invalid") from exc
+    if (
+        not isinstance(identity_body, dict)
+        or identity_body != body
+        or _canonical_json_bytes(identity_body).decode("utf-8") != identity_payload
+        or tape_id != _sha256(identity_payload.encode("utf-8"))
+    ):
         raise ValueError("feature tape manifest identity mismatch")
     if expected_tape_id is not None and tape_id != expected_tape_id:
         raise ValueError("feature tape expected tape identity mismatch")
