@@ -402,6 +402,142 @@ def test_general_builder_exposes_exact_private_allowlist_identity(tmp_path: Path
     client._runtime_lock.release()
 
 
+def test_general_journal_accepts_prior_session_broker_synced_terminal_order(
+    tmp_path: Path,
+) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+    broker_order_no = "0507753"
+    authority_nonce = f"general:{HOST}:{ACCOUNT}"
+    connection = sqlite3.connect(client.order_journal.path)
+    try:
+        connection.execute(
+            """
+            INSERT INTO rest_pilot_order_intents (
+                idempotency_key, payload_hash, authorization_id,
+                authority_nonce, side, code, original_order_no,
+                status, broker_order_no, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)
+            """,
+            (
+                "prior-session-buy",
+                "payload-hash",
+                "authorization-id",
+                authority_nonce,
+                "buy",
+                SYMBOL,
+                "prior-session-buy",
+                broker_order_no,
+                "2026-07-15T14:17:07+09:00",
+                "2026-07-15T14:17:08+09:00",
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    (tmp_path / "cache" / "orders.json").write_text(
+        json.dumps(
+            {
+                "orders": [
+                    {
+                        "account_no": ACCOUNT,
+                        "action": "BUY",
+                        "broker_mode": "real",
+                        "code": SYMBOL,
+                        "fill_pending": False,
+                        "filled_qty": 1,
+                        "order_no": broker_order_no,
+                        "remaining_qty": 0,
+                        "status": "FILLED",
+                        "sync_source": "ka10076",
+                        "ts": "2026-07-15T14:17:08+09:00",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    client.get_open_orders = lambda **_kwargs: (_ for _ in ()).throw(  # type: ignore[method-assign]
+        AssertionError("a broker-synced terminal order must not require a current-session lookup")
+    )
+    client.get_recent_order_history = lambda **_kwargs: (_ for _ in ()).throw(  # type: ignore[method-assign]
+        AssertionError("a broker-synced terminal order must not require a current-session lookup")
+    )
+
+    assert client._journal_unresolved() is False
+
+
+def test_general_journal_rejects_untrusted_local_terminal_claim(tmp_path: Path) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+    broker_order_no = "0507753"
+    authority_nonce = f"general:{HOST}:{ACCOUNT}"
+    connection = sqlite3.connect(client.order_journal.path)
+    try:
+        connection.execute(
+            """
+            INSERT INTO rest_pilot_order_intents (
+                idempotency_key, payload_hash, authorization_id,
+                authority_nonce, side, code, original_order_no,
+                status, broker_order_no, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)
+            """,
+            (
+                "prior-session-buy",
+                "payload-hash",
+                "authorization-id",
+                authority_nonce,
+                "buy",
+                SYMBOL,
+                "prior-session-buy",
+                broker_order_no,
+                "2026-07-15T14:17:07+09:00",
+                "2026-07-15T14:17:08+09:00",
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    (tmp_path / "cache" / "orders.json").write_text(
+        json.dumps(
+            {
+                "orders": [
+                    {
+                        "account_no": ACCOUNT,
+                        "action": "BUY",
+                        "broker_mode": "real",
+                        "code": SYMBOL,
+                        "fill_pending": False,
+                        "filled_qty": 1,
+                        "order_no": broker_order_no,
+                        "remaining_qty": 0,
+                        "status": "FILLED",
+                        "sync_source": "local_fixture",
+                        "ts": "2026-07-15T14:17:08+09:00",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    client.get_open_orders = lambda **_kwargs: []  # type: ignore[method-assign]
+    client.get_recent_order_history = lambda **_kwargs: []  # type: ignore[method-assign]
+
+    assert client._journal_unresolved() is True
+
+
 def test_general_live_builder_rejects_allowlist_fingerprint_mismatch(tmp_path: Path) -> None:
     env = _general_env(tmp_path, live=True)
     env["KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT"] = "0" * 64
