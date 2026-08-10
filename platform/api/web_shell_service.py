@@ -8264,6 +8264,7 @@ class WebShellService:
         backend_status: dict[str, Any] = {}
         with contextlib.suppress(Exception):
             backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+        reconciliation_required = bool(backend_status.get("reconciliation_required"))
         soft_disconnect_active = bool(backend_status.get("soft_disconnect_active"))
         if soft_disconnect_active:
             account_hint = ""
@@ -8371,8 +8372,10 @@ class WebShellService:
         auth_status = "disconnected"
         if connected and server_mode == "simulation":
             auth_status = "simulation"
-        elif connected and financial_ready and resolved_account:
+        elif connected and financial_ready and resolved_account and not reconciliation_required:
             auth_status = "ready"
+        elif connected and reconciliation_required:
+            auth_status = "error"
         elif connected and not password_configured:
             auth_status = "needs_password"
         elif connected and resolved_account:
@@ -8385,6 +8388,8 @@ class WebShellService:
             if isinstance(raw.get("errors"), dict)
             else str(raw.get("error") or "").strip()
         )
+        if reconciliation_required and not last_error:
+            last_error = "Live order journal reconciliation is required."
         payload = {
             "generated_at": raw.get("generated_at") or _now_iso(),
             "auth_status": auth_status,
@@ -8406,6 +8411,7 @@ class WebShellService:
             "runtime_credentials_active": credential_source == "runtime",
             "runtime_credentials_updated_at": getattr(self, "_runtime_credentials_updated_at", None),
             "financial_snapshot_ready": financial_ready,
+            "reconciliation_required": reconciliation_required,
             "last_error": last_error or None,
             "next_step": last_error or None,
         }
@@ -8422,6 +8428,7 @@ class WebShellService:
         payload["account_hint"] = account_hint
         payload["password_configured"] = password_configured
         payload["financial_snapshot_ready"] = financial_ready
+        payload["reconciliation_required"] = reconciliation_required
         payload["last_error"] = last_error or None
         payload["next_step"] = last_error or None
         payload["reason"] = raw.get("reason")
