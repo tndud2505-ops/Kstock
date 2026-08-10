@@ -14,6 +14,7 @@ import json
 import os
 import stat
 import sys
+import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
@@ -42,6 +43,8 @@ DELIVERY_MODE = "r2-feature-tape-preview-v3"
 OBJECT_PREVIEW_PREFIX = "previews/feature-tape"
 PAGES_MIRROR_PREFIX = "data/preview/feature-tape"
 MAX_RELEASE_RECEIPT_BYTES = 512 * 1024
+MAX_PUBLIC_MANIFEST_BYTES = 4 * 1024 * 1024
+PREVIEW_DESCRIPTOR_SCHEMA_VERSION = "simulation-feature-tape-preview-v1"
 RECEIPT_KEYS = frozenset(
     {
         "schema_version",
@@ -285,6 +288,8 @@ def _assert_lexical_path_no_reparse(path: Path, label: str) -> None:
 def _assert_exact_local_tree(root: Path, *, expected_files: set[str]) -> None:
     if _is_link_or_reparse(root) or not root.is_dir():
         raise ValueError("R2 feature-tape local tree root is symbolic or invalid")
+    if _is_link_or_reparse(root) or not root.is_dir():
+        raise ValueError("R2 feature-tape local tree root is symbolic or invalid")
     expected_dirs: set[str] = set()
     for relative in expected_files:
         parts = PurePosixPath(relative).parts[:-1]
@@ -312,6 +317,53 @@ def _assert_exact_local_tree(root: Path, *, expected_files: set[str]) -> None:
             observed_files.add(relative)
     if observed_files != expected_files or observed_dirs != expected_dirs:
         raise ValueError("R2 feature-tape local tree inventory differs from receipt")
+
+
+def _ensure_safe_lexical_directory_chain(
+    root: Path,
+    *,
+    relative_parts: tuple[str, ...],
+) -> Path:
+    current = root
+    for part in relative_parts:
+        current = current / part
+        if os.path.lexists(current):
+            if _is_link_or_reparse(current) or not current.is_dir():
+                raise ValueError(
+                    f"Pages preview directory chain contains a link or non-directory: {current}"
+                )
+        else:
+            try:
+                current.mkdir(exist_ok=False)
+            except FileExistsError:
+                if _is_link_or_reparse(current) or not current.is_dir():
+                    raise ValueError(
+                        "Pages preview directory chain lost a creation race"
+                    )
+        _assert_within(root, current, "Pages preview directory chain")
+    return current
+
+
+def _assert_safe_existing_directory_chain(
+    root: Path,
+    *,
+    relative_parts: tuple[str, ...],
+) -> Path:
+    current = root
+    if _is_link_or_reparse(current) or not current.is_dir():
+        raise ValueError("caller-provided temporary public root is invalid")
+    for part in relative_parts:
+        current = current / part
+        if (
+            not os.path.lexists(current)
+            or _is_link_or_reparse(current)
+            or not current.is_dir()
+        ):
+            raise ValueError(
+                f"Pages preview directory chain contains a link or non-directory: {current}"
+            )
+        _assert_within(root, current, "Pages preview directory chain")
+    return current
 
 
 def _release_identity(
@@ -551,6 +603,82 @@ def _validate_receipt_contract(receipt: Mapping[str, Any]) -> tuple[str, list[di
     return release_id, typed_objects
 
 
+def _write_prepared_payload_objects(
+    prepared: PreparedFeatureTapeRelease,
+    *,
+    descriptors: list[dict[str, Any]],
+    target: Path,
+    destination_field: str,
+    expected_prefix: str,
+) -> None:
+    if len(prepared.objects) != len(descriptors):
+        raise ValueError("prepared R2 feature-tape object inventory is invalid")
+    for prepared_object, descriptor in zip(
+        prepared.objects,
+        descriptors,
+        strict=True,
+    ):
+        if prepared_object.relative_path != descriptor.get("object_key"):
+            raise ValueError("prepared R2 feature-tape object order is unsealed")
+        if (
+            len(prepared_object.content) != descriptor["bytes"]
+            or _sha256(prepared_object.content) != descriptor["sha256"]
+        ):
+            raise ValueError("prepared R2 feature-tape object bytes differ from receipt")
+        destination_path = str(descriptor.get(destination_field) or "")
+        if not destination_path.startswith(expected_prefix):
+            raise ValueError("prepared R2 feature-tape destination path is invalid")
+        relative = destination_path[len(expected_prefix) :]
+        destination = target.joinpath(*_safe_parts(relative, "local preview object path"))
+        _assert_within(target, destination, "local preview object")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as target_file:
+            target_file.write(prepared_object.content)
+
+
+def _validate_materialized_payload(
+    target: Path,
+    *,
+    prepared: PreparedFeatureTapeRelease,
+    descriptors: list[dict[str, Any]],
+    release_id: str,
+) -> set[str]:
+    manifest = read_feature_tape_manifest(
+        target,
+        expected_base_identity=prepared.receipt["base_identity"],
+        expected_simulation_meta=prepared.receipt["simulation_meta"],
+        expected_tape_id=str(prepared.receipt["tape_id"]),
+    )
+    build_receipt = _read_json(
+        target / BUILD_RECEIPT_FILENAME,
+        byte_cap=MAX_RECEIPT_BYTES,
+    )
+    if (
+        build_receipt.get("receipt_id") != prepared.receipt.get("build_receipt_id")
+        or _sha256(_canonical_bytes(_receipt_body(build_receipt)))
+        != build_receipt.get("receipt_id")
+        or _build_evidence(build_receipt) != prepared.receipt.get("build_evidence")
+    ):
+        raise ValueError("prepared feature-tape build receipt evidence is invalid")
+    derived_inventory = _source_inventory_from_directory(
+        target,
+        manifest=manifest,
+        build_receipt=build_receipt,
+    )
+    derived_sources = [row[2] for row in derived_inventory]
+    derived_objects = [
+        _with_release_paths(row, release_id=release_id) for row in derived_sources
+    ]
+    if (
+        prepared.receipt.get("source_objects") != derived_sources
+        or descriptors != derived_objects
+    ):
+        raise ValueError("prepared R2 feature-tape inventory differs from the tape manifest")
+    expected_payload_files = {row[0] for row in derived_inventory}
+    _assert_exact_local_tree(target, expected_files=expected_payload_files)
+    return expected_payload_files
+
+
 def materialize_feature_tape_release(
     prepared: PreparedFeatureTapeRelease,
     release_root: Path,
@@ -580,63 +708,19 @@ def materialize_feature_tape_release(
     # incomplete directory without the receipt, which is intentionally
     # fail-closed and cannot be reused by a later materialization.
     try:
-        expected_by_key = {str(row["object_key"]): row for row in descriptors}
-        if len(expected_by_key) != len(descriptors) or len(prepared.objects) != len(descriptors):
-            raise ValueError("prepared R2 feature-tape object inventory is invalid")
-        for prepared_object in prepared.objects:
-            descriptor = expected_by_key.get(prepared_object.relative_path)
-            if descriptor is None:
-                raise ValueError("prepared R2 feature-tape object is unsealed")
-            if (
-                len(prepared_object.content) != descriptor["bytes"]
-                or _sha256(prepared_object.content) != descriptor["sha256"]
-            ):
-                raise ValueError("prepared R2 feature-tape object bytes differ from receipt")
-            prefix = f"{OBJECT_PREVIEW_PREFIX}/{release_id}/"
-            if not prepared_object.relative_path.startswith(prefix):
-                raise ValueError("prepared R2 feature-tape object key is invalid")
-            relative = prepared_object.relative_path[len(prefix) :]
-            destination = target.joinpath(*_safe_parts(relative, "local release object path"))
-            _assert_within(target, destination, "local release object")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with destination.open("xb") as target_file:
-                target_file.write(prepared_object.content)
-
-        manifest = read_feature_tape_manifest(
+        _write_prepared_payload_objects(
+            prepared,
+            descriptors=descriptors,
+            target=target,
+            destination_field="object_key",
+            expected_prefix=f"{OBJECT_PREVIEW_PREFIX}/{release_id}/",
+        )
+        _validate_materialized_payload(
             target,
-            expected_base_identity=prepared.receipt["base_identity"],
-            expected_simulation_meta=prepared.receipt["simulation_meta"],
-            expected_tape_id=str(prepared.receipt["tape_id"]),
+            prepared=prepared,
+            descriptors=descriptors,
+            release_id=release_id,
         )
-        build_receipt = _read_json(
-            target / BUILD_RECEIPT_FILENAME,
-            byte_cap=MAX_RECEIPT_BYTES,
-        )
-        if (
-            build_receipt.get("receipt_id") != prepared.receipt.get("build_receipt_id")
-            or _sha256(_canonical_bytes(_receipt_body(build_receipt)))
-            != build_receipt.get("receipt_id")
-            or _build_evidence(build_receipt) != prepared.receipt.get("build_evidence")
-        ):
-            raise ValueError("prepared feature-tape build receipt evidence is invalid")
-        derived_inventory = _source_inventory_from_directory(
-            target,
-            manifest=manifest,
-            build_receipt=build_receipt,
-        )
-        derived_sources = [row[2] for row in derived_inventory]
-        derived_objects = [
-            _with_release_paths(row, release_id=release_id) for row in derived_sources
-        ]
-        if (
-            prepared.receipt.get("source_objects") != derived_sources
-            or descriptors != derived_objects
-        ):
-            raise ValueError(
-                "prepared R2 feature-tape inventory differs from the tape manifest"
-            )
-        expected_payload_files = {row[0] for row in derived_inventory}
-        _assert_exact_local_tree(target, expected_files=expected_payload_files)
 
         # The release receipt is deliberately the final file written.
         if _is_link_or_reparse(target) or not target.is_dir():
@@ -646,6 +730,201 @@ def materialize_feature_tape_release(
     except Exception:
         # Do not clean the reserved target. Its absent receipt is durable
         # evidence of an incomplete attempt and future runs fail closed.
+        raise
+    return receipt_path
+
+
+def build_feature_tape_preview_manifest_descriptor(
+    receipt: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Build a pure, research-only public-manifest descriptor."""
+
+    _, objects = _validate_receipt_contract(receipt)
+    canonical_receipt = _canonical_bytes(receipt, trailing_newline=True)
+    descriptor = {
+        "schema_version": PREVIEW_DESCRIPTOR_SCHEMA_VERSION,
+        "delivery": receipt["delivery"],
+        "authority_contract": "public_preview_research_only",
+        "preview_only": True,
+        "activation_allowed": False,
+        "runtime_connected": False,
+        "release_id": receipt["release_id"],
+        "release_digest": receipt["release_digest"],
+        "receipt_id": receipt["receipt_id"],
+        "tape_id": receipt["tape_id"],
+        "build_receipt_id": receipt["build_receipt_id"],
+        "base_identity": receipt["base_identity"],
+        "simulation_meta": receipt["simulation_meta"],
+        "build_evidence": receipt["build_evidence"],
+        "receipt": {
+            "object_key": receipt["receipt_object_key"],
+            "pages_mirror_path": receipt["receipt_pages_mirror_path"],
+            "bytes": len(canonical_receipt),
+            "sha256": _sha256(canonical_receipt),
+        },
+        "objects": objects,
+        "publication_order": receipt["publication_order"],
+    }
+    # Canonical round-trip provides a detached JSON value and rejects aliases.
+    return json.loads(_canonical_bytes(descriptor).decode("utf-8"))
+
+
+def _read_temporary_public_manifest(path: Path) -> dict[str, Any]:
+    path = Path(path)
+    payload = _read_regular_file(
+        path,
+        byte_cap=MAX_PUBLIC_MANIFEST_BYTES,
+        label="caller-provided temporary public manifest",
+    )
+    try:
+        parsed = json.loads(payload.decode("utf-8-sig"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("caller-provided temporary public manifest is invalid") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("caller-provided temporary public manifest must be an object")
+    return parsed
+
+
+def _atomic_write_temporary_public_manifest(path: Path, payload: Mapping[str, Any]) -> None:
+    path = Path(path)
+    if path.is_symlink() or _is_link_or_reparse(path):
+        raise ValueError("caller-provided temporary public manifest must not be a link")
+    temporary = path.with_name(f".{path.name}.feature-tape-preview-{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary.open("xb") as target:
+            target.write(_canonical_bytes(payload, trailing_newline=True))
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def attach_feature_tape_preview_to_temporary_manifest(
+    *,
+    temporary_manifest_path: Path,
+    receipt: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Atomically attach only `simulation_feature_tape_preview` to a temp manifest."""
+
+    manifest = _read_temporary_public_manifest(temporary_manifest_path)
+    descriptor = build_feature_tape_preview_manifest_descriptor(receipt)
+    existing = manifest.get("simulation_feature_tape_preview")
+    if existing is not None:
+        if existing != descriptor:
+            raise ValueError("temporary manifest feature-tape preview already differs")
+        return manifest
+    preserved = _canonical_bytes(manifest)
+    updated = {**manifest, "simulation_feature_tape_preview": descriptor}
+    without_preview = {
+        key: value
+        for key, value in updated.items()
+        if key != "simulation_feature_tape_preview"
+    }
+    if _canonical_bytes(without_preview) != preserved:
+        raise ValueError("temporary manifest existing fields changed during preview attach")
+    _atomic_write_temporary_public_manifest(temporary_manifest_path, updated)
+    return updated
+
+
+def remove_feature_tape_preview_from_temporary_manifest(
+    *,
+    temporary_manifest_path: Path,
+    expected_receipt_id: str,
+) -> dict[str, Any]:
+    """Rollback only the separately attached preview field."""
+
+    manifest = _read_temporary_public_manifest(temporary_manifest_path)
+    existing = manifest.get("simulation_feature_tape_preview")
+    if existing is None:
+        return manifest
+    if (
+        not isinstance(existing, Mapping)
+        or existing.get("receipt_id") != _required_sha256(
+            expected_receipt_id,
+            "expected preview receipt_id",
+        )
+    ):
+        raise ValueError("temporary manifest feature-tape preview rollback pin mismatch")
+    restored = {
+        key: value
+        for key, value in manifest.items()
+        if key != "simulation_feature_tape_preview"
+    }
+    _atomic_write_temporary_public_manifest(temporary_manifest_path, restored)
+    return restored
+
+
+def materialize_feature_tape_pages_mirror(
+    prepared: PreparedFeatureTapeRelease,
+    *,
+    temporary_public_root: Path,
+) -> Path:
+    """Create a caller-scoped Pages mirror; never writes to a default public path."""
+
+    release_id, descriptors = _validate_receipt_contract(prepared.receipt)
+    public_root = Path(temporary_public_root)
+    if (
+        not public_root.is_dir()
+        or public_root.is_symlink()
+        or _is_link_or_reparse(public_root)
+    ):
+        raise ValueError("caller-provided temporary public root is invalid")
+    public_root = public_root.resolve()
+    preview_parts = ("data", "preview", "feature-tape")
+    preview_root = _ensure_safe_lexical_directory_chain(
+        public_root,
+        relative_parts=preview_parts,
+    )
+    target = preview_root / release_id
+    _assert_safe_existing_directory_chain(
+        public_root,
+        relative_parts=preview_parts,
+    )
+    try:
+        target.mkdir(exist_ok=False)
+    except FileExistsError as exc:
+        raise ValueError("Pages feature-tape preview destination already exists") from exc
+    _assert_safe_existing_directory_chain(
+        public_root,
+        relative_parts=(*preview_parts, release_id),
+    )
+    receipt_path = target / RELEASE_RECEIPT_FILENAME
+    try:
+        _assert_safe_existing_directory_chain(
+            public_root,
+            relative_parts=(*preview_parts, release_id),
+        )
+        _write_prepared_payload_objects(
+            prepared,
+            descriptors=descriptors,
+            target=target,
+            destination_field="pages_mirror_path",
+            expected_prefix=f"{PAGES_MIRROR_PREFIX}/{release_id}/",
+        )
+        expected_payload_files = _validate_materialized_payload(
+            target,
+            prepared=prepared,
+            descriptors=descriptors,
+            release_id=release_id,
+        )
+        # Recheck the complete lexical chain, including the reserved target,
+        # immediately before publishing the receipt-last completion marker.
+        _assert_safe_existing_directory_chain(
+            public_root,
+            relative_parts=(*preview_parts, release_id),
+        )
+        with receipt_path.open("xb") as receipt_file:
+            receipt_file.write(_canonical_bytes(prepared.receipt, trailing_newline=True))
+        _assert_exact_local_tree(
+            target,
+            expected_files={*expected_payload_files, RELEASE_RECEIPT_FILENAME},
+        )
+    except Exception:
+        # Keep an incomplete, receipt-less reservation fail-closed.
         raise
     return receipt_path
 
@@ -829,11 +1108,16 @@ if __name__ == "__main__":
 
 __all__ = [
     "DELIVERY_MODE",
+    "PREVIEW_DESCRIPTOR_SCHEMA_VERSION",
     "PreparedFeatureTapeRelease",
     "PreparedObject",
     "RELEASE_SCHEMA_VERSION",
+    "attach_feature_tape_preview_to_temporary_manifest",
+    "build_feature_tape_preview_manifest_descriptor",
+    "materialize_feature_tape_pages_mirror",
     "materialize_feature_tape_release",
     "prepare_feature_tape_release",
     "preview_publication_plan",
+    "remove_feature_tape_preview_from_temporary_manifest",
     "verify_local_feature_tape_release",
 ]
