@@ -5,11 +5,26 @@ import json
 import math
 import re
 from copy import deepcopy
+from datetime import datetime
 from typing import Any, Iterable, Mapping
 
 
 SHADOW_UNIVERSE_SCHEMA_VERSION = "shadow-common-equity-universe-v1"
+OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION = (
+    "shadow-universe-official-source-receipt-v1"
+)
 LEGACY_CLASSIFICATION_SCHEMA_VERSION = "legacy-common-equity-evidence-v1"
+ACTIVE_CLASSIFICATION_SCHEMA_VERSION = "active-common-equity-evidence-v1"
+PINNED_ACTIVE_CODE_COUNT = 946
+PINNED_ACTIVE_MEMBERSHIP_FINGERPRINT = (
+    "8717408914d8d3765c8d689c8d950821bb9d2a422eafc708c8e5c266c820022a"
+)
+PINNED_ACTIVE_SOURCE_RAW_SHA256 = (
+    "5cf2a781e75cfcb7af92a6f56266eddb744a8a533c231123f0ebefdfc6e64acd"
+)
+PINNED_ACTIVE_ARTIFACT_FINGERPRINT = (
+    "71fcd9d164de2a780eaa451f4c53f2ef2f95c9812e0eb79aebc71b0cce1af80f"
+)
 PINNED_LEGACY_CODE_COUNT = 1_058
 PINNED_LEGACY_MEMBERSHIP_FINGERPRINT = (
     "4526dc96f8cd78f766e5e08857713c1257adc81467ffa30ed8dca45793a45a6f"
@@ -22,6 +37,7 @@ PINNED_LEGACY_ARTIFACT_FINGERPRINT = (
 )
 DEFAULT_TARGET_COUNT = 2_000
 MINIMUM_HISTORY_SESSIONS = 252
+MAX_OFFICIAL_SOURCE_LAG_DAYS = 7
 ALLOWED_MARKETS = frozenset({"KOSPI", "KOSDAQ"})
 COMMON_SECURITY_TYPE = "common_stock"
 EXCLUSION_FLAGS = (
@@ -100,16 +116,117 @@ def _source_receipt(
     expected_provider: str,
 ) -> dict[str, Any]:
     receipt = dict(source)
+    if receipt.get("schema_version") != OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION:
+        raise ValueError(f"shadow universe {label} receipt schema is invalid")
     if str(receipt.get("provider") or "") != expected_provider:
         raise ValueError(f"shadow universe {label} provider is invalid")
-    if not re.fullmatch(r"[0-9]{8}", str(receipt.get("as_of") or "")):
+    as_of = str(receipt.get("as_of") or "")
+    try:
+        datetime.strptime(as_of, "%Y%m%d")
+    except ValueError as exc:
+        raise ValueError(f"shadow universe {label} as_of is invalid") from exc
+    if not re.fullmatch(r"[0-9]{8}", as_of):
         raise ValueError(f"shadow universe {label} as_of is invalid")
     sha256 = str(receipt.get("raw_sha256") or "")
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise ValueError(f"shadow universe {label} raw_sha256 is invalid")
     if int(receipt.get("raw_row_count") or 0) < 1:
         raise ValueError(f"shadow universe {label} raw_row_count is invalid")
+    normalized_sha256 = str(receipt.get("normalized_rows_sha256") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", normalized_sha256):
+        raise ValueError(
+            f"shadow universe {label} normalized_rows_sha256 is invalid"
+        )
     return receipt
+
+
+def _verify_source_binding(
+    receipt: Mapping[str, Any],
+    rows: Mapping[str, Mapping[str, Any]],
+    *,
+    label: str,
+) -> str:
+    normalized_sha256 = _fingerprint([rows[code] for code in sorted(rows)])
+    if receipt.get("normalized_rows_sha256") != normalized_sha256:
+        raise ValueError(
+            f"shadow universe {label} normalized rows fingerprint mismatch"
+        )
+    return normalized_sha256
+
+
+def _verify_raw_source_binding(
+    receipt: Mapping[str, Any],
+    rows: list[Mapping[str, Any]],
+    *,
+    label: str,
+) -> None:
+    if receipt.get("raw_sha256") != _fingerprint(rows):
+        raise ValueError(f"shadow universe {label} raw rows fingerprint mismatch")
+
+
+def verify_active_common_equity_evidence(
+    evidence: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if evidence is None:
+        return {
+            "schema_version": ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+            "codes": [],
+            "code_count": 0,
+            "membership_fingerprint": _membership_fingerprint([]),
+            "source_raw_sha256": None,
+            "artifact_fingerprint": None,
+            "research_only": True,
+            "live_authority": False,
+            "activation_allowed": False,
+        }
+    payload = deepcopy(dict(evidence))
+    if payload.get("schema_version") != ACTIVE_CLASSIFICATION_SCHEMA_VERSION:
+        raise ValueError("active classification evidence schema is invalid")
+    if (
+        payload.get("research_only") is not True
+        or payload.get("live_authority") is not False
+        or payload.get("activation_allowed") is not False
+        or payload.get("listing_type") != "common_equity"
+    ):
+        raise ValueError("active classification evidence authority is invalid")
+    codes = [_code(value) for value in payload.get("codes") or []]
+    if (
+        not codes
+        or codes != sorted(set(codes))
+        or int(payload.get("code_count") or 0) != len(codes)
+        or len(codes) != PINNED_ACTIVE_CODE_COUNT
+        or payload.get("membership_fingerprint") != _membership_fingerprint(codes)
+        or payload.get("membership_fingerprint")
+        != PINNED_ACTIVE_MEMBERSHIP_FINGERPRINT
+        or payload.get("source_raw_sha256") != PINNED_ACTIVE_SOURCE_RAW_SHA256
+    ):
+        raise ValueError("active classification evidence membership is invalid")
+    expected_fingerprint = str(payload.pop("artifact_fingerprint", ""))
+    if expected_fingerprint != _fingerprint(payload):
+        raise ValueError("active classification evidence fingerprint mismatch")
+    if expected_fingerprint != PINNED_ACTIVE_ARTIFACT_FINGERPRINT:
+        raise ValueError("active classification evidence is not the pinned artifact")
+    payload["artifact_fingerprint"] = expected_fingerprint
+    return payload
+
+
+def build_pinned_active_common_equity_evidence(
+    *, codes: Iterable[str], source_bytes: bytes
+) -> dict[str, Any]:
+    normalized_codes = sorted(_code(value) for value in codes)
+    payload = {
+        "schema_version": ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+        "codes": normalized_codes,
+        "code_count": len(normalized_codes),
+        "membership_fingerprint": _membership_fingerprint(normalized_codes),
+        "source_raw_sha256": hashlib.sha256(source_bytes).hexdigest(),
+        "listing_type": "common_equity",
+        "research_only": True,
+        "live_authority": False,
+        "activation_allowed": False,
+    }
+    payload["artifact_fingerprint"] = _fingerprint(payload)
+    return verify_active_common_equity_evidence(payload)
 
 
 def verify_legacy_common_equity_evidence(
@@ -161,6 +278,7 @@ def _classification(
     row: Mapping[str, Any],
     *,
     code: str,
+    active_common_codes: set[str],
     legacy_common_codes: set[str],
 ) -> tuple[str | None, str | None]:
     market = str(row.get("market") or "").upper()
@@ -177,6 +295,8 @@ def _classification(
         return None, "current_structured_official"
     if security_type and security_type != COMMON_SECURITY_TYPE:
         return "security_type_not_common_stock", None
+    if code in active_common_codes:
+        return None, "active_common_equity_evidence"
     if code in legacy_common_codes:
         return None, "legacy_common_equity_evidence"
     return "classification_ambiguous", None
@@ -193,6 +313,7 @@ def build_shadow_universe(
     history_source: Mapping[str, Any],
     selection_session: str,
     explicit_exclusion_codes: Iterable[str] = (),
+    active_common_equity_evidence: Mapping[str, Any] | None = None,
     legacy_common_equity_evidence: Mapping[str, Any] | None = None,
     target_count: int = DEFAULT_TARGET_COUNT,
     minimum_history_sessions: int = MINIMUM_HISTORY_SESSIONS,
@@ -205,6 +326,13 @@ def build_shadow_universe(
         raise ValueError("shadow universe history requirement cannot be below 252")
     if not re.fullmatch(r"[0-9]{8}", selection_session):
         raise ValueError("shadow universe selection_session is invalid")
+    try:
+        selection_date = datetime.strptime(selection_session, "%Y%m%d").date()
+    except ValueError as exc:
+        raise ValueError("shadow universe selection_session is invalid") from exc
+    raw_kiwoom_rows = list(kiwoom_rows)
+    raw_krx_rows = list(krx_rows)
+    raw_history_rows = list(history_rows)
     kiwoom_receipt = _source_receipt(
         kiwoom_source,
         label="kiwoom source",
@@ -222,17 +350,47 @@ def build_shadow_universe(
     )
     if kiwoom_receipt["as_of"] != krx_receipt["as_of"]:
         raise ValueError("shadow universe official source as_of dates do not match")
+    official_date = datetime.strptime(kiwoom_receipt["as_of"], "%Y%m%d").date()
+    official_lag_days = (official_date - selection_date).days
+    if official_lag_days < 0 or official_lag_days > MAX_OFFICIAL_SOURCE_LAG_DAYS:
+        raise ValueError(
+            "shadow universe official source is not fresh for selection_session"
+        )
     if history_receipt["as_of"] != selection_session:
         raise ValueError("shadow universe history source is not sealed to selection_session")
-    kiwoom = _source_rows(kiwoom_rows, source="kiwoom")
-    krx = _source_rows(krx_rows, source="krx")
-    history = _source_rows(history_rows, source="history")
+    _verify_raw_source_binding(
+        kiwoom_receipt, raw_kiwoom_rows, label="kiwoom source"
+    )
+    _verify_raw_source_binding(krx_receipt, raw_krx_rows, label="krx source")
+    _verify_raw_source_binding(
+        history_receipt, raw_history_rows, label="history source"
+    )
+    kiwoom = _source_rows(raw_kiwoom_rows, source="kiwoom")
+    krx = _source_rows(raw_krx_rows, source="krx")
+    history = _source_rows(raw_history_rows, source="history")
     if int(kiwoom_receipt["raw_row_count"]) != len(kiwoom) or int(
         krx_receipt["raw_row_count"]
     ) != len(krx) or int(history_receipt["raw_row_count"]) != len(history):
         raise ValueError("shadow universe source receipt row count mismatch")
+    kiwoom_normalized_sha256 = _verify_source_binding(
+        kiwoom_receipt, kiwoom, label="kiwoom source"
+    )
+    krx_normalized_sha256 = _verify_source_binding(
+        krx_receipt, krx, label="krx source"
+    )
+    history_normalized_sha256 = _verify_source_binding(
+        history_receipt, history, label="history source"
+    )
     active = {_code(value) for value in active_codes}
     explicit_exclusions = {_code(value) for value in explicit_exclusion_codes}
+    active_evidence = verify_active_common_equity_evidence(
+        active_common_equity_evidence
+    )
+    active_common_codes = {
+        _code(value) for value in active_evidence.get("codes") or []
+    }
+    if active_common_codes and active != active_common_codes:
+        raise ValueError("active anchor membership does not match pinned evidence")
     legacy_evidence = verify_legacy_common_equity_evidence(
         legacy_common_equity_evidence
     )
@@ -247,9 +405,12 @@ def build_shadow_universe(
         excluded_counts[reason] = excluded_counts.get(reason, 0) + 1
         excluded_rows.append({"code": code, "reason": reason})
 
-    for code in sorted((set(kiwoom) | set(krx) | legacy_common_codes) - set(intersection)):
+    trusted_common_codes = active_common_codes | legacy_common_codes
+    for code in sorted((set(kiwoom) | set(krx) | trusted_common_codes) - set(intersection)):
         if code in legacy_common_codes and code not in kiwoom and code not in krx:
             reason = "legacy_missing_from_current_official_sources"
+        elif code in active_common_codes and code not in kiwoom and code not in krx:
+            reason = "active_missing_from_current_official_sources"
         elif code not in kiwoom:
             reason = "missing_from_kiwoom_source"
         else:
@@ -262,6 +423,7 @@ def build_shadow_universe(
         reason, classification_source = _classification(
             krx_row,
             code=code,
+            active_common_codes=active_common_codes,
             legacy_common_codes=legacy_common_codes,
         )
         if reason is None and code in explicit_exclusions:
@@ -354,6 +516,7 @@ def build_shadow_universe(
         "research_only": True,
         "live_authority": False,
         "activation_allowed": False,
+        "orders_authorized": False,
         "point_in_time_membership": False,
         "target_count": target,
         "actual_count": len(selected_codes),
@@ -365,21 +528,27 @@ def build_shadow_universe(
         "sources": {
             "kiwoom": {
                 **kiwoom_receipt,
-                "normalized_rows_sha256": _fingerprint(
-                    [kiwoom[code] for code in sorted(kiwoom)]
-                ),
+                "normalized_rows_sha256": kiwoom_normalized_sha256,
             },
             "krx": {
                 **krx_receipt,
-                "normalized_rows_sha256": _fingerprint(
-                    [krx[code] for code in sorted(krx)]
-                ),
+                "normalized_rows_sha256": krx_normalized_sha256,
             },
             "history": {
                 **history_receipt,
-                "normalized_rows_sha256": _fingerprint(
-                    [history[code] for code in sorted(history)]
+                "normalized_rows_sha256": history_normalized_sha256,
+            },
+            "active_common_equity": {
+                "schema_version": active_evidence["schema_version"],
+                "code_count": int(active_evidence.get("code_count") or 0),
+                "membership_fingerprint": active_evidence[
+                    "membership_fingerprint"
+                ],
+                "source_raw_sha256": active_evidence.get("source_raw_sha256"),
+                "artifact_fingerprint": active_evidence.get(
+                    "artifact_fingerprint"
                 ),
+                "classification_only": True,
             },
             "legacy_common_equity": {
                 "schema_version": legacy_evidence["schema_version"],
@@ -395,6 +564,11 @@ def build_shadow_universe(
             },
         },
         "selection_policy": {
+            "source_receipt_rows_binding_verified": True,
+            "maximum_safe_eligible_below_target_allowed": True,
+            "classification_ambiguous_excluded": True,
+            "active_classification_evidence_pinned": bool(active_common_codes),
+            "legacy_classification_evidence_pinned": bool(legacy_common_codes),
             "official_intersection_required": True,
             "security_type": COMMON_SECURITY_TYPE,
             "allowed_markets": sorted(ALLOWED_MARKETS),
@@ -457,6 +631,7 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
         payload.get("research_only") is not True
         or payload.get("live_authority") is not False
         or payload.get("activation_allowed") is not False
+        or payload.get("orders_authorized") is not False
         or payload.get("point_in_time_membership") is not False
     ):
         raise ValueError("shadow universe authority boundary is invalid")
@@ -482,6 +657,7 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
     rows = payload.get("rows")
     allowed_sources = {
         "current_structured_official",
+        "active_common_equity_evidence",
         "legacy_common_equity_evidence",
     }
     if (
@@ -521,11 +697,88 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
     if payload.get("excluded_counts") != dict(sorted(expected_excluded_counts.items())):
         raise ValueError("shadow universe exclusion counts are invalid")
     sources = payload.get("sources")
-    legacy_source = (
-        sources.get("legacy_common_equity")
-        if isinstance(sources, Mapping)
-        else None
+    if not isinstance(sources, Mapping):
+        raise ValueError("shadow universe official source receipts are invalid")
+    kiwoom_source = _source_receipt(
+        sources.get("kiwoom") or {}, label="kiwoom source", expected_provider="kiwoom"
     )
+    krx_source = _source_receipt(
+        sources.get("krx") or {}, label="krx source", expected_provider="krx"
+    )
+    history_source = _source_receipt(
+        sources.get("history") or {},
+        label="history source",
+        expected_provider="kiwoom_daily",
+    )
+    selection_session = str(payload.get("selection_session") or "")
+    try:
+        selection_date = datetime.strptime(selection_session, "%Y%m%d").date()
+        official_date = datetime.strptime(kiwoom_source["as_of"], "%Y%m%d").date()
+    except ValueError as exc:
+        raise ValueError("shadow universe source dates are invalid") from exc
+    counts = payload.get("counts")
+    policy = payload.get("selection_policy")
+    official_lag_days = (official_date - selection_date).days
+    if (
+        kiwoom_source["as_of"] != krx_source["as_of"]
+        or payload.get("as_of") != kiwoom_source["as_of"]
+        or history_source["as_of"] != selection_session
+        or official_lag_days < 0
+        or official_lag_days > MAX_OFFICIAL_SOURCE_LAG_DAYS
+        or not isinstance(counts, Mapping)
+        or int(kiwoom_source["raw_row_count"]) != int(counts.get("kiwoom") or 0)
+        or int(krx_source["raw_row_count"]) != int(counts.get("krx") or 0)
+        or int(history_source["raw_row_count"]) != int(counts.get("history") or 0)
+        or not isinstance(policy, Mapping)
+        or policy.get("source_receipt_rows_binding_verified") is not True
+        or policy.get("maximum_safe_eligible_below_target_allowed") is not True
+        or policy.get("classification_ambiguous_excluded") is not True
+    ):
+        raise ValueError("shadow universe official source receipts are invalid")
+    active_source = sources.get("active_common_equity")
+    if not isinstance(active_source, Mapping) or active_source != {
+        "schema_version": ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+        "code_count": int(active_source.get("code_count") or 0),
+        "membership_fingerprint": active_source.get("membership_fingerprint"),
+        "source_raw_sha256": active_source.get("source_raw_sha256"),
+        "artifact_fingerprint": active_source.get("artifact_fingerprint"),
+        "classification_only": True,
+    }:
+        raise ValueError("shadow universe active source receipt is invalid")
+    if int(active_source.get("code_count") or 0) not in {
+        0,
+        PINNED_ACTIVE_CODE_COUNT,
+    }:
+        raise ValueError("shadow universe active source count is invalid")
+    if int(active_source.get("code_count") or 0) == PINNED_ACTIVE_CODE_COUNT and (
+        active_source.get("membership_fingerprint")
+        != PINNED_ACTIVE_MEMBERSHIP_FINGERPRINT
+        or active_source.get("source_raw_sha256")
+        != PINNED_ACTIVE_SOURCE_RAW_SHA256
+        or active_source.get("artifact_fingerprint")
+        != PINNED_ACTIVE_ARTIFACT_FINGERPRINT
+    ):
+        raise ValueError("shadow universe active source is not pinned")
+    active_selected = any(
+        row.get("classification_source") == "active_common_equity_evidence"
+        for row in rows
+    )
+    if int(active_source.get("code_count") or 0) == 0:
+        if active_selected or active_source != {
+            "schema_version": ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+            "code_count": 0,
+            "membership_fingerprint": _membership_fingerprint([]),
+            "source_raw_sha256": None,
+            "artifact_fingerprint": None,
+            "classification_only": True,
+        }:
+            raise ValueError("shadow universe active classification is unsealed")
+    if policy.get("active_classification_evidence_pinned") is not (
+        int(active_source.get("code_count") or 0) == PINNED_ACTIVE_CODE_COUNT
+    ):
+        raise ValueError("shadow universe active classification policy is invalid")
+
+    legacy_source = sources.get("legacy_common_equity")
     if not isinstance(legacy_source, Mapping) or legacy_source != {
         "schema_version": LEGACY_CLASSIFICATION_SCHEMA_VERSION,
         "code_count": int(legacy_source.get("code_count") or 0),
@@ -563,6 +816,27 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
             "classification_only": True,
         }:
             raise ValueError("shadow universe legacy classification is unsealed")
+    if policy.get("legacy_classification_evidence_pinned") is not (
+        int(legacy_source.get("code_count") or 0) == PINNED_LEGACY_CODE_COUNT
+    ):
+        raise ValueError("shadow universe legacy classification policy is invalid")
+    declared_classification_counts = payload.get("classification_source_counts")
+    selected_classification_counts: dict[str, int] = {}
+    for row in rows:
+        source = str(row["classification_source"])
+        selected_classification_counts[source] = (
+            selected_classification_counts.get(source, 0) + 1
+        )
+    if (
+        not isinstance(declared_classification_counts, Mapping)
+        or sum(int(value) for value in declared_classification_counts.values())
+        != int(counts.get("eligible") or 0)
+        or any(
+            int(declared_classification_counts.get(source) or 0) < count
+            for source, count in selected_classification_counts.items()
+        )
+    ):
+        raise ValueError("shadow universe classification counts are invalid")
     blockers = list(payload.get("blockers") or [])
     if (len(codes) < target_count) is not ("target_count_not_reached" in blockers):
         raise ValueError("shadow universe shortfall blocker is invalid")
@@ -570,11 +844,16 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
 
 
 __all__ = [
+    "ACTIVE_CLASSIFICATION_SCHEMA_VERSION",
     "DEFAULT_TARGET_COUNT",
     "EXCLUSION_FLAGS",
+    "MAX_OFFICIAL_SOURCE_LAG_DAYS",
     "MINIMUM_HISTORY_SESSIONS",
+    "OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION",
     "SHADOW_UNIVERSE_SCHEMA_VERSION",
+    "build_pinned_active_common_equity_evidence",
     "build_shadow_universe",
+    "verify_active_common_equity_evidence",
     "verify_legacy_common_equity_evidence",
     "verify_shadow_universe",
 ]

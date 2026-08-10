@@ -2,10 +2,10 @@
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-10",
   "last_run_status": "operator_canary_staged_actual946_report_ready_activation_pending",
-  "review_run_count": 30,
+  "review_run_count": 31,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
-    "premarket": "The Sunday 07:00 outer-weight harness remains shadow-only. The user-approved Sunday 21:00 internal canary searches the exact 946-symbol outer/RS/quality space in a credential-stripped child, rejects below 512 MiB host availability, above 700 MiB RSS, after two hours, on evidence/profile mismatch, or above 20% absolute drawdown. Weak development folds may open sealed OOS only in this explicit canary lane; the ordinary shadow path remains unopened. A fresh accepted report is prepared at 08:20 with maximum positions 4 and maximum new BUYs 1 per day/cycle; otherwise the complete checked-in 33.3/33.3/33.4 fallback is used. Negative or baseline-losing research evidence is allowed only by the recorded 2026-08-10 operator approval. Filled-order costs update a non-decreasing 40 bps evaluation floor after close and never alter broker order prices. Parameter application grants no broker or order authority.",
+    "premarket": "The Sunday 07:00 outer-weight harness remains shadow-only. The user-approved Sunday 21:00 internal canary searches the exact 946-symbol outer/RS/quality space in a credential-stripped child, rejects below 512 MiB host availability, above 700 MiB RSS, after two hours, on evidence/profile mismatch, or above 20% absolute drawdown. Weak development folds may open sealed OOS only in this explicit canary lane; the ordinary shadow path remains unopened. A fresh accepted report is prepared at 08:20 with maximum positions 4 and maximum new BUYs 1 per day/cycle; otherwise the complete checked-in 33.3/33.3/33.4 fallback is used. Negative or baseline-losing research evidence is allowed only by the recorded 2026-08-10 operator approval. Filled-order costs update a non-decreasing 40 bps evaluation floor after close and never alter broker order prices. A disconnected research-only path now supports bounded pattern-component replay and storage-partitioned global simulation, but it has no scheduler or runtime consumer. Parameter application grants no broker or order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "Shared allocation parameters remain at checked-in defaults under the active outer-weight-only search. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
@@ -13,6 +13,8 @@
   },
   "active_review_task": "At the next 08:20 KST event, verify exact application of the ready 55/15/30, RS 75/25, quality 15/25/35/25 canary with four-position and one-new-BUY limits, then require the 08:30 staged-activation audit to prove fresh account/anomaly/profile consumer parity before releasing any brake. Continue recording actual fills without manufacturing an order.",
   "completed_review_tasks": [
+    "Implemented a bounded research-only Python evaluator for one global TOP-N and one portfolio across up to three storage partitions. One-, two-, and three-partition results match the full-base oracle; a synthetic 2,000-symbol/63-session run stayed near 82.7 MiB sampled working set, but fresh official membership, PIT evidence, AWS capacity, and browser/mobile gates remain missing, so production stays at 946 symbols.",
+    "Added a research-only feature-tape set that merges up to three 1,000-symbol storage partitions before one global TOP-N and portfolio replay, plus bounded exact pattern-component shadow search. It remains disconnected from the public manifest, scheduler, runtime profile, broker, and orders.",
     "Implemented and staged the explicitly user-approved 946-symbol internal-weight canary and conservative fill-cost learner. The production sealed run selected outer 55/15/30, RS 75/25, quality 15/25/35/25; OOS returned +2.410142% with -2.503077% MDD versus baseline +2.428596%/-1.725182%, so runtime is bounded to four positions and one new BUY per day/cycle with automatic fallback and no parameter-derived order authority.",
     "Activated exact 7dd66d3a with the checked-in 33.3/33.3/33.4 fallback after reissuing the existing account/profile path under all BUY brakes. All five services are healthy, both engines are RUNNING, three positions and zero pending orders are synchronized, all brakes are released, and the live cycle has 81 candidates but zero actionable signals; 104700 is blocked only because its live price is above the no-chase entry ceiling.",
     "Recovered the August 10 AWS engine by fixing wrapped Kiwoom 8005 detection, one-time read retry, semantic account readiness, and staged-activation scheduler observation. Deployed exact 26088fee across five healthy services, activated three monitored positions, retained zero pending and zero today orders, and released all deployment brakes only after strict live audit.",
@@ -59,6 +61,7 @@
     "kiwom-trading-review-agent"
   ],
   "watch_items_for_next_session": [
+    "The current official-source maximum-safe shadow membership is 1,985, not 2,000. AWS synthetic 2,000 capacity and desktop Chrome mobile-emulation gates passed, but PIT membership and physical low-memory Android evidence still block production activation; partition returns must never be added or averaged.",
     "Verify the Sunday internal child starts only after capacity preflight, inherits no broker/R2/Pages credentials, remains below 700 MiB RSS, and writes one fresh immutable-identity report.",
     "Verify Monday 08:20 applies the exact internal canary only when the report is under eight days old and all runtime semantics pass; otherwise require complete 33.3/33.3/33.4 fallback.",
     "Keep 2,000 symbols blocked on the 2 GiB host and treat filled-order cost learning as evaluation-only with a non-decreasing 40 bps floor.",
@@ -74,6 +77,11 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-08-10",
+      "summary": "Collected fresh Kiwoom/KIND sources and 252-session history into a sealed 1,985-symbol current-membership shadow artifact. An isolated AWS 2,000x252x7 batch peaked at 138,256,384 bytes RSS in 138.227s; installed Chrome mobile emulation completed 2,000x1y twice in 8.1-8.3s with identical hashes and latest-wins cancellation. Production remains 946 because this is not PIT evidence or a physical low-memory Android test.",
+      "review_path": "docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md"
+    },
     {
       "date": "2026-08-10",
       "summary": "Staged and production-validated the operator-approved 946-symbol internal canary. Exact AWS bridge 1d144a8a runs five healthy braked services; the full server worker peaked at 640.68 MiB and produced auto_live_ready. OOS selected outer 55/15/30, RS 75/25, quality 15/25/35/25 with +2.410142% return/-2.503077% MDD, still worse than baseline. Next-session profile application and staged activation remain pending.",
@@ -137,13 +145,13 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-10.md",
-    "last_entry": "Staged exact AWS bridge 1d144a8a with the bounded 946-symbol internal-weight canary; full server research returned auto_live_ready at 640.68 MiB peak RSS, while next-session profile application and activation remain pending behind both BUY brakes."
+    "last_entry": "Fresh Kiwoom/KIND collection produced a sealed maximum-safe 1,985-symbol current-membership shadow list. Isolated AWS 2,000x252x7 and installed Chrome mobile-emulation capacity passed; PIT membership and physical low-memory Android evidence keep production at 946 symbols."
   },
   "critic_verification": {
-    "last_task_answered": "Automate internal weights and fill-cost learning within the current server capacity, apply the unproven result as a bounded live canary, and keep 2,000 symbols blocked until capacity is real.",
-    "last_critique": "The production 946 canary is mechanically valid and has positive sealed OOS return, but candidate return, drawdown, and objective all trail baseline. Four-position and one-new-BUY limits, resource gates, exact fingerprints, ordinary broker safety, and automatic fallback are mandatory."
+    "last_task_answered": "Verify fresh maximum-safe membership, isolated AWS capacity, and installed-Chrome mobile-emulation capacity for the partitioned global simulation path.",
+    "last_critique": "Capacity is now evidenced: 1,985 current symbols, 138.3 MB AWS process peak for a synthetic 2,000x252x7 batch, and deterministic 2,000x1y Chrome results under nine seconds. This still does not prove PIT strategy validity, physical low-memory Android safety, or authorize production/live expansion."
   },
-  "last_review_path": "docs/daily_history/2026-08-10.md",
+  "last_review_path": "docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md",
   "last_memory_update_date": "2026-08-10",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

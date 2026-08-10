@@ -3,23 +3,52 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
 from domains.universe.shadow_universe import (
     EXCLUSION_FLAGS,
+    OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
     build_shadow_universe,
     verify_shadow_universe,
 )
 from scripts import build_shadow_universe as shadow_cli
 
 
-def _source(provider: str, row_count: int, *, as_of: str = "20260810") -> dict:
+def _normalized_rows_sha256(rows: list[dict]) -> str:
+    normalized = deepcopy(rows)
+    for row in normalized:
+        code = str(row["code"]).strip().upper()
+        row["code"] = code[1:] if code.startswith("A") and len(code) == 7 else code
+    normalized.sort(key=lambda row: row["code"])
+    return hashlib.sha256(
+        json.dumps(
+            normalized,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _source(provider: str, rows: list[dict], *, as_of: str = "20260810") -> dict:
     return {
+        "schema_version": OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
         "provider": provider,
         "as_of": as_of,
-        "raw_sha256": ("a" if provider == "kiwoom" else "b") * 64,
-        "raw_row_count": row_count,
+        "raw_sha256": hashlib.sha256(
+            json.dumps(
+                rows,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest(),
+        "raw_row_count": len(rows),
+        "normalized_rows_sha256": _normalized_rows_sha256(rows),
     }
 
 
@@ -74,11 +103,11 @@ def _build(*, count: int, target: int, active_codes=()) -> dict:
         krx_rows=krx,
         history_rows=history,
         active_codes=active_codes,
-        kiwoom_source=_source("kiwoom", len(kiwoom)),
-        krx_source=_source("krx", len(krx)),
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
         history_source=_source(
             "kiwoom_daily",
-            len(history),
+            history,
             as_of="20260807",
         ),
         selection_session="20260807",
@@ -110,9 +139,9 @@ def test_shadow_universe_requires_structured_common_equity_classification() -> N
         krx_rows=krx,
         history_rows=history,
         active_codes=[],
-        kiwoom_source=_source("kiwoom", 4),
-        krx_source=_source("krx", 4),
-        history_source=_source("kiwoom_daily", 4, as_of="20260807"),
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
         selection_session="20260807",
         target_count=2,
     )
@@ -141,9 +170,9 @@ def test_shadow_universe_uses_legacy_list_only_as_classification_evidence() -> N
         krx_rows=krx,
         history_rows=history,
         active_codes=[],
-        kiwoom_source=_source("kiwoom", 3),
-        krx_source=_source("krx", 3),
-        history_source=_source("kiwoom_daily", 3, as_of="20260807"),
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
         selection_session="20260807",
         legacy_common_equity_evidence=legacy_evidence,
         target_count=3,
@@ -162,6 +191,69 @@ def test_shadow_universe_uses_legacy_list_only_as_classification_evidence() -> N
     verify_shadow_universe(report)
 
 
+def test_shadow_universe_combines_pinned_active_and_legacy_classification() -> None:
+    active_evidence = shadow_cli._load_active_common_equity_reference()
+    legacy_evidence = shadow_cli._load_legacy_common_equity_reference()
+    active_code = active_evidence["codes"][0]
+    legacy_code = next(
+        code for code in legacy_evidence["codes"] if code not in active_evidence["codes"]
+    )
+    kiwoom, krx, history = _masters(2)
+    for index, code in enumerate((active_code, legacy_code)):
+        for rows in (kiwoom, krx, history):
+            rows[index]["code"] = code
+        krx[index].pop("security_type")
+        for field in EXCLUSION_FLAGS:
+            krx[index].pop(field)
+
+    report = build_shadow_universe(
+        kiwoom_rows=kiwoom,
+        krx_rows=krx,
+        history_rows=history,
+        active_codes=active_evidence["codes"],
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
+        selection_session="20260807",
+        active_common_equity_evidence=active_evidence,
+        legacy_common_equity_evidence=legacy_evidence,
+        target_count=2,
+    )
+
+    assert report["codes"] == sorted([active_code, legacy_code])
+    assert {
+        row["classification_source"] for row in report["rows"]
+    } == {
+        "active_common_equity_evidence",
+        "legacy_common_equity_evidence",
+    }
+    assert report["counts"]["active_retained"] == 1
+    assert report["sources"]["active_common_equity"]["code_count"] == 946
+
+
+def test_active_classification_requires_the_pinned_reference() -> None:
+    evidence = shadow_cli._load_active_common_equity_reference()
+    forged = deepcopy(evidence)
+    forged["codes"] = forged["codes"][:-1]
+    forged["code_count"] -= 1
+
+    with pytest.raises(ValueError, match="active classification evidence membership"):
+        build_shadow_universe(
+            kiwoom_rows=_masters(1)[0],
+            krx_rows=_masters(1)[1],
+            history_rows=_masters(1)[2],
+            active_codes=forged["codes"],
+            kiwoom_source=_source("kiwoom", _masters(1)[0]),
+            krx_source=_source("krx", _masters(1)[1]),
+            history_source=_source(
+                "kiwoom_daily", _masters(1)[2], as_of="20260807"
+            ),
+            selection_session="20260807",
+            active_common_equity_evidence=forged,
+            target_count=1,
+        )
+
+
 def test_legacy_reference_is_exactly_pinned_and_self_signed_substitutes_fail() -> None:
     evidence = shadow_cli._load_legacy_common_equity_reference()
 
@@ -178,9 +270,9 @@ def test_legacy_reference_is_exactly_pinned_and_self_signed_substitutes_fail() -
             krx_rows=_masters(1)[1],
             history_rows=_masters(1)[2],
             active_codes=[],
-            kiwoom_source=_source("kiwoom", 1),
-            krx_source=_source("krx", 1),
-            history_source=_source("kiwoom_daily", 1, as_of="20260807"),
+            kiwoom_source=_source("kiwoom", _masters(1)[0]),
+            krx_source=_source("krx", _masters(1)[1]),
+            history_source=_source("kiwoom_daily", _masters(1)[2], as_of="20260807"),
             selection_session="20260807",
             legacy_common_equity_evidence=forged,
             target_count=1,
@@ -203,9 +295,9 @@ def test_current_explicit_exclusion_wins_over_legacy_classification() -> None:
         krx_rows=krx,
         history_rows=history,
         active_codes=[],
-        kiwoom_source=_source("kiwoom", 2),
-        krx_source=_source("krx", 2),
-        history_source=_source("kiwoom_daily", 2, as_of="20260807"),
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
         selection_session="20260807",
         legacy_common_equity_evidence=evidence,
         target_count=2,
@@ -226,9 +318,9 @@ def test_exclusion_ledger_covers_source_gaps_and_rank_cutoff() -> None:
         krx_rows=krx,
         history_rows=history,
         active_codes=[],
-        kiwoom_source=_source("kiwoom", 4),
-        krx_source=_source("krx", 3),
-        history_source=_source("kiwoom_daily", 4, as_of="20260807"),
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
         selection_session="20260807",
         target_count=2,
     )
@@ -285,9 +377,9 @@ def test_shadow_universe_returns_the_maximum_safe_count_below_target() -> None:
         krx_rows=krx,
         history_rows=history,
         active_codes=[],
-        kiwoom_source=_source("kiwoom", 3),
-        krx_source=_source("krx", 3),
-        history_source=_source("kiwoom_daily", 3, as_of="20260807"),
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
         selection_session="20260807",
         target_count=3,
     )
@@ -296,6 +388,79 @@ def test_shadow_universe_returns_the_maximum_safe_count_below_target() -> None:
     assert report["target_reached"] is False
     assert report["target_shortfall"] == 1
     assert "target_count_not_reached" in report["blockers"]
+    assert report["selection_policy"]["source_receipt_rows_binding_verified"] is True
+    assert report["selection_policy"][
+        "maximum_safe_eligible_below_target_allowed"
+    ] is True
+
+
+def test_shadow_universe_rejects_receipt_not_bound_to_normalized_rows() -> None:
+    kiwoom, krx, history = _masters(2)
+    forged_kiwoom_source = _source("kiwoom", kiwoom)
+    forged_kiwoom_source["normalized_rows_sha256"] = "f" * 64
+
+    with pytest.raises(ValueError, match="normalized rows fingerprint mismatch"):
+        build_shadow_universe(
+            kiwoom_rows=kiwoom,
+            krx_rows=krx,
+            history_rows=history,
+            active_codes=[],
+            kiwoom_source=forged_kiwoom_source,
+            krx_source=_source("krx", krx),
+            history_source=_source(
+                "kiwoom_daily", history, as_of="20260807"
+            ),
+            selection_session="20260807",
+            target_count=2,
+        )
+
+
+def test_shadow_universe_rejects_receipt_not_bound_to_raw_rows() -> None:
+    kiwoom, krx, history = _masters(2)
+    forged_kiwoom_source = _source("kiwoom", kiwoom)
+    forged_kiwoom_source["raw_sha256"] = "f" * 64
+
+    with pytest.raises(ValueError, match="raw rows fingerprint mismatch"):
+        build_shadow_universe(
+            kiwoom_rows=kiwoom,
+            krx_rows=krx,
+            history_rows=history,
+            active_codes=[],
+            kiwoom_source=forged_kiwoom_source,
+            krx_source=_source("krx", krx),
+            history_source=_source(
+                "kiwoom_daily", history, as_of="20260807"
+            ),
+            selection_session="20260807",
+            target_count=2,
+        )
+
+
+@pytest.mark.parametrize(
+    ("official_as_of", "message"),
+    [
+        ("20260230", "as_of is invalid"),
+        ("20260701", "not fresh for selection_session"),
+    ],
+)
+def test_shadow_universe_rejects_invalid_or_stale_official_receipts(
+    official_as_of: str,
+    message: str,
+) -> None:
+    kiwoom, krx, history = _masters(2)
+
+    with pytest.raises(ValueError, match=message):
+        build_shadow_universe(
+            kiwoom_rows=kiwoom,
+            krx_rows=krx,
+            history_rows=history,
+            active_codes=[],
+            kiwoom_source=_source("kiwoom", kiwoom, as_of=official_as_of),
+            krx_source=_source("krx", krx, as_of=official_as_of),
+            history_source=_source("kiwoom_daily", history, as_of="20260807"),
+            selection_session="20260807",
+            target_count=2,
+        )
 
 
 def test_shadow_universe_supports_exactly_two_thousand_shadow_codes() -> None:
@@ -322,4 +487,25 @@ def test_shadow_universe_cli_output_cannot_be_redirected_to_active_data(
     monkeypatch.setattr(shadow_cli, "DEFAULT_SHADOW_ROOT", shadow_cli.ROOT)
 
     with pytest.raises(ValueError, match="escaped the repository cache"):
+        shadow_cli._shadow_output("20260810")
+
+
+def test_shadow_universe_cli_rejects_dated_output_junction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cache_root = tmp_path / "cache"
+    shadow_root = cache_root / "shadow-universe"
+    dated_root = shadow_root / "20260810"
+    dated_root.mkdir(parents=True)
+    monkeypatch.setattr(shadow_cli, "ROOT", tmp_path)
+    monkeypatch.setattr(shadow_cli, "DEFAULT_SHADOW_ROOT", shadow_root)
+    original = shadow_cli._is_link_or_junction
+    monkeypatch.setattr(
+        shadow_cli,
+        "_is_link_or_junction",
+        lambda path: Path(path) == dated_root or original(Path(path)),
+    )
+
+    with pytest.raises(ValueError, match="dated output root"):
         shadow_cli._shadow_output("20260810")
