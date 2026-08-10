@@ -387,6 +387,7 @@ exit 137
         )
 
         self.assertIn("scripts/run_linux_trading_scheduler.py", content)
+        self.assertIn(": > kiwoom.rest.execution.allowlist.env", content)
         self.assertIn(
             "docker compose build --pull public-api trading-api morning-pipeline public-research-scheduler trading-scheduler",
             content,
