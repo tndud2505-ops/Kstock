@@ -1003,6 +1003,8 @@ need post-market review evidence.
   - quality ATR/gap20/gap60/volume: `15/25/35/25`
   - OOS cumulative return `+5.087999%`, MDD `-2.510229%`, six trades
   - the OOS objective did not beat the baseline; this is not proven edge
+  - the operator-approved lane may open OOS after weak development folds, but
+    the default shadow lane remains fail-closed and no artifact authorizes orders
 - Runtime bounds:
   - maximum positions `4`
   - maximum new BUYs per day `1`

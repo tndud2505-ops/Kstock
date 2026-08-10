@@ -802,19 +802,23 @@ def _oos_receipt_key(
     identity: Mapping[str, Any],
     geometry: Mapping[str, Any],
     cost_bps: float = EXPECTED_COST_BPS,
+    development_gate_override_id: str | None = None,
 ) -> str:
     membership_fingerprint = str(identity.get("membership_fingerprint") or "")
     if len(membership_fingerprint) != 64:
         raise ValueError("sealed OOS membership identity is missing")
-    return canonical_fingerprint(
-        {
-            "holdout_registry_version": "calendar-membership-once-v1",
-            "membership_fingerprint": membership_fingerprint,
-            "sealed_oos_fingerprint": geometry["sealed_oos_fingerprint"],
-            "evaluation_contract": EXPECTED_PORTFOLIO_CONTRACT,
-            "cost_bps": _validated_cost_bps(cost_bps),
-        }
-    )
+    identity_payload = {
+        "holdout_registry_version": "calendar-membership-once-v1",
+        "membership_fingerprint": membership_fingerprint,
+        "sealed_oos_fingerprint": geometry["sealed_oos_fingerprint"],
+        "evaluation_contract": EXPECTED_PORTFOLIO_CONTRACT,
+        "cost_bps": _validated_cost_bps(cost_bps),
+    }
+    if development_gate_override_id is not None:
+        identity_payload["development_gate_override_id"] = str(
+            development_gate_override_id
+        )
+    return canonical_fingerprint(identity_payload)
 
 
 def _receipt_fingerprint(receipt: Mapping[str, Any]) -> str:
@@ -1044,6 +1048,7 @@ def evaluate_sealed_oos(
     development_lock: dict[str, Any],
     *,
     receipt_store: Path = DEFAULT_OOS_RECEIPT_STORE,
+    development_gate_override_id: str | None = None,
 ) -> dict[str, Any]:
     identity, prepared, config = _validated_base(base_payload)
     geometry = build_walk_forward_geometry(_calendar_from_prepared(prepared))
@@ -1068,7 +1073,11 @@ def evaluate_sealed_oos(
         development_lock=development_lock,
     )
     development_blockers = _development_gate_blockers(lock=development_lock)
-    if development_blockers:
+    override_id = str(development_gate_override_id or "").strip()
+    override_applied = bool(
+        development_blockers and override_id.startswith("user-approved-")
+    )
+    if development_blockers and not override_applied:
         report = {
             **base_report,
             "status": "research_rejected_oos_unopened",
@@ -1081,10 +1090,17 @@ def evaluate_sealed_oos(
         }
         report["artifact_fingerprint"] = canonical_fingerprint(report)
         return report
+    if override_applied:
+        base_report["development_gate_override"] = {
+            "approval_id": override_id,
+            "original_blockers": development_blockers,
+            "orders_authorized": False,
+        }
     receipt_key = _oos_receipt_key(
         identity=identity,
         geometry=geometry,
         cost_bps=float(development_lock["cost_contract"]["round_trip_cost_bps"]),
+        development_gate_override_id=override_id if override_applied else None,
     )
     receipt_path, completed_report = _claim_oos_receipt(
         receipt_store=receipt_store,
