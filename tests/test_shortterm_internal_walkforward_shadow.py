@@ -318,6 +318,46 @@ def test_failed_development_gate_never_opens_the_oos(
     assert not (tmp_path / "receipts").exists()
 
 
+def test_operator_approval_opens_oos_without_granting_order_authority(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    lock, _calls = _development_lock(
+        monkeypatch,
+        candidate_return=-0.5,
+        baseline_return=-1.0,
+    )
+
+    def fake_evaluate(*, profile, sessions, **_kwargs):
+        if profile.get("profile_id") == "candidate":
+            return _metrics(
+                cumulative_return_pct=-0.5,
+                total_sessions=len(sessions),
+            )
+        return _metrics(
+            cumulative_return_pct=-1.0,
+            objective=0.5,
+            total_sessions=len(sessions),
+        )
+
+    monkeypatch.setattr(walkforward, "_evaluate_profile", fake_evaluate)
+    report = walkforward.evaluate_sealed_oos(
+        {},
+        lock,
+        receipt_store=tmp_path / "receipts",
+        development_gate_override_id="user-approved-2026-08-10-test",
+    )
+
+    assert report["sealed_oos_opened"] is True
+    assert report["live_apply_allowed"] is False
+    assert report["promotion_allowed"] is False
+    assert report["development_gate_override"] == {
+        "approval_id": "user-approved-2026-08-10-test",
+        "original_blockers": ["fewer_than_two_positive_fold_tests"],
+        "orders_authorized": False,
+    }
+
+
 def test_sealed_oos_receipt_is_idempotent_and_rejects_a_different_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,

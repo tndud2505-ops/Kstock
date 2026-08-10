@@ -64,6 +64,7 @@ def run_weekly_internal_canary(
         base_payload,
         development_lock,
         receipt_store=receipt_store,
+        development_gate_override_id=str(policy.get("approval_id") or ""),
     )
     promotion = build_operator_canary_promotion_report(
         development_lock=development_lock,
