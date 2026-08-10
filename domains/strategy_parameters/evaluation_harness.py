@@ -1058,6 +1058,7 @@ def evaluate_shortterm_public_base_profile(
     *,
     window_sessions: int = 63,
     prepared_base: dict[str, Any] | None = None,
+    session_dates: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Evaluate a profile with the same lifecycle used by the public browser.
 
@@ -1065,12 +1066,32 @@ def evaluate_shortterm_public_base_profile(
     uses a separate equal-weight portfolio curve with explicit round-trip
     costs, so costs never alter the public comparison contract.
     """
-    try:
-        window = _SHORTTERM_WINDOW_BY_SESSION_COUNT[int(window_sessions)]
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError(
-            "canonical shortterm windows must be 21, 63, 126, or 252 sessions."
-        ) from exc
+    requested_dates = (
+        [str(value).strip() for value in session_dates]
+        if session_dates is not None
+        else []
+    )
+    if requested_dates:
+        if (
+            any(not value for value in requested_dates)
+            or requested_dates != sorted(set(requested_dates))
+        ):
+            raise ValueError(
+                "explicit shortterm session_dates must be ordered and unique"
+            )
+        if prepared_base is not None:
+            window = str(prepared_base.get("window") or "")
+            if window not in _SHORTTERM_WINDOW_BY_SESSION_COUNT.values():
+                raise ValueError("prepared shortterm window is invalid")
+        else:
+            window = "1y"
+    else:
+        try:
+            window = _SHORTTERM_WINDOW_BY_SESSION_COUNT[int(window_sessions)]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "canonical shortterm windows must be 21, 63, 126, or 252 sessions."
+            ) from exc
     from domains.recommendation.simulation_service import (
         summarize_prepared_shortterm_simulation_base,
         summarize_shortterm_simulation_base,
@@ -1082,6 +1103,8 @@ def evaluate_shortterm_public_base_profile(
             prepared_base,
             window=window,
             industry="all",
+            start_date=(requested_dates[0] if requested_dates else None),
+            end_date=(requested_dates[-1] if requested_dates else None),
             **query,
         )
     elif base_payload is not None:
@@ -1089,6 +1112,8 @@ def evaluate_shortterm_public_base_profile(
             base_payload,
             window=window,
             industry="all",
+            start_date=(requested_dates[0] if requested_dates else None),
+            end_date=(requested_dates[-1] if requested_dates else None),
             **query,
         )
     else:
@@ -1101,6 +1126,10 @@ def evaluate_shortterm_public_base_profile(
         for value in summary["filters"]["date_options"]
         if start_date <= str(value) <= end_date
     ]
+    if requested_dates and dates != requested_dates:
+        raise ValueError(
+            "explicit shortterm session_dates do not match the prepared calendar"
+        )
     cost_bps = max(0.0, _number(profile.get("round_trip_cost_bps"), 40.0))
     net = _net_public_shortterm_portfolio(
         base_payload=base_payload,
