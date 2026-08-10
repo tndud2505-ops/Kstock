@@ -115,13 +115,18 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         for token in (
             'mobileSort={mobileSortControls}',
             'total_score: "비교점수"',
-            'rs_score: "RS"',
+            'user_score: "사용자 점수"',
+            'rs_score: "후발연동"',
             'quality_score: "안정성"',
-            'pattern_score: "차트"',
+            'pattern_score: "차트 유형"',
             'anomaly_penalty: "공매도 감점"',
             'userScore.customActive ? key !== "total_score" : key !== "user_score"',
             'mobileVariant="decision"',
             "mobileRankOffset={pageStart}",
+            "summaryRows={filteredRows}",
+            'mobileSecondaryLabel="구성 점수"',
+            '{ label: "차트", value: row.pattern_score }',
+            "매수 신호·상승확률·수익 예측이 아닙니다.",
             "renderMobileTitleLink",
             'state={{ from: stockDetailReturnLocation }}',
         ):
@@ -130,7 +135,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             'mobileVariant?: "standard" | "decision"',
             "mobileRankOffset?: number",
             "mobile-result-decision-head",
-            "판단 근거",
+            "점수 구성",
         ):
             self.assertIn(token, results)
 
@@ -162,6 +167,11 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "grid-template-columns: repeat(6, minmax(0, 1fr))",
             "min-height: 44px",
             "position: fixed",
+            ".public-shell .public-parameter-settings-panel",
+            "top: 0.75rem",
+            "right: 0.8rem",
+            "left: 0.8rem",
+            "width: auto",
             "max-height: calc(100dvh - 5.8rem - env(safe-area-inset-bottom))",
         ):
             self.assertIn(token, css)

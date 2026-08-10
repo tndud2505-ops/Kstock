@@ -1,4 +1,11 @@
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import {
+  startTransition,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { EmptyState } from "@shared/components/EmptyState";
@@ -42,11 +49,6 @@ const DEFAULT_TOP_N = 5;
 const DEFAULT_MIN_TOTAL_SCORE = 55;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
-
-const RANGE_PRESET_CONFIG = [
-  { key: "1m", label: "최근 1개월", span: 20 },
-  { key: "all", label: "전체 기간", span: null },
-] as const;
 
 function normalizeWeightMap<T extends Record<string, number>>(weights: T): T {
   const entries = Object.entries(weights) as Array<[keyof T, number]>;
@@ -136,11 +138,6 @@ function formatDateRange(start: string | null | undefined, end: string | null | 
 
 function normalizeDateInputValue(value: string) {
   return value.split("-").join("");
-}
-
-function findFirstDateIndexOnOrAfter(dateOptions: string[], targetDate: string) {
-  const nextIndex = dateOptions.findIndex((value) => value >= targetDate);
-  return nextIndex >= 0 ? nextIndex : Math.max(dateOptions.length - 1, 0);
 }
 
 function findLastDateIndexOnOrBefore(dateOptions: string[], targetDate: string) {
@@ -360,6 +357,10 @@ export function SimulationPage() {
   const [minTotalScore, setMinTotalScore] = useState(DEFAULT_MIN_TOTAL_SCORE);
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
   const [endDate, setEndDate] = useState<string | undefined>(undefined);
+  const [draftStartIndex, setDraftStartIndex] = useState(0);
+  const [draftEndIndex, setDraftEndIndex] = useState(0);
+  const [isRangeDirty, setIsRangeDirty] = useState(false);
+  const rangeDragKindRef = useRef<"start" | "end" | null>(null);
   const [mainWeights, setMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
   const [qualityWeights, setQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
   const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
@@ -627,6 +628,9 @@ export function SimulationPage() {
     setDraftMinTotalScore(String(fallbackMinimumScore));
     setStartDate(undefined);
     setEndDate(undefined);
+    setDraftStartIndex(0);
+    setDraftEndIndex(0);
+    setIsRangeDirty(false);
     setMainWeights(fallbackMainWeights);
     setQualityWeights(fallbackQualityWeights);
     setCommittedMainWeights(fallbackMainWeights);
@@ -660,35 +664,41 @@ export function SimulationPage() {
     return index >= 0 ? index : Math.max(dateOptions.length - 1, 0);
   }, [dateOptions, resolvedEndDate]);
 
-  const activeRangeDays = useMemo(() => {
-    if (!dateOptions.length) return 0;
-    return Math.abs(resolvedEndIndex - resolvedStartIndex) + 1;
-  }, [dateOptions.length, resolvedEndIndex, resolvedStartIndex]);
-  const rangePresets = useMemo(() => {
-    if (!dateOptions.length) return [];
-    const safeEndIndex = Math.min(resolvedEndIndex, Math.max(dateOptions.length - 1, 0));
-    const seen = new Set<string>();
-    return RANGE_PRESET_CONFIG.map((preset) => {
-      if (preset.span === null) {
-        return {
-          ...preset,
-          startIndex: 0,
-          endIndex: dateOptions.length - 1,
-        };
+  const lastDateIndex = Math.max(dateOptions.length - 1, 0);
+  const selectedStartDate = dateOptions[draftStartIndex] ?? resolvedStartDate;
+  const selectedEndDate = dateOptions[draftEndIndex] ?? resolvedEndDate;
+  const resultRangeDays = dateOptions.length ? Math.abs(resolvedEndIndex - resolvedStartIndex) + 1 : 0;
+  const selectedRangeStartPercent = lastDateIndex > 0 ? (draftStartIndex / lastDateIndex) * 100 : 0;
+  const selectedRangeEndPercent = lastDateIndex > 0 ? (draftEndIndex / lastDateIndex) * 100 : 100;
+
+  useEffect(() => {
+    if (!dateOptions.length) return;
+    if (isRangeDirty) {
+      if (draftStartIndex === resolvedStartIndex && draftEndIndex === resolvedEndIndex) {
+        setIsRangeDirty(false);
       }
-      const appliedSpan = Math.min(preset.span, safeEndIndex + 1);
-      return {
-        ...preset,
-        startIndex: Math.max(0, safeEndIndex - (appliedSpan - 1)),
-        endIndex: safeEndIndex,
-      };
-    }).filter((preset) => {
-      const signature = `${preset.startIndex}:${preset.endIndex}`;
-      if (seen.has(signature)) return false;
-      seen.add(signature);
-      return true;
-    });
-  }, [dateOptions.length, resolvedEndIndex]);
+      return;
+    }
+    setDraftStartIndex(resolvedStartIndex);
+    setDraftEndIndex(resolvedEndIndex);
+  }, [dateOptions.length, draftEndIndex, draftStartIndex, isRangeDirty, resolvedEndIndex, resolvedStartIndex]);
+
+  useEffect(() => {
+    if (!dateOptions.length || !isRangeDirty) return undefined;
+    const nextStartDate = dateOptions[draftStartIndex];
+    const nextEndDate = dateOptions[draftEndIndex];
+    if (nextStartDate === resolvedStartDate && nextEndDate === resolvedEndDate) {
+      setIsRangeDirty(false);
+      return undefined;
+    }
+    const timeoutId = globalThis.setTimeout(() => {
+      startTransition(() => {
+        setStartDate(nextStartDate);
+        setEndDate(nextEndDate);
+      });
+    }, 220);
+    return () => globalThis.clearTimeout(timeoutId);
+  }, [dateOptions, draftEndIndex, draftStartIndex, isRangeDirty, resolvedEndDate, resolvedStartDate]);
 
   function commitTopN(rawValue: string) {
     const parsedTopN = Number.parseInt(rawValue, 10);
@@ -708,38 +718,64 @@ export function SimulationPage() {
     setDraftMinTotalScore(String(safeScore));
   }
 
-  function commitDateRangeImmediately(nextStartIndex: number, nextEndIndex: number) {
-    if (!dateOptions.length) return;
-    const safeStartIndex = Math.max(0, Math.min(dateOptions.length - 1, nextStartIndex));
-    const safeEndIndex = Math.max(0, Math.min(dateOptions.length - 1, nextEndIndex));
-    const left = Math.min(safeStartIndex, safeEndIndex);
-    const right = Math.max(safeStartIndex, safeEndIndex);
-    const nextStartDate = dateOptions[left];
-    const nextEndDate = dateOptions[right];
-    if (nextStartDate === resolvedStartDate && nextEndDate === resolvedEndDate) return;
-    startTransition(() => {
-      setStartDate(nextStartDate);
-      setEndDate(nextEndDate);
-    });
-  }
-
-  function commitDateInputValue(kind: "start" | "end", rawValue: string) {
+  function commitEndDateInputValue(rawValue: string) {
     if (!dateOptions.length || !rawValue) return;
     const normalizedDate = normalizeDateInputValue(rawValue);
     if (normalizedDate.length !== 8) return;
-
-    if (kind === "start") {
-      const nextStartIndex = findFirstDateIndexOnOrAfter(dateOptions, normalizedDate);
-      commitDateRangeImmediately(nextStartIndex, resolvedEndIndex);
-      return;
-    }
-
     const nextEndIndex = findLastDateIndexOnOrBefore(dateOptions, normalizedDate);
-    commitDateRangeImmediately(resolvedStartIndex, nextEndIndex);
+    const nextStartIndex = Math.min(draftStartIndex, Math.max(0, nextEndIndex - 1));
+    setDraftStartIndex(nextStartIndex);
+    setDraftEndIndex(nextEndIndex);
+    setIsRangeDirty(true);
   }
 
-  function applyRangePreset(startIndex: number, endIndex: number) {
-    commitDateRangeImmediately(startIndex, endIndex);
+  function updateDraftRange(kind: "start" | "end", rawValue: string) {
+    if (!dateOptions.length) return;
+    const parsedIndex = Number.parseInt(rawValue, 10);
+    if (!Number.isFinite(parsedIndex)) return;
+    if (kind === "start") {
+      const nextStartIndex = Math.max(0, Math.min(parsedIndex, Math.max(draftEndIndex - 1, 0)));
+      setDraftStartIndex(nextStartIndex);
+    } else {
+      const nextEndIndex = Math.min(lastDateIndex, Math.max(parsedIndex, Math.min(draftStartIndex + 1, lastDateIndex)));
+      setDraftEndIndex(nextEndIndex);
+    }
+    setIsRangeDirty(true);
+  }
+
+  function updateDraftRangeFromPointer(
+    event: ReactPointerEvent<HTMLDivElement>,
+    kind: "start" | "end",
+  ) {
+    if (controlsDisabled || lastDateIndex <= 0) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const pointerRatio = Math.max(0, Math.min((event.clientX - bounds.left) / Math.max(bounds.width, 1), 1));
+    updateDraftRange(kind, String(Math.round(pointerRatio * lastDateIndex)));
+  }
+
+  function beginRangeDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (controlsDisabled || lastDateIndex <= 0) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const pointerRatio = Math.max(0, Math.min((event.clientX - bounds.left) / Math.max(bounds.width, 1), 1));
+    const pointerIndex = Math.round(pointerRatio * lastDateIndex);
+    const kind = Math.abs(pointerIndex - draftStartIndex) <= Math.abs(pointerIndex - draftEndIndex)
+      ? "start"
+      : "end";
+    rangeDragKindRef.current = kind;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateDraftRangeFromPointer(event, kind);
+  }
+
+  function continueRangeDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!rangeDragKindRef.current) return;
+    updateDraftRangeFromPointer(event, rangeDragKindRef.current);
+  }
+
+  function endRangeDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    rangeDragKindRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   }
 
   return (
@@ -828,7 +864,7 @@ export function SimulationPage() {
             <section className="simulation-v2-main">
               <div className="simulation-v2-board">
                 <section className="simulation-v2-performance-summary" aria-label="시뮬레이션 성과">
-                  <dl className="simulation-v2-performance-primary">
+                  <dl className="simulation-v2-performance-grid">
                     <div>
                       <dt>누적 수익</dt>
                       <dd className={metricTone(activeModelSummary.cumulative_return_pct)}>
@@ -841,28 +877,23 @@ export function SimulationPage() {
                         {signedPercent(activeModelSummary.max_drawdown_pct)}
                       </dd>
                     </div>
+                    <div>
+                      <dt>승률</dt>
+                      <dd>{formatPercent(activeModelSummary.win_rate_pct)}</dd>
+                    </div>
+                    <div>
+                      <dt>평균 거래 수익</dt>
+                      <dd className={metricTone(activeModelSummary.average_trade_return_pct)}>
+                        {signedPercent(activeModelSummary.average_trade_return_pct)}
+                      </dd>
+                    </div>
                   </dl>
-
-                  <div className="simulation-v2-performance-supporting">
-                    <dl className="simulation-v2-performance-secondary">
-                      <div>
-                        <dt>승률</dt>
-                        <dd>{formatPercent(activeModelSummary.win_rate_pct)}</dd>
-                      </div>
-                      <div>
-                        <dt>평균 거래 수익</dt>
-                        <dd className={metricTone(activeModelSummary.average_trade_return_pct)}>
-                          {signedPercent(activeModelSummary.average_trade_return_pct)}
-                        </dd>
-                      </div>
-                    </dl>
-                    <PublicInfoHint
-                      label="성과 산정 기준"
-                      detail="누적 수익과 최대 낙폭은 동시 보유 포트폴리오 기준이며, 승률과 평균 거래 수익은 종료 거래 단순 평균입니다."
-                    >
-                      <span className="simulation-v2-performance-basis">성과 산정 기준</span>
-                    </PublicInfoHint>
-                  </div>
+                  <PublicInfoHint
+                    label="성과 산정 기준"
+                    detail="누적 수익과 최대 낙폭은 동시 보유 포트폴리오 기준이며, 승률과 평균 거래 수익은 종료 거래 단순 평균입니다."
+                  >
+                    <span className="simulation-v2-performance-basis">성과 산정 기준</span>
+                  </PublicInfoHint>
                 </section>
 
                 <div className="simulation-v2-chart-shell">
@@ -876,55 +907,71 @@ export function SimulationPage() {
                 </div>
 
                 <aside id="simulation-range-panel" className="simulation-v2-range-studio" aria-label="기간 선택">
-                  <div className="simulation-v2-range-summary">
-                    <div>
+                  <div className="simulation-v2-range-head">
+                    <div className="simulation-v2-range-summary">
                       <span>기간</span>
                       {activeRangeLabel ? <strong>{activeRangeLabel}</strong> : null}
+                      {isRangeDirty
+                        ? <small className="is-updating">기간 반영 중</small>
+                        : resultRangeDays ? <small>{`${formatInteger(resultRangeDays)} 거래일`}</small> : null}
                     </div>
-                    {activeRangeDays ? <span>{`${formatInteger(activeRangeDays)} 거래일`}</span> : null}
+                    <label className="simulation-v2-range-calendar">
+                      <span>종료일</span>
+                      <input
+                        type="date"
+                        value={formatDateInputValue(selectedEndDate)}
+                        min={formatDateInputValue(dateOptions[Math.min(draftStartIndex + 1, lastDateIndex)])}
+                        max={formatDateInputValue(dateOptions[lastDateIndex])}
+                        disabled={controlsDisabled}
+                        onChange={(event) => commitEndDateInputValue(event.target.value)}
+                      />
+                    </label>
                   </div>
-                  <div className="simulation-v2-range-controls">
-                    <div className="simulation-v2-range-presets" aria-label="기간 빠른 선택">
-                      {rangePresets.map((preset) => {
-                        const isActive = resolvedStartIndex === preset.startIndex && resolvedEndIndex === preset.endIndex;
-                        return (
-                          <button
-                            key={preset.key}
-                            type="button"
-                            disabled={controlsDisabled}
-                            className={isActive ? "is-active" : ""}
-                            aria-pressed={isActive}
-                            onClick={() => applyRangePreset(preset.startIndex, preset.endIndex)}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
+                  <div
+                    className="simulation-v2-range-selector"
+                    aria-label="시뮬레이션 기간 슬라이더"
+                    data-disabled={controlsDisabled || undefined}
+                    onPointerDown={beginRangeDrag}
+                    onPointerMove={continueRangeDrag}
+                    onPointerUp={endRangeDrag}
+                    onPointerCancel={endRangeDrag}
+                  >
+                    <div className="simulation-v2-range-rail" aria-hidden="true">
+                      <span
+                        className="simulation-v2-range-selection"
+                        style={{
+                          left: `${selectedRangeStartPercent}%`,
+                          width: `${Math.max(selectedRangeEndPercent - selectedRangeStartPercent, 0)}%`,
+                        }}
+                      />
                     </div>
-                    <div className="simulation-v2-control-dates">
-                      <label>
-                        <span>시작일</span>
-                        <input
-                          type="date"
-                          value={formatDateInputValue(dateOptions[resolvedStartIndex])}
-                          min={formatDateInputValue(dateOptions[0])}
-                          max={formatDateInputValue(dateOptions[resolvedEndIndex])}
-                          disabled={controlsDisabled}
-                          onChange={(event) => commitDateInputValue("start", event.target.value)}
-                        />
-                      </label>
-                      <span aria-hidden="true">–</span>
-                      <label>
-                        <span>종료일</span>
-                        <input
-                          type="date"
-                          value={formatDateInputValue(dateOptions[resolvedEndIndex])}
-                          min={formatDateInputValue(dateOptions[resolvedStartIndex])}
-                          max={formatDateInputValue(dateOptions[Math.max(dateOptions.length - 1, 0)])}
-                          disabled={controlsDisabled}
-                          onChange={(event) => commitDateInputValue("end", event.target.value)}
-                        />
-                      </label>
+                    <input
+                      className="simulation-v2-range-input is-start"
+                      type="range"
+                      min={0}
+                      max={Math.max(draftEndIndex - 1, 0)}
+                      step={1}
+                      value={draftStartIndex}
+                      aria-label="기간 시작일"
+                      aria-valuetext={formatDateLabel(selectedStartDate) || undefined}
+                      disabled={controlsDisabled}
+                      onChange={(event) => updateDraftRange("start", event.target.value)}
+                    />
+                    <input
+                      className="simulation-v2-range-input is-end"
+                      type="range"
+                      min={Math.min(draftStartIndex + 1, lastDateIndex)}
+                      max={lastDateIndex}
+                      step={1}
+                      value={draftEndIndex}
+                      aria-label="기간 종료일"
+                      aria-valuetext={formatDateLabel(selectedEndDate) || undefined}
+                      disabled={controlsDisabled}
+                      onChange={(event) => updateDraftRange("end", event.target.value)}
+                    />
+                    <div className="simulation-v2-range-endpoints" aria-hidden="true">
+                      <strong>{formatDateLabel(selectedStartDate)}</strong>
+                      <strong>{formatDateLabel(selectedEndDate)}</strong>
                     </div>
                   </div>
                 </aside>
