@@ -7938,6 +7938,7 @@ class WebShellService:
     ) -> dict[str, Any]:
         account_hint, password, credential_source = self._load_account_credentials()
         primary_connected = False
+        reconciliation_required = False
         if allow_live_probe:
             if self._primary_live_probe_deferred():
                 try:
@@ -7954,6 +7955,7 @@ class WebShellService:
                 payload["primary_probe_deferred"] = True
                 return payload
             backend = self.client.backend_status() if hasattr(self.client, "backend_status") else {"backend": "unknown", "connected": False}
+            reconciliation_required = bool(backend.get("reconciliation_required"))
             connected = bool(backend.get("connected"))
             primary_connected = connected
             if not connected:
@@ -7970,7 +7972,9 @@ class WebShellService:
             backend = {
                 "backend": cached_context.get("backend", "unknown"),
                 "connected": bool(cached_context.get("connected")),
+                "reconciliation_required": bool(cached_context.get("reconciliation_required")),
             }
+            reconciliation_required = bool(backend.get("reconciliation_required"))
             connected = bool(cached_context.get("connected"))
             accounts = [""] * int(cached_context.get("accounts_total", 0) or 0)
             resolved_account_no = cached_context.get("resolved_account_no")
@@ -7982,11 +7986,15 @@ class WebShellService:
         effective_password_configured = password_configured or snapshot is not None
         snapshot_data = self._snapshot_to_dict(snapshot)
         financial_snapshot_ready = _financial_snapshot_ready(snapshot_data)
+        if reconciliation_required and not last_error:
+            last_error = "Live order journal reconciliation is required."
 
         auth_status = "disconnected"
         if connected:
             auth_status = "connected"
-            if financial_snapshot_ready:
+            if reconciliation_required:
+                auth_status = "error"
+            elif financial_snapshot_ready:
                 auth_status = "ready"
             elif not effective_password_configured:
                 auth_status = "needs_password"
@@ -8010,6 +8018,7 @@ class WebShellService:
             "runtime_credentials_updated_at": self._runtime_credentials_updated_at,
             "auth_status": auth_status,
             "financial_snapshot_ready": financial_snapshot_ready,
+            "reconciliation_required": reconciliation_required,
             "last_error": last_error,
             **snapshot_data,
         }

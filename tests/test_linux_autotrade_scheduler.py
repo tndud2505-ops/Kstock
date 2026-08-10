@@ -1524,6 +1524,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     [
                         "GET health",
                         "GET api/gateway/status",
+                        "GET api/autotrade/state",
                         "POST api/account/refresh",
                     ],
                 )
@@ -1537,12 +1538,69 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "already_done",
             )
             self.assertEqual(
-                calls[3:],
+                calls[4:],
                 [
                     "GET health",
                     "GET api/gateway/status",
                     "GET api/autotrade/state",
                     "POST api/autotrade/start",
+                ],
+            )
+
+    def test_active_engine_is_observed_while_public_pipeline_is_not_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                route = url.removeprefix("http://trading-api:8200/")
+                calls.append(f"{method} {route}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "is_engine_active": True,
+                            "engine_state": "RUNNING",
+                        }
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=fake_http
+            ):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"]["action"],
+                "already_active",
+            )
+            self.assertFalse(
+                scheduler.runtime_status["last_autotrade"]["trading_data_ready"]
+            )
+            self.assertEqual(
+                calls,
+                [
+                    "GET health",
+                    "GET api/gateway/status",
+                    "GET api/autotrade/state",
                 ],
             )
 
