@@ -1034,3 +1034,34 @@ need post-market review evidence.
   - `domains/execution/execution_cost_learning.py`
   - `scripts/run_internal_parameter_canary.py`
   - `scripts/run_linux_trading_scheduler.py`
+
+## Strategy: Maximum-Safe Partitioned Research
+
+- Status: `implemented_shadow_needs_evidence`; automatic weekly research,
+  never automatic live promotion.
+- Purpose: re-collect the largest safely classified current universe and run
+  exact global parameter comparisons without loading or scoring two independent
+  portfolios.
+- Sunday schedule: 12:30-20:30 KST in one bounded child, after the public and
+  outer-weight research lanes and before the separate 21:00 946-symbol canary.
+- Evaluation contract:
+  - up to 2,000 current classified symbols, with a smaller maximum-safe result
+    accepted when ambiguous or ineligible securities are excluded
+  - storage children of no more than 1,000 symbols
+  - one merged date-level TOP-N, one lifecycle, and one portfolio
+  - outer/RS/quality exact research; no partition-return addition or averaging
+- Runtime boundary: reports fix live apply, promotion, runtime connection, and
+  order authority to false. The active site, simulation pointer, 946-symbol
+  execution allowlist, account, and broker order path remain unchanged.
+- Capacity boundary: host preflight 768 MiB available, child termination above
+  700 MiB RSS, eight-hour/window deadline, and serialization against the 21:00
+  canary.
+- Evidence still required: dated PIT membership, point-in-time anomaly inputs,
+  raw pattern components, physical low-memory Android, and a non-loss-making
+  validated candidate. Current-membership or capacity success is not strategy
+  edge.
+- Main code paths:
+  - `scripts/run_partitioned_research_pipeline.py`
+  - `scripts/collect_shadow_universe_sources.py`
+  - `scripts/run_linux_autotrade_scheduler.py`
+  - `domains/strategy_parameters/partitioned_shortterm_evaluator.py`

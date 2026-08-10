@@ -434,6 +434,11 @@ def build_report(
     tmp_root = project_root / "tmp"
     public_scheduler = _read_json(tmp_root / "linux_orchestrator.last.json") or {}
     trading_scheduler = _read_json(tmp_root / "linux_trading_orchestrator.last.json") or {}
+    partitioned_research = (
+        public_scheduler.get("last_partitioned_research")
+        if isinstance(public_scheduler.get("last_partitioned_research"), dict)
+        else _read_json(tmp_root / "partitioned_research.last.json") or None
+    )
     public_scheduler_liveness = _scheduler_liveness(public_scheduler, now=current)
     trading_scheduler_liveness = _scheduler_liveness(
         trading_scheduler,
@@ -544,6 +549,8 @@ def build_report(
         warnings.append("public_deploy_not_proven")
     elif not public_deploy["fresh"]:
         warnings.append("public_deploy_stale")
+    if isinstance(partitioned_research, dict) and partitioned_research.get("ok") is not True:
+        warnings.append("partitioned_research_last_run_failed")
     autotrade_state_available = bool(
         strategy_state_error is None
         and strategy_state
@@ -1012,6 +1019,7 @@ def build_report(
                     if isinstance(public_scheduler.get("next_events"), dict)
                     else {}
                 ),
+                "last_partitioned_research": partitioned_research,
             },
         },
         "services": {

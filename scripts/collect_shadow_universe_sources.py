@@ -256,11 +256,17 @@ def _write_source(path: Path, source: Mapping[str, Any], rows: list[dict[str, An
 
 
 def _assert_safe_root(path: Path, *, expected_parent: Path) -> Path:
+    expected_parent = Path(expected_parent)
+    path = Path(path)
     parent = expected_parent.resolve()
     resolved = path.resolve()
     if parent not in resolved.parents:
         raise ValueError("shadow universe collection output escaped its fixed cache root")
-    for current in (expected_parent, path):
+    lexical_chain = [expected_parent]
+    relative = path.relative_to(expected_parent)
+    for part in relative.parts:
+        lexical_chain.append(lexical_chain[-1] / part)
+    for current in lexical_chain:
         if current.exists() and current.is_symlink():
             raise ValueError("shadow universe collection output must not use links")
         try:
@@ -303,6 +309,9 @@ def collect_shadow_universe(
     selection_session: str,
     target_count: int,
     progress_every: int = 50,
+    source_root_base: Path = DEFAULT_SOURCE_ROOT,
+    report_root_base: Path = DEFAULT_REPORT_ROOT,
+    reuse_daily_root: Path = DEFAULT_REUSE_DAILY_ROOT,
 ) -> dict[str, Any]:
     fetched_at = datetime.now(KST).isoformat()
     if as_of != datetime.now(KST).strftime("%Y%m%d"):
@@ -313,12 +322,12 @@ def collect_shadow_universe(
         except ValueError as exc:
             raise ValueError(f"shadow universe {label} is invalid") from exc
     source_root = _assert_safe_root(
-        DEFAULT_SOURCE_ROOT / as_of,
-        expected_parent=DEFAULT_SOURCE_ROOT,
+        Path(source_root_base) / as_of,
+        expected_parent=Path(source_root_base),
     )
     report_root = _assert_safe_root(
-        DEFAULT_REPORT_ROOT / as_of,
-        expected_parent=DEFAULT_REPORT_ROOT,
+        Path(report_root_base) / as_of,
+        expected_parent=Path(report_root_base),
     )
     source_root.mkdir(parents=True, exist_ok=True)
     report_root.mkdir(parents=True, exist_ok=True)
@@ -353,10 +362,13 @@ def collect_shadow_universe(
 
     history_rows: list[dict[str, Any]] = []
     failures: list[dict[str, str]] = []
-    reuse_root = DEFAULT_REUSE_DAILY_ROOT.resolve()
+    reuse_root = Path(reuse_daily_root).resolve()
     for index, code in enumerate(candidates, 1):
-        frame = _read_cached_frame(reuse_root / f"{code}.pkl")
-        source = "active_daily_cache"
+        frame = _read_cached_frame(shadow_daily_root / f"{code}.pkl")
+        source = "shadow_daily_cache"
+        if frame is None:
+            frame = _read_cached_frame(reuse_root / f"{code}.pkl")
+            source = "active_daily_cache"
         row = (
             _history_row(
                 code,
@@ -484,6 +496,9 @@ def main() -> int:
     parser.add_argument("--selection-session", required=True)
     parser.add_argument("--target-count", type=int, default=DEFAULT_TARGET_COUNT)
     parser.add_argument("--progress-every", type=int, default=50)
+    parser.add_argument("--source-root", type=Path, default=DEFAULT_SOURCE_ROOT)
+    parser.add_argument("--report-root", type=Path, default=DEFAULT_REPORT_ROOT)
+    parser.add_argument("--reuse-daily-root", type=Path, default=DEFAULT_REUSE_DAILY_ROOT)
     args = parser.parse_args()
     if not 1 <= int(args.target_count) <= DEFAULT_TARGET_COUNT:
         parser.error("--target-count must be between 1 and 2,000")
@@ -495,6 +510,9 @@ def main() -> int:
         selection_session=str(args.selection_session),
         target_count=int(args.target_count),
         progress_every=int(args.progress_every),
+        source_root_base=args.source_root.resolve(),
+        report_root_base=args.report_root.resolve(),
+        reuse_daily_root=args.reuse_daily_root.resolve(),
     )
     print(json.dumps(result, ensure_ascii=False))
     return 0
