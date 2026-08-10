@@ -74,6 +74,17 @@ def test_internal_shadow_candidate_geometry_is_bounded_and_exact() -> None:
     )
 
 
+def test_outer_grid_inherits_the_learned_evaluation_cost() -> None:
+    config = load_premarket_parameter_config()
+    default = build_default_shortterm_profile(config)
+    default["round_trip_cost_bps"] = 75.0
+
+    outer = shadow._outer_profiles(config, default)
+
+    assert len(outer) == 37
+    assert {profile["round_trip_cost_bps"] for profile in outer} == {75.0}
+
+
 def test_internal_shadow_report_cannot_be_promoted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         shadow,

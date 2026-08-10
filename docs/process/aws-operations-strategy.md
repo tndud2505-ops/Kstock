@@ -545,6 +545,33 @@ The first production `quick private --require-live-orders` run completed on
   strict audit with zero critical failures, three holdings, zero pending
   orders, and zero current-session submitted intents.
 
+## Weekly Internal-Weight Canary Automation
+
+The operator approved a bounded internal-weight canary on 2026-08-10. This is
+an operational trial, not a claim that the learned profile is profitable.
+
+- Sunday 21:00 KST: `trading-scheduler` starts one credential-stripped child
+  process after the public pipelines. The child receives no broker, R2, Pages,
+  or live-order credentials.
+- Capacity gates: do not start below 512 MiB host `MemAvailable`; terminate the
+  child above 700 MiB RSS or after two hours. The worker is serialized with the
+  other Sunday research clocks.
+- Research contract: 946 symbols only, exact outer/RS/quality search, sealed
+  walk-forward/OOS evidence, and a conservative fill-cost report.
+- Monday/first session 08:20 KST: a fresh valid canary report is preferred over
+  the shadow-only outer report. The runtime profile is bounded to four total
+  positions and one new BUY per day/cycle. Missing, rejected, stale, or invalid
+  evidence writes the complete checked-in fallback.
+- 20:45 KST on weekdays: filled orders update an evaluation-only execution-cost
+  artifact. The 40 bps floor may rise but never fall automatically. It does not
+  change broker order prices.
+- Activation remains separate. Account preparation, fresh live sync, profile
+  consumer parity, anomaly/session freshness, all BUY brakes, execution
+  allowlist, current price, cash/risk, and the staged-activation audit remain
+  mandatory. Parameter application reports `orders_authorized=false`.
+- Rollback is automatic profile fallback plus retained BUY brakes. The current
+  2 GiB AWS host is not approved for 2,000-symbol generation or learning.
+
 ## Fail-Closed Gates
 
 - stale or missing `trading-scheduler` heartbeat

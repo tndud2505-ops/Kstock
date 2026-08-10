@@ -986,3 +986,46 @@ need post-market review evidence.
 - Safe next action:
   - Update `docs/daily_history/YYYY-MM-DD.md` after every meaningful task.
   - Promote only repeated/evidence-backed lessons to durable strategy memory.
+
+## Strategy: Operator-Approved Internal-Weight Canary
+
+- Status: `approved canary`, limited to the canonical 946-symbol universe.
+- Purpose: Apply the internally searched short-term score weights automatically
+  while keeping exposure small enough to collect real execution evidence.
+- Inputs:
+  - sealed one-year public replay and exact 63-session walk-forward geometry
+  - outer 37, RS 10, quality 231, and bounded exact cross replay
+  - sealed OOS result and filled-order execution-cost report
+  - checked-in approval policy
+- Current selected profile from the 2026-08-10 actual-946 run:
+  - outer RS/pattern/quality: `55/15/30`
+  - RS gap/similarity: `75/25`
+  - quality ATR/gap20/gap60/volume: `15/25/35/25`
+  - OOS cumulative return `+5.087999%`, MDD `-2.510229%`, six trades
+  - the OOS objective did not beat the baseline; this is not proven edge
+- Runtime bounds:
+  - maximum positions `4`
+  - maximum new BUYs per day `1`
+  - maximum new BUYs per cycle `1`
+  - no change to SELL, order type, price, account, allowlist, or broker gates
+- Automatic rejection and rollback:
+  - absolute MDD over 20%
+  - consensus below two of three folds
+  - missing/tampered/stale lock, OOS, cost, config, or profile fingerprints
+  - Sunday worker host available memory below 512 MiB, RSS above 700 MiB, or
+    two-hour timeout
+  - any 08:20 runtime consumer mismatch
+  - rejection uses the complete checked-in `33.3/33.3/33.4` profile
+- Execution-cost learning:
+  - filled BUY/SELL adverse price and fees are summarized after close
+  - the 40 bps evaluation floor can rise but cannot fall automatically
+  - no learned cost changes a submitted order price
+- Explicit exclusions:
+  - anomaly internal weights remain unlearned until point-in-time evidence exists
+  - 2,000 symbols remain blocked on the current 2 GiB server
+  - parameter application does not authorize an order
+- Main code paths:
+  - `domains/strategy_parameters/operator_canary.py`
+  - `domains/execution/execution_cost_learning.py`
+  - `scripts/run_internal_parameter_canary.py`
+  - `scripts/run_linux_trading_scheduler.py`
