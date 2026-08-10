@@ -77,12 +77,21 @@ def _shadow_output(as_of: str) -> Path:
     resolved_root = shadow_root.resolve()
     if resolved_cache not in resolved_root.parents:
         raise ValueError("shadow universe output root escaped the repository cache")
-    return resolved_root / as_of / "shadow_universe.json"
+    as_of_root = resolved_root / as_of
+    if as_of_root.exists() and _is_link_or_junction(as_of_root):
+        raise ValueError("shadow universe dated output root must not be a link or junction")
+    resolved_as_of_root = as_of_root.resolve()
+    if resolved_root not in resolved_as_of_root.parents:
+        raise ValueError("shadow universe dated output root escaped the shadow cache")
+    return resolved_as_of_root / "shadow_universe.json"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build a sealed 2,000-code research-only universe from offline sources."
+        description=(
+            "Build a sealed maximum-safe research-only universe of up to "
+            "2,000 codes from offline sources."
+        )
     )
     parser.add_argument("--kiwoom-master", type=Path, required=True)
     parser.add_argument("--krx-master", type=Path, required=True)
@@ -122,7 +131,10 @@ def main() -> int:
             {
                 "status": "shadow_universe_built",
                 "output": str(output),
+                "target_count": report["target_count"],
                 "actual_count": report["actual_count"],
+                "target_reached": report["target_reached"],
+                "target_shortfall": report["target_shortfall"],
                 "membership_fingerprint": report["membership_fingerprint"],
                 "live_authority": False,
                 "activation_allowed": False,

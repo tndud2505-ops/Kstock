@@ -5,10 +5,14 @@ import json
 import math
 import re
 from copy import deepcopy
+from datetime import datetime
 from typing import Any, Iterable, Mapping
 
 
 SHADOW_UNIVERSE_SCHEMA_VERSION = "shadow-common-equity-universe-v1"
+OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION = (
+    "shadow-universe-official-source-receipt-v1"
+)
 LEGACY_CLASSIFICATION_SCHEMA_VERSION = "legacy-common-equity-evidence-v1"
 PINNED_LEGACY_CODE_COUNT = 1_058
 PINNED_LEGACY_MEMBERSHIP_FINGERPRINT = (
@@ -22,6 +26,7 @@ PINNED_LEGACY_ARTIFACT_FINGERPRINT = (
 )
 DEFAULT_TARGET_COUNT = 2_000
 MINIMUM_HISTORY_SESSIONS = 252
+MAX_OFFICIAL_SOURCE_LAG_DAYS = 7
 ALLOWED_MARKETS = frozenset({"KOSPI", "KOSDAQ"})
 COMMON_SECURITY_TYPE = "common_stock"
 EXCLUSION_FLAGS = (
@@ -100,16 +105,52 @@ def _source_receipt(
     expected_provider: str,
 ) -> dict[str, Any]:
     receipt = dict(source)
+    if receipt.get("schema_version") != OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION:
+        raise ValueError(f"shadow universe {label} receipt schema is invalid")
     if str(receipt.get("provider") or "") != expected_provider:
         raise ValueError(f"shadow universe {label} provider is invalid")
-    if not re.fullmatch(r"[0-9]{8}", str(receipt.get("as_of") or "")):
+    as_of = str(receipt.get("as_of") or "")
+    try:
+        datetime.strptime(as_of, "%Y%m%d")
+    except ValueError as exc:
+        raise ValueError(f"shadow universe {label} as_of is invalid") from exc
+    if not re.fullmatch(r"[0-9]{8}", as_of):
         raise ValueError(f"shadow universe {label} as_of is invalid")
     sha256 = str(receipt.get("raw_sha256") or "")
     if not re.fullmatch(r"[0-9a-f]{64}", sha256):
         raise ValueError(f"shadow universe {label} raw_sha256 is invalid")
     if int(receipt.get("raw_row_count") or 0) < 1:
         raise ValueError(f"shadow universe {label} raw_row_count is invalid")
+    normalized_sha256 = str(receipt.get("normalized_rows_sha256") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", normalized_sha256):
+        raise ValueError(
+            f"shadow universe {label} normalized_rows_sha256 is invalid"
+        )
     return receipt
+
+
+def _verify_source_binding(
+    receipt: Mapping[str, Any],
+    rows: Mapping[str, Mapping[str, Any]],
+    *,
+    label: str,
+) -> str:
+    normalized_sha256 = _fingerprint([rows[code] for code in sorted(rows)])
+    if receipt.get("normalized_rows_sha256") != normalized_sha256:
+        raise ValueError(
+            f"shadow universe {label} normalized rows fingerprint mismatch"
+        )
+    return normalized_sha256
+
+
+def _verify_raw_source_binding(
+    receipt: Mapping[str, Any],
+    rows: list[Mapping[str, Any]],
+    *,
+    label: str,
+) -> None:
+    if receipt.get("raw_sha256") != _fingerprint(rows):
+        raise ValueError(f"shadow universe {label} raw rows fingerprint mismatch")
 
 
 def verify_legacy_common_equity_evidence(
@@ -205,6 +246,13 @@ def build_shadow_universe(
         raise ValueError("shadow universe history requirement cannot be below 252")
     if not re.fullmatch(r"[0-9]{8}", selection_session):
         raise ValueError("shadow universe selection_session is invalid")
+    try:
+        selection_date = datetime.strptime(selection_session, "%Y%m%d").date()
+    except ValueError as exc:
+        raise ValueError("shadow universe selection_session is invalid") from exc
+    raw_kiwoom_rows = list(kiwoom_rows)
+    raw_krx_rows = list(krx_rows)
+    raw_history_rows = list(history_rows)
     kiwoom_receipt = _source_receipt(
         kiwoom_source,
         label="kiwoom source",
@@ -222,15 +270,37 @@ def build_shadow_universe(
     )
     if kiwoom_receipt["as_of"] != krx_receipt["as_of"]:
         raise ValueError("shadow universe official source as_of dates do not match")
+    official_date = datetime.strptime(kiwoom_receipt["as_of"], "%Y%m%d").date()
+    official_lag_days = (official_date - selection_date).days
+    if official_lag_days < 0 or official_lag_days > MAX_OFFICIAL_SOURCE_LAG_DAYS:
+        raise ValueError(
+            "shadow universe official source is not fresh for selection_session"
+        )
     if history_receipt["as_of"] != selection_session:
         raise ValueError("shadow universe history source is not sealed to selection_session")
-    kiwoom = _source_rows(kiwoom_rows, source="kiwoom")
-    krx = _source_rows(krx_rows, source="krx")
-    history = _source_rows(history_rows, source="history")
+    _verify_raw_source_binding(
+        kiwoom_receipt, raw_kiwoom_rows, label="kiwoom source"
+    )
+    _verify_raw_source_binding(krx_receipt, raw_krx_rows, label="krx source")
+    _verify_raw_source_binding(
+        history_receipt, raw_history_rows, label="history source"
+    )
+    kiwoom = _source_rows(raw_kiwoom_rows, source="kiwoom")
+    krx = _source_rows(raw_krx_rows, source="krx")
+    history = _source_rows(raw_history_rows, source="history")
     if int(kiwoom_receipt["raw_row_count"]) != len(kiwoom) or int(
         krx_receipt["raw_row_count"]
     ) != len(krx) or int(history_receipt["raw_row_count"]) != len(history):
         raise ValueError("shadow universe source receipt row count mismatch")
+    kiwoom_normalized_sha256 = _verify_source_binding(
+        kiwoom_receipt, kiwoom, label="kiwoom source"
+    )
+    krx_normalized_sha256 = _verify_source_binding(
+        krx_receipt, krx, label="krx source"
+    )
+    history_normalized_sha256 = _verify_source_binding(
+        history_receipt, history, label="history source"
+    )
     active = {_code(value) for value in active_codes}
     explicit_exclusions = {_code(value) for value in explicit_exclusion_codes}
     legacy_evidence = verify_legacy_common_equity_evidence(
@@ -365,21 +435,15 @@ def build_shadow_universe(
         "sources": {
             "kiwoom": {
                 **kiwoom_receipt,
-                "normalized_rows_sha256": _fingerprint(
-                    [kiwoom[code] for code in sorted(kiwoom)]
-                ),
+                "normalized_rows_sha256": kiwoom_normalized_sha256,
             },
             "krx": {
                 **krx_receipt,
-                "normalized_rows_sha256": _fingerprint(
-                    [krx[code] for code in sorted(krx)]
-                ),
+                "normalized_rows_sha256": krx_normalized_sha256,
             },
             "history": {
                 **history_receipt,
-                "normalized_rows_sha256": _fingerprint(
-                    [history[code] for code in sorted(history)]
-                ),
+                "normalized_rows_sha256": history_normalized_sha256,
             },
             "legacy_common_equity": {
                 "schema_version": legacy_evidence["schema_version"],
@@ -395,6 +459,9 @@ def build_shadow_universe(
             },
         },
         "selection_policy": {
+            "source_receipt_rows_binding_verified": True,
+            "maximum_safe_eligible_below_target_allowed": True,
+            "classification_ambiguous_excluded": True,
             "official_intersection_required": True,
             "security_type": COMMON_SECURITY_TYPE,
             "allowed_markets": sorted(ALLOWED_MARKETS),
@@ -521,10 +588,46 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
     if payload.get("excluded_counts") != dict(sorted(expected_excluded_counts.items())):
         raise ValueError("shadow universe exclusion counts are invalid")
     sources = payload.get("sources")
+    if not isinstance(sources, Mapping):
+        raise ValueError("shadow universe official source receipts are invalid")
+    kiwoom_source = _source_receipt(
+        sources.get("kiwoom") or {}, label="kiwoom source", expected_provider="kiwoom"
+    )
+    krx_source = _source_receipt(
+        sources.get("krx") or {}, label="krx source", expected_provider="krx"
+    )
+    history_source = _source_receipt(
+        sources.get("history") or {},
+        label="history source",
+        expected_provider="kiwoom_daily",
+    )
+    selection_session = str(payload.get("selection_session") or "")
+    try:
+        selection_date = datetime.strptime(selection_session, "%Y%m%d").date()
+        official_date = datetime.strptime(kiwoom_source["as_of"], "%Y%m%d").date()
+    except ValueError as exc:
+        raise ValueError("shadow universe source dates are invalid") from exc
+    counts = payload.get("counts")
+    policy = payload.get("selection_policy")
+    official_lag_days = (official_date - selection_date).days
+    if (
+        kiwoom_source["as_of"] != krx_source["as_of"]
+        or payload.get("as_of") != kiwoom_source["as_of"]
+        or history_source["as_of"] != selection_session
+        or official_lag_days < 0
+        or official_lag_days > MAX_OFFICIAL_SOURCE_LAG_DAYS
+        or not isinstance(counts, Mapping)
+        or int(kiwoom_source["raw_row_count"]) != int(counts.get("kiwoom") or 0)
+        or int(krx_source["raw_row_count"]) != int(counts.get("krx") or 0)
+        or int(history_source["raw_row_count"]) != int(counts.get("history") or 0)
+        or not isinstance(policy, Mapping)
+        or policy.get("source_receipt_rows_binding_verified") is not True
+        or policy.get("maximum_safe_eligible_below_target_allowed") is not True
+        or policy.get("classification_ambiguous_excluded") is not True
+    ):
+        raise ValueError("shadow universe official source receipts are invalid")
     legacy_source = (
         sources.get("legacy_common_equity")
-        if isinstance(sources, Mapping)
-        else None
     )
     if not isinstance(legacy_source, Mapping) or legacy_source != {
         "schema_version": LEGACY_CLASSIFICATION_SCHEMA_VERSION,
@@ -572,7 +675,9 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
 __all__ = [
     "DEFAULT_TARGET_COUNT",
     "EXCLUSION_FLAGS",
+    "MAX_OFFICIAL_SOURCE_LAG_DAYS",
     "MINIMUM_HISTORY_SESSIONS",
+    "OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION",
     "SHADOW_UNIVERSE_SCHEMA_VERSION",
     "build_shadow_universe",
     "verify_legacy_common_equity_evidence",
