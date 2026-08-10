@@ -2266,6 +2266,202 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 calls,
             )
 
+    def test_daily_account_marker_does_not_suppress_stale_live_sync_prepare(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            marker = scheduler_module._account_refresh_marker_path(root, now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("prior refresh\n", encoding="utf-8")
+            calls: list[tuple[str, str]] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append((method, url))
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "account_resolved": True,
+                            "financial_snapshot_ready": True,
+                            "last_gateway_error": None,
+                        }
+                    }
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "last_live_sync_status": "OK",
+                            "last_live_sync_at": "2026-07-20T08:00:00+09:00",
+                        }
+                    }
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "server_mode": "real",
+                            "auth_status": "ready",
+                            "financial_snapshot_ready": True,
+                            "resolved_account_no": "1234567890",
+                            "account_queries_complete": True,
+                            "prepare_completed": True,
+                        }
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._refresh_private_account(
+                    now,
+                    pipeline_ok=False,
+                    require_prepare=True,
+                )
+
+            self.assertEqual(
+                scheduler.runtime_status["last_account_refresh"]["action"],
+                "refreshed",
+            )
+            self.assertIn(
+                ("POST", "http://trading-api:8200/api/account/prepare"),
+                calls,
+            )
+
+    def test_daily_account_marker_requires_terminal_ok_live_sync_for_prepare(self) -> None:
+        for live_sync_status in ("RESET", "SYNCING", "", "ERROR"):
+            with self.subTest(live_sync_status=live_sync_status), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+                now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+                marker = scheduler_module._account_refresh_marker_path(root, now)
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text("prior refresh\n", encoding="utf-8")
+                calls: list[tuple[str, str]] = []
+
+                def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                    calls.append((method, url))
+                    if url.endswith("/api/gateway/status"):
+                        return {
+                            "data": {
+                                "connected": True,
+                                "account_resolved": True,
+                                "financial_snapshot_ready": True,
+                                "last_gateway_error": None,
+                            }
+                        }
+                    if url.endswith("/api/autotrade/state"):
+                        return {
+                            "data": {
+                                "last_live_sync_status": live_sync_status,
+                                "last_live_sync_at": "2026-07-20T08:19:00+09:00",
+                            }
+                        }
+                    if url.endswith("/health"):
+                        return {"ok": True}
+                    if url.endswith("/api/account/prepare"):
+                        return {
+                            "data": {
+                                "prepare_completed": True,
+                                "connected": True,
+                                "server_mode": "real",
+                                "auth_status": "ready",
+                                "financial_snapshot_ready": True,
+                                "resolved_account_no": "1234567890",
+                                "account_queries_complete": True,
+                            }
+                        }
+                    raise AssertionError(url)
+
+                with mock.patch.dict(
+                    os.environ,
+                    {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                    clear=False,
+                ), mock.patch.object(
+                    scheduler_module,
+                    "_http_json",
+                    side_effect=fake_http,
+                ):
+                    scheduler._refresh_private_account(
+                        now,
+                        pipeline_ok=False,
+                        require_prepare=True,
+                    )
+
+                self.assertEqual(
+                    scheduler.runtime_status["last_account_refresh"]["action"],
+                    "refreshed",
+                )
+                self.assertIn(
+                    ("POST", "http://trading-api:8200/api/account/prepare"),
+                    calls,
+                )
+
+    def test_daily_account_marker_reuses_recent_terminal_ok_live_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            marker = scheduler_module._account_refresh_marker_path(root, now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("prior refresh\n", encoding="utf-8")
+            calls: list[tuple[str, str]] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append((method, url))
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "account_resolved": True,
+                            "financial_snapshot_ready": True,
+                            "last_gateway_error": None,
+                        }
+                    }
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "last_live_sync_status": "OK",
+                            "last_live_sync_at": "2026-07-20T08:19:00+09:00",
+                        }
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._refresh_private_account(
+                    now,
+                    pipeline_ok=True,
+                    require_prepare=True,
+                )
+
+            self.assertEqual(
+                scheduler.runtime_status["last_account_refresh"]["action"],
+                "already_done",
+            )
+            self.assertTrue(
+                scheduler.runtime_status["last_account_refresh"][
+                    "live_sync_revalidated"
+                ]
+            )
+            self.assertNotIn(
+                ("POST", "http://trading-api:8200/api/account/prepare"),
+                calls,
+            )
+
     def test_http_ok_account_prepare_failure_does_not_write_daily_marker(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

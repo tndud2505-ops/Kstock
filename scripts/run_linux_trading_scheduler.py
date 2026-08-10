@@ -37,6 +37,7 @@ from domains.strategy_parameters.runtime_profile import (
     build_runtime_profile_from_harness,
     config_fingerprint,
     recent_window_selection_contract_valid,
+    recent_window_profile_set_contract,
     validate_runtime_profile,
     write_runtime_profile_atomic,
 )
@@ -2540,6 +2541,11 @@ class LinuxTradingScheduler:
         ):
             return None
         try:
+            expected_profile_count = int(
+                recent_window_profile_set_contract(
+                    load_premarket_parameter_config()
+                )["expected_profile_count"]
+            )
             report = self._read_object(self.harness_report_path)
             promotion = self._read_object(self.promotion_artifact_path)
             automatic = report.get("automatic_promotion")
@@ -2583,10 +2589,10 @@ class LinuxTradingScheduler:
                 and 0 <= age_days < 7
                 and isinstance(report.get("profile_counts"), dict)
                 and int(report["profile_counts"].get("shortterm") or 0)
-                == 36
+                == expected_profile_count
                 and isinstance(shortterm, dict)
                 and int(shortterm.get("evaluated_candidate_count") or 0)
-                == 36
+                == expected_profile_count
                 and int(window.get("required_session_count") or 0) == 63
                 and len(list(window.get("sessions") or [])) == 63
                 and math.isfinite(baseline_objective)
@@ -2666,7 +2672,7 @@ class LinuxTradingScheduler:
                     "optimizer_executed": False,
                     "live_apply_allowed": False,
                     "fallback_reason": (
-                        "recent_report_missing_exact_36_profile_ledger"
+                        "recent_report_missing_exact_profile_ledger"
                     ),
                 }
 
@@ -3327,7 +3333,9 @@ class LinuxTradingScheduler:
         ):
             return
         marker = self._marker("premarket_weights", now)
-        if marker.is_file() or not self._retry_due("premarket_weights", now):
+        if marker.is_file() and self._premarket_marker_matches_runtime(now):
+            return
+        if not self._retry_due("premarket_weights", now):
             return
         try:
             pipeline_ready, _reason, _status = base._trading_data_success_from_events(
@@ -3428,6 +3436,51 @@ class LinuxTradingScheduler:
                 "status": "failed",
                 "reason": str(exc)[:500],
             }
+
+    def _premarket_marker_matches_runtime(self, now: datetime) -> bool:
+        """Only trust a daily marker for the exact active config/profile."""
+        result = self.runtime_status.get("last_premarket_weights")
+        if not isinstance(result, dict):
+            return False
+        response = result.get("response")
+        if not isinstance(response, dict):
+            return False
+        try:
+            profile = validate_runtime_profile(
+                self._read_object(self.active_profile_path),
+                expected_session_date=now.date(),
+            )
+            applied_at = datetime.fromisoformat(str(result.get("at") or ""))
+            if applied_at.tzinfo is None:
+                return False
+            shortterm = profile["lanes"]["shortterm"]["profile"]
+            expected_weights = shortterm["outer_weights"]
+        except (
+            KeyError,
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+        ):
+            return False
+        profile_fingerprint = str(profile.get("profile_fingerprint") or "")
+        consumer_fingerprint = str(
+            response.get("runtime_parameter_profile_fingerprint")
+            or response.get("profile_fingerprint")
+            or ""
+        )
+        return bool(
+            result.get("ok") is True
+            and str(result.get("status") or "") == "ready"
+            and applied_at.astimezone(base.KST).date() == now.astimezone(base.KST).date()
+            and str(result.get("profile_fingerprint") or "")
+            == profile_fingerprint
+            and str(result.get("consumer_profile_fingerprint") or "")
+            == profile_fingerprint
+            and consumer_fingerprint == profile_fingerprint
+            and response.get("selected_weights") == expected_weights
+        )
 
     def _longterm_close_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1")):

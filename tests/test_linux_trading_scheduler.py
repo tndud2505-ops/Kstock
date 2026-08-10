@@ -286,7 +286,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertFalse(result["live_apply_allowed"])
             self.assertEqual(
                 result["fallback_reason"],
-                "recent_report_missing_exact_36_profile_ledger",
+                "recent_report_missing_exact_profile_ledger",
             )
             self.assertTrue(scheduler.weekly_cache_receipt_path.is_file())
             self.assertTrue(
@@ -1008,13 +1008,24 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                     return _account_prepare_response()
                 if url.endswith("/api/gateway/status"):
                     return _gateway_ready_response()
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "last_live_sync_status": "OK",
+                            "last_live_sync_at": "2026-07-20T08:20:00+09:00",
+                        }
+                    }
                 profile = json.loads(
                     scheduler.active_profile_path.read_text(encoding="utf-8")
                 )
+                weights = profile["lanes"]["shortterm"]["profile"][
+                    "outer_weights"
+                ]
                 return {
                     "data": {
                         "ok": True,
                         "status": next(statuses),
+                        "selected_weights": weights,
                         "profile_fingerprint": profile["profile_fingerprint"],
                     }
                 }
@@ -1077,6 +1088,62 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(
                 persisted["profile_fingerprint"],
                 profile["profile_fingerprint"],
+            )
+
+    def test_stale_daily_marker_reapplies_current_runtime_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            marker = scheduler._marker("premarket_weights", now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("prior deployment\n", encoding="utf-8")
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, **_kwargs):
+                calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/account/prepare"):
+                    return _account_prepare_response()
+                profile = json.loads(
+                    scheduler.active_profile_path.read_text(encoding="utf-8")
+                )
+                weights = profile["lanes"]["shortterm"]["profile"][
+                    "outer_weights"
+                ]
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "selected_weights": weights,
+                        "runtime_parameter_profile_fingerprint": profile[
+                            "profile_fingerprint"
+                        ],
+                    }
+                }
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                scheduler._premarket_weights_tick(now)
+                first_calls = list(calls)
+                scheduler._premarket_weights_tick(now)
+
+            self.assertEqual(len(calls), len(first_calls))
+            self.assertIn(
+                "POST http://trading-api:8200/api/autotrade/premarket/weights",
+                first_calls,
+            )
+            self.assertTrue(scheduler._premarket_marker_matches_runtime(now))
+            self.assertNotEqual(
+                marker.read_text(encoding="utf-8"),
+                "prior deployment\n",
             )
 
     def test_premarket_never_runs_expensive_harness_when_weekly_cache_is_missing(
