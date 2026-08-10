@@ -28,10 +28,21 @@ confirmed_from_tests:
 - Old v1 canary report rejected by the scheduler.
 - Existing runtime, policy, search, walk-forward, and scheduler contracts pass.
 
+confirmed_from_aws:
+- The fresh v2 worker evaluated the canonical 946-symbol input and peaked at
+  547.43 MiB RSS, below the 700 MiB kill gate.
+- It selected outer 60/10/30, RS internals 70/30, and quality internals
+  40/10/20/30, but the sealed OOS candidate returned -1.041187% with -3.374739%
+  drawdown and -33.582593 objective.
+- The exact baseline returned +2.428596% with -1.725182% drawdown and
+  -20.129919 objective. The candidate was rejected by all three relative gates.
+- AWS bridge `9c08be6c74145d0ccc502fe529e2422e31515816` is embedded in all five healthy
+  containers. The verified runtime uses fallback 33.3/33.3/33.4 with three
+  positions, zero pending orders, and zero current-session orders.
+
 not_confirmed:
-- The new grid's actual 946-symbol winner has not yet been calculated on AWS.
-- The 1,985-symbol current-membership result is research-only and cannot be
-  substituted for the canonical 946-symbol live evidence.
+- The 1,985-symbol current-membership result remains research-only and cannot
+  be substituted for the canonical 946-symbol live evidence.
 - Profitability or future edge is not established.
 
 strategy_findings:
@@ -44,8 +55,10 @@ strategy_findings:
 execution_findings:
 - Existing broker, account, price, allowlist, brake, idempotency, and SELL rules
   are unchanged.
-- The superseded v1 AWS activation was cancelled and deployment brakes remain
-  until a v2 report is generated and verified.
+- An 08:30 activation attempt failed closed on `outside_start_window`, restored
+  every BUY brake, and submitted no order. The provenance-owned retry after
+  08:40 passed, released the brakes in the verified order, and retained the
+  complete fallback because the v2 candidate was worse than baseline.
 
 verdict: useful_now
 
