@@ -187,6 +187,16 @@ def write_feature_tape_set_manifest(
     ):
         raise ValueError("feature tape set global codes must be ordered and bounded")
     symbol_meta = _symbol_dictionary(global_symbol_meta, ordered_codes=codes)
+    child_symbol_meta = sorted(
+        (
+            dict(row)
+            for manifest in manifests
+            for row in manifest["symbol_meta"]
+        ),
+        key=lambda row: str(row["code"]),
+    )
+    if symbol_meta != child_symbol_meta:
+        raise ValueError("feature tape set global symbol metadata mismatch")
     membership = _ordered_fingerprint(codes)
     if (
         int(identity.get("universe_count") or 0) != len(codes)

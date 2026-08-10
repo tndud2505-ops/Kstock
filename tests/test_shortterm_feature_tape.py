@@ -643,6 +643,30 @@ def test_feature_tape_set_rejects_overlap_and_child_corruption(tmp_path: Path) -
             global_symbol_meta=_meta(codes),
         )
 
+    metadata_root = tmp_path / "metadata-mismatch"
+    metadata_partitions = metadata_root / "partitions"
+    metadata_partitions.mkdir(parents=True)
+    metadata_child = metadata_partitions / "part-0000"
+    write_feature_tape(
+        metadata_child,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, sessions),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=(_row(session=sessions[0], code=code) for code in codes),
+    )
+    mismatched_meta = _meta(codes)
+    mismatched_meta[0]["rs_score"] = 0
+    with pytest.raises(ValueError, match="global symbol metadata mismatch"):
+        write_feature_tape_set_manifest(
+            metadata_root / "manifest.json",
+            partition_roots=[metadata_child],
+            global_base_identity=_identity(codes),
+            global_simulation_meta=_simulation_meta(codes, sessions),
+            global_symbol_meta=mismatched_meta,
+        )
+
     valid_root = tmp_path / "valid"
     manifest = _write_tape_set_fixture(
         valid_root,
