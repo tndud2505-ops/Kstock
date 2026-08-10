@@ -5,6 +5,8 @@ import json
 from copy import deepcopy
 from datetime import date, timedelta
 
+import pytest
+
 from domains.strategy_parameters.evaluation_harness import (
     build_walk_forward_folds,
     evaluate_combined_metrics,
@@ -16,6 +18,7 @@ from domains.strategy_parameters.evaluation_harness import (
     run_walk_forward_search,
 )
 from domains.recommendation.simulation_service import (
+    prepare_shortterm_simulation_base,
     summarize_shortterm_simulation_base,
 )
 from domains.strategy_parameters.effectiveness_audit import audit_profile_effects
@@ -231,6 +234,65 @@ def test_canonical_shortterm_profile_scores_exactly_63_union_sessions() -> None:
 
     assert result["total_sessions"] == 63
     assert len(result["net_portfolio"]["equity_curve"]) == 63
+
+
+def test_canonical_shortterm_profile_accepts_an_exact_explicit_session_slice() -> None:
+    sessions = [
+        (date(2026, 1, 1) + timedelta(days=index)).strftime("%Y%m%d")
+        for index in range(65)
+    ]
+    base = _canonical_shortterm_base()
+    for replay in base["replays"]:
+        replay["rows"] = [
+            {
+                "date": session,
+                "open": 100,
+                "high": 101,
+                "low": 99,
+                "close": 100,
+                "trade_setup": "none",
+                "trade_side": "",
+                "pattern_score": 0,
+                "rs_score": 0,
+                "rs_gap": 0,
+                "similarity": 0,
+                "quality_score": 0,
+                "atr": 1,
+                "gap20": 1.5,
+                "gap60": 2,
+                "vol_ratio": 1.2,
+                "stop_loss": None,
+                "target_1": None,
+            }
+            for session in sessions
+        ]
+    base["anomaly_history"] = []
+    prepared = prepare_shortterm_simulation_base(base, window="1y")
+    requested = sessions[21:31]
+
+    result = evaluate_shortterm_public_base_profile(
+        None,
+        {
+            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "top_k": 1,
+            "round_trip_cost_bps": 40,
+        },
+        prepared_base=prepared,
+        session_dates=requested,
+    )
+
+    assert result["total_sessions"] == 10
+    assert len(result["net_portfolio"]["equity_curve"]) == 10
+
+
+def test_canonical_shortterm_profile_rejects_noncanonical_explicit_sessions() -> None:
+    with pytest.raises(ValueError, match="ordered and unique"):
+        evaluate_shortterm_public_base_profile(
+            None,
+            {"outer_weights": {"rs": 50, "pattern": 35, "quality": 15}},
+            prepared_base={"window": "1y"},
+            session_dates=["20260102", "20260101"],
+        )
 
 
 def test_canonical_profile_maps_internal_anomaly_window_names_to_browser_contract() -> None:

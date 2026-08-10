@@ -267,6 +267,7 @@ def _run_exact_stage(
     profiles: list[dict[str, Any]],
     prepared_base: dict[str, Any],
     window_sessions: int,
+    session_dates: Iterable[str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
     evaluated: list[dict[str, Any]] = []
     for profile in profiles:
@@ -275,6 +276,7 @@ def _run_exact_stage(
             profile,
             window_sessions=window_sessions,
             prepared_base=prepared_base,
+            session_dates=session_dates,
         )
         evaluated.append(
             {
@@ -322,6 +324,56 @@ def _run_exact_stage(
         ],
     }
     return deepcopy(winner["profile"]), [deepcopy(row["profile"]) for row in top], report
+
+
+def run_staged_exact_search(
+    *,
+    config: dict[str, Any],
+    default_profile: dict[str, Any],
+    prepared_base: dict[str, Any],
+    window_sessions: int,
+    session_dates: Iterable[str] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    dates = list(session_dates) if session_dates is not None else None
+    outer_winner, outer_top, outer_report = _run_exact_stage(
+        name="outer_weights",
+        profiles=_outer_profiles(config),
+        prepared_base=prepared_base,
+        window_sessions=window_sessions,
+        session_dates=dates,
+    )
+    rs_winner, rs_top, rs_report = _run_exact_stage(
+        name="rs_gap_similarity",
+        profiles=_rs_profiles(config, outer_winner),
+        prepared_base=prepared_base,
+        window_sessions=window_sessions,
+        session_dates=dates,
+    )
+    quality_winner, quality_top, quality_report = _run_exact_stage(
+        name="quality_components",
+        profiles=_quality_profiles(config, rs_winner),
+        prepared_base=prepared_base,
+        window_sessions=window_sessions,
+        session_dates=dates,
+    )
+    final_winner, _final_top, final_report = _run_exact_stage(
+        name="exact_cross_replay",
+        profiles=_final_cross_profiles(
+            default_profile=default_profile,
+            outer_top=outer_top,
+            rs_top=rs_top,
+            quality_top=quality_top,
+        ),
+        prepared_base=prepared_base,
+        window_sessions=window_sessions,
+        session_dates=dates,
+    )
+    return final_winner, [
+        outer_report,
+        rs_report,
+        quality_report,
+        final_report,
+    ]
 
 
 def _final_cross_profiles(
@@ -372,35 +424,13 @@ def run_internal_shadow(
     config = load_premarket_parameter_config()
     default_profile = build_default_shortterm_profile(config)
 
-    outer_winner, outer_top, outer_report = _run_exact_stage(
-        name="outer_weights",
-        profiles=_outer_profiles(config),
+    final_winner, stage_reports = run_staged_exact_search(
+        config=config,
+        default_profile=default_profile,
         prepared_base=prepared,
         window_sessions=window_sessions,
     )
-    rs_winner, rs_top, rs_report = _run_exact_stage(
-        name="rs_gap_similarity",
-        profiles=_rs_profiles(config, outer_winner),
-        prepared_base=prepared,
-        window_sessions=window_sessions,
-    )
-    quality_winner, quality_top, quality_report = _run_exact_stage(
-        name="quality_components",
-        profiles=_quality_profiles(config, rs_winner),
-        prepared_base=prepared,
-        window_sessions=window_sessions,
-    )
-    final_winner, _final_top, final_report = _run_exact_stage(
-        name="exact_cross_replay",
-        profiles=_final_cross_profiles(
-            default_profile=default_profile,
-            outer_top=outer_top,
-            rs_top=rs_top,
-            quality_top=quality_top,
-        ),
-        prepared_base=prepared,
-        window_sessions=window_sessions,
-    )
+    final_report = stage_reports[-1]
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     selected_net_positive = (
         float(final_report["winner_result"]["cumulative_return_pct"]) > 0.0
@@ -434,7 +464,7 @@ def run_internal_shadow(
         },
         "base_identity": base_identity,
         "config_fingerprint": canonical_fingerprint(config),
-        "stages": [outer_report, rs_report, quality_report, final_report],
+        "stages": stage_reports,
         "selected_profile": final_winner,
         "selected_profile_fingerprint": canonical_fingerprint(
             _profile_body(final_winner)
