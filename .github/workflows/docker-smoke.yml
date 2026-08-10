@@ -43,6 +43,7 @@ jobs:
           cp kiwoom.rest.env.example kiwoom.rest.env
           cp public_pipeline.env.example public_pipeline.env
           cp kiwoom.rest.execution.env.example kiwoom.rest.execution.env
+          : > kiwoom.rest.execution.allowlist.env
           cp linux_autotrade.env.example linux_autotrade.env
           sed -i 's/^KIWOOM_REST_TRADING_APP_KEY=.*/KIWOOM_REST_TRADING_APP_KEY=ci-dummy-key/' kiwoom.rest.execution.env
           sed -i 's/^KIWOOM_REST_TRADING_APP_SECRET=.*/KIWOOM_REST_TRADING_APP_SECRET=ci-dummy-secret/' kiwoom.rest.execution.env

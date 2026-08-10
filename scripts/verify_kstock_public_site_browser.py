@@ -15,6 +15,7 @@ from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.\d+)?")
+R2_PUBLIC_ORIGIN = "https://data.kstockclock.com"
 
 
 def _load_object(path: Path) -> dict[str, Any]:
@@ -22,6 +23,60 @@ def _load_object(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise RuntimeError(f"expected a JSON object: {path}")
     return payload
+
+
+def _classify_replay_requests(
+    *,
+    replay: dict[str, Any],
+    requests: list[str],
+    require_r2_primary: bool,
+) -> dict[str, Any]:
+    pages_requests = [url for url in requests if "/data/simulation/shortterm-replay-" in url]
+    r2_requests = [
+        url
+        for url in requests
+        if url.startswith(f"{R2_PUBLIC_ORIGIN}/releases/")
+        and "/simulation/shortterm-replay-" in url
+    ]
+    r2 = replay.get("r2")
+    expected_r2_urls: list[str] = []
+    if isinstance(r2, dict):
+        shards = r2.get("shards")
+        if isinstance(shards, list):
+            for shard in shards:
+                object_key = str(shard.get("object_key") or "") if isinstance(shard, dict) else ""
+                if object_key:
+                    expected_r2_urls.append(f"{R2_PUBLIC_ORIGIN}/{object_key}")
+
+    if expected_r2_urls and r2_requests == expected_r2_urls and not pages_requests:
+        return {
+            "delivery": "r2-sharded-v1",
+            "r2_request_count": len(r2_requests),
+            "r2_requests": r2_requests,
+            "pages_replay_request": None,
+        }
+
+    pages_fallback_ok = (
+        len(pages_requests) == 1
+        and r2_requests == expected_r2_urls[: len(r2_requests)]
+    )
+    if pages_fallback_ok and not require_r2_primary:
+        return {
+            "delivery": "pages-single-v1-fallback" if expected_r2_urls else "pages-single-v1",
+            "r2_request_count": len(r2_requests),
+            "r2_requests": r2_requests,
+            "pages_replay_request": pages_requests[0],
+        }
+
+    if require_r2_primary:
+        raise RuntimeError(
+            "R2 primary delivery was required but the browser did not fetch every sealed shard "
+            f"without Pages fallback: expected={expected_r2_urls} r2={r2_requests} pages={pages_requests}"
+        )
+    raise RuntimeError(
+        "static replay network contract failed: "
+        f"expected_r2={expected_r2_urls} r2={r2_requests} pages={pages_requests}"
+    )
 
 
 def _finite(value: Any) -> float | None:
@@ -75,7 +130,7 @@ def _wait_for(
     last_value: Any = None
     while time.monotonic() < deadline:
         last_value = predicate()
-        if last_value:
+        if last_value is not None:
             return last_value
         time.sleep(0.1)
     raise RuntimeError(f"timed out waiting for {detail}; last={last_value!r}")
@@ -89,14 +144,7 @@ def _number_from_text(value: str) -> float:
 
 
 def _set_range(locator: Any, value: float) -> None:
-    locator.evaluate(
-        """(element, nextValue) => {
-          element.value = String(nextValue);
-          element.dispatchEvent(new Event('input', { bubbles: true }));
-          element.dispatchEvent(new Event('change', { bubbles: true }));
-        }""",
-        value,
-    )
+    locator.fill(str(value))
 
 
 WORKER_TRACE_SCRIPT = r"""
@@ -118,6 +166,8 @@ WORKER_TRACE_SCRIPT = r"""
           symbolCount: message.source?.universe_count ?? null,
           universeCount: message.source?.universe_count ?? null,
           encoding: message.source?.encoding ?? null,
+          artifactEncoding: message.source?.artifact_encoding ?? null,
+          transportDecoded: message.source?.transport_decoded ?? null,
           compressedBytes: message.source?.compressed_bytes ?? null,
           uncompressedBytes: message.source?.uncompressed_bytes ?? null,
         });
@@ -191,7 +241,14 @@ def _launch_browser(playwright: Any) -> Any:
     raise RuntimeError("; ".join(errors))
 
 
-def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_path: Path) -> dict[str, Any]:
+def verify_site(
+    *,
+    base_url: str,
+    data_root: Path,
+    timeout_ms: int,
+    screenshot_path: Path,
+    require_r2_primary: bool = False,
+) -> dict[str, Any]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
@@ -214,6 +271,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
     search_row = _choose_search_row(rows)
     rs_row = _choose_rs_row(rows)
     requests: list[str] = []
+    failed_requests: list[str] = []
     console_errors: list[str] = []
     checks: dict[str, Any] = {}
 
@@ -224,6 +282,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
         page.set_default_timeout(timeout_ms)
         page.add_init_script(WORKER_TRACE_SCRIPT)
         page.on("request", lambda request: requests.append(request.url))
+        page.on("requestfailed", lambda request: failed_requests.append(request.url))
         page.on(
             "console",
             lambda message: console_errors.append(message.text)
@@ -231,7 +290,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             else None,
         )
         try:
-            page.goto(urljoin(base_url.rstrip("/") + "/", "scanner"), wait_until="domcontentloaded")
+            page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
             search = page.locator('input[aria-label="종목명 또는 코드 검색"]')
             search.wait_for(state="visible")
             page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
@@ -260,6 +319,7 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             initial_rs = _number_from_text(rs_display.inner_text())
 
             page.get_by_role("button", name="기준 설정").click()
+            page.locator("details.public-parameter-group", has_text="RS 산식").locator("summary").click()
             gap_control = page.locator('input[aria-label="20일 수익률 격차"]')
             similarity_control = page.locator('input[aria-label="일간수익률 상관"]')
             gap_control.wait_for(state="visible")
@@ -348,6 +408,8 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
                 raise RuntimeError(f"simulation Worker initialization time is invalid: {initialization_ms}")
             checks["simulation_replay_initialization"] = {
                 "encoding": initialize.get("encoding"),
+                "artifact_encoding": initialize.get("artifactEncoding"),
+                "transport_decoded": initialize.get("transportDecoded"),
                 "compressed_bytes": initialize.get("compressedBytes"),
                 "uncompressed_bytes": initialize.get("uncompressedBytes"),
                 "duration_ms": round(initialization_ms, 2),
@@ -409,73 +471,58 @@ def verify_site(*, base_url: str, data_root: Path, timeout_ms: int, screenshot_p
             }
 
             page.get_by_role("button", name="기준 설정").click()
-            maximum_penalty = page.locator('input[aria-label="최대 감점"]')
-            maximum_penalty.wait_for(state="visible")
-            old_penalty = float(maximum_penalty.input_value())
-            new_penalty = 9 if old_penalty >= 10 else old_penalty + 1
-            before_anomaly_count = len(
-                [row for row in _trace(page) if row.get("direction") == "to" and row.get("type") == "summarize"]
+            anomaly_group = page.locator(
+                "details.public-parameter-group", has_text="공매도·대차 감점"
             )
-            _set_range(maximum_penalty, new_penalty)
-            anomaly_request = _wait_for(
-                lambda: (
-                    latest
-                    if len(
-                        [
-                            row
-                            for row in _trace(page)
-                            if row.get("direction") == "to" and row.get("type") == "summarize"
-                        ]
-                    ) > before_anomaly_count
-                    and (latest := _latest_trace(page, direction="to", message_type="summarize"))
-                    and abs(
-                        float(((latest.get("query") or {}).get("anomaly_risk_weights") or {}).get("max_penalty") or -1)
-                        - new_penalty
-                    )
-                    < 0.01
-                    else None
-                ),
-                detail="changed anomaly Worker request",
-                timeout_seconds=30,
-            )
-            _wait_for(
-                lambda: next(
-                    (
-                        row
-                        for row in reversed(_trace(page))
-                        if row.get("direction") == "from"
-                        and row.get("type") == "summary"
-                        and row.get("id") == anomaly_request.get("id")
-                    ),
-                    None,
-                ),
-                detail="changed anomaly Worker response",
-                timeout_seconds=30,
-            )
-            checks["anomaly_parameter_recompute"] = {
-                "old_max_penalty": old_penalty,
-                "new_max_penalty": new_penalty,
-                "request_id": anomaly_request.get("id"),
+            anomaly_group.locator("summary").click()
+            info_trigger = anomaly_group.locator(".public-parameter-info-trigger")
+            info_trigger.wait_for(state="visible")
+            if anomaly_group.locator('input[type="range"]').count() != 0:
+                raise RuntimeError("short-sale settings unexpectedly expose editable sliders")
+            anomaly_hint = anomaly_group.locator(".public-info-hint")
+            anomaly_hint.hover()
+            tooltip = page.get_by_role("tooltip")
+            tooltip.wait_for(state="visible")
+            tooltip_text = tooltip.inner_text()
+            if "연구용 방어적 감점" not in tooltip_text or "실매매·주문에는 적용하지 않습니다." not in tooltip_text:
+                raise RuntimeError(f"short-sale tooltip did not explain the MVP boundary: {tooltip_text}")
+            checks["anomaly_info_tooltip"] = {
+                "tooltip": tooltip_text,
+                "editable_slider_count": anomaly_group.locator('input[type="range"]').count(),
             }
 
-            replay_requests = [url for url in requests if "/data/simulation/shortterm-replay-" in url]
             simulation_api_requests = [url for url in requests if "/api/simulation/" in url]
-            if len(replay_requests) != 1:
-                raise RuntimeError(f"expected one static replay request, got {replay_requests}")
             if simulation_api_requests:
                 raise RuntimeError(f"public simulation unexpectedly called live API: {simulation_api_requests}")
-            checks["static_replay_network_contract"] = {
-                "replay_request": replay_requests[0],
-                "public_simulation_api_requests": simulation_api_requests,
-            }
+            checks["static_replay_network_contract"] = _classify_replay_requests(
+                replay=replay,
+                requests=requests,
+                require_r2_primary=require_r2_primary,
+            )
+            checks["static_replay_network_contract"]["public_simulation_api_requests"] = (
+                simulation_api_requests
+            )
 
             severe_console_errors = [
                 message
                 for message in console_errors
                 if "favicon" not in message.lower() and "react devtools" not in message.lower()
             ]
+            local_scan_fallback_failure = any(
+                "/api/scan/snapshot" in url and ("127.0.0.1:8100" in url or "localhost:8100" in url)
+                for url in failed_requests
+            )
+            if local_scan_fallback_failure:
+                severe_console_errors = [
+                    message
+                    for message in severe_console_errors
+                    if not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
+                ]
             if severe_console_errors:
                 raise RuntimeError(f"browser console errors: {severe_console_errors}")
+            checks["expected_static_fallback_failures"] = [
+                url for url in failed_requests if "/api/scan/snapshot" in url
+            ]
         except Exception:
             screenshot_path.parent.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screenshot_path), full_page=True)
@@ -499,6 +546,7 @@ def main() -> int:
     parser.add_argument("--timeout-ms", type=int, default=20_000)
     parser.add_argument("--output", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser.json")
     parser.add_argument("--failure-screenshot", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser_failure.png")
+    parser.add_argument("--require-r2-primary", action="store_true")
     args = parser.parse_args()
     try:
         result = verify_site(
@@ -506,6 +554,7 @@ def main() -> int:
             data_root=args.data_root.resolve(),
             timeout_ms=max(5_000, args.timeout_ms),
             screenshot_path=args.failure_screenshot.resolve(),
+            require_r2_primary=args.require_r2_primary,
         )
     except Exception as exc:  # noqa: BLE001 - harness must emit one operator-readable failure.
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-07
+Last updated: 2026-08-08
 
 ## Purpose
 
@@ -64,6 +64,55 @@ refreshes use their own cooldown and do not consume the engine-start retry.
   scripts.run_public_research_scheduler --project-root /app
   --public-api-base http://127.0.0.1:8100 --prepare-now`. This is a research
   action, not a deploy action.
+
+### Shared daily parameter profile
+
+- The weekly research result and the daily effective profile are separate
+  artifacts. Weekly research remains research-only until its promotion gates
+  pass; site deployment must never apply the public research candidate merely
+  because it has the best three-month replay score.
+- Before the 06:20 public export, the exporter resolves one current-session
+  `cache/active_trading_parameter_profile.json`. It projects a reusable sealed
+  weekly selection when available; otherwise it atomically materializes the
+  complete checked-in safe fallback for that session.
+- `parameter-defaults.json`, the simulation summary, the 08:20 trading
+  scheduler, and the trading API consumer must use that exact profile and lane
+  fingerprints. The scheduler reuses the same-session artifact instead of
+  rebuilding an equivalent profile with a different generated-at fingerprint.
+- If valid weekly evidence appears after a fallback was materialized, the
+  scheduler may replace the fallback with the validated weekly projection. A
+  fallback must not mask newly reusable weekly evidence.
+- The parity harness compares the active artifact, API consumer, public
+  parameter artifact, manifest hash, lane fingerprint, and effective weights.
+  Numeric weight equality alone is not sufficient evidence of shared origin.
+
+### Private weekly parameter worker
+
+- The Sunday short-term weight search and first-session catch-up are launched
+  by `trading-scheduler` as bounded child workers. The long-lived scheduler
+  does not build the replay input or evaluate the 37 profiles (36 configured
+  combinations plus the checked-in fallback) in its own
+  process, so the research RSS is reclaimed when each child exits. Catch-up
+  builds the semantic input in one child before the parent claims the exact
+  evidence fingerprint, then runs the search in a second child only when the
+  coordinator authorizes launch.
+- The child receives only a small runtime environment allowlist. Broker,
+  account, AWS, and Cloudflare credentials are not inherited, and all live
+  execution flags are forced off. This is a process credential boundary, not
+  an OS-user or mount sandbox; the worker still runs as the scheduler's user.
+- A timeout, non-zero exit, malformed result, or failed report leaves the
+  Sunday marker absent or the catch-up state failed and preserves the
+  checked-in fallback path. Weekly parameter calculation never grants order
+  authority.
+- Reference-mode input inspection no longer reparses the replay into expanded
+  observation dictionaries. The recent-window harness materializes only the
+  latest 63 completed sessions, and canonical evidence hashes are streamed
+  without constructing one large JSON string.
+- On the local 946-symbol sealed replay, the complete 36-profile run selected
+  normally at 287.01 MiB peak RSS. This is local engineering evidence, not an
+  AWS 2,000-symbol capacity approval; the archived 2,000-symbol reference
+  remains restoration-only until a separate shadow capacity gate passes.
+
 ## Snapshot Policy
 
 - `cache/latest_scan.json` is the canonical recommendation snapshot.
@@ -105,12 +154,51 @@ refreshes use their own cooldown and do not consume the engine-start retry.
   images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
   the deploy log records before/after Docker usage, reclaimed disk bytes, and
   cleanup duration. Running container images are never force-removed.
+- The immutable source revision label is applied after dependency installation
+  in the Dockerfile. A source commit change must rebuild copied application
+  code and the receipt, but must not invalidate apt, pip, or npm dependency
+  layers.
 - A full-universe replay larger than 24 MiB is deterministically gzip-packaged
   as one hashed artifact before upload. Cache-only release first verifies the
   prior sealed tree, atomically swaps only the packaged tree, writes a new
   receipt, and then reruns strict quality validation. Browser decompression and
   JSON parsing occur inside the replay Worker; no symbols or observations are
   removed. Any public artifact still above 24 MiB fails before Wrangler starts.
+- `scripts/public_r2_release.py` verifies the sealed replay and creates
+  deterministic content-addressed gzip shards plus a canonical receipt. It is
+  still local-only. `scripts/upload_public_r2_release.py` is the separate
+  one-shot publisher: every object uses `If-None-Match: *`, then exact
+  `HEAD`/`GET` byte, header, metadata, and SHA-256 verification; the receipt is
+  uploaded last. It has no delete, copy, overwrite, or Pages pointer operation.
+- The APAC Standard bucket `kstock-public-data` and GET/HEAD CORS for
+  `https://kstockclock.com` and `https://www.kstockclock.com` were created on
+  2026-08-08. `data.kstockclock.com` is connected and enabled; Cloudflare
+  ownership and SSL are active. The first sealed 946-symbol release contains
+  ten shards plus its receipt under release ID
+  `4ce9a6b6d2f7e1f52b803dc69ad5404cee2408b807c683e0daf9a01d910f8c0b`.
+  All eleven objects were create-only uploaded, then verified through the
+  anonymous custom domain for exact bytes, headers, and SHA-256; the receipt
+  was written last. The first canary used a secret-protected temporary Worker
+  bound only to this bucket and release prefix because the operator was mobile.
+  Its R2 `put` used `If-None-Match: *`, and the Worker was deleted immediately
+  after verification. Permanent R2 credentials were not copied into the repo,
+  chat, build environment, or trading runtime.
+- Production Pages activated sealed R2 release
+  `60dc72a2e8db9d747dc4a8831ce42c4cd3e459b70b323378dfc9f2bb52c088c6`
+  in deployment `e24fc90c-b79c-4cf5-bdb6-bf7815863d9c` on 2026-08-10. The
+  public simulation worker fetches and verifies ten shards sequentially and
+  restarts from the full Pages replay on any shard failure; if both lanes fail,
+  the existing static summary remains available. Production browser evidence
+  confirmed all ten R2 requests, zero Pages replay requests, and zero public
+  simulation API calls. The Pages manifest remains the only release pointer.
+- R2 S3 credentials belong only in an ignored copy of
+  `public_r2.env.example`; never add them to `public_pipeline.env`, broker/AWS
+  credential files, build subprocesses, or chat. The one-shot CLI requires
+  that file through `--credential-file`, accepts only its narrow R2 key set,
+  forces EC2 metadata lookup off, and binds `--bucket` to the configured bucket.
+  The producer remains capped at 1,000 symbols, so the archived 2,000-symbol
+  reference is still blocked pending streaming browser support and
+  target-capacity shadow evidence.
 
 ## Kiwoom REST Token Policy
 
@@ -133,6 +221,18 @@ expiry timestamp says otherwise.
   body is an authentication protocol failure. Read-only OAuth retries are
   bounded and diagnostics record only status/content type/body byte count,
   never response content or credentials.
+- Docker restart is not the normal token-renewal path. The API process owns
+  ordinary OAuth renewal and read-only retry.
+- The container health guard may terminate only `trading-api` after three
+  consecutive `8005` observations within four minutes when the engine is
+  `STOPPED`, `PAUSED`, or `ERROR`, working orders are zero, and no scheduler
+  pause or durable BUY brake exists. Docker's `unless-stopped` policy then
+  recreates the process with the same image and external credential file.
+- Self-restart has a 15-minute cooldown and a rolling maximum of four attempts
+  per 24 hours. Missing engine/order state, an active engine, a working order,
+  a brake, or an exhausted limit fails closed without restart.
+- This recovery must never become a daily restart schedule and must never retry
+  order submit or cancel.
 
 ## Credential Persistence Policy
 
@@ -159,6 +259,25 @@ checkout.
 This prevents accidental loss during source replacement or deployment. It does
 not prevent Kiwoom from revoking or expiring an App Key; an operator-provided
 replacement is still required in that case.
+
+## Atomic Source Handoff
+
+Never run a manual `git checkout` on the active AWS checkout while containers
+still execute another commit. A new Git bundle is activated only through:
+
+```bash
+./scripts/run_aws_source_handoff.sh /tmp/kstock-COMMIT.bundle \
+  refs/heads/codex/aws-autotrade-recovery \
+  full --require-live-orders
+```
+
+The handoff verifies the bundle, fast-forward relationship, clean
+execution-critical paths, current HEAD, and all five running image revisions.
+It then writes the deploy-owned scheduler pause and durable BUY brake before
+changing the execution commit pin or checkout. The official five-service
+`full` or `stage-only` harness owns build, reconciliation, audit, and brake
+release. Failure restores the prior checkout and execution environment while
+retaining the brakes for operator inspection.
 
 ## Deployment Sequence
 
@@ -318,6 +437,11 @@ while all records for the current date remain included in buy-budget checks.
 The harness prints only a compact secret-free operator summary by default.
 The complete JSON remains at the reported container path and the full command
 output remains at the reported host log path.
+Repeated pre-submission blocks are compacted by code/action/status/reason with
+an attempt count; they are not broker orders and do not reserve buy budget.
+Budget calculation receives only the latest 20 dated sessions. Successful
+deploys compact both this order journal and the long-term review journal while
+retaining broker-facing rows and the newest review evidence.
 
 Deployment uses one of two explicit harness modes:
 
@@ -331,6 +455,11 @@ Deployment uses one of two explicit harness modes:
 ./scripts/run_aws_deploy_harness.sh quick public
 ./scripts/run_aws_deploy_harness.sh quick private --require-live-orders
 ```
+
+A new source commit must enter AWS through `run_aws_source_handoff.sh`. Direct
+`run_aws_deploy_harness.sh` use is only for an already checked-out source whose
+execution pin and running revisions already agree. `quick public` must not
+advance the shared checkout while private services still run an older commit.
 
 `quick` is not a weaker safety mode. It skips unrelated service rebuilds and
 the full regression suite, but keeps credential, Compose, exact-commit, pause,

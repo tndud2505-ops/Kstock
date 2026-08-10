@@ -22,8 +22,10 @@ from domains.risk.premarket_parameter_policy import (  # noqa: E402
     load_premarket_parameter_config,
 )
 from domains.strategy_parameters.runtime_profile import (  # noqa: E402
+    build_checked_in_runtime_profile,
     build_runtime_profile_from_harness,
     validate_runtime_profile,
+    write_runtime_profile_atomic,
 )
 from domains.strategy_parameters.selection_artifact import (  # noqa: E402
     load_reusable_weekly_report,
@@ -323,12 +325,32 @@ def export_parameter_defaults(
 ) -> dict[str, Any]:
     payload = build_public_parameter_defaults()
     runtime_profile = _load_valid_runtime_profile(runtime_profile_path)
+    materialized_runtime_profile = False
     if runtime_profile is None:
         runtime_profile = _load_projected_weekly_profile(
             harness_report_path=harness_report_path,
             promotion_artifact_path=promotion_artifact_path,
             harness_input_path=harness_input_path,
             shortterm_base_path=shortterm_base_path,
+        )
+        materialized_runtime_profile = runtime_profile is not None
+    if runtime_profile is None and runtime_profile_path is not None:
+        now = datetime.now(KST)
+        runtime_profile = build_checked_in_runtime_profile(
+            config=load_premarket_parameter_config(),
+            session_date=now.date(),
+            generated_at=now,
+            fallback_reasons=[
+                "weekly_parameter_cache_missing_stale_or_changed"
+            ],
+        )
+        runtime_profile["parameter_refresh_mode"] = "premarket_safe_fallback"
+        runtime_profile["weekly_search_date"] = ""
+        materialized_runtime_profile = True
+    if materialized_runtime_profile and runtime_profile_path is not None:
+        write_runtime_profile_atomic(
+            runtime_profile,
+            path=Path(runtime_profile_path),
         )
     if runtime_profile is not None:
         payload = _apply_runtime_profile(payload, runtime_profile)

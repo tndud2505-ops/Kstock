@@ -255,11 +255,7 @@ def _bounded_long_outcome(
     }
 
 
-def load_shortterm_public_base_observations(
-    path: str | Path,
-    *,
-    maximum_holding_sessions: int = DEFAULT_MAXIMUM_HOLDING_SESSIONS,
-) -> list[dict[str, Any]]:
+def load_shortterm_public_base_payload(path: str | Path) -> dict[str, Any]:
     source = Path(path)
     try:
         payload = json.loads(source.read_text(encoding="utf-8-sig"))
@@ -272,7 +268,77 @@ def load_shortterm_public_base_observations(
         list,
     ):
         raise ValueError("shortterm simulation base must contain replays.")
+    return payload
+
+
+def resolve_shortterm_public_base_sessions(
+    base_payload: Mapping[str, Any],
+    *,
+    window_sessions: int,
+) -> list[str]:
+    required_sessions = max(1, int(window_sessions))
+    sessions = {
+        _session(row.get("date"))
+        for replay in base_payload.get("replays") or []
+        if isinstance(replay, Mapping)
+        for row in replay.get("rows") or []
+        if isinstance(row, Mapping)
+        and (_number(row.get("close")) or 0.0) > 0.0
+        and _session(row.get("date"))
+    }
+    return sorted(sessions)[-required_sessions:]
+
+
+def load_shortterm_public_base_observations(
+    path: str | Path,
+    *,
+    maximum_holding_sessions: int = DEFAULT_MAXIMUM_HOLDING_SESSIONS,
+    window_sessions: int | None = None,
+    base_payload: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    source = Path(path)
+    payload = (
+        base_payload
+        if base_payload is not None
+        else load_shortterm_public_base_payload(source)
+    )
+    if not isinstance(payload, dict) or not isinstance(
+        payload.get("replays"),
+        list,
+    ):
+        raise ValueError("shortterm simulation base must contain replays.")
+    base_meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    anomaly_history_mode = str(
+        base_meta.get("anomaly_history_mode") or "unavailable_not_scored"
+    ).strip()
+    anomaly_by_code_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for raw_history in payload.get("anomaly_history") or []:
+        if not isinstance(raw_history, dict) or not isinstance(
+            raw_history.get("rows"),
+            list,
+        ):
+            continue
+        history_code = str(raw_history.get("code") or "").strip()
+        if not history_code:
+            continue
+        by_date: dict[str, dict[str, Any]] = {}
+        for raw_observation in raw_history["rows"]:
+            if not isinstance(raw_observation, dict):
+                continue
+            history_session = _session(raw_observation.get("date"))
+            if history_session:
+                by_date[history_session] = raw_observation
+        if by_date:
+            anomaly_by_code_date[history_code] = by_date
     holding_limit = max(1, int(maximum_holding_sessions))
+    selected_sessions: set[str] | None = None
+    if window_sessions is not None:
+        selected_sessions = set(
+            resolve_shortterm_public_base_sessions(
+                payload,
+                window_sessions=window_sessions,
+            )
+        )
     observations: list[dict[str, Any]] = []
     for replay in payload["replays"]:
         if not isinstance(replay, dict) or not isinstance(
@@ -292,6 +358,12 @@ def load_shortterm_public_base_observations(
         for index, current in enumerate(rows[:-1]):
             close = _number(current.get("close"))
             if not code or close is None or close <= 0.0:
+                continue
+            session = _session(current.get("date"))
+            if (
+                selected_sessions is not None
+                and session not in selected_sessions
+            ):
                 continue
             stop_loss = _number(current.get("stop_loss"))
             target_1 = _number(current.get("target_1"))
@@ -338,9 +410,52 @@ def load_shortterm_public_base_observations(
                 _number(current.get(field)) is not None
                 for field in ("atr", "gap20", "gap60", "vol_ratio")
             )
+            rs_gap = _number(current.get("rs_gap"))
+            similarity = _number(current.get("similarity"))
+            anomaly_observation = anomaly_by_code_date.get(code, {}).get(
+                session,
+                {},
+            )
+            anomaly_values = {
+                field: _number(anomaly_observation.get(field))
+                for field in (
+                    "short_trade_ratio",
+                    "short_trade_ratio_5d",
+                    "short_trade_ratio_20d",
+                    "loan_change_5d_pct",
+                )
+            }
+            anomaly_complete = all(
+                value is not None for value in anomaly_values.values()
+            )
+            anomaly_usable = anomaly_values["short_trade_ratio"] is not None
+            anomaly_available = anomaly_complete
+            anomaly_point_in_time_verified = bool(
+                anomaly_complete
+                and anomaly_history_mode == "point_in_time_verified_scored"
+                and str(
+                    anomaly_observation.get("availability_status")
+                    or ""
+                ).strip().lower()
+                in {"observed", "verified", "point_in_time_verified"}
+            )
+            evidence_limitations = [
+                "trailing_exit_state_not_replayed",
+                "portfolio_cash_pending_order_lifecycle_not_replayed",
+            ]
+            if rs_gap is None or similarity is None:
+                evidence_limitations.append("rs_raw_components_missing")
+            if not anomaly_available:
+                evidence_limitations.append(
+                    "point_in_time_anomaly_raw_components_missing"
+                )
+            elif not anomaly_point_in_time_verified:
+                evidence_limitations.append(
+                    "point_in_time_anomaly_provenance_unverified"
+                )
             observations.append(
                 {
-                    "session": _session(current.get("date")),
+                    "session": session,
                     "code": code,
                     "trade_setup": current.get("trade_setup"),
                     "signal_close": close,
@@ -357,14 +472,23 @@ def load_shortterm_public_base_observations(
                     "vol_ratio": _number(current.get("vol_ratio")),
                     **pattern_inputs,
                     "quality_raw_components_available": quality_ready,
-                    "rs_gap": None,
-                    "similarity": None,
+                    "rs_gap": rs_gap,
+                    "similarity": similarity,
+                    "rs_raw_components_available": (
+                        rs_gap is not None and similarity is not None
+                    ),
                     "anomaly_risk_score": None,
-                    "short_trade_ratio": None,
-                    "short_trade_ratio_5d": None,
-                    "short_trade_ratio_20d": None,
-                    "loan_change_5d_pct": None,
-                    "anomaly_raw_components_available": False,
+                    **anomaly_values,
+                    "anomaly_raw_components_available": anomaly_available,
+                    "anomaly_raw_components_usable": anomaly_usable,
+                    "anomaly_raw_components_complete": anomaly_complete,
+                    "anomaly_point_in_time_verified": (
+                        anomaly_point_in_time_verified
+                    ),
+                    "anomaly_history_mode": anomaly_history_mode,
+                    "anomaly_availability_status": anomaly_observation.get(
+                        "availability_status"
+                    ),
                     "execution_status": (
                         "NOW" if execution_ready else "BLOCKED"
                     ),
@@ -379,12 +503,7 @@ def load_shortterm_public_base_observations(
                     "trailing_exit_replayed": False,
                     "portfolio_lifecycle_replayed": False,
                     "cash_and_pending_orders_replayed": False,
-                    "evidence_limitations": [
-                        "rs_raw_components_missing",
-                        "point_in_time_anomaly_raw_components_missing",
-                        "trailing_exit_state_not_replayed",
-                        "portfolio_cash_pending_order_lifecycle_not_replayed",
-                    ],
+                    "evidence_limitations": evidence_limitations,
                 }
             )
     return observations

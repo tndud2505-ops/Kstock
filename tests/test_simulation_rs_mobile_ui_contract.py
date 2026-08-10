@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SIMULATION_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "SimulationPage.tsx"
 RS_WORKSPACE = ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+RS_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
 METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
 
 
@@ -27,15 +28,16 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
     def test_legacy_static_simulation_cannot_present_inert_controls_as_active(self) -> None:
         source = SIMULATION_PAGE.read_text(encoding="utf-8")
         self.assertIn(
-            "PUBLIC_API_IS_STATIC_ONLY && replayBase === null && data !== undefined",
+            "PUBLIC_API_IS_STATIC_ONLY && replayUnavailable && data !== undefined",
             source,
         )
-        self.assertIn("(PUBLIC_API_IS_STATIC_ONLY && replayBase === null)", source)
-        self.assertIn("이 배포본에는 재계산 원본이 없어", source)
+        self.assertIn("(PUBLIC_API_IS_STATIC_ONLY && replayUnavailable)", source)
         self.assertIn("현재 배포본은 저장된 결과만 표시합니다.", source)
+        self.assertIn("새 검증 번들이 배포되면", source)
 
     def test_rs_mobile_lists_sorting_and_keyboard_selection_are_wired(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
+        page = RS_PAGE.read_text(encoding="utf-8")
         for token in (
             "type RsGroupSortKey",
             "type RsMemberSortKey",
@@ -52,12 +54,22 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "rsSimilarityDetail",
             "rs-mobile-group-select",
             "rs-mobile-member-link",
+            "강한 종목 순위가 아님",
+            "후발 추종",
+            "rs-mobile-inline-members",
+            "selectedMembers.slice(0, 5)",
+            "scannerHrefBuilder",
+            "aria-expanded=",
+            'aria-controls={selectedGroup?.groupKey === item.groupKey',
+            "rs-table-shell-top",
+            "rs-table-shell-bottom",
             "리더보다 뒤처진 폭이 클수록 점수가 커질 수 있습니다.",
             "시장 대비 상대강도·상승확률이 아닙니다.",
             "일간수익률로 계산한 피어슨 상관계수",
             "차트 모양 유사도·상승확률이 아닙니다.",
         ):
             self.assertIn(token, source)
+        self.assertIn('scannerHrefBuilder={(groupKey) => `/?industry=${encodeURIComponent(groupKey)}&sort=rs_score`}', page)
 
     def test_rs_methodology_examples_match_the_actual_laggard_score_direction(self) -> None:
         source = METHODOLOGY_PAGE.read_text(encoding="utf-8")

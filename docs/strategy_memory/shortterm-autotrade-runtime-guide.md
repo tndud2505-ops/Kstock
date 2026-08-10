@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-08-10
+Last updated: 2026-07-31
 
 ## Scope
 
@@ -118,23 +118,12 @@ ranking and candidate eligibility, but they do not authorize an order.
 
 ### 08:20 Premarket Parameter Snapshot
 
-The existing 08:20 premarket event first completes strict real-account
-preparation, then loads the dated runtime profile and either activates it
+The premarket event loads the dated runtime profile and either activates it
 while the engine is stopped or stages it for the next cycle boundary. Missing,
 stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
 complete checked-in fallback. The fallback changed on 2026-08-10 to
 `RS 33.3 / pattern 33.3 / quality 33.4`. A cache built against 50/35/15 is
 rejected by config fingerprint and cannot become the active profile.
-
-Account recovery does not add another operator clock, service, or configuration
-switch. If a Kiwoom read response embeds `[8005:Token이 유효하지 않습니다]`
-inside a non-8005 outer return code, the execution adapter invalidates the
-cached token, issues one replacement token, and retries that read once. Order
-and cancel submissions invalidate the bad token but are never replayed, because
-an ambiguous first submission could otherwise become a duplicate order. The
-08:20 marker is written only after both account preparation and parameter
-application are ready; failure retains the existing BUY brakes and retries the
-same event through the existing scheduler cooldown.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.

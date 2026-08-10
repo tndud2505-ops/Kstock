@@ -312,7 +312,7 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn('type="search"', workspace)
         self.assertIn("적용 감점", workspace)
         self.assertIn("적용 감점", workspace)
-        self.assertIn("workspace-context-stamp", workspace)
+        self.assertNotIn("workspace-context-stamp", workspace)
         self.assertNotIn('label="오늘"', workspace)
         self.assertNotIn('label="5일"', workspace)
         self.assertNotIn('label="대차잔고"', workspace)
@@ -386,11 +386,17 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "최근 20거래일",
             "최대 감점",
             "기본값으로 초기화",
-            "원자료 우선 보기",
+            "원자료 미관측",
             "당일 공매도",
             "20일 공매도",
             "대차 5일",
             "공매도 수량",
+            "anomaly-mobile-core-observations",
+            "anomaly-mobile-raw",
+            "연구용 방어 감점 · 매도 신호 아님",
+            "formatOptional(row.loan_balance",
+            "formatOptional(row.short_trade_ratio_20d",
+            "formatOptional(row.short_trade_qty",
             "anomaly_sort",
         ):
             self.assertIn(expected, settings_surface)
@@ -422,7 +428,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
 
         self.assertIn("RsTableSortButton", rs)
         self.assertNotIn("rs-sort-control", rs)
-        self.assertNotIn("<select", rs)
+        self.assertIn('mobileSort={mobileSortControls}', rs)
+        self.assertIn('<option value="rs">후발 추종</option>', rs)
         for label in ("업종", "종목", "리더 추종점수", "20일 수익률 격차", "일간수익률 상관", "종목 수"):
             self.assertIn(f'label="{label}"', rs)
 

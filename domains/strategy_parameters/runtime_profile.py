@@ -877,38 +877,43 @@ def build_runtime_profile_from_harness(
     )
     selection_mode = str((selection_contract or {}).get("mode") or "")
     recent_window_selection = selection_mode == RECENT_WINDOW_SELECTION_MODE
-    expected_recent_window_baseline_fingerprint = profile_fingerprint(
-        build_default_shortterm_profile(resolved)
-    )
-    expected_recent_window_profile_set_fingerprint = (
-        _recent_window_expected_profile_set_fingerprint(resolved)
-    )
-    if recent_window_selection and not _recent_window_selection_contract_valid(
-        selection_contract,
-        expected_baseline_profile_fingerprint=(
-            expected_recent_window_baseline_fingerprint
-        ),
-        expected_profile_set_fingerprint=(
-            expected_recent_window_profile_set_fingerprint
-        ),
-    ):
-        return build_checked_in_runtime_profile(
-            config=resolved,
-            session_date=session_date,
-            generated_at=generated_at,
-            fallback_reasons=["recent_window_selection_contract_invalid"],
-            source_report=source_report,
+    if recent_window_selection:
+        expected_baseline_fingerprint = profile_fingerprint(
+            build_default_shortterm_profile(resolved)
         )
-    if recent_window_selection and not recent_window_report_evidence_valid(
-        report,
-        promotion,
-        config=resolved,
-    ):
+        expected_profile_set_fingerprint = (
+            _recent_window_expected_profile_set_fingerprint(resolved)
+        )
+        if not _recent_window_selection_contract_valid(
+            selection_contract,
+            expected_baseline_profile_fingerprint=expected_baseline_fingerprint,
+            expected_profile_set_fingerprint=expected_profile_set_fingerprint,
+        ):
+            return build_checked_in_runtime_profile(
+                config=resolved,
+                session_date=session_date,
+                generated_at=generated_at,
+                fallback_reasons=["recent_window_selection_contract_invalid"],
+                source_report=source_report,
+            )
+        if not recent_window_report_evidence_valid(
+            report,
+            promotion,
+            config=resolved,
+        ):
+            return build_checked_in_runtime_profile(
+                config=resolved,
+                session_date=session_date,
+                generated_at=generated_at,
+                fallback_reasons=["recent_window_report_evidence_invalid"],
+                source_report=source_report,
+            )
+    if recent_window_selection:
         return build_checked_in_runtime_profile(
             config=resolved,
             session_date=session_date,
             generated_at=generated_at,
-            fallback_reasons=["recent_window_report_evidence_invalid"],
+            fallback_reasons=["recent_window_selection_shadow_only"],
             source_report=source_report,
         )
     lane_source = (
@@ -1439,41 +1444,9 @@ def validate_runtime_profile(
         expected_atomic_status = "applied"
         expected_selection_contract = None
     elif recent_window_sources == set(lane_order):
-        expected_status = RECENT_WINDOW_PROFILE_STATUS
-        expected_fallback_used = False
-        expected_applied_lanes = lane_order
-        expected_fallback_lanes = []
-        expected_atomic_status = "applied"
-        expected_selection_contract = payload.get("selection_contract")
-        expected_recent_fingerprints = set(
-            recent_window_profile_set_contract(resolved)[
-                "profile_fingerprints"
-            ]
+        raise ValueError(
+            "runtime parameter recent-window profiles are shadow-only."
         )
-        if lane_fingerprints["shortterm"] not in expected_recent_fingerprints:
-            raise ValueError(
-                "runtime recent-window shortterm profile is outside the "
-                "exact configured profile set."
-            )
-        if lane_fingerprints["longterm"] != profile_fingerprint(
-            build_default_longterm_profile(resolved)
-        ):
-            raise ValueError(
-                "runtime recent-window longterm profile must retain the "
-                "exact checked-in default."
-            )
-        if not _recent_window_selection_contract_valid(
-            expected_selection_contract,
-            expected_baseline_profile_fingerprint=profile_fingerprint(
-                build_default_shortterm_profile(resolved)
-            ),
-            expected_profile_set_fingerprint=(
-                _recent_window_expected_profile_set_fingerprint(resolved)
-            ),
-        ):
-            raise ValueError(
-                "runtime parameter recent-window selection contract is invalid."
-            )
     elif fallback_sources == set(lane_order):
         expected_status = "fallback_applied"
         expected_fallback_used = True

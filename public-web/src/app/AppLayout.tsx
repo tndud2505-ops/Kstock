@@ -1,14 +1,57 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useAdFitVariant } from "./KakaoAdFitBanner";
+import { fetchPublicDataManifest, latestPublicDataTimestamp } from "../api/publicDataMeta";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
+import { formatDateOnly, formatDateTime } from "@shared/utils/formatters";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
+const SCROLL_RESTORE_TIMEOUT_MS = 5_000;
+
+function restoreScrollPositionWhenReady(savedPosition: number) {
+  let frame = 0;
+  let timeout = 0;
+  let pollInterval = 0;
+  let observer: ResizeObserver | null = null;
+  let stopped = false;
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (frame) window.cancelAnimationFrame(frame);
+    if (timeout) window.clearTimeout(timeout);
+    if (pollInterval) window.clearInterval(pollInterval);
+    observer?.disconnect();
+  };
+  const attempt = () => {
+    if (stopped) return;
+    const maxScrollTop = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (savedPosition <= maxScrollTop + 1) {
+      window.scrollTo({ top: savedPosition, left: 0, behavior: "auto" });
+      stop();
+    }
+  };
+
+  frame = window.requestAnimationFrame(attempt);
+  if (savedPosition > 0) {
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(attempt);
+      observer.observe(document.documentElement);
+      if (document.body) observer.observe(document.body);
+    }
+    pollInterval = window.setInterval(attempt, 100);
+    timeout = window.setTimeout(() => {
+      window.scrollTo({ top: savedPosition, left: 0, behavior: "auto" });
+      stop();
+    }, SCROLL_RESTORE_TIMEOUT_MS);
+  }
+  return stop;
+}
 
 const adEligibleRoutes = new Set(["/", "/simulation", "/rs", "/longterm", "/anomaly", "/methodology"]);
 
@@ -27,6 +70,26 @@ const primaryNavItems = [
   { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
   { to: "/methodology", label: "\uC774\uC6A9\uC548\uB0B4", short: "M" },
+];
+
+const mobilePrimaryNavItems = primaryNavItems.slice(0, 5).map((item) => ({
+  ...item,
+  mobileLabel: item.to === "/"
+    ? "검색"
+    : item.to === "/anomaly"
+      ? "공매도"
+      : item.to === "/simulation"
+        ? "시뮬"
+        : item.to === "/longterm"
+          ? "산업"
+          : item.label,
+}));
+
+const mobileMoreItems = [
+  { to: "/methodology", label: "이용안내" },
+  { to: "/about", label: "소개" },
+  { to: "/contact", label: "문의" },
+  { to: "/disclaimer", label: "유의" },
 ];
 
 const footerLinks = [
@@ -51,6 +114,9 @@ export function AppLayout() {
   const location = useLocation();
   const navigationType = useNavigationType();
   const previousLocationRef = useRef(location);
+  const mobileMoreRef = useRef<HTMLDivElement>(null);
+  const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const adVariant = useAdFitVariant();
   const showAd = isAdEligibleRoute(location.pathname);
   const parameterDefaultsQuery = useQuery({
@@ -59,7 +125,14 @@ export function AppLayout() {
     staleTime: Infinity,
     retry: false,
   });
+  const publicDataManifestQuery = useQuery({
+    queryKey: ["public", "data-manifest"],
+    queryFn: fetchPublicDataManifest,
+    staleTime: Infinity,
+    retry: false,
+  });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
+  const recentDataAt = latestPublicDataTimestamp(publicDataManifestQuery.data);
   const deployedParameterSettings = useMemo(
     () => publicParameterSettingsFromDefaults(parameterDefaults),
     [parameterDefaults],
@@ -92,8 +165,7 @@ export function AppLayout() {
     previousLocationRef.current = location;
     if (navigationType === "POP") {
       const savedPosition = scrollPositionsByLocationKey.get(location.key) ?? 0;
-      const frame = window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition, left: 0, behavior: "auto" }));
-      return () => window.cancelAnimationFrame(frame);
+      return restoreScrollPositionWhenReady(savedPosition);
     }
     if (pathnameChanged) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, [location, navigationType]);
@@ -105,6 +177,29 @@ export function AppLayout() {
       window.history.scrollRestoration = previousScrollRestoration;
     };
   }, []);
+
+  useEffect(() => {
+    setIsMobileMoreOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!isMobileMoreOpen) return undefined;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!mobileMoreRef.current?.contains(event.target as Node)) setIsMobileMoreOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsMobileMoreOpen(false);
+        mobileMoreButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isMobileMoreOpen]);
 
   return (
     <div className="public-shell">
@@ -119,6 +214,14 @@ export function AppLayout() {
             </span>
             <span>Stock</span>
           </Link>
+          {recentDataAt ? (
+            <span
+              className="brand-recent-data"
+              title={`최신 공개 데이터 기준 ${formatDateTime(recentDataAt)}`}
+            >
+              최근 데이터 {formatDateOnly(recentDataAt)}
+            </span>
+          ) : null}
         </div>
         <PublicParameterSettings
           defaults={deployedParameterSettings}
@@ -128,6 +231,50 @@ export function AppLayout() {
       {showAd && adVariant === "mobile" ? (
         <KakaoAdFitBanner key={`mobile:${location.pathname}`} pageKey={location.pathname} variant="mobile" />
       ) : null}
+      <div className="public-mobile-nav-shell" ref={mobileMoreRef}>
+        <nav className="public-mobile-nav" aria-label="주요 메뉴">
+          {mobilePrimaryNavItems.map((item) => {
+            const isMappedActive = item.to === "/" && /^\/stocks\/[0-9]{6}$/.test(location.pathname);
+            const isRouteActive = item.to === "/"
+              ? location.pathname === "/"
+              : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+            const isMobileActive = isRouteActive || isMappedActive;
+            return (
+            <Link
+              key={item.to}
+              to={item.to}
+              aria-label={item.label}
+              aria-current={isMobileActive ? "page" : undefined}
+              className={isMobileActive ? "is-active" : undefined}
+            >
+              <span aria-hidden="true">{item.short}</span>
+              <strong>{item.mobileLabel}</strong>
+            </Link>
+          )})}
+          <button
+            ref={mobileMoreButtonRef}
+            type="button"
+            className={mobileMoreItems.some((item) => item.to === location.pathname) ? "is-active" : undefined}
+            aria-label="더보기"
+            aria-current={mobileMoreItems.some((item) => item.to === location.pathname) ? "page" : undefined}
+            aria-expanded={isMobileMoreOpen}
+            aria-controls="public-mobile-more-menu"
+            onClick={() => setIsMobileMoreOpen((current) => !current)}
+          >
+            <span aria-hidden="true">•••</span>
+            <strong>더보기</strong>
+          </button>
+        </nav>
+        {isMobileMoreOpen ? (
+          <nav id="public-mobile-more-menu" className="public-mobile-more-menu" aria-label="추가 메뉴">
+            {mobileMoreItems.map((item) => (
+              <NavLink key={item.to} to={item.to} onClick={() => setIsMobileMoreOpen(false)}>
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        ) : null}
+      </div>
       <div className={bodyClassName}>
         <aside className="public-side-rail" aria-label="Quick navigation">
           {activeNavItems.map((item) => (

@@ -72,6 +72,9 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileExplanation,
   renderMobileDetailHref,
   renderMobileDetailLink,
+  renderMobileTitleLink,
+  mobileVariant = "standard",
+  mobileRankOffset = 0,
   trailingColumns = [],
 }: {
   rows: T[];
@@ -99,6 +102,9 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileExplanation?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileTitleLink?: (href: string, row: T, normalized: PublicSignalRow, children: ReactNode) => ReactNode;
+  mobileVariant?: "standard" | "decision";
+  mobileRankOffset?: number;
   trailingColumns?: Array<TrailingColumn<T>>;
 }) {
   const normalizedRows = normalizePublicSignalRows(rows);
@@ -111,7 +117,42 @@ export function ScannerResultsTable<T extends SignalRowLike>({
           const normalized = normalizedRows[index];
           const detailHref = renderMobileDetailHref ? renderMobileDetailHref(row, normalized) : undefined;
           return (
-            <article className="mobile-result-row" key={`mobile-${normalized.code}-${normalized.scanned_at || index}`}>
+            <article className={`mobile-result-row${mobileVariant === "decision" ? " is-decision" : ""}`} key={`mobile-${normalized.code}-${normalized.scanned_at || index}`}>
+              {mobileVariant === "decision" ? (
+                <>
+                  <div className="mobile-result-decision-head">
+                    <span className="mobile-result-rank">{mobileRankOffset + index + 1}</span>
+                    <div className="mobile-result-title">
+                      {detailHref ? (
+                        renderMobileTitleLink ? renderMobileTitleLink(detailHref, row, normalized, (
+                          <><strong>{normalized.name || normalized.code}</strong><span>{normalized.code}</span><i aria-hidden="true">›</i></>
+                        )) : (
+                          <a href={detailHref}><strong>{normalized.name || normalized.code}</strong><span>{normalized.code}</span><i aria-hidden="true">›</i></a>
+                        )
+                      ) : <><strong>{normalized.name || normalized.code}</strong><span>{normalized.code}</span></>}
+                    </div>
+                    <div className="mobile-result-primary">
+                      <span>{mobilePrimaryLabel || labels.total}</span>
+                      <strong>{renderMobilePrimaryMetric ? renderMobilePrimaryMetric(row, normalized) : formatNumber(normalized.total_score, 1)}</strong>
+                    </div>
+                  </div>
+                  {renderMobileBadge ? <div className="mobile-result-badges">{renderMobileBadge(row, normalized)}</div> : null}
+                  <div className="mobile-result-summary">
+                    {renderMobileSummary ? renderMobileSummary(row, normalized) : renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}
+                  </div>
+                  <div className="mobile-result-decision-metric">
+                    <span>{mobileSecondaryLabel || "RS / 안정성"}</span>
+                    <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
+                  </div>
+                  {renderMobileExplanation ? (
+                    <details className="mobile-result-explanation">
+                      <summary>점수 구성</summary>
+                      <div className="mobile-result-explanation-body">{renderMobileExplanation(row, normalized)}</div>
+                    </details>
+                  ) : null}
+                </>
+              ) : (
+                <>
               <div className="mobile-result-main">
                 <div className="mobile-result-title">
                   <strong>{normalized.name || normalized.code}</strong>
@@ -145,6 +186,8 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   <div className="mobile-result-explanation-body">{renderMobileExplanation(row, normalized)}</div>
                 </details>
               ) : null}
+                </>
+              )}
             </article>
           );
         })}

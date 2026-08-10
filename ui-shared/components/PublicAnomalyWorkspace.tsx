@@ -5,7 +5,7 @@ import type {
 } from "../types/publicAnomaly";
 import { PublicControlShell } from "./PublicControlShell";
 import { PublicInfoHint } from "./PublicInfoHint";
-import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
+import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   computePublicAnomalyPenaltyMetrics,
@@ -269,8 +269,8 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
   ].filter((item): item is AnomalyObservationItem => Boolean(item));
 }
 
-function ObservationList({ row }: { row: PublicAnomalyRiskRow }) {
-  const items = observationItems(row);
+function ObservationList({ row, labels }: { row: PublicAnomalyRiskRow; labels?: string[] }) {
+  const items = observationItems(row).filter((item) => !labels || labels.includes(item.label));
   if (!items.length) return <span className="anomaly-observation-empty">관측값 없음</span>;
   return (
     <dl className="anomaly-observation-list">
@@ -453,7 +453,6 @@ export function PublicAnomalyWorkspace({
   const normalizedMaxPenalty = displaySettings.maxPenalty;
   const displayPeriodWeights = normalizeAnomalyPeriodWeights(displaySettings);
   const displayCompositeWeights = normalizeAnomalyCompositeWeights(displaySettings);
-  const snapshot = summary?.snapshot;
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
     [summary, universeRows],
@@ -577,16 +576,36 @@ export function PublicAnomalyWorkspace({
       </div>
     </details>
   );
-
-  const anomalyCollectionNotes = (
-    <p className="anomaly-collection-status" role="note">
-      체결 공매도 비중과 대차잔고는 관측값이며, 순공매도 잔고·예정 매도물량·하락확률이 아닙니다.
-      <span className={penaltyAvailableCount > 0 ? "is-applied" : "is-unavailable"}>
-        {penaltyAvailableCount > 0
-          ? ` ${formatInteger(penaltyAvailableCount)}종목 재계산 적용`
-          : " 원자료 미관측 · 감점 미적용"}
-      </span>
-    </p>
+  const publicMobileSortControls = (
+    <div className="anomaly-mobile-sort-controls is-public" aria-label="공매도 목록 정렬">
+      <label>
+        <span>정렬</span>
+        <select
+          value={sortKey}
+          aria-label="공매도 정렬 기준"
+          onChange={(event) => handleSort(event.target.value as SortKey)}
+        >
+          <option value="penalty">적용 감점</option>
+          <option value="shortRatio">당일 공매도</option>
+          <option value="shortRatio5d">5일 공매도</option>
+          <option value="shortRatio20d">20일 공매도</option>
+          <option value="loanChange">대차 5일</option>
+          <option value="name">종목명</option>
+        </select>
+      </label>
+      <button
+        type="button"
+        className="anomaly-mobile-sort-direction"
+        aria-label={sortDirection === "desc" ? "오름차순으로 변경" : "내림차순으로 변경"}
+        onClick={() => {
+          setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+          setPageIndex(0);
+        }}
+      >
+        {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
+      </button>
+      <p>연구용 방어 감점 · 매도 신호 아님</p>
+    </div>
   );
 
   if (isLoading && !mergedRows.length) {
@@ -643,11 +662,10 @@ export function PublicAnomalyWorkspace({
               <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
               <span>{penaltyAvailableCount
                 ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
-                : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-              <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
+                : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
             </div>
           )}
-          notices={anomalyCollectionNotes}
+          mobileSort={publicMobileSortControls}
           settings={anomalySettingsPanel}
         />
       ) : (
@@ -700,12 +718,10 @@ export function PublicAnomalyWorkspace({
               <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
               <span>{penaltyAvailableCount
                 ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
-                : `원자료 우선 보기 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-              <span className="workspace-context-stamp">{snapshot?.collected_at ? `${formatDateTime(snapshot.collected_at)} 수집` : "수집시각 미집계"}</span>
+                : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
             </div>
           </div>
           {anomalySettingsPanel}
-          {anomalyCollectionNotes}
         </>
       )}
 
@@ -793,7 +809,23 @@ export function PublicAnomalyWorkspace({
                     </dd>
                   </div>
                 </dl>
-                <ObservationList row={row} />
+                {publicControls ? (
+                  <>
+                    <dl className="anomaly-observation-list anomaly-mobile-core-observations">
+                      <div><dt>당일 공매도</dt><dd>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
+                      <div><dt>5일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
+                      <div><dt>대차 5일</dt><dd>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</dd></div>
+                    </dl>
+                    <details className="anomaly-mobile-raw">
+                      <summary>원자료</summary>
+                      <dl className="anomaly-observation-list">
+                        <div><dt>20일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
+                        <div><dt>공매도 수량</dt><dd>{formatOptional(row.short_trade_qty, (value) => `${formatInteger(value)}주`)}</dd></div>
+                        <div><dt>대차잔고</dt><dd>{formatOptional(row.loan_balance, (value) => `${formatInteger(value)}주`)}</dd></div>
+                      </dl>
+                    </details>
+                  </>
+                ) : <ObservationList row={row} />}
               </article>
             ))}
           </div>

@@ -29,6 +29,7 @@ export function LongTermPage() {
           candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
           isLoading={isLoading}
           selectedIndustry={requestedIndustry || null}
+          autoSelectFirstIndustry={false}
           showSnapshotTimestamp={false}
           publicControls
         />

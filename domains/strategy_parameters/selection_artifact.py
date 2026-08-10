@@ -114,7 +114,6 @@ def load_reusable_weekly_report(
         recent_live_contract_valid = True
         if (
             isinstance(automatic, dict)
-            and automatic.get("live_apply_allowed") is True
             and isinstance(contract, dict)
             and contract.get("mode") == RECENT_WINDOW_SELECTION_MODE
         ):

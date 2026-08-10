@@ -1090,13 +1090,17 @@ class TodayRealTradeCheckTests(unittest.TestCase):
             [
                 {"broker_mode": "real", "status": "PREVIEW_BLOCKED"},
                 {"broker_mode": "real", "status": "LIVE_SUBMIT_BLOCKED"},
-                {"broker_mode": "real", "status": "ORDER_NOT_AUTHORIZED"},
+                {
+                    "broker_mode": "real",
+                    "status": "ORDER_NOT_AUTHORIZED",
+                    "attempt_count": 3,
+                },
                 {"broker_mode": "real", "status": "FILLED", "filled_qty": 1},
             ]
         )
         self.assertEqual(summary["real_total"], 1)
         self.assertEqual(summary["filled"], 1)
-        self.assertEqual(summary["blocked_attempts"], 3)
+        self.assertEqual(summary["blocked_attempts"], 5)
         self.assertEqual(blockers, [])
         self.assertEqual(warnings, [])
 

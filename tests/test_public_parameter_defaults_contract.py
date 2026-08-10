@@ -181,6 +181,30 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     validate_public_parameter_defaults(exported)
 
 
+def test_missing_same_day_profile_is_materialized_once_for_site_and_trading(
+    tmp_path: Path,
+) -> None:
+    runtime_path = tmp_path / "active_trading_parameter_profile.json"
+    output_path = tmp_path / "parameter-defaults.json"
+
+    exported = export_parameter_defaults(
+        output_path,
+        runtime_profile_path=runtime_path,
+    )
+    runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
+
+    assert runtime["session_date"] == datetime.now(KST).date().isoformat()
+    assert runtime["parameter_refresh_mode"] == "premarket_safe_fallback"
+    assert runtime["fallback_used"] is True
+    assert exported["selection"]["effective_profile_id"] == runtime["profile_fingerprint"]
+    assert exported["selection"]["shortterm_profile_fingerprint"] == (
+        runtime["lanes"]["shortterm"]["profile_fingerprint"]
+    )
+    assert exported["shortterm"]["score"]["outer"] == (
+        runtime["lanes"]["shortterm"]["profile"]["outer_weights"]
+    )
+
+
 def test_weekly_selection_artifact_drives_site_before_same_day_runtime_exists(
     tmp_path: Path,
 ) -> None:
@@ -323,8 +347,14 @@ def test_existing_trading_harness_verifies_runtime_consumer_and_site_parity(
     (data_root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     api_state = {
         "data": {
-            "runtime_parameter_profile_fingerprint": runtime["profile_fingerprint"],
             "candidate_score_weights": shortterm["outer_weights"],
+            "premarket_parameter_policy": {
+                "effective": {
+                    "runtime_profile_fingerprint": runtime[
+                        "profile_fingerprint"
+                    ],
+                }
+            },
         }
     }
 
@@ -560,16 +590,15 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     assert "각 그룹 합계는 100%로 자동 조정됩니다." in common_settings
 
     for token in (
-        "PARAMETER_SCOPES",
-        "scannerSimulation",
-        "scannerRsSimulation",
-        "scannerAnomalySimulation",
-        'aria-label={`적용 화면:',
+        "public-parameter-info-body",
+        "public-parameter-info-trigger",
         "RS 원자료가 있으면 재계산하고",
         "공매도·대차 관측값이 있으면 감점을 적용하고",
+        "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
         assert token in common_settings
+    assert "PARAMETER_SCOPES" not in common_settings
 
 
 def test_public_parameter_changes_reach_every_affected_screen_and_simulation_query() -> None:

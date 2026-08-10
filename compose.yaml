@@ -87,15 +87,26 @@ services:
       test:
         - CMD
         - python
-        - -c
-        - >-
-          import urllib.request;
-          response = urllib.request.urlopen('http://127.0.0.1:8200/health', timeout=10);
-          raise SystemExit(0 if response.status == 200 else 1)
-      interval: 30s
+        - scripts/check_trading_api_auth_health.py
+        - --base-url
+        - http://127.0.0.1:8200
+        - --state-path
+        - /app/tmp/trading_api_auth_health.json
+        - --scheduler-pause-path
+        - /app/tmp/linux_autotrade.paused
+        - --durable-buy-brake-path
+        - /app/tmp/live_new_buys.paused
+        - --auto-restart
+        - --consecutive-threshold
+        - "3"
+        - --restart-cooldown-seconds
+        - "900"
+        - --max-restarts-24h
+        - "4"
+      interval: 60s
       timeout: 15s
       retries: 5
-      start_period: 30s
+      start_period: 60s
     command:
       - python
       - -m

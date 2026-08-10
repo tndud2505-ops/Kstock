@@ -130,26 +130,56 @@ class SharedPublicUiContractTest(unittest.TestCase):
         public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
-        for page_content in (public_simulation_page, operator_simulation_page):
-            for token in (
-                "동시 보유 포트폴리오",
-                "종료 거래 단순 평균",
-                "simulation-v2-range-summary",
-                "simulation-v2-range-presets",
-                "simulation-v2-range-studio",
-                "기간 편집",
-            ):
-                self.assertIn(token, page_content)
-            self.assertNotIn("구간 편집", page_content)
+        for token in (
+            "동시 보유 포트폴리오",
+            "종료 거래 단순 평균",
+            "simulation-v2-range-summary",
+            "simulation-v2-range-studio",
+            "simulation-v2-range-selector",
+            "simulation-v2-range-input",
+            "simulation-v2-range-calendar",
+            "aria-valuetext",
+            "성과 산정 기준",
+        ):
+            self.assertIn(token, public_simulation_page)
+        self.assertNotIn("기간 편집", public_simulation_page)
+        self.assertNotIn("simulation-v2-range-presets", public_simulation_page)
+        self.assertNotIn("RANGE_PRESET_CONFIG", public_simulation_page)
+        self.assertEqual(public_simulation_page.count('type="date"'), 1)
+        self.assertIn('const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";', public_simulation_page)
+        self.assertIn('const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";', public_simulation_page)
+        self.assertLess(
+            public_simulation_page.index('className="simulation-v2-chart-shell"'),
+            public_simulation_page.index('id="simulation-range-panel"'),
+        )
 
-        for css_content in (public_global_css, operator_global_css):
-            for token in (
-                ".simulation-v2-chart-shell",
-                ".simulation-v2-range-summary",
-                ".simulation-v2-range-presets",
-                ".simulation-v2-range-studio",
-            ):
-                self.assertIn(token, css_content)
+        for token in (
+            "동시 보유 포트폴리오",
+            "종료 거래 단순 평균",
+            "simulation-v2-range-summary",
+            "simulation-v2-range-presets",
+            "simulation-v2-range-studio",
+            "기간 편집",
+        ):
+            self.assertIn(token, operator_simulation_page)
+        self.assertNotIn("구간 편집", public_simulation_page + operator_simulation_page)
+
+        for token in (
+            ".simulation-v2-chart-shell",
+            ".simulation-v2-range-summary",
+            ".simulation-v2-range-selector",
+            ".simulation-v2-range-input",
+            ".simulation-v2-range-selection",
+            ".simulation-v2-range-studio",
+        ):
+            self.assertIn(token, public_global_css)
+        for token in (
+            ".simulation-v2-chart-shell",
+            ".simulation-v2-range-summary",
+            ".simulation-v2-range-presets",
+            ".simulation-v2-range-studio",
+        ):
+            self.assertIn(token, operator_global_css)
         self.assertIn(".simulation-v2-range-pill", operator_global_css)
 
     def test_simulation_score_weights_are_direct_only_and_use_the_rs_panel_rhythm(self) -> None:
@@ -159,14 +189,23 @@ class SharedPublicUiContractTest(unittest.TestCase):
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertIn('const DEFAULT_WINDOW = "1m";', public_simulation_page)
+        self.assertIn(
+            "const [window, setWindow] = useState(DEFAULT_WINDOW);",
+            public_simulation_page,
+        )
+        for window_key in ('key: "1m"', 'key: "3m"', 'key: "6m"', 'key: "1y"'):
+            self.assertIn(window_key, public_simulation_page)
+        self.assertIn("setWindow(event.target.value);", public_simulation_page)
         self.assertIn("score_preset: activeScorePreset", public_simulation_page)
         self.assertIn('activeScorePreset === "custom"', public_simulation_page)
         self.assertIn('const DEFAULT_WINDOW = "1m";', operator_simulation_page)
         self.assertIn('const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";', operator_simulation_page)
         self.assertIn("score_preset: DIRECT_SCORE_PRESET", operator_simulation_page)
 
+        self.assertNotIn("simulation-v2-score-sliders", public_simulation_page)
+        self.assertNotIn("simulation-v2-score-panel", public_simulation_page)
+        self.assertIn("simulation-v2-score-sliders", operator_simulation_page)
         for page_content in (public_simulation_page, operator_simulation_page):
-            self.assertIn("simulation-v2-score-sliders", page_content)
             for removed_token in (
                 "USER_SCORE_PRESETS",
                 "activatePreset",
@@ -1125,6 +1164,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_overview = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
         scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        app_layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
@@ -1157,6 +1197,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        app_layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
 
         for token in (
             "renderMobileSummary",
@@ -1166,7 +1207,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "scannerEmptyDescription",
             "데이터를 불러오는 중입니다.",
             'className="mobile-result-list"',
-            'className="mobile-result-row"',
+            'mobileVariant === "decision"',
+            'mobileVariant="decision"',
+            "mobileRankOffset={pageStart}",
+            "renderMobileTitleLink",
+            "점수 구성",
             'className="mobile-result-action"',
         ):
             self.assertIn(token, scanner_table + "\n" + scanner_overview + "\n" + scanner_page)
@@ -1177,14 +1222,24 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".mobile-result-metrics",
             ".mobile-result-action",
             ".scanner-data-table-shell",
-            ".public-body.is-scanner-route .public-side-rail",
+            ".public-mobile-nav",
+            ".public-mobile-more-menu",
             ".scanner-topic-content",
             ".scanner-topic-disclosure",
         ):
             self.assertIn(token, global_css)
 
         self.assertIn("  .public-shell {\n    width: 100%;", global_css)
-        self.assertIn("  .public-side-rail {\n    display: grid;", global_css)
+        self.assertIn(".public-shell .public-body .public-side-rail {\n    display: none;", global_css)
+        for token in (
+            "mobilePrimaryNavItems",
+            'mobileLabel: item.to === "/"',
+            'aria-label="더보기"',
+            "closeOnOutsidePointer",
+            'event.key === "Escape"',
+            "mobileMoreButtonRef.current?.focus()",
+        ):
+            self.assertIn(token, app_layout)
         self.assertNotIn(".public-nav", global_css)
         self.assertIn('tableShellClassName="scanner-data-table-shell"', scanner_page)
         self.assertIn('const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));', scanner_page)
@@ -1196,8 +1251,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
 
         for token in (
-            'header: renderSortHeader("quality_score", "안정성/과열")',
-            'dataLabel: "안정성/과열"',
+            'header: renderSortHeader("quality_score", "가격·거래 안정성")',
+            'dataLabel: "가격·거래 안정성"',
             'function formatMetricParts(',
             'function qualityDetailRows(',
             'qualityScoreBreakdown(row, weights).items.map',
@@ -1206,7 +1261,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             '{ label: "14일 ATR(%)", value: row.atr, digits: 2 }',
             '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
             'stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null',
-            'label="안정성 점수 상세"',
+            'label="가격·거래 안정성 구성"',
         ):
             self.assertIn(token, scanner_page)
 
@@ -1223,8 +1278,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertIn("<summary>점수 상세</summary>", scanner_table)
-        self.assertIn('title={`종합 ${formatNumber(finalScore, 1)}`}', scanner_page)
-        self.assertIn('title={`안정성 ${formatNumber(qualityScore, 1)}`}', scanner_page)
+        self.assertIn('title={`비교점수 ${formatNumber(finalScore, 1)}`}', scanner_page)
+        self.assertIn('title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}', scanner_page)
+        self.assertIn("매수 신호·상승확률·수익 예측이 아닙니다.", scanner_page)
         self.assertIn(".mobile-result-explanation-body .scanner-score-detail", global_css)
 
     def test_public_ui_hides_untrusted_or_missing_display_values(self) -> None:
@@ -1309,7 +1365,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("스캔", signal_strip)
         self.assertIn('className="scanner-result-meta-status"', signal_strip)
         self.assertIn('className="workspace-context-stamp"', longterm_workspace)
-        self.assertIn('className="workspace-context-stamp"', anomaly_workspace)
+        self.assertNotIn('className="workspace-context-stamp"', anomaly_workspace)
         self.assertIn("formatDateTime(scannedAt)", rs_workspace)
         self.assertIn('`스캔 ${scannedAtLabel}`', rs_workspace)
         self.assertNotIn('toLocaleString("ko-KR")', rs_workspace)
@@ -1319,10 +1375,19 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("StatusBadge", longterm_workspace)
         self.assertNotIn("shared-summary-strip", signal_strip + longterm_workspace)
 
+        self.assertNotIn('@shared/components/InformationRail', public_simulation)
+        self.assertNotIn('className="simulation-v2-kpi-rail"', public_simulation)
+        self.assertNotIn('className="simulation-v2-kpi-note"', public_simulation)
+        self.assertIn('className="simulation-v2-performance-summary"', public_simulation)
+        self.assertIn('className="simulation-v2-performance-grid"', public_simulation)
+        self.assertNotIn('className="simulation-v2-performance-primary"', public_simulation)
+        self.assertNotIn('className="simulation-v2-performance-secondary"', public_simulation)
+        self.assertIn('className="simulation-v2-performance-basis"', public_simulation)
+
+        self.assertIn('@shared/components/InformationRail', local_simulation)
+        self.assertIn('className="simulation-v2-kpi-rail"', local_simulation)
+        self.assertIn('className="simulation-v2-kpi-note"', local_simulation)
         for simulation in (public_simulation, local_simulation):
-            self.assertIn('@shared/components/InformationRail', simulation)
-            self.assertIn('className="simulation-v2-kpi-rail"', simulation)
-            self.assertIn('className="simulation-v2-kpi-note"', simulation)
             self.assertIn("simulation-v2-title-meta workspace-context-stamp", simulation)
             self.assertNotIn('className="simulation-v2-board-caption"', simulation)
             self.assertNotIn("<MetricRail", simulation)
@@ -1336,8 +1401,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(".shared-info-rail", stylesheet)
             self.assertIn(".workspace-context-stamp", stylesheet)
             self.assertIn(".scanner-result-meta", stylesheet)
-            self.assertIn(".simulation-v2-kpi-rail", stylesheet)
             self.assertNotIn(".anomaly-hub-meta-rail", stylesheet)
+        self.assertIn(".simulation-v2-performance-summary", public_css)
+        self.assertNotIn(".simulation-v2-kpi-rail", public_css)
+        self.assertIn(".simulation-v2-kpi-rail", local_css)
 
     def test_public_search_and_settings_share_one_control_shell(self) -> None:
         shell = (UI_SHARED / "components" / "PublicControlShell.tsx").read_text(encoding="utf-8")
@@ -1358,8 +1425,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("publicControls", anomaly_page)
         self.assertIn("const rsDataStatus", rs_workspace)
         self.assertIn("notices={rsDataStatus}", rs_workspace)
-        self.assertIn("const anomalyCollectionNotes", anomaly_workspace)
-        self.assertIn("notices={anomalyCollectionNotes}", anomaly_workspace)
+        self.assertNotIn("const anomalyCollectionNotes", anomaly_workspace)
+        self.assertNotIn("notices={anomalyCollectionNotes}", anomaly_workspace)
         for token in (".public-control-shell", ".public-control-header", ".public-control-notices", ".public-control-settings"):
             self.assertIn(token, public_css)
 
@@ -1458,7 +1525,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'sortBy === "anomaly_penalty"',
             '<strong>—</strong>',
             '<span className="cell-subtle">미관측</span>',
-            '"공매도 — · 미관측"',
+            '>공매도 미관측</StatusBadge>',
+            "penaltySource != null && appliedDeduction > 0",
             'sortDirection !== "desc"',
             'setSortDirection("desc")',
         ):
@@ -1495,21 +1563,39 @@ class SharedPublicUiContractTest(unittest.TestCase):
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
         for token in (
-            "public-parameter-scope-marks",
-            "public-parameter-scope-mark",
-            "S",
-            "R",
-            "A",
-            "Y",
+            'title="후보 종합점수"',
+            'title="품질 세부 기준"',
+            'title="RS 산식"',
+            'title="공매도·대차 감점"',
+            "public-parameter-info-body",
+            "public-parameter-info-trigger",
+            "실매매·주문에는 적용하지 않습니다.",
         ):
             self.assertIn(token, settings)
+        self.assertNotIn("public-parameter-scope-marks", settings)
+        self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
             (scanner, ("scannerRsRawComponentCount", "scannerAnomalyAppliedCount", "RS 저장 점수 유지", "공매도·대차 감점 미적용")),
             (rs, ("is-applied", "재계산 적용", "저장된 추종점수를 표시합니다")),
-            (anomaly, ("is-applied", "재계산 적용", "원자료 미관측 · 감점 미적용")),
+            (anomaly, ("감점 적용", "원자료 미관측 · 감점 미적용", "penaltyAvailableCount")),
         ):
             for token in tokens:
                 self.assertIn(token, content)
+        self.assertNotIn("anomalyCollectionNotes", anomaly)
+        self.assertNotIn("재계산 적용", anomaly)
+
+    def test_public_header_uses_one_manifest_freshness_label(self) -> None:
+        layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        metadata = (PUBLIC_WEB / "src" / "api" / "publicDataMeta.ts").read_text(encoding="utf-8")
+        stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+
+        for token in ("fetchPublicDataManifest", "latestPublicDataTimestamp", "최근 데이터", "brand-recent-data"):
+            self.assertIn(token, layout)
+        self.assertIn("data_as_of", metadata)
+        self.assertIn(".brand-recent-data", stylesheet)
+        self.assertNotIn("collected_at", anomaly)
+        self.assertNotIn("수집시각", anomaly)
 
 
 if __name__ == "__main__":

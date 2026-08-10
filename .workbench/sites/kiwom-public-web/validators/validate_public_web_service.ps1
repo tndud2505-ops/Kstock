@@ -401,6 +401,38 @@ function Read-JsonFile([string]$Path, [string]$Label) {
     }
 }
 
+function Read-GzipJsonFile([string]$Path, [string]$Label) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        Add-Failure "missing required static JSON file: $Label"
+        return $null
+    }
+    $fileStream = $null
+    $gzipStream = $null
+    $memoryStream = $null
+    try {
+        $fileStream = [IO.File]::OpenRead($Path)
+        $gzipStream = New-Object IO.Compression.GZipStream(
+            $fileStream,
+            [IO.Compression.CompressionMode]::Decompress
+        )
+        $memoryStream = New-Object IO.MemoryStream
+        $gzipStream.CopyTo($memoryStream)
+        $bytes = $memoryStream.ToArray()
+        $json = [Text.Encoding]::UTF8.GetString($bytes)
+        return [pscustomobject]@{
+            payload = ($json | ConvertFrom-Json)
+            uncompressed_bytes = [long]$bytes.LongLength
+        }
+    } catch {
+        Add-Failure "$Label is not valid gzip JSON: $($_.Exception.Message)"
+        return $null
+    } finally {
+        if ($null -ne $memoryStream) { $memoryStream.Dispose() }
+        if ($null -ne $gzipStream) { $gzipStream.Dispose() }
+        if ($null -ne $fileStream) { $fileStream.Dispose() }
+    }
+}
+
 function ConvertTo-ContractTimestamp([string]$Value, [string]$Label) {
     $parsed = [DateTimeOffset]::MinValue
     $valid = [DateTimeOffset]::TryParse(
@@ -895,6 +927,7 @@ foreach ($requiredStaticFile in @(
 $manifest = Read-JsonFile -Path $manifestPath -Label "manifest.json"
 $scanSnapshot = Read-JsonFile -Path $scanSnapshotPath -Label "scan-snapshot.json"
 $simulationReplaySummary = Read-JsonFile -Path (Join-Path $dataDir "shortterm-simulation-summary.json") -Label "shortterm-simulation-summary.json"
+$parameterDefaults = Read-JsonFile -Path (Join-Path $dataDir "parameter-defaults.json") -Label "parameter-defaults.json"
 $longtermSummary = Read-JsonFile -Path $longtermSummaryPath -Label "longterm-summary.json"
 $anomalySummary = Read-JsonFile -Path $anomalySummaryPath -Label "anomaly-summary.json"
 $parameterDefaults = Read-JsonFile -Path (Join-Path $dataDir "parameter-defaults.json") -Label "parameter-defaults.json"
@@ -914,7 +947,7 @@ if ($null -eq $simulationReplayManifest) {
     Add-Failure "manifest must publish the verified full-universe simulation replay base"
 } else {
     $replayPublicPath = [string]$simulationReplayManifest.path
-    if ($replayPublicPath -notmatch '^data/simulation/shortterm-replay-[0-9a-f]{16}\.json$') {
+    if ($replayPublicPath -notmatch '^data/simulation/shortterm-replay-[0-9a-f]{16}\.json(?:\.gz)?$') {
         Add-Failure "manifest simulation replay path is invalid"
     } else {
         $replayRelativePath = $replayPublicPath.Substring(5).Replace("/", [IO.Path]::DirectorySeparatorChar)
@@ -930,7 +963,40 @@ if ($null -eq $simulationReplayManifest) {
             if ([string]$simulationReplayManifest.sha256 -cne $replayHash) {
                 Add-Failure "manifest simulation replay SHA-256 mismatch"
             }
-            $replayPayload = Read-JsonFile -Path $replayPath -Label "simulation replay base"
+            if ([long]$replayFile.Length -gt 25165824) {
+                Add-Failure "manifest simulation replay exceeds the 24 MiB deploy safety limit"
+            }
+            $replayEncoding = [string]$simulationReplayManifest.encoding
+            if ($FastFreshnessGate.IsPresent) {
+                if ($replayPublicPath.EndsWith(".json.gz", [StringComparison]::Ordinal)) {
+                    if ($replayEncoding -cne "gzip") {
+                        Add-Failure "gzip simulation replay must declare encoding=gzip"
+                    }
+                    if ([long]$simulationReplayManifest.uncompressed_bytes -le [long]$replayFile.Length) {
+                        Add-Failure "gzip simulation replay uncompressed byte count is invalid"
+                    }
+                } elseif (-not [string]::IsNullOrWhiteSpace($replayEncoding) -and $replayEncoding -cne "identity") {
+                    Add-Failure "plain simulation replay must declare encoding=identity"
+                }
+            } else {
+                $replayPayload = $null
+                if ($replayPublicPath.EndsWith(".json.gz", [StringComparison]::Ordinal)) {
+                if ($replayEncoding -cne "gzip") {
+                    Add-Failure "gzip simulation replay must declare encoding=gzip"
+                }
+                $gzipReplay = Read-GzipJsonFile -Path $replayPath -Label "simulation replay base"
+                if ($null -ne $gzipReplay) {
+                    if ([long]$simulationReplayManifest.uncompressed_bytes -ne [long]$gzipReplay.uncompressed_bytes) {
+                        Add-Failure "manifest simulation replay uncompressed byte count mismatch"
+                    }
+                    $replayPayload = $gzipReplay.payload
+                }
+            } else {
+                if (-not [string]::IsNullOrWhiteSpace($replayEncoding) -and $replayEncoding -cne "identity") {
+                    Add-Failure "plain simulation replay must declare encoding=identity"
+                }
+                $replayPayload = Read-JsonFile -Path $replayPath -Label "simulation replay base"
+            }
             if ($null -ne $replayPayload) {
                 if ([int]$replayPayload.schema_version -ne 5 -or [string]$replayPayload.max_window -cne "1y") {
                     Add-Failure "simulation replay schema/window is unsupported"
@@ -968,9 +1034,11 @@ if ($null -eq $simulationReplayManifest) {
                     Add-Failure "manifest simulation replay RS component count mismatch"
                 }
             }
+            }
         }
     }
 }
+
 $manifestStockExports = if ($null -ne $manifest) { @($manifest.stock_exports) } else { @() }
 $scanCodes = New-Object System.Collections.Generic.HashSet[string]
 $scanRowByCode = @{}
