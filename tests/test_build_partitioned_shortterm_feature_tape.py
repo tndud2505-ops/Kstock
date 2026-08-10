@@ -141,6 +141,11 @@ def test_partitioned_builder_preserves_groups_and_verifies_global_rows(tmp_path:
     )
     rows = list(iter_feature_tape_set_rows(destination / "manifest.json"))
     assert receipt["partition_counts"] == [2, 2]
+    assert receipt["shadow_universe_artifact_fingerprint"] == shadow["artifact_fingerprint"]
+    assert (
+        manifest["global_base_identity"]["source_identity_sha256"]
+        != ""
+    )
     assert receipt["runtime_connected"] is False
     assert receipt["orders_authorized"] is False
     assert len(rows) == manifest["row_count"]

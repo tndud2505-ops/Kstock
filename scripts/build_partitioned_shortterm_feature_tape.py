@@ -474,6 +474,9 @@ def build_partitioned_shortterm_feature_tape(
     partition_limit: int = MAX_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
 ) -> dict[str, Any]:
+    shadow_artifact_fingerprint = str(
+        shadow_payload.get("artifact_fingerprint") or ""
+    )
     shadow = verify_shadow_universe(shadow_payload)
     if (
         shadow.get("research_only") is not True
@@ -570,7 +573,7 @@ def build_partitioned_shortterm_feature_tape(
             child_manifests=child_manifests,
             symbol_meta=symbol_meta,
             snapshot_scanned_at=snapshot_scanned_at,
-            shadow_artifact_fingerprint=str(shadow.get("artifact_fingerprint") or ""),
+            shadow_artifact_fingerprint=shadow_artifact_fingerprint,
         )
         set_manifest = write_feature_tape_set_manifest(
             destination / "manifest.json",
@@ -595,7 +598,7 @@ def build_partitioned_shortterm_feature_tape(
             "runtime_connected": False,
             "orders_authorized": False,
             "point_in_time_membership": False,
-            "shadow_universe_artifact_fingerprint": shadow.get("artifact_fingerprint"),
+            "shadow_universe_artifact_fingerprint": shadow_artifact_fingerprint,
             "shadow_membership_fingerprint": shadow.get("membership_fingerprint"),
             "universe_count": len(codes),
             "partition_count": len(partitions),
