@@ -4,6 +4,8 @@ import type {
 } from "@shared/types/publicSimulation";
 import type {
   CanonicalSimulationRowBlock,
+  CanonicalSimulationStreamMetadata,
+  ShorttermSimulationBlockProvider,
 } from "./shorttermSimulationStreamingEngine";
 
 // Research-only decoder. This module is intentionally disconnected from the
@@ -79,6 +81,7 @@ export type ShorttermFeatureTapeManifest = JsonObject & {
   live_authority: false;
   activation_allowed: false;
   base_identity: ShorttermFeatureTapeBaseIdentity;
+  simulation_meta: PublicShorttermSimulationBase["meta"];
   codes: string[];
   symbol_meta: Array<{ code: string; name: string; group_key: string; rs_score: number }>;
   sessions: string[];
@@ -101,7 +104,6 @@ export type ShorttermFeatureTapeBlockLoader = (
 export type DecodedShorttermFeatureTapeBlock = {
   descriptor: Readonly<ShorttermFeatureTapeBlockDescriptor>;
   simulationBase: PublicShorttermSimulationBase;
-  streamBlock: CanonicalSimulationRowBlock;
 };
 
 function object(value: unknown, label: string): JsonObject {
@@ -123,6 +125,20 @@ function finite(value: unknown, label: string): number {
     throw new Error(`feature tape ${label} must be finite`);
   }
   return value;
+}
+
+function roundHalfEven(value: number, digits: number): number {
+  const factor = 10 ** digits;
+  const scaled = value * factor;
+  const sign = scaled < 0 ? -1 : 1;
+  const absolute = Math.abs(scaled);
+  const floor = Math.floor(absolute);
+  const fraction = absolute - floor;
+  const epsilon = Number.EPSILON * Math.max(1, absolute) * 8;
+  const rounded = Math.abs(fraction - 0.5) <= epsilon
+    ? floor + (floor % 2 === 0 ? 0 : 1)
+    : Math.floor(absolute + 0.5);
+  return sign * rounded / factor;
 }
 
 function hex64(value: unknown, label: string): string {
@@ -290,6 +306,69 @@ function orderedSessionBlocks(sessions: string[], blockSize: number): string[][]
   return result;
 }
 
+function validateSimulationMeta(
+  value: unknown,
+  identity: ShorttermFeatureTapeBaseIdentity,
+): PublicShorttermSimulationBase["meta"] {
+  const meta = { ...object(value, "simulation_meta") };
+  const exactIdentity: Array<[string, unknown]> = [
+    ["base_id", identity.base_id],
+    ["simulation_logic_version", identity.simulation_logic_version],
+    ["rs_scoring_version", identity.rs_scoring_version],
+    ["universe_id", identity.universe_id],
+    ["universe_count", identity.universe_count],
+    ["membership_fingerprint", identity.membership_fingerprint],
+    ["snapshot_scanned_at", identity.snapshot_scanned_at ?? null],
+  ];
+  if (exactIdentity.some(([field, expected]) => !semanticEqual(meta[field], expected))) {
+    throw new Error("feature tape simulation_meta identity mismatch");
+  }
+  const requiredCounts = [
+    "simulation_filter_version",
+    "raw_row_count",
+    "raw_bullish_count",
+    "included_row_count",
+    "included_bullish_count",
+    "excluded_row_count",
+    "excluded_bullish_count",
+  ];
+  for (const field of requiredCounts) {
+    integer(meta[field], `simulation_meta ${field}`, field === "simulation_filter_version" ? 1 : 0, Number.MAX_SAFE_INTEGER);
+  }
+  if ((meta.included_row_count as number) + (meta.excluded_row_count as number) !== meta.raw_row_count
+    || (meta.included_bullish_count as number) + (meta.excluded_bullish_count as number) !== meta.raw_bullish_count) {
+    throw new Error("feature tape simulation_meta row accounting mismatch");
+  }
+  for (const field of ["anomaly_history_row_count", "replay_row_count", "rs_component_row_count"]) {
+    if (meta[field] !== undefined) integer(meta[field], `simulation_meta ${field}`, 0, Number.MAX_SAFE_INTEGER);
+  }
+  if (meta.rs_component_coverage_ratio !== undefined) {
+    const ratio = finite(meta.rs_component_coverage_ratio, "simulation_meta rs_component_coverage_ratio");
+    if (ratio < 0 || ratio > 1) throw new Error("feature tape simulation_meta coverage ratio is invalid");
+  }
+  const exactModes: Record<string, string> = {
+    membership_mode: "current_core_replayed",
+    selection_mode: "date_local_full_universe",
+    signal_price_cutoff: "close",
+    execution_price_basis: "next_session_open",
+  };
+  for (const [field, expected] of Object.entries(exactModes)) {
+    if (meta[field] !== expected) throw new Error(`feature tape simulation_meta ${field} is invalid`);
+  }
+  if (!["unavailable_not_scored", "derived_unverified_scored", "point_in_time_verified_scored"]
+    .includes(String(meta.anomaly_history_mode || ""))) {
+    throw new Error("feature tape simulation_meta anomaly_history_mode is invalid");
+  }
+  const replayCount = meta.replay_row_count as number;
+  const componentCount = meta.rs_component_row_count as number;
+  const componentCoverage = meta.rs_component_coverage_ratio as number;
+  if (componentCount > replayCount
+    || componentCoverage !== (replayCount ? roundHalfEven(componentCount / replayCount, 6) : 0)) {
+    throw new Error("feature tape simulation_meta component coverage is inconsistent");
+  }
+  return meta as PublicShorttermSimulationBase["meta"];
+}
+
 async function validateManifest(
   input: string | Uint8Array,
   expectedTapeId?: string,
@@ -379,6 +458,7 @@ async function validateManifest(
     || identity.membership_fingerprint !== await sha256Hex(utf8.encode(codes.join("\n")))) {
     throw new Error("feature tape manifest base identity is inconsistent");
   }
+  const simulationMeta = validateSimulationMeta(parsed.simulation_meta, identity);
   const symbolMetaInput = Array.isArray(parsed.symbol_meta) ? parsed.symbol_meta : [];
   if (symbolMetaInput.length !== codes.length) {
     throw new Error("feature tape manifest symbol metadata is invalid");
@@ -439,11 +519,15 @@ async function validateManifest(
       throw new Error("feature tape block descriptor identity is invalid");
     }
   }
+  if (simulationMeta.replay_row_count !== blocks.reduce((sum, block) => sum + block.row_count, 0)) {
+    throw new Error("feature tape simulation_meta replay_row_count is inconsistent");
+  }
   return {
     ...parsed,
     tape_id: tapeId,
     manifest_identity_payload: identityPayload,
     base_identity: identity,
+    simulation_meta: simulationMeta,
     codes,
     sessions,
     symbol_meta: symbolMeta,
@@ -872,24 +956,31 @@ function adaptRowsToStreamBlock(
   };
 }
 
-export async function decodeShorttermFeatureTapeBlock(
+function assertValidatedHandle(
   handle: ShorttermFeatureTapeHandle,
-  blockIndex: number,
-  loadBlock: ShorttermFeatureTapeBlockLoader,
-): Promise<DecodedShorttermFeatureTapeBlock> {
+): ShorttermFeatureTapeManifest {
   if (!validatedHandles.has(handle)) {
     throw new Error("feature tape handle was not produced by a validated open operation");
   }
-  const manifest = handle.manifest as ShorttermFeatureTapeManifest;
-  if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= manifest.blocks.length) {
+  return handle.manifest as ShorttermFeatureTapeManifest;
+}
+
+async function loadVerifiedRows(
+  handle: ShorttermFeatureTapeHandle,
+  blockIndex: number,
+  loadBlock: ShorttermFeatureTapeBlockLoader,
+): Promise<{ descriptor: ShorttermFeatureTapeBlockDescriptor; rows: DecodedRow[] }> {
+  const manifest = assertValidatedHandle(handle);
+  if (!Number.isSafeInteger(blockIndex) || blockIndex < 0 || blockIndex >= manifest.blocks.length) {
     throw new Error("feature tape block index is invalid");
   }
   const descriptor = manifest.blocks[blockIndex];
   const loaded = await loadBlock(descriptor);
   const compressed = asBytes(loaded);
-  if (compressed.byteLength !== descriptor.bytes
-    || compressed.byteLength > MAX_COMPRESSED_BYTES
-    || await sha256Hex(compressed) !== descriptor.sha256) {
+  if (compressed.byteLength !== descriptor.bytes || compressed.byteLength > MAX_COMPRESSED_BYTES) {
+    throw new Error("feature tape compressed block mismatch");
+  }
+  if (await sha256Hex(compressed) !== descriptor.sha256) {
     throw new Error("feature tape compressed block mismatch");
   }
   const raw = await decompressGzipCapped(compressed, descriptor.uncompressed_bytes);
@@ -905,46 +996,66 @@ export async function decodeShorttermFeatureTapeBlock(
     }
     previousKey = key;
   }
-  return {
-    descriptor,
-    simulationBase: adaptRowsToSimulationBase(manifest, rows),
-    streamBlock: adaptRowsToStreamBlock(manifest, descriptor, rows),
-  };
+  return { descriptor, rows };
 }
 
-/**
- * Decodes one verified session block at a time. Consumers must fully consume
- * the generator to receive the final global ordering and coverage checks.
- * The generator does not retain rows from earlier blocks.
- */
+export async function decodeShorttermFeatureTapeBlock(
+  handle: ShorttermFeatureTapeHandle,
+  blockIndex: number,
+  loadBlock: ShorttermFeatureTapeBlockLoader,
+): Promise<DecodedShorttermFeatureTapeBlock> {
+  const manifest = assertValidatedHandle(handle);
+  const { descriptor, rows } = await loadVerifiedRows(handle, blockIndex, loadBlock);
+  return { descriptor, simulationBase: adaptRowsToSimulationBase(manifest, rows) };
+}
+
+async function decodeShorttermFeatureTapeStreamBlock(
+  handle: ShorttermFeatureTapeHandle,
+  blockIndex: number,
+  loadBlock: ShorttermFeatureTapeBlockLoader,
+): Promise<CanonicalSimulationRowBlock> {
+  const manifest = assertValidatedHandle(handle);
+  const { descriptor, rows } = await loadVerifiedRows(handle, blockIndex, loadBlock);
+  return adaptRowsToStreamBlock(manifest, descriptor, rows);
+}
+
+export function createPinnedShorttermFeatureTapeStreamProvider(
+  handle: ShorttermFeatureTapeHandle,
+  loadBlock: ShorttermFeatureTapeBlockLoader,
+): ShorttermSimulationBlockProvider & { readonly runtimeConnected: false } {
+  const manifest = assertValidatedHandle(handle);
+  if (handle.inspectionMode !== "pinned") {
+    throw new Error("feature tape stream provider requires a pinned handle");
+  }
+  const metadata: CanonicalSimulationStreamMetadata = deepFreeze({
+    schema_version: manifest.base_identity.schema_version,
+    max_window: "1y",
+    base_id: manifest.base_identity.base_id,
+    symbol_meta: manifest.symbol_meta,
+    sessions: manifest.sessions,
+    blocks: manifest.blocks.map(({ index, sessions }) => ({ index, sessions })),
+    meta: manifest.simulation_meta,
+  });
+  return Object.freeze({
+    runtimeConnected: false as const,
+    metadata,
+    readBlock: (index: number) => decodeShorttermFeatureTapeStreamBlock(
+      handle,
+      index,
+      loadBlock,
+    ),
+  });
+}
+
+/** Decode selected blocks without retaining rows from earlier blocks. */
 export async function* decodeShorttermFeatureTapeBlocks(
   handle: ShorttermFeatureTapeHandle,
   loadBlock: ShorttermFeatureTapeBlockLoader,
+  blockIndexes?: Iterable<number>,
 ): AsyncGenerator<DecodedShorttermFeatureTapeBlock> {
-  if (!validatedHandles.has(handle)) {
-    throw new Error("feature tape handle was not produced by a validated open operation");
-  }
-  const manifest = handle.manifest as ShorttermFeatureTapeManifest;
-  const seenCodes = new Set<string>();
-  const seenSessions = new Set<string>();
-  let previousKey: string | null = null;
-  for (const descriptor of manifest.blocks) {
-    const decoded = await decodeShorttermFeatureTapeBlock(handle, descriptor.index, loadBlock);
-    for (const item of decoded.streamBlock.rows) {
-      const key = `${item.row.date}\u0000${item.code}`;
-      if (previousKey !== null && key <= previousKey) {
-        throw new Error("feature tape decoded rows are not ordered and unique");
-      }
-      previousKey = key;
-      seenCodes.add(item.code);
-      seenSessions.add(item.row.date);
-    }
-    yield decoded;
-  }
-  if (seenCodes.size !== manifest.codes.length
-    || seenSessions.size !== manifest.sessions.length
-    || manifest.codes.some((code) => !seenCodes.has(code))
-    || manifest.sessions.some((session) => !seenSessions.has(session))) {
-    throw new Error("feature tape decoded coverage is incomplete");
+  const manifest = assertValidatedHandle(handle);
+  const indexes = blockIndexes ?? manifest.blocks.map(({ index }) => index);
+  for (const index of indexes) {
+    yield await decodeShorttermFeatureTapeBlock(handle, index, loadBlock);
   }
 }

@@ -96,6 +96,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_api_contract",
         "test_public_parameter_defaults_contract",
         "test_public_r2_release",
+        "test_public_r2_feature_tape_release",
         "test_public_r2_session_blocks",
         "test_shortterm_internal_parameter_shadow",
         "test_shortterm_internal_walkforward_shadow",

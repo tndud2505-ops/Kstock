@@ -229,6 +229,7 @@ def _projection_from_base(
     )
     return {
         "schema_version": "shortterm-feature-tape-semantic-projection-v1",
+        "simulation_meta": dict(base_payload["meta"]),
         "codes": codes,
         "symbol_meta": symbols,
         "sessions": sessions,
@@ -243,6 +244,7 @@ def _projection_from_tape_rows(
 ) -> dict[str, Any]:
     return {
         "schema_version": "shortterm-feature-tape-semantic-projection-v1",
+        "simulation_meta": dict(manifest["simulation_meta"]),
         "codes": list(manifest["codes"]),
         "symbol_meta": [dict(row) for row in manifest["symbol_meta"]],
         "sessions": list(manifest["sessions"]),
@@ -254,11 +256,13 @@ def reconstruct_shortterm_public_base(
     source: Path,
     *,
     expected_base_identity: Mapping[str, Any],
+    expected_simulation_meta: Mapping[str, Any],
     expected_tape_id: str,
 ) -> dict[str, Any]:
     manifest = read_feature_tape_manifest(
         source,
         expected_base_identity=expected_base_identity,
+        expected_simulation_meta=expected_simulation_meta,
         expected_tape_id=expected_tape_id,
     )
     rows_by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -266,6 +270,7 @@ def reconstruct_shortterm_public_base(
     for raw in iter_feature_tape_rows(
         source,
         expected_base_identity=expected_base_identity,
+        expected_simulation_meta=expected_simulation_meta,
         expected_tape_id=expected_tape_id,
     ):
         row = dict(raw)
@@ -316,13 +321,6 @@ def reconstruct_shortterm_public_base(
         for code in codes
         if anomaly_by_code.get(code)
     ]
-    replay_row_count = sum(len(rows_by_code[code]) for code in codes)
-    rs_component_count = sum(
-        1
-        for code in codes
-        for row in rows_by_code[code]
-        if row["rs_gap"] is not None and row["similarity"] is not None
-    )
     return {
         "schema_version": int(identity["schema_version"]),
         "base_id": base_id,
@@ -337,34 +335,7 @@ def reconstruct_shortterm_public_base(
             for code in codes
         ],
         "anomaly_history": anomaly_history,
-        "meta": {
-            "base_id": base_id,
-            "simulation_logic_version": identity["simulation_logic_version"],
-            "rs_scoring_version": identity["rs_scoring_version"],
-            "universe_id": identity["universe_id"],
-            "universe_count": len(codes),
-            "membership_fingerprint": identity["membership_fingerprint"],
-            "snapshot_scanned_at": identity.get("snapshot_scanned_at"),
-            "membership_mode": "current_core_replayed",
-            "selection_mode": "date_local_full_universe",
-            "signal_price_cutoff": "close",
-            "execution_price_basis": "next_session_open",
-            "anomaly_history_mode": (
-                "derived_unverified_scored"
-                if anomaly_history
-                else "unavailable_not_scored"
-            ),
-            "anomaly_history_row_count": sum(
-                len(group["rows"]) for group in anomaly_history
-            ),
-            "replay_row_count": replay_row_count,
-            "rs_component_row_count": rs_component_count,
-            "rs_component_coverage_ratio": (
-                round(rs_component_count / replay_row_count, 6)
-                if replay_row_count
-                else 0.0
-            ),
-        },
+        "meta": dict(manifest["simulation_meta"]),
     }
 
 
@@ -384,6 +355,7 @@ def _verify_with_validated_source(
     manifest = read_feature_tape_manifest(
         source,
         expected_base_identity=expected_base_identity,
+        expected_simulation_meta=base_payload["meta"],
         expected_tape_id=expected_tape_id,
     )
     receipt = _read_json(Path(source) / RECEIPT_FILENAME, byte_cap=MAX_RECEIPT_BYTES)
@@ -413,6 +385,7 @@ def _verify_with_validated_source(
         iter_feature_tape_rows(
             source,
             expected_base_identity=expected_base_identity,
+            expected_simulation_meta=base_payload["meta"],
             expected_tape_id=expected_tape_id,
         )
     )
@@ -430,6 +403,7 @@ def _verify_with_validated_source(
     reconstructed = reconstruct_shortterm_public_base(
         source,
         expected_base_identity=expected_base_identity,
+        expected_simulation_meta=base_payload["meta"],
         expected_tape_id=expected_tape_id,
     )
     source_result = evaluate_shortterm_public_base_profile(
@@ -529,6 +503,7 @@ def build_shortterm_feature_tape(
         manifest = write_feature_tape(
             staging,
             base_identity=validated_identity,
+            simulation_meta=base_payload["meta"],
             codes=source_projection["codes"],
             symbol_meta=source_projection["symbol_meta"],
             sessions=source_projection["sessions"],
@@ -540,6 +515,7 @@ def build_shortterm_feature_tape(
             iter_feature_tape_rows(
                 staging,
                 expected_base_identity=validated_identity,
+                expected_simulation_meta=base_payload["meta"],
                 expected_tape_id=tape_id,
             )
         )
@@ -555,6 +531,7 @@ def build_shortterm_feature_tape(
         reconstructed = reconstruct_shortterm_public_base(
             staging,
             expected_base_identity=validated_identity,
+            expected_simulation_meta=base_payload["meta"],
             expected_tape_id=tape_id,
         )
         source_result = evaluate_shortterm_public_base_profile(
