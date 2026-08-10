@@ -59,12 +59,15 @@ Code and explicit user-approved decisions win when a document disagrees.
   promote itself. A separate, explicitly user-approved internal-weight canary
   runs Sunday at 21:00 on the sealed 946-symbol replay, after the public
   pipelines. It searches outer, RS gap/similarity, and quality component
-  weights, then opens the sealed OOS receipt. Non-positive or baseline-losing
-  development evidence may still open the OOS only under the recorded
-  2026-08-10 approval; the ordinary shadow path remains closed. Non-positive
-  or baseline-losing OOS evidence may be used by that canary, but absolute
-  drawdown above 20%, stale/tampered evidence, low host memory, worker RSS above
-  700 MiB, or any runtime-profile mismatch rejects the candidate. A valid
+  weights, then opens the sealed OOS receipt. Non-positive development
+  evidence may still open the OOS under the recorded operator approval, but
+  live packaging now requires the candidate to have strictly higher net return
+  and objective than the exact checked-in baseline, with no worse drawdown, on
+  the same sealed evidence. The external grid is the complete positive
+  10-point simplex: 36 combinations from 10 through 80, plus the checked-in
+  33.3/33.3/33.4 baseline for 37 exact evaluations. Absolute drawdown above
+  20%, stale/tampered evidence, low host memory, worker RSS above 700 MiB, or
+  any runtime-profile mismatch rejects the candidate. A valid
   candidate is prepared at 08:20 with hard canary limits of four total
   positions, one new BUY per day, and one per cycle. Parameter application
   never grants broker or order authority; the normal account, brake, readiness,
@@ -72,8 +75,13 @@ Code and explicit user-approved decisions win when a document disagrees.
 - Filled-order cost learning runs after close. It records adverse fill and fee
   basis points, keeps 40 bps as a non-decreasing evaluation floor, and never
   changes a live order price. With no fills, the report remains `no_evidence`.
-  The production universe remains 946: 2,000-symbol producer/internal learning
-  is blocked on the current 2 GiB host by measured OOM and memory evidence.
+  The production universe remains 946. A separate Sunday 12:30-20:30
+  current-membership research lane can collect and evaluate up to 2,000
+  maximum-safe symbols in partitions under a 700 MiB child RSS ceiling. Its
+  reports always keep live apply, promotion, runtime connection, and order
+  authority disabled. It does not change the site, execution allowlist, or
+  broker universe; PIT membership and physical low-memory Android evidence
+  remain activation blockers.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime

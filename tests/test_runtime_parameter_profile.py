@@ -92,7 +92,7 @@ def _refresh_report_shared_metadata(report: dict) -> None:
 
 
 def _recent_harness_report(monkeypatch) -> dict:
-    target_weights = {"rs": 40.0, "pattern": 45.0, "quality": 15.0}
+    target_weights = {"rs": 40.0, "pattern": 40.0, "quality": 20.0}
 
     def evaluate(rows, profile, **_kwargs):
         selected = profile["outer_weights"] == target_weights

@@ -12,11 +12,15 @@ if str(ROOT) not in sys.path:
 
 from domains.strategy_parameters.promotion_policy import write_json_atomic
 from domains.universe.shadow_universe import (
+    build_pinned_active_common_equity_evidence,
     build_shadow_universe,
     verify_legacy_common_equity_evidence,
 )
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
-from domains.universe.tradable_core import load_tradable_core_reference_codes
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_REFERENCE_PATH,
+    load_tradable_core_reference_codes,
+)
 
 
 DEFAULT_SHADOW_ROOT = ROOT / "cache" / "shadow-universe"
@@ -56,6 +60,13 @@ def _load_legacy_common_equity_reference() -> dict[str, Any]:
     return verify_legacy_common_equity_evidence(payload)
 
 
+def _load_active_common_equity_reference() -> dict[str, Any]:
+    return build_pinned_active_common_equity_evidence(
+        codes=load_tradable_core_reference_codes(),
+        source_bytes=TRADABLE_CORE_REFERENCE_PATH.read_bytes(),
+    )
+
+
 def _is_link_or_junction(path: Path) -> bool:
     if path.is_symlink():
         return True
@@ -77,12 +88,21 @@ def _shadow_output(as_of: str) -> Path:
     resolved_root = shadow_root.resolve()
     if resolved_cache not in resolved_root.parents:
         raise ValueError("shadow universe output root escaped the repository cache")
-    return resolved_root / as_of / "shadow_universe.json"
+    as_of_root = resolved_root / as_of
+    if as_of_root.exists() and _is_link_or_junction(as_of_root):
+        raise ValueError("shadow universe dated output root must not be a link or junction")
+    resolved_as_of_root = as_of_root.resolve()
+    if resolved_root not in resolved_as_of_root.parents:
+        raise ValueError("shadow universe dated output root escaped the shadow cache")
+    return resolved_as_of_root / "shadow_universe.json"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build a sealed 2,000-code research-only universe from offline sources."
+        description=(
+            "Build a sealed maximum-safe research-only universe of up to "
+            "2,000 codes from offline sources."
+        )
     )
     parser.add_argument("--kiwoom-master", type=Path, required=True)
     parser.add_argument("--krx-master", type=Path, required=True)
@@ -113,6 +133,7 @@ def main() -> int:
         history_source=history_source,
         selection_session=args.selection_session,
         explicit_exclusion_codes=public_data_exclusion_codes(),
+        active_common_equity_evidence=_load_active_common_equity_reference(),
         legacy_common_equity_evidence=_load_legacy_common_equity_reference(),
         target_count=args.target_count,
     )
@@ -122,7 +143,10 @@ def main() -> int:
             {
                 "status": "shadow_universe_built",
                 "output": str(output),
+                "target_count": report["target_count"],
                 "actual_count": report["actual_count"],
+                "target_reached": report["target_reached"],
+                "target_shortfall": report["target_shortfall"],
                 "membership_fingerprint": report["membership_fingerprint"],
                 "live_authority": False,
                 "activation_allowed": False,

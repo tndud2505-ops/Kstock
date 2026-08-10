@@ -396,8 +396,8 @@ def test_harness_fails_closed_without_observations() -> None:
 def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypatch) -> None:
     config = deepcopy(harness_module.load_premarket_parameter_config())
     winner_weights = {
-        "rs": 65.0,
-        "pattern": 15.0,
+        "rs": 60.0,
+        "pattern": 20.0,
         "quality": 20.0,
     }
 
@@ -470,8 +470,8 @@ def test_recent_63_day_weight_candidate_must_beat_fallback_objective(
     config = deepcopy(harness_module.load_premarket_parameter_config())
     baseline = build_default_shortterm_profile(config)
     candidate_weights = {
-        "rs": 65.0,
-        "pattern": 15.0,
+        "rs": 60.0,
+        "pattern": 20.0,
         "quality": 20.0,
     }
 

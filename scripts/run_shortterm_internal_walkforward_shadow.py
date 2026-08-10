@@ -38,10 +38,14 @@ from scripts.market_data_lifecycle import (
 )
 from scripts.run_shortterm_internal_parameter_shadow import (
     MAX_SHADOW_UNIVERSE_COUNT,
+    PATTERN_COMPONENT_KEYS,
     _compact_result,
     _load_base,
     _numeric_values,
     _outer_profiles,
+    _pattern_coarse_profiles,
+    _pattern_component_weights,
+    _pattern_pairwise_profiles,
     _profile_body,
     run_staged_exact_search,
 )
@@ -56,8 +60,12 @@ EXPECTED_COST_BPS = 40.0
 MAXIMUM_RESEARCH_COST_BPS = 200.0
 EXPECTED_PORTFOLIO_CONTRACT = "public_recommendation_lifecycle_equal_weight_v1"
 SEARCH_CONTRACT_VERSION = "outer37-rs10-quality231-cross28-exact-v2"
+PATTERN_SEARCH_CONTRACT_VERSION = (
+    "outer37-rs10-quality231-pattern-bounded-cross17-exact-v3"
+)
 EVALUATOR_CONTRACT_VERSION = "public-browser-parity-net-cost-v1"
 DEFAULT_OOS_RECEIPT_STORE = ROOT / "cache" / "strategy-parameter-oos-receipts"
+_PATTERN_SCOPE_FINGERPRINTS: dict[str, frozenset[str]] = {}
 
 
 def _session_fingerprint(sessions: Iterable[str]) -> str:
@@ -188,6 +196,7 @@ def prepare_development_lock(
     base_payload: dict[str, Any],
     *,
     round_trip_cost_bps: float = EXPECTED_COST_BPS,
+    learn_pattern_components: bool = False,
 ) -> dict[str, Any]:
     identity, prepared, config = _validated_base(base_payload)
     evaluated_cost_bps = _validated_cost_bps(round_trip_cost_bps)
@@ -205,6 +214,7 @@ def prepare_development_lock(
             prepared_base=prepared,
             window_sessions=len(fold["training"]),
             session_dates=fold["training"],
+            learn_pattern_components=learn_pattern_components,
         )
         winner_fingerprint = _profile_fingerprint(winner)
         winner_counts[winner_fingerprint] += 1
@@ -272,7 +282,11 @@ def prepare_development_lock(
         "config_fingerprint": canonical_fingerprint(config),
         "evaluation_contract": EXPECTED_PORTFOLIO_CONTRACT,
         "evaluator_contract_version": EVALUATOR_CONTRACT_VERSION,
-        "search_contract_version": SEARCH_CONTRACT_VERSION,
+        "search_contract_version": (
+            PATTERN_SEARCH_CONTRACT_VERSION
+            if learn_pattern_components
+            else SEARCH_CONTRACT_VERSION
+        ),
         "cost_contract": {
             "round_trip_cost_bps": evaluated_cost_bps,
             "application": "equal_round_trip_factor_per_completed_trade",
@@ -338,11 +352,16 @@ def _verify_development_lock(
         "application": "equal_round_trip_factor_per_completed_trade",
     }:
         raise ValueError("development lock evaluation contract mismatch")
+    search_contract_version = str(lock.get("search_contract_version") or "")
     if (
         lock.get("evaluator_contract_version") != EVALUATOR_CONTRACT_VERSION
-        or lock.get("search_contract_version") != SEARCH_CONTRACT_VERSION
+        or search_contract_version
+        not in {SEARCH_CONTRACT_VERSION, PATTERN_SEARCH_CONTRACT_VERSION}
     ):
         raise ValueError("development lock implementation contract mismatch")
+    learn_pattern_components = (
+        search_contract_version == PATTERN_SEARCH_CONTRACT_VERSION
+    )
     locked_geometry = lock.get("geometry")
     if not isinstance(locked_geometry, Mapping) or dict(locked_geometry) != dict(
         geometry
@@ -372,6 +391,7 @@ def _verify_development_lock(
         candidate,
         baseline=expected_baseline,
         config=config,
+        learn_pattern_components=learn_pattern_components,
     )
     locked_folds = lock.get("folds")
     geometry_folds = geometry.get("folds")
@@ -382,10 +402,21 @@ def _verify_development_lock(
     winner_counts: Counter[str] = Counter()
     winners: dict[str, dict[str, Any]] = {}
     expected_stage_names = (
-        "outer_weights",
-        "rs_gap_similarity",
-        "quality_components",
-        "exact_cross_replay",
+        (
+            "outer_weights",
+            "rs_gap_similarity",
+            "quality_components",
+            "pattern_components_coarse",
+            "pattern_components_pairwise",
+            "exact_cross_replay",
+        )
+        if learn_pattern_components
+        else (
+            "outer_weights",
+            "rs_gap_similarity",
+            "quality_components",
+            "exact_cross_replay",
+        )
     )
     expected_stage_counts = (37, 10, 231)
     for locked_fold, expected_fold in zip(locked_folds, geometry_folds):
@@ -413,9 +444,12 @@ def _verify_development_lock(
             winner,
             baseline=expected_baseline,
             config=config,
+            learn_pattern_components=learn_pattern_components,
         )
         stages = locked_fold.get("training_stages")
-        if not isinstance(stages, list) or len(stages) != 4:
+        if not isinstance(stages, list) or len(stages) != len(
+            expected_stage_names
+        ):
             raise ValueError("development lock training stages are invalid")
         if tuple(str(stage.get("stage") or "") for stage in stages) != (
             expected_stage_names
@@ -425,7 +459,15 @@ def _verify_development_lock(
             expected_stage_counts
         ):
             raise ValueError("development lock training stage geometry mismatch")
-        if not 1 <= int(stages[-1].get("candidate_count") or 0) <= 28:
+        if learn_pattern_components:
+            if not 1 <= int(stages[3].get("candidate_count") or 0) <= 16:
+                raise ValueError("development lock pattern coarse geometry mismatch")
+            if not 1 <= int(stages[4].get("candidate_count") or 0) <= 57:
+                raise ValueError("development lock pattern pairwise geometry mismatch")
+            final_limit = 17
+        else:
+            final_limit = 28
+        if not 1 <= int(stages[-1].get("candidate_count") or 0) <= final_limit:
             raise ValueError("development lock final stage geometry mismatch")
         if str(stages[-1].get("winner_profile_fingerprint") or "") != (
             winner_fingerprint
@@ -480,12 +522,14 @@ def _validate_candidate_scope(
     *,
     baseline: Mapping[str, Any],
     config: Mapping[str, Any],
+    learn_pattern_components: bool,
 ) -> None:
     allowed_top_level = {
         "profile_id",
         "mutation_paths",
         "search_kind",
         "outer_weights",
+        "pattern_parameters",
         "rs_parameters",
         "quality_parameters",
     }
@@ -496,6 +540,8 @@ def _validate_candidate_scope(
     baseline_rs = baseline.get("rs_parameters")
     candidate_quality = candidate.get("quality_parameters")
     baseline_quality = baseline.get("quality_parameters")
+    candidate_pattern = candidate.get("pattern_parameters")
+    baseline_pattern = baseline.get("pattern_parameters")
     if not isinstance(candidate_rs, Mapping) or not isinstance(
         baseline_rs,
         Mapping,
@@ -506,6 +552,15 @@ def _validate_candidate_scope(
         Mapping,
     ):
         raise ValueError("development lock quality parameters are invalid")
+    if not isinstance(candidate_pattern, Mapping) or not isinstance(
+        baseline_pattern,
+        Mapping,
+    ):
+        raise ValueError("development lock pattern parameters are invalid")
+    if not learn_pattern_components and candidate_pattern != baseline_pattern:
+        raise ValueError(
+            "development lock candidate changed pattern parameters outside the legacy contract"
+        )
     for key in set(candidate_rs) | set(baseline_rs):
         if key not in {"gap_weight", "similarity_weight"} and candidate_rs.get(
             key
@@ -573,6 +628,43 @@ def _validate_candidate_scope(
     )
     if any(float(candidate_quality[key]) not in quality_values for key in allowed_quality):
         raise ValueError("development lock candidate quality weights are outside the exact grid")
+    if not learn_pattern_components:
+        return
+    allowed_pattern_fields = {
+        *PATTERN_COMPONENT_KEYS.values(),
+        "volume_partial_weight",
+    }
+    for key in set(candidate_pattern) | set(baseline_pattern):
+        if key not in allowed_pattern_fields and candidate_pattern.get(
+            key
+        ) != baseline_pattern.get(key):
+            raise ValueError(
+                "development lock candidate changed a blocked pattern parameter"
+            )
+    pattern_weights = _pattern_component_weights(
+        {"pattern_parameters": dict(candidate_pattern)}
+    )
+    if (
+        any(not math.isfinite(value) for value in pattern_weights.values())
+        or abs(sum(pattern_weights.values()) - 100.0) > 1e-6
+    ):
+        raise ValueError("development lock candidate pattern weights are invalid")
+    pattern_scope_key = canonical_fingerprint(dict(baseline_pattern))
+    allowed_pattern_fingerprints = _PATTERN_SCOPE_FINGERPRINTS.get(
+        pattern_scope_key
+    )
+    if allowed_pattern_fingerprints is None:
+        generated: set[str] = set()
+        baseline_profile = deepcopy(dict(baseline))
+        for coarse in _pattern_coarse_profiles(dict(config), baseline_profile):
+            for profile in _pattern_pairwise_profiles(dict(config), coarse):
+                generated.add(canonical_fingerprint(profile["pattern_parameters"]))
+        allowed_pattern_fingerprints = frozenset(generated)
+        _PATTERN_SCOPE_FINGERPRINTS[pattern_scope_key] = allowed_pattern_fingerprints
+    if canonical_fingerprint(dict(candidate_pattern)) not in allowed_pattern_fingerprints:
+        raise ValueError(
+            "development lock candidate pattern weights are outside the exact grid"
+        )
 
 
 def _validate_compact_result(
@@ -747,6 +839,9 @@ def _verify_fold_replays(
     consensus_profile: dict[str, Any],
     baseline_profile: dict[str, Any],
 ) -> None:
+    learn_pattern_components = (
+        lock.get("search_contract_version") == PATTERN_SEARCH_CONTRACT_VERSION
+    )
     for fold in lock.get("folds") or []:
         if not isinstance(fold, Mapping):
             raise ValueError("development lock fold is invalid")
@@ -765,6 +860,7 @@ def _verify_fold_replays(
             prepared_base=prepared,
             window_sessions=len(training_sessions),
             session_dates=training_sessions,
+            learn_pattern_components=learn_pattern_components,
         )
         if reproduced_winner != winner or reproduced_stages != fold.get(
             "training_stages"
@@ -1180,6 +1276,11 @@ def main() -> int:
     prepare_parser = subparsers.add_parser("prepare")
     prepare_parser.add_argument("--shortterm-base", type=Path, required=True)
     prepare_parser.add_argument("--output", type=Path, required=True)
+    prepare_parser.add_argument(
+        "--learn-pattern-components",
+        action="store_true",
+        help="Use the research-only bounded pattern-component contract.",
+    )
     evaluate_parser = subparsers.add_parser("evaluate")
     evaluate_parser.add_argument("--shortterm-base", type=Path, required=True)
     evaluate_parser.add_argument("--development-lock", type=Path, required=True)
@@ -1187,7 +1288,10 @@ def main() -> int:
     args = parser.parse_args()
     base_payload = _load_base(args.shortterm_base)
     if args.command == "prepare":
-        report = prepare_development_lock(base_payload)
+        report = prepare_development_lock(
+            base_payload,
+            learn_pattern_components=args.learn_pattern_components,
+        )
     else:
         report = evaluate_sealed_oos(
             base_payload,

@@ -16,6 +16,7 @@ The scheduler is fail-closed:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -52,6 +53,8 @@ DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS = 3600.0
 DEFAULT_PRECLOSE_PREPARE_TIMEOUT_SECONDS = 3600.0
 DEFAULT_PRECLOSE_RERANK_TIMEOUT_SECONDS = 900.0
 DEFAULT_SCHEDULER_HEARTBEAT_SECONDS = 30
+DEFAULT_PARTITIONED_RESEARCH_ROOT = Path("/research/automated")
+PARTITIONED_RESEARCH_LOCK_NAME = "partitioned_research.active.lock"
 FULL_PUBLIC_REQUIRED_STAGES = (
     "rest_daily_core",
     "rest_scan_core",
@@ -133,6 +136,15 @@ def _next_kst_clock(now: datetime, clock: str) -> datetime:
         target += timedelta(days=1)
     while target.weekday() >= 5:
         target += timedelta(days=1)
+    return target
+
+
+def _next_weekly_kst_clock(now: datetime, weekday: int, clock: str) -> datetime:
+    target = _kst_clock(now, clock)
+    days = (int(weekday) - target.weekday()) % 7
+    target += timedelta(days=days)
+    if target <= now.astimezone(KST):
+        target += timedelta(days=7)
     return target
 
 
@@ -612,8 +624,14 @@ class LinuxAutotradeScheduler:
             "last_pipeline": None,
             "last_account_refresh": None,
             "last_autotrade": None,
+            "last_partitioned_research": None,
         }
         if isinstance(previous_status, dict):
+            previous_research = previous_status.get("last_partitioned_research")
+            if isinstance(previous_research, dict):
+                self.runtime_status["last_partitioned_research"] = dict(
+                    previous_research
+                )
             previous_pipeline = previous_status.get("last_pipeline")
             if isinstance(previous_pipeline, dict):
                 self.runtime_status["last_pipeline"] = dict(previous_pipeline)
@@ -677,6 +695,298 @@ class LinuxAutotradeScheduler:
         )
         while not stop_event.wait(interval):
             self._refresh_scheduler_heartbeat()
+
+    @staticmethod
+    def _available_memory_mib() -> float | None:
+        try:
+            for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+                if line.startswith("MemAvailable:"):
+                    return float(line.split()[1]) / 1024.0
+        except (OSError, UnicodeError, ValueError, IndexError):
+            return None
+        return None
+
+    @staticmethod
+    def _process_rss_mib(pid: int) -> float | None:
+        try:
+            for line in Path(f"/proc/{pid}/status").read_text(encoding="ascii").splitlines():
+                if line.startswith("VmRSS:"):
+                    return float(line.split()[1]) / 1024.0
+        except (OSError, UnicodeError, ValueError, IndexError):
+            return None
+        return None
+
+    @staticmethod
+    def _partitioned_research_environment() -> dict[str, str]:
+        allowed = {
+            "PATH",
+            "PYTHONPATH",
+            "PYTHONHOME",
+            "VIRTUAL_ENV",
+            "LANG",
+            "LC_ALL",
+            "TZ",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "no_proxy",
+        }
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key in allowed
+        }
+        environment.update(
+            {
+                "PYTHONUNBUFFERED": "1",
+                "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "0",
+                "KIWOM_LONGTERM_SCHEDULER_ENABLED": "0",
+                "KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED": "0",
+                "KIWOM_LONGTERM_CONFIRM_LIVE": "0",
+            }
+        )
+        return environment
+
+    def _partitioned_research_status_path(self) -> Path:
+        return self.root / "tmp" / "partitioned_research.last.json"
+
+    def _partitioned_research_marker(self, now: datetime) -> Path:
+        return self.root / "tmp" / (
+            f"partitioned_research_{now.astimezone(KST):%Y-%m-%d}.done"
+        )
+
+    def _partitioned_research_lock(self) -> Path:
+        return self.root / "tmp" / PARTITIONED_RESEARCH_LOCK_NAME
+
+    def _run_partitioned_research_subprocess(
+        self,
+        *,
+        now: datetime,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        available = self._available_memory_mib()
+        if os.name != "nt" and available is None:
+            return {
+                "ok": False,
+                "status": "resource_preflight_unavailable",
+                "orders_authorized": False,
+            }
+        if available is not None and available < float(
+            self.args.partitioned_research_min_available_mib
+        ):
+            return {
+                "ok": False,
+                "status": "resource_preflight_failed",
+                "available_memory_mib": round(available, 2),
+                "orders_authorized": False,
+            }
+        lock_path = self._partitioned_research_lock()
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        if lock_path.exists():
+            try:
+                age = max(0.0, time.time() - lock_path.stat().st_mtime)
+            except OSError:
+                age = 0.0
+            if age <= float(self.args.partitioned_research_timeout_seconds) + 600.0:
+                return {
+                    "ok": False,
+                    "status": "research_lock_active",
+                    "orders_authorized": False,
+                }
+            lock_path.unlink(missing_ok=True)
+        try:
+            lock_fd = os.open(
+                lock_path,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o600,
+            )
+        except FileExistsError:
+            return {
+                "ok": False,
+                "status": "research_lock_active",
+                "orders_authorized": False,
+            }
+        with os.fdopen(lock_fd, "w", encoding="ascii") as handle:
+            handle.write(f"pid={os.getpid()} at={now.isoformat(timespec='seconds')}\n")
+        command = [
+            sys.executable,
+            str(self.root / "scripts" / "run_partitioned_research_pipeline.py"),
+            "--project-root",
+            str(self.root),
+            "--research-root",
+            str(self.args.partitioned_research_root),
+            "--rest-env-file",
+            str(self.args.rest_env_file),
+            "--scan-path",
+            str(self.root / "cache" / "latest_scan.json"),
+            "--target-count",
+            str(self.args.partitioned_research_target_count),
+            "--partition-limit",
+            str(self.args.partitioned_research_partition_limit),
+            "--window-sessions",
+            str(self.args.partitioned_research_window_sessions),
+        ]
+        process: subprocess.Popen[str] | None = None
+        peak_rss_mib = 0.0
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=str(self.root),
+                env=self._partitioned_research_environment(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+            stdout = ""
+            stderr = ""
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    process.terminate()
+                    try:
+                        process.communicate(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.communicate()
+                    return {
+                        "ok": False,
+                        "status": "timed_out",
+                        "orders_authorized": False,
+                        "peak_rss_mib": round(peak_rss_mib, 2),
+                    }
+                try:
+                    stdout, stderr = process.communicate(timeout=min(1.0, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    rss = self._process_rss_mib(process.pid)
+                    if rss is not None:
+                        peak_rss_mib = max(peak_rss_mib, rss)
+                        if rss > float(self.args.partitioned_research_max_rss_mib):
+                            process.terminate()
+                            try:
+                                process.communicate(timeout=10)
+                            except subprocess.TimeoutExpired:
+                                process.kill()
+                                process.communicate()
+                            return {
+                                "ok": False,
+                                "status": "memory_limit_exceeded",
+                                "orders_authorized": False,
+                                "peak_rss_mib": round(peak_rss_mib, 2),
+                            }
+            stderr_hash = hashlib.sha256(stderr.encode("utf-8")).hexdigest()
+            if process.returncode != 0:
+                return {
+                    "ok": False,
+                    "status": "failed",
+                    "exit_code": process.returncode,
+                    "stderr_sha256": stderr_hash,
+                    "orders_authorized": False,
+                    "peak_rss_mib": round(peak_rss_mib, 2),
+                }
+            payload: dict[str, Any] | None = None
+            for line in reversed(stdout.splitlines()):
+                try:
+                    candidate = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(candidate, dict):
+                    payload = candidate
+                    break
+            if (
+                payload is None
+                or payload.get("schema_version")
+                != "maximum-safe-partitioned-research-run-v1"
+                or payload.get("status") != "complete"
+                or payload.get("research_only") is not True
+                or payload.get("live_apply_allowed") is not False
+                or payload.get("promotion_allowed") is not False
+                or payload.get("runtime_connected") is not False
+                or payload.get("orders_authorized") is not False
+            ):
+                return {
+                    "ok": False,
+                    "status": "invalid_worker_output",
+                    "stderr_sha256": stderr_hash,
+                    "orders_authorized": False,
+                    "peak_rss_mib": round(peak_rss_mib, 2),
+                }
+            return {
+                "ok": True,
+                "status": "complete",
+                "receipt_id": payload.get("receipt_id"),
+                "universe_count": payload.get("universe_count"),
+                "set_id": payload.get("set_id"),
+                "selected_net_positive": payload.get("selected_net_positive"),
+                "promotion_blockers": payload.get("promotion_blockers"),
+                "promotion_allowed": False,
+                "runtime_connected": False,
+                "orders_authorized": False,
+                "peak_rss_mib": round(peak_rss_mib, 2),
+                "stderr_sha256": stderr_hash,
+            }
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return {
+                "ok": False,
+                "status": "launch_failed",
+                "reason": f"{type(exc).__name__}: {str(exc)[:300]}",
+                "orders_authorized": False,
+                "peak_rss_mib": round(peak_rss_mib, 2),
+            }
+        finally:
+            lock_path.unlink(missing_ok=True)
+
+    def _partitioned_research_tick(self, now: datetime) -> None:
+        current = now.astimezone(KST)
+        if not bool(
+            getattr(self.args, "partitioned_research_enabled", False)
+        ) or current.weekday() != 6:
+            return
+        start = _kst_clock(current, self.args.partitioned_research_at)
+        end = _kst_clock(current, self.args.partitioned_research_window_end)
+        if not start <= current < end:
+            return
+        marker = self._partitioned_research_marker(current)
+        if marker.is_file():
+            return
+        previous = self.runtime_status.get("last_partitioned_research")
+        if isinstance(previous, Mapping):
+            age = _age_minutes(previous.get("at"), now=current)
+            if age is not None and age < float(self.args.pipeline_retry_seconds) / 60.0:
+                return
+        remaining = max(1.0, (end - current).total_seconds())
+        timeout = min(float(self.args.partitioned_research_timeout_seconds), remaining)
+        self.runtime_status["active_event"] = "partitioned_research"
+        self.runtime_status["active_pipeline_started_at"] = current.isoformat(
+            timespec="seconds"
+        )
+        self._write_scheduler_status(self._status_payload(current))
+        try:
+            result = self._run_partitioned_research_subprocess(
+                now=current,
+                timeout_seconds=timeout,
+            )
+        finally:
+            self.runtime_status["active_event"] = None
+            self.runtime_status["active_pipeline_started_at"] = None
+        observed = {
+            **result,
+            "at": self.now().isoformat(timespec="seconds"),
+            "orders_authorized": False,
+        }
+        self.runtime_status["last_partitioned_research"] = observed
+        _write_json_atomic(self._partitioned_research_status_path(), observed)
+        if result.get("ok") is True:
+            marker.write_text(
+                f"{current.isoformat(timespec='seconds')}\n",
+                encoding="utf-8",
+            )
 
     def _prior_startup_failure_is_recoverable(self, now: datetime) -> bool:
         # Container recreation must stay cheap by default. A failed public
@@ -1540,6 +1850,11 @@ class LinuxAutotradeScheduler:
             "autotrade_start": _next_kst_clock(now, self.args.autotrade_start_at).isoformat(timespec="seconds"),
             "preclose_prepare": _next_kst_clock(now, self.args.preclose_prepare_at).isoformat(timespec="seconds"),
             "preclose_rerank": _next_kst_clock(now, self.args.preclose_rerank_at).isoformat(timespec="seconds"),
+            "partitioned_research": _next_weekly_kst_clock(
+                now,
+                6,
+                getattr(self.args, "partitioned_research_at", "12:30"),
+            ).isoformat(timespec="seconds"),
         }
         payload = dict(self.runtime_status)
         payload.update(
@@ -1559,6 +1874,7 @@ class LinuxAutotradeScheduler:
 
     def run_once(self, now: datetime | None = None) -> dict[str, Any]:
         current = (now or self.now()).astimezone(KST)
+        self._partitioned_research_tick(current)
         embedded_trading_events = _truthy(
             os.environ.get("KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED", "1")
         )
@@ -1680,6 +1996,59 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--preclose-submit-deadline", default=os.environ.get("KIWOM_LINUX_PRECLOSE_SUBMIT_DEADLINE", "15:15"))
     parser.add_argument("--pipeline-max-age-minutes", type=float, default=float(os.environ.get("KIWOM_LINUX_PIPELINE_MAX_AGE_MINUTES", "240")))
     parser.add_argument("--pipeline-retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_PIPELINE_RETRY_SECONDS", str(DEFAULT_PIPELINE_RETRY_SECONDS))))
+    parser.add_argument(
+        "--partitioned-research-enabled",
+        action=argparse.BooleanOptionalAction,
+        default=_truthy(os.environ.get("KIWOM_PARTITIONED_RESEARCH_ENABLED", "0")),
+    )
+    parser.add_argument(
+        "--partitioned-research-root",
+        type=Path,
+        default=Path(
+            os.environ.get(
+                "KIWOM_PARTITIONED_RESEARCH_ROOT",
+                str(DEFAULT_PARTITIONED_RESEARCH_ROOT),
+            )
+        ),
+    )
+    parser.add_argument(
+        "--partitioned-research-at",
+        default=os.environ.get("KIWOM_PARTITIONED_RESEARCH_AT", "12:30"),
+    )
+    parser.add_argument(
+        "--partitioned-research-window-end",
+        default=os.environ.get("KIWOM_PARTITIONED_RESEARCH_WINDOW_END", "20:30"),
+    )
+    parser.add_argument(
+        "--partitioned-research-timeout-seconds",
+        type=float,
+        default=float(os.environ.get("KIWOM_PARTITIONED_RESEARCH_TIMEOUT_SECONDS", "28800")),
+    )
+    parser.add_argument(
+        "--partitioned-research-min-available-mib",
+        type=float,
+        default=float(os.environ.get("KIWOM_PARTITIONED_RESEARCH_MIN_AVAILABLE_MIB", "768")),
+    )
+    parser.add_argument(
+        "--partitioned-research-max-rss-mib",
+        type=float,
+        default=float(os.environ.get("KIWOM_PARTITIONED_RESEARCH_MAX_RSS_MIB", "700")),
+    )
+    parser.add_argument(
+        "--partitioned-research-target-count",
+        type=int,
+        default=int(os.environ.get("KIWOM_PARTITIONED_RESEARCH_TARGET_COUNT", "2000")),
+    )
+    parser.add_argument(
+        "--partitioned-research-partition-limit",
+        type=int,
+        default=int(os.environ.get("KIWOM_PARTITIONED_RESEARCH_PARTITION_LIMIT", "625")),
+    )
+    parser.add_argument(
+        "--partitioned-research-window-sessions",
+        type=int,
+        default=int(os.environ.get("KIWOM_PARTITIONED_RESEARCH_WINDOW_SESSIONS", "63")),
+    )
     parser.add_argument("--autotrade-retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_AUTOTRADE_RETRY_SECONDS", str(DEFAULT_AUTOTRADE_RETRY_SECONDS))))
     parser.add_argument("--poll-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_SCHEDULER_POLL_SECONDS", "30")))
     parser.add_argument("--skip-deploy", action="store_true")
@@ -1698,10 +2067,23 @@ def main(argv: list[str] | None = None) -> int:
         args.preclose_prepare_at,
         args.preclose_rerank_at,
         args.preclose_submit_deadline,
+        args.partitioned_research_at,
+        args.partitioned_research_window_end,
     ):
         _parse_clock(clock)
     if args.pipeline_max_age_minutes <= 0 or args.pipeline_retry_seconds <= 0 or args.autotrade_retry_seconds <= 0:
         raise SystemExit("scheduler age and retry settings must be positive")
+    if (
+        args.partitioned_research_timeout_seconds <= 0
+        or args.partitioned_research_min_available_mib <= 0
+        or args.partitioned_research_max_rss_mib <= 0
+        or not 1 <= args.partitioned_research_target_count <= 2000
+        or not 1 <= args.partitioned_research_partition_limit <= 1000
+        or args.partitioned_research_window_sessions not in {21, 63, 126, 252}
+        or _kst_clock(datetime.now(KST), args.partitioned_research_at)
+        >= _kst_clock(datetime.now(KST), args.partitioned_research_window_end)
+    ):
+        raise SystemExit("partitioned research settings are invalid")
     scheduler = LinuxAutotradeScheduler(args)
     if args.once:
         print(json.dumps(scheduler.run_once(), ensure_ascii=False, indent=2))

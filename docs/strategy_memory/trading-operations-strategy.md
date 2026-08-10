@@ -172,7 +172,7 @@ quota. Market strength is continuous; regime names are compatibility labels.
 - The replay is not promotion-ready until it models raw score inputs, cash,
   quantities, pending orders, combined short/long exposure, costs, and rolling
   budgets.
-- The current dated artifact is the checked-in fallback: outer weights 50/35/15,
+- The current checked-in fallback uses outer weights 33.3/33.3/33.4,
   minimum score 55, and maximum anomaly deduction 10. Candidate scoring and its
   minimum-score/RR/WAIT gates consume that profile.
 - Continuous allocation and risk/execution limits are forwarded through

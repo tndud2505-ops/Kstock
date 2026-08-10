@@ -73,7 +73,7 @@ def run_weekly_internal_canary(
         policy=policy,
     )
     return {
-        "schema_version": "weekly-internal-parameter-canary-v1",
+        "schema_version": "weekly-internal-parameter-canary-v2",
         "generated_at": generated_at,
         "development_lock": development_lock,
         "sealed_oos_report": sealed_oos,

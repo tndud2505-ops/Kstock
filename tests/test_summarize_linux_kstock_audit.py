@@ -20,6 +20,16 @@ class SummarizeLinuxKstockAuditTests(unittest.TestCase):
             },
             "longterm": {"engine_state": "RUNNING"},
             "trade_evidence": {"current_kst_session_submitted_intent_count": 0},
+            "scheduler": {
+                "public_pipeline_scheduler": {
+                    "last_partitioned_research": {
+                        "ok": True,
+                        "status": "complete",
+                        "universe_count": 1985,
+                        "orders_authorized": False,
+                    }
+                }
+            },
             "account_number": "must-not-appear",
             "positions": [{"code": "000000"}],
         }
@@ -27,10 +37,15 @@ class SummarizeLinuxKstockAuditTests(unittest.TestCase):
         lines = summarize(report)
         rendered = "\n".join(lines)
 
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 4)
         self.assertIn("audit=DEGRADED ready=yes live-orders=yes auth=ready", rendered)
         self.assertIn("shortterm=PAUSED longterm=RUNNING positions=3 pending=0 orders-today=0", rendered)
         self.assertIn("warnings=ctx_feed_not_live", rendered)
+        self.assertIn(
+            "partitioned-research ok=yes status=complete symbols=1985 "
+            "orders-authorized=no",
+            rendered,
+        )
         self.assertNotIn("must-not-appear", rendered)
         self.assertNotIn("000000", rendered)
 

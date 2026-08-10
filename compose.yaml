@@ -148,6 +148,14 @@ services:
       # Trading clocks run in the independent trading-scheduler service so a
       # multi-hour public collection cannot delay 08:20/09:01/14:40 events.
       KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED: "0"
+      # Maximum-safe universe research runs only after the other Sunday jobs.
+      # It writes to an external evidence root and never changes live authority.
+      KIWOM_PARTITIONED_RESEARCH_ENABLED: "1"
+      KIWOM_PARTITIONED_RESEARCH_ROOT: "/research/automated"
+      KIWOM_PARTITIONED_RESEARCH_AT: "12:30"
+      KIWOM_PARTITIONED_RESEARCH_WINDOW_END: "20:30"
+      KIWOM_PARTITIONED_RESEARCH_MIN_AVAILABLE_MIB: "768"
+      KIWOM_PARTITIONED_RESEARCH_MAX_RSS_MIB: "700"
       TZ: Asia/Seoul
     volumes:
       - ./cache:/app/cache
@@ -159,6 +167,7 @@ services:
       - "${KSTOCK_KIWOOM_REST_ENV_FILE:?Install external Kiwoom credentials first}:/app/kiwoom.rest.env:ro"
       - ./public_pipeline.env:/app/public_pipeline.env:ro
       - ./linux_autotrade.env:/app/linux_autotrade.env:ro
+      - "${KSTOCK_PARTITIONED_RESEARCH_ROOT:-/home/ubuntu/kstock-research}:/research"
       - ./.gitignore:/app/.gitignore:ro
     healthcheck:
       test:
