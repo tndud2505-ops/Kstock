@@ -355,6 +355,97 @@ def _validate_identity(base_identity: Mapping[str, Any]) -> dict[str, Any]:
     return identity
 
 
+def _validate_simulation_meta(
+    value: Mapping[str, Any],
+    *,
+    base_identity: Mapping[str, Any],
+) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError("feature tape simulation_meta must be an object")
+    simulation_meta = dict(value)
+    try:
+        _canonical_json_bytes(simulation_meta)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("feature tape simulation_meta is not canonical JSON") from exc
+
+    identity_links = {
+        "base_id": "base_id",
+        "simulation_logic_version": "simulation_logic_version",
+        "rs_scoring_version": "rs_scoring_version",
+        "universe_id": "universe_id",
+        "universe_count": "universe_count",
+        "membership_fingerprint": "membership_fingerprint",
+        "snapshot_scanned_at": "snapshot_scanned_at",
+    }
+    for meta_field, identity_field in identity_links.items():
+        if simulation_meta.get(meta_field) != base_identity.get(identity_field):
+            raise ValueError(
+                f"feature tape simulation_meta {meta_field} does not match base identity"
+            )
+
+    expected_modes = {
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "execution_price_basis": "next_session_open",
+    }
+    for field, expected in expected_modes.items():
+        if simulation_meta.get(field) != expected:
+            raise ValueError(f"feature tape simulation_meta {field} is invalid")
+    if simulation_meta.get("anomaly_history_mode") not in {
+        "unavailable_not_scored",
+        "derived_unverified_scored",
+        "point_in_time_verified_scored",
+    }:
+        raise ValueError("feature tape simulation_meta anomaly_history_mode is invalid")
+
+    for field in (
+        "simulation_filter_version",
+        "raw_row_count",
+        "raw_bullish_count",
+        "included_row_count",
+        "included_bullish_count",
+        "excluded_row_count",
+        "excluded_bullish_count",
+        "anomaly_history_row_count",
+        "replay_row_count",
+        "rs_component_row_count",
+    ):
+        number = simulation_meta.get(field)
+        if isinstance(number, bool) or not isinstance(number, int) or number < 0:
+            raise ValueError(f"feature tape simulation_meta {field} is invalid")
+    if int(simulation_meta["simulation_filter_version"]) < 1:
+        raise ValueError("feature tape simulation_meta simulation_filter_version is invalid")
+    if (
+        int(simulation_meta["included_row_count"])
+        + int(simulation_meta["excluded_row_count"])
+        != int(simulation_meta["raw_row_count"])
+        or int(simulation_meta["included_bullish_count"])
+        + int(simulation_meta["excluded_bullish_count"])
+        != int(simulation_meta["raw_bullish_count"])
+    ):
+        raise ValueError("feature tape simulation_meta row accounting is inconsistent")
+    coverage = simulation_meta.get("rs_component_coverage_ratio")
+    if (
+        isinstance(coverage, bool)
+        or not isinstance(coverage, (int, float))
+        or not math.isfinite(float(coverage))
+        or float(coverage) < 0.0
+        or float(coverage) > 1.0
+    ):
+        raise ValueError(
+            "feature tape simulation_meta rs_component_coverage_ratio is invalid"
+        )
+    replay_count = int(simulation_meta["replay_row_count"])
+    component_count = int(simulation_meta["rs_component_row_count"])
+    if component_count > replay_count:
+        raise ValueError("feature tape simulation_meta component count is invalid")
+    expected_coverage = round(component_count / replay_count, 6) if replay_count else 0.0
+    if float(coverage) != expected_coverage:
+        raise ValueError("feature tape simulation_meta coverage ratio is inconsistent")
+    return simulation_meta
+
+
 def _symbol_dictionary(
     rows: Iterable[Mapping[str, Any]],
     *,
@@ -389,6 +480,7 @@ def write_feature_tape(
     destination: Path,
     *,
     base_identity: Mapping[str, Any],
+    simulation_meta: Mapping[str, Any],
     codes: Iterable[str],
     symbol_meta: Iterable[Mapping[str, Any]],
     sessions: Iterable[str],
@@ -418,6 +510,10 @@ def write_feature_tape(
     if block_session_count < 1 or block_session_count > DEFAULT_BLOCK_SESSION_COUNT:
         raise ValueError("feature tape block_session_count must be between 1 and 21")
     identity = _validate_identity(base_identity)
+    validated_simulation_meta = _validate_simulation_meta(
+        simulation_meta,
+        base_identity=identity,
+    )
     if int(identity.get("universe_count") or 0) != len(ordered_codes):
         raise ValueError("feature tape universe count does not match codes")
     if identity["membership_fingerprint"] != _ordered_fingerprint(ordered_codes):
@@ -505,6 +601,10 @@ def write_feature_tape(
             raise ValueError("feature tape rows do not cover sealed calendar")
         if len(manifests) != len(session_blocks):
             raise ValueError("feature tape must contain at least one row in every block")
+        if int(validated_simulation_meta["replay_row_count"]) != sum(
+            int(block["row_count"]) for block in manifests
+        ):
+            raise ValueError("feature tape simulation_meta replay_row_count is inconsistent")
         manifest = {
             "schema_version": SCHEMA_VERSION,
             "delivery": "session-blocked-columnar-gzip-v1",
@@ -513,6 +613,7 @@ def write_feature_tape(
             "live_authority": False,
             "activation_allowed": False,
             "base_identity": identity,
+            "simulation_meta": validated_simulation_meta,
             "codes": ordered_codes,
             "symbol_meta": symbol_dictionary,
             "ordered_codes_sha256": _ordered_fingerprint(ordered_codes),
@@ -682,6 +783,7 @@ def read_feature_tape_manifest(
     source: Path,
     *,
     expected_base_identity: Mapping[str, Any] | None = None,
+    expected_simulation_meta: Mapping[str, Any] | None = None,
     expected_tape_id: str | None = None,
 ) -> dict[str, Any]:
     manifest_path = Path(source) / "manifest.json"
@@ -769,6 +871,22 @@ def read_feature_tape_manifest(
         "membership_fingerprint"
     ] != _ordered_fingerprint(codes):
         raise ValueError("feature tape manifest base identity is inconsistent")
+    simulation_meta = payload.get("simulation_meta")
+    if not isinstance(simulation_meta, Mapping):
+        raise ValueError("feature tape manifest simulation_meta is missing")
+    validated_simulation_meta = _validate_simulation_meta(
+        simulation_meta,
+        base_identity=validated_identity,
+    )
+    if expected_simulation_meta is not None:
+        validated_expected_meta = _validate_simulation_meta(
+            expected_simulation_meta,
+            base_identity=validated_identity,
+        )
+        if _canonical_json_bytes(validated_simulation_meta) != _canonical_json_bytes(
+            validated_expected_meta
+        ):
+            raise ValueError("feature tape expected simulation_meta mismatch")
     symbol_meta = payload.get("symbol_meta")
     if not isinstance(symbol_meta, list) or _symbol_dictionary(
         symbol_meta,
@@ -832,6 +950,10 @@ def read_feature_tape_manifest(
             token = str(block.get(field) or "")
             if len(token) != 64 or any(value not in "0123456789abcdef" for value in token):
                 raise ValueError("feature tape block descriptor hash is invalid")
+    if int(validated_simulation_meta["replay_row_count"]) != sum(
+        int(block["row_count"]) for block in blocks
+    ):
+        raise ValueError("feature tape simulation_meta replay_row_count is inconsistent")
     return payload
 
 
@@ -839,12 +961,14 @@ def iter_feature_tape_rows(
     source: Path,
     *,
     expected_base_identity: Mapping[str, Any] | None = None,
+    expected_simulation_meta: Mapping[str, Any] | None = None,
     expected_tape_id: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     source = Path(source).resolve()
     manifest = read_feature_tape_manifest(
         source,
         expected_base_identity=expected_base_identity,
+        expected_simulation_meta=expected_simulation_meta,
         expected_tape_id=expected_tape_id,
     )
     codes = list(manifest.get("codes") or [])

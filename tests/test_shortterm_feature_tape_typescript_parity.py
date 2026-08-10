@@ -46,6 +46,42 @@ def _identity(codes: list[str]) -> dict[str, object]:
     }
 
 
+def _simulation_meta(
+    codes: list[str],
+    *,
+    row_count: int,
+    bullish_count: int,
+    anomaly_row_count: int,
+) -> dict[str, object]:
+    return {
+        "snapshot_scanned_at": "2026-01-06T16:00:00+09:00",
+        "simulation_filter_version": 1,
+        "raw_row_count": row_count,
+        "raw_bullish_count": bullish_count,
+        "included_row_count": row_count,
+        "included_bullish_count": bullish_count,
+        "excluded_row_count": 0,
+        "excluded_bullish_count": 0,
+        "base_id": "a" * 64,
+        "simulation_logic_version": "shortterm-public-simulation-v3",
+        "rs_scoring_version": "rs-v1",
+        "universe_id": "common-tradable-core",
+        "universe_count": len(codes),
+        "membership_fingerprint": _sha("\n".join(codes).encode()),
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "execution_price_basis": "next_session_open",
+        "anomaly_history_mode": (
+            "derived_unverified_scored" if anomaly_row_count else "unavailable_not_scored"
+        ),
+        "anomaly_history_row_count": anomaly_row_count,
+        "replay_row_count": row_count,
+        "rs_component_row_count": row_count // 2,
+        "rs_component_coverage_ratio": (0.5 if row_count else 0.0),
+    }
+
+
 def _row(
     code: str,
     setup: str,
@@ -97,6 +133,12 @@ def _fixture(tmp_path: Path) -> dict[str, object]:
     manifest = write_feature_tape(
         destination,
         base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(
+            codes,
+            row_count=4,
+            bullish_count=1,
+            anomaly_row_count=2,
+        ),
         codes=codes,
         symbol_meta=[
             {"code": code, "name": f"stock-{code}", "group_key": "other", "rs_score": 60}
@@ -195,30 +237,73 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
     code = "000001"
     sessions = [f"202601{day:02d}" for day in range(1, 23)]
     destination = tmp_path / "multi-tape"
+    tape_rows = [
+        _row(
+            code,
+            "pullback",
+            "long",
+            "unavailable",
+            -0.0,
+            session=session,
+        )
+        for session in sessions
+    ]
+    for row in tape_rows:
+        row["pattern_score"] = 100.0
+        row["quality_score"] = 100.0
+    simulation_meta = _simulation_meta(
+        [code],
+        row_count=len(sessions),
+        bullish_count=len(sessions),
+        anomaly_row_count=0,
+    )
+    symbol_meta = [
+        {"code": code, "name": "stock-000001", "group_key": "other", "rs_score": 1e-7}
+    ]
     manifest = write_feature_tape(
         destination,
         base_identity=_identity([code]),
+        simulation_meta=simulation_meta,
         codes=[code],
-        symbol_meta=[
-            {"code": code, "name": "stock-000001", "group_key": "other", "rs_score": 1e-7}
-        ],
+        symbol_meta=symbol_meta,
         sessions=sessions,
-        rows=[
-            _row(
-                code,
-                "pullback",
-                "long",
-                "unavailable",
-                -0.0,
-                session=session,
-            )
-            for session in sessions
-        ],
+        rows=tape_rows,
     )
+    excluded = {
+        "session",
+        "code",
+        "short_trade_ratio",
+        "short_trade_ratio_5d",
+        "short_trade_ratio_20d",
+        "loan_change_5d_pct",
+        "anomaly_availability_status",
+    }
+    source_base = {
+        "schema_version": 5,
+        "base_id": "a" * 64,
+        "max_window": "1y",
+        "symbol_meta": symbol_meta,
+        "replays": [
+            {
+                "code": code,
+                "name": "stock-000001",
+                "rows": [
+                    {
+                        "date": row["session"],
+                        **{key: value for key, value in row.items() if key not in excluded},
+                    }
+                    for row in tape_rows
+                ],
+            }
+        ],
+        "anomaly_history": [],
+        "meta": simulation_meta,
+    }
     return {
         "manifest": (destination / "manifest.json").read_text(encoding="utf-8"),
         "expected_tape_id": manifest["tape_id"],
         "expected_base_identity": _identity([code]),
+        "source_base": source_base,
         "blocks": {
             block["path"]: base64.b64encode(
                 (destination / block["path"]).read_bytes()
@@ -252,10 +337,14 @@ def _run_decoder(tmp_path: Path, fixture: dict[str, object]) -> dict[str, object
     if compile_result.returncode:
         raise RuntimeError(compile_result.stdout + compile_result.stderr)
     decoder_path = next(output.rglob("shorttermFeatureTape.js"))
+    streaming_path = next(output.rglob("shorttermSimulationStreamingEngine.js"))
+    legacy_path = next(output.rglob("shorttermSimulationEngine.js"))
     script = r"""
 import fs from 'node:fs';
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const decoder = await import(process.argv[1]);
+const streaming = await import(process.argv[2]);
+const legacy = await import(process.argv[3]);
 const bytes = (encoded) => Uint8Array.from(Buffer.from(encoded, 'base64'));
 const load = async (block) => bytes(input.blocks[block.path]);
 const errors = {};
@@ -283,6 +372,27 @@ const selected = await decoder.decodeShorttermFeatureTapeBlock(
     return bytes(input.blocks[block.path]);
   },
 );
+const providerLoaded = [];
+const provider = decoder.createPinnedShorttermFeatureTapeStreamProvider(
+  pinned,
+  async (block) => {
+    providerLoaded.push(block.index);
+    return bytes(input.blocks[block.path]);
+  },
+);
+await capture('unpinnedProvider', async () => {
+  decoder.createPinnedShorttermFeatureTapeStreamProvider(research, load);
+});
+const selectedStreamBlock = await provider.readBlock(selectedIndex);
+const selectiveProviderLoaded = [...providerLoaded];
+providerLoaded.length = 0;
+const parityQuery = { window: '1m', top_n: 1, min_total_score: 50 };
+const providerSummary = input.source_base
+  ? await streaming.summarizeShorttermSimulationStream(provider, parityQuery)
+  : null;
+const legacySummary = input.source_base
+  ? legacy.summarizeShorttermSimulationBase(input.source_base, parityQuery)
+  : null;
 await capture('missingPins', async () => decoder.openPinnedShorttermFeatureTape({
   manifest: input.manifest,
 }));
@@ -310,18 +420,49 @@ await capture('compressed', async () => {
     async (block) => bytes(corrupted[block.path]),
   )) { /* consume */ }
 });
+let oversizeCloneCount = 0;
+const originalUint8ArrayFrom = Uint8Array.from;
+Uint8Array.from = function (...args) {
+  oversizeCloneCount += 1;
+  return originalUint8ArrayFrom.apply(this, args);
+};
+await capture('oversizeBlock', async () => decoder.decodeShorttermFeatureTapeBlock(
+  pinned,
+  0,
+  async () => new ArrayBuffer(32 * 1024 * 1024 + 1),
+));
+Uint8Array.from = originalUint8ArrayFrom;
+await capture('multibyteManifestCap', async () => {
+  await decoder.inspectDisconnectedResearchShorttermFeatureTape('€'.repeat(700_000));
+});
 process.stdout.write(JSON.stringify({
   runtimeConnected: research.runtimeConnected,
   authority: research.manifest.authority_contract,
   bases,
   selectivelyLoaded,
-  selectedSessions: selected.streamBlock.sessions,
-  selectedRsGap: selected.streamBlock.rows[0]?.row?.rs_gap,
+  selectedPublicSessions: selected.simulationBase.replays[0]?.rows.map((row) => row.date),
+  providerLoaded,
+  selectiveProviderLoaded,
+  providerRuntimeConnected: provider.runtimeConnected,
+  providerMetadata: provider.metadata,
+  selectedSessions: selectedStreamBlock.sessions,
+  selectedRsGap: selectedStreamBlock.rows[0]?.row?.rs_gap,
+  providerSummary,
+  legacySummary,
+  oversizeCloneCount,
   errors,
 }));
 """
     run = subprocess.run(
-        ["node", "--input-type=module", "-e", script, decoder_path.as_uri()],
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            script,
+            decoder_path.as_uri(),
+            streaming_path.as_uri(),
+            legacy_path.as_uri(),
+        ],
         input=json.dumps(fixture, ensure_ascii=False),
         cwd=PUBLIC_WEB,
         check=False,
@@ -421,6 +562,10 @@ def test_typescript_decoder_matches_python_golden_block_without_float_rounding(
     assert "expected tape identity mismatch" in observed["errors"]["wrongTape"]
     assert "expected base identity mismatch" in observed["errors"]["wrongBase"]
     assert "compressed block mismatch" in observed["errors"]["compressed"]
+    assert "compressed block mismatch" in observed["errors"]["oversizeBlock"]
+    assert observed["oversizeCloneCount"] == 0
+    assert "manifest exceeds the byte cap" in observed["errors"]["multibyteManifestCap"]
+    assert "requires a pinned handle" in observed["errors"]["unpinnedProvider"]
 
 
 @pytest.mark.parametrize(
@@ -454,7 +599,12 @@ def test_typescript_decoder_selects_recent_block_without_loading_earlier_blocks(
     observed = _run_decoder(tmp_path, _multi_block_fixture(tmp_path))
 
     assert observed["selectivelyLoaded"] == [1]
+    assert observed["selectiveProviderLoaded"] == [1]
+    assert observed["providerLoaded"] == [1, 1]
+    assert observed["providerRuntimeConnected"] is False
     assert observed["selectedSessions"] == [
         f"202601{day:02d}" for day in range(2, 23)
     ]
+    assert observed["providerMetadata"]["meta"]["replay_row_count"] == 22
     assert observed["selectedRsGap"] == 0.0
+    assert observed["providerSummary"] == observed["legacySummary"]

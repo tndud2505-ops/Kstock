@@ -121,6 +121,13 @@ def _base() -> dict:
             "signal_price_cutoff": "close",
             "execution_price_basis": "next_session_open",
             "anomaly_history_mode": "derived_unverified_scored",
+            "simulation_filter_version": 5,
+            "raw_row_count": len(codes),
+            "raw_bullish_count": len(codes),
+            "included_row_count": len(codes),
+            "included_bullish_count": len(codes),
+            "excluded_row_count": 0,
+            "excluded_bullish_count": 0,
             "anomaly_history_row_count": 2,
             "replay_row_count": row_count,
             "rs_component_row_count": row_count - 1,
@@ -198,9 +205,11 @@ def test_pipeline_seals_rows_anomaly_and_profile_parity(tmp_path: Path) -> None:
     reconstructed = reconstruct_shortterm_public_base(
         destination,
         expected_base_identity=identity,
+        expected_simulation_meta=base["meta"],
         expected_tape_id=receipt["tape_id"],
     )
     assert reconstructed["replays"] == base["replays"]
+    assert reconstructed["meta"] == base["meta"]
     assert [row["availability_status"] for group in reconstructed["anomaly_history"] for row in group["rows"]] == [
         "derived_unverified",
         "point_in_time_verified",
