@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 
 import pandas as pd
 
@@ -82,3 +83,22 @@ def test_collection_module_has_no_order_or_activation_surface() -> None:
     assert "cancel_order" not in lowered
     assert "live_orders_enabled\": true" not in lowered
     assert "activation_allowed\": true" not in lowered
+
+
+def test_safe_root_rejects_existing_child_link(tmp_path: Path) -> None:
+    fixed = tmp_path / "fixed"
+    outside = tmp_path / "outside"
+    fixed.mkdir()
+    outside.mkdir()
+    linked = fixed / "linked"
+    try:
+        os.symlink(outside, linked, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        return
+
+    try:
+        collector._assert_safe_root(linked / "20260816", expected_parent=fixed)
+    except ValueError as exc:
+        assert "links" in str(exc) or "escaped" in str(exc)
+    else:
+        raise AssertionError("child link must be rejected")

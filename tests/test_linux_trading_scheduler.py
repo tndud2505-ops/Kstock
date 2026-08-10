@@ -188,6 +188,34 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             worker.assert_called_once()
             self.assertTrue(scheduler._marker("weekly_internal_canary", sunday).is_file())
 
+    def test_weekly_internal_canary_defers_while_partitioned_research_is_active(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = _scheduler(root)
+            sunday = datetime(2026, 8, 16, 21, 0, tzinfo=KST)
+            lock = root / "tmp" / "partitioned_research.active.lock"
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.write_text("active\n", encoding="utf-8")
+
+            with mock.patch.object(
+                scheduler,
+                "_run_internal_canary_subprocess",
+                side_effect=AssertionError("canary must not overlap partitioned research"),
+            ):
+                scheduler._weekly_internal_canary_tick(sunday)
+
+            result = scheduler.runtime_status["last_weekly_internal_canary"]
+            self.assertEqual(
+                result["status"],
+                "deferred_partitioned_research_active",
+            )
+            self.assertFalse(result["orders_authorized"])
+            self.assertFalse(
+                scheduler._marker("weekly_internal_canary", sunday).exists()
+            )
+
     def test_internal_canary_resource_preflight_blocks_before_process_launch(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))

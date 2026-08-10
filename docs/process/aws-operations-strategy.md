@@ -113,6 +113,36 @@ refreshes use their own cooldown and do not consume the engine-start retry.
   AWS 2,000-symbol capacity approval; the archived 2,000-symbol reference
   remains restoration-only until a separate shadow capacity gate passes.
 
+### Maximum-safe partitioned research schedule
+
+- Sunday 12:30-20:30 KST: `morning-pipeline` may start one maximum-safe
+  current-membership research child after the public and outer-weight research
+  windows. It targets up to 2,000 classified symbols, accepts a smaller safe
+  count, stores no output inside the production checkout, and partitions every
+  child tape at 1,000 symbols or fewer.
+- The child receives the external Kiwoom read credential only through its
+  owner-only mounted credential file. Broker order, account, R2, Pages,
+  Cloudflare, and AWS credentials are stripped, and every live execution flag
+  is forced off. The output root is the external `/research/automated` mount.
+- Capacity gates require at least 768 MiB host `MemAvailable`, terminate above
+  700 MiB child RSS, and stop at the earlier of the eight-hour timeout or the
+  end of the Sunday window. The shared lock makes the 21:00 internal canary
+  defer instead of competing for memory.
+- One global date-level TOP-N and one portfolio are evaluated after merging all
+  storage partitions. Partition returns are never added or averaged. The
+  sealed result always reports `live_apply_allowed=false`,
+  `promotion_allowed=false`, `runtime_connected=false`, and
+  `orders_authorized=false`.
+- A failed or negative run leaves the success marker absent and retries only
+  within the normal bounded window. It is reported as a research warning, not
+  as proof that the 946-symbol trading engine is unhealthy. No R2 publication
+  is attempted because production has no feature-preview R2 credential store.
+- Current membership is not PIT membership. This lane cannot expand the public
+  site, simulation pointer, runtime profile, execution allowlist, or broker
+  order universe. Rollback is disabling
+  `KIWOM_PARTITIONED_RESEARCH_ENABLED`; the existing 946-symbol paths are not
+  rewritten.
+
 ## Snapshot Policy
 
 - `cache/latest_scan.json` is the canonical recommendation snapshot.
@@ -572,7 +602,8 @@ an operational trial, not a claim that the learned profile is profitable.
   allowlist, current price, cash/risk, and the staged-activation audit remain
   mandatory. Parameter application reports `orders_authorized=false`.
 - Rollback is automatic profile fallback plus retained BUY brakes. The current
-  2 GiB AWS host is not approved for 2,000-symbol generation or learning.
+  2 GiB AWS host is approved only for the serialized partitioned research lane
+  above, not for a 2,000-symbol live runtime or concurrent full-object build.
 - First production bootstrap evidence on 2026-08-10: exact 946-symbol report
   `auto_live_ready`, worker peak RSS `640.68 MiB`, broker/R2/Pages credentials
   absent, orders authorized `false`, and 107 eligible historical fill rows with

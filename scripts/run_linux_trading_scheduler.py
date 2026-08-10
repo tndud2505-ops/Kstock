@@ -3203,6 +3203,17 @@ class LinuxTradingScheduler:
             < _clock_minutes(self.args.internal_canary_window_end)
         ):
             return
+        partitioned_research_lock = (
+            self.root / "tmp" / "partitioned_research.active.lock"
+        )
+        if partitioned_research_lock.exists():
+            self.runtime_status["last_weekly_internal_canary"] = {
+                "ok": False,
+                "status": "deferred_partitioned_research_active",
+                "orders_authorized": False,
+                "at": current.isoformat(timespec="seconds"),
+            }
+            return
         marker = self._marker("weekly_internal_canary", current)
         if marker.is_file() or not self._retry_due("weekly_internal_canary", current):
             return

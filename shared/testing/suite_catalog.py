@@ -110,6 +110,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_collect_shadow_universe_sources",
         "test_partitioned_shortterm_evaluator",
         "test_partitioned_internal_parameter_shadow",
+        "test_partitioned_research_pipeline",
         "test_shortterm_feature_tape_preview_worker",
         "test_shortterm_feature_tape_typescript_parity",
         "test_shortterm_simulation_streaming_parity",

@@ -72,8 +72,13 @@ Code and explicit user-approved decisions win when a document disagrees.
 - Filled-order cost learning runs after close. It records adverse fill and fee
   basis points, keeps 40 bps as a non-decreasing evaluation floor, and never
   changes a live order price. With no fills, the report remains `no_evidence`.
-  The production universe remains 946: 2,000-symbol producer/internal learning
-  is blocked on the current 2 GiB host by measured OOM and memory evidence.
+  The production universe remains 946. A separate Sunday 12:30-20:30
+  current-membership research lane can collect and evaluate up to 2,000
+  maximum-safe symbols in partitions under a 700 MiB child RSS ceiling. Its
+  reports always keep live apply, promotion, runtime connection, and order
+  authority disabled. It does not change the site, execution allowlist, or
+  broker universe; PIT membership and physical low-memory Android evidence
+  remain activation blockers.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime
