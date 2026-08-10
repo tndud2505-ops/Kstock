@@ -12,10 +12,28 @@ import {
   type StaticSingleReplaySource,
 } from "../api/staticSimulationBase";
 import { summarizeShorttermSimulationBase } from "./shorttermSimulationEngine";
+import {
+  StreamingSimulationCancelledError,
+  summarizeShorttermSimulationStream,
+  type CanonicalSimulationRowBlock,
+  type CanonicalSimulationStreamMetadata,
+  type ShorttermSimulationBlockProvider,
+} from "./shorttermSimulationStreamingEngine.js";
 
 type WorkerRequest =
   | { id: number; type: "initialize"; source: StaticSimulationReplaySource }
-  | { id: number; type: "summarize"; query: PublicSimulationQuery };
+  | { id: number; type: "summarize"; query: PublicSimulationQuery }
+  | {
+      id: number;
+      type: "initialize-preview";
+      source: {
+        identity: string;
+        runtimeConnected: false;
+        metadata: CanonicalSimulationStreamMetadata;
+      };
+      blockPort: MessagePort;
+    }
+  | { id: number; type: "summarize-preview"; query: PublicSimulationQuery };
 
 let activeBase: PublicShorttermSimulationBase | null = null;
 let activeSessionSource: StaticR2SessionReplaySource | null = null;
@@ -37,6 +55,204 @@ let pagesFallbackCache: {
   value: Promise<PublicShorttermSimulationBase>;
 } | null = null;
 let disabledSessionReleaseId = "";
+
+type PreviewBlockResponse = {
+  requestId?: unknown;
+  ok?: unknown;
+  block?: unknown;
+  message?: unknown;
+};
+
+type RemotePreviewProvider = ShorttermSimulationBlockProvider & {
+  dispose: () => void;
+};
+
+type PreviewSummaryRequest = Extract<WorkerRequest, { type: "summarize-preview" }>;
+
+type PreviewSummaryJob = {
+  request: PreviewSummaryRequest;
+  provider: ShorttermSimulationBlockProvider;
+  sourceGeneration: number;
+  cancelled: boolean;
+};
+
+let activePreviewSource: {
+  identity: string;
+  generation: number;
+  provider: RemotePreviewProvider;
+} | null = null;
+let previewSourceGeneration = 0;
+let activePreviewJob: PreviewSummaryJob | null = null;
+let queuedPreviewRequest: PreviewSummaryRequest | null = null;
+
+function postPreviewSuperseded(id: number) {
+  workerScope.postMessage({ id, ok: false, type: "superseded", superseded: true });
+}
+
+function createRemotePreviewProvider(
+  metadata: CanonicalSimulationStreamMetadata,
+  port: MessagePort,
+): RemotePreviewProvider {
+  let nextRequestId = 1;
+  let disposed = false;
+  const pending = new Map<number, {
+    resolve: (block: CanonicalSimulationRowBlock) => void;
+    reject: (error: Error) => void;
+  }>();
+  port.onmessage = (event: MessageEvent<PreviewBlockResponse>) => {
+    const requestId = event.data?.requestId;
+    if (typeof requestId !== "number") return;
+    const request = pending.get(requestId);
+    if (!request) return;
+    pending.delete(requestId);
+    if (event.data.ok === true) {
+      request.resolve(event.data.block as CanonicalSimulationRowBlock);
+    } else {
+      request.reject(new Error(
+        typeof event.data.message === "string"
+          ? event.data.message
+          : "Feature-tape preview block request failed",
+      ));
+    }
+  };
+  port.start();
+  return {
+    metadata,
+    readBlock(index) {
+      if (disposed) return Promise.reject(new StreamingSimulationCancelledError());
+      const requestId = nextRequestId++;
+      return new Promise<CanonicalSimulationRowBlock>((resolve, reject) => {
+        pending.set(requestId, { resolve, reject });
+        port.postMessage({ type: "read-block", requestId, index });
+      });
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      port.close();
+      for (const request of pending.values()) {
+        request.reject(new StreamingSimulationCancelledError());
+      }
+      pending.clear();
+    },
+  };
+}
+
+function nextWorkerTurn() {
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+function startPreviewSummary(request: PreviewSummaryRequest) {
+  const source = activePreviewSource;
+  if (!source) {
+    workerScope.postMessage({
+      id: request.id,
+      ok: false,
+      type: "summary-preview",
+      message: "Feature-tape preview is not initialized",
+    });
+    return;
+  }
+  const job: PreviewSummaryJob = {
+    request,
+    provider: source.provider,
+    sourceGeneration: source.generation,
+    cancelled: false,
+  };
+  activePreviewJob = job;
+  void summarizeShorttermSimulationStream(job.provider, request.query, {
+    isCancelled: () => (
+      job.cancelled
+      || job.sourceGeneration !== previewSourceGeneration
+      || activePreviewSource?.provider !== job.provider
+    ),
+    yieldControl: nextWorkerTurn,
+  }).then((summary) => {
+    if (
+      job.cancelled
+      || job.sourceGeneration !== previewSourceGeneration
+      || activePreviewSource?.provider !== job.provider
+      || activePreviewJob !== job
+    ) throw new StreamingSimulationCancelledError();
+    workerScope.postMessage({
+      id: request.id,
+      ok: true,
+      type: "summary-preview",
+      summary,
+    });
+  }).catch((error) => {
+    if (
+      error instanceof StreamingSimulationCancelledError
+      || job.cancelled
+      || job.sourceGeneration !== previewSourceGeneration
+      || activePreviewSource?.provider !== job.provider
+    ) {
+      postPreviewSuperseded(request.id);
+      return;
+    }
+    workerScope.postMessage({
+      id: request.id,
+      ok: false,
+      type: "summary-preview",
+      message: error instanceof Error
+        ? error.message
+        : "Feature-tape preview simulation failed",
+    });
+  }).finally(() => {
+    if (activePreviewJob !== job) return;
+    activePreviewJob = null;
+    const queued = queuedPreviewRequest;
+    queuedPreviewRequest = null;
+    if (queued) startPreviewSummary(queued);
+  });
+}
+
+function enqueuePreviewSummary(request: PreviewSummaryRequest) {
+  if (!activePreviewJob) {
+    startPreviewSummary(request);
+    return;
+  }
+  activePreviewJob.cancelled = true;
+  if (queuedPreviewRequest) postPreviewSuperseded(queuedPreviewRequest.id);
+  queuedPreviewRequest = request;
+}
+
+function initializePreviewSource(
+  request: Extract<WorkerRequest, { type: "initialize-preview" }>,
+) {
+  if (!request.source.identity || request.source.runtimeConnected !== false) {
+    request.blockPort.close();
+    workerScope.postMessage({
+      id: request.id,
+      ok: false,
+      type: "initialized-preview",
+      message: "Feature-tape preview source is not pinned and runtime-disconnected",
+    });
+    return;
+  }
+  previewSourceGeneration += 1;
+  if (activePreviewJob) activePreviewJob.cancelled = true;
+  if (queuedPreviewRequest) {
+    postPreviewSuperseded(queuedPreviewRequest.id);
+    queuedPreviewRequest = null;
+  }
+  activePreviewSource?.provider.dispose();
+  const provider = createRemotePreviewProvider(request.source.metadata, request.blockPort);
+  activePreviewSource = {
+    identity: request.source.identity,
+    generation: previewSourceGeneration,
+    provider,
+  };
+  workerScope.postMessage({
+    id: request.id,
+    ok: true,
+    type: "initialized-preview",
+    identity: request.source.identity,
+    baseId: provider.metadata.base_id,
+    symbolCount: provider.metadata.symbol_meta.length,
+    sessionCount: provider.metadata.sessions.length,
+  });
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -555,6 +771,14 @@ export async function decodeReplaySource(source: StaticSimulationReplaySource, r
 
 workerScope.onmessage = (event) => {
   const request = event.data;
+  if (request.type === "initialize-preview") {
+    initializePreviewSource(request);
+    return;
+  }
+  if (request.type === "summarize-preview") {
+    enqueuePreviewSummary(request);
+    return;
+  }
   if (request.type === "initialize") {
     activeSessionSource = request.source.delivery === "r2-session-blocks-v2"
       ? request.source

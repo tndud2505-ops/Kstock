@@ -404,16 +404,28 @@ def test_streaming_has_cooperative_cancellation_hook(
     }
 
 
-def test_streaming_engine_remains_runtime_disconnected() -> None:
+def test_streaming_engine_is_connected_only_to_the_preview_worker_surface() -> None:
     engine_path = PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationStreamingEngine.ts"
     source = engine_path.read_text(encoding="utf-8")
-    runtime_sources = [
-        PUBLIC_WEB / "src" / "simulation" / "shorttermSimulation.worker.ts",
-        PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationWorkerClient.ts",
-        PUBLIC_WEB / "src" / "api" / "staticSimulationBase.ts",
-    ]
+    worker_source = (
+        PUBLIC_WEB / "src" / "simulation" / "shorttermSimulation.worker.ts"
+    ).read_text(encoding="utf-8")
+    client_source = (
+        PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationWorkerClient.ts"
+    ).read_text(encoding="utf-8")
+    static_source = (
+        PUBLIC_WEB / "src" / "api" / "staticSimulationBase.ts"
+    ).read_text(encoding="utf-8")
+    page_source = (
+        PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx"
+    ).read_text(encoding="utf-8")
 
     assert 'SHORTTERM_STREAMING_ENGINE_AUTHORITY = "runtime_disconnected"' in source
     assert "activeBase" not in source
     assert "rowsByCode" not in source
-    assert all("shorttermSimulationStreamingEngine" not in path.read_text(encoding="utf-8") for path in runtime_sources)
+    assert "shorttermSimulationStreamingEngine" in worker_source
+    assert 'type: "summarize-preview"' in worker_source
+    assert "shorttermSimulationStreamingEngine" in client_source
+    assert "summarizePreviewShorttermSimulation" in client_source
+    assert "shorttermSimulationStreamingEngine" not in static_source
+    assert "summarizePreviewShorttermSimulation" not in page_source
