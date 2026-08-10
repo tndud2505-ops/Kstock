@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "e32a786892e900f2cf9fbfc58ae05ffb6131553ac717f2bc5168fb6fe528d4e5",
+  "config_fingerprint": "100f1939c404de8fde980ea2bcf9109fc687a6d5e5559757d7f4266d73528fa5",
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",
@@ -86,9 +86,9 @@
         }
       },
       "outer": {
-        "rs": 33.3,
-        "pattern": 33.3,
-        "quality": 33.4
+        "rs": 50.0,
+        "pattern": 35.0,
+        "quality": 15.0
       },
       "anomaly_max_penalty": 10.0
     },
