@@ -19,7 +19,11 @@ Use this index before reading individual daily files.
   settings event, replay calculations, static fallback, API/data contracts,
   and the unchanged local operator app. Updated the public methodology guide
   and responsive/DOM contracts to match. No broker, order, risk, or autotrade
-  behavior changed.
+  behavior changed. Later added the explicitly user-approved 946-symbol
+  internal-weight canary: Sunday exact research, Monday 08:20 bounded profile
+  application, four-position/one-new-BUY limits, after-close conservative fill
+  cost learning, and automatic fallback on evidence/resource/profile failure.
+  The 2,000-symbol production path remains blocked on the 2 GiB AWS host.
 
 - [2026-08-08](2026-08-08.md): Fixed public scanner ordering so active user
   weights drive the default ranking, and changed gear-panel sliders to apply

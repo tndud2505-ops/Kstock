@@ -132,7 +132,10 @@ def _seal_profile(
     return sealed
 
 
-def _outer_profiles(config: dict[str, Any]) -> list[dict[str, Any]]:
+def _outer_profiles(
+    config: dict[str, Any],
+    default_profile: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     target = "shortterm.scoring.final.outer_weights"
     profiles = [
         deepcopy(profile)
@@ -140,6 +143,10 @@ def _outer_profiles(config: dict[str, Any]) -> list[dict[str, Any]]:
         if not profile.get("mutation_paths")
         or list(profile.get("mutation_paths") or []) == [target]
     ]
+    if default_profile is not None:
+        evaluated_cost_bps = float(default_profile.get("round_trip_cost_bps") or 40.0)
+        for profile in profiles:
+            profile["round_trip_cost_bps"] = evaluated_cost_bps
     if len(profiles) != 37:
         raise ValueError(f"outer shadow grid must contain 37 profiles, got {len(profiles)}")
     return profiles
@@ -337,7 +344,7 @@ def run_staged_exact_search(
     dates = list(session_dates) if session_dates is not None else None
     outer_winner, outer_top, outer_report = _run_exact_stage(
         name="outer_weights",
-        profiles=_outer_profiles(config),
+        profiles=_outer_profiles(config, default_profile),
         prepared_base=prepared_base,
         window_sessions=window_sessions,
         session_dates=dates,

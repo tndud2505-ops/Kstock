@@ -1275,6 +1275,19 @@ def _allowed_semantic_profile_values(
     for profile in profiles:
         for path, value in _flatten_profile_values(profile).items():
             allowed.setdefault(path, set()).add(_semantic_value_key(value))
+    if lane == "shortterm":
+        trade_search = config.get("shortterm", {}).get("trade", {}).get("search", {})
+        for field in (
+            "maximum_positions",
+            "maximum_new_buys_per_day",
+            "maximum_new_buys_per_cycle",
+        ):
+            spec = trade_search.get(field)
+            values = spec.get("values") if isinstance(spec, dict) else None
+            if isinstance(values, list):
+                allowed.setdefault(field, set()).update(
+                    _semantic_value_key(value) for value in values
+                )
     _SEMANTIC_PROFILE_VALUE_CACHE[cache_key] = allowed
     return allowed
 

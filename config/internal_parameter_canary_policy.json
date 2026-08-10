@@ -1,0 +1,12 @@
+{
+  "schema_version": "internal-parameter-canary-policy-v1",
+  "enabled": true,
+  "approval_id": "user-approved-2026-08-10-internal-weights-canary",
+  "approved_at": "2026-08-10T18:30:00+09:00",
+  "approved_scope": "weekly_internal_weights_one_new_buy_canary",
+  "allow_non_positive_research_result": true,
+  "maximum_positions": 4,
+  "maximum_new_buys_per_day": 1,
+  "maximum_new_buys_per_cycle": 1,
+  "maximum_absolute_drawdown_pct": 20.0
+}

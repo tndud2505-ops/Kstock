@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from domains.execution.preclose_outcome_service import collect_pending_preclose_outcomes
+from domains.execution.execution_cost_learning import build_execution_cost_report
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
 )
@@ -81,6 +82,8 @@ DEFAULT_LAST_PROMOTED_ENVELOPE_NAME = (
 )
 DEFAULT_WEEKLY_CACHE_RECEIPT_NAME = "weekly_parameter_cache_receipt.json"
 DEFAULT_RESEARCH_JOURNAL_DIR = "strategy_parameter_research_journal"
+DEFAULT_INTERNAL_CANARY_DIR = "strategy-parameter-internal-canary"
+DEFAULT_EXECUTION_COST_REPORT_NAME = "execution_cost_latest.json"
 WEEKLY_PARAMETER_WORKER_ENV_KEYS = (
     "PATH",
     "PYTHONPATH",
@@ -779,6 +782,14 @@ class LinuxTradingScheduler:
             args.research_journal_root,
             DEFAULT_RESEARCH_JOURNAL_DIR,
         )
+        self.internal_canary_root = self._configured_directory(
+            args.internal_canary_root,
+            DEFAULT_INTERNAL_CANARY_DIR,
+        )
+        self.internal_canary_report_path = self.internal_canary_root / "latest.json"
+        self.execution_cost_report_path = (
+            self.root / "cache" / DEFAULT_EXECUTION_COST_REPORT_NAME
+        )
         self.weekly_catchup = WeeklySearchCatchupCoordinator(
             state_root=self.root / "cache" / "weekly_search_catchup",
             policy=WeeklySearchCatchupPolicy(),
@@ -793,6 +804,8 @@ class LinuxTradingScheduler:
             "last_premarket_weights": None,
             "last_weekly_parameter_cache": None,
             "last_weekly_parameter_catchup": None,
+            "last_weekly_internal_canary": None,
+            "last_execution_cost_learning": None,
             "last_longterm_review_capture": None,
             "last_longterm_close": None,
             "last_longterm_open": None,
@@ -2814,6 +2827,26 @@ class LinuxTradingScheduler:
         if existing is not None:
             return existing
 
+        internal_canary = self._reusable_internal_canary_report(now=now)
+        if internal_canary is not None:
+            refresh_mode = "weekly_internal_operator_canary"
+            profile = build_runtime_profile_from_harness(
+                internal_canary,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.internal_canary_report_path),
+            )
+            profile["parameter_refresh_mode"] = refresh_mode
+            profile["weekly_search_date"] = str(internal_canary.get("generated_at") or "")[:10]
+            profile["operator_canary"] = True
+            write_runtime_profile_atomic(profile, path=self.active_profile_path)
+            return self._profile_preparation_summary(
+                report=internal_canary,
+                profile=profile,
+                reused=False,
+                refresh_mode=refresh_mode,
+            )
+
         current_report = self._reusable_weekly_report(
             now=now,
             scheduler_inputs=scheduler_inputs,
@@ -3018,6 +3051,235 @@ class LinuxTradingScheduler:
             }
         )
         return environment
+
+    @staticmethod
+    def _available_memory_mib() -> float | None:
+        try:
+            for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+                if line.startswith("MemAvailable:"):
+                    return float(line.split()[1]) / 1024.0
+        except (OSError, UnicodeError, ValueError, IndexError):
+            return None
+        return None
+
+    @staticmethod
+    def _process_rss_mib(pid: int) -> float | None:
+        try:
+            for line in Path(f"/proc/{pid}/status").read_text(encoding="ascii").splitlines():
+                if line.startswith("VmRSS:"):
+                    return float(line.split()[1]) / 1024.0
+        except (OSError, UnicodeError, ValueError, IndexError):
+            return None
+        return None
+
+    def _run_internal_canary_subprocess(
+        self,
+        *,
+        now: datetime,
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
+        available = self._available_memory_mib()
+        if os.name != "nt" and available is None:
+            return {
+                "ok": False,
+                "status": "resource_preflight_unavailable",
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+            }
+        if available is not None and available < float(self.args.internal_canary_min_available_mib):
+            return {
+                "ok": False,
+                "status": "resource_preflight_failed",
+                "available_memory_mib": round(available, 2),
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+            }
+        command = [
+            sys.executable,
+            str(self.root / "scripts" / "run_internal_parameter_canary.py"),
+            "--shortterm-base",
+            str(self.shortterm_base_path),
+            "--orders",
+            str(self.root / "cache" / "orders.json"),
+            "--policy",
+            str(self.root / "config" / "internal_parameter_canary_policy.json"),
+            "--output-root",
+            str(self.internal_canary_root),
+            "--session-date",
+            now.date().isoformat(),
+        ]
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=str(self.root),
+                env=self._weekly_parameter_worker_environment(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return {
+                "ok": False,
+                "status": "launch_failed",
+                "reason": f"{type(exc).__name__}: {str(exc)[:300]}",
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+            }
+        deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+        peak_rss_mib = 0.0
+        killed_for_memory = False
+        stdout = ""
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                process.terminate()
+                try:
+                    process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                return {
+                    "ok": False,
+                    "status": "timed_out",
+                    "orders_authorized": False,
+                    "broker_credentials_inherited": False,
+                    "peak_rss_mib": round(peak_rss_mib, 2),
+                }
+            try:
+                stdout, _stderr = process.communicate(timeout=min(1.0, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                rss = self._process_rss_mib(process.pid)
+                if rss is not None:
+                    peak_rss_mib = max(peak_rss_mib, rss)
+                    if rss > float(self.args.internal_canary_max_rss_mib):
+                        killed_for_memory = True
+                        process.terminate()
+                        try:
+                            process.communicate(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.communicate()
+                        break
+        if killed_for_memory:
+            return {
+                "ok": False,
+                "status": "memory_limit_exceeded",
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+                "peak_rss_mib": round(peak_rss_mib, 2),
+            }
+        if process.returncode != 0:
+            return {
+                "ok": False,
+                "status": "failed",
+                "exit_code": process.returncode,
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+                "peak_rss_mib": round(peak_rss_mib, 2),
+            }
+        try:
+            payload = json.loads(str(stdout or "").strip())
+        except json.JSONDecodeError:
+            payload = {"ok": False, "status": "invalid_worker_output"}
+        return {
+            **payload,
+            "subprocess": True,
+            "orders_authorized": False,
+            "broker_credentials_inherited": False,
+            "peak_rss_mib": round(peak_rss_mib, 2),
+        }
+
+    def _weekly_internal_canary_tick(self, now: datetime) -> None:
+        current = now.astimezone(base.KST)
+        if current.weekday() != 6:
+            return
+        current_minute = _minutes_now(current)
+        if not (
+            _clock_minutes(self.args.internal_canary_at)
+            <= current_minute
+            < _clock_minutes(self.args.internal_canary_window_end)
+        ):
+            return
+        marker = self._marker("weekly_internal_canary", current)
+        if marker.is_file() or not self._retry_due("weekly_internal_canary", current):
+            return
+        result = self._run_internal_canary_subprocess(
+            now=current,
+            timeout_seconds=float(self.args.internal_canary_timeout_seconds),
+        )
+        self.runtime_status["last_weekly_internal_canary"] = {
+            **result,
+            "at": current.isoformat(timespec="seconds"),
+        }
+        if result.get("ok") is True:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{current.isoformat(timespec='seconds')}\n", encoding="utf-8")
+
+    def _execution_cost_learning_tick(self, now: datetime) -> None:
+        current = now.astimezone(base.KST)
+        if current.weekday() >= 5 or _minutes_now(current) < _clock_minutes(self.args.execution_cost_learning_at):
+            return
+        marker = self._marker("execution_cost_learning", current)
+        if marker.is_file() or not self._retry_due("execution_cost_learning", current):
+            return
+        try:
+            orders_payload = self._read_object(self.root / "cache" / "orders.json")
+            orders = list(orders_payload.get("orders") or [])
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+            orders = []
+        report = build_execution_cost_report(
+            orders,
+            generated_at=current.isoformat(timespec="seconds"),
+        )
+        write_json_atomic(self.execution_cost_report_path, report)
+        self.runtime_status["last_execution_cost_learning"] = {
+            "ok": True,
+            "at": current.isoformat(timespec="seconds"),
+            "status": report["status"],
+            "sample_count": report["sample_count"],
+            "effective_round_trip_cost_bps": report["effective_round_trip_cost_bps"],
+            "orders_authorized": False,
+        }
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(f"{current.isoformat(timespec='seconds')}\n", encoding="utf-8")
+
+    def _reusable_internal_canary_report(self, *, now: datetime) -> dict[str, Any] | None:
+        try:
+            report = self._read_object(self.internal_canary_report_path)
+            generated = datetime.fromisoformat(str(report.get("generated_at") or "").replace("Z", "+00:00"))
+            if generated.tzinfo is None:
+                return None
+            age = now.astimezone(base.KST) - generated.astimezone(base.KST)
+            if not (timedelta(0) <= age < timedelta(days=8)):
+                return None
+            if (
+                report.get("mode") != "operator-approved-internal-weights-canary-v1"
+                or report.get("orders_authorized") is not False
+                or report.get("automatic_promotion", {}).get("live_apply_allowed") is not True
+            ):
+                return None
+            profile = build_runtime_profile_from_harness(
+                report,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(self.internal_canary_report_path),
+            )
+            shortterm = profile.get("lanes", {}).get("shortterm", {}).get("profile", {})
+            if (
+                profile.get("status") != "auto_validated_applied"
+                or profile.get("fallback_used") is not False
+                or shortterm.get("maximum_positions") != 4
+                or shortterm.get("maximum_new_buys_per_day") != 1
+                or shortterm.get("maximum_new_buys_per_cycle") != 1
+            ):
+                return None
+            validate_runtime_profile(profile, expected_session_date=now.date())
+            return report
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+            return None
 
     def _run_weekly_parameter_worker_subprocess(
         self,
@@ -3774,6 +4036,11 @@ class LinuxTradingScheduler:
                     6,
                     self.args.weekly_parameter_search_at,
                 ).isoformat(timespec="seconds"),
+                "weekly_internal_canary": _next_weekly_clock(
+                    current,
+                    6,
+                    self.args.internal_canary_at,
+                ).isoformat(timespec="seconds"),
                 "research_journal_premarket": base._next_kst_clock(
                     current,
                     self.args.research_journal_premarket_at,
@@ -3788,6 +4055,10 @@ class LinuxTradingScheduler:
                     self.args.research_journal_close_at,
                 ).isoformat(timespec="seconds"),
                 "preclose_outcome": base._next_kst_clock(current, self.args.preclose_outcome_at).isoformat(timespec="seconds"),
+                "execution_cost_learning": base._next_kst_clock(
+                    current,
+                    self.args.execution_cost_learning_at,
+                ).isoformat(timespec="seconds"),
             },
         }
 
@@ -3796,6 +4067,7 @@ class LinuxTradingScheduler:
         self._write_status(self._status_payload(current))
         self._weekly_parameter_cache_tick(current)
         self._weekly_parameter_catchup_tick(current)
+        self._weekly_internal_canary_tick(current)
         if current.weekday() < 5:
             if (
                 _clock_minutes(self.args.research_journal_premarket_at)
@@ -3825,6 +4097,7 @@ class LinuxTradingScheduler:
             ):
                 self._research_journal_tick(phase="close", now=current)
             self._preclose_outcome_tick(current)
+            self._execution_cost_learning_tick(current)
         self.delegate._autotrade_tick(current)
         payload = self._status_payload(current)
         return self._write_status(payload)
@@ -3909,6 +4182,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--internal-canary-root",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_INTERNAL_PARAMETER_CANARY_ROOT"])
+            if os.environ.get("KIWOM_INTERNAL_PARAMETER_CANARY_ROOT")
+            else None
+        ),
+    )
+    parser.add_argument(
         "--research-journal-premarket-at",
         default=os.environ.get("KIWOM_RESEARCH_JOURNAL_PREMARKET_AT", "08:10"),
     )
@@ -3923,6 +4205,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--premarket-weights-at", default=os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_AT", "08:20"))
     parser.add_argument("--weekly-parameter-search-at", default=os.environ.get("KIWOM_WEEKLY_PARAMETER_SEARCH_AT", "07:00"))
     parser.add_argument("--weekly-parameter-search-window-end", default=os.environ.get("KIWOM_WEEKLY_PARAMETER_SEARCH_WINDOW_END", "12:00"))
+    parser.add_argument("--internal-canary-at", default=os.environ.get("KIWOM_INTERNAL_PARAMETER_CANARY_AT", "21:00"))
+    parser.add_argument("--internal-canary-window-end", default=os.environ.get("KIWOM_INTERNAL_PARAMETER_CANARY_WINDOW_END", "23:30"))
+    parser.add_argument("--internal-canary-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_INTERNAL_PARAMETER_CANARY_TIMEOUT_SECONDS", "7200")))
+    parser.add_argument("--internal-canary-min-available-mib", type=float, default=float(os.environ.get("KIWOM_INTERNAL_PARAMETER_CANARY_MIN_AVAILABLE_MIB", "512")))
+    parser.add_argument("--internal-canary-max-rss-mib", type=float, default=float(os.environ.get("KIWOM_INTERNAL_PARAMETER_CANARY_MAX_RSS_MIB", "700")))
     parser.add_argument("--autotrade-start-at", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40"))
     parser.add_argument("--autotrade-start-window-end", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45"))
     parser.add_argument("--longterm-open-at", default=os.environ.get("KIWOM_LONGTERM_OPEN_AT", "09:01"))
@@ -3934,6 +4221,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--longterm-close-window-end", default=os.environ.get("KIWOM_LONGTERM_CLOSE_WINDOW_END", "23:00"))
     parser.add_argument("--preclose-outcome-at", default=os.environ.get("KIWOM_PRECLOSE_OUTCOME_AT", "20:30"))
     parser.add_argument("--preclose-outcome-window-end", default=os.environ.get("KIWOM_PRECLOSE_OUTCOME_WINDOW_END", "23:30"))
+    parser.add_argument("--execution-cost-learning-at", default=os.environ.get("KIWOM_EXECUTION_COST_LEARNING_AT", "20:45"))
     parser.add_argument("--retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_TRADING_RETRY_SECONDS", "120")))
     parser.add_argument("--weights-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_TIMEOUT_SECONDS", "2400")))
     parser.add_argument("--longterm-open-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LONGTERM_OPEN_TIMEOUT_SECONDS", "300")))
@@ -3964,6 +4252,8 @@ def main(argv: list[str] | None = None) -> int:
     for clock in (
         args.weekly_parameter_search_at,
         args.weekly_parameter_search_window_end,
+        args.internal_canary_at,
+        args.internal_canary_window_end,
         args.research_journal_premarket_at,
         args.premarket_weights_at,
         args.autotrade_start_at,
@@ -3979,10 +4269,19 @@ def main(argv: list[str] | None = None) -> int:
         args.longterm_close_window_end,
         args.preclose_outcome_at,
         args.preclose_outcome_window_end,
+        args.execution_cost_learning_at,
     ):
         base._parse_clock(clock)
     if args.retry_seconds <= 0 or args.poll_seconds <= 0:
         raise SystemExit("scheduler retry and poll settings must be positive")
+    if (
+        args.internal_canary_timeout_seconds <= 0
+        or args.internal_canary_min_available_mib <= 0
+        or args.internal_canary_max_rss_mib <= 0
+    ):
+        raise SystemExit("internal canary resource settings must be positive")
+    if _clock_minutes(args.internal_canary_at) >= _clock_minutes(args.internal_canary_window_end):
+        raise SystemExit("internal canary window is invalid")
     if _clock_minutes(args.research_journal_premarket_at) >= _clock_minutes(
         args.premarket_weights_at
     ):
