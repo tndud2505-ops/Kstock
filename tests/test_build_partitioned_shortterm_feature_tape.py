@@ -159,6 +159,18 @@ def test_partitioned_builder_preserves_groups_and_verifies_global_rows(tmp_path:
         for partition in manifest["partitions"]
     ]
     assert sorted(child_codes) == [["000001", "000004"], ["000002", "000003"]]
+    child_symbol_meta = {
+        row["code"]: row
+        for partition in manifest["partitions"]
+        for row in json.loads(
+            (destination / partition["path"] / "manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )["symbol_meta"]
+    }
+    assert {
+        row["code"]: row for row in manifest["global_symbol_meta"]
+    } == child_symbol_meta
     assert (destination / RECEIPT_FILENAME).is_file()
 
 

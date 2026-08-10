@@ -575,12 +575,20 @@ def build_partitioned_shortterm_feature_tape(
             snapshot_scanned_at=snapshot_scanned_at,
             shadow_artifact_fingerprint=shadow_artifact_fingerprint,
         )
+        global_tape_symbol_meta = sorted(
+            (
+                dict(row)
+                for child_manifest in child_manifests
+                for row in child_manifest["symbol_meta"]
+            ),
+            key=lambda row: str(row["code"]),
+        )
         set_manifest = write_feature_tape_set_manifest(
             destination / "manifest.json",
             partition_roots=child_roots,
             global_base_identity=global_identity,
             global_simulation_meta=global_meta,
-            global_symbol_meta=symbol_meta,
+            global_symbol_meta=global_tape_symbol_meta,
         )
         validated_set = read_feature_tape_set_manifest(
             destination / "manifest.json",
