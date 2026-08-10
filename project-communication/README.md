@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-08-08
+Last rechecked: 2026-08-11
 
 This folder holds human-facing communication artifacts for KIWOM.
 
@@ -53,6 +53,10 @@ These are the current operator-facing communication entrypoints:
 - `kiwom-shortterm-autotrade-strategy-operator-guide.html`
   - audience: operator
   - role: current short-term autotrade operating guide
+- `internal-canary-operations.html`
+  - audience: operator / reviewer
+  - role: strict relative-winner internal-weight canary schedule, comparison,
+    risk limits, and fallback guide
 - `kiwom-public-local-ui-boundary-reveal.html`
   - audience: operator / reviewer
   - role: current local-vs-public UI and read-only REST operating-boundary
@@ -65,6 +69,8 @@ These are the current operator-facing communication entrypoints:
   scenarios: `kstock-operations-data-trading-handbook.html`
 - Short-term candidate scoring, BUY budgets, execution gates, fills, and
   recovery: `kiwom-shortterm-autotrade-strategy-operator-guide.html`
+- Internal-weight search, strict baseline comparison, and one-BUY canary:
+  `internal-canary-operations.html`
 - Trading-result, loss, recommendation, and replay review:
   `kiwom-trading-review-agent-guide.html`
 - Public/local/private UI and service ownership:
@@ -84,7 +90,8 @@ confirmed from the latest runtime audit and daily-history evidence.
 | --- | --- | --- |
 | `kstock-operations-data-trading-handbook.html` | canonical operator handbook | Start here for server, data, deployment, short-term, long-term, and recovery behavior. |
 | `kiwom-public-local-ui-boundary-reveal.html` | current boundary guide | Public/local/private runtime ownership and Docker service boundaries. |
-| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Latest-63-session short outer-weight selection, strict objective improvement over the checked-in 50/35/15 fallback before live promotion, exact selected/runtime/consumer deployment parity, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
+| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Latest-63-session short outer-weight selection, strict objective improvement over the checked-in 33.3/33.3/33.4 fallback before live promotion, exact selected/runtime/consumer deployment parity, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
+| `internal-canary-operations.html` | current canary guide | Complete 10-point outer grid, sealed relative-baseline comparison, bounded one-new-BUY canary, and fail-closed fallback. |
 | `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow, bounded runtime-event search, and safe audit tools. |
 | `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |
 | `kiwom-loss-reassessment-trading-logic-guide.html` | historical change deck | Preserve the 2026-06-06 loss-reassessment design context. |

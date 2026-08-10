@@ -145,6 +145,13 @@ continuous allocation anchors, consumers, evidence gaps, and rollback are
 maintained only in
 `docs/strategy_memory/premarket-parameter-inventory.md`.
 
+The separate internal-weight canary uses the stricter v2 relative-winner
+contract. Its selected net return and objective must both exceed the sealed
+baseline and its drawdown must be no worse; the absolute 20% drawdown ceiling
+and four-position/one-new-BUY limits remain. The outer search is the complete
+positive 10-point grid from 10 through 80 for RS, pattern, and quality, plus the
+equal checked-in baseline. A stale v1 canary is not reusable.
+
 ## Recommendation And Trade-Plan Logic
 
 ### Candidate Ranking

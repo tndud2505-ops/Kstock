@@ -59,12 +59,15 @@ Code and explicit user-approved decisions win when a document disagrees.
   promote itself. A separate, explicitly user-approved internal-weight canary
   runs Sunday at 21:00 on the sealed 946-symbol replay, after the public
   pipelines. It searches outer, RS gap/similarity, and quality component
-  weights, then opens the sealed OOS receipt. Non-positive or baseline-losing
-  development evidence may still open the OOS only under the recorded
-  2026-08-10 approval; the ordinary shadow path remains closed. Non-positive
-  or baseline-losing OOS evidence may be used by that canary, but absolute
-  drawdown above 20%, stale/tampered evidence, low host memory, worker RSS above
-  700 MiB, or any runtime-profile mismatch rejects the candidate. A valid
+  weights, then opens the sealed OOS receipt. Non-positive development
+  evidence may still open the OOS under the recorded operator approval, but
+  live packaging now requires the candidate to have strictly higher net return
+  and objective than the exact checked-in baseline, with no worse drawdown, on
+  the same sealed evidence. The external grid is the complete positive
+  10-point simplex: 36 combinations from 10 through 80, plus the checked-in
+  33.3/33.3/33.4 baseline for 37 exact evaluations. Absolute drawdown above
+  20%, stale/tampered evidence, low host memory, worker RSS above 700 MiB, or
+  any runtime-profile mismatch rejects the candidate. A valid
   candidate is prepared at 08:20 with hard canary limits of four total
   positions, one new BUY per day, and one per cycle. Parameter application
   never grants broker or order authority; the normal account, brake, readiness,

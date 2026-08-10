@@ -21,11 +21,11 @@
 <aside><div class="rail-title">운영 경계</div><div id="tabs" class="tabs"></div></aside>
 <div class="reveal"><div class="slides">
   <section data-tab="한눈에 보기">
-    <div class="eyebrow">KIWOM Operator Guide · 2026-08-10</div>
-    <h1>내부 가중치는 자동 적용하되<br>신규매수는 하루 1건만</h1>
-    <p class="lead">946종목에서 계산한 가중치를 월요일 장전에 자동 준비합니다. 가중치 적용은 주문 권한이 아니며 계좌·브레이크·가격·위험 검사는 그대로 남습니다.</p>
-    <div class="metric-line"><div>외부 가중치</div><div><strong>55 / 15 / 30</strong></div><div>RS / 패턴 / 품질</div></div>
-    <div class="metric-line"><div>내부 가중치</div><div><strong>75 / 25</strong></div><div>RS gap / similarity</div></div>
+    <div class="eyebrow">KIWOM Operator Guide · 2026-08-11</div>
+    <h1>기준값보다 확실히 나을 때만<br>내부 가중치를 자동 적용</h1>
+    <p class="lead">946종목의 동일한 봉인 자료에서 수익률·목적함수·낙폭을 기준값과 비교합니다. 음수 결과도 세 비교를 모두 통과할 때만 월요일 장전에 준비하며, 주문 권한은 별도입니다.</p>
+    <div class="metric-line"><div>외부 탐색</div><div><strong>36 + 1</strong></div><div>10단위 전체 조합 + 기준값</div></div>
+    <div class="metric-line"><div>허용 범위</div><div><strong>10 ~ 80</strong></div><div>RS / 패턴 / 품질</div></div>
     <div class="metric-line"><div>카나리 한도</div><div><strong>4 · 1 · 1</strong></div><div>보유 / 하루 신규 / 회차 신규</div></div>
   </section>
   <section data-tab="자동 일정">
@@ -40,10 +40,10 @@
   <section data-tab="정보 출처">
     <div class="eyebrow">Sources & Classification</div><h2>누가 값을 만들고 누가 승인했나</h2>
     <div class="split">
-      <div class="pane ok"><h3>코드가 계산</h3><ul><li>봉인된 946종목 리플레이</li><li>outer 37 · RS 10 · 품질 231 정확 계산</li><li>3개 개발 폴드와 12세션 OOS</li><li>체결가격·제출가격·수수료의 비용 bps</li></ul></div>
-      <div class="pane"><h3>사람이 승인</h3><ul><li>수익성 입증 전 소규모 적용</li><li>보유 4, 신규매수 하루·회차 1건</li><li>최대 낙폭 20% 초과 시 거부</li><li>2천종목은 현재 서버에서 금지</li></ul></div>
+      <div class="pane ok"><h3>코드가 계산</h3><ul><li>봉인된 946종목 리플레이</li><li>outer 37 · RS 10 · 품질 231 정확 계산</li><li>수익률 우위 · 목적함수 우위 · 낙폭 비악화</li><li>체결가격·제출가격·수수료의 비용 bps</li></ul></div>
+      <div class="pane"><h3>사람이 승인</h3><ul><li>음수여도 기준값보다 나은 경우만 소규모 적용</li><li>보유 4, 신규매수 하루·회차 1건</li><li>최대 낙폭 20% 초과 시 거부</li><li>1,985종목 결과는 연구용이며 실매매 대체 불가</li></ul></div>
     </div>
-    <div class="note">개발 폴드가 약해도 사용자 승인 카나리만 봉인 OOS를 실제 계산합니다. 일반 shadow 경로는 열지 않으며, OOS 낙폭 20% 제한과 모든 주문 브레이크는 그대로입니다.</div>
+    <div class="note">개발 폴드가 약해도 봉인 OOS 계산은 열 수 있지만, 기준값보다 수익률·목적함수가 높고 낙폭이 나쁘지 않아야 실제 프로필로 포장됩니다. 하나라도 실패하면 33.3 / 33.3 / 33.4로 돌아갑니다.</div>
   </section>
   <section data-tab="적용과 주문">
     <div class="eyebrow">Trust Boundary</div><h2>가중치 적용과 실제 주문은 다른 단계</h2>
@@ -56,11 +56,11 @@
     <div class="eyebrow">Fail Closed</div><h2>하나라도 어긋나면 33.3 / 33.3 / 33.4</h2>
     <div class="flow">
       <div class="step"><b>용량</b>가용 512MiB 미만, RSS 700MiB 초과, 2시간 초과</div>
-      <div class="step"><b>증거</b>오래됨, 해시 불일치, 폴드 합의 부족, 낙폭 20% 초과</div>
+      <div class="step"><b>증거</b>기준값 미달, 오래됨, 해시 불일치, 낙폭 20% 초과</div>
       <div class="step"><b>장전</b>계좌·anomaly·프로필 소비자·실시간 동기화 실패</div>
       <div class="step"><b>결과</b>기본 프로필 복귀, BUY 브레이크 유지, 주문 제출 0</div>
     </div>
-    <p class="lead warning">현재 2GiB AWS에서는 2천종목 학습을 실행하지 않습니다. 실제 OOM 이력과 946종목 피크가 이미 확인됐습니다.</p>
+    <p class="lead warning">실매매 적용은 정확히 같은 946종목 증거로만 판단합니다. 별도 1,985종목 연구 결과를 946종목 런타임에 섞지 않습니다.</p>
   </section>
 </div></div>
 <script>

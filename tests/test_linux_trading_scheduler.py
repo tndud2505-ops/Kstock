@@ -65,8 +65,8 @@ def _gateway_ready_response() -> dict:
 def _exact_recent_report() -> dict:
     target_weights = {
         "rs": 40.0,
-        "pattern": 45.0,
-        "quality": 15.0,
+        "pattern": 40.0,
+        "quality": 20.0,
     }
 
     def evaluate(rows, profile, **_kwargs):
@@ -118,7 +118,16 @@ def _internal_canary_report() -> dict:
     oos = {
         "sealed_oos_opened": True,
         "selected_profile_fingerprint": selected_fingerprint,
-        "selected_result": {"net_cumulative_return_pct": -0.9, "max_drawdown_pct": -19.4},
+        "selected_result": {
+            "cumulative_return_pct": -11.0,
+            "objective": -29.0,
+            "max_drawdown_pct": -18.7,
+        },
+        "baseline_result": {
+            "cumulative_return_pct": -22.0,
+            "objective": -48.0,
+            "max_drawdown_pct": -19.5,
+        },
     }
     oos["artifact_fingerprint"] = canonical_fingerprint(oos)
     cost = build_execution_cost_report([], generated_at="2026-08-09T20:45:00+09:00")
@@ -127,12 +136,13 @@ def _internal_canary_report() -> dict:
         sealed_oos_report=oos,
         execution_cost_report=cost,
         policy={
-            "schema_version": "internal-parameter-canary-policy-v1",
+            "schema_version": "internal-parameter-canary-policy-v2",
             "enabled": True,
             "approval_id": "user-approved-2026-08-10-internal-weights-canary",
             "approved_at": "2026-08-10T18:30:00+09:00",
-            "approved_scope": "weekly_internal_weights_one_new_buy_canary",
+            "approved_scope": "weekly_internal_weights_strict_relative_winner_canary",
             "allow_non_positive_research_result": True,
+            "require_strict_baseline_improvement": True,
             "maximum_positions": 4,
             "maximum_new_buys_per_day": 1,
             "maximum_new_buys_per_cycle": 1,
@@ -140,7 +150,7 @@ def _internal_canary_report() -> dict:
         },
     )
     return {
-        "schema_version": "weekly-internal-parameter-canary-v1",
+        "schema_version": "weekly-internal-parameter-canary-v2",
         "generated_at": "2026-08-09T21:00:00+09:00",
         "development_lock": lock,
         "sealed_oos_report": oos,
@@ -247,6 +257,21 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(result["parameter_refresh_mode"], "weekly_internal_operator_canary")
             self.assertEqual(active["lanes"]["shortterm"]["profile"]["maximum_positions"], 4)
             self.assertEqual(active["lanes"]["shortterm"]["profile"]["maximum_new_buys_per_day"], 1)
+
+    def test_premarket_rejects_a_stale_v1_internal_canary_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            report = _internal_canary_report()
+            report["schema_version"] = "weekly-internal-parameter-canary-v1"
+            scheduler.internal_canary_report_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.internal_canary_report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+
+            monday = datetime(2026, 8, 10, 8, 20, tzinfo=KST)
+
+            self.assertIsNone(scheduler._reusable_internal_canary_report(now=monday))
 
     def test_execution_cost_learning_tick_writes_no_evidence_floor(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

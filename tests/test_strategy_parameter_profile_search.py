@@ -13,6 +13,7 @@ from domains.strategy_parameters.profile_search import (
     build_longterm_coordinate_profiles,
     build_longterm_search_profiles,
     build_shortterm_coordinate_profiles,
+    build_recent_shortterm_outer_weight_profiles,
     build_shortterm_search_profiles,
     searched_parameter_paths,
 )
@@ -64,6 +65,33 @@ def test_default_profiles_match_checked_in_policy() -> None:
         "breadth_weakness_weight": 30.0,
         "context_weakness_weight": 30.0,
     }
+
+
+def test_recent_outer_grid_uses_the_complete_ten_point_simplex() -> None:
+    profiles = build_recent_shortterm_outer_weight_profiles()
+    baseline = build_default_shortterm_profile()
+    grid = [
+        profile["outer_weights"]
+        for profile in profiles
+        if profile.get("mutation_paths")
+    ]
+
+    expected = {
+        (float(rs), float(pattern), float(100 - rs - pattern))
+        for rs in range(10, 90, 10)
+        for pattern in range(10, 90, 10)
+        if 10 <= 100 - rs - pattern <= 80
+    }
+    observed = {
+        (float(row["rs"]), float(row["pattern"]), float(row["quality"]))
+        for row in grid
+    }
+
+    assert len(profiles) == 37
+    assert len(grid) == 36
+    assert observed == expected
+    assert max(row["quality"] for row in grid) == 80
+    assert baseline["outer_weights"] not in grid
 
 
 def test_coordinate_search_covers_score_trade_anomaly_and_longterm_groups() -> None:

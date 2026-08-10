@@ -49,7 +49,7 @@ def _prepared() -> dict:
 def _candidate_profile() -> dict:
     profile = build_default_shortterm_profile(load_premarket_parameter_config())
     profile["profile_id"] = "candidate"
-    profile["outer_weights"] = {"rs": 60.0, "pattern": 25.0, "quality": 15.0}
+    profile["outer_weights"] = {"rs": 60.0, "pattern": 20.0, "quality": 20.0}
     profile["mutation_paths"] = ["shortterm.scoring.final.outer_weights"]
     return profile
 
@@ -541,7 +541,7 @@ def test_consensus_profile_must_pass_every_fold_test(
     candidate_a = _candidate_profile()
     candidate_b = _candidate_profile()
     candidate_b["profile_id"] = "candidate-b"
-    candidate_b["outer_weights"] = {"rs": 55.0, "pattern": 30.0, "quality": 15.0}
+    candidate_b["outer_weights"] = {"rs": 50.0, "pattern": 30.0, "quality": 20.0}
     search_calls = 0
 
     def fake_search(**_kwargs):

@@ -8,7 +8,7 @@ def test_weekly_internal_canary_builds_all_artifacts_without_orders(monkeypatch,
     oos = {"artifact_fingerprint": "b" * 64}
     cost = {"report_fingerprint": "c" * 64, "effective_round_trip_cost_bps": 75.0}
     promotion = {
-        "mode": "operator-approved-internal-weights-canary-v1",
+        "mode": "relative-winner-internal-weights-canary-v2",
         "orders_authorized": False,
         "automatic_promotion": {"status": "auto_live_ready", "live_apply_allowed": True},
     }
