@@ -1385,22 +1385,27 @@ class LinuxAutotradeScheduler:
                 )
             if self._record_autotrade_pause(now):
                 return
-            state: dict[str, Any] | None = None
-            if ready:
-                state = _response_data(
-                    _http_json(
-                        "GET",
-                        self._trading_api_url("api/autotrade/state"),
-                        timeout_seconds=30,
-                    )
+            # Always observe an engine that is already active. A guarded deploy
+            # can start position monitoring while the independent public-data
+            # pipeline is still running. The pipeline gate must continue to
+            # block a *new* start, but it must not hide the active engine from
+            # the private scheduler or make activation look unsuccessful.
+            state: dict[str, Any] | None = _response_data(
+                _http_json(
+                    "GET",
+                    self._trading_api_url("api/autotrade/state"),
+                    timeout_seconds=30,
                 )
-                if bool(state.get("is_engine_active")):
-                    self.runtime_status["last_autotrade"] = {
-                        "action": "already_active",
-                        "at": now.isoformat(timespec="seconds"),
-                        "engine_state": state.get("engine_state"),
-                    }
-                    return
+            )
+            if bool(state.get("is_engine_active")):
+                self.runtime_status["last_autotrade"] = {
+                    "action": "already_active",
+                    "at": now.isoformat(timespec="seconds"),
+                    "engine_state": state.get("engine_state"),
+                    "trading_data_ready": ready,
+                    "trading_data_readiness": reason,
+                }
+                return
             self._refresh_private_account(
                 now,
                 pipeline_ok=ready,
@@ -1433,8 +1438,6 @@ class LinuxAutotradeScheduler:
                     "account_refresh_action": account_refresh_action,
                 }
                 return
-            if state is None:
-                raise RuntimeError("private autotrade state is not ready")
             if now > end_at:
                 positions = state.get("positions") if isinstance(state.get("positions"), list) else []
                 pending_orders = state.get("pending_orders") if isinstance(state.get("pending_orders"), list) else []

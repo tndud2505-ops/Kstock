@@ -56,6 +56,9 @@ class _RestClient:
     def is_connected(self) -> bool:
         return self.connected
 
+    def get_account_numbers(self) -> list[str]:
+        return ["1234567890"] if self.connected else []
+
     def backend_status(self) -> dict:
         return {
             "provider": "kiwoom_rest",
@@ -129,6 +132,29 @@ class RestWebShellAccountContractTests(unittest.TestCase):
         }
 
         payload = service._external_gateway_account_auth_payload(refresh=False)
+
+        self.assertEqual(payload["auth_status"], "error")
+        self.assertTrue(payload["reconciliation_required"])
+        self.assertIn("reconciliation", str(payload["last_error"]).lower())
+
+    def test_rest_overview_is_not_ready_while_order_journal_needs_reconciliation(self) -> None:
+        service = self._service(_RestClient(reconciliation_required=True))
+        service._load_account_credentials = lambda: ("1234567890", "", "runtime")
+        service._snapshot_to_dict = lambda _snapshot: {
+            "account_no": "1234567890",
+            "deposit": 20_000_000,
+            "orderable_cash": 19_000_000,
+            "withdrawable_cash": 19_000_000,
+            "d2_estimated_cash": 19_000_000,
+            "total_eval_amount": 1_000_000,
+            "total_buy_amount": 1_000_000,
+            "total_pnl_amount": 0,
+        }
+        service._build_account_pipeline = lambda *_args, **_kwargs: {"ready": False}
+        service._next_step_from_account_pipeline = lambda _pipeline: None
+        service._invalidate_account_auth_cache = lambda: None
+
+        payload = service._build_account_overview_payload(snapshot=object(), persist=False)
 
         self.assertEqual(payload["auth_status"], "error")
         self.assertTrue(payload["reconciliation_required"])
