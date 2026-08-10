@@ -146,7 +146,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   </div>
                   {renderMobileExplanation ? (
                     <details className="mobile-result-explanation">
-                      <summary>판단 근거</summary>
+                      <summary>점수 구성</summary>
                       <div className="mobile-result-explanation-body">{renderMobileExplanation(row, normalized)}</div>
                     </details>
                   ) : null}

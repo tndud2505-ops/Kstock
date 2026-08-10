@@ -134,16 +134,20 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "동시 보유 포트폴리오",
             "종료 거래 단순 평균",
             "simulation-v2-range-summary",
-            "simulation-v2-range-presets",
             "simulation-v2-range-studio",
+            "simulation-v2-range-selector",
+            "simulation-v2-range-input",
+            "simulation-v2-range-calendar",
+            "aria-valuetext",
             "성과 산정 기준",
         ):
             self.assertIn(token, public_simulation_page)
         self.assertNotIn("기간 편집", public_simulation_page)
-        self.assertNotIn("simulation-v2-range-input", public_simulation_page)
+        self.assertNotIn("simulation-v2-range-presets", public_simulation_page)
+        self.assertNotIn("RANGE_PRESET_CONFIG", public_simulation_page)
+        self.assertEqual(public_simulation_page.count('type="date"'), 1)
         self.assertIn('const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";', public_simulation_page)
         self.assertIn('const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";', public_simulation_page)
-        self.assertIn("endIndex: dateOptions.length - 1", public_simulation_page)
         self.assertLess(
             public_simulation_page.index('className="simulation-v2-chart-shell"'),
             public_simulation_page.index('id="simulation-range-panel"'),
@@ -160,14 +164,22 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, operator_simulation_page)
         self.assertNotIn("구간 편집", public_simulation_page + operator_simulation_page)
 
-        for css_content in (public_global_css, operator_global_css):
-            for token in (
-                ".simulation-v2-chart-shell",
-                ".simulation-v2-range-summary",
-                ".simulation-v2-range-presets",
-                ".simulation-v2-range-studio",
-            ):
-                self.assertIn(token, css_content)
+        for token in (
+            ".simulation-v2-chart-shell",
+            ".simulation-v2-range-summary",
+            ".simulation-v2-range-selector",
+            ".simulation-v2-range-input",
+            ".simulation-v2-range-selection",
+            ".simulation-v2-range-studio",
+        ):
+            self.assertIn(token, public_global_css)
+        for token in (
+            ".simulation-v2-chart-shell",
+            ".simulation-v2-range-summary",
+            ".simulation-v2-range-presets",
+            ".simulation-v2-range-studio",
+        ):
+            self.assertIn(token, operator_global_css)
         self.assertIn(".simulation-v2-range-pill", operator_global_css)
 
     def test_simulation_score_weights_are_direct_only_and_use_the_rs_panel_rhythm(self) -> None:
@@ -1199,7 +1211,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'mobileVariant="decision"',
             "mobileRankOffset={pageStart}",
             "renderMobileTitleLink",
-            "판단 근거",
+            "점수 구성",
             'className="mobile-result-action"',
         ):
             self.assertIn(token, scanner_table + "\n" + scanner_overview + "\n" + scanner_page)
@@ -1239,8 +1251,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
 
         for token in (
-            'header: renderSortHeader("quality_score", "안정성/과열")',
-            'dataLabel: "안정성/과열"',
+            'header: renderSortHeader("quality_score", "가격·거래 안정성")',
+            'dataLabel: "가격·거래 안정성"',
             'function formatMetricParts(',
             'function qualityDetailRows(',
             'qualityScoreBreakdown(row, weights).items.map',
@@ -1249,7 +1261,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             '{ label: "14일 ATR(%)", value: row.atr, digits: 2 }',
             '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
             'stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null',
-            'label="안정성 점수 상세"',
+            'label="가격·거래 안정성 구성"',
         ):
             self.assertIn(token, scanner_page)
 
@@ -1266,8 +1278,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertIn("<summary>점수 상세</summary>", scanner_table)
-        self.assertIn('title={`종합 ${formatNumber(finalScore, 1)}`}', scanner_page)
-        self.assertIn('title={`안정성 ${formatNumber(qualityScore, 1)}`}', scanner_page)
+        self.assertIn('title={`비교점수 ${formatNumber(finalScore, 1)}`}', scanner_page)
+        self.assertIn('title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}', scanner_page)
+        self.assertIn("매수 신호·상승확률·수익 예측이 아닙니다.", scanner_page)
         self.assertIn(".mobile-result-explanation-body .scanner-score-detail", global_css)
 
     def test_public_ui_hides_untrusted_or_missing_display_values(self) -> None:
@@ -1366,8 +1379,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn('className="simulation-v2-kpi-rail"', public_simulation)
         self.assertNotIn('className="simulation-v2-kpi-note"', public_simulation)
         self.assertIn('className="simulation-v2-performance-summary"', public_simulation)
-        self.assertIn('className="simulation-v2-performance-primary"', public_simulation)
-        self.assertIn('className="simulation-v2-performance-secondary"', public_simulation)
+        self.assertIn('className="simulation-v2-performance-grid"', public_simulation)
+        self.assertNotIn('className="simulation-v2-performance-primary"', public_simulation)
+        self.assertNotIn('className="simulation-v2-performance-secondary"', public_simulation)
         self.assertIn('className="simulation-v2-performance-basis"', public_simulation)
 
         self.assertIn('@shared/components/InformationRail', local_simulation)

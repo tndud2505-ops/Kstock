@@ -1688,7 +1688,7 @@ const simulationGuideSteps = [
     id: 3,
     label: "기간 선택",
     title: "기간 선택",
-    description: "최근 1개월 또는 전체 기간을 고르거나 시작일과 종료일을 지정합니다.",
+    description: "양끝 슬라이더로 시작일과 종료일을 움직이고, 종료일 달력으로 끝 날짜를 정확히 지정합니다.",
     note: "선택한 기간은 성과, 곡선, 거래 내역에 함께 반영됩니다.",
   },
   {
@@ -1755,10 +1755,11 @@ function SimulationGuidePanel() {
 
           <section className={`simulation-guide-mock-section is-top ${activeStep === 3 ? "is-active" : ""}`}>
             <div className="simulation-guide-top-values">
-              <div><small>기간</small><strong>최근 1개월 · 전체 기간</strong></div>
+              <div><small>기간</small><strong>2026.07.09–2026.08.07</strong></div>
               <div><small>거래일</small><strong>21일</strong></div>
-              <div><small>시작일–종료일</small><strong>2026.07.09–2026.08.07</strong></div>
+              <div><small>종료일 달력</small><strong>2026.08.07</strong></div>
             </div>
+            <div className="simulation-guide-range-slider" aria-hidden="true"><span /></div>
           </section>
 
           <section className={`simulation-guide-mock-section is-trades ${activeStep === 4 ? "is-active" : ""}`}>
