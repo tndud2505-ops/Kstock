@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-07
+Last updated: 2026-08-10
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-10](2026-08-10.md): Recovered wrapped Kiwoom 8005 token failures
+  with a one-time retry for reads only, made account readiness semantic, folded
+  daily account preparation into the existing 08:20 premarket event, and
+  normalized the AWS engine with three positions, zero pending/today orders,
+  five healthy services, and all deployment brakes released.
 
 - [2026-08-07](2026-08-07.md): Stopped prior public-pipeline failures from
   overriding the explicit no-run-on-restart policy, added bounded Docker image
