@@ -104,6 +104,12 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                     "next_events": {
                         "post_close_pipeline": "2026-07-22T16:20:00+09:00",
                     },
+                    "last_partitioned_research": {
+                        "ok": True,
+                        "status": "complete",
+                        "selected_count": 1985,
+                        "orders_authorized": False,
+                    },
                 }
             ),
             encoding="utf-8",
@@ -246,6 +252,11 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertTrue(report["readiness"]["live_order_ready"])
         self.assertTrue(
             report["scheduler"]["public_pipeline_scheduler"]["heartbeat_fresh"]
+        )
+        self.assertEqual(
+            report["scheduler"]["public_pipeline_scheduler"]
+            ["last_partitioned_research"]["selected_count"],
+            1985,
         )
         self.assertTrue(report["autotrade"]["passive_live_ready"])
         self.assertTrue(

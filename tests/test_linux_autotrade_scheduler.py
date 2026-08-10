@@ -40,6 +40,16 @@ def _args(root: Path) -> Namespace:
         preclose_submit_deadline="15:15",
         pipeline_max_age_minutes=240.0,
         pipeline_retry_seconds=900,
+        partitioned_research_enabled=False,
+        partitioned_research_root=root.parent / "research",
+        partitioned_research_at="12:30",
+        partitioned_research_window_end="20:30",
+        partitioned_research_timeout_seconds=28800.0,
+        partitioned_research_min_available_mib=768.0,
+        partitioned_research_max_rss_mib=700.0,
+        partitioned_research_target_count=2000,
+        partitioned_research_partition_limit=625,
+        partitioned_research_window_sessions=63,
         autotrade_retry_seconds=120,
         poll_seconds=30,
         skip_deploy=True,
@@ -263,6 +273,186 @@ def _write_ready_pipeline(
 
 
 class LinuxAutotradeSchedulerTests(unittest.TestCase):
+    def test_partitioned_research_runs_once_in_sunday_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.partitioned_research_enabled = True
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            now = datetime(2026, 8, 16, 12, 30, tzinfo=KST)
+            result = {
+                "ok": True,
+                "status": "complete",
+                "receipt_id": "a" * 64,
+                "universe_count": 1985,
+                "orders_authorized": False,
+            }
+
+            with mock.patch.object(
+                scheduler,
+                "_run_partitioned_research_subprocess",
+                return_value=result,
+            ) as worker:
+                scheduler._partitioned_research_tick(now)
+                scheduler._partitioned_research_tick(now + timedelta(minutes=1))
+
+            worker.assert_called_once()
+            self.assertTrue(scheduler._partitioned_research_marker(now).is_file())
+            status = json.loads(
+                scheduler._partitioned_research_status_path().read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertTrue(status["ok"])
+            self.assertFalse(status["orders_authorized"])
+
+    def test_partitioned_research_does_not_run_outside_sunday_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.partitioned_research_enabled = True
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+
+            with mock.patch.object(
+                scheduler,
+                "_run_partitioned_research_subprocess",
+                side_effect=AssertionError("partitioned research must not run"),
+            ):
+                scheduler._partitioned_research_tick(
+                    datetime(2026, 8, 15, 12, 30, tzinfo=KST)
+                )
+                scheduler._partitioned_research_tick(
+                    datetime(2026, 8, 16, 20, 30, tzinfo=KST)
+                )
+
+    def test_partitioned_research_child_environment_strips_credentials(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {
+                "KIWOOM_REST_APP_KEY": "secret",
+                "CLOUDFLARE_API_TOKEN": "secret",
+                "AWS_SECRET_ACCESS_KEY": "secret",
+                "PATH": "test-path",
+            },
+            clear=True,
+        ):
+            environment = scheduler_module.LinuxAutotradeScheduler._partitioned_research_environment()
+
+        self.assertEqual(environment["PATH"], "test-path")
+        self.assertNotIn("KIWOOM_REST_APP_KEY", environment)
+        self.assertNotIn("CLOUDFLARE_API_TOKEN", environment)
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", environment)
+        self.assertEqual(environment["KIWOM_LINUX_AUTOTRADE_ENABLED"], "0")
+        self.assertEqual(environment["KIWOM_LONGTERM_CONFIRM_LIVE"], "0")
+
+    def test_partitioned_research_resource_preflight_fails_before_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            with mock.patch.object(
+                scheduler,
+                "_available_memory_mib",
+                return_value=400.0,
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                side_effect=AssertionError("worker must not launch"),
+            ):
+                result = scheduler._run_partitioned_research_subprocess(
+                    now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
+                    timeout_seconds=60,
+                )
+
+            self.assertEqual(result["status"], "resource_preflight_failed")
+            self.assertFalse(result["orders_authorized"])
+
+    def test_partitioned_research_launches_bounded_research_only_child(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            payload = {
+                "schema_version": "maximum-safe-partitioned-research-run-v1",
+                "status": "complete",
+                "research_only": True,
+                "live_apply_allowed": False,
+                "promotion_allowed": False,
+                "runtime_connected": False,
+                "orders_authorized": False,
+                "receipt_id": "a" * 64,
+                "universe_count": 1985,
+                "set_id": "b" * 64,
+                "selected_net_positive": False,
+                "promotion_blockers": ["selected_net_return_not_positive"],
+            }
+            process = mock.MagicMock()
+            process.communicate.return_value = (
+                "{\"progress\":true}\n" + json.dumps(payload),
+                "bounded diagnostic",
+            )
+            process.returncode = 0
+
+            with mock.patch.object(
+                scheduler,
+                "_available_memory_mib",
+                return_value=1024.0,
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ) as popen:
+                result = scheduler._run_partitioned_research_subprocess(
+                    now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
+                    timeout_seconds=60,
+                )
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["universe_count"], 1985)
+            self.assertFalse(result["orders_authorized"])
+            self.assertFalse(result["promotion_allowed"])
+            self.assertFalse(result["runtime_connected"])
+            command = popen.call_args.args[0]
+            self.assertIn("run_partitioned_research_pipeline.py", command[1])
+            self.assertIn("--target-count", command)
+            environment = popen.call_args.kwargs["env"]
+            self.assertEqual(environment["KIWOM_LINUX_AUTOTRADE_ENABLED"], "0")
+            self.assertFalse(scheduler._partitioned_research_lock().exists())
+
+    def test_partitioned_research_rejects_any_runtime_or_promotion_authority(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            payload = {
+                "schema_version": "maximum-safe-partitioned-research-run-v1",
+                "status": "complete",
+                "research_only": True,
+                "live_apply_allowed": False,
+                "promotion_allowed": True,
+                "runtime_connected": False,
+                "orders_authorized": False,
+            }
+            process = mock.MagicMock()
+            process.communicate.return_value = (json.dumps(payload), "")
+            process.returncode = 0
+            with mock.patch.object(
+                scheduler,
+                "_available_memory_mib",
+                return_value=1024.0,
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ):
+                result = scheduler._run_partitioned_research_subprocess(
+                    now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
+                    timeout_seconds=60,
+                )
+
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["status"], "invalid_worker_output")
+            self.assertFalse(result["orders_authorized"])
+
     def test_public_scheduler_reports_only_effective_embedded_autotrade_authority(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

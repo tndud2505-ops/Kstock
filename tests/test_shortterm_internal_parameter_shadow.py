@@ -48,17 +48,22 @@ def test_internal_shadow_candidate_geometry_is_bounded_and_exact() -> None:
     outer = shadow._outer_profiles(config)
     rs = shadow._rs_profiles(config, outer[0])
     quality = shadow._quality_profiles(config, rs[0])
+    pattern_coarse = shadow._pattern_coarse_profiles(config, quality[0])
+    pattern_pairwise = shadow._pattern_pairwise_profiles(config, pattern_coarse[0])
     final = shadow._final_cross_profiles(
         default_profile=default,
         outer_top=outer[:3],
         rs_top=rs[:3],
         quality_top=quality[:3],
+        pattern_top=pattern_pairwise[:2],
     )
 
     assert len(outer) == 37
     assert len(rs) == 10
     assert len(quality) == 231
-    assert len(final) <= 28
+    assert len(pattern_coarse) <= 16
+    assert 1 <= len(pattern_pairwise) <= 57
+    assert len(final) <= 17
     assert all(
         sum(
             profile["quality_parameters"][field]
@@ -106,7 +111,11 @@ def test_internal_shadow_report_cannot_be_promoted(monkeypatch: pytest.MonkeyPat
         lambda _base, profile, **_kwargs: _fake_result(profile),
     )
 
-    report = shadow.run_internal_shadow({}, window_sessions=63)
+    report = shadow.run_internal_shadow(
+        {},
+        window_sessions=63,
+        learn_pattern_components=True,
+    )
 
     assert report["status"] == "shadow_selected"
     assert report["live_apply_allowed"] is False
@@ -118,8 +127,25 @@ def test_internal_shadow_report_cannot_be_promoted(monkeypatch: pytest.MonkeyPat
         10,
         231,
     ]
-    assert report["stages"][3]["candidate_count"] <= 28
-    assert report["stages"][3]["stage"] == "exact_cross_replay"
+    assert report["stages"][3]["stage"] == "pattern_components_coarse"
+    assert report["stages"][3]["candidate_count"] <= 16
+    assert report["stages"][4]["stage"] == "pattern_components_pairwise"
+    assert report["stages"][4]["candidate_count"] <= 57
+    assert report["stages"][5]["candidate_count"] <= 17
+    assert report["stages"][5]["stage"] == "exact_cross_replay"
+    assert report["search_contract"]["pattern_component_weights_learned"] is True
+    assert report["search_contract"]["pattern_component_axes"] == [
+        "slope20",
+        "slope60",
+        "gap20",
+        "gap60",
+        "pullback",
+        "rebound",
+        "atr",
+        "volume",
+    ]
+    assert report["search_contract"]["pattern_adjustments_learned"] is False
+    assert report["search_contract"]["pattern_ranges_learned"] is False
     assert report["selected_net_positive"] is True
     assert "gross_portfolio" not in report["stages"][0]["winner_result"]
     assert report["artifact_fingerprint"] == canonical_fingerprint(

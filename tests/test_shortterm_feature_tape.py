@@ -12,6 +12,11 @@ from domains.recommendation.shortterm_feature_tape import (
     read_feature_tape_manifest,
     write_feature_tape,
 )
+from domains.recommendation.shortterm_feature_tape_set import (
+    iter_feature_tape_set_rows,
+    read_feature_tape_set_manifest,
+    write_feature_tape_set_manifest,
+)
 
 
 def _fingerprint(codes: list[str]) -> str:
@@ -524,3 +529,235 @@ def test_feature_tape_rejects_simulation_meta_identity_and_count_mismatch(
             sessions=sessions,
             rows=[_row(session=sessions[0], code=codes[0])],
         )
+
+
+def _write_tape_set_fixture(
+    root: Path,
+    *,
+    codes: list[str],
+    sessions: list[str],
+    groups: list[list[str]],
+) -> dict:
+    partitions_root = root / "partitions"
+    partitions_root.mkdir(parents=True)
+    partition_roots: list[Path] = []
+    for index, group in enumerate(groups):
+        destination = partitions_root / f"part-{index:04d}"
+        write_feature_tape(
+            destination,
+            base_identity=_identity(group),
+            simulation_meta=_simulation_meta(group, sessions),
+            codes=group,
+            symbol_meta=_meta(group),
+            sessions=sessions,
+            rows=(
+                _row(session=session, code=code)
+                for session in sessions
+                for code in group
+            ),
+            block_session_count=1,
+        )
+        partition_roots.append(destination)
+    return write_feature_tape_set_manifest(
+        root / "manifest.json",
+        partition_roots=partition_roots,
+        global_base_identity=_identity(codes),
+        global_simulation_meta=_simulation_meta(codes, sessions),
+        global_symbol_meta=_meta(codes),
+    )
+
+
+def test_feature_tape_set_merges_partitions_before_global_evaluation(
+    tmp_path: Path,
+) -> None:
+    codes = [f"{index:06d}" for index in range(1, 7)]
+    sessions = ["20260102", "20260105"]
+    first_root = tmp_path / "first"
+    second_root = tmp_path / "second"
+    first = _write_tape_set_fixture(
+        first_root,
+        codes=codes,
+        sessions=sessions,
+        groups=[codes[:3], codes[3:]],
+    )
+    second = _write_tape_set_fixture(
+        second_root,
+        codes=codes,
+        sessions=sessions,
+        groups=[codes[:2], codes[2:4], codes[4:]],
+    )
+
+    expected_keys = [(session, code) for session in sessions for code in codes]
+    assert [
+        (row["session"], row["code"])
+        for row in iter_feature_tape_set_rows(first_root / "manifest.json")
+    ] == expected_keys
+    assert [
+        (row["session"], row["code"])
+        for row in iter_feature_tape_set_rows(second_root / "manifest.json")
+    ] == expected_keys
+    assert first["global_data_fingerprint"] == second["global_data_fingerprint"]
+    assert first["set_id"] != second["set_id"]
+    assert first["partition_semantics"] == (
+        "storage_only_global_session_reducer_required"
+    )
+    assert first["research_only"] is True
+    assert first["live_authority"] is False
+    assert first["activation_allowed"] is False
+    assert read_feature_tape_set_manifest(
+        first_root / "manifest.json",
+        expected_set_id=first["set_id"],
+    ) == first
+    with pytest.raises(ValueError, match="expected identity mismatch"):
+        read_feature_tape_set_manifest(
+            first_root / "manifest.json",
+            expected_set_id="f" * 64,
+        )
+
+
+def test_feature_tape_set_rejects_overlap_and_child_corruption(tmp_path: Path) -> None:
+    codes = ["000001", "000002"]
+    sessions = ["20260102"]
+    overlap_root = tmp_path / "overlap"
+    partitions_root = overlap_root / "partitions"
+    partitions_root.mkdir(parents=True)
+    partition_roots: list[Path] = []
+    for index in range(2):
+        destination = partitions_root / f"part-{index:04d}"
+        write_feature_tape(
+            destination,
+            base_identity=_identity(codes),
+            simulation_meta=_simulation_meta(codes, sessions),
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=sessions,
+            rows=(_row(session=sessions[0], code=code) for code in codes),
+        )
+        partition_roots.append(destination)
+    with pytest.raises(ValueError, match="overlaps"):
+        write_feature_tape_set_manifest(
+            overlap_root / "manifest.json",
+            partition_roots=partition_roots,
+            global_base_identity=_identity(codes),
+            global_simulation_meta=_simulation_meta(codes, sessions),
+            global_symbol_meta=_meta(codes),
+        )
+
+    metadata_root = tmp_path / "metadata-mismatch"
+    metadata_partitions = metadata_root / "partitions"
+    metadata_partitions.mkdir(parents=True)
+    metadata_child = metadata_partitions / "part-0000"
+    write_feature_tape(
+        metadata_child,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, sessions),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=sessions,
+        rows=(_row(session=sessions[0], code=code) for code in codes),
+    )
+    mismatched_meta = _meta(codes)
+    mismatched_meta[0]["rs_score"] = 0
+    with pytest.raises(ValueError, match="global symbol metadata mismatch"):
+        write_feature_tape_set_manifest(
+            metadata_root / "manifest.json",
+            partition_roots=[metadata_child],
+            global_base_identity=_identity(codes),
+            global_simulation_meta=_simulation_meta(codes, sessions),
+            global_symbol_meta=mismatched_meta,
+        )
+
+    valid_root = tmp_path / "valid"
+    manifest = _write_tape_set_fixture(
+        valid_root,
+        codes=codes,
+        sessions=sessions,
+        groups=[[codes[0]], [codes[1]]],
+    )
+    child_block = valid_root / manifest["partitions"][0]["path"] / "blocks" / "block-0000.bin.gz"
+    payload = bytearray(child_block.read_bytes())
+    payload[-1] ^= 0x01
+    child_block.write_bytes(payload)
+    with pytest.raises(ValueError, match="compressed block mismatch"):
+        list(iter_feature_tape_set_rows(valid_root / "manifest.json"))
+
+
+def test_feature_tape_set_rejects_invalid_global_identity_and_meta(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    sessions = ["20260102"]
+
+    def child(root: Path) -> Path:
+        destination = root / "partitions" / "part-0000"
+        destination.parent.mkdir(parents=True)
+        write_feature_tape(
+            destination,
+            base_identity=_identity(codes),
+            simulation_meta=_simulation_meta(codes, sessions),
+            codes=codes,
+            symbol_meta=_meta(codes),
+            sessions=sessions,
+            rows=[_row(session=sessions[0], code=codes[0])],
+        )
+        return destination
+
+    identity_root = tmp_path / "invalid-identity"
+    invalid_identity = _identity(codes)
+    invalid_identity["base_id"] = "not-a-hash"
+    with pytest.raises(ValueError, match="base identity base_id is invalid"):
+        write_feature_tape_set_manifest(
+            identity_root / "manifest.json",
+            partition_roots=[child(identity_root)],
+            global_base_identity=invalid_identity,
+            global_simulation_meta=_simulation_meta(codes, sessions),
+            global_symbol_meta=_meta(codes),
+        )
+
+    meta_root = tmp_path / "invalid-meta"
+    invalid_meta = _simulation_meta(codes, sessions)
+    invalid_meta["rs_component_coverage_ratio"] = 0.5
+    with pytest.raises(ValueError, match="coverage ratio is inconsistent"):
+        write_feature_tape_set_manifest(
+            meta_root / "manifest.json",
+            partition_roots=[child(meta_root)],
+            global_base_identity=_identity(codes),
+            global_simulation_meta=invalid_meta,
+            global_symbol_meta=_meta(codes),
+        )
+
+    valid_root = tmp_path / "resigned-invalid"
+    manifest = _write_tape_set_fixture(
+        valid_root,
+        codes=codes,
+        sessions=sessions,
+        groups=[codes],
+    )
+    manifest["global_base_identity"]["base_id"] = "not-a-hash"
+    body = {
+        key: value
+        for key, value in manifest.items()
+        if key not in {"manifest_identity_payload", "set_id"}
+    }
+    identity_payload = json.dumps(
+        body,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    manifest["manifest_identity_payload"] = identity_payload
+    manifest["set_id"] = hashlib.sha256(identity_payload.encode("utf-8")).hexdigest()
+    (valid_root / "manifest.json").write_text(
+        json.dumps(
+            manifest,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="global contract is invalid"):
+        read_feature_tape_set_manifest(valid_root / "manifest.json")

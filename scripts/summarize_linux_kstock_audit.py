@@ -29,6 +29,9 @@ def summarize(report: Mapping[str, Any]) -> list[str]:
     monitoring = _mapping(report.get("position_monitoring"))
     longterm = _mapping(report.get("longterm"))
     evidence = _mapping(report.get("trade_evidence"))
+    scheduler = _mapping(report.get("scheduler"))
+    public_scheduler = _mapping(scheduler.get("public_pipeline_scheduler"))
+    partitioned_research = _mapping(public_scheduler.get("last_partitioned_research"))
     critical = [str(item) for item in report.get("critical_failures", []) if str(item).strip()]
     warnings = [str(item) for item in report.get("warnings", []) if str(item).strip()]
 
@@ -51,6 +54,19 @@ def summarize(report: Mapping[str, Any]) -> list[str]:
         lines.append("critical=" + ",".join(critical))
     if warnings:
         lines.append("warnings=" + ",".join(warnings))
+    if partitioned_research:
+        research_symbols = partitioned_research.get(
+            "universe_count",
+            partitioned_research.get("selected_count", "unknown"),
+        )
+        lines.append(
+            "partitioned-research "
+            f"ok={_boolean(partitioned_research.get('ok'))} "
+            f"status={_text(partitioned_research.get('status'))} "
+            f"symbols={research_symbols} "
+            "orders-authorized="
+            f"{_boolean(partitioned_research.get('orders_authorized'))}"
+        )
     return lines
 
 
