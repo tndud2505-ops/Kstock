@@ -89,6 +89,7 @@ from domains.strategy_parameters.runtime_profile import (
 )
 from domains.universe.tradable_core import (
     TRADABLE_CORE_ID,
+    load_tradable_core_reference_rows,
     load_tradable_core_rows,
     resolve_tradable_core_reference_path,
 )
@@ -6973,10 +6974,21 @@ def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
 
 def _load_longterm_universe_source_payload() -> Any:
     """Load the shared tradable core from one aligned membership and metadata set."""
-    rows = load_tradable_core_rows(
-        snapshot_path=_ROOT / "public-web" / "public" / "data" / "scan-snapshot.json",
-        reference_path=resolve_tradable_core_reference_path(project_root=_ROOT),
-    )
+    reference_path = resolve_tradable_core_reference_path(project_root=_ROOT)
+    try:
+        reference_payload = _load_json_file_or_default(reference_path, {})
+    except (OSError, ValueError, TypeError):
+        reference_payload = {}
+    if (
+        isinstance(reference_payload, dict)
+        and reference_payload.get("schema_version") == "active-tradable-core-universe-v2"
+    ):
+        rows = load_tradable_core_reference_rows(reference_path)
+    else:
+        rows = load_tradable_core_rows(
+            snapshot_path=_ROOT / "public-web" / "public" / "data" / "scan-snapshot.json",
+            reference_path=reference_path,
+        )
     fingerprint = hashlib.sha256(
         "\n".join(str(item["code"]) for item in rows).encode("ascii")
     ).hexdigest()

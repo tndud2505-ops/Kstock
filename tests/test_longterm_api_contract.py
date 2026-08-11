@@ -21,6 +21,39 @@ _API_SERVER_SPEC.loader.exec_module(api_server)
 
 
 class LongTermApiContractTest(unittest.TestCase):
+    def test_longterm_source_uses_sealed_active_universe_rows(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            active_path = Path(temp_dir) / "current.json"
+            active_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "active-tradable-core-universe-v2",
+                        "rows": [{"code": "000001", "name": "one"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rows = [{"code": "000001", "name": "one", "group_key": "other"}]
+            with (
+                mock.patch.object(
+                    api_server,
+                    "resolve_tradable_core_reference_path",
+                    return_value=active_path,
+                ),
+                mock.patch.object(
+                    api_server,
+                    "load_tradable_core_reference_rows",
+                    return_value=rows,
+                ) as load_active_rows,
+                mock.patch.object(api_server, "load_tradable_core_rows") as load_snapshot_rows,
+            ):
+                payload = api_server._load_longterm_universe_source_payload()
+
+        load_active_rows.assert_called_once_with(active_path)
+        load_snapshot_rows.assert_not_called()
+        self.assertEqual(payload["items"], rows)
+        self.assertEqual(payload["common_universe_count"], 1)
+
     def test_longterm_common_rows_keep_fresh_short_and_loan_risk_overlay(self) -> None:
         payload = {
             "generated_at": "2026-07-28T16:30:00+09:00",
