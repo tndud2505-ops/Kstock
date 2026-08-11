@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from scripts import refresh_public_scan_partitioned_via_rest as partitioned_scan
 from storage.snapshot_store import load_snapshot_json, save_snapshot_json
 from scripts.refresh_public_scan_partitioned_via_rest import (
     merge_partition_snapshots,
@@ -51,6 +53,50 @@ def test_live_scan_partitions_keep_groups_intact() -> None:
     assert [len(partition) for partition in partitions] == [3, 2]
     assert by_code["000001"] == by_code["000002"]
     assert by_code["000004"] == by_code["000005"]
+
+
+def test_partitioned_scan_creates_daily_report_parent_before_children(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = [
+        {"code": "000001", "name": "1", "group_key": "a"},
+        {"code": "000002", "name": "2", "group_key": "b"},
+    ]
+    monkeypatch.setattr(
+        partitioned_scan,
+        "load_tradable_core_reference_rows",
+        lambda _path: rows,
+    )
+
+    child_paths: list[Path] = []
+
+    def fake_run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        child_path = Path(command[command.index("--output-snapshot") + 1])
+        child_path.write_text("{}\n", encoding="utf-8")
+        child_paths.append(child_path)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(partitioned_scan.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        partitioned_scan,
+        "merge_partition_snapshots",
+        lambda paths, **_kwargs: {"ok": True, "child_count": len(paths)},
+    )
+
+    report = tmp_path / "reports" / "daily.json"
+    result = partitioned_scan.run_partitioned_scan(
+        env_file=tmp_path / "market.env",
+        universe_path=tmp_path / "universe.json",
+        expected_count=2,
+        partition_limit=1,
+        output_path=tmp_path / "output" / "latest_scan.json",
+        daily_refresh_report=report,
+        progress_every=1,
+    )
+
+    assert report.parent.is_dir()
+    assert len(child_paths) == 2
+    assert result == {"ok": True, "child_count": 2}
 
 
 def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None:
