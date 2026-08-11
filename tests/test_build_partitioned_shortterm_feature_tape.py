@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import shutil
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 import pytest
+import domains.universe.active_universe as active_universe_module
 
 from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
@@ -13,6 +18,10 @@ from domains.recommendation.shortterm_feature_tape_set import (
 )
 from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
+from domains.universe.active_universe import (
+    build_active_universe_candidate,
+    materialize_active_universe,
+)
 from domains.universe.shadow_universe import (
     EXCLUSION_FLAGS,
     OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
@@ -24,6 +33,11 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     build_partitioned_shortterm_feature_tape,
     partition_symbol_metadata_by_group,
 )
+from scripts.package_public_feature_tape_set import package_public_feature_tape_set
+from scripts.prepare_live_partitioned_feature_tape import (
+    prepare_live_partitioned_feature_tape,
+)
+from scripts.verify_public_data_quality import _validate_simulation_feature_tape_set
 
 
 def _canonical_hash(value: object) -> str:
@@ -230,3 +244,208 @@ def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
         for row in rows:
             previous = group_to_partition.setdefault(row["group_key"], partition_index)
             assert previous == partition_index
+
+
+def test_live_preparation_packages_one_global_set_without_order_authority(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-partitioned-simulation",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = tmp_path / "active-universe"
+    materialize_active_universe(
+        candidate,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    daily_root = tmp_path / "daily"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+
+    descriptor_path = tmp_path / "cache" / "descriptor.json"
+    result = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+
+    assert result["universe_count"] == 4
+    assert result["partition_count"] == 2
+    assert result["orders_authorized"] is False
+    assert descriptor["universe_count"] == 4
+    assert descriptor["membership_fingerprint"] == candidate["membership_fingerprint"]
+    assert descriptor["partition_semantics"] == "storage_only_global_session_reducer_required"
+    assert descriptor["orders_authorized"] is False
+    assert len(descriptor["objects"]) > 2
+    first_public_path = Path(descriptor["objects"][0]["path"])
+    assert first_public_path.parts[0] == "data"
+    assert (tmp_path / "p" / Path(*first_public_path.parts[1:])).is_file()
+
+    quality = _validate_simulation_feature_tape_set(
+        tmp_path / "p",
+        {"simulation_feature_tape_set": descriptor},
+        {
+            "meta": {
+                "universe_count": 4,
+                "membership_fingerprint": candidate["membership_fingerprint"],
+            }
+        },
+        expected_codes=set(shadow["codes"]),
+    )
+    assert quality["symbol_count"] == 4
+    assert quality["partition_count"] == 2
+
+    repeated = package_public_feature_tape_set(
+        source_root=Path(result["tape_root"]),
+        public_data_root=tmp_path / "p",
+        active_universe_path=active_root / "current.json",
+        descriptor_path=descriptor_path,
+    )
+    assert repeated == descriptor
+
+
+def test_typescript_loader_merges_packaged_partitions_before_simulation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not shutil.which("node"):
+        pytest.skip("node is unavailable")
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-typescript-partitioned-simulation",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = tmp_path / "a"
+    materialize_active_universe(
+        candidate,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    daily_root = tmp_path / "d"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    descriptor_path = tmp_path / "c" / "descriptor.json"
+    prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    payloads = {
+        "/data/manifest.json": base64.b64encode(
+            json.dumps({"simulation_feature_tape_set": descriptor}).encode("utf-8")
+        ).decode("ascii")
+    }
+    for row in descriptor["objects"]:
+        relative = Path(row["path"])
+        source = tmp_path / "p" / Path(*relative.parts[1:])
+        payloads[f"/{row['path']}"] = base64.b64encode(source.read_bytes()).decode("ascii")
+
+    public_web = Path(__file__).resolve().parents[1] / "public-web"
+    output = tmp_path / "compiled"
+    compile_result = subprocess.run(
+        [
+            "node",
+            str(public_web / "node_modules" / "typescript" / "bin" / "tsc"),
+            "-p",
+            str(public_web / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=public_web,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
+    loader_path = next(output.rglob("staticFeatureTapeSet.js"))
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const decode = (value) => Uint8Array.from(Buffer.from(value, 'base64'));
+globalThis.fetch = async (request) => {
+  const path = String(request);
+  const payload = input.payloads[path];
+  return payload
+    ? new Response(decode(payload), { status: 200 })
+    : new Response('missing', { status: 404 });
+};
+const api = await import(process.argv[1]);
+const source = await api.fetchStaticShorttermFeatureTapeSet();
+if (!source) throw new Error('source missing');
+const block = await source.provider.readBlock(source.provider.metadata.blocks.length - 1);
+process.stdout.write(JSON.stringify({
+  identity: source.identity,
+  runtimeConnected: source.runtimeConnected,
+  partitionCount: source.provider.partitionCount,
+  universeCount: source.provider.metadata.symbol_meta.length,
+  rowCodes: [...new Set(block.rows.map((row) => row.code))].sort(),
+}));
+"""
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", script, loader_path.as_uri()],
+        cwd=public_web,
+        input=json.dumps({"payloads": payloads}),
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    observed = json.loads(run.stdout)
+    assert observed == {
+        "identity": descriptor["set_id"],
+        "runtimeConnected": False,
+        "partitionCount": 2,
+        "universeCount": 4,
+        "rowCodes": shadow["codes"],
+    }

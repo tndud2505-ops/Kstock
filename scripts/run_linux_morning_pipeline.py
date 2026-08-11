@@ -631,7 +631,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "rest_scan_core",
         "rest_anomaly_core",
         "longterm_research",
-        "public_simulation_replay_cache",
+        (
+            "public_partitioned_feature_tape"
+            if source_scan_count > 1_000
+            else "public_simulation_replay_cache"
+        ),
         "public_static_export",
     ]
 
@@ -790,7 +794,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     source_quality = ("public_source_quality", quality_command(public_data_root, expected_scan_count))
     commands = (
-        [receipt_source_verify, replay_packaging, source_quality]
+        [
+            receipt_source_verify,
+            *([replay_packaging] if source_scan_count <= 1_000 else []),
+            source_quality,
+        ]
         if args.reuse_current_cache
         else list(initial_collection_commands)
     )
@@ -1001,14 +1009,33 @@ def run_pipeline(args: argparse.Namespace) -> int:
                         ],
                     ),
                     (
-                        "public_simulation_replay_cache",
-                        [
-                            python,
-                            script("export_public_pages_static_snapshots.py"),
-                            "--project-root",
-                            str(project_root),
-                            "--prepare-simulation-replay-cache-only",
-                        ],
+                        (
+                            "public_partitioned_feature_tape"
+                            if expected_scan_count > 1_000
+                            else "public_simulation_replay_cache"
+                        ),
+                        (
+                            [
+                                python,
+                                script("prepare_live_partitioned_feature_tape.py"),
+                                "--active-universe",
+                                str(active_universe_path),
+                                "--daily-cache-root",
+                                str(project_root / "cache" / "daily"),
+                                "--public-data-root",
+                                str(public_data_root),
+                                "--partition-limit",
+                                "625",
+                            ]
+                            if expected_scan_count > 1_000
+                            else [
+                                python,
+                                script("export_public_pages_static_snapshots.py"),
+                                "--project-root",
+                                str(project_root),
+                                "--prepare-simulation-replay-cache-only",
+                            ]
+                        ),
                     ),
                     (
                         "public_static_export",

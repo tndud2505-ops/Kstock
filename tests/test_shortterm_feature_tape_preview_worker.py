@@ -399,7 +399,7 @@ def test_preview_client_settles_initialization_race_and_supersession(tmp_path: P
     }
 
 
-def test_preview_worker_surface_is_additive_and_page_disconnected() -> None:
+def test_partitioned_public_simulation_uses_preview_worker_without_order_authority() -> None:
     worker_source = (
         PUBLIC_WEB / "src" / "simulation" / "shorttermSimulation.worker.ts"
     ).read_text(encoding="utf-8")
@@ -415,4 +415,6 @@ def test_preview_worker_surface_is_additive_and_page_disconnected() -> None:
     assert "queuedPreviewRequest" in worker_source
     assert "summarizeStaticShorttermSimulation" in client_source
     assert "summarizePreviewShorttermSimulation" in client_source
-    assert "summarizePreviewShorttermSimulation" not in page_source
+    assert "summarizePreviewShorttermSimulation" in page_source
+    assert "fetchStaticShorttermFeatureTapeSet" in page_source
+    assert "staticFeatureTapePreview" not in page_source

@@ -303,16 +303,21 @@ def materialize_active_universe(
     if source_shadow is not None:
         from domains.universe.shadow_universe import verify_shadow_universe
 
+        source_fingerprint = str(source_shadow.get("artifact_fingerprint") or "")
         verified_shadow = verify_shadow_universe(source_shadow)
-        source_fingerprint = str(verified_shadow.get("artifact_fingerprint") or "")
-        if source_fingerprint != verified["source_shadow_artifact_fingerprint"]:
+        if (
+            not _SHA256.fullmatch(source_fingerprint)
+            or source_fingerprint != verified["source_shadow_artifact_fingerprint"]
+        ):
             raise ValueError("active universe source shadow fingerprint mismatch")
         sources = root / "sources"
         sources.mkdir(exist_ok=True)
         if _is_link_or_reparse(sources):
             raise ValueError("active universe sources root must not be a link or reparse")
         source_shadow_path = sources / f"{source_fingerprint}.json"
-        source_raw = _canonical_bytes(verified_shadow) + b"\n"
+        source_raw = _canonical_bytes(
+            {**verified_shadow, "artifact_fingerprint": source_fingerprint}
+        ) + b"\n"
         if source_shadow_path.exists():
             if _is_link_or_reparse(source_shadow_path) or source_shadow_path.read_bytes() != source_raw:
                 raise ValueError("active universe immutable source shadow conflicts")

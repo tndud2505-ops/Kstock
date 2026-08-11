@@ -84,11 +84,23 @@ def _manifest_descriptors(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]
         descriptors[public_path] = _descriptor(raw.get("path"), raw.get("bytes"), raw.get("sha256"))
 
     replay = manifest.get("simulation_replay")
-    if not isinstance(replay, dict):
-        raise RuntimeError("deployed manifest does not publish simulation_replay")
-    replay_descriptor = _descriptor(replay.get("path"), replay.get("bytes"), replay.get("sha256"))
-    if descriptors.get(replay_descriptor["path"]) != replay_descriptor:
-        raise RuntimeError("simulation replay descriptor is not covered by artifact_hashes")
+    feature_set = manifest.get("simulation_feature_tape_set")
+    if isinstance(replay, dict) and feature_set is None:
+        replay_descriptor = _descriptor(replay.get("path"), replay.get("bytes"), replay.get("sha256"))
+        if descriptors.get(replay_descriptor["path"]) != replay_descriptor:
+            raise RuntimeError("simulation replay descriptor is not covered by artifact_hashes")
+    elif isinstance(feature_set, dict) and replay is None:
+        objects = feature_set.get("objects")
+        if not isinstance(objects, list) or not objects:
+            raise RuntimeError("deployed feature-tape set inventory is empty")
+        for row in objects:
+            if not isinstance(row, dict):
+                raise RuntimeError("deployed feature-tape set object is invalid")
+            item = _descriptor(row.get("path"), row.get("bytes"), row.get("sha256"))
+            if descriptors.get(item["path"]) != item:
+                raise RuntimeError("feature-tape object is not covered by artifact_hashes")
+    else:
+        raise RuntimeError("deployed manifest simulation delivery is ambiguous")
 
     stock_exports = manifest.get("stock_exports")
     if not isinstance(stock_exports, list) or not stock_exports:
@@ -186,7 +198,10 @@ def sync_bundle(
             "scanner_as_of": (manifest.get("data_as_of") or {}).get("scanner"),
             "universe_count": manifest.get("common_universe_count"),
             "artifact_count": len(descriptors),
-            "simulation_base_id": (manifest.get("simulation_replay") or {}).get("base_id"),
+            "simulation_base_id": (
+                (manifest.get("simulation_replay") or {}).get("base_id")
+                or (manifest.get("simulation_feature_tape_set") or {}).get("set_id")
+            ),
             "quality": quality,
         }
     finally:

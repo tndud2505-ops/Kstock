@@ -20,6 +20,11 @@ from pathlib import Path
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
+from domains.recommendation.shortterm_feature_tape_set import (
+    iter_feature_tape_set_rows,
+    read_feature_tape_set_manifest,
+)
+
 
 CODE_RE = re.compile(r"^[0-9]{6}$")
 KST = ZoneInfo("Asia/Seoul")
@@ -867,6 +872,98 @@ def _validate_simulation_replay_base(
     }
 
 
+def _validate_simulation_feature_tape_set(
+    data_root: Path,
+    manifest: Any,
+    summary: Any,
+    *,
+    expected_codes: set[str],
+) -> dict[str, Any]:
+    descriptor = manifest.get("simulation_feature_tape_set") if isinstance(manifest, dict) else None
+    if not isinstance(descriptor, dict):
+        raise QualityError("manifest simulation_feature_tape_set is missing")
+    body = dict(descriptor)
+    descriptor_id = str(body.pop("descriptor_id", ""))
+    if (
+        descriptor.get("schema_version") != "public-shortterm-feature-tape-set-v1"
+        or descriptor.get("delivery") != "pages-feature-tape-set-v1"
+        or descriptor.get("public_simulation_only") is not True
+        or descriptor.get("orders_authorized") is not False
+        or descriptor.get("partition_semantics")
+        != "storage_only_global_session_reducer_required"
+        or descriptor_id
+        != hashlib.sha256(
+            json.dumps(
+                body,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+    ):
+        raise QualityError("simulation feature-tape descriptor identity mismatch")
+    objects = descriptor.get("objects")
+    if not isinstance(objects, list) or not objects:
+        raise QualityError("simulation feature-tape object inventory is missing")
+    observed_paths: set[str] = set()
+    set_manifest_path: Path | None = None
+    for row in objects:
+        if not isinstance(row, dict):
+            raise QualityError("simulation feature-tape object is invalid")
+        public_path = str(row.get("path") or "")
+        if (
+            not public_path.startswith("data/simulation/feature-tape-sets/")
+            or public_path in observed_paths
+        ):
+            raise QualityError("simulation feature-tape object path is invalid")
+        observed_paths.add(public_path)
+        path = _validate_artifact_descriptor(data_root, row)
+        if row.get("relative_path") == "manifest.json":
+            set_manifest_path = path
+    if set_manifest_path is None:
+        raise QualityError("simulation feature-tape set manifest is missing")
+    try:
+        set_manifest = read_feature_tape_set_manifest(
+            set_manifest_path,
+            expected_set_id=str(descriptor.get("set_id") or ""),
+        )
+        replay_row_count = 0
+        replay_codes: set[str] = set()
+        for row in iter_feature_tape_set_rows(set_manifest_path):
+            replay_row_count += 1
+            replay_codes.add(str(row.get("code") or ""))
+    except ValueError as exc:
+        raise QualityError("simulation feature-tape set verification failed") from exc
+    expected_membership = hashlib.sha256(
+        "\n".join(sorted(expected_codes)).encode("ascii")
+    ).hexdigest()
+    summary_meta = summary.get("meta") if isinstance(summary, dict) else None
+    if (
+        replay_codes != expected_codes
+        or replay_row_count != int(set_manifest.get("row_count") or -1)
+        or int(descriptor.get("universe_count") or 0) != len(expected_codes)
+        or int(set_manifest.get("universe_count") or 0) != len(expected_codes)
+        or descriptor.get("membership_fingerprint") != expected_membership
+        or set_manifest.get("ordered_codes_sha256") != expected_membership
+        or int(descriptor.get("partition_count") or 0)
+        != len(set_manifest.get("partitions") or [])
+        or not isinstance(summary_meta, dict)
+        or int(summary_meta.get("universe_count") or 0) != len(expected_codes)
+        or summary_meta.get("membership_fingerprint") != expected_membership
+    ):
+        raise QualityError("simulation feature-tape set does not match the public universe")
+    return {
+        "path": str(set_manifest_path),
+        "set_id": set_manifest["set_id"],
+        "encoding": "partitioned_binary_gzip",
+        "symbol_count": len(replay_codes),
+        "replay_row_count": replay_row_count,
+        "partition_count": len(set_manifest["partitions"]),
+        "object_count": len(objects),
+    }
+
+
 def _validate_candidate_weight_policy(
     payload: Any,
     *,
@@ -1362,12 +1459,26 @@ def validate_public_data(
     manifest_path = data_root / "manifest.json"
     if manifest_path.is_file():
         manifest = _load_json(manifest_path)
-        simulation_replay = _validate_simulation_replay_base(
-            data_root,
-            manifest,
-            simulation_summary,
-            expected_codes=set(codes),
-        )
+        feature_objects: set[str] = set()
+        if isinstance(manifest.get("simulation_feature_tape_set"), dict):
+            simulation_replay = _validate_simulation_feature_tape_set(
+                data_root,
+                manifest,
+                simulation_summary,
+                expected_codes=set(codes),
+            )
+            feature_objects = {
+                str(row.get("path") or "")
+                for row in manifest["simulation_feature_tape_set"].get("objects") or []
+                if isinstance(row, dict)
+            }
+        else:
+            simulation_replay = _validate_simulation_replay_base(
+                data_root,
+                manifest,
+                simulation_summary,
+                expected_codes=set(codes),
+            )
         simulation_delivery = {
             "mode": "browser_worker_replay",
             "raw_replay_published": True,
@@ -1386,7 +1497,10 @@ def validate_public_data(
             "data/longterm-taxonomy.json",
             "data/longterm-theme-map.json",
             "data/longterm-evidence.json",
-            str((manifest.get("simulation_replay") or {}).get("path") or ""),
+            *(
+                feature_objects
+                or {str((manifest.get("simulation_replay") or {}).get("path") or "")}
+            ),
         }
         if set(artifact_hashes) != expected_hashed_artifacts:
             raise QualityError("manifest artifact_hashes inventory mismatch")
