@@ -9091,6 +9091,133 @@ class WebShellService:
         gateway_session_id: str | None = None,
         **_: Any,
     ) -> dict[str, Any]:
+        if bool(getattr(getattr(self, "client", None), "kiwoom_rest_execution_adapter", False)):
+            normalized_side = str(side or "").strip().upper()
+            normalized_code = str(code or "").strip().upper()
+            if normalized_code.startswith("A") and len(normalized_code) >= 7:
+                normalized_code = normalized_code[1:]
+            normalized_code = normalized_code[-6:] if len(normalized_code) >= 6 else normalized_code
+            normalized_qty = int(qty or 0)
+            normalized_price_type = str(price_type or "").strip().lower()
+            normalized_idempotency_key = str(idempotency_key or "").strip()
+            blockers: list[str] = []
+            if normalized_side != "SELL":
+                blockers.append("REST operator order submission permits full-position SELL only")
+            if not re.fullmatch(r"\d{6}", normalized_code):
+                blockers.append("a six-digit code is required")
+            if normalized_qty <= 0:
+                blockers.append("qty must be positive")
+            if normalized_price_type != "market" or limit_price not in {None, 0, 0.0}:
+                blockers.append("REST operator liquidation requires a zero-price market SELL")
+            if str(strategy_ref or "").strip() != "operator-liquidation":
+                blockers.append("strategy_ref must be operator-liquidation")
+            if not bool(confirm_live):
+                blockers.append("confirm_live=true is required")
+            if (
+                not normalized_idempotency_key.startswith("operator-")
+                or not normalized_idempotency_key.endswith(f"-sell-{normalized_code}")
+            ):
+                blockers.append("a code-bound operator SELL idempotency_key is required")
+            if str(account_no or "").strip() or str(gateway_session_id or "").strip():
+                blockers.append("REST operator liquidation forbids caller-provided account/session identifiers")
+            if not blockers:
+                try:
+                    sync_result = self._maybe_sync_positions_from_live_account(force=True)
+                except Exception as exc:
+                    sync_result = {"ok": False, "error": str(exc)}
+                if not bool((sync_result or {}).get("ok")):
+                    blockers.append("fresh live holdings sync is required")
+            if not blockers and self.order_store.has_working_order(
+                code=normalized_code,
+                action="SELL",
+            ):
+                blockers.append("working sell order already exists for this symbol")
+
+            position: dict[str, Any] | None = None
+            if not blockers:
+                for raw_position in self.position_service.list_positions():
+                    if not isinstance(raw_position, dict):
+                        continue
+                    position_code = str(raw_position.get("code") or "").strip().upper()
+                    if position_code.startswith("A") and len(position_code) >= 7:
+                        position_code = position_code[1:]
+                    if position_code[-6:] == normalized_code:
+                        position = dict(raw_position)
+                        break
+                if position is None:
+                    blockers.append("live holding was not found")
+                else:
+                    holding_qty = int(position.get("qty") or 0)
+                    sellable_qty = int(position.get("sellable_qty") or 0)
+                    if normalized_qty != holding_qty or normalized_qty != sellable_qty:
+                        blockers.append("operator liquidation must match the exact full sellable position quantity")
+            if blockers:
+                return {
+                    "generated_at": _now_iso(),
+                    "accepted": False,
+                    "submitted": False,
+                    "status": "PREVIEW_BLOCKED",
+                    "side": normalized_side,
+                    "code": normalized_code,
+                    "qty": normalized_qty,
+                    "price_type": normalized_price_type,
+                    "strategy_ref": str(strategy_ref or "").strip(),
+                    "idempotency_key": normalized_idempotency_key,
+                    "blockers": blockers,
+                    "source": "kiwoom_rest_operator_liquidation",
+                }
+
+            order = self.broker_client.place_sell(
+                code=normalized_code,
+                qty=normalized_qty,
+                price=0.0,
+                hoga="03",
+                idempotency_key=normalized_idempotency_key,
+            )
+            status = str(order.status or "").strip().upper() or (
+                "SUBMITTED" if order.ok else "REJECTED"
+            )
+            submitted = bool(order.fill_pending or (order.ok and status == "SUBMITTED"))
+            if order.ok or order.fill_pending:
+                self.order_store.add(
+                    {
+                        "action": "SELL",
+                        "code": normalized_code,
+                        "name": str((position or {}).get("name") or normalized_code),
+                        "price": 0.0,
+                        "qty": normalized_qty,
+                        "order_qty": normalized_qty,
+                        "filled_qty": int(order.filled_qty or 0),
+                        "remaining_qty": normalized_qty,
+                        "reason": "operator_liquidation",
+                        "status": status,
+                        "broker_mode": "real",
+                        "order_id": str(order.order_id or ""),
+                        "fill_pending": bool(order.fill_pending),
+                        "submitted_price": 0.0,
+                        "broker_response_code": order.broker_response_code,
+                        "metadata": dict(order.metadata or {}),
+                        "strategy_ref": "operator-liquidation",
+                        "idempotency_key": normalized_idempotency_key,
+                    }
+                )
+            reason = str(order.reason or "").strip()
+            return {
+                "generated_at": _now_iso(),
+                "accepted": bool(order.ok),
+                "submitted": submitted,
+                "status": status,
+                "side": "SELL",
+                "code": normalized_code,
+                "qty": normalized_qty,
+                "price_type": "market",
+                "strategy_ref": "operator-liquidation",
+                "idempotency_key": normalized_idempotency_key,
+                "order_no": str(order.order_id or ""),
+                "reason": reason or None,
+                "blockers": [] if order.ok or submitted else [reason or "broker sell submission was rejected"],
+                "source": "kiwoom_rest_operator_liquidation",
+            }
         if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)) and hasattr(self.client, "request"):
             payload = dict(
                 self.client.request(

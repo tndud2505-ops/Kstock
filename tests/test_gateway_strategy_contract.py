@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from domains.execution.kiwoom_session_port import InProcessKiwoomSessionAdapter
+from domains.execution.broker_client_infra import OrderResult
 
 _WEB_SHELL_SERVICE_PATH = ROOT / "platform" / "api" / "web_shell_service.py"
 _WEB_SHELL_SERVICE_SPEC = spec_from_file_location("kiwom_web_shell_service_gateway_contract", _WEB_SHELL_SERVICE_PATH)
@@ -99,6 +100,51 @@ class _ExpiredRestExecutionClient:
 
     def get_account_numbers(self):
         raise RuntimeError("Kiwoom REST execution error (8005): Token is invalid")
+
+
+class _RestExecutionClient:
+    kiwoom_rest_execution_adapter = True
+
+
+class _RecordingBrokerClient:
+    def __init__(self, result: OrderResult | None = None):
+        self.calls = []
+        self.result = result or OrderResult(
+            ok=True,
+            order_id="1234567",
+            fill_price=0.0,
+            filled_qty=0,
+            reason="real_order_submitted",
+            status="SUBMITTED",
+            submitted_price=0.0,
+            fill_pending=True,
+            broker_response_code=0,
+            metadata={"accepted": True, "submitted": True, "status": "SUBMITTED"},
+        )
+
+    def place_sell(self, **payload):
+        self.calls.append(dict(payload))
+        return self.result
+
+
+class _OperatorLiquidationPositionService:
+    def __init__(self, rows):
+        self.rows = [dict(row) for row in rows]
+
+    def list_positions(self):
+        return [dict(row) for row in self.rows]
+
+
+class _RecordingOperatorOrderStore(_OrderStore):
+    def __init__(self, *, working=False):
+        self.working = bool(working)
+        self.added = []
+
+    def has_working_order(self, *, code: str, action: str):
+        return self.working
+
+    def add(self, payload):
+        self.added.append(dict(payload))
 
 
 class _FailingCancelExecutionService(_ExecutionService):
@@ -2197,6 +2243,186 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(client.actions, ["order_submit"])
         self.assertTrue(client.last_request["confirm_live"])
         self.assertEqual(client.last_request["gateway_session_id"], "gateway-session-1")
+
+    def test_rest_operator_liquidation_submits_exact_full_position_market_sell(self):
+        service = object.__new__(WebShellService)
+        service.client = _RestExecutionClient()
+        service.broker_client = _RecordingBrokerClient()
+        service.position_service = _OperatorLiquidationPositionService(
+            [{"code": "444490", "name": "WON 미국S&P500", "qty": 27, "sellable_qty": 27}]
+        )
+        service.order_store = _RecordingOperatorOrderStore()
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+
+        payload = WebShellService.submit_gateway_order(
+            service,
+            side="SELL",
+            code="444490",
+            qty=27,
+            price_type="market",
+            limit_price=None,
+            idempotency_key="operator-20260811-original-sell-444490",
+            strategy_ref="operator-liquidation",
+            confirm_live=True,
+        )
+
+        self.assertTrue(payload["accepted"])
+        self.assertTrue(payload["submitted"])
+        self.assertEqual(payload["status"], "SUBMITTED")
+        self.assertEqual(payload["code"], "444490")
+        self.assertEqual(payload["qty"], 27)
+        self.assertEqual(
+            service.broker_client.calls,
+            [
+                {
+                    "code": "444490",
+                    "qty": 27,
+                    "price": 0.0,
+                    "hoga": "03",
+                    "idempotency_key": "operator-20260811-original-sell-444490",
+                }
+            ],
+        )
+        self.assertEqual(len(service.order_store.added), 1)
+        self.assertEqual(service.order_store.added[0]["action"], "SELL")
+        self.assertEqual(service.order_store.added[0]["status"], "SUBMITTED")
+
+    def test_rest_operator_liquidation_rejects_any_non_exact_sell_before_broker_call(self):
+        cases = [
+            {"side": "BUY", "qty": 27, "price_type": "market", "confirm_live": True},
+            {"side": "SELL", "qty": 27, "price_type": "limit", "confirm_live": True},
+            {"side": "SELL", "qty": 27, "price_type": "market", "confirm_live": False},
+            {"side": "SELL", "qty": 26, "price_type": "market", "confirm_live": True},
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                service = object.__new__(WebShellService)
+                service.client = _RestExecutionClient()
+                service.broker_client = _RecordingBrokerClient()
+                service.position_service = _OperatorLiquidationPositionService(
+                    [{"code": "444490", "name": "WON 미국S&P500", "qty": 27, "sellable_qty": 27}]
+                )
+                service.order_store = _RecordingOperatorOrderStore()
+                service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+
+                payload = WebShellService.submit_gateway_order(
+                    service,
+                    code="444490",
+                    limit_price=None,
+                    idempotency_key="operator-20260811-original-sell-444490",
+                    strategy_ref="operator-liquidation",
+                    **case,
+                )
+
+                self.assertFalse(payload["accepted"])
+                self.assertFalse(payload["submitted"])
+                self.assertEqual(payload["status"], "PREVIEW_BLOCKED")
+                self.assertEqual(service.broker_client.calls, [])
+                self.assertEqual(service.order_store.added, [])
+
+    def test_rest_operator_liquidation_rejects_existing_working_sell(self):
+        service = object.__new__(WebShellService)
+        service.client = _RestExecutionClient()
+        service.broker_client = _RecordingBrokerClient()
+        service.position_service = _OperatorLiquidationPositionService(
+            [{"code": "444490", "name": "WON 미국S&P500", "qty": 27, "sellable_qty": 27}]
+        )
+        service.order_store = _RecordingOperatorOrderStore(working=True)
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+
+        payload = WebShellService.submit_gateway_order(
+            service,
+            side="SELL",
+            code="444490",
+            qty=27,
+            price_type="market",
+            limit_price=None,
+            idempotency_key="operator-20260811-original-sell-444490",
+            strategy_ref="operator-liquidation",
+            confirm_live=True,
+        )
+
+        self.assertFalse(payload["accepted"])
+        self.assertTrue(
+            any("working sell order already exists" in blocker for blocker in payload["blockers"])
+        )
+        self.assertEqual(service.broker_client.calls, [])
+
+    def test_rest_operator_liquidation_broker_rejection_is_not_recorded_as_pending(self):
+        service = object.__new__(WebShellService)
+        service.client = _RestExecutionClient()
+        service.broker_client = _RecordingBrokerClient(
+            OrderResult(
+                ok=False,
+                order_id="",
+                fill_price=0.0,
+                filled_qty=0,
+                reason="broker rejected the sell",
+                status="REJECTED",
+                fill_pending=False,
+            )
+        )
+        service.position_service = _OperatorLiquidationPositionService(
+            [{"code": "444490", "name": "WON 미국S&P500", "qty": 27, "sellable_qty": 27}]
+        )
+        service.order_store = _RecordingOperatorOrderStore()
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+
+        payload = WebShellService.submit_gateway_order(
+            service,
+            side="SELL",
+            code="444490",
+            qty=27,
+            price_type="market",
+            limit_price=None,
+            idempotency_key="operator-20260811-original-sell-444490",
+            strategy_ref="operator-liquidation",
+            confirm_live=True,
+        )
+
+        self.assertFalse(payload["accepted"])
+        self.assertFalse(payload["submitted"])
+        self.assertEqual(payload["status"], "REJECTED")
+        self.assertEqual(service.order_store.added, [])
+
+    def test_rest_operator_liquidation_ambiguous_submit_is_recorded_once_as_pending(self):
+        service = object.__new__(WebShellService)
+        service.client = _RestExecutionClient()
+        service.broker_client = _RecordingBrokerClient(
+            OrderResult(
+                ok=False,
+                order_id="operator-20260811-original-sell-444490",
+                fill_price=0.0,
+                filled_qty=0,
+                reason="broker reconciliation required",
+                status="RECONCILIATION_REQUIRED",
+                fill_pending=True,
+                metadata={"idempotency_key": "operator-20260811-original-sell-444490"},
+            )
+        )
+        service.position_service = _OperatorLiquidationPositionService(
+            [{"code": "444490", "name": "WON 미국S&P500", "qty": 27, "sellable_qty": 27}]
+        )
+        service.order_store = _RecordingOperatorOrderStore()
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+
+        payload = WebShellService.submit_gateway_order(
+            service,
+            side="SELL",
+            code="444490",
+            qty=27,
+            price_type="market",
+            limit_price=None,
+            idempotency_key="operator-20260811-original-sell-444490",
+            strategy_ref="operator-liquidation",
+            confirm_live=True,
+        )
+
+        self.assertFalse(payload["accepted"])
+        self.assertTrue(payload["submitted"])
+        self.assertEqual(payload["status"], "RECONCILIATION_REQUIRED")
+        self.assertEqual(len(service.order_store.added), 1)
+        self.assertTrue(service.order_store.added[0]["fill_pending"])
 
     def test_api_gateway_order_submit_wraps_accepted_gateway_payload(self):
         original = _API_SERVER_MODULE._get_web_shell_service

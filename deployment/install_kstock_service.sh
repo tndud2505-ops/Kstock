@@ -77,12 +77,25 @@ if [[ -n "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" ]]; then
   # The deploy harness already owns and reconciles the running stack. Enabling
   # the boot unit must not invoke a competing Compose operation under that lock.
   sudo systemctl enable kstock-public-pipeline
+  # A stale failed oneshot state does not describe the containers that the
+  # deploy harness currently owns. Reset only that stale unit state; starting
+  # the unit here would immediately collide with the inherited non-blocking
+  # runtime lock. Enabled+inactive is the expected deferred boot-owner state.
+  sudo systemctl reset-failed kstock-public-pipeline || true
+  SYSTEMD_STATE="$(sudo systemctl is-active kstock-public-pipeline || true)"
+  SYSTEMD_ENABLED="$(sudo systemctl is-enabled kstock-public-pipeline || true)"
+  if [[ "$SYSTEMD_ENABLED" != "enabled" ]] \
+    || [[ "$SYSTEMD_STATE" != "active" && "$SYSTEMD_STATE" != "inactive" ]]; then
+    echo "systemd=$SYSTEMD_STATE enabled=$SYSTEMD_ENABLED" >&2
+    exit 1
+  fi
+  echo "systemd=$SYSTEMD_STATE enabled=$SYSTEMD_ENABLED activation=deferred_by_deploy_lock"
 else
   sudo systemctl enable --now kstock-public-pipeline
+  SYSTEMD_STATE="$(sudo systemctl is-active kstock-public-pipeline || true)"
+  if [[ "$SYSTEMD_STATE" != "active" ]]; then
+    echo "systemd=$SYSTEMD_STATE" >&2
+    exit 1
+  fi
+  echo "systemd=$SYSTEMD_STATE"
 fi
-SYSTEMD_STATE="$(sudo systemctl is-active kstock-public-pipeline)"
-if [[ "$SYSTEMD_STATE" != "active" ]]; then
-  echo "systemd=$SYSTEMD_STATE" >&2
-  exit 1
-fi
-echo "systemd=$SYSTEMD_STATE"

@@ -674,7 +674,9 @@ def build_report(
         if isinstance(trading_scheduler.get("last_autotrade"), dict)
         else {}
     )
-    last_autotrade_start_failed = last_autotrade.get("action") == "start_blocked"
+    last_autotrade_start_failed = bool(
+        last_autotrade.get("action") == "start_blocked" and not engine_active
+    )
     authenticated_runtime_failed = bool(
         not account_auth_ready
         or not autotrade_state_available
