@@ -114,7 +114,15 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        self._write_trading_scheduler(root, now="2026-07-22T11:00:00+09:00")
+        self._write_trading_scheduler(
+            root,
+            now="2026-07-22T11:00:00+09:00",
+            last_autotrade={
+                "action": "start_blocked",
+                "at": "2026-07-22T10:50:00+09:00",
+                "reason": "transient readiness race before guarded start",
+            },
+        )
         (root / "cache" / "autotrade_state.json").write_text(
             json.dumps(
                 {
@@ -259,6 +267,10 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             1985,
         )
         self.assertTrue(report["autotrade"]["passive_live_ready"])
+        self.assertNotIn(
+            "live_retry_not_fenced_during_failure",
+            report["critical_failures"],
+        )
         self.assertTrue(
             report["autotrade"]["strategy_health_contract"]["live_ready_not_evaluated"]
         )
