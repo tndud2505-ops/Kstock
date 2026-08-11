@@ -536,6 +536,27 @@ Recently added and verified:
 - Avoid 08:30-15:45 KST for restart/session work unless the operator confirms
   no live session risk, no working orders, and rollback is ready.
 
+## REST Operator Full Liquidation
+
+- The production `kiwoom_rest_live_general` composition may expose an
+  operator-initiated emergency liquidation through `POST /api/gateway/orders`.
+  This is a narrow REST path; it does not enable the retired Windows Gateway
+  live-submit path and does not add a manual BUY capability.
+- The request must be a market `SELL`, use
+  `strategy_ref="operator-liquidation"`, set `confirm_live=true`, and carry a
+  code-bound persistent operator idempotency key.
+- Caller-provided account and session identifiers are rejected. The service
+  resolves the configured live account, forces a fresh holdings sync, rejects
+  an existing working SELL, and requires the requested quantity to equal both
+  the full held quantity and the full sellable quantity.
+- The existing REST execution adapter still owns the sealed account, host,
+  commit, allowlist, persistent idempotency, broker-account refresh, and final
+  pre-submit checks. A rejected order is not recorded as pending; an ambiguous
+  result is recorded as reconciliation-required so an operator retry cannot
+  silently create duplicate exposure.
+- This path is for an explicit operator liquidation only. Normal automatic
+  SELLs remain owned by stop, target, trailing, and break-even rules.
+
 ## Rollback
 
 - Disable the external gateway flag and fall back to the in-process adapter.
@@ -545,3 +566,6 @@ Recently added and verified:
 - If `session_guard.ps1` would allow a restart while live positions, working
   orders, active engine, real readiness, or live account session exists, roll
   back the guard change before continuing.
+- To roll back the REST operator liquidation path, deploy the prior commit.
+  Existing accepted broker orders must be reconciled by their original
+  idempotency key and order number; rollback must never resubmit them.
