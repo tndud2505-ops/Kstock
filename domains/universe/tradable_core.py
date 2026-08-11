@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
@@ -15,6 +16,26 @@ TRADABLE_CORE_REFERENCE_PATH = ROOT / "data" / "tradable_core_reference_kr.json"
 TRADABLE_CORE_SNAPSHOT_PATH = ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
 
 TRADABLE_CORE_ID = "public_scan_common_equity_v1"
+
+
+def resolve_tradable_core_reference_path(
+    reference_path: Path | None = None,
+    *,
+    project_root: Path | None = None,
+) -> Path:
+    if reference_path is not None:
+        return Path(reference_path)
+    from domains.universe.active_universe import configured_active_universe_path
+
+    if project_root is None:
+        active_path = configured_active_universe_path()
+        fallback_path = TRADABLE_CORE_REFERENCE_PATH
+    else:
+        root = Path(project_root)
+        configured = str(os.environ.get("KIWOM_ACTIVE_UNIVERSE_PATH") or "").strip()
+        active_path = Path(configured) if configured else root / "cache" / "active-universe" / "current.json"
+        fallback_path = root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+    return active_path if active_path.exists() else fallback_path
 
 
 def tradable_core_membership_identity(codes: Iterable[Any]) -> dict[str, Any]:
@@ -85,19 +106,30 @@ def load_tradable_core_codes(
     return codes
 
 
+def _reference_rows(reference_path: Path | None = None) -> tuple[Path, list[dict[str, Any]]]:
+    path = resolve_tradable_core_reference_path(reference_path)
+    payload = _read_json(path)
+    if isinstance(payload, dict):
+        from domains.universe.active_universe import verify_active_universe
+
+        verified = verify_active_universe(payload)
+        rows = verified.get("rows")
+    else:
+        rows = payload
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise RuntimeError("Tradable-core reference payload must contain stock rows.")
+    return path, [dict(row) for row in rows]
+
+
 def load_tradable_core_reference_codes(
-    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    reference_path: Path | None = None,
     *,
     minimum_count: int = 1,
     maximum_count: int | None = None,
 ) -> list[str]:
     """Load the canonical collection membership, independent of prior output."""
-    payload = _read_json(Path(reference_path))
-    if not isinstance(payload, list):
-        raise RuntimeError("Tradable-core reference payload must be a list.")
-    codes = [str(row.get("code") or "").strip() for row in payload if isinstance(row, dict)]
-    if len(codes) != len(payload):
-        raise RuntimeError("Tradable-core reference contains a non-object row.")
+    _, rows = _reference_rows(reference_path)
+    codes = [str(row.get("code") or "").strip() for row in rows]
     if len(codes) != len(set(codes)):
         raise RuntimeError("Tradable-core reference contains duplicate codes.")
     if any(re.fullmatch(r"\d{6}", code) is None for code in codes):
@@ -111,24 +143,22 @@ def load_tradable_core_reference_codes(
     return codes
 
 
-def tradable_core_reference_count(reference_path: Path = TRADABLE_CORE_REFERENCE_PATH) -> int:
+def tradable_core_reference_count(reference_path: Path | None = None) -> int:
     return len(load_tradable_core_reference_codes(reference_path))
 
 
 def load_tradable_core_reference_rows(
-    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    reference_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    payload = _read_json(Path(reference_path))
+    _, rows = _reference_rows(reference_path)
     codes = load_tradable_core_reference_codes(reference_path)
-    assert isinstance(payload, list)
-    rows = [dict(row) for row in payload]
     if [str(row.get("code") or "").strip() for row in rows] != codes:
         raise RuntimeError("Tradable-core reference rows changed while loading.")
     return rows
 
 
 def load_tradable_core_reference_universe(
-    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    reference_path: Path | None = None,
 ) -> list[SymbolMeta]:
     from shared.models import SymbolMeta
 
@@ -153,7 +183,7 @@ def tradable_core_count(snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH) -> in
 def load_tradable_core_rows(
     *,
     snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH,
-    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    reference_path: Path | None = None,
     minimum_count: int = 1,
     maximum_count: int | None = None,
 ) -> list[dict[str, Any]]:
@@ -162,9 +192,7 @@ def load_tradable_core_rows(
         minimum_count=minimum_count,
         maximum_count=maximum_count,
     )
-    reference_payload = _read_json(Path(reference_path))
-    if not isinstance(reference_payload, list):
-        raise RuntimeError("Tradable-core reference payload must be a list.")
+    _, reference_payload = _reference_rows(reference_path)
 
     reference_by_code: dict[str, dict[str, Any]] = {}
     for raw in reference_payload:
@@ -186,13 +214,23 @@ def load_tradable_core_rows(
 
 def load_tradable_core_universe(
     *,
-    snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH,
-    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    snapshot_path: Path | None = None,
+    reference_path: Path | None = None,
     minimum_count: int = 1,
     maximum_count: int | None = None,
 ) -> list[SymbolMeta]:
     from shared.models import SymbolMeta
 
+    rows = (
+        load_tradable_core_reference_rows(reference_path)
+        if snapshot_path is None
+        else load_tradable_core_rows(
+            snapshot_path=snapshot_path,
+            reference_path=reference_path,
+            minimum_count=minimum_count,
+            maximum_count=maximum_count,
+        )
+    )
     return [
         SymbolMeta(
             code=str(row["code"]),
@@ -203,10 +241,5 @@ def load_tradable_core_universe(
             is_etf=bool(row.get("is_etf", False)),
             group_key=str(row.get("group_key") or "other"),
         )
-        for row in load_tradable_core_rows(
-            snapshot_path=snapshot_path,
-            reference_path=reference_path,
-            minimum_count=minimum_count,
-            maximum_count=maximum_count,
-        )
+        for row in rows
     ]

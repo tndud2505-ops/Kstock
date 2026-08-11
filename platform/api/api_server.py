@@ -87,7 +87,11 @@ from domains.strategy_parameters.runtime_profile import (
     lane_profile,
     load_runtime_profile,
 )
-from domains.universe.tradable_core import TRADABLE_CORE_ID, load_tradable_core_rows
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_ID,
+    load_tradable_core_rows,
+    resolve_tradable_core_reference_path,
+)
 from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
 from domains.scan.analysis_logic_domain import classify_chart_conditions, classify_pattern, score_pattern
@@ -3125,7 +3129,7 @@ def _build_operator_weekly_mix_summary(
 
 def _build_longterm_universe_audit() -> dict[str, Any]:
     common_core_snapshot_path = _ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
-    reference_path = _ROOT / "data" / "tradable_core_reference_kr.json"
+    reference_path = resolve_tradable_core_reference_path(project_root=_ROOT)
     report = audit_longterm_universe(
         current_universe=_load_longterm_universe_source_payload(),
         taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
@@ -6971,7 +6975,7 @@ def _load_longterm_universe_source_payload() -> Any:
     """Load the shared tradable core from one aligned membership and metadata set."""
     rows = load_tradable_core_rows(
         snapshot_path=_ROOT / "public-web" / "public" / "data" / "scan-snapshot.json",
-        reference_path=_ROOT / "data" / "tradable_core_reference_kr.json",
+        reference_path=resolve_tradable_core_reference_path(project_root=_ROOT),
     )
     fingerprint = hashlib.sha256(
         "\n".join(str(item["code"]) for item in rows).encode("ascii")

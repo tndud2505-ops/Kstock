@@ -20,7 +20,7 @@ import sys
 import time
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -976,6 +976,85 @@ def _artifact_descriptor(path: Path, *, public_path: str) -> dict[str, Any]:
     }
 
 
+def _copy_partitioned_simulation_set(
+    *,
+    project_root: Path,
+    staging: Path,
+    expected_codes: set[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    descriptor_path = project_root / "cache" / "public_feature_tape_set_descriptor.json"
+    try:
+        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("partitioned public simulation descriptor is missing") from exc
+    if not isinstance(descriptor, dict):
+        raise RuntimeError("partitioned public simulation descriptor is invalid")
+    body = dict(descriptor)
+    descriptor_id = str(body.pop("descriptor_id", ""))
+    encoded = json.dumps(
+        body,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    membership = hashlib.sha256(
+        "\n".join(sorted(expected_codes)).encode("ascii")
+    ).hexdigest()
+    objects = body.get("objects")
+    if (
+        descriptor_id != hashlib.sha256(encoded).hexdigest()
+        or body.get("schema_version") != "public-shortterm-feature-tape-set-v1"
+        or body.get("delivery") != "pages-feature-tape-set-v1"
+        or body.get("public_simulation_only") is not True
+        or body.get("orders_authorized") is not False
+        or int(body.get("universe_count") or 0) != len(expected_codes)
+        or body.get("membership_fingerprint") != membership
+        or body.get("partition_semantics")
+        != "storage_only_global_session_reducer_required"
+        or not isinstance(objects, list)
+        or not objects
+    ):
+        raise RuntimeError("partitioned public simulation descriptor identity mismatch")
+    public_data_root = project_root / "public-web" / "public" / "data"
+    copied: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in objects:
+        if not isinstance(raw, dict):
+            raise RuntimeError("partitioned public simulation object is invalid")
+        path = str(raw.get("path") or "")
+        parts = PurePosixPath(path)
+        if (
+            parts.is_absolute()
+            or ".." in parts.parts
+            or len(parts.parts) < 4
+            or parts.parts[0] != "data"
+            or parts.parts[1] != "simulation"
+            or parts.parts[2] != "feature-tape-sets"
+            or parts.parts[3] != body.get("set_id")
+            or path in seen
+        ):
+            raise RuntimeError("partitioned public simulation object path is unsafe")
+        seen.add(path)
+        relative = Path(*parts.parts[1:])
+        source = public_data_root / relative
+        target = staging / relative
+        if not source.is_file() or source.is_symlink():
+            raise RuntimeError("partitioned public simulation object is missing")
+        observed = _artifact_descriptor(source, public_path=path)
+        if (
+            observed["bytes"] != int(raw.get("bytes") or -1)
+            or observed["sha256"] != raw.get("sha256")
+        ):
+            raise RuntimeError("partitioned public simulation object hash mismatch")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        copied.append({"path": path, "output": path, **observed})
+    if copied[0]["path"] != objects[0].get("path") or not copied[0]["path"].endswith("/manifest.json"):
+        raise RuntimeError("partitioned public simulation manifest object is missing")
+    return descriptor, copied
+
+
 def _unwrap(payload: Any, endpoint: str) -> Any:
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise RuntimeError(f"public API returned failure for {endpoint}: {payload.get('message') or payload.get('error')}")
@@ -1144,61 +1223,71 @@ def export_bundle(
                 "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
             }
         )
-        replay_loader = simulation_replay_loader or (
-            lambda: _load_internal_simulation_replay_base(project_root)
-        )
-        simulation_replay = replay_loader()
-        if not isinstance(simulation_replay, dict):
-            raise RuntimeError("public simulation replay base is missing")
-        replay_meta = simulation_replay.get("meta")
-        replay_base_id = str(simulation_replay.get("base_id") or "")
-        if (
-            int(simulation_replay.get("schema_version") or 0) != 5
-            or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
-            or not isinstance(replay_meta, dict)
-        ):
-            raise RuntimeError("public simulation replay base contract is invalid")
-        replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
-        replay_path, replay_delivery = _write_simulation_replay_artifact(
-            staging=staging,
-            replay_relative=replay_relative,
-            payload=simulation_replay,
-        )
-        replay_descriptor = _artifact_descriptor(
-            replay_path,
-            public_path=f"data/{replay_path.relative_to(staging).as_posix()}",
-        )
-        replay_descriptor.update(
-            {
-                "schema_version": simulation_replay["schema_version"],
-                "base_id": replay_base_id,
-                "membership_fingerprint": replay_meta.get("membership_fingerprint"),
-                "universe_count": replay_meta.get("universe_count"),
-                "snapshot_scanned_at": replay_meta.get("snapshot_scanned_at"),
-                "replay_count": len(simulation_replay.get("replays") or []),
-                "rs_component_row_count": replay_meta.get("rs_component_row_count"),
-                "rs_component_coverage_ratio": replay_meta.get("rs_component_coverage_ratio"),
-                "replay_row_count": sum(
-                    len(item.get("rows") or [])
-                    for item in simulation_replay.get("replays") or []
-                    if isinstance(item, dict)
-                ),
-                "anomaly_history_row_count": sum(
-                    len(item.get("rows") or [])
-                    for item in simulation_replay.get("anomaly_history") or []
-                    if isinstance(item, dict)
-                ),
-                **replay_delivery,
-            }
-        )
-        exported.append(
-            {
-                "path": _SIMULATION_REPLAY_INTERNAL_SOURCE,
-                "output": replay_descriptor["path"],
-                "bytes": replay_descriptor["bytes"],
-                "sha256": replay_descriptor["sha256"],
-            }
-        )
+        replay_descriptor: dict[str, Any] | None = None
+        feature_tape_set_descriptor: dict[str, Any] | None = None
+        if expected_stock_count > 1_000:
+            feature_tape_set_descriptor, feature_exports = _copy_partitioned_simulation_set(
+                project_root=project_root,
+                staging=staging,
+                expected_codes=expected_universe_codes,
+            )
+            exported.extend(feature_exports)
+        else:
+            replay_loader = simulation_replay_loader or (
+                lambda: _load_internal_simulation_replay_base(project_root)
+            )
+            simulation_replay = replay_loader()
+            if not isinstance(simulation_replay, dict):
+                raise RuntimeError("public simulation replay base is missing")
+            replay_meta = simulation_replay.get("meta")
+            replay_base_id = str(simulation_replay.get("base_id") or "")
+            if (
+                int(simulation_replay.get("schema_version") or 0) != 5
+                or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
+                or not isinstance(replay_meta, dict)
+            ):
+                raise RuntimeError("public simulation replay base contract is invalid")
+            replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
+            replay_path, replay_delivery = _write_simulation_replay_artifact(
+                staging=staging,
+                replay_relative=replay_relative,
+                payload=simulation_replay,
+            )
+            replay_descriptor = _artifact_descriptor(
+                replay_path,
+                public_path=f"data/{replay_path.relative_to(staging).as_posix()}",
+            )
+            replay_descriptor.update(
+                {
+                    "schema_version": simulation_replay["schema_version"],
+                    "base_id": replay_base_id,
+                    "membership_fingerprint": replay_meta.get("membership_fingerprint"),
+                    "universe_count": replay_meta.get("universe_count"),
+                    "snapshot_scanned_at": replay_meta.get("snapshot_scanned_at"),
+                    "replay_count": len(simulation_replay.get("replays") or []),
+                    "rs_component_row_count": replay_meta.get("rs_component_row_count"),
+                    "rs_component_coverage_ratio": replay_meta.get("rs_component_coverage_ratio"),
+                    "replay_row_count": sum(
+                        len(item.get("rows") or [])
+                        for item in simulation_replay.get("replays") or []
+                        if isinstance(item, dict)
+                    ),
+                    "anomaly_history_row_count": sum(
+                        len(item.get("rows") or [])
+                        for item in simulation_replay.get("anomaly_history") or []
+                        if isinstance(item, dict)
+                    ),
+                    **replay_delivery,
+                }
+            )
+            exported.append(
+                {
+                    "path": _SIMULATION_REPLAY_INTERNAL_SOURCE,
+                    "output": replay_descriptor["path"],
+                    "bytes": replay_descriptor["bytes"],
+                    "sha256": replay_descriptor["sha256"],
+                }
+            )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         for endpoint, filename in endpoint_files.items():
             payload = _fetch_json(api_base, endpoint, timeout)
@@ -1338,10 +1427,17 @@ def export_bundle(
                 ("longterm-evidence.json", "data/longterm-evidence.json"),
             )
         }
-        artifact_hashes[replay_descriptor["path"]] = {
-            key: replay_descriptor[key]
-            for key in ("path", "bytes", "sha256")
-        }
+        if replay_descriptor is not None:
+            artifact_hashes[replay_descriptor["path"]] = {
+                key: replay_descriptor[key]
+                for key in ("path", "bytes", "sha256")
+            }
+        if feature_tape_set_descriptor is not None:
+            for row in feature_tape_set_descriptor["objects"]:
+                artifact_hashes[row["path"]] = {
+                    key: row[key]
+                    for key in ("path", "bytes", "sha256")
+                }
         manifest = {
             "schema_version": 2,
             "common_universe_id": "public_scan_common_equity_v1",
@@ -1367,7 +1463,13 @@ def export_bundle(
                 "score_weights": simulation_summary.get("filters", {}).get("score_weights"),
             },
             "candidate_weight_policy": candidate_weight_policy,
-            "simulation_replay": replay_descriptor,
+            **(
+                {"simulation_replay": replay_descriptor}
+                if replay_descriptor is not None
+                else {
+                    "simulation_feature_tape_set": feature_tape_set_descriptor,
+                }
+            ),
             "artifact_hashes": artifact_hashes,
             "generated_at": generated_at,
             "data_as_of": data_as_of,

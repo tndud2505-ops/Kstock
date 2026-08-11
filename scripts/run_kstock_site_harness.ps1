@@ -146,7 +146,7 @@ $staticPolicy = [ordered]@{
     research_only = [bool]$candidateWeightPolicy.research_only
     live_authority = [bool]$candidateWeightPolicy.live_authority
     evidence_status = [string]$candidateWeightPolicy.evidence_status
-    raw_replay_published = ($null -ne $manifest.simulation_replay)
+    raw_replay_published = ($null -ne $manifest.simulation_replay -or $null -ne $manifest.simulation_feature_tape_set)
 }
 
 if ([string]$candidateWeightPolicy.window -cne "3m" -or $candidateWeightPolicy.research_only -ne $true) {
@@ -194,7 +194,15 @@ if ([string]$parameterProfile.shortterm_profile_fingerprint -cne [string]$parame
 if ([string]$parameterProfile.public_artifact_sha256 -cne $parameterArtifactHash) {
     throw "KSTOCK manifest/site parameter artifact hash mismatch."
 }
-if ($null -eq $manifest.simulation_replay -or [string]$manifest.simulation_replay.base_id -cne [string]$simulationSummary.meta.base_id) {
+if ($null -ne $manifest.simulation_feature_tape_set) {
+    if (
+        [int]$manifest.simulation_feature_tape_set.universe_count -ne [int]$manifest.common_universe_count -or
+        [string]$manifest.simulation_feature_tape_set.membership_fingerprint -cne [string]$simulationSummary.meta.membership_fingerprint -or
+        $manifest.simulation_feature_tape_set.orders_authorized -ne $false
+    ) {
+        throw "KSTOCK partitioned simulation set must match the full public universe."
+    }
+} elseif ($null -eq $manifest.simulation_replay -or [string]$manifest.simulation_replay.base_id -cne [string]$simulationSummary.meta.base_id) {
     throw "KSTOCK static bundle must publish the verified full-universe simulation replay."
 }
 $runtimePolicy = $null

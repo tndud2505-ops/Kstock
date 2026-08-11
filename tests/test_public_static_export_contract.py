@@ -2300,6 +2300,68 @@ def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_static_export_copies_exact_partitioned_simulation_inventory(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "partitioned_public_export_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = {"000001", "000002"}
+    membership = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+    set_id = "a" * 64
+    relative = f"simulation/feature-tape-sets/{set_id}/manifest.json"
+    source = tmp_path / "public-web" / "public" / "data" / relative
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"sealed-set-manifest\n")
+    descriptor = {
+        "schema_version": "public-shortterm-feature-tape-set-v1",
+        "delivery": "pages-feature-tape-set-v1",
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "set_id": set_id,
+        "active_universe_artifact_id": "b" * 64,
+        "source_shadow_artifact_fingerprint": "c" * 64,
+        "universe_count": len(codes),
+        "membership_fingerprint": membership,
+        "session_count": 2,
+        "row_count": 4,
+        "partition_count": 2,
+        "partition_semantics": "storage_only_global_session_reducer_required",
+        "objects": [
+            {
+                "relative_path": "manifest.json",
+                "path": f"data/{relative}",
+                "bytes": source.stat().st_size,
+                "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            }
+        ],
+    }
+    descriptor["descriptor_id"] = hashlib.sha256(
+        json.dumps(
+            descriptor,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    _write_json(tmp_path / "cache" / "public_feature_tape_set_descriptor.json", descriptor)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    observed, exported = module._copy_partitioned_simulation_set(
+        project_root=tmp_path,
+        staging=staging,
+        expected_codes=codes,
+    )
+
+    assert observed == descriptor
+    assert exported[0]["path"] == f"data/{relative}"
+    assert (staging / relative).read_bytes() == source.read_bytes()
+
+
 def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp_path: Path) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"

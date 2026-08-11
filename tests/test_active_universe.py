@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from domains.universe.active_universe import (
+    build_active_universe_candidate,
+    load_active_universe,
+    materialize_active_universe,
+    verify_active_universe,
+)
+from domains.universe.shadow_universe import (
+    EXCLUSION_FLAGS,
+    OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
+    build_shadow_universe,
+)
+from domains.universe.tradable_core import load_tradable_core_reference_codes
+
+
+def _canonical(value: object) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _source(provider: str, rows: list[dict], *, as_of: str) -> dict:
+    digest = hashlib.sha256(_canonical(rows)).hexdigest()
+    return {
+        "schema_version": OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
+        "provider": provider,
+        "as_of": as_of,
+        "raw_sha256": digest,
+        "raw_row_count": len(rows),
+        "normalized_rows_sha256": digest,
+    }
+
+
+def _shadow(count: int = 1_900, *, session: str = "20260811") -> tuple[dict, list[dict]]:
+    kiwoom: list[dict] = []
+    krx: list[dict] = []
+    history: list[dict] = []
+    metadata: list[dict] = []
+    for index in range(1, count + 1):
+        code = f"{index:06d}"
+        market = "KOSPI" if index % 2 else "KOSDAQ"
+        kiwoom.append({"code": code, "name": f"stock-{index}", "market": market})
+        krx.append(
+            {
+                "code": code,
+                "name": f"stock-{index}",
+                "market": market,
+                "security_type": "common_stock",
+                **{field: False for field in EXCLUSION_FLAGS},
+            }
+        )
+        history.append(
+            {
+                "code": code,
+                "latest_session": session,
+                "completed_session_count": 252,
+                "average_trading_value_20d": index * 100.0,
+                "median_trading_value_20d": index * 90.0,
+                "market_cap": index * 1_000.0,
+            }
+        )
+        metadata.append(
+            {
+                "code": code,
+                "name": f"stock-{index}",
+                "market": market,
+                "group_key": f"group-{index % 10}",
+                "industry": "test",
+                "sub_industry": None,
+                "is_etf": False,
+            }
+        )
+    report = build_shadow_universe(
+        kiwoom_rows=kiwoom,
+        krx_rows=krx,
+        history_rows=history,
+        active_codes=[],
+        kiwoom_source=_source("kiwoom", kiwoom, as_of="20260812"),
+        krx_source=_source("krx", krx, as_of="20260812"),
+        history_source=_source("kiwoom_daily", history, as_of=session),
+        selection_session=session,
+        target_count=2_000,
+    )
+    return report, metadata
+
+
+def _candidate() -> dict:
+    shadow, metadata = _shadow()
+    return build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=1_900,
+        approval_id="user-approved-live-1985-20260812",
+        approved_at=datetime(2026, 8, 12, 3, 0, tzinfo=timezone.utc),
+    )
+
+
+def test_active_universe_candidate_seals_current_membership_without_order_authority() -> None:
+    candidate = _candidate()
+
+    assert candidate["universe_count"] == 1_900
+    assert len(candidate["rows"]) == 1_900
+    assert candidate["activation_scope"] == "live_current_membership_only"
+    assert candidate["historical_point_in_time_authority"] is False
+    assert candidate["orders_authorized"] is False
+    assert candidate["broker_authority_granted"] is False
+    assert candidate["classified_metadata_count"] == 1_900
+
+
+def test_active_universe_materializes_immutable_release_and_runtime_loader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    candidate = _candidate()
+    root = tmp_path / "active-universe"
+    result = materialize_active_universe(candidate, active_root=root)
+    repeated = materialize_active_universe(candidate, active_root=root)
+
+    assert result["artifact_id"] == candidate["artifact_id"]
+    assert repeated["artifact_id"] == candidate["artifact_id"]
+    assert Path(result["release_path"]).read_bytes() == (root / "current.json").read_bytes()
+    monkeypatch.setenv("KIWOM_ACTIVE_UNIVERSE_PATH", str(root / "current.json"))
+    assert len(load_tradable_core_reference_codes()) == 1_900
+
+    corrupted = deepcopy(candidate)
+    corrupted["rows"][0]["name"] = "tampered"
+    (root / "current.json").write_text(json.dumps(corrupted), encoding="utf-8")
+    with pytest.raises(ValueError, match="identity"):
+        load_tradable_core_reference_codes()
+
+
+def test_active_universe_rejects_stale_or_unsealed_source() -> None:
+    shadow, metadata = _shadow()
+    with pytest.raises(ValueError, match="stale"):
+        build_active_universe_candidate(
+            shadow,
+            metadata_references=[metadata],
+            expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+            expected_count=1_900,
+            approval_id="approval",
+            approved_at=datetime(2026, 8, 30, tzinfo=timezone.utc),
+        )
+
+    current = _candidate()
+    current["orders_authorized"] = True
+    with pytest.raises(ValueError, match="identity|authority"):
+        verify_active_universe(current)

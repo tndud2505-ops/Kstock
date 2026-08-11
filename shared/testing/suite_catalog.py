@@ -10,6 +10,7 @@ SUITE_NAMES = ("safety", "strategy", "contract", "ui", "ops", "tooling", "slow")
 _PRIMARY_SUITE_STEMS = {
     "safety": {
         "test_account_service_strict_query_errors",
+        "test_active_universe",
         "test_adaptive_risk_and_execution",
         "test_autotrade_start_scan_refresh",
         "test_autotrade_state_snapshot_refresh",
@@ -143,6 +144,8 @@ _PRIMARY_SUITE_STEMS = {
         "test_web_surface_split_contract",
     },
     "ops": {
+        "test_partitioned_live_scan",
+        "test_partitioned_live_daily_refresh",
         "test_api_external_gateway_startup",
         "test_api_rest_execution_startup",
         "test_aws_deploy_harness_contract",
