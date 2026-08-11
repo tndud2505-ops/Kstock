@@ -132,7 +132,7 @@ def run_partitioned_scan(
     progress_every: int,
 ) -> dict[str, Any]:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.parent.mkdir(parents=True, exist_ok=True)
+    daily_refresh_report.parent.mkdir(parents=True, exist_ok=True)
     rows = load_tradable_core_reference_rows(universe_path)
     if len(rows) != expected_count:
         raise ValueError("partitioned live scan expected count mismatch")
