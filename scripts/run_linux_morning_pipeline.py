@@ -41,6 +41,8 @@ from domains.universe.tradable_core import (
     load_tradable_core_codes,
     load_tradable_core_reference_codes,
     load_tradable_core_reference_rows,
+    require_exact_tradable_core_membership,
+    resolve_tradable_core_reference_path,
     tradable_core_membership_identity,
 )
 from domains.anomaly.premarket_readiness import (
@@ -216,7 +218,7 @@ def _public_effective_counts(
         source_codes = load_tradable_core_codes(scan_path)
     else:
         source_codes = load_tradable_core_reference_codes(
-            project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+            resolve_tradable_core_reference_path(project_root=project_root)
         )
     effective_codes = filter_public_codes(source_codes)
     return len(effective_codes), len(source_codes), len(effective_codes)
@@ -240,7 +242,7 @@ def _materialize_active_common_universe(
         raise RuntimeError("The active REST scan is not a subset of the canonical reference")
 
     reference_rows = load_tradable_core_reference_rows(
-        project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+        resolve_tradable_core_reference_path(project_root=project_root)
     )
     row_by_code = {str(row.get("code") or "").strip(): row for row in reference_rows}
     active_rows = [row_by_code[code] for code in active_codes]
@@ -622,6 +624,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     script = lambda name: str(project_root / "scripts" / name)
     rest_env = str(args.rest_env_file.resolve())
     public_data_root = project_root / "public-web" / "public" / "data"
+    active_reference_path = resolve_tradable_core_reference_path(project_root=project_root)
     release_receipt_path = project_root / "cache" / "public_static_release_receipt.json"
     collection_stage_names = [
         "rest_daily_core",
@@ -649,40 +652,101 @@ def run_pipeline(args: argparse.Namespace) -> int:
             str(count),
         ]
 
+    def anomaly_command(universe_path: Path, count: int) -> list[str]:
+        return [
+            python,
+            script("refresh_public_anomaly_via_rest.py"),
+            "--env-file",
+            rest_env,
+            "--universe-path",
+            str(universe_path),
+            "--expected-count",
+            str(count),
+            "--min-coverage-ratio",
+            "0.90",
+            "--progress-every",
+            "100",
+            "--output",
+            str(project_root / "cache" / "public_anomaly_summary.json"),
+        ]
+
     initial_collection_commands = [
         (
             "rest_daily_core",
-            [
-                python,
-                script("refresh_public_longterm_daily_via_rest.py"),
-                "--env-file",
-                rest_env,
-                "--universe-path",
-                str(project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name),
-                "--expected-count",
-                str(source_scan_count),
-                "--max-insufficient-history",
-                "10",
-                "--progress-every",
-                "100",
-            ],
+            (
+                [
+                    python,
+                    script("refresh_public_longterm_daily_partitioned_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--universe-path",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--partition-limit",
+                    "1000",
+                    "--max-insufficient-history",
+                    "10",
+                    "--progress-every",
+                    "100",
+                ]
+                if source_scan_count > 1000
+                else [
+                    python,
+                    script("refresh_public_longterm_daily_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--universe-path",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--max-insufficient-history",
+                    "10",
+                    "--progress-every",
+                    "100",
+                ]
+            ),
+        ),
+        *(
+            [("rest_anomaly_core", anomaly_command(active_reference_path, source_scan_count))]
+            if source_scan_count > 1000
+            else []
         ),
         (
             "rest_scan_core",
-            [
-                python,
-                script("refresh_public_scan_via_rest.py"),
-                "--env-file",
-                rest_env,
-                "--expected-count",
-                str(source_scan_count),
-                "--min-success-ratio",
-                "1.0",
-                "--max-missing-data-exclusions",
-                "10",
-                "--progress-every",
-                "100",
-            ],
+            (
+                [
+                    python,
+                    script("refresh_public_scan_partitioned_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--universe-path",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--partition-limit",
+                    "1000",
+                    "--progress-every",
+                    "100",
+                ]
+                if source_scan_count > 1000
+                else [
+                    python,
+                    script("refresh_public_scan_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--source-snapshot",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--min-success-ratio",
+                    "1.0",
+                    "--max-missing-data-exclusions",
+                    "0",
+                    "--progress-every",
+                    "100",
+                ]
+            ),
         ),
     ]
     receipt_write = (
@@ -750,6 +814,22 @@ def run_pipeline(args: argparse.Namespace) -> int:
         return 0
 
     active_codes: list[str] = []
+    active_universe_path = active_reference_path
+    if not args.reuse_current_cache and source_scan_count > 1000:
+        active_codes = filter_public_codes(
+            load_tradable_core_reference_codes(active_reference_path)
+        )
+        if len(active_codes) != source_scan_count:
+            raise RuntimeError("The expanded active reference changed while collection was starting")
+        active_identity = tradable_core_membership_identity(active_codes)
+        status["active_common_universe"] = {
+            "path": str(active_reference_path),
+            "count": active_identity["count"],
+            "fingerprint": active_identity["fingerprint"],
+            "reference_count": active_identity["count"],
+            "runtime_excluded_count": 0,
+            "maximum_safe_live": True,
+        }
     if args.reuse_current_cache:
         active_codes = filter_public_codes(load_tradable_core_codes(
             project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
@@ -851,16 +931,26 @@ def run_pipeline(args: argparse.Namespace) -> int:
             log_path=log_path,
         )
         if name == "rest_scan_core" and not args.reuse_current_cache:
-            reference_codes = filter_public_codes(
-                load_tradable_core_reference_codes(
-                    project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+            reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
+            if source_scan_count > 1000:
+                observed_codes = load_tradable_core_codes(project_root / "cache" / "latest_scan.json")
+                active_identity = require_exact_tradable_core_membership(
+                    observed_codes,
+                    reference_codes,
+                    actual_label="partitioned live scan",
                 )
-            )
-            active_universe_path, active_identity = _materialize_active_common_universe(
-                project_root,
-                reference_codes=reference_codes,
-            )
-            active_codes = [str(code) for code in active_identity["codes"]]
+                active_codes = list(active_identity["codes"])
+                active_identity = {
+                    **active_identity,
+                    "reference_count": len(reference_codes),
+                    "excluded_count": 0,
+                }
+            else:
+                active_universe_path, active_identity = _materialize_active_common_universe(
+                    project_root,
+                    reference_codes=reference_codes,
+                )
+                active_codes = [str(code) for code in active_identity["codes"]]
             expected_scan_count = int(active_identity["count"])
             expected_longterm_count = expected_scan_count
             minimum_scan_rows = expected_scan_count
@@ -892,24 +982,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 }
             commands.extend(
                 [
-                    (
-                        "rest_anomaly_core",
-                        [
-                            python,
-                            script("refresh_public_anomaly_via_rest.py"),
-                            "--env-file",
-                            rest_env,
-                            "--universe-path",
-                            str(active_universe_path),
-                            "--expected-count",
-                            str(expected_scan_count),
-                            "--min-coverage-ratio",
-                            "0.90",
-                            "--progress-every",
-                            "100",
-                            "--output",
-                            str(project_root / "cache" / "public_anomaly_summary.json"),
-                        ],
+                    *(
+                        [("rest_anomaly_core", anomaly_command(active_universe_path, expected_scan_count))]
+                        if source_scan_count <= 1000
+                        else []
                     ),
                     (
                         "longterm_research",

@@ -16,7 +16,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import run_real_scan
-from domains.universe.tradable_core import TRADABLE_CORE_REFERENCE_PATH, tradable_core_reference_count
+from domains.universe.tradable_core import (
+    resolve_tradable_core_reference_path,
+    tradable_core_reference_count,
+)
 from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
 from scripts.market_data_lifecycle import prune_scan_backup_residue
 
@@ -36,7 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--source-snapshot",
         type=Path,
-        default=TRADABLE_CORE_REFERENCE_PATH,
+        default=resolve_tradable_core_reference_path(),
     )
     parser.add_argument("--output-snapshot", type=Path, default=ROOT / "cache" / "latest_scan.json")
     parser.add_argument(

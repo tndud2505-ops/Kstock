@@ -55,9 +55,14 @@ def parse_args() -> argparse.Namespace:
 def _load_tracked_source_items(path: Path, expected_count: int | None) -> list[dict[str, Any]]:
     payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if isinstance(payload, dict):
+        reference_path = (
+            Path(path)
+            if payload.get("schema_version") == "active-tradable-core-universe-v2"
+            else TRADABLE_CORE_REFERENCE_PATH
+        )
         items = load_tradable_core_rows(
             snapshot_path=Path(path),
-            reference_path=TRADABLE_CORE_REFERENCE_PATH,
+            reference_path=reference_path,
             minimum_count=1,
             maximum_count=max(expected_count, 1) if expected_count is not None else None,
         )
