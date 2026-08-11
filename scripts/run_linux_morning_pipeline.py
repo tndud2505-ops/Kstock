@@ -263,6 +263,16 @@ def _materialize_active_common_universe(
     }
 
 
+def _load_latest_scan_codes(scan_path: Path) -> list[str]:
+    payload = json.loads(Path(scan_path).read_text(encoding="utf-8-sig"))
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise RuntimeError("The partitioned live scan must contain an items list")
+    codes = [str(item.get("code") or "").strip() for item in items]
+    identity = tradable_core_membership_identity(codes)
+    return list(identity["codes"])
+
+
 def _validate_runtime_environment(
     environment: dict[str, str],
     *,
@@ -941,7 +951,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         if name == "rest_scan_core" and not args.reuse_current_cache:
             reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
             if source_scan_count > 1000:
-                observed_codes = load_tradable_core_codes(project_root / "cache" / "latest_scan.json")
+                observed_codes = _load_latest_scan_codes(
+                    project_root / "cache" / "latest_scan.json"
+                )
                 active_identity = require_exact_tradable_core_membership(
                     observed_codes,
                     reference_codes,
