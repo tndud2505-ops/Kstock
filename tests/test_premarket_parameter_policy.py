@@ -117,9 +117,9 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     assert policy["live_applied"] is True
     assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 33.3,
-        "pattern": 33.3,
-        "quality": 33.4,
+        "rs": 45,
+        "pattern": 40,
+        "quality": 15,
     }
     assert (
         policy["effective"]["trade_parameters"]["shortterm"][
@@ -421,9 +421,9 @@ def test_recent_window_runtime_profile_falls_back_to_checked_in_weights() -> Non
     assert runtime_profile["status"] == "fallback_applied"
     assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 33.3,
-        "pattern": 33.3,
-        "quality": 33.4,
+        "rs": 45,
+        "pattern": 40,
+        "quality": 15,
     }
 
 
@@ -708,8 +708,8 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
 
     assert first_good["daily_overlay"]["shortterm"]["effective"] == {
         "minimum_total_score": 53.0,
-        "maximum_new_buys_per_day": 9,
-        "maximum_new_buys_per_cycle": 5,
+        "maximum_new_buys_per_day": 1,
+        "maximum_new_buys_per_cycle": 1,
     }
     assert repeated_same_session["daily_overlay"]["prior_day"] == {
         "compatible": True,
@@ -721,7 +721,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
     ] == 53.0
     assert repeated_same_session["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 9
+    ] == 1
     assert second_good["daily_overlay"]["prior_day"]["compatible"] is True
     assert second_good["daily_overlay"]["prior_day"]["same_session"] is False
     assert second_good["effective"]["shortterm_profile"][
@@ -729,7 +729,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
     ] == 52.0
     assert second_good["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 10
+    ] == 1
     assert weak["effective"]["shortterm_profile"][
         "minimum_total_score"
     ] == 56.0
@@ -826,7 +826,7 @@ def test_daily_overlay_fail_closes_buy_counts_and_caps() -> None:
     assert recovered["daily_overlay"]["prior_day"]["same_session"] is True
     assert recovered["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 9
+    ] == 1
 
 
 def test_daily_overlay_changes_only_longterm_entry_and_add_thresholds() -> None:
@@ -928,7 +928,12 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
     assert policy["anomaly_risk_weights"] == {"max_penalty": 8.0}
     assert policy["shortterm"]["scoring"]["rs"]["defaults"]["gap_weight"] == 70
     assert policy["shortterm"]["scoring"]["pattern"]["defaults"]["component_weights"]["atr"] == 15
-    assert policy["shortterm"]["scoring"]["quality"]["defaults"]["component_weights"]["volume"] == 25
+    assert policy["shortterm"]["scoring"]["quality"]["defaults"]["component_weights"] == {
+        "atr": 25,
+        "gap20": 25,
+        "gap60": 30,
+        "volume": 20,
+    }
     assert policy["longterm"]["scoring"]["defaults"]["industry_turnaround_weight"] == 60
     assert policy["longterm"]["portfolio"]["defaults"]["core_score"] == 72
     assert policy["anomaly"]["defaults"]["short_window_weights"] == {

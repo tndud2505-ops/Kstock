@@ -121,15 +121,18 @@ ranking and candidate eligibility, but they do not authorize an order.
 The premarket event loads the dated runtime profile and either activates it
 while the engine is stopped or stages it for the next cycle boundary. Missing,
 stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
-complete checked-in fallback. The fallback changed on 2026-08-10 to
-`RS 33.3 / pattern 33.3 / quality 33.4`. A cache built against 50/35/15 is
-rejected by config fingerprint and cannot become the active profile.
+complete checked-in fallback. The fallback changed on 2026-08-11 to outer
+`RS 45 / pattern 40 / quality 15`, RS internals `70/30`, and quality internals
+`25/25/30/20`. It is restricted to the current 946-symbol execution universe
+with maximum positions/new BUYs `4/1 per day/1 per cycle`; it does not activate
+the 1,985-symbol research universe. A cache built against an earlier fallback
+is rejected by config fingerprint and cannot become the active profile.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
 For the active recent-window rule, a short outer-weight candidate is applied
-only when its objective is strictly greater than the exact checked-in equal
-33.3/33.3/33.4 profile on the same latest 63 sessions. The checked-in fallback fingerprint and
+only when its objective is strictly greater than the exact checked-in
+45/40/15 profile on the same latest 63 sessions. The checked-in fallback fingerprint and
 comparison fields are mandatory; omission, substitution, tie, non-finite value,
 or lower objective applies the complete fallback. This relative gate can still
 prefer a less-negative result when both profiles lose, so it is not a profit

@@ -1370,7 +1370,7 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
         _checked_in_score_weights()
     )
     assert [row["code"] for row in applied["rows"]] == ["000001", "000002"]
-    assert [row["total_score"] for row in applied["rows"]] == [33.3, 33.3]
+    assert [row["total_score"] for row in applied["rows"]] == [45.0, 40.0]
     for row in applied["rows"]:
         assert "candidate_score_weights" not in row
         assert row["score_profile_source"] == "sealed_trading_parameter_profile"
