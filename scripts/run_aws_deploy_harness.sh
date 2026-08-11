@@ -2391,6 +2391,7 @@ if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
   exit 1
 fi
 
+rm -f -- "$rollback_retry_marker_path"
 cleanup_legacy_runtime_debug
 clear_prebuild_mutation_marker_after_coherent_activation
 cleanup_longterm_review_log

@@ -1330,6 +1330,22 @@ exit 137
         self.assertLess(verify_index, clear_index)
         self.assertLess(clear_index, result_index)
 
+    def test_verified_full_deploy_clears_the_stale_rollback_marker(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        full_success = content.rsplit(
+            'if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope"', 1
+        )[1]
+        audit_index = full_success.index("run_real_kstock_harness.sh")
+        clear_index = full_success.index(
+            'rm -f -- "$rollback_retry_marker_path"'
+        )
+        result_index = full_success.index("result=ok")
+
+        self.assertLess(audit_index, clear_index)
+        self.assertLess(clear_index, result_index)
+
     def test_activation_receipt_is_atomic_and_bound_to_both_containers(self) -> None:
         with TemporaryDirectory() as temporary:
             receipt_path = Path(temporary) / "staged_activation.receipt.json"
@@ -1564,6 +1580,33 @@ exit 137
         self.assertIn('>"$LOG_PATH" 2>&1', content)
         self.assertIn('>>"$LOG_PATH" 2>&1', content)
         self.assertIn("result=ok backup=", content)
+
+    def test_apt_maintenance_window_avoids_korean_market_hours(self) -> None:
+        daily = (
+            ROOT / "deployment" / "systemd" / "kiwom-apt-daily.timer.conf"
+        ).read_text(encoding="utf-8")
+        upgrade = (
+            ROOT
+            / "deployment"
+            / "systemd"
+            / "kiwom-apt-daily-upgrade.timer.conf"
+        ).read_text(encoding="utf-8")
+        installer = (
+            ROOT / "scripts" / "install_aws_apt_maintenance_window.sh"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("OnCalendar=*-*-* 17:30:00 UTC", daily)
+        self.assertIn("OnCalendar=*-*-* 18:30:00 UTC", upgrade)
+        self.assertIn("Persistent=false", daily)
+        self.assertIn("Persistent=false", upgrade)
+        self.assertIn(
+            "refusing to reschedule while ${unit} is active",
+            installer,
+        )
+        self.assertIn(
+            "systemctl restart apt-daily.timer apt-daily-upgrade.timer",
+            installer,
+        )
 
 
 if __name__ == "__main__":

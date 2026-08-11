@@ -668,18 +668,58 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             patch.object(web_shell_service, "RSService", _RSService),
             patch.object(web_shell_service, "RecommendationService", _RecommendationService),
             patch.object(web_shell_service, "_count_fresh_daily_cache_codes", return_value=0),
-            patch.object(web_shell_service.time, "time", side_effect=[300.0, 301.0]),
+            patch.object(
+                web_shell_service.time,
+                "time",
+                side_effect=[300.0, 301.0, 302.0, 303.0],
+            ),
         ):
             result = web_shell_service.WebShellService._run_real_scan_with_existing_session(
                 service,
                 scan_limit=0,
                 preclose_mode=True,
             )
+            service._get_live_price_map = lambda codes: (
+                {},
+                [
+                    {
+                        "code": "*",
+                        "error": (
+                            "Kiwoom network request failed: Temporary failure "
+                            "in name resolution secret=must-not-leak"
+                        ),
+                    }
+                ],
+            )
+            failed = (
+                web_shell_service.WebShellService._run_real_scan_with_existing_session(
+                    service,
+                    scan_limit=0,
+                    preclose_mode=True,
+                )
+            )
 
         self.assertEqual(result["scan_profile"], "preclose_intraday")
         self.assertEqual(result["snapshot_kind"], "preclose_intraday")
         self.assertEqual(result["intraday_price_count"], 3)
-        self.assertEqual(saved_paths, [Path("cache/latest_scan_preclose.json")])
+        self.assertEqual(result["preclose_quote_error_count"], 0)
+        self.assertEqual(result["preclose_quote_error_counts_by_class"], {})
+        self.assertEqual(failed["intraday_price_count"], 0)
+        self.assertEqual(failed["preclose_quote_error_count"], 1)
+        self.assertEqual(
+            failed["preclose_quote_error_counts_by_class"],
+            {"dns": 1},
+        )
+        self.assertEqual(failed["preclose_quote_error_codes"], ["*"])
+        self.assertIn("live_quote_dns", failed["preclose_quote_blockers"])
+        self.assertNotIn("must-not-leak", str(failed))
+        self.assertEqual(
+            saved_paths,
+            [
+                Path("cache/latest_scan_preclose.json"),
+                Path("cache/latest_scan_preclose.json"),
+            ],
+        )
 
     def test_existing_session_scan_refreshes_stale_top_daily_candidates_before_snapshot(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

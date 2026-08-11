@@ -24,10 +24,27 @@ def test_default_profiles_match_checked_in_policy() -> None:
     longterm = build_default_longterm_profile()
 
     assert shortterm["outer_weights"] == {
-        "rs": 33.3,
-        "pattern": 33.3,
-        "quality": 33.4,
+        "rs": 45,
+        "pattern": 40,
+        "quality": 15,
     }
+    assert shortterm["rs_parameters"] == {
+        "gap_weight": 70,
+        "similarity_weight": 30,
+        "score_max": 100,
+    }
+    assert {
+        key: shortterm["quality_parameters"][key]
+        for key in ("atr_weight", "gap20_weight", "gap60_weight", "volume_weight")
+    } == {
+        "atr_weight": 25,
+        "gap20_weight": 25,
+        "gap60_weight": 30,
+        "volume_weight": 20,
+    }
+    assert shortterm["maximum_positions"] == 4
+    assert shortterm["maximum_new_buys_per_day"] == 1
+    assert shortterm["maximum_new_buys_per_cycle"] == 1
     assert shortterm["anomaly_parameters"]["short_window_weights"] == {
         "today": 50,
         "five_day": 30,

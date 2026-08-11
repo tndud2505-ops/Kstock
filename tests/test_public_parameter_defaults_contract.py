@@ -73,8 +73,8 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     shortterm["profile_id"] = "test-shortterm-runtime"
     shortterm["outer_weights"] = {
         "rs": 60.0,
-        "pattern": 25.0,
-        "quality": 15.0,
+        "pattern": 30.0,
+        "quality": 10.0,
     }
     shortterm["rs_parameters"]["gap_weight"] = 65
     shortterm["rs_parameters"]["similarity_weight"] = 35
@@ -153,8 +153,8 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     )
     assert exported["shortterm"]["score"]["outer"] == {
         "rs": 60.0,
-        "pattern": 25.0,
-        "quality": 15.0,
+        "pattern": 30.0,
+        "quality": 10.0,
     }
     assert exported["shortterm"]["score"]["rs"]["gap_weight"] == 65
     assert (
@@ -213,8 +213,8 @@ def test_weekly_selection_artifact_drives_site_before_same_day_runtime_exists(
     longterm = build_default_longterm_profile(config)
     shortterm["profile_id"] = "weekly-shared-shortterm"
     shortterm["outer_weights"] = {
-        "rs": 55.0,
-        "pattern": 15.0,
+        "rs": 50.0,
+        "pattern": 20.0,
         "quality": 30.0,
     }
     longterm["profile_id"] = "weekly-shared-longterm"
@@ -282,8 +282,8 @@ def test_weekly_selection_artifact_drives_site_before_same_day_runtime_exists(
 
     assert exported["selection"]["effective_profile_id"] == expected_profile["profile_fingerprint"]
     assert exported["shortterm"]["score"]["outer"] == {
-        "rs": 55.0,
-        "pattern": 15.0,
+        "rs": 50.0,
+        "pattern": 20.0,
         "quality": 30.0,
     }
 
@@ -294,7 +294,7 @@ def test_existing_trading_harness_verifies_runtime_consumer_and_site_parity(
     shortterm = build_default_shortterm_profile(config)
     longterm = build_default_longterm_profile(config)
     shortterm["profile_id"] = "parity-shortterm"
-    shortterm["outer_weights"] = {"rs": 55.0, "pattern": 15.0, "quality": 30.0}
+    shortterm["outer_weights"] = {"rs": 50.0, "pattern": 20.0, "quality": 30.0}
     longterm["profile_id"] = "parity-longterm"
     promotion = {
         "status": "accepted",
@@ -381,7 +381,7 @@ def test_same_config_with_different_runtime_profiles_changes_public_version(
         shortterm["outer_weights"] = {
             "rs": rs,
             "pattern": pattern,
-            "quality": 15.0,
+            "quality": 10.0,
         }
         longterm["profile_id"] = f"longterm-{suffix}"
         promotion = {
@@ -415,8 +415,8 @@ def test_same_config_with_different_runtime_profiles_changes_public_version(
 
     exported_profiles: list[dict] = []
     for suffix, rs, pattern in (
-        ("alpha", 60.0, 25.0),
-        ("beta", 45.0, 40.0),
+        ("alpha", 60.0, 30.0),
+        ("beta", 50.0, 40.0),
     ):
         runtime_profile = build_profile(
             suffix=suffix,

@@ -110,6 +110,7 @@ _GROUP_BREAKDOWN_SCORE_THRESHOLD = 65.0
 _REAL_SCAN_MAX_AGE_MINUTES = 180.0
 _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES = 60.0
 _PRECLOSE_INTRADAY_PRICE_LIMIT = 48
+_PRECLOSE_QUOTE_ERROR_CODE_LIMIT = 24
 _START_SCAN_REFRESH_COOLDOWN_SEC = 600.0
 _START_SCAN_REFRESH_TIMEOUT_SEC = 900.0
 _PUBLIC_WEB_REFRESH_COOLDOWN_SEC = 300.0
@@ -1239,6 +1240,71 @@ def _live_quote_session_open(
     session_open = current.replace(hour=start_hour, minute=start_minute, second=0, microsecond=0)
     session_close = current.replace(hour=end_hour, minute=end_minute, second=0, microsecond=0)
     return session_open <= current < session_close
+
+
+def _classify_live_quote_error(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if text == "missing_live_quote":
+        return "missing"
+    if any(
+        token in text
+        for token in (
+            "name resolution",
+            "getaddrinfo",
+            "127.0.0.53",
+            "dns",
+        )
+    ):
+        return "dns"
+    if any(
+        token in text
+        for token in (
+            "8005",
+            "authentication",
+            "unauthorized",
+            "forbidden",
+            "token expired",
+        )
+    ):
+        return "auth"
+    if any(
+        token in text
+        for token in (
+            "1700",
+            "rate limit",
+            "too many requests",
+            "overload",
+            "http 429",
+        )
+    ):
+        return "rate_limit"
+    if "timeout" in text or "timed out" in text:
+        return "timeout"
+    return "provider"
+
+
+def _summarize_live_quote_errors(
+    errors: list[dict[str, Any]],
+) -> dict[str, Any]:
+    counts: dict[str, int] = {}
+    codes: list[str] = []
+    for row in errors:
+        if not isinstance(row, dict):
+            continue
+        category = _classify_live_quote_error(row.get("error"))
+        counts[category] = counts.get(category, 0) + 1
+        code = str(row.get("code") or "").strip().upper()
+        if (
+            code
+            and code not in codes
+            and len(codes) < _PRECLOSE_QUOTE_ERROR_CODE_LIMIT
+        ):
+            codes.append(code)
+    return {
+        "count": sum(counts.values()),
+        "counts_by_class": dict(sorted(counts.items())),
+        "codes": codes,
+    }
 
 
 def _reference_snapshot_start_reason() -> str:
@@ -4404,6 +4470,7 @@ class WebShellService:
         intraday_target_count = 0
         preclose_universe_codes: list[str] = []
         preclose_quote_blockers: list[str] = []
+        preclose_quote_errors: list[dict[str, Any]] = []
         preclose_price_at: str | None = None
         provisional_recs = recommendation_service.build_recommendations(
             all_main_rows,
@@ -4473,7 +4540,9 @@ class WebShellService:
                 preclose_quote_blockers.append("live_quote_cap_disabled")
             if intraday_price_limit > 0:
                 intraday_codes = preclose_universe_codes[:intraday_price_limit]
-                live_price_map, _live_errors = self._get_live_price_map(intraday_codes)
+                live_price_map, preclose_quote_errors = self._get_live_price_map(
+                    intraday_codes
+                )
                 preclose_price_at = _now_iso()
                 for code, live_price in live_price_map.items():
                     try:
@@ -4488,6 +4557,13 @@ class WebShellService:
                         rs_results,
                         current_price_by_code=intraday_price_by_code,
                     )
+        preclose_quote_error_summary = _summarize_live_quote_errors(
+            preclose_quote_errors
+        )
+        preclose_quote_blockers.extend(
+            f"live_quote_{category}"
+            for category in preclose_quote_error_summary["counts_by_class"]
+        )
         recs = recommendation_service.build_recommendations(
             all_main_rows,
             weights=recommendation_weights,
@@ -4563,6 +4639,15 @@ class WebShellService:
                 else 100.0
             ),
             "preclose_quote_blockers": preclose_quote_blockers,
+            "preclose_quote_error_count": preclose_quote_error_summary[
+                "count"
+            ],
+            "preclose_quote_error_counts_by_class": (
+                preclose_quote_error_summary["counts_by_class"]
+            ),
+            "preclose_quote_error_codes": preclose_quote_error_summary[
+                "codes"
+            ],
             "preclose_price_at": preclose_price_at,
             "targeted_daily_refresh": targeted_daily_refresh,
             "items": len(snapshot.items),
@@ -5190,6 +5275,15 @@ class WebShellService:
                 "universe_count": len(eligible_codes),
                 "live_price_count": scan_result.get("intraday_price_count"),
                 "price_coverage_pct": coverage_pct,
+                "quote_error_count": scan_result.get(
+                    "preclose_quote_error_count"
+                ),
+                "quote_error_counts_by_class": scan_result.get(
+                    "preclose_quote_error_counts_by_class"
+                ),
+                "quote_error_codes": scan_result.get(
+                    "preclose_quote_error_codes"
+                ),
                 "blockers": sorted(set(blockers)),
                 "orders_allowed": False,
                 "scan_result": scan_result,
