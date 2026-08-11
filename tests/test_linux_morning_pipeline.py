@@ -14,6 +14,34 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_partitioned_latest_scan_membership_uses_items_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scan_path = Path(temp_dir) / "latest_scan.json"
+            scan_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 3,
+                        "items": [
+                            {"code": "000002", "rank": 1},
+                            {"code": "000001", "rank": 2},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                pipeline._load_latest_scan_codes(scan_path),
+                ["000001", "000002"],
+            )
+
+            scan_path.write_text(
+                json.dumps({"items": [{"code": "000001"}, {"code": "000001"}]}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "duplicate codes"):
+                pipeline._load_latest_scan_codes(scan_path)
+
     def test_production_source_guard_excludes_tests_omitted_from_release_image(
         self,
     ) -> None:
