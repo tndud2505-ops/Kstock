@@ -172,9 +172,11 @@ quota. Market strength is continuous; regime names are compatibility labels.
 - The replay is not promotion-ready until it models raw score inputs, cash,
   quantities, pending orders, combined short/long exposure, costs, and rolling
   budgets.
-- The current checked-in fallback uses outer weights 33.3/33.3/33.4,
-  minimum score 55, and maximum anomaly deduction 10. Candidate scoring and its
-  minimum-score/RR/WAIT gates consume that profile.
+- The current checked-in fallback uses outer weights 45/40/15, RS internals
+  70/30, quality internals 25/25/30/20, minimum score 55, maximum anomaly
+  deduction 10, and maximum positions/new BUYs 4/1 per day/1 per cycle. It was
+  adopted as an operator-approved relative winner on the 946-symbol runtime;
+  the 1,985-symbol research universe remains non-live.
 - Continuous allocation and risk/execution limits are forwarded through
   `ExecutionService.apply_runtime_parameters` to RiskService with no order
   authorization. Readiness failure zeroes BUY caps and clears the consumer

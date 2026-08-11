@@ -1581,6 +1581,33 @@ exit 137
         self.assertIn('>>"$LOG_PATH" 2>&1', content)
         self.assertIn("result=ok backup=", content)
 
+    def test_apt_maintenance_window_avoids_korean_market_hours(self) -> None:
+        daily = (
+            ROOT / "deployment" / "systemd" / "kiwom-apt-daily.timer.conf"
+        ).read_text(encoding="utf-8")
+        upgrade = (
+            ROOT
+            / "deployment"
+            / "systemd"
+            / "kiwom-apt-daily-upgrade.timer.conf"
+        ).read_text(encoding="utf-8")
+        installer = (
+            ROOT / "scripts" / "install_aws_apt_maintenance_window.sh"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("OnCalendar=*-*-* 17:30:00 UTC", daily)
+        self.assertIn("OnCalendar=*-*-* 18:30:00 UTC", upgrade)
+        self.assertIn("Persistent=false", daily)
+        self.assertIn("Persistent=false", upgrade)
+        self.assertIn(
+            "refusing to reschedule while ${unit} is active",
+            installer,
+        )
+        self.assertIn(
+            "systemctl restart apt-daily.timer apt-daily-upgrade.timer",
+            installer,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

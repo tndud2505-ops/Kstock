@@ -1181,6 +1181,7 @@ def test_shared_objective_uses_candidate_ledger_and_rolling_caps() -> None:
     short = build_default_shortterm_profile()
     long = build_default_longterm_profile()
     short["minimum_total_score"] = 0
+    short["maximum_positions"] = 12
     short["maximum_new_buys_per_day"] = 8
     short["maximum_new_buys_per_cycle"] = 4
     loose = build_default_allocation_profile()
@@ -1315,6 +1316,7 @@ def test_shared_profiles_use_candidate_ledger_exposure_and_candidate_caps() -> N
     short = build_default_shortterm_profile()
     long = build_default_longterm_profile()
     short["minimum_total_score"] = 0
+    short["maximum_positions"] = 12
     short["maximum_new_buys_per_day"] = 8
     short["maximum_new_buys_per_cycle"] = 4
 

@@ -36,7 +36,7 @@ when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
 minimum RR, and WAIT tolerance. Under the active recent-window rule, only the
 short-term RS/pattern/quality outer weights are compared on the latest 63
-completed sessions. A candidate may replace the exact checked-in 33.3/33.3/33.4
+completed sessions. A candidate may replace the exact checked-in 45/40/15
 profile only when its objective is strictly greater on the same sessions and
 the checked-in fallback fingerprint matches. Long-term, allocation, risk, and
 order settings retain their checked-in defaults. Parameter application reports
@@ -53,7 +53,7 @@ The 2026-08-03 operator decision supersedes the earlier manual
 Sunday harness evaluates the short-term outer-weight grid on the latest 63
 completed sessions. No later validation window, test window, fold consensus,
 or long-term-evidence gate is used. Live selection is nevertheless conditional:
-the exact checked-in 33.3/33.3/33.4 profile must be included and fingerprinted, and a
+the exact checked-in 45/40/15 profile must be included and fingerprinted, and a
 candidate objective must be strictly greater on the same sessions. The 08:20
 scheduler packages the winning candidate only after that comparison; otherwise
 it packages the checked-in fallback with the checked-in long-term/shared
@@ -193,7 +193,7 @@ the optimizer every day.
 The active weekly search covers only the 37 configured short-term
 RS/pattern/quality outer-weight profiles. It evaluates them on exactly the
 latest 63 completed sessions and records the selected and exact checked-in
-33.3/33.3/33.4 objectives. The candidate must be strictly better for live promotion;
+45/40/15 objectives. The candidate must be strictly better for live promotion;
 a tie, lower/invalid comparison, missing exact baseline profile, or baseline
 fingerprint mismatch applies the complete fallback. There is no following
 validation/test window or fold-consensus requirement.
@@ -463,7 +463,7 @@ Selection and application require:
 1. exactly the latest 63 completed short-term replay sessions
 2. all 37 configured RS/pattern/quality outer-weight profiles evaluated under
    the same fixed replay contract
-3. exact presence and checked-in fingerprint identity of the 33.3/33.3/33.4 fallback
+3. exact presence and checked-in fingerprint identity of the 45/40/15 fallback
 4. candidate objective strictly greater than that fallback objective on the
    same sessions; tie, lower, missing, or invalid comparison applies fallback
 5. no later validation, test, holdout, or fold-consensus gate
@@ -474,7 +474,8 @@ Selection and application require:
    runtime profile, 08:20 consumer response, and deployment verification
 
 Rollback is the checked-in fallback plus current live order gates: outer
-weights 33.3/33.3/33.4, minimum score 55, `short-loan-composite-risk-v2` maximum
+weights 45/40/15, RS 70/30, quality 25/25/30/20, minimum score 55,
+`short-loan-composite-risk-v2` maximum
 deduction 10, price-confirmed exits, and new BUY pause during reconciliation.
 The manual parameter approval switch is retired. Missing, stale, incomplete,
 or mismatched selection evidence uses that fallback and existing broker/order

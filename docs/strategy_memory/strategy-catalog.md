@@ -84,7 +84,7 @@ need post-market review evidence.
     all-lane runtime profile. A non-default profile still requires exact OOS
     promotion evidence; otherwise both lanes use the checked-in fallback.
   - Missing, stale, corrupt, or non-promotable runtime-profile input falls back
-    to the checked-in short-term weights `RS 50 / pattern 35 / quality 15` and
+    to the checked-in short-term weights `RS 45 / pattern 40 / quality 15` and
     the complete checked-in long-term/anomaly profile. The fallback does not
     bypass execution safety gates.
   - Public short-sale/lending display rows and private scoring rows are
@@ -438,8 +438,10 @@ need post-market review evidence.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
-  - Use the checked-in 33.3/33.3/33.4, minimum score 55, anomaly maximum deduction
-    10, and price-confirmed exits. Because that checked-in profile still enables
+  - Use the checked-in 45/40/15, RS 70/30, quality 25/25/30/20, minimum score
+    55, anomaly maximum deduction 10, and price-confirmed exits. The live
+    execution universe remains 946 and BUY limits remain 4 positions, 1 per
+    day, 1 per cycle. Because that checked-in profile still enables
     continuous allocation when readiness passes, a true cash-allocation rollback
     requires an explicit runtime-allocation disable or new-BUY pause; keep SELL
     monitoring active during reconciliation.
@@ -1027,7 +1029,7 @@ need post-market review evidence.
   - Sunday worker host available memory below 512 MiB, RSS above 700 MiB, or
     two-hour timeout
   - any 08:20 runtime consumer mismatch
-  - rejection uses the complete checked-in `33.3/33.3/33.4` profile
+  - rejection uses the complete checked-in `45/40/15` profile
 - Execution-cost learning:
   - filled BUY/SELL adverse price and fees are summarized after close
   - the 40 bps evaluation floor can rise but cannot fall automatically
