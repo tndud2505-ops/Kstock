@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import domains.universe.active_universe as active_universe_module
+import scripts.build_partitioned_shortterm_feature_tape as partitioned_builder_module
 
 from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
@@ -223,6 +224,68 @@ def test_partitioned_builder_is_create_only_and_requires_exact_daily_inventory(
     assert not lock_path.exists()
 
 
+def test_partitioned_builder_failure_leaves_no_partial_destination(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shadow = _shadow()
+    cache_root = tmp_path / "daily"
+    cache_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(cache_root, code)
+    destination = tmp_path / "result"
+    orphan = tmp_path / ".t-deadbeef"
+    orphan.mkdir()
+    (orphan / "partial.bin").write_bytes(b"partial")
+
+    def fail_child(**_kwargs):
+        raise RuntimeError("synthetic child failure")
+
+    monkeypatch.setattr(
+        partitioned_builder_module,
+        "_write_and_verify_child_tape",
+        fail_child,
+    )
+    with pytest.raises(RuntimeError, match="synthetic child failure"):
+        build_partitioned_shortterm_feature_tape(
+            shadow_payload=shadow,
+            metadata_references=[[]],
+            daily_cache_root=cache_root,
+            destination=destination,
+            selected_profile=_profile(),
+            partition_limit=2,
+        )
+
+    assert not destination.exists()
+    assert not destination.with_name(f".{destination.name}.create.lock").exists()
+    assert not list(tmp_path.glob(".t-*"))
+
+
+def test_partitioned_builder_uses_the_shared_heavy_operation_lock(
+    tmp_path: Path,
+) -> None:
+    shadow = _shadow()
+    cache_root = tmp_path / "daily"
+    cache_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(cache_root, code)
+    lock_path = tmp_path / "partitioned_heavy_work.lock"
+    held = partitioned_builder_module._acquire_heavy_operation_lock(lock_path)
+    try:
+        with pytest.raises(ValueError, match="heavy operation lock is already held"):
+            build_partitioned_shortterm_feature_tape(
+                shadow_payload=shadow,
+                metadata_references=[[]],
+                daily_cache_root=cache_root,
+                destination=tmp_path / "result",
+                selected_profile=_profile(),
+                partition_limit=2,
+                heavy_operation_lock_path=lock_path,
+            )
+    finally:
+        partitioned_builder_module._release_heavy_operation_lock(held)
+
+
 def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
     metadata = [
         {
@@ -284,6 +347,38 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         _write_daily(daily_root, code)
 
     descriptor_path = tmp_path / "cache" / "descriptor.json"
+    with pytest.raises(ValueError, match="daily full rebuild is forbidden"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    with pytest.raises(ValueError, match="expensive full build is not confirmed"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            build_policy="bootstrap",
+            confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        )
+    with pytest.raises(ValueError, match="bootstrap confirmation mismatch"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            build_policy="bootstrap",
+            confirmed_active_universe_artifact_id="wrong-artifact",
+            confirmed_expensive_full_build=True,
+        )
     result = prepare_live_partitioned_feature_tape(
         active_universe_path=active_root / "current.json",
         daily_cache_root=daily_root,
@@ -291,6 +386,9 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         public_data_root=tmp_path / "p",
         descriptor_path=descriptor_path,
         partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
     )
     descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
 
@@ -299,9 +397,11 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert result["orders_authorized"] is False
     assert descriptor["universe_count"] == 4
     assert descriptor["membership_fingerprint"] == candidate["membership_fingerprint"]
+    assert descriptor["source_shadow_artifact_fingerprint"] == shadow["artifact_fingerprint"]
     assert descriptor["partition_semantics"] == "storage_only_global_session_reducer_required"
     assert descriptor["orders_authorized"] is False
     assert len(descriptor["objects"]) > 2
+    assert result["build_policy"] == "bootstrap"
     first_public_path = Path(descriptor["objects"][0]["path"])
     assert first_public_path.parts[0] == "data"
     assert (tmp_path / "p" / Path(*first_public_path.parts[1:])).is_file()
@@ -327,6 +427,84 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         descriptor_path=descriptor_path,
     )
     assert repeated == descriptor
+
+    reused = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused["built"] is False
+    assert reused["build_policy"] == "reuse-only"
+
+    stale_frame = pd.read_pickle(daily_root / "000001.pkl")
+    latest = stale_frame.iloc[-1].copy()
+    latest["date"] = "20260810"
+    pd.concat([stale_frame, latest.to_frame().T], ignore_index=True).to_pickle(
+        daily_root / "000001.pkl"
+    )
+    with pytest.raises(ValueError, match="daily full rebuild is forbidden"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    _write_daily(daily_root, "000001")
+
+    reapproved = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-partitioned-simulation-reapproved",
+        approved_at=datetime(2026, 8, 11, 3, 0, tzinfo=timezone.utc),
+    )
+    materialize_active_universe(
+        reapproved,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    reused_after_reapproval = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused_after_reapproval["built"] is False
+    assert reused_after_reapproval["active_universe_artifact_id"] == reapproved["artifact_id"]
+    assert reused_after_reapproval["tape_source_active_universe_artifact_id"] == candidate["artifact_id"]
+
+    changed_metadata = [dict(row) for row in metadata]
+    changed_metadata[0]["group_key"] = "changed-group"
+    changed = build_active_universe_candidate(
+        shadow,
+        metadata_references=[changed_metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-partitioned-simulation-metadata-change",
+        approved_at=datetime(2026, 8, 11, 4, 0, tzinfo=timezone.utc),
+    )
+    materialize_active_universe(
+        changed,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    with pytest.raises(ValueError, match="daily full rebuild is forbidden"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
 
 
 def test_typescript_loader_merges_packaged_partitions_before_simulation(
@@ -375,6 +553,9 @@ def test_typescript_loader_merges_packaged_partitions_before_simulation(
         public_data_root=tmp_path / "p",
         descriptor_path=descriptor_path,
         partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
     )
     descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
     payloads = {

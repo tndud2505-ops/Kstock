@@ -133,6 +133,7 @@ def build_public_feature_tape_set_descriptor(
     objects: Sequence[Mapping[str, Any]],
     active: Mapping[str, Any],
     public_prefix: str,
+    source_shadow_artifact_fingerprint: str,
 ) -> dict[str, Any]:
     set_id = str(manifest.get("set_id") or "")
     membership = str(manifest.get("ordered_codes_sha256") or "")
@@ -153,9 +154,7 @@ def build_public_feature_tape_set_descriptor(
         "orders_authorized": False,
         "set_id": set_id,
         "active_universe_artifact_id": active.get("artifact_id"),
-        "source_shadow_artifact_fingerprint": active.get(
-            "source_shadow_artifact_fingerprint"
-        ),
+        "source_shadow_artifact_fingerprint": source_shadow_artifact_fingerprint,
         "universe_count": int(manifest["universe_count"]),
         "membership_fingerprint": membership,
         "session_count": int(manifest["session_count"]),
@@ -194,13 +193,20 @@ def package_public_feature_tape_set(
     receipt = _load_json(source / RECEIPT_FILENAME)
     receipt_body = dict(receipt)
     receipt_id = str(receipt_body.pop("receipt_id", ""))
+    source_shadow_fingerprint = str(
+        receipt_body.get("shadow_universe_artifact_fingerprint") or ""
+    )
     if (
         receipt_body.get("schema_version") != RECEIPT_SCHEMA_VERSION
         or receipt_id != _sha256_bytes(_canonical_bytes(receipt_body))
         or receipt_body.get("set_id") != manifest.get("set_id")
         or int(receipt_body.get("universe_count") or 0) != active["universe_count"]
-        or receipt_body.get("shadow_universe_artifact_fingerprint")
+        or receipt_body.get("shadow_membership_fingerprint")
+        != active["membership_fingerprint"]
+        or source_shadow_fingerprint
         != active["source_shadow_artifact_fingerprint"]
+        or len(source_shadow_fingerprint) != 64
+        or any(value not in "0123456789abcdef" for value in source_shadow_fingerprint)
     ):
         raise ValueError("public feature-tape build receipt is invalid")
     inventory = _expected_inventory(source, manifest)
@@ -257,6 +263,7 @@ def package_public_feature_tape_set(
         objects=objects,
         active=active,
         public_prefix=f"data/{relative_prefix}",
+        source_shadow_artifact_fingerprint=source_shadow_fingerprint,
     )
     write_json_atomic(descriptor_path, descriptor)
     return descriptor

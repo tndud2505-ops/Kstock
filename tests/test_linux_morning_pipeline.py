@@ -14,6 +14,25 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_daily_partitioned_tape_stage_is_reuse_only(self) -> None:
+        command = pipeline._partitioned_feature_tape_command(
+            python="python",
+            project_root=Path("/app"),
+            active_universe_path=Path("/app/cache/active-universe/current.json"),
+            public_data_root=Path("/app/public-web/public/data"),
+        )
+
+        self.assertEqual(
+            command[command.index("--build-policy") + 1],
+            "reuse-only",
+        )
+        self.assertNotIn("--confirm-expensive-full-build", command)
+        self.assertNotIn("--confirm-active-universe-artifact-id", command)
+        self.assertEqual(
+            pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME,
+            "partitioned_heavy_work.lock",
+        )
+
     def test_partitioned_latest_scan_membership_uses_items_contract(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scan_path = Path(temp_dir) / "latest_scan.json"
