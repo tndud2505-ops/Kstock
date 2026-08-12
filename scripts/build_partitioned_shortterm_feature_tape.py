@@ -12,6 +12,7 @@ import stat
 import sys
 import uuid
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -29,7 +30,9 @@ if str(ROOT) not in sys.path:
 
 from domains.recommendation.shortterm_feature_tape import (
     DEFAULT_BLOCK_SESSION_COUNT,
+    MAX_TAPE_SESSION_COUNT,
     iter_feature_tape_rows,
+    read_feature_tape_manifest,
     write_feature_tape,
 )
 from domains.recommendation.shortterm_feature_tape_set import (
@@ -51,6 +54,11 @@ from domains.strategy_parameters.profile_search import (
 )
 from domains.universe.shadow_universe import verify_shadow_universe
 RECEIPT_SCHEMA_VERSION = "partitioned-shortterm-feature-tape-build-v1"
+INCREMENTAL_RECEIPT_SCHEMA_VERSION = "partitioned-shortterm-feature-tape-build-v2"
+RECEIPT_SCHEMA_VERSIONS = (
+    RECEIPT_SCHEMA_VERSION,
+    INCREMENTAL_RECEIPT_SCHEMA_VERSION,
+)
 RECEIPT_FILENAME = "set-build-receipt.json"
 MINIMUM_DAILY_ROWS = 252
 DEFAULT_AWS_PARTITION_UNIVERSE_COUNT = 625
@@ -91,6 +99,32 @@ def _canonical_bytes(value: Any) -> bytes:
         separators=(",", ":"),
         allow_nan=False,
     ).encode("utf-8")
+
+
+def _daily_prefix_fingerprint(
+    frames: Mapping[str, pd.DataFrame],
+    *,
+    through_session: str,
+) -> str:
+    digest = hashlib.sha256()
+    for code in sorted(frames):
+        frame = frames[code]
+        rows = frame.loc[frame["date"].astype(str) <= through_session]
+        if rows.empty or str(rows["date"].iloc[-1]) != through_session:
+            raise ValueError("partitioned feature-tape daily prefix is incomplete")
+        for row in rows.itertuples(index=False):
+            payload = {
+                "code": code,
+                "date": str(getattr(row, "date")),
+                "open": float(getattr(row, "open")),
+                "high": float(getattr(row, "high")),
+                "low": float(getattr(row, "low")),
+                "close": float(getattr(row, "close")),
+                "volume": float(getattr(row, "volume")),
+            }
+            digest.update(_canonical_bytes(payload))
+            digest.update(b"\n")
+    return digest.hexdigest()
 
 
 def _sha256(value: bytes | Any) -> str:
@@ -609,6 +643,7 @@ def build_partitioned_shortterm_feature_tape(
         partition_root.mkdir()
         child_roots: list[Path] = []
         child_manifests: list[dict[str, Any]] = []
+        daily_prefix_fingerprints: list[str] = []
         profile = dict(selected_profile)
         if not str(profile.get("profile_id") or ""):
             raise ValueError("partitioned feature-tape selected profile is invalid")
@@ -620,9 +655,23 @@ def build_partitioned_shortterm_feature_tape(
                 universe_count=len(partition),
             )
             snapshot_rows = [dict(row) for row in partition]
+            partition_frames = {
+                str(row["code"]): _read_daily_frame(
+                    cache_root,
+                    str(row["code"]),
+                    as_of=as_of,
+                )
+                for row in partition
+            }
+            daily_prefix_fingerprints.append(
+                _daily_prefix_fingerprint(
+                    partition_frames,
+                    through_session=as_of,
+                )
+            )
             base = build_shortterm_simulation_base(
                 snapshot_rows=snapshot_rows,
-                load_daily_df=lambda code, root=cache_root: _read_daily_frame(root, code, as_of=as_of),
+                load_daily_df=lambda code, frames=partition_frames: frames[code],
                 max_window="1y",
                 anomaly_history_by_code=None,
             )
@@ -647,6 +696,7 @@ def build_partitioned_shortterm_feature_tape(
                 replay_row_count=child_manifest["simulation_meta"]["replay_row_count"],
             )
             del base
+            del partition_frames
 
         global_identity, global_meta = _global_contract(
             child_manifests=child_manifests,
@@ -693,6 +743,7 @@ def build_partitioned_shortterm_feature_tape(
             "group_aligned_partitions": True,
             "metadata_audit": metadata_audit,
             "daily_cache_as_of": as_of,
+            "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
             "set_id": set_manifest["set_id"],
             "set_manifest_sha256": _sha256((staging / "manifest.json").read_bytes()),
             "child_tape_ids": [manifest["tape_id"] for manifest in child_manifests],
@@ -711,6 +762,354 @@ def build_partitioned_shortterm_feature_tape(
         )
         if destination.exists():
             raise ValueError("partitioned feature-tape destination appeared during build")
+        os.rename(staging, destination)
+        return receipt
+    except Exception:
+        if staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
+    finally:
+        _release_heavy_operation_lock(heavy_lock)
+
+
+def increment_partitioned_shortterm_feature_tape(
+    *,
+    shadow_payload: Mapping[str, Any],
+    metadata_references: Sequence[Sequence[Mapping[str, Any]]],
+    daily_cache_root: Path,
+    previous_tape_root: Path,
+    destination: Path,
+    selected_profile: Mapping[str, Any],
+    new_session: str,
+    confirmed_unsealed_previous_set_id: str | None = None,
+    partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
+    block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
+    heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
+) -> dict[str, Any]:
+    if re.fullmatch(r"[0-9]{8}", str(new_session or "")) is None:
+        raise ValueError("partitioned feature-tape incremental session is invalid")
+    shadow_artifact_fingerprint = str(
+        shadow_payload.get("artifact_fingerprint") or ""
+    )
+    shadow = verify_shadow_universe(shadow_payload)
+    codes = _validated_codes(shadow.get("codes") or [])
+    rows = shadow.get("rows")
+    if (
+        shadow.get("research_only") is not True
+        or shadow.get("live_authority") is not False
+        or shadow.get("activation_allowed") is not False
+        or shadow.get("point_in_time_membership") is not False
+        or int(shadow.get("actual_count") or 0) != len(codes)
+        or not isinstance(rows, list)
+        or [str(row.get("code") or "") for row in rows] != codes
+    ):
+        raise ValueError("partitioned feature-tape incremental shadow is invalid")
+    symbol_meta, metadata_audit = resolve_shadow_symbol_metadata(
+        rows,
+        metadata_references=metadata_references,
+    )
+    expected_partitions = partition_symbol_metadata_by_group(
+        symbol_meta,
+        partition_limit=partition_limit,
+    )
+
+    previous_root = Path(previous_tape_root).resolve()
+    previous_set = read_feature_tape_set_manifest(previous_root / "manifest.json")
+    previous_receipt = _load_json(previous_root / RECEIPT_FILENAME)
+    previous_body = dict(previous_receipt)
+    previous_receipt_id = str(previous_body.pop("receipt_id", ""))
+    previous_set_id = str(previous_set.get("set_id") or "")
+    previous_session = str(previous_body.get("daily_cache_as_of") or "")
+    previous_schema = str(previous_body.get("schema_version") or "")
+    if (
+        previous_schema not in RECEIPT_SCHEMA_VERSIONS
+        or _sha256(previous_body) != previous_receipt_id
+        or previous_body.get("set_id") != previous_set_id
+        or previous_body.get("shadow_universe_artifact_fingerprint")
+        != shadow_artifact_fingerprint
+        or previous_body.get("shadow_membership_fingerprint")
+        != shadow.get("membership_fingerprint")
+        or int(previous_body.get("universe_count") or 0) != len(codes)
+        or previous_set.get("ordered_codes_sha256")
+        != shadow.get("membership_fingerprint")
+        or not previous_session
+        or previous_session >= new_session
+    ):
+        raise ValueError("partitioned feature-tape incremental predecessor is invalid")
+    previous_sessions = [str(value) for value in previous_set.get("sessions") or []]
+    if not previous_sessions or previous_sessions[-1] != previous_session:
+        raise ValueError("partitioned feature-tape incremental calendar is invalid")
+    retained_sessions = previous_sessions[-(MAX_TAPE_SESSION_COUNT - 1) :]
+    sessions = [*retained_sessions, new_session]
+    expected_partition_codes = [
+        [str(row["code"]) for row in partition]
+        for partition in expected_partitions
+    ]
+    previous_partition_rows = list(previous_set.get("partitions") or [])
+    if len(previous_partition_rows) != len(expected_partition_codes):
+        raise ValueError("partitioned feature-tape incremental partition count changed")
+    previous_child_roots: list[Path] = []
+    previous_child_manifests: list[dict[str, Any]] = []
+    for index, descriptor in enumerate(previous_partition_rows):
+        child_root = previous_root / str(descriptor.get("path") or "")
+        child_manifest = read_feature_tape_manifest(child_root)
+        if (
+            child_manifest.get("codes") != expected_partition_codes[index]
+            or descriptor.get("tape_id") != child_manifest.get("tape_id")
+        ):
+            raise ValueError("partitioned feature-tape incremental partition changed")
+        previous_child_roots.append(child_root)
+        previous_child_manifests.append(child_manifest)
+
+    prior_prefixes = previous_body.get("daily_partition_prefix_fingerprints")
+    has_sealed_predecessor = (
+        isinstance(prior_prefixes, list)
+        and len(prior_prefixes) == len(previous_child_roots)
+        and all(
+            isinstance(value, str)
+            and len(value) == 64
+            and all(character in "0123456789abcdef" for character in value)
+            for value in prior_prefixes
+        )
+    )
+    if not has_sealed_predecessor and str(
+        confirmed_unsealed_previous_set_id or ""
+    ) != previous_set_id:
+        raise ValueError(
+            "partitioned feature-tape predecessor source is unsealed; exact set confirmation is required"
+        )
+
+    cache_root = Path(daily_cache_root).resolve()
+    observed_cache_codes = sorted(path.stem for path in cache_root.glob("*.pkl"))
+    if (
+        not cache_root.is_dir()
+        or _is_reparse(cache_root)
+        or observed_cache_codes != codes
+    ):
+        raise ValueError("partitioned feature-tape incremental daily cache is invalid")
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    heavy_lock = _acquire_heavy_operation_lock(heavy_operation_lock_path)
+    staging = destination.with_name(f".t-{uuid.uuid4().hex[:8]}")
+    try:
+        _cleanup_orphan_staging_directories(destination)
+        if destination.exists():
+            raise ValueError("partitioned feature-tape destination must be create-only")
+        staging.mkdir()
+        partition_root = staging / "partitions"
+        partition_root.mkdir()
+        snapshot_scanned_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        child_roots: list[Path] = []
+        child_manifests: list[dict[str, Any]] = []
+        daily_prefix_fingerprints: list[str] = []
+        retained_session_set = set(retained_sessions)
+
+        for index, (partition, previous_child_root, previous_manifest) in enumerate(
+            zip(expected_partitions, previous_child_roots, previous_child_manifests)
+        ):
+            _progress(
+                "partition_increment",
+                partition_index=index,
+                partition_count=len(expected_partitions),
+                universe_count=len(partition),
+                previous_session=previous_session,
+                new_session=new_session,
+            )
+            partition_frames = {
+                str(row["code"]): _read_daily_frame(
+                    cache_root,
+                    str(row["code"]),
+                    as_of=new_session,
+                )
+                for row in partition
+            }
+            if any(
+                len(frame) < 2
+                or str(frame["date"].iloc[-2]) != previous_session
+                for frame in partition_frames.values()
+            ):
+                raise ValueError(
+                    "partitioned feature-tape incremental source is not exactly one appended session"
+                )
+            previous_prefix = _daily_prefix_fingerprint(
+                partition_frames,
+                through_session=previous_session,
+            )
+            if has_sealed_predecessor and previous_prefix != prior_prefixes[index]:
+                raise ValueError(
+                    "partitioned feature-tape incremental daily prefix changed"
+                )
+            current_prefix = _daily_prefix_fingerprint(
+                partition_frames,
+                through_session=new_session,
+            )
+            daily_prefix_fingerprints.append(current_prefix)
+
+            latest_base = build_shortterm_simulation_base(
+                snapshot_rows=[dict(row) for row in partition],
+                load_daily_df=lambda code, frames=partition_frames: frames[code],
+                max_window="1y",
+                anomaly_history_by_code=None,
+                target_sessions={new_session},
+            )
+            _attach_shadow_meta(
+                latest_base,
+                snapshot_scanned_at=snapshot_scanned_at,
+                source_row_count=len(partition),
+            )
+            latest_rows = list(_iter_base_tape_rows(latest_base))
+            if (
+                len(latest_rows) != len(partition)
+                or any(str(row.get("session") or "") != new_session for row in latest_rows)
+            ):
+                raise ValueError("partitioned feature-tape incremental latest rows are incomplete")
+
+            retained_count = 0
+            retained_rs_count = 0
+            for row in iter_feature_tape_rows(
+                previous_child_root,
+                expected_base_identity=previous_manifest["base_identity"],
+                expected_simulation_meta=previous_manifest["simulation_meta"],
+                expected_tape_id=str(previous_manifest["tape_id"]),
+            ):
+                if str(row["session"]) not in retained_session_set:
+                    continue
+                retained_count += 1
+                if row.get("rs_gap") is not None and row.get("similarity") is not None:
+                    retained_rs_count += 1
+            latest_rs_count = sum(
+                1
+                for row in latest_rows
+                if row.get("rs_gap") is not None and row.get("similarity") is not None
+            )
+            replay_row_count = retained_count + len(latest_rows)
+            rs_component_row_count = retained_rs_count + latest_rs_count
+            source_identity_sha256 = _sha256(
+                {
+                    "contract": "partitioned-feature-incremental-source-v1",
+                    "previous_tape_id": previous_manifest["tape_id"],
+                    "previous_session": previous_session,
+                    "new_session": new_session,
+                    "daily_prefix_fingerprint": current_prefix,
+                }
+            )
+            base_id = _sha256(
+                {
+                    "contract": "partitioned-feature-incremental-base-v1",
+                    "source_identity_sha256": source_identity_sha256,
+                    "snapshot_scanned_at": snapshot_scanned_at,
+                }
+            )
+            identity = {
+                **dict(previous_manifest["base_identity"]),
+                "base_id": base_id,
+                "snapshot_scanned_at": snapshot_scanned_at,
+                "source_identity_kind": "streaming_feature_source_v1",
+                "source_identity_sha256": source_identity_sha256,
+            }
+            simulation_meta = {
+                **dict(previous_manifest["simulation_meta"]),
+                "base_id": base_id,
+                "snapshot_scanned_at": snapshot_scanned_at,
+                "replay_row_count": replay_row_count,
+                "rs_component_row_count": rs_component_row_count,
+                "rs_component_coverage_ratio": round(
+                    rs_component_row_count / replay_row_count,
+                    6,
+                ) if replay_row_count else 0.0,
+            }
+
+            def combined_rows() -> Iterable[dict[str, Any]]:
+                for previous_row in iter_feature_tape_rows(
+                    previous_child_root,
+                    expected_base_identity=previous_manifest["base_identity"],
+                    expected_simulation_meta=previous_manifest["simulation_meta"],
+                    expected_tape_id=str(previous_manifest["tape_id"]),
+                ):
+                    if str(previous_row["session"]) in retained_session_set:
+                        yield previous_row
+                yield from latest_rows
+
+            child_root = partition_root / f"part-{index:04d}"
+            child_manifest = write_feature_tape(
+                child_root,
+                base_identity=identity,
+                simulation_meta=simulation_meta,
+                codes=list(previous_manifest["codes"]),
+                symbol_meta=latest_base["symbol_meta"],
+                sessions=sessions,
+                rows=combined_rows(),
+                block_session_count=block_session_count,
+            )
+            child_roots.append(child_root)
+            child_manifests.append(child_manifest)
+            del latest_base
+            del latest_rows
+            del partition_frames
+
+        global_symbol_meta = sorted(
+            (
+                dict(row)
+                for child_manifest in child_manifests
+                for row in child_manifest["symbol_meta"]
+            ),
+            key=lambda row: str(row["code"]),
+        )
+        global_identity, global_meta = _global_contract(
+            child_manifests=child_manifests,
+            symbol_meta=global_symbol_meta,
+            snapshot_scanned_at=snapshot_scanned_at,
+            shadow_artifact_fingerprint=shadow_artifact_fingerprint,
+        )
+        set_manifest = write_feature_tape_set_manifest(
+            staging / "manifest.json",
+            partition_roots=child_roots,
+            global_base_identity=global_identity,
+            global_simulation_meta=global_meta,
+            global_symbol_meta=global_symbol_meta,
+        )
+        validated_set = read_feature_tape_set_manifest(
+            staging / "manifest.json",
+            expected_set_id=str(set_manifest["set_id"]),
+        )
+        profile = dict(selected_profile)
+        if not str(profile.get("profile_id") or ""):
+            raise ValueError("partitioned feature-tape selected profile is invalid")
+        receipt: dict[str, Any] = {
+            "schema_version": INCREMENTAL_RECEIPT_SCHEMA_VERSION,
+            "authority_contract": "research_only_runtime_disconnected",
+            "research_only": True,
+            "live_authority": False,
+            "activation_allowed": False,
+            "runtime_connected": False,
+            "orders_authorized": False,
+            "point_in_time_membership": False,
+            "build_mode": "append_one_session_reencode_v1",
+            "previous_set_id": previous_set_id,
+            "previous_build_receipt_id": previous_receipt_id,
+            "previous_session": previous_session,
+            "previous_source_lineage_verified": has_sealed_predecessor,
+            "operator_confirmed_unsealed_previous": not has_sealed_predecessor,
+            "shadow_universe_artifact_fingerprint": shadow_artifact_fingerprint,
+            "shadow_membership_fingerprint": shadow.get("membership_fingerprint"),
+            "universe_count": len(codes),
+            "partition_count": len(expected_partitions),
+            "partition_counts": [len(partition) for partition in expected_partitions],
+            "group_aligned_partitions": True,
+            "metadata_audit": metadata_audit,
+            "daily_cache_as_of": new_session,
+            "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
+            "set_id": set_manifest["set_id"],
+            "set_manifest_sha256": _sha256((staging / "manifest.json").read_bytes()),
+            "child_tape_ids": [manifest["tape_id"] for manifest in child_manifests],
+            "selected_profile_id": profile["profile_id"],
+            "selected_profile_sha256": _sha256(profile),
+            "row_count": int(validated_set["row_count"]),
+        }
+        receipt["receipt_id"] = _sha256(receipt)
+        (staging / RECEIPT_FILENAME).write_bytes(_canonical_bytes(receipt) + b"\n")
+        if destination.exists():
+            raise ValueError("partitioned feature-tape destination appeared during increment")
         os.rename(staging, destination)
         return receipt
     except Exception:
@@ -774,9 +1173,12 @@ if __name__ == "__main__":
 __all__ = [
     "RECEIPT_FILENAME",
     "RECEIPT_SCHEMA_VERSION",
+    "INCREMENTAL_RECEIPT_SCHEMA_VERSION",
+    "RECEIPT_SCHEMA_VERSIONS",
     "DEFAULT_AWS_PARTITION_UNIVERSE_COUNT",
     "DEFAULT_HEAVY_OPERATION_LOCK",
     "build_partitioned_shortterm_feature_tape",
+    "increment_partitioned_shortterm_feature_tape",
     "partition_symbol_metadata_by_group",
     "resolve_shadow_symbol_metadata",
 ]

@@ -152,6 +152,7 @@ def replay_dataframe(
     rs_gaps_by_date: Mapping[str, float | None] | None = None,
     rs_similarities_by_date: Mapping[str, float | None] | None = None,
     warmup_bars: int = 60,
+    target_sessions: set[str] | None = None,
 ) -> ReplayResult:
     normalized = normalize_daily_df(df)
     rows: list[ReplayRow] = []
@@ -160,8 +161,10 @@ def replay_dataframe(
 
     weights = RecommendationWeights()
     for index in range(max(20, warmup_bars), len(normalized)):
+        replay_date = str(normalized["date"].iloc[index])
+        if target_sessions is not None and replay_date not in target_sessions:
+            continue
         window = normalized.iloc[: index + 1].copy()
-        replay_date = str(window["date"].iloc[-1])
         if rs_scores_by_date is None:
             point_in_time_rs_score = float(rs_score)
         else:

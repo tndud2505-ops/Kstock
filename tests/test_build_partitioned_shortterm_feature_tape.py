@@ -66,7 +66,7 @@ def _source(provider: str, rows: list[dict], *, as_of: str) -> dict:
     }
 
 
-def _shadow() -> dict:
+def _shadow(selection_session: str = "20260807") -> dict:
     kiwoom: list[dict] = []
     krx: list[dict] = []
     history: list[dict] = []
@@ -86,7 +86,7 @@ def _shadow() -> dict:
         history.append(
             {
                 "code": code,
-                "latest_session": "20260807",
+                "latest_session": selection_session,
                 "completed_session_count": 252,
                 "average_trading_value_20d": index * 100,
                 "median_trading_value_20d": index * 90,
@@ -100,8 +100,8 @@ def _shadow() -> dict:
         active_codes=[],
         kiwoom_source=_source("kiwoom", kiwoom, as_of="20260810"),
         krx_source=_source("krx", krx, as_of="20260810"),
-        history_source=_source("kiwoom_daily", history, as_of="20260807"),
-        selection_session="20260807",
+        history_source=_source("kiwoom_daily", history, as_of=selection_session),
+        selection_session=selection_session,
         target_count=4,
     )
 
@@ -120,6 +120,19 @@ def _write_daily(cache_root: Path, code: str) -> None:
             "volume": [100_000 + index for index in range(len(sessions))],
         }
     ).to_pickle(cache_root / f"{code}.pkl")
+
+
+def _append_daily_session(cache_root: Path, code: str, session: str) -> None:
+    path = cache_root / f"{code}.pkl"
+    frame = pd.read_pickle(path)
+    latest = frame.iloc[-1].copy()
+    latest["date"] = session
+    latest["open"] = float(latest["open"]) * 1.001
+    latest["high"] = float(latest["high"]) * 1.001
+    latest["low"] = float(latest["low"]) * 1.001
+    latest["close"] = float(latest["close"]) * 1.001
+    latest["volume"] = float(latest["volume"]) + 1.0
+    pd.concat([frame, latest.to_frame().T], ignore_index=True).to_pickle(path)
 
 
 def _profile() -> dict:
@@ -347,7 +360,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         _write_daily(daily_root, code)
 
     descriptor_path = tmp_path / "cache" / "descriptor.json"
-    with pytest.raises(ValueError, match="daily full rebuild is forbidden"):
+    with pytest.raises(ValueError, match="incremental predecessor is unavailable"):
         prepare_live_partitioned_feature_tape(
             active_universe_path=active_root / "current.json",
             daily_cache_root=daily_root,
@@ -437,15 +450,31 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         partition_limit=2,
     )
     assert reused["built"] is False
-    assert reused["build_policy"] == "reuse-only"
+    assert reused["build_policy"] == "incremental"
+    assert reused["incremented"] is False
 
-    stale_frame = pd.read_pickle(daily_root / "000001.pkl")
-    latest = stale_frame.iloc[-1].copy()
-    latest["date"] = "20260810"
-    pd.concat([stale_frame, latest.to_frame().T], ignore_index=True).to_pickle(
-        daily_root / "000001.pkl"
+    # One old generation without the new source-prefix seal may be migrated
+    # only when the operator confirms that exact predecessor set ID.  The
+    # unattended morning command never carries this confirmation.
+    previous_receipt_path = Path(result["tape_root"]) / RECEIPT_FILENAME
+    previous_receipt = json.loads(previous_receipt_path.read_text(encoding="utf-8"))
+    previous_receipt.pop("daily_partition_prefix_fingerprints")
+    previous_receipt.pop("receipt_id")
+    previous_receipt["receipt_id"] = _canonical_hash(previous_receipt)
+    previous_receipt_path.write_text(
+        json.dumps(
+            previous_receipt,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="daily full rebuild is forbidden"):
+
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    with pytest.raises(ValueError, match="exact set confirmation is required"):
         prepare_live_partitioned_feature_tape(
             active_universe_path=active_root / "current.json",
             daily_cache_root=daily_root,
@@ -454,7 +483,53 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             descriptor_path=descriptor_path,
             partition_limit=2,
         )
-    _write_daily(daily_root, "000001")
+    incremented = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        confirmed_unsealed_previous_set_id=result["set_id"],
+    )
+    assert incremented["incremented"] is True
+    assert incremented["built"] is False
+    assert incremented["tape_as_of_session"] == "20260810"
+    assert incremented["set_id"] != result["set_id"]
+    incremental_receipt = json.loads(
+        (Path(incremented["tape_root"]) / RECEIPT_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert incremental_receipt["previous_source_lineage_verified"] is False
+    assert incremental_receipt["operator_confirmed_unsealed_previous"] is True
+
+    full_new_root = tmp_path / "full-new"
+    new_shadow = _shadow("20260810")
+    build_partitioned_shortterm_feature_tape(
+        shadow_payload=new_shadow,
+        metadata_references=[candidate["rows"]],
+        daily_cache_root=daily_root,
+        destination=full_new_root,
+        selected_profile=_profile(),
+        partition_limit=2,
+    )
+    incremental_rows = list(
+        iter_feature_tape_set_rows(Path(incremented["tape_root"]) / "manifest.json")
+    )
+    full_rows = list(iter_feature_tape_set_rows(full_new_root / "manifest.json"))
+    assert incremental_rows == full_rows
+
+    repeated_increment = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert repeated_increment["incremented"] is False
+    assert repeated_increment["set_id"] == incremented["set_id"]
 
     reapproved = build_active_universe_candidate(
         shadow,
@@ -496,7 +571,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         active_root=active_root,
         source_shadow=shadow,
     )
-    with pytest.raises(ValueError, match="daily full rebuild is forbidden"):
+    with pytest.raises(ValueError, match="incremental predecessor is unavailable"):
         prepare_live_partitioned_feature_tape(
             active_universe_path=active_root / "current.json",
             daily_cache_root=daily_root,
@@ -505,6 +580,46 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             descriptor_path=descriptor_path,
             partition_limit=2,
         )
+
+    # Restore the compatible active membership and prove that a historical
+    # OHLCV mutation and a two-session jump both fail before publishing a new
+    # generation directory.
+    materialize_active_universe(
+        candidate,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260811")
+    changed_path = daily_root / f"{shadow['codes'][0]}.pkl"
+    original_frame = pd.read_pickle(changed_path)
+    changed_frame = original_frame.copy()
+    changed_frame.loc[0, "close"] = float(changed_frame.loc[0, "close"]) + 1.0
+    changed_frame.to_pickle(changed_path)
+    with pytest.raises(ValueError, match="daily prefix changed"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260811").exists()
+    original_frame.to_pickle(changed_path)
+
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260812")
+    with pytest.raises(ValueError, match="not exactly one appended session"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260812").exists()
 
 
 def test_typescript_loader_merges_packaged_partitions_before_simulation(

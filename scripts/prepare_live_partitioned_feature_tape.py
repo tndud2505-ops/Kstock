@@ -36,8 +36,9 @@ from domains.universe.shadow_universe import verify_shadow_universe
 from scripts.build_partitioned_shortterm_feature_tape import (
     DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     RECEIPT_FILENAME,
-    RECEIPT_SCHEMA_VERSION,
+    RECEIPT_SCHEMA_VERSIONS,
     build_partitioned_shortterm_feature_tape,
+    increment_partitioned_shortterm_feature_tape,
 )
 from scripts.package_public_feature_tape_set import (
     DEFAULT_DESCRIPTOR,
@@ -49,8 +50,13 @@ SCHEMA_VERSION = "live-partitioned-feature-tape-preparation-v1"
 DEFAULT_RELEASE_ROOT = ROOT / "cache" / "live-feature-tape-sets" / "releases"
 DEFAULT_STATUS = ROOT / "tmp" / "live_partitioned_feature_tape.last.json"
 BUILD_POLICY_REUSE_ONLY = "reuse-only"
+BUILD_POLICY_INCREMENTAL = "incremental"
 BUILD_POLICY_BOOTSTRAP = "bootstrap"
-BUILD_POLICIES = (BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_BOOTSTRAP)
+BUILD_POLICIES = (
+    BUILD_POLICY_REUSE_ONLY,
+    BUILD_POLICY_INCREMENTAL,
+    BUILD_POLICY_BOOTSTRAP,
+)
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -131,6 +137,7 @@ def _reusable_tape_session(
     *,
     active: dict[str, Any],
     expected_session: str,
+    require_exact_session: bool = True,
 ) -> date | None:
     try:
         if not tape_root.is_dir() or tape_root.is_symlink():
@@ -158,7 +165,7 @@ def _reusable_tape_session(
         identity = dict(manifest.get("global_base_identity") or {})
         metadata_audit = dict(body.get("metadata_audit") or {})
         if (
-            body.get("schema_version") != RECEIPT_SCHEMA_VERSION
+            body.get("schema_version") not in RECEIPT_SCHEMA_VERSIONS
             or hashlib.sha256(_canonical_bytes(body)).hexdigest() != receipt_id
             or int(manifest.get("universe_count") or 0)
             != int(active["universe_count"])
@@ -178,9 +185,12 @@ def _reusable_tape_session(
         ):
             return None
         tape_session = _parse_session(body.get("daily_cache_as_of"))
-        if tape_session != _parse_session(expected_session):
+        expected_date = _parse_session(expected_session)
+        if require_exact_session and tape_session != expected_date:
             return None
-        if not manifest.get("sessions") or str(manifest["sessions"][-1]) != expected_session:
+        if not require_exact_session and tape_session >= expected_date:
+            return None
+        if not manifest.get("sessions") or str(manifest["sessions"][-1]) != tape_session.strftime("%Y%m%d"):
             return None
         return tape_session
     except (OSError, ValueError):
@@ -192,6 +202,7 @@ def _find_reusable_tape_root(
     *,
     active: dict[str, Any],
     expected_session: str,
+    require_exact_session: bool = True,
 ) -> Path | None:
     root = Path(release_root)
     if not root.is_dir() or root.is_symlink():
@@ -200,17 +211,37 @@ def _find_reusable_tape_root(
     for release in root.iterdir():
         if not release.is_dir() or release.is_symlink():
             continue
-        tape_root = release / "tape-set"
-        tape_session = _reusable_tape_session(
-            tape_root,
-            active=active,
-            expected_session=expected_session,
+        tape_roots = [release / "tape-set"]
+        tape_roots.extend(
+            path
+            for path in release.glob("g-????????")
+            if path.is_dir()
+            and not path.is_symlink()
+            and len(path.name) == 10
+            and path.name[2:].isdigit()
         )
-        if tape_session is not None:
-            candidates.append((tape_session, release.name, tape_root))
+        for tape_root in tape_roots:
+            tape_session = _reusable_tape_session(
+                tape_root,
+                active=active,
+                expected_session=expected_session,
+                require_exact_session=require_exact_session,
+            )
+            if tape_session is not None:
+                candidates.append((tape_session, release.name, tape_root))
     if not candidates:
         return None
     return max(candidates, key=lambda row: (row[0], row[1]))[2]
+
+
+def _tape_source_artifact_id(tape_root: Path, release_root: Path) -> str:
+    try:
+        relative = Path(tape_root).resolve().relative_to(Path(release_root).resolve())
+    except ValueError as exc:
+        raise ValueError("live feature-tape source is outside the release root") from exc
+    if not relative.parts:
+        raise ValueError("live feature-tape source artifact is missing")
+    return relative.parts[0]
 
 
 def _materialize_exact_cache_view(
@@ -274,9 +305,10 @@ def prepare_live_partitioned_feature_tape(
     public_data_root: Path,
     descriptor_path: Path,
     partition_limit: int,
-    build_policy: str = BUILD_POLICY_REUSE_ONLY,
+    build_policy: str = BUILD_POLICY_INCREMENTAL,
     confirmed_active_universe_artifact_id: str | None = None,
     confirmed_expensive_full_build: bool = False,
+    confirmed_unsealed_previous_set_id: str | None = None,
 ) -> dict[str, Any]:
     active = load_active_universe(active_universe_path)
     source_shadow_path = resolve_active_source_shadow_path(
@@ -304,21 +336,51 @@ def prepare_live_partitioned_feature_tape(
     safe_policy = str(build_policy or "").strip()
     if safe_policy not in BUILD_POLICIES:
         raise ValueError("live feature-tape build policy is invalid")
-    if safe_policy == BUILD_POLICY_REUSE_ONLY:
+    incremented = False
+    if safe_policy in {BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_INCREMENTAL}:
         if confirmed_active_universe_artifact_id:
-            raise ValueError("reuse-only preparation must not carry a bootstrap confirmation")
+            raise ValueError("daily preparation must not carry a bootstrap confirmation")
         if confirmed_expensive_full_build:
-            raise ValueError("reuse-only preparation must not confirm an expensive full build")
+            raise ValueError("daily preparation must not confirm an expensive full build")
         tape_root = _find_reusable_tape_root(
             releases,
             active=active,
             expected_session=expected_session,
         )
-        if tape_root is None:
+        if tape_root is not None:
+            built = False
+        elif safe_policy == BUILD_POLICY_REUSE_ONLY:
             raise ValueError(
                 "daily full rebuild is forbidden; use a sealed tape or an explicitly confirmed bootstrap"
             )
-        built = False
+        else:
+            previous_tape_root = _find_reusable_tape_root(
+                releases,
+                active=active,
+                expected_session=expected_session,
+                require_exact_session=False,
+            )
+            if previous_tape_root is None:
+                raise ValueError(
+                    "daily incremental predecessor is unavailable; full rebuild remains forbidden"
+                )
+            tape_root = release / f"g-{expected_session}"
+            release.mkdir(parents=True, exist_ok=True)
+            increment_partitioned_shortterm_feature_tape(
+                shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                metadata_references=[active["rows"]],
+                daily_cache_root=Path(daily_cache_root).resolve(),
+                previous_tape_root=previous_tape_root,
+                destination=tape_root,
+                selected_profile=build_default_shortterm_profile(
+                    load_premarket_parameter_config()
+                ),
+                new_session=expected_session,
+                confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
+                partition_limit=partition_limit,
+            )
+            built = False
+            incremented = True
     else:
         if str(confirmed_active_universe_artifact_id or "").strip() != str(
             active["artifact_id"]
@@ -366,7 +428,10 @@ def prepare_live_partitioned_feature_tape(
         "schema_version": SCHEMA_VERSION,
         "ok": True,
         "active_universe_artifact_id": active["artifact_id"],
-        "tape_source_active_universe_artifact_id": tape_root.parent.name,
+        "tape_source_active_universe_artifact_id": _tape_source_artifact_id(
+            tape_root,
+            releases,
+        ),
         "universe_count": active["universe_count"],
         "membership_fingerprint": active["membership_fingerprint"],
         "partition_limit": partition_limit,
@@ -374,6 +439,7 @@ def prepare_live_partitioned_feature_tape(
         "set_id": descriptor["set_id"],
         "descriptor_id": descriptor["descriptor_id"],
         "built": built,
+        "incremented": incremented,
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
         "tape_as_of_session": expected_session,
@@ -397,9 +463,10 @@ def main() -> int:
     parser.add_argument("--public-data-root", type=Path, default=ROOT / "public-web" / "public" / "data")
     parser.add_argument("--descriptor", type=Path, default=DEFAULT_DESCRIPTOR)
     parser.add_argument("--partition-limit", type=int, default=DEFAULT_AWS_PARTITION_UNIVERSE_COUNT)
-    parser.add_argument("--build-policy", choices=BUILD_POLICIES, default=BUILD_POLICY_REUSE_ONLY)
+    parser.add_argument("--build-policy", choices=BUILD_POLICIES, default=BUILD_POLICY_INCREMENTAL)
     parser.add_argument("--confirm-active-universe-artifact-id")
     parser.add_argument("--confirm-expensive-full-build", action="store_true")
+    parser.add_argument("--confirm-unsealed-previous-set-id")
     parser.add_argument("--status", type=Path, default=DEFAULT_STATUS)
     args = parser.parse_args()
     if not 1 <= args.partition_limit <= 1000:
@@ -414,6 +481,7 @@ def main() -> int:
         build_policy=args.build_policy,
         confirmed_active_universe_artifact_id=args.confirm_active_universe_artifact_id,
         confirmed_expensive_full_build=args.confirm_expensive_full_build,
+        confirmed_unsealed_previous_set_id=args.confirm_unsealed_previous_set_id,
     )
     write_json_atomic(args.status.resolve(), result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
