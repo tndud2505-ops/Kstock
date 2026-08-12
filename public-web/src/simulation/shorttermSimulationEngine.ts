@@ -569,6 +569,7 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
     coverage: {
       source_symbols: base.symbol_meta.length, simulated_symbols: replays.length,
       recommendation_episodes: lifecycle.length, completed_trades: lifecycle.length,
+      excluded_symbols: Math.max(0, base.symbol_meta.length - replays.length),
       replay_rows: replayRows, rs_component_rows: rsComponentRows,
       rs_component_coverage_ratio: replayRows ? roundHalfEven(rsComponentRows / replayRows, 6) : 0,
       anomaly_history_rows: (base.anomaly_history || []).reduce((sum, item) => sum + item.rows.length, 0),

@@ -1101,6 +1101,7 @@ process.stdout.write(JSON.stringify({
         timeout=180,
     )
     assert summary["meta"]["universe_count"] == 4
+    assert summary["coverage"]["excluded_symbols"] == 0
     assert set(summary["models"]) == {
         "recommendation_lifecycle",
         "recommendation_plan_guard",

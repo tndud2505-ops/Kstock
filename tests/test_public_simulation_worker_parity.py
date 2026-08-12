@@ -596,6 +596,7 @@ def test_browser_worker_matches_canonical_python_simulation(tmp_path: Path) -> N
     observed = _browser_summary(tmp_path, base, query)
     for field in ("filters", "coverage", "models", "trade_rows", "methodology"):
         assert observed[field] == expected[field]
+    assert observed["coverage"]["excluded_symbols"] == 0
 
 
 def test_browser_worker_recomputes_when_rs_weight_changes(tmp_path: Path) -> None:

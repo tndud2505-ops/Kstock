@@ -1564,6 +1564,7 @@ def _build_shortterm_simulation_summary_from_replays(
             "simulated_symbols": len(replays),
             "recommendation_episodes": len(lifecycle_trades),
             "completed_trades": len(lifecycle_trades),
+            "excluded_symbols": max(0, len(symbol_meta) - len(replays)),
             "replay_rows": scoped_replay_row_count,
             "rs_component_rows": scoped_rs_component_row_count,
             "rs_component_coverage_ratio": round(

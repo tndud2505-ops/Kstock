@@ -914,6 +914,7 @@ export async function summarizeShorttermSimulationStream(
       simulated_symbols: simulatedCodes.size,
       recommendation_episodes: lifecycle.trades.length,
       completed_trades: lifecycle.trades.length,
+      excluded_symbols: Math.max(0, metadata.symbol_meta.length - simulatedCodes.size),
       replay_rows: replayRows,
       rs_component_rows: rsComponentRows,
       rs_component_coverage_ratio: replayRows

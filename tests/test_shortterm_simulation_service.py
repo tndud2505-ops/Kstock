@@ -313,6 +313,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
 
         self.assertEqual(summary["coverage"]["source_symbols"], 2)
         self.assertEqual(summary["coverage"]["simulated_symbols"], 2)
+        self.assertEqual(summary["coverage"]["excluded_symbols"], 0)
         self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
 
     def test_replay_rs_ranking_uses_each_historical_date_not_current_snapshot_rs(self) -> None:
