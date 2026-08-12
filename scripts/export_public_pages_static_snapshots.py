@@ -16,7 +16,9 @@ import json
 import math
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
@@ -61,6 +63,81 @@ _WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
 _WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
 _WEIGHT_GRID_PROGRESS_NAME = "public_shortterm_weight_grid_3m.progress.json"
 _WEIGHT_GRID_INTERNAL_SOURCE = "cache:public_shortterm_weight_grid_3m"
+
+
+def _summarize_partitioned_feature_tape(
+    *,
+    project_root: Path,
+    staged_data_root: Path,
+    descriptor_path: Path,
+    query: dict[str, Any],
+    timeout: int,
+) -> dict[str, Any]:
+    public_web = project_root / "public-web"
+    compiler = public_web / "node_modules" / "typescript" / "bin" / "tsc"
+    runner = project_root / "scripts" / "summarize_public_partitioned_feature_tape.mjs"
+    if not compiler.is_file() or not runner.is_file():
+        raise RuntimeError("partitioned simulation runtime compiler is unavailable")
+    temp_root = project_root / "tmp"
+    temp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="partitioned-summary-", dir=temp_root) as raw:
+        output = Path(raw)
+        compiled = subprocess.run(
+            [
+                "node",
+                str(compiler),
+                "-p",
+                str(public_web / "tsconfig.json"),
+                "--noEmit",
+                "false",
+                "--outDir",
+                str(output),
+            ],
+            cwd=public_web,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=max(120, min(timeout, 600)),
+        )
+        if compiled.returncode != 0:
+            raise RuntimeError(
+                "partitioned simulation TypeScript compile failed: "
+                + (compiled.stderr or compiled.stdout)[-2_000:]
+            )
+        loader = next(output.rglob("staticFeatureTapeSet.js"), None)
+        engine = next(output.rglob("shorttermSimulationStreamingEngine.js"), None)
+        if loader is None or engine is None:
+            raise RuntimeError("partitioned simulation compiled modules are missing")
+        completed = subprocess.run(
+            [
+                "node",
+                str(runner),
+                loader.as_uri(),
+                engine.as_uri(),
+                str(staged_data_root),
+                str(descriptor_path),
+            ],
+            cwd=project_root,
+            input=json.dumps(query, ensure_ascii=False),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=max(120, min(timeout, 1800)),
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(
+                "partitioned simulation summary failed: "
+                + (completed.stderr or completed.stdout)[-2_000:]
+            )
+        try:
+            summary = json.loads(completed.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("partitioned simulation summary is invalid JSON") from exc
+        if not isinstance(summary, dict) or not isinstance(summary.get("models"), dict):
+            raise RuntimeError("partitioned simulation summary contract is invalid")
+        return summary
 
 
 def _simulation_replay_cache_path(project_root: Path) -> Path:
@@ -1214,15 +1291,6 @@ def export_bundle(
                 "quality_weight": selected_weights["quality"],
             }
         )
-        simulation_summary = _fetch_json(api_base, simulation_endpoint, max(timeout, 1800))
-        _json_write(staging / "shortterm-simulation-summary.json", simulation_summary)
-        exported.append(
-            {
-                "path": simulation_endpoint,
-                "output": "data/shortterm-simulation-summary.json",
-                "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
-            }
-        )
         replay_descriptor: dict[str, Any] | None = None
         feature_tape_set_descriptor: dict[str, Any] | None = None
         if expected_stock_count > 1_000:
@@ -1232,7 +1300,39 @@ def export_bundle(
                 expected_codes=expected_universe_codes,
             )
             exported.extend(feature_exports)
+            simulation_summary = _summarize_partitioned_feature_tape(
+                project_root=project_root,
+                staged_data_root=staging,
+                descriptor_path=project_root / "cache" / "public_feature_tape_set_descriptor.json",
+                query={
+                    "window": "1m",
+                    "industry": "all",
+                    "top_n": 5,
+                    "min_total_score": 55,
+                    "score_preset": "custom",
+                    "score_weights": {
+                        "rs": selected_weights["rs"],
+                        "chart": selected_weights["pattern"],
+                        "quality": selected_weights["quality"],
+                    },
+                },
+                timeout=max(timeout, 1800),
+            )
         else:
+            simulation_summary = _fetch_json(
+                api_base,
+                simulation_endpoint,
+                max(timeout, 1800),
+            )
+        _json_write(staging / "shortterm-simulation-summary.json", simulation_summary)
+        exported.append(
+            {
+                "path": simulation_endpoint,
+                "output": "data/shortterm-simulation-summary.json",
+                "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
+            }
+        )
+        if expected_stock_count <= 1_000:
             replay_loader = simulation_replay_loader or (
                 lambda: _load_internal_simulation_replay_base(project_root)
             )

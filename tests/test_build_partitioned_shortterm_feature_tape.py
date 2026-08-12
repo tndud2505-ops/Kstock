@@ -35,6 +35,9 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     partition_symbol_metadata_by_group,
 )
 from scripts.package_public_feature_tape_set import package_public_feature_tape_set
+from scripts.export_public_pages_static_snapshots import (
+    _summarize_partitioned_feature_tape,
+)
 from scripts.prepare_live_partitioned_feature_tape import (
     prepare_live_partitioned_feature_tape,
 )
@@ -892,4 +895,23 @@ process.stdout.write(JSON.stringify({
         "partitionCount": 2,
         "universeCount": 4,
         "rowCodes": shadow["codes"],
+    }
+    summary = _summarize_partitioned_feature_tape(
+        project_root=Path(__file__).resolve().parents[1],
+        staged_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        query={
+            "window": "1m",
+            "industry": "all",
+            "top_n": 2,
+            "min_total_score": 50,
+            "score_preset": "custom",
+            "score_weights": {"rs": 45, "chart": 35, "quality": 20},
+        },
+        timeout=180,
+    )
+    assert summary["meta"]["universe_count"] == 4
+    assert set(summary["models"]) == {
+        "recommendation_lifecycle",
+        "recommendation_plan_guard",
     }
