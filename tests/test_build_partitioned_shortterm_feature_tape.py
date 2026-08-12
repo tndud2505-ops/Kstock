@@ -441,6 +441,10 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     )
     assert repeated == descriptor
 
+    # The shared cache may retain inactive historical symbols.  They are not
+    # part of the sealed active membership and must be ignored; every active
+    # symbol remains mandatory.
+    _write_daily(daily_root, "999999")
     reused = prepare_live_partitioned_feature_tape(
         active_universe_path=active_root / "current.json",
         daily_cache_root=daily_root,
@@ -452,6 +456,19 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert reused["built"] is False
     assert reused["build_policy"] == "incremental"
     assert reused["incremented"] is False
+    missing_path = daily_root / f"{shadow['codes'][0]}.pkl"
+    missing_backup = daily_root / f"{shadow['codes'][0]}.missing"
+    missing_path.rename(missing_backup)
+    with pytest.raises(ValueError, match="daily cache inventory mismatch"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    missing_backup.rename(missing_path)
 
     # One old generation without the new source-prefix seal may be migrated
     # only when the operator confirms that exact predecessor set ID.  The
@@ -504,6 +521,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert incremental_receipt["previous_source_lineage_verified"] is False
     assert incremental_receipt["operator_confirmed_unsealed_previous"] is True
 
+    (daily_root / "999999.pkl").unlink()
     full_new_root = tmp_path / "full-new"
     new_shadow = _shadow("20260810")
     build_partitioned_shortterm_feature_tape(

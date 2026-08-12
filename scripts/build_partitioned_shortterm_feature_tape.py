@@ -880,11 +880,11 @@ def increment_partitioned_shortterm_feature_tape(
         )
 
     cache_root = Path(daily_cache_root).resolve()
-    observed_cache_codes = sorted(path.stem for path in cache_root.glob("*.pkl"))
+    observed_cache_codes = {path.stem for path in cache_root.glob("*.pkl")}
     if (
         not cache_root.is_dir()
         or _is_reparse(cache_root)
-        or observed_cache_codes != codes
+        or not set(codes).issubset(observed_cache_codes)
     ):
         raise ValueError("partitioned feature-tape incremental daily cache is invalid")
     destination = Path(destination)
