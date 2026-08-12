@@ -130,6 +130,8 @@ def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None
     assert merged is not None
     assert [row.code for row in merged.items] == ["000003", "000002", "000004", "000001"]
     assert [row.rank for row in merged.items] == [1, 2, 3, 4]
+    assert merged.scanned_at == second.scanned_at
+    assert {row.scanned_at for row in merged.items} == {second.scanned_at}
     assert result["partition_summaries_combined"] is False
     assert result["global_ranking_recomputed"] is True
 

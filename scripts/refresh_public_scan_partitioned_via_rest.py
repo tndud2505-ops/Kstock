@@ -89,6 +89,12 @@ def merge_partition_snapshots(
     merged_codes = [str(row.code or "").strip() for row in merged.items]
     if set(merged_codes) != set(expected) or len(merged_codes) != len(expected):
         raise ValueError("partitioned live scan merged membership mismatch")
+    # Child scans finish at different times.  The merged snapshot is one global
+    # ranking, so every row must carry the same timestamp as that snapshot.
+    # Keeping child timestamps makes the public export correctly fail its
+    # snapshot-integrity gate even though the scores and ranks are valid.
+    for row in merged.items:
+        row.scanned_at = merged.scanned_at
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.parent / f".{output.name}.partitioned.tmp"
