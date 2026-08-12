@@ -879,7 +879,7 @@ def _is_public_simulation_common_equity(row: dict[str, Any]) -> bool:
     if any(upper_name.startswith(prefix) for prefix in _PUBLIC_SIMULATION_PRODUCT_PREFIXES):
         return False
     normalized_name = name.strip()
-    if normalized_name.startswith(("파워", "마이티")):
+    if normalized_name.startswith(("파워 ", "마이티 ")):
         return False
     if any(pattern.search(normalized_name) for pattern in _PUBLIC_SIMULATION_PRODUCT_NAME_PATTERNS):
         return False
