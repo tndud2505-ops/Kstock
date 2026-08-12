@@ -2119,6 +2119,68 @@ def test_python_quality_rejects_invalid_non_null_anomaly_price_change() -> None:
             raise AssertionError(f"{section} accepted invalid price_change_5d_pct={value!r}")
 
 
+def test_python_export_sanitizes_unadjusted_anomaly_price_change() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_anomaly_sanitizer_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    payload = _anomaly_fixture()
+    payload["loan_pressure"][0]["price_change_5d_pct"] = 1151.27  # type: ignore[index]
+    payload["short_pressure"][0]["price_change_5d_pct"] = 1151.27  # type: ignore[index]
+
+    sanitized = module._sanitize_public_anomaly_price_changes(payload)
+
+    assert sanitized["loan_pressure"][0]["price_change_5d_pct"] is None
+    assert sanitized["short_pressure"][0]["price_change_5d_pct"] is None
+    assert sanitized["loan_pressure"][0]["anomaly_risk_score"] == 50.0
+
+
+def test_python_export_reuses_only_exact_failed_stock_checkpoint(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_stock_checkpoint_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    public_root = tmp_path / "public-web" / "public"
+    old_staging = public_root / ".data-staging-old"
+    new_staging = public_root / ".data-staging-new"
+    fingerprint = "a" * 64
+    _write_json(old_staging / module._STOCK_EXPORT_CHECKPOINT_NAME, {
+        "version": module._STOCK_EXPORT_CHECKPOINT_VERSION,
+        "fingerprint": fingerprint,
+    })
+    _write_json(old_staging / "stocks" / "000001.json", {"code": "000001", "score": 51})
+    _write_json(old_staging / "stocks" / "000001-chart.json", {"code": "000001", "candles": []})
+    new_staging.mkdir(parents=True)
+
+    checkpoint = module._load_matching_stock_checkpoint(
+        public_root=public_root,
+        current_staging=new_staging,
+        fingerprint=fingerprint,
+    )
+    reused = module._reuse_checkpoint_stock_files(
+        checkpoint=checkpoint,
+        staging=new_staging,
+        code="000001",
+    )
+
+    assert checkpoint == old_staging
+    assert reused is not None
+    assert reused["detail_sha256"] == hashlib.sha256(
+        (new_staging / "stocks" / "000001.json").read_bytes()
+    ).hexdigest()
+    assert module._load_matching_stock_checkpoint(
+        public_root=public_root,
+        current_staging=new_staging,
+        fingerprint="b" * 64,
+    ) is None
+
+
 def test_validator_blocks_non_rest_anomaly_source(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)

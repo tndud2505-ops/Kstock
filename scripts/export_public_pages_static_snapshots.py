@@ -63,6 +63,134 @@ _WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
 _WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
 _WEIGHT_GRID_PROGRESS_NAME = "public_shortterm_weight_grid_3m.progress.json"
 _WEIGHT_GRID_INTERNAL_SOURCE = "cache:public_shortterm_weight_grid_3m"
+_PUBLIC_PRICE_CHANGE_MIN_PCT = -100.0
+_PUBLIC_PRICE_CHANGE_MAX_PCT = 1000.0
+_STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
+_STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-v1"
+_STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
+
+
+def _sanitize_public_anomaly_price_changes(payload: Any) -> Any:
+    """Drop unverified corporate-action price jumps from public anomaly rows."""
+
+    if not isinstance(payload, dict):
+        return payload
+    for section in ("loan_pressure", "short_pressure"):
+        rows = payload.get(section)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            value = row.get("price_change_5d_pct")
+            if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if value < _PUBLIC_PRICE_CHANGE_MIN_PCT or value > _PUBLIC_PRICE_CHANGE_MAX_PCT:
+                row["price_change_5d_pct"] = None
+    return payload
+
+
+def _stock_export_checkpoint_fingerprint(
+    *,
+    scan: dict[str, Any],
+    longterm_summary_path: Path,
+    chart_period: int,
+) -> str:
+    identity = {
+        "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+        "stock_export_contract": _STOCK_EXPORT_CONTRACT_VERSION,
+        "chart_period": int(chart_period),
+        "scan_sha256": hashlib.sha256(
+            json.dumps(scan, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "longterm_summary_sha256": hashlib.sha256(longterm_summary_path.read_bytes()).hexdigest(),
+    }
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _load_matching_stock_checkpoint(
+    *,
+    public_root: Path,
+    current_staging: Path,
+    fingerprint: str,
+) -> Path | None:
+    matches: list[tuple[int, Path]] = []
+    for candidate in public_root.glob(".data-staging-*"):
+        if candidate == current_staging or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        marker = candidate / _STOCK_EXPORT_CHECKPOINT_NAME
+        try:
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if payload != {
+            "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+            "fingerprint": fingerprint,
+        }:
+            continue
+        stocks = candidate / "stocks"
+        if stocks.is_symlink() or not stocks.is_dir():
+            continue
+        matches.append((sum(1 for path in stocks.glob("*.json") if path.is_file() and not path.is_symlink()), candidate))
+    return max(matches, default=(0, None), key=lambda item: item[0])[1]
+
+
+def _reuse_checkpoint_stock_files(
+    *,
+    checkpoint: Path | None,
+    staging: Path,
+    code: str,
+) -> dict[str, Any] | None:
+    if checkpoint is None:
+        return None
+    source_detail = checkpoint / "stocks" / f"{code}.json"
+    source_chart = checkpoint / "stocks" / f"{code}-chart.json"
+    if any(path.is_symlink() or not path.is_file() for path in (source_detail, source_chart)):
+        return None
+    try:
+        detail = json.loads(source_detail.read_text(encoding="utf-8"))
+        chart = json.loads(source_chart.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(detail, dict) or str(detail.get("code") or "") != code:
+        return None
+    if not isinstance(chart, dict) or str(chart.get("code") or "") != code:
+        return None
+    detail_path = staging / "stocks" / source_detail.name
+    chart_path = staging / "stocks" / source_chart.name
+    detail_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source_detail, detail_path)
+    shutil.copyfile(source_chart, chart_path)
+    detail_descriptor = _artifact_descriptor(detail_path, public_path=f"data/stocks/{code}.json")
+    chart_descriptor = _artifact_descriptor(chart_path, public_path=f"data/stocks/{code}-chart.json")
+    return {
+        "code": code,
+        "detail": detail_descriptor["path"],
+        "detail_bytes": detail_descriptor["bytes"],
+        "detail_sha256": detail_descriptor["sha256"],
+        "chart": chart_descriptor["path"],
+        "chart_bytes": chart_descriptor["bytes"],
+        "chart_sha256": chart_descriptor["sha256"],
+        "_detail_source": "reused_existing",
+    }
+
+
+def _remove_matching_stock_checkpoints(*, public_root: Path, fingerprint: str, keep: Path | None = None) -> None:
+    for candidate in public_root.glob(".data-staging-*"):
+        if candidate == keep or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        marker = candidate / _STOCK_EXPORT_CHECKPOINT_NAME
+        try:
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if payload == {
+            "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+            "fingerprint": fingerprint,
+        }:
+            shutil.rmtree(candidate, ignore_errors=True)
 
 
 def _summarize_partitioned_feature_tape(
@@ -1213,6 +1341,9 @@ def export_bundle(
     backup = data_root.parent / f".data-backup-{uuid.uuid4().hex}"
     staging.mkdir(parents=True, exist_ok=False)
     swapped = False
+    retain_staging = False
+    checkpoint_fingerprint: str | None = None
+    checkpoint_source: Path | None = None
     try:
         health = _fetch_json(api_base, "/health", timeout)
         if isinstance(health, dict) and health.get("ok") is False:
@@ -1407,6 +1538,8 @@ def export_bundle(
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         for endpoint, filename in endpoint_files.items():
             payload = _fetch_json(api_base, endpoint, timeout)
+            if endpoint == "/api/anomaly/summary":
+                payload = _sanitize_public_anomaly_price_changes(payload)
             if endpoint == "/api/longterm/summary":
                 longterm_metrics = _merge_research_metrics(project_root, payload)
             _json_write(staging / filename, payload)
@@ -1451,11 +1584,48 @@ def export_bundle(
             raise RuntimeError(
                 f"stock detail limit cannot cover the common universe: limit={stock_detail_limit} rows={len(rows)}"
             )
+        checkpoint_fingerprint = _stock_export_checkpoint_fingerprint(
+            scan=scan,
+            longterm_summary_path=staging / "longterm-summary.json",
+            chart_period=chart_period,
+        )
+        checkpoint_source = _load_matching_stock_checkpoint(
+            public_root=data_root.parent,
+            current_staging=staging,
+            fingerprint=checkpoint_fingerprint,
+        )
+        if checkpoint_source is not None:
+            print(
+                json.dumps(
+                    {
+                        "progress": True,
+                        "stage": "stock_static_export_checkpoint",
+                        "source": str(checkpoint_source),
+                        "available_files": sum(1 for path in (checkpoint_source / "stocks").glob("*.json") if path.is_file()),
+                    },
+                    ensure_ascii=False,
+                ),
+                flush=True,
+            )
+        _json_write(
+            staging / _STOCK_EXPORT_CHECKPOINT_NAME,
+            {
+                "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+                "fingerprint": checkpoint_fingerprint,
+            },
+        )
 
         def export_stock(index: int, row: Any) -> tuple[int, dict[str, Any]]:
             code = str(row.get("code") or "").strip() if isinstance(row, dict) else ""
             if not code.isdigit() or len(code) != 6:
                 raise RuntimeError(f"invalid scanner code at row {index}: {code!r}")
+            checkpoint_export = _reuse_checkpoint_stock_files(
+                checkpoint=checkpoint_source,
+                staging=staging,
+                code=code,
+            )
+            if checkpoint_export is not None:
+                return index, checkpoint_export
             detail = _reuse_existing_public_detail(data_root / "stocks" / f"{code}.json", row)
             detail_source = "reused_existing"
             if detail is None:
@@ -1700,6 +1870,7 @@ def export_bundle(
             expected_longterm_count=expected_longterm_count,
             min_longterm_return_coverage=max(1, expected_longterm_count - 10),
         )
+        (staging / _STOCK_EXPORT_CHECKPOINT_NAME).unlink(missing_ok=True)
 
         swap_mode = "atomic_directory_rename"
         try:
@@ -1775,8 +1946,22 @@ def export_bundle(
             except OSError:
                 # Keep the backup for manual recovery if cleanup is blocked.
                 pass
+        if checkpoint_fingerprint is not None:
+            _remove_matching_stock_checkpoints(
+                public_root=data_root.parent,
+                fingerprint=checkpoint_fingerprint,
+            )
         return {"ok": True, "quality": quality, "manifest": manifest, "swap_mode": swap_mode}
     except Exception:
+        marker = staging / _STOCK_EXPORT_CHECKPOINT_NAME
+        stocks = staging / "stocks"
+        retain_staging = marker.is_file() and stocks.is_dir() and any(stocks.glob("*.json"))
+        if retain_staging and checkpoint_fingerprint is not None:
+            _remove_matching_stock_checkpoints(
+                public_root=data_root.parent,
+                fingerprint=checkpoint_fingerprint,
+                keep=staging,
+            )
         if swapped and backup.exists() and data_root.exists():
             failed_new = data_root.parent / f".data-failed-{uuid.uuid4().hex}"
             data_root.rename(failed_new)
@@ -1786,7 +1971,7 @@ def export_bundle(
             backup.rename(data_root)
         raise
     finally:
-        if staging.exists():
+        if staging.exists() and not retain_staging:
             shutil.rmtree(staging, ignore_errors=True)
         if backup.exists() and data_root.exists():
             shutil.rmtree(backup, ignore_errors=True)
