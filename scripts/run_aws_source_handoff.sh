@@ -432,10 +432,11 @@ for entry in os.scandir(tmp_root):
             matching_evidence.append(candidate)
     except OSError:
         continue
-if len(matching_evidence) != 1:
+if not matching_evidence:
     raise SystemExit(
-        "refused: exact retired durable adoption evidence is not unique"
+        "refused: exact retired durable adoption evidence is missing"
     )
+matching_evidence.sort()
 
 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
 if hasattr(os, "O_NOFOLLOW"):
@@ -448,7 +449,7 @@ finally:
     os.close(descriptor)
 if not regular_owned(marker_path) or open(marker_path, "rb").read() != brake_bytes:
     raise SystemExit("refused: restored durable adoption marker failed verification")
-print(f"source_handoff=retired_adoption_restored evidence={matching_evidence[0]}")
+print(f"source_handoff=retired_adoption_restored evidence={matching_evidence[-1]}")
 PY
 }
 
