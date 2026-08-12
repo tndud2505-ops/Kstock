@@ -582,10 +582,9 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
     public_snapshot_has_ma120 = bool(
         public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
     )
-    available_codes = (
-        _operator_chart_cache_codes(operator_api)
-        | _public_stock_static_codes()
-        | _active_universe_codes()
+    active_codes = _active_universe_codes()
+    available_codes = active_codes or (
+        _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
     )
     excluded_codes = public_data_exclusion_codes()
     default_scanned_at = _snapshot_scanned_at(default_snapshot)
