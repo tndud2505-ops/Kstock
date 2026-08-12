@@ -418,6 +418,9 @@ brake_bytes = open(brake_path, "rb").read()
 if token_pattern.fullmatch(brake_bytes) is None:
     raise SystemExit("refused: durable BUY brake token is invalid")
 if os.path.lexists(marker_path):
+    if regular_owned(marker_path) and open(marker_path, "rb").read() == brake_bytes:
+        print(f"source_handoff=active_adoption_reused evidence={marker_path}")
+        raise SystemExit(0)
     raise SystemExit("refused: active durable adoption marker already exists")
 
 matching_evidence: list[str] = []
