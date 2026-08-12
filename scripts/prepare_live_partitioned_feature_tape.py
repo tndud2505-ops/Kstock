@@ -108,8 +108,8 @@ def _latest_daily_cache_session(source_root: Path, *, codes: list[str]) -> str:
     root = Path(source_root).resolve()
     if not root.is_dir() or root.is_symlink():
         raise ValueError("live feature-tape daily cache root is unsafe")
-    observed = sorted(path.stem for path in root.glob("*.pkl"))
-    if observed != codes:
+    observed = {path.stem for path in root.glob("*.pkl")}
+    if not set(codes).issubset(observed):
         raise ValueError("live feature-tape daily cache inventory mismatch")
     latest: str | None = None
     for code in codes:
