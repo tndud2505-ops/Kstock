@@ -114,6 +114,14 @@ class _ZeroBaselineLendingMetricClient(_FakeAnomalyClient):
         return rows
 
 
+class _UnadjustedCorporateActionPriceClient(_FakeAnomalyClient):
+    def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        rows = super().get_short_sale_trend(code, start_date, end_date)
+        rows[0] = {**rows[0], "close_pric": "125127"}
+        rows[4] = {**rows[4], "close_pric": "10000"}
+        return rows
+
+
 class _PartialLendingSnapshotClient(_FakeAnomalyClient):
     def get_lending_market_snapshot(self, date: str, market_type: str) -> list[dict]:
         rows = super().get_lending_market_snapshot(date, market_type)
@@ -260,6 +268,20 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertAlmostEqual(summary["short_pressure"][0]["volume_ratio"], 2.0)
         self.assertAlmostEqual(summary["short_pressure"][0]["price_change_5d_pct"], 9.09, places=2)
         self.assertNotIn("숏커버", summary["short_pressure"][0]["summary_line"])
+
+    def test_unadjusted_four_digit_price_change_is_published_as_missing(self) -> None:
+        symbols = [SymbolMeta(code="000000", name="Corporate action", market="KOSPI")]
+
+        summary = build_rest_anomaly_summary(
+            _UnadjustedCorporateActionPriceClient(),
+            symbols,
+            end_date="20260715",
+            policy=_policy(1),
+        )
+
+        self.assertIsNone(summary["short_pressure"][0]["price_change_5d_pct"])
+        self.assertIsNone(summary["loan_pressure"][0]["price_change_5d_pct"])
+        self.assertIsNotNone(summary["short_pressure"][0]["anomaly_risk_score"])
 
     def test_private_scoring_snapshot_keeps_rows_outside_public_top_n(self) -> None:
         symbols = [
