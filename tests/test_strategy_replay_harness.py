@@ -56,6 +56,35 @@ class StrategyReplayHarnessTests(unittest.TestCase):
         self.assertTrue(tail)
         self.assertFalse(any(row.signal_state == "BULLISH_CANDIDATE" and row.execution_status == "now" for row in tail))
 
+    def test_target_session_replay_matches_the_full_replay_last_row(self) -> None:
+        closes = [100.0 + index * 0.2 for index in range(90)]
+        dates = pd.date_range("2025-01-01", periods=len(closes), freq="B")
+        frame = pd.DataFrame(
+            {
+                "date": [value.strftime("%Y%m%d") for value in dates],
+                "open": closes,
+                "high": [value * 1.01 for value in closes],
+                "low": [value * 0.99 for value in closes],
+                "close": closes,
+                "volume": [100_000 + index for index in range(len(closes))],
+            }
+        )
+        full = replay_dataframe(
+            df=frame,
+            code="SYN002",
+            name="full",
+            group_key="synthetic",
+        )
+        latest = replay_dataframe(
+            df=frame,
+            code="SYN002",
+            name="full",
+            group_key="synthetic",
+            target_sessions={full.rows[-1].date},
+        )
+
+        self.assertEqual(latest.rows, [full.rows[-1]])
+
 
 if __name__ == "__main__":
     unittest.main()

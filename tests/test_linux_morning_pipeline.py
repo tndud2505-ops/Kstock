@@ -14,7 +14,7 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
-    def test_daily_partitioned_tape_stage_is_reuse_only(self) -> None:
+    def test_daily_partitioned_tape_stage_is_incremental_without_full_build_authority(self) -> None:
         command = pipeline._partitioned_feature_tape_command(
             python="python",
             project_root=Path("/app"),
@@ -24,10 +24,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
         self.assertEqual(
             command[command.index("--build-policy") + 1],
-            "reuse-only",
+            "incremental",
         )
         self.assertNotIn("--confirm-expensive-full-build", command)
         self.assertNotIn("--confirm-active-universe-artifact-id", command)
+        self.assertNotIn("--confirm-unsealed-previous-set-id", command)
         self.assertEqual(
             pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME,
             "partitioned_heavy_work.lock",

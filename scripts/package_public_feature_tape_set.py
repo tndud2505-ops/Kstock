@@ -25,7 +25,7 @@ from domains.strategy_parameters.promotion_policy import write_json_atomic
 from domains.universe.active_universe import load_active_universe
 from scripts.build_partitioned_shortterm_feature_tape import (
     RECEIPT_FILENAME,
-    RECEIPT_SCHEMA_VERSION,
+    RECEIPT_SCHEMA_VERSIONS,
 )
 
 
@@ -197,7 +197,7 @@ def package_public_feature_tape_set(
         receipt_body.get("shadow_universe_artifact_fingerprint") or ""
     )
     if (
-        receipt_body.get("schema_version") != RECEIPT_SCHEMA_VERSION
+        receipt_body.get("schema_version") not in RECEIPT_SCHEMA_VERSIONS
         or receipt_id != _sha256_bytes(_canonical_bytes(receipt_body))
         or receipt_body.get("set_id") != manifest.get("set_id")
         or int(receipt_body.get("universe_count") or 0) != active["universe_count"]

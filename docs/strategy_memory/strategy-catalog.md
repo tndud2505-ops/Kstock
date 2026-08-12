@@ -1050,9 +1050,11 @@ need post-market review evidence.
 
 - Status: `implemented_shadow_needs_evidence`; automatic weekly research,
   never automatic live promotion.
-- Purpose: re-collect the largest safely classified current universe and run
-  exact global parameter comparisons without loading or scoring two independent
-  portfolios.
+- Purpose: run exact global parameter comparisons on the active maximum-safe
+  universe without loading or scoring two independent portfolios. The normal
+  Sunday lane reuses the latest sealed live feature tape; a fresh official
+  universe collection and full tape bootstrap remain separately confirmed
+  operator actions.
 - Sunday schedule: 12:30-20:30 KST in one bounded child, after the public and
   outer-weight research lanes and before the separate 21:00 946-symbol canary.
 - Evaluation contract:
@@ -1067,6 +1069,14 @@ need post-market review evidence.
 - Capacity boundary: host preflight 768 MiB available, child termination above
   700 MiB RSS, eight-hour/window deadline, and serialization against the 21:00
   canary.
+- Tape lifecycle boundary:
+  - the first full 252-session build requires the exact active artifact ID and
+    an explicit expensive-build confirmation
+  - weekdays append exactly one session after verifying membership, symbol
+    metadata, calculation versions, and the complete preceding OHLCV prefix
+  - Sunday research requires the sealed live tape status, active artifact ID,
+    set ID, session, receipt, and membership fingerprint to match; it never
+    falls back to a full tape build
 - Evidence still required: dated PIT membership, point-in-time anomaly inputs,
   raw pattern components, physical low-memory Android, and a non-loss-making
   validated candidate. Current-membership or capacity success is not strategy

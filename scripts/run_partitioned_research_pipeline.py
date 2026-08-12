@@ -27,7 +27,16 @@ from domains.risk.premarket_parameter_policy import (  # noqa: E402
 from domains.strategy_parameters.profile_search import (  # noqa: E402
     build_default_shortterm_profile,
 )
+from domains.recommendation.shortterm_feature_tape_set import (  # noqa: E402
+    read_feature_tape_set_manifest,
+)
+from domains.universe.active_universe import (  # noqa: E402
+    configured_active_universe_path,
+    load_active_universe,
+)
 from scripts.build_partitioned_shortterm_feature_tape import (  # noqa: E402
+    RECEIPT_FILENAME,
+    RECEIPT_SCHEMA_VERSIONS,
     build_partitioned_shortterm_feature_tape,
 )
 from scripts.collect_shadow_universe_sources import (  # noqa: E402
@@ -44,6 +53,7 @@ from scripts.run_partitioned_internal_parameter_shadow import (  # noqa: E402
 SCHEMA_VERSION = "maximum-safe-partitioned-research-run-v1"
 DEFAULT_SCAN_PATH = ROOT / "cache" / "latest_scan.json"
 DEFAULT_ACTIVE_METADATA = ROOT / "data" / "tradable_core_reference_kr.json"
+DEFAULT_LIVE_TAPE_STATUS = ROOT / "tmp" / "live_partitioned_feature_tape.last.json"
 _CODE = re.compile(r"[0-9]{6}")
 
 
@@ -86,6 +96,93 @@ def _load_json(path: Path) -> Any:
         return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"partitioned research input is unreadable: {Path(path).name}") from exc
+
+
+def load_reusable_live_tape(
+    *,
+    project_root: Path,
+    active_universe_path: Path,
+    status_path: Path,
+    selection_session: str,
+) -> dict[str, Any]:
+    project = Path(project_root).resolve()
+    active_path = Path(active_universe_path).absolute()
+    status_lexical = Path(status_path).absolute()
+    if (
+        active_path.parent != project / "cache" / "active-universe"
+        or active_path.name != "current.json"
+        or _is_link_or_reparse(active_path)
+        or status_lexical.parent != project / "tmp"
+        or status_lexical.name != "live_partitioned_feature_tape.last.json"
+        or _is_link_or_reparse(status_lexical)
+    ):
+        raise ValueError("partitioned research live tape pointer path is unsafe")
+    active = load_active_universe(active_path)
+    status = _load_json(status_lexical)
+    if not isinstance(status, Mapping):
+        raise ValueError("partitioned research live tape status is invalid")
+    tape_root = Path(str(status.get("tape_root") or "")).resolve()
+    allowed_root = (project / "cache" / "live-feature-tape-sets" / "releases").resolve()
+    if (
+        allowed_root not in tape_root.parents
+        or tape_root == allowed_root
+        or not tape_root.is_dir()
+        or _is_link_or_reparse(tape_root)
+    ):
+        raise ValueError("partitioned research live tape root is unsafe")
+    _assert_no_link_chain(tape_root)
+    receipt_path = tape_root / RECEIPT_FILENAME
+    if _is_link_or_reparse(receipt_path):
+        raise ValueError("partitioned research live tape receipt path is unsafe")
+    manifest = read_feature_tape_set_manifest(tape_root / "manifest.json")
+    receipt = _load_json(receipt_path)
+    if not isinstance(receipt, Mapping):
+        raise ValueError("partitioned research live tape receipt is invalid")
+    receipt_body = dict(receipt)
+    receipt_id = str(receipt_body.pop("receipt_id", ""))
+    if (
+        status.get("schema_version")
+        != "live-partitioned-feature-tape-preparation-v1"
+        or status.get("ok") is not True
+        or status.get("public_simulation_only") is not True
+        or status.get("orders_authorized") is not False
+        or status.get("daily_full_rebuild_allowed") is not False
+        or str(status.get("tape_as_of_session") or "") != selection_session
+        or str(status.get("active_universe_artifact_id") or "")
+        != str(active["artifact_id"])
+        or int(status.get("universe_count") or 0) != int(active["universe_count"])
+        or status.get("membership_fingerprint") != active["membership_fingerprint"]
+        or status.get("set_id") != manifest.get("set_id")
+        or receipt_body.get("schema_version") not in RECEIPT_SCHEMA_VERSIONS
+        or _sha256(receipt_body) != receipt_id
+        or receipt_body.get("set_id") != manifest.get("set_id")
+        or receipt_body.get("daily_cache_as_of") != selection_session
+        or int(receipt_body.get("universe_count") or 0)
+        != int(active["universe_count"])
+        or receipt_body.get("shadow_membership_fingerprint")
+        != active["membership_fingerprint"]
+        or receipt_body.get("shadow_universe_artifact_fingerprint")
+        != active["source_shadow_artifact_fingerprint"]
+        or manifest.get("ordered_codes_sha256")
+        != active["membership_fingerprint"]
+        or int(manifest.get("universe_count") or 0)
+        != int(active["universe_count"])
+        or not manifest.get("sessions")
+        or str(manifest["sessions"][-1]) != selection_session
+        or receipt_body.get("research_only") is not True
+        or receipt_body.get("live_authority") is not False
+        or receipt_body.get("activation_allowed") is not False
+        or receipt_body.get("runtime_connected") is not False
+        or receipt_body.get("orders_authorized") is not False
+    ):
+        raise ValueError("partitioned research live tape evidence mismatch")
+    return {
+        "active": active,
+        "manifest": manifest,
+        "receipt": dict(receipt),
+        "receipt_id": receipt_id,
+        "tape_root": tape_root,
+    }
 
 
 def resolve_selection_session(scan_path: Path, *, now: datetime) -> str:
@@ -182,7 +279,14 @@ def run_partitioned_research(
     target_count: int = DEFAULT_TARGET_COUNT,
     partition_limit: int = 625,
     window_sessions: int = 63,
+    sealed_tape_status_path: Path | None = None,
+    active_universe_path: Path | None = None,
+    allow_expensive_tape_build: bool = False,
 ) -> dict[str, Any]:
+    if sealed_tape_status_path is not None and allow_expensive_tape_build:
+        raise ValueError(
+            "partitioned research tape reuse and expensive build modes are mutually exclusive"
+        )
     project = Path(project_root).resolve()
     research_lexical = Path(research_root).absolute()
     _assert_no_link_chain(research_lexical)
@@ -208,47 +312,83 @@ def run_partitioned_research(
     attempt_root = research / "attempts" / run_key
     attempt_root.mkdir(parents=True, exist_ok=False)
     try:
-        source_root = research / "sources"
-        universe_root = research / "universes"
-        collection = collect_shadow_universe(
-            env_file=Path(rest_env_file).resolve(),
-            as_of=as_of,
-            selection_session=session,
-            target_count=int(target_count),
-            source_root_base=source_root,
-            report_root_base=universe_root,
-            reuse_daily_root=project / "cache" / "daily",
-        )
-        shadow_path = Path(str(collection["report_path"]))
-        shadow = _load_json(shadow_path)
-        if not isinstance(shadow, Mapping):
-            raise ValueError("partitioned research shadow artifact is invalid")
-        codes = [str(code) for code in shadow.get("codes") or []]
-        selected_cache = attempt_root / "daily"
-        daily_receipt = materialize_selected_daily_cache(
-            source_root / as_of / "daily",
-            selected_cache,
-            codes=codes,
-        )
-        active_metadata = _rows(
-            _load_json(project / "data" / "tradable_core_reference_kr.json"),
-            label="active metadata",
-        )
-        official_metadata = _rows(
-            _load_json(source_root / as_of / "kiwoom-master.json"),
-            label="official metadata",
-        )
-        tape_root = attempt_root / "tape-set"
-        tape_receipt = build_partitioned_shortterm_feature_tape(
-            shadow_payload=shadow,
-            metadata_references=[active_metadata, official_metadata],
-            daily_cache_root=selected_cache,
-            destination=tape_root,
-            selected_profile=build_default_shortterm_profile(
-                load_premarket_parameter_config()
-            ),
-            partition_limit=int(partition_limit),
-        )
+        shadow_path: Path | None = None
+        tape_reused = sealed_tape_status_path is not None
+        if tape_reused:
+            sealed = load_reusable_live_tape(
+                project_root=project,
+                active_universe_path=(
+                    Path(active_universe_path)
+                    if active_universe_path is not None
+                    else configured_active_universe_path()
+                ),
+                status_path=Path(sealed_tape_status_path),
+                selection_session=session,
+            )
+            active = sealed["active"]
+            tape_root = sealed["tape_root"]
+            tape_receipt = sealed["receipt"]
+            universe_count = int(active["universe_count"])
+            membership_fingerprint = active["membership_fingerprint"]
+            shadow_artifact_fingerprint = active[
+                "source_shadow_artifact_fingerprint"
+            ]
+            daily_receipt = {
+                "source": "sealed_live_partitioned_feature_tape",
+                "session": session,
+                "set_id": tape_receipt["set_id"],
+                "set_build_receipt_id": sealed["receipt_id"],
+                "full_tape_rebuilt": False,
+            }
+        else:
+            if not allow_expensive_tape_build:
+                raise ValueError(
+                    "partitioned research requires a sealed live tape; expensive full build is forbidden"
+                )
+            source_root = research / "sources"
+            universe_root = research / "universes"
+            collection = collect_shadow_universe(
+                env_file=Path(rest_env_file).resolve(),
+                as_of=as_of,
+                selection_session=session,
+                target_count=int(target_count),
+                source_root_base=source_root,
+                report_root_base=universe_root,
+                reuse_daily_root=project / "cache" / "daily",
+            )
+            shadow_path = Path(str(collection["report_path"]))
+            shadow = _load_json(shadow_path)
+            if not isinstance(shadow, Mapping):
+                raise ValueError("partitioned research shadow artifact is invalid")
+            codes = [str(code) for code in shadow.get("codes") or []]
+            selected_cache = attempt_root / "daily"
+            daily_receipt = materialize_selected_daily_cache(
+                source_root / as_of / "daily",
+                selected_cache,
+                codes=codes,
+            )
+            active_metadata = _rows(
+                _load_json(project / "data" / "tradable_core_reference_kr.json"),
+                label="active metadata",
+            )
+            official_metadata = _rows(
+                _load_json(source_root / as_of / "kiwoom-master.json"),
+                label="official metadata",
+            )
+            tape_root = attempt_root / "tape-set"
+            tape_receipt = build_partitioned_shortterm_feature_tape(
+                shadow_payload=shadow,
+                metadata_references=[active_metadata, official_metadata],
+                daily_cache_root=selected_cache,
+                destination=tape_root,
+                selected_profile=build_default_shortterm_profile(
+                    load_premarket_parameter_config()
+                ),
+                partition_limit=int(partition_limit),
+            )
+            universe_count = int(shadow.get("actual_count") or 0)
+            membership_fingerprint = shadow.get("membership_fingerprint")
+            shadow_artifact_fingerprint = shadow.get("artifact_fingerprint")
         shadow_report = run_partitioned_internal_shadow(
             tape_root / "manifest.json",
             expected_set_id=str(tape_receipt["set_id"]),
@@ -268,9 +408,11 @@ def run_partitioned_research(
             "orders_authorized": False,
             "runtime_connected": False,
             "partition_returns_combined": False,
-            "universe_count": int(shadow.get("actual_count") or 0),
-            "membership_fingerprint": shadow.get("membership_fingerprint"),
-            "shadow_artifact_fingerprint": shadow.get("artifact_fingerprint"),
+            "tape_reused": tape_reused,
+            "full_tape_rebuilt": not tape_reused,
+            "universe_count": universe_count,
+            "membership_fingerprint": membership_fingerprint,
+            "shadow_artifact_fingerprint": shadow_artifact_fingerprint,
             "daily_cache_receipt": daily_receipt,
             "set_id": tape_receipt["set_id"],
             "set_build_receipt_id": tape_receipt["receipt_id"],
@@ -280,7 +422,7 @@ def run_partitioned_research(
             "elapsed_seconds": round(time.monotonic() - started, 3),
             "paths": {
                 "attempt_root": str(attempt_root),
-                "shadow_universe": str(shadow_path),
+                "shadow_universe": str(shadow_path) if shadow_path else None,
                 "set_manifest": str(tape_root / "manifest.json"),
                 "internal_shadow_report": str(report_path),
             },
@@ -318,6 +460,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--target-count", type=int, default=DEFAULT_TARGET_COUNT)
     parser.add_argument("--partition-limit", type=int, default=625)
     parser.add_argument("--window-sessions", type=int, default=63)
+    parser.add_argument("--sealed-tape-status", type=Path)
+    parser.add_argument(
+        "--active-universe",
+        type=Path,
+        default=configured_active_universe_path(),
+    )
+    parser.add_argument("--allow-expensive-tape-build", action="store_true")
     return parser
 
 
@@ -333,6 +482,9 @@ def main(argv: list[str] | None = None) -> int:
         target_count=args.target_count,
         partition_limit=args.partition_limit,
         window_sessions=args.window_sessions,
+        sealed_tape_status_path=args.sealed_tape_status,
+        active_universe_path=args.active_universe,
+        allow_expensive_tape_build=args.allow_expensive_tape_build,
     )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
@@ -344,6 +496,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "SCHEMA_VERSION",
+    "load_reusable_live_tape",
     "materialize_selected_daily_cache",
     "resolve_selection_session",
     "run_partitioned_research",

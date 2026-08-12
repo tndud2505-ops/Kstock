@@ -415,6 +415,9 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             command = popen.call_args.args[0]
             self.assertIn("run_partitioned_research_pipeline.py", command[1])
             self.assertIn("--target-count", command)
+            self.assertIn("--sealed-tape-status", command)
+            self.assertIn("--active-universe", command)
+            self.assertNotIn("--allow-expensive-tape-build", command)
             environment = popen.call_args.kwargs["env"]
             self.assertEqual(environment["KIWOM_LINUX_AUTOTRADE_ENABLED"], "0")
             self.assertFalse(scheduler._partitioned_research_lock().exists())
