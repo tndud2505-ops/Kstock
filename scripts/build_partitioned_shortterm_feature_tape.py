@@ -88,6 +88,16 @@ _PRICE_SCALE_FIELDS = (*_OHLC_FIELDS, "stop_loss", "target_1")
 _POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS = frozenset(
     {"vol_ratio", "quality_score", "total_score"}
 )
+_PRICE_SCALE_BOUNDARY_DRIFT_FIELDS = frozenset(
+    {
+        *_POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS,
+        "atr",
+        "gap20",
+        "gap60",
+        "stop_loss",
+        "target_1",
+    }
+)
 _ALLOWED_CORPORATE_ACTION_PRICE_SCALES = (
     0.1,
     0.2,
@@ -104,6 +114,14 @@ _ANOMALY_FIELDS = (
     "short_trade_ratio_20d",
     "loan_change_5d_pct",
 )
+
+
+def _is_allowed_volume_pattern_drift(changed_fields: set[str]) -> bool:
+    return (
+        changed_fields.difference(_POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS)
+        == {"pattern_score"}
+        and "vol_ratio" in changed_fields
+    )
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -1009,6 +1027,7 @@ def increment_partitioned_shortterm_feature_tape(
                 if str(row.get("session") or "") == previous_session:
                     previous_anchor_rows.append(row)
             price_scales: dict[str, float] = {}
+            volume_pattern_drift_codes: set[str] = set()
             drift_fields: set[str] = set()
             if prefix_changed:
                 previous_anchor_by_code = {
@@ -1038,7 +1057,9 @@ def increment_partitioned_shortterm_feature_tape(
                         disallowed = changed_fields.difference(
                             _POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS
                         )
-                        if disallowed:
+                        if _is_allowed_volume_pattern_drift(changed_fields):
+                            volume_pattern_drift_codes.add(code)
+                        elif disallowed:
                             raise ValueError(
                                 "partitioned feature-tape incremental boundary changed"
                             )
@@ -1081,15 +1102,32 @@ def increment_partitioned_shortterm_feature_tape(
                         raise ValueError(
                             "partitioned feature-tape incremental price scale is not allowed"
                         )
+                    if changed_fields.difference(
+                        {*_OHLC_FIELDS, *_PRICE_SCALE_BOUNDARY_DRIFT_FIELDS}
+                    ):
+                        raise ValueError(
+                            "partitioned feature-tape incremental scaled boundary changed"
+                        )
+                    for field in ("atr", "gap20", "gap60"):
+                        if field in changed_fields and abs(
+                            float(computed_anchor.get(field) or 0.0)
+                            - float(previous_anchor.get(field) or 0.0)
+                        ) > 0.02:
+                            raise ValueError(
+                                "partitioned feature-tape incremental scaled indicator changed"
+                            )
                     price_scales[code] = canonical_factor
 
-                if price_scales:
+                history_validation_codes = set(price_scales).union(
+                    volume_pattern_drift_codes
+                )
+                if history_validation_codes:
                     frame_rows_by_code = {
                         code: {
                             str(row.date): row
                             for row in partition_frames[code].itertuples(index=False)
                         }
-                        for code in price_scales
+                        for code in history_validation_codes
                     }
                     validated_scaled_rows = 0
                     for previous_row in iter_feature_tape_rows(
@@ -1099,9 +1137,12 @@ def increment_partitioned_shortterm_feature_tape(
                         expected_tape_id=str(previous_manifest["tape_id"]),
                     ):
                         code = str(previous_row["code"])
-                        factor = price_scales.get(code)
-                        if factor is None or str(previous_row["session"]) not in retained_session_set:
+                        if (
+                            code not in history_validation_codes
+                            or str(previous_row["session"]) not in retained_session_set
+                        ):
                             continue
+                        factor = price_scales.get(code, 1.0)
                         source_row = frame_rows_by_code[code].get(
                             str(previous_row["session"])
                         )
@@ -1122,9 +1163,9 @@ def increment_partitioned_shortterm_feature_tape(
                                     "partitioned feature-tape incremental price scale history changed"
                                 )
                         validated_scaled_rows += 1
-                    if validated_scaled_rows != len(price_scales) * len(retained_sessions):
+                    if validated_scaled_rows != len(history_validation_codes) * len(retained_sessions):
                         raise ValueError(
-                            "partitioned feature-tape incremental price scale coverage is incomplete"
+                            "partitioned feature-tape incremental history coverage is incomplete"
                         )
                 prefix_drift_audits.append(
                     {
@@ -1137,6 +1178,9 @@ def increment_partitioned_shortterm_feature_tape(
                         "corporate_action_price_scales": {
                             code: price_scales[code] for code in sorted(price_scales)
                         },
+                        "volume_pattern_drift_codes": sorted(
+                            volume_pattern_drift_codes
+                        ),
                     }
                 )
             latest_rs_count = sum(

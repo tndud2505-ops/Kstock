@@ -653,6 +653,10 @@ OHLC scale across every retained session. The latter rebases only OHLC,
 stop-loss, and target prices to prevent a false split return. Non-uniform price
 changes, other score-axis changes, missing coverage, and calendar jumps fail
 closed. The receipt binds every accepted partition drift and price scale.
+A historical volume correction may cross a pattern-volume threshold. It is
+accepted only when `vol_ratio` changed and every retained OHLC row remains
+identical; the prior point-in-time score stays sealed and the receipt records
+the affected codes.
 Post-collection resume evidence is valid for at most 12 elapsed hours. This
 allows a sealed post-close run to finish after KST midnight without weakening
 the stale-evidence boundary; future-dated and older receipts fail closed.

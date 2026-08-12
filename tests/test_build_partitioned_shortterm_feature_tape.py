@@ -743,6 +743,15 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     assert audit["corporate_action_price_scales"] == {scaled_code: 2.0}
     assert audit["corporate_action_prices_rebased"] is True
     assert audit["point_in_time_score_rows_preserved"] is True
+    assert partitioned_builder_module._is_allowed_volume_pattern_drift(
+        {"vol_ratio", "quality_score", "total_score", "pattern_score"}
+    )
+    assert not partitioned_builder_module._is_allowed_volume_pattern_drift(
+        {"quality_score", "total_score", "pattern_score"}
+    )
+    assert not partitioned_builder_module._is_allowed_volume_pattern_drift(
+        {"vol_ratio", "pattern_score", "trade_side"}
+    )
 
     rebased_rows = {
         (str(row["session"]), str(row["code"])): row
