@@ -75,6 +75,7 @@ COLLECTION_RESUME_FAILURE_STAGES = frozenset(
         "public_deploy",
     }
 )
+COLLECTION_RESUME_MAX_AGE_SECONDS = 12 * 60 * 60
 
 
 @contextmanager
@@ -146,6 +147,23 @@ def _parse_datetime(value: object) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=KST)
     return parsed
+
+
+def _validate_collection_resume_started_at(
+    value: object,
+    *,
+    now: datetime | None = None,
+) -> datetime:
+    previous_started = _parse_datetime(value)
+    if previous_started is None:
+        raise RuntimeError("collection resume evidence has an invalid start time")
+    observed_at = (now or datetime.now(KST)).astimezone(KST)
+    age_seconds = (
+        observed_at - previous_started.astimezone(KST)
+    ).total_seconds()
+    if age_seconds < 0 or age_seconds > COLLECTION_RESUME_MAX_AGE_SECONDS:
+        raise RuntimeError("collection resume evidence is stale")
+    return previous_started
 
 
 def _load_env(path: Path, target: dict[str, str]) -> None:
@@ -970,9 +988,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             raise RuntimeError("collection resume evidence has an unsupported failed stage")
         if str(previous_status.get("event") or "") != pipeline_event:
             raise RuntimeError("collection resume evidence event mismatch")
-        previous_started = _parse_datetime(previous_status.get("started_at"))
-        if previous_started is None or previous_started.astimezone(KST).date() != datetime.now(KST).date():
-            raise RuntimeError("collection resume evidence is not from the current KST date")
+        _validate_collection_resume_started_at(previous_status.get("started_at"))
         previous_stages = previous_status.get("stages")
         if not isinstance(previous_stages, dict):
             raise RuntimeError("collection resume evidence stages are missing")

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +15,21 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_collection_resume_uses_bounded_age_across_kst_midnight(self) -> None:
+        previous = pipeline._validate_collection_resume_started_at(
+            "2026-08-12T21:52:08+09:00",
+            now=datetime.fromisoformat("2026-08-13T00:09:12+09:00"),
+        )
+        self.assertEqual(previous.isoformat(), "2026-08-12T21:52:08+09:00")
+
+        with self.assertRaisesRegex(RuntimeError, "evidence is stale"):
+            pipeline._validate_collection_resume_started_at(
+                "2026-08-12T11:00:00+09:00",
+                now=datetime.fromisoformat("2026-08-13T00:09:12+09:00"),
+            )
+        with self.assertRaisesRegex(RuntimeError, "invalid start time"):
+            pipeline._validate_collection_resume_started_at("not-a-time")
+
     def test_daily_partitioned_tape_stage_is_incremental_without_full_build_authority(self) -> None:
         command = pipeline._partitioned_feature_tape_command(
             python="python",
