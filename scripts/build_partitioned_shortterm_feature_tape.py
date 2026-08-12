@@ -1214,21 +1214,6 @@ def adopt_unsealed_partitioned_shortterm_feature_tape_source(
         or not set(codes).issubset(observed_cache_codes)
     ):
         raise ValueError("partitioned feature-tape source adoption daily cache is invalid")
-    daily_prefix_fingerprints: list[str] = []
-    for partition in expected_partitions:
-        frames = {
-            str(row["code"]): _read_daily_frame(
-                cache_root,
-                str(row["code"]),
-                as_of=previous_session,
-            )
-            for row in partition
-        }
-        daily_prefix_fingerprints.append(
-            _daily_prefix_fingerprint(frames, through_session=previous_session)
-        )
-        del frames
-
     profile = dict(selected_profile)
     if not str(profile.get("profile_id") or ""):
         raise ValueError("partitioned feature-tape source adoption profile is invalid")
@@ -1240,6 +1225,23 @@ def adopt_unsealed_partitioned_shortterm_feature_tape_source(
         _cleanup_orphan_staging_directories(destination)
         if destination.exists():
             raise ValueError("partitioned feature-tape adoption destination must be create-only")
+        daily_prefix_fingerprints: list[str] = []
+        for partition in expected_partitions:
+            frames = {
+                str(row["code"]): _read_daily_frame(
+                    cache_root,
+                    str(row["code"]),
+                    as_of=previous_session,
+                )
+                for row in partition
+            }
+            daily_prefix_fingerprints.append(
+                _daily_prefix_fingerprint(
+                    frames,
+                    through_session=previous_session,
+                )
+            )
+            del frames
         shutil.copytree(previous_root, staging, copy_function=os.link)
         adopted_manifest_path = staging / "manifest.json"
         adopted_receipt_path = staging / RECEIPT_FILENAME
