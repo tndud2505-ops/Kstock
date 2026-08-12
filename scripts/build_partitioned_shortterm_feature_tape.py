@@ -83,6 +83,21 @@ _REPLAY_FLOAT_FIELDS = (
     "target_1",
 )
 _REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side")
+_OHLC_FIELDS = ("open", "high", "low", "close")
+_PRICE_SCALE_FIELDS = (*_OHLC_FIELDS, "stop_loss", "target_1")
+_POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS = frozenset(
+    {"vol_ratio", "quality_score", "total_score"}
+)
+_ALLOWED_CORPORATE_ACTION_PRICE_SCALES = (
+    0.1,
+    0.2,
+    0.25,
+    0.5,
+    2.0,
+    4.0,
+    5.0,
+    10.0,
+)
 _ANOMALY_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
@@ -902,6 +917,7 @@ def increment_partitioned_shortterm_feature_tape(
         child_roots: list[Path] = []
         child_manifests: list[dict[str, Any]] = []
         daily_prefix_fingerprints: list[str] = []
+        prefix_drift_audits: list[dict[str, Any]] = []
         retained_session_set = set(retained_sessions)
 
         for index, (partition, previous_child_root, previous_manifest) in enumerate(
@@ -935,10 +951,9 @@ def increment_partitioned_shortterm_feature_tape(
                 partition_frames,
                 through_session=previous_session,
             )
-            if has_sealed_predecessor and previous_prefix != prior_prefixes[index]:
-                raise ValueError(
-                    "partitioned feature-tape incremental daily prefix changed"
-                )
+            prefix_changed = bool(
+                has_sealed_predecessor and previous_prefix != prior_prefixes[index]
+            )
             current_prefix = _daily_prefix_fingerprint(
                 partition_frames,
                 through_session=new_session,
@@ -950,22 +965,36 @@ def increment_partitioned_shortterm_feature_tape(
                 load_daily_df=lambda code, frames=partition_frames: frames[code],
                 max_window="1y",
                 anomaly_history_by_code=None,
-                target_sessions={new_session},
+                target_sessions=(
+                    {previous_session, new_session}
+                    if prefix_changed
+                    else {new_session}
+                ),
             )
             _attach_shadow_meta(
                 latest_base,
                 snapshot_scanned_at=snapshot_scanned_at,
                 source_row_count=len(partition),
             )
-            latest_rows = list(_iter_base_tape_rows(latest_base))
+            computed_rows = list(_iter_base_tape_rows(latest_base))
+            latest_rows = [
+                row for row in computed_rows if str(row.get("session") or "") == new_session
+            ]
+            computed_anchor_rows = [
+                row
+                for row in computed_rows
+                if str(row.get("session") or "") == previous_session
+            ]
             if (
                 len(latest_rows) != len(partition)
                 or any(str(row.get("session") or "") != new_session for row in latest_rows)
+                or (prefix_changed and len(computed_anchor_rows) != len(partition))
             ):
                 raise ValueError("partitioned feature-tape incremental latest rows are incomplete")
 
             retained_count = 0
             retained_rs_count = 0
+            previous_anchor_rows: list[dict[str, Any]] = []
             for row in iter_feature_tape_rows(
                 previous_child_root,
                 expected_base_identity=previous_manifest["base_identity"],
@@ -977,6 +1006,139 @@ def increment_partitioned_shortterm_feature_tape(
                 retained_count += 1
                 if row.get("rs_gap") is not None and row.get("similarity") is not None:
                     retained_rs_count += 1
+                if str(row.get("session") or "") == previous_session:
+                    previous_anchor_rows.append(row)
+            price_scales: dict[str, float] = {}
+            drift_fields: set[str] = set()
+            if prefix_changed:
+                previous_anchor_by_code = {
+                    str(row["code"]): row for row in previous_anchor_rows
+                }
+                computed_anchor_by_code = {
+                    str(row["code"]): row for row in computed_anchor_rows
+                }
+                if (
+                    set(previous_anchor_by_code) != set(expected_partition_codes[index])
+                    or set(computed_anchor_by_code) != set(expected_partition_codes[index])
+                ):
+                    raise ValueError(
+                        "partitioned feature-tape incremental boundary anchor is incomplete"
+                    )
+                for code in expected_partition_codes[index]:
+                    previous_anchor = previous_anchor_by_code[code]
+                    computed_anchor = computed_anchor_by_code[code]
+                    changed_fields = {
+                        field
+                        for field in (*_REPLAY_FLOAT_FIELDS, *_REPLAY_TEXT_FIELDS)
+                        if previous_anchor.get(field) != computed_anchor.get(field)
+                    }
+                    drift_fields.update(changed_fields)
+                    changed_ohlc = changed_fields.intersection(_OHLC_FIELDS)
+                    if not changed_ohlc:
+                        disallowed = changed_fields.difference(
+                            _POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS
+                        )
+                        if disallowed:
+                            raise ValueError(
+                                "partitioned feature-tape incremental boundary changed"
+                            )
+                        continue
+                    ratios: list[float] = []
+                    for field in _OHLC_FIELDS:
+                        previous_value = float(previous_anchor.get(field) or 0.0)
+                        computed_value = float(computed_anchor.get(field) or 0.0)
+                        if previous_value <= 0.0 or computed_value <= 0.0:
+                            raise ValueError(
+                                "partitioned feature-tape incremental price scale is invalid"
+                            )
+                        ratios.append(computed_value / previous_value)
+                    factor = ratios[0]
+                    if any(
+                        not math.isclose(value, factor, rel_tol=1e-6, abs_tol=1e-6)
+                        for value in ratios[1:]
+                    ):
+                        raise ValueError(
+                            "partitioned feature-tape incremental price scale is not uniform"
+                        )
+                    if factor <= 0.0 or math.isclose(factor, 1.0):
+                        raise ValueError(
+                            "partitioned feature-tape incremental price scale is invalid"
+                        )
+                    canonical_factor = next(
+                        (
+                            allowed
+                            for allowed in _ALLOWED_CORPORATE_ACTION_PRICE_SCALES
+                            if math.isclose(
+                                factor,
+                                allowed,
+                                rel_tol=1e-6,
+                                abs_tol=1e-6,
+                            )
+                        ),
+                        None,
+                    )
+                    if canonical_factor is None:
+                        raise ValueError(
+                            "partitioned feature-tape incremental price scale is not allowed"
+                        )
+                    price_scales[code] = canonical_factor
+
+                if price_scales:
+                    frame_rows_by_code = {
+                        code: {
+                            str(row.date): row
+                            for row in partition_frames[code].itertuples(index=False)
+                        }
+                        for code in price_scales
+                    }
+                    validated_scaled_rows = 0
+                    for previous_row in iter_feature_tape_rows(
+                        previous_child_root,
+                        expected_base_identity=previous_manifest["base_identity"],
+                        expected_simulation_meta=previous_manifest["simulation_meta"],
+                        expected_tape_id=str(previous_manifest["tape_id"]),
+                    ):
+                        code = str(previous_row["code"])
+                        factor = price_scales.get(code)
+                        if factor is None or str(previous_row["session"]) not in retained_session_set:
+                            continue
+                        source_row = frame_rows_by_code[code].get(
+                            str(previous_row["session"])
+                        )
+                        if source_row is None:
+                            raise ValueError(
+                                "partitioned feature-tape incremental price scale history is incomplete"
+                            )
+                        for field in _OHLC_FIELDS:
+                            expected_value = float(previous_row[field]) * factor
+                            observed_value = float(getattr(source_row, field))
+                            if not math.isclose(
+                                expected_value,
+                                observed_value,
+                                rel_tol=1e-6,
+                                abs_tol=1e-4,
+                            ):
+                                raise ValueError(
+                                    "partitioned feature-tape incremental price scale history changed"
+                                )
+                        validated_scaled_rows += 1
+                    if validated_scaled_rows != len(price_scales) * len(retained_sessions):
+                        raise ValueError(
+                            "partitioned feature-tape incremental price scale coverage is incomplete"
+                        )
+                prefix_drift_audits.append(
+                    {
+                        "partition_index": index,
+                        "previous_prefix": str(prior_prefixes[index]),
+                        "current_previous_prefix": previous_prefix,
+                        "point_in_time_score_rows_preserved": True,
+                        "corporate_action_prices_rebased": bool(price_scales),
+                        "boundary_drift_fields": sorted(drift_fields),
+                        "corporate_action_price_scales": {
+                            code: price_scales[code] for code in sorted(price_scales)
+                        },
+                    }
+                )
             latest_rs_count = sum(
                 1
                 for row in latest_rows
@@ -991,6 +1153,12 @@ def increment_partitioned_shortterm_feature_tape(
                     "previous_session": previous_session,
                     "new_session": new_session,
                     "daily_prefix_fingerprint": current_prefix,
+                    "prefix_drift_audit": (
+                        prefix_drift_audits[-1]
+                        if prefix_drift_audits
+                        and prefix_drift_audits[-1]["partition_index"] == index
+                        else None
+                    ),
                 }
             )
             base_id = _sha256(
@@ -1027,7 +1195,16 @@ def increment_partitioned_shortterm_feature_tape(
                     expected_tape_id=str(previous_manifest["tape_id"]),
                 ):
                     if str(previous_row["session"]) in retained_session_set:
-                        yield previous_row
+                        factor = price_scales.get(str(previous_row["code"]))
+                        if factor is None:
+                            yield previous_row
+                            continue
+                        rebased_row = dict(previous_row)
+                        for field in _PRICE_SCALE_FIELDS:
+                            value = rebased_row.get(field)
+                            if value is not None:
+                                rebased_row[field] = float(value) * factor
+                        yield rebased_row
                 yield from latest_rows
 
             child_root = partition_root / f"part-{index:04d}"
@@ -1084,7 +1261,7 @@ def increment_partitioned_shortterm_feature_tape(
             "runtime_connected": False,
             "orders_authorized": False,
             "point_in_time_membership": False,
-            "build_mode": "append_one_session_reencode_v1",
+            "build_mode": "append_one_session_reencode_v2",
             "previous_set_id": previous_set_id,
             "previous_build_receipt_id": previous_receipt_id,
             "previous_session": previous_session,
@@ -1099,6 +1276,7 @@ def increment_partitioned_shortterm_feature_tape(
             "metadata_audit": metadata_audit,
             "daily_cache_as_of": new_session,
             "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
+            "daily_prefix_drift_audits": prefix_drift_audits,
             "set_id": set_manifest["set_id"],
             "set_manifest_sha256": _sha256((staging / "manifest.json").read_bytes()),
             "child_tape_ids": [manifest["tape_id"] for manifest in child_manifests],

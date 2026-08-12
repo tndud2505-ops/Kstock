@@ -602,9 +602,9 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             partition_limit=2,
         )
 
-    # Restore the compatible active membership and prove that a historical
-    # OHLCV mutation and a two-session jump both fail before publishing a new
-    # generation directory.
+    # Restore the compatible active membership and prove that a non-uniform
+    # predecessor-session price mutation and a two-session jump both fail
+    # before publishing a new generation directory.
     materialize_active_universe(
         candidate,
         active_root=active_root,
@@ -615,9 +615,14 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     changed_path = daily_root / f"{shadow['codes'][0]}.pkl"
     original_frame = pd.read_pickle(changed_path)
     changed_frame = original_frame.copy()
-    changed_frame.loc[0, "close"] = float(changed_frame.loc[0, "close"]) + 1.0
+    predecessor_index = changed_frame.index[
+        changed_frame["date"].astype(str) == "20260810"
+    ][0]
+    changed_frame.loc[predecessor_index, "close"] = (
+        float(changed_frame.loc[predecessor_index, "close"]) + 1.0
+    )
     changed_frame.to_pickle(changed_path)
-    with pytest.raises(ValueError, match="daily prefix changed"):
+    with pytest.raises(ValueError, match="price scale is not uniform"):
         prepare_live_partitioned_feature_tape(
             active_universe_path=active_root / "current.json",
             daily_cache_root=daily_root,
@@ -641,6 +646,157 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             partition_limit=2,
         )
     assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260812").exists()
+
+
+def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    # Keep nested tape temp paths below the Windows legacy MAX_PATH boundary.
+    root = tmp_path.parent / "corp"
+    root.mkdir(exist_ok=True)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-corporate-action-increment",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = root / "active"
+    materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    daily_root = root / "daily"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    descriptor_path = root / "descriptor.json"
+    built = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    first_increment = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert first_increment["set_id"] != built["set_id"]
+    prior_rows = {
+        (str(row["session"]), str(row["code"])): row
+        for row in iter_feature_tape_set_rows(
+            Path(first_increment["tape_root"]) / "manifest.json"
+        )
+    }
+
+    scaled_code = shadow["codes"][0]
+    scaled_path = daily_root / f"{scaled_code}.pkl"
+    scaled_frame = pd.read_pickle(scaled_path)
+    for field in ("open", "high", "low", "close"):
+        scaled_frame[field] = scaled_frame[field].astype(float) * 2.0
+    scaled_frame.to_pickle(scaled_path)
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260811")
+
+    rebased = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    receipt = json.loads(
+        (Path(rebased["tape_root"]) / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    audits = receipt["daily_prefix_drift_audits"]
+    audit = next(
+        item
+        for item in audits
+        if scaled_code in item["corporate_action_price_scales"]
+    )
+    assert receipt["build_mode"] == "append_one_session_reencode_v2"
+    assert audit["corporate_action_price_scales"] == {scaled_code: 2.0}
+    assert audit["corporate_action_prices_rebased"] is True
+    assert audit["point_in_time_score_rows_preserved"] is True
+
+    rebased_rows = {
+        (str(row["session"]), str(row["code"])): row
+        for row in iter_feature_tape_set_rows(
+            Path(rebased["tape_root"]) / "manifest.json"
+        )
+    }
+    common_sessions = sorted(
+        session
+        for session, code in prior_rows
+        if code == scaled_code and (session, code) in rebased_rows
+    )
+    assert len(common_sessions) == sum(
+        1 for _, code in prior_rows if code == scaled_code
+    )
+    for session in common_sessions:
+        before = prior_rows[(session, scaled_code)]
+        after = rebased_rows[(session, scaled_code)]
+        for field in ("open", "high", "low", "close", "stop_loss", "target_1"):
+            if before[field] is None:
+                assert after[field] is None
+            else:
+                assert after[field] == pytest.approx(float(before[field]) * 2.0)
+        for field in (
+            "total_score",
+            "pattern_score",
+            "rs_score",
+            "rs_gap",
+            "similarity",
+            "quality_score",
+            "atr",
+            "gap20",
+            "gap60",
+            "vol_ratio",
+        ):
+            assert after[field] == before[field]
+
+    # A uniform but unknown scale still fails closed until it is explicitly
+    # added to the reviewed corporate-action contract.
+    scaled_frame = pd.read_pickle(scaled_path)
+    for field in ("open", "high", "low", "close"):
+        scaled_frame[field] = scaled_frame[field].astype(float) * 3.0
+    scaled_frame.to_pickle(scaled_path)
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260812")
+    with pytest.raises(ValueError, match="price scale is not allowed"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=root / "releases",
+            public_data_root=root / "public",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
 
 
 def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(

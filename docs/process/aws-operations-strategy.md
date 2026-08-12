@@ -645,6 +645,15 @@ Every morning-pipeline stage records `started_at`, `finished_at`,
 the capacity baseline for increasing the universe or replay window; weekly
 weight research keeps its separate per-combination timing artifact.
 
+The partitioned daily tape is append-first. Previously sealed rows remain the
+point-in-time record. If the daily-cache prefix changes, the append is allowed
+only when the prior-session boundary differs solely in volume-derived
+`vol_ratio`/quality/total scores, or when one symbol has one exact positive
+OHLC scale across every retained session. The latter rebases only OHLC,
+stop-loss, and target prices to prevent a false split return. Non-uniform price
+changes, other score-axis changes, missing coverage, and calendar jumps fail
+closed. The receipt binds every accepted partition drift and price scale.
+
 ## Verification
 
 - Interpret the audit against its reported KST phase. Premarket weights,
