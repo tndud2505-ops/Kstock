@@ -92,6 +92,9 @@ class LongTermResearchStrategyTest(unittest.TestCase):
         self.assertEqual(classify_listing_type("0000D0", "KODEX 테스트"), "exchange_traded_product")
         self.assertEqual(classify_listing_type("123450", "테스트스팩"), "spac")
         self.assertEqual(classify_listing_type("000087", "하이트진로2우B"), "preferred_stock")
+        self.assertEqual(classify_listing_type("045300", "성우테크론"), "common_equity")
+        self.assertEqual(classify_listing_type("046940", "우원개발"), "common_equity")
+        self.assertEqual(classify_listing_type("355390", "크라우드웍스"), "common_equity")
 
 
 if __name__ == "__main__":
