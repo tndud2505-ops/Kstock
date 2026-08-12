@@ -2362,6 +2362,131 @@ def test_static_export_copies_exact_partitioned_simulation_inventory(tmp_path: P
     assert (staging / relative).read_bytes() == source.read_bytes()
 
 
+def test_static_export_validates_partitioned_summary_against_set_metadata(
+    tmp_path: Path,
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "partitioned_public_export_end_to_end_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at = "2026-08-11T18:00:00+09:00"
+    codes = ("000001", "000002")
+    summary = _simulation_summary_fixture(scanned_at, codes)
+    scan_rows = [
+        {
+            "code": code,
+            "name": f"Stock {index}",
+            "group_key": "group",
+            "signal_state": "NEUTRAL",
+            "total_score": 60.0,
+            "rs_score": 60.0,
+            "pattern_score": 60.0,
+            "quality_score": 60.0,
+            "scanned_at": scanned_at,
+        }
+        for index, code in enumerate(codes, start=1)
+    ]
+    set_id = "partitioned-test-set"
+    relative = f"simulation/feature-tape-sets/{set_id}/manifest.json"
+    source = tmp_path / "public-web" / "public" / "data" / relative
+    _write_json(
+        source,
+        {
+            "set_id": set_id,
+            "global_simulation_meta": summary["meta"],
+        },
+    )
+    membership = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+    descriptor = {
+        "schema_version": "public-shortterm-feature-tape-set-v1",
+        "delivery": "pages-feature-tape-set-v1",
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "set_id": set_id,
+        "active_universe_artifact_id": "b" * 64,
+        "source_shadow_artifact_fingerprint": "c" * 64,
+        "universe_count": len(codes),
+        "membership_fingerprint": membership,
+        "session_count": 2,
+        "row_count": 4,
+        "partition_count": 2,
+        "partition_semantics": "storage_only_global_session_reducer_required",
+        "objects": [
+            {
+                "relative_path": "manifest.json",
+                **_file_descriptor(source, f"data/{relative}"),
+            }
+        ],
+    }
+    descriptor["descriptor_id"] = hashlib.sha256(
+        json.dumps(
+            descriptor,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    _write_json(
+        tmp_path / "cache" / "public_feature_tape_set_descriptor.json",
+        descriptor,
+    )
+
+    def fake_fetch(_base: str, endpoint: str, _timeout: int):
+        if endpoint == "/health":
+            return {"ok": True}
+        if endpoint == "/api/scan/snapshot":
+            return {"snapshot": {"scanned_at": scanned_at}, "rows": scan_rows}
+        if endpoint == "/api/anomaly/summary":
+            return {"snapshot": {"collected_at": scanned_at}}
+        if endpoint == "/api/longterm/summary":
+            return {"snapshot_scanned_at": scanned_at, "candidates": []}
+        if endpoint in {
+            "/api/longterm/taxonomy",
+            "/api/longterm/theme-map",
+            "/api/longterm/evidence",
+        }:
+            return {}
+        if endpoint.startswith("/api/stocks/") and "/chart" in endpoint:
+            return {"code": endpoint.split("/")[3], "candles": []}
+        if endpoint.startswith("/api/stocks/"):
+            return {"code": endpoint.rsplit("/", 1)[-1]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    original_fetch = module._fetch_json
+    original_validate = module.validate_public_data
+    original_summary = module._summarize_partitioned_feature_tape
+    module._fetch_json = fake_fetch
+    module.validate_public_data = lambda *_args, **_kwargs: {"ok": True}
+    module._summarize_partitioned_feature_tape = lambda **_kwargs: summary
+    try:
+        result = module.export_bundle(
+            project_root=tmp_path,
+            api_base="http://public-api.test",
+            deployment_mode="production",
+            stock_detail_limit=2,
+            chart_period=120,
+            min_scan_rows=2,
+            expected_stock_count=1_001,
+            timeout=1,
+            max_workers=1,
+            progress_every=1,
+            allow_in_place_fallback=False,
+            weight_grid_loader=lambda: _weight_grid_fixture(scanned_at, codes),
+        )
+    finally:
+        module._fetch_json = original_fetch
+        module.validate_public_data = original_validate
+        module._summarize_partitioned_feature_tape = original_summary
+
+    assert result["manifest"]["common_universe_count"] == len(codes)
+    assert result["manifest"]["simulation_feature_tape_set"]["set_id"] == set_id
+    assert result["manifest"]["simulation_provenance"]["base_id"] == summary["meta"]["base_id"]
+
+
 def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp_path: Path) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"

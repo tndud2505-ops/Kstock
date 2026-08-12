@@ -1293,6 +1293,7 @@ def export_bundle(
         )
         replay_descriptor: dict[str, Any] | None = None
         feature_tape_set_descriptor: dict[str, Any] | None = None
+        simulation_source_meta: dict[str, Any] | None = None
         if expected_stock_count > 1_000:
             feature_tape_set_descriptor, feature_exports = _copy_partitioned_simulation_set(
                 project_root=project_root,
@@ -1300,6 +1301,20 @@ def export_bundle(
                 expected_codes=expected_universe_codes,
             )
             exported.extend(feature_exports)
+            set_manifest_public_path = str(
+                feature_tape_set_descriptor["objects"][0]["path"]
+            )
+            set_manifest_relative = PurePosixPath(set_manifest_public_path)
+            set_manifest = json.loads(
+                (staging / Path(*set_manifest_relative.parts[1:])).read_text(
+                    encoding="utf-8"
+                )
+            )
+            simulation_source_meta = set_manifest.get("global_simulation_meta")
+            if not isinstance(simulation_source_meta, dict):
+                raise RuntimeError(
+                    "partitioned public simulation metadata is missing"
+                )
             simulation_summary = _summarize_partitioned_feature_tape(
                 project_root=project_root,
                 staged_data_root=staging,
@@ -1347,6 +1362,7 @@ def export_bundle(
                 or not isinstance(replay_meta, dict)
             ):
                 raise RuntimeError("public simulation replay base contract is invalid")
+            simulation_source_meta = replay_meta
             replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
             replay_path, replay_delivery = _write_simulation_replay_artifact(
                 staging=staging,
@@ -1400,6 +1416,8 @@ def export_bundle(
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
         if not isinstance(simulation_summary_meta, dict):
             raise RuntimeError("public simulation summary metadata is missing")
+        if not isinstance(simulation_source_meta, dict):
+            raise RuntimeError("public simulation source metadata is missing")
         for field in (
             "base_id",
             "membership_fingerprint",
@@ -1411,7 +1429,7 @@ def export_bundle(
             "anomaly_scoring_version",
             "anomaly_history_row_count",
         ):
-            if replay_meta.get(field) != simulation_summary_meta.get(field):
+            if simulation_source_meta.get(field) != simulation_summary_meta.get(field):
                 raise RuntimeError(
                     f"public simulation replay/summary metadata differ: {field}"
                 )
