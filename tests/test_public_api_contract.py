@@ -94,15 +94,17 @@ class PublicApiContractTest(unittest.TestCase):
                 {"code": "069660", "name": "KIWOOM 200", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "159800", "name": "마이티 코스피100", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "005935", "name": "Samsung Electronics우", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "045300", "name": "성우테크론", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "046940", "name": "우원개발", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "000660", "name": "SK hynix", "signal_state": "BEARISH_WATCH"},
             ]
         )
 
-        self.assertEqual(["005930", "000660"], [row["code"] for row in filtered_rows])
-        self.assertEqual(meta["raw_row_count"], 6)
-        self.assertEqual(meta["raw_bullish_count"], 5)
-        self.assertEqual(meta["included_row_count"], 2)
-        self.assertEqual(meta["included_bullish_count"], 1)
+        self.assertEqual(["005930", "045300", "046940", "000660"], [row["code"] for row in filtered_rows])
+        self.assertEqual(meta["raw_row_count"], 8)
+        self.assertEqual(meta["raw_bullish_count"], 7)
+        self.assertEqual(meta["included_row_count"], 4)
+        self.assertEqual(meta["included_bullish_count"], 3)
         self.assertEqual(meta["excluded_row_count"], 4)
         self.assertEqual(meta["excluded_bullish_count"], 4)
 

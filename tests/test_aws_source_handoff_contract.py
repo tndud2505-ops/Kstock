@@ -200,6 +200,36 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertLess(staged_postcheck, retire_adoption)
         self.assertLess(durable_postcheck, retire_adoption)
 
+    def test_stage_only_handoff_can_restage_exact_owned_brakes_without_releasing_them(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("--restage-owned-stage-brakes", content)
+        self.assertIn('RESTAGE_OWNED_STAGE_BRAKES=1', content)
+        self.assertIn(
+            "Owned stage-brake restaging is stage-only and mutually exclusive "
+            "with direct adoption.",
+            content,
+        )
+        self.assertIn(
+            "Source handoff refused: existing stage-only brake provenance is invalid.",
+            content,
+        )
+        self.assertIn('cmp -s "$pause_path" "$stage_pause_marker"', content)
+        self.assertIn(
+            "^kstock-stage-only-pause-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z$",
+            content,
+        )
+        self.assertIn("restore_retired_durable_adoption_marker", content)
+        self.assertIn("exact retired durable adoption evidence is not unique", content)
+        self.assertIn("os.O_WRONLY | os.O_CREAT | os.O_EXCL", content)
+        self.assertIn("os.O_NOFOLLOW", content)
+        restore = content.index("restore_retired_durable_adoption_marker\n")
+        rewrite = content.index("rewrite-env-commit")
+        self.assertLess(restore, rewrite)
+        self.assertNotIn("rm -f -- \"$durable_brake\"", content[:rewrite])
+
     def test_handoff_can_execute_from_pinned_descriptors(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
