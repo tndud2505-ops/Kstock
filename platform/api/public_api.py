@@ -16,6 +16,10 @@ import uuid
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from domains.universe.active_universe import (
+    configured_active_universe_path,
+    load_active_universe,
+)
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import tradable_core_membership_identity
 
@@ -364,6 +368,17 @@ def _public_stock_static_codes() -> set[str]:
     return detail_codes & chart_codes
 
 
+def _active_universe_codes() -> set[str]:
+    try:
+        active = load_active_universe(configured_active_universe_path())
+    except (OSError, ValueError):
+        return set()
+    codes = [str(code).strip().upper() for code in active.get("codes") or []]
+    if len(codes) != int(active.get("universe_count") or 0):
+        return set()
+    return set(codes)
+
+
 _PUBLIC_SIGNAL_ROW_FIELDS = (
     "code",
     "name",
@@ -567,7 +582,11 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
     public_snapshot_has_ma120 = bool(
         public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
     )
-    available_codes = _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
+    available_codes = (
+        _operator_chart_cache_codes(operator_api)
+        | _public_stock_static_codes()
+        | _active_universe_codes()
+    )
     excluded_codes = public_data_exclusion_codes()
     default_scanned_at = _snapshot_scanned_at(default_snapshot)
     public_scanned_at = _snapshot_scanned_at(public_snapshot)

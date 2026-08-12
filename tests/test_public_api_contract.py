@@ -1757,6 +1757,57 @@ class PublicApiContractTest(unittest.TestCase):
 
         self.assertEqual({row["code"] for row in rows}, {"001", "002"})
 
+    def test_public_snapshot_projection_bootstraps_active_code_before_static_assets_exist(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_active_keep", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120: float) -> None:
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items):
+                self.items = items
+
+        default_snapshot = FakeSnapshot([FakeItem("001", 1.0)])
+        public_snapshot = FakeSnapshot([FakeItem("001", 10.0), FakeItem("002", 20.0)])
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001"}
+        module._public_stock_static_codes = lambda: set()
+        module._active_universe_codes = lambda: {"001", "002"}
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "ma120": item.ma120,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual({row["code"] for row in rows}, {"001", "002"})
+
     def test_public_group_bridge_uses_canonical_longterm_industry_for_other_rows(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_group_bridge", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
