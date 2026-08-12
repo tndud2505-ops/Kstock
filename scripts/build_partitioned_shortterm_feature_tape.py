@@ -7,13 +7,20 @@ import json
 import math
 import os
 import re
+import shutil
 import stat
 import sys
+import uuid
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 import pandas as pd
+
+try:
+    import fcntl
+except ImportError:  # Windows unit-test fallback.
+    fcntl = None  # type: ignore[assignment]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +54,7 @@ RECEIPT_SCHEMA_VERSION = "partitioned-shortterm-feature-tape-build-v1"
 RECEIPT_FILENAME = "set-build-receipt.json"
 MINIMUM_DAILY_ROWS = 252
 DEFAULT_AWS_PARTITION_UNIVERSE_COUNT = 625
+DEFAULT_HEAVY_OPERATION_LOCK = ROOT / "tmp" / "partitioned_heavy_work.lock"
 _CODE = re.compile(r"[0-9]{6}")
 _REPLAY_FLOAT_FIELDS = (
     "open",
@@ -119,6 +127,77 @@ def _is_reparse(path: Path) -> bool:
             & stat.FILE_ATTRIBUTE_REPARSE_POINT
         )
     )
+
+
+def _acquire_heavy_operation_lock(path: Path) -> tuple[Any, Path, bool]:
+    lock_path = Path(path)
+    fallback = fcntl is None
+    if fallback:
+        lock_path = lock_path.with_name(f"{lock_path.name}.windows")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if not fallback:
+        handle = lock_path.open("a+", encoding="utf-8")
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            handle.close()
+            raise ValueError("partitioned heavy operation lock is already held") from exc
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"{os.getpid()}\n")
+        handle.flush()
+        return handle, lock_path, False
+    try:
+        handle = lock_path.open("x", encoding="utf-8")
+    except FileExistsError:
+        stale = True
+        try:
+            pid = int(lock_path.read_text(encoding="utf-8").strip())
+            if os.name == "nt":
+                import ctypes
+
+                process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+                if process:
+                    ctypes.windll.kernel32.CloseHandle(process)
+                    stale = False
+            else:
+                os.kill(pid, 0)
+                stale = False
+        except PermissionError:
+            stale = False
+        except (OSError, ValueError):
+            pass
+        if not stale:
+            raise ValueError("partitioned heavy operation lock is already held")
+        lock_path.unlink(missing_ok=True)
+        handle = lock_path.open("x", encoding="utf-8")
+    handle.write(f"{os.getpid()}\n")
+    handle.flush()
+    return handle, lock_path, True
+
+
+def _release_heavy_operation_lock(lock: tuple[Any, Path, bool]) -> None:
+    handle, lock_path, fallback = lock
+    try:
+        if not fallback:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
+        if fallback:
+            lock_path.unlink(missing_ok=True)
+
+
+def _cleanup_orphan_staging_directories(destination: Path) -> None:
+    parent = destination.parent.resolve()
+    for candidate in destination.parent.glob(".t-????????"):
+        if re.fullmatch(r"\.t-[0-9a-f]{8}", candidate.name) is None:
+            continue
+        if _is_reparse(candidate) or not candidate.is_dir():
+            raise ValueError("partitioned feature-tape orphan staging path is unsafe")
+        resolved = candidate.resolve()
+        if resolved.parent != parent:
+            raise ValueError("partitioned feature-tape orphan staging escaped its parent")
+        shutil.rmtree(resolved)
 
 
 def _validated_codes(values: Iterable[Any]) -> list[str]:
@@ -473,6 +552,7 @@ def build_partitioned_shortterm_feature_tape(
     selected_profile: Mapping[str, Any],
     partition_limit: int = MAX_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
+    heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
 ) -> dict[str, Any]:
     shadow_artifact_fingerprint = str(
         shadow_payload.get("artifact_fingerprint") or ""
@@ -514,19 +594,18 @@ def build_partitioned_shortterm_feature_tape(
         raise ValueError("partitioned feature-tape source timestamp is missing")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    heavy_lock = _acquire_heavy_operation_lock(heavy_operation_lock_path)
+    # Keep the staging segment short enough for Windows test/worktree paths while
+    # retaining an unpredictable create-only name next to the final directory.
+    staging = destination.with_name(f".t-{uuid.uuid4().hex[:8]}")
     try:
-        lock_fd = os.open(
-            destination.with_name(f".{destination.name}.create.lock"),
-            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-        )
-    except FileExistsError as exc:
-        raise ValueError("partitioned feature-tape create lock exists") from exc
-    os.close(lock_fd)
-    try:
+        _cleanup_orphan_staging_directories(destination)
         if destination.exists():
             raise ValueError("partitioned feature-tape destination must be create-only")
-        destination.mkdir()
-        partition_root = destination / "partitions"
+        if staging.exists():
+            raise ValueError("partitioned feature-tape staging path already exists")
+        staging.mkdir()
+        partition_root = staging / "partitions"
         partition_root.mkdir()
         child_roots: list[Path] = []
         child_manifests: list[dict[str, Any]] = []
@@ -584,17 +663,17 @@ def build_partitioned_shortterm_feature_tape(
             key=lambda row: str(row["code"]),
         )
         set_manifest = write_feature_tape_set_manifest(
-            destination / "manifest.json",
+            staging / "manifest.json",
             partition_roots=child_roots,
             global_base_identity=global_identity,
             global_simulation_meta=global_meta,
             global_symbol_meta=global_tape_symbol_meta,
         )
         validated_set = read_feature_tape_set_manifest(
-            destination / "manifest.json",
+            staging / "manifest.json",
             expected_set_id=str(set_manifest["set_id"]),
         )
-        row_count = sum(1 for _ in iter_feature_tape_set_rows(destination / "manifest.json"))
+        row_count = sum(1 for _ in iter_feature_tape_set_rows(staging / "manifest.json"))
         if row_count != int(validated_set["row_count"]):
             raise ValueError("partitioned feature-tape row verification mismatch")
         receipt: dict[str, Any] = {
@@ -615,14 +694,14 @@ def build_partitioned_shortterm_feature_tape(
             "metadata_audit": metadata_audit,
             "daily_cache_as_of": as_of,
             "set_id": set_manifest["set_id"],
-            "set_manifest_sha256": _sha256((destination / "manifest.json").read_bytes()),
+            "set_manifest_sha256": _sha256((staging / "manifest.json").read_bytes()),
             "child_tape_ids": [manifest["tape_id"] for manifest in child_manifests],
             "selected_profile_id": profile["profile_id"],
             "selected_profile_sha256": _sha256(profile),
             "row_count": row_count,
         }
         receipt["receipt_id"] = _sha256(receipt)
-        (destination / RECEIPT_FILENAME).write_bytes(_canonical_bytes(receipt) + b"\n")
+        (staging / RECEIPT_FILENAME).write_bytes(_canonical_bytes(receipt) + b"\n")
         _progress(
             "set_verified",
             set_id=set_manifest["set_id"],
@@ -630,9 +709,16 @@ def build_partitioned_shortterm_feature_tape(
             partition_count=len(partitions),
             row_count=row_count,
         )
+        if destination.exists():
+            raise ValueError("partitioned feature-tape destination appeared during build")
+        os.rename(staging, destination)
         return receipt
+    except Exception:
+        if staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
     finally:
-        destination.with_name(f".{destination.name}.create.lock").unlink(missing_ok=True)
+        _release_heavy_operation_lock(heavy_lock)
 
 
 def _load_json(path: Path) -> Any:
@@ -658,6 +744,7 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     )
     parser.add_argument("--block-session-count", type=int, default=DEFAULT_BLOCK_SESSION_COUNT)
+    parser.add_argument("--heavy-operation-lock", type=Path, default=DEFAULT_HEAVY_OPERATION_LOCK)
     return parser
 
 
@@ -674,6 +761,7 @@ def main(argv: list[str] | None = None) -> int:
         selected_profile=profile,
         partition_limit=args.partition_limit,
         block_session_count=args.block_session_count,
+        heavy_operation_lock_path=args.heavy_operation_lock,
     )
     print(json.dumps(receipt, ensure_ascii=False, sort_keys=True))
     return 0
@@ -687,6 +775,7 @@ __all__ = [
     "RECEIPT_FILENAME",
     "RECEIPT_SCHEMA_VERSION",
     "DEFAULT_AWS_PARTITION_UNIVERSE_COUNT",
+    "DEFAULT_HEAVY_OPERATION_LOCK",
     "build_partitioned_shortterm_feature_tape",
     "partition_symbol_metadata_by_group",
     "resolve_shadow_symbol_metadata",

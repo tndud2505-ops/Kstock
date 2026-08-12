@@ -56,6 +56,31 @@ REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_SECRET", "KIWOM_REST_APP_SECRET"),
     ("KIWOOM_REST_ACCESS_TOKEN", "KIWOM_REST_ACCESS_TOKEN"),
 )
+PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY = "reuse-only"
+PARTITIONED_HEAVY_WORK_LOCK_NAME = "partitioned_heavy_work.lock"
+
+
+def _partitioned_feature_tape_command(
+    *,
+    python: str,
+    project_root: Path,
+    active_universe_path: Path,
+    public_data_root: Path,
+) -> list[str]:
+    return [
+        python,
+        str(project_root / "scripts" / "prepare_live_partitioned_feature_tape.py"),
+        "--active-universe",
+        str(active_universe_path),
+        "--daily-cache-root",
+        str(project_root / "cache" / "daily"),
+        "--public-data-root",
+        str(public_data_root),
+        "--partition-limit",
+        "625",
+        "--build-policy",
+        PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY,
+    ]
 
 
 def _truthy(value: str | None) -> bool:
@@ -1027,18 +1052,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             else "public_simulation_replay_cache"
                         ),
                         (
-                            [
-                                python,
-                                script("prepare_live_partitioned_feature_tape.py"),
-                                "--active-universe",
-                                str(active_universe_path),
-                                "--daily-cache-root",
-                                str(project_root / "cache" / "daily"),
-                                "--public-data-root",
-                                str(public_data_root),
-                                "--partition-limit",
-                                "625",
-                            ]
+                            _partitioned_feature_tape_command(
+                                python=python,
+                                project_root=project_root,
+                                active_universe_path=active_universe_path,
+                                public_data_root=public_data_root,
+                            )
                             if expected_scan_count > 1_000
                             else [
                                 python,
@@ -1234,7 +1253,10 @@ def main() -> int:
     parser.add_argument("--skip-deploy", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    lock_path = args.project_root.resolve() / "tmp" / "linux_morning_pipeline.lock"
+    # The daily pipeline and every full partitioned-tape build share this lock.
+    # This prevents an operator bootstrap or weekly rebuild from competing with
+    # bars/anomaly/scan collection on the small production host.
+    lock_path = args.project_root.resolve() / "tmp" / PARTITIONED_HEAVY_WORK_LOCK_NAME
     if fcntl is None:
         # Windows and Docker Linux have different PID namespaces and cannot
         # safely share a PID-based fallback lock file.
@@ -1259,8 +1281,16 @@ def main() -> int:
                 stale = True
                 try:
                     pid = int(lock_path.read_text(encoding="utf-8").strip())
-                    os.kill(pid, 0)
-                    stale = False
+                    if os.name == "nt":
+                        import ctypes
+
+                        process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+                        if process:
+                            ctypes.windll.kernel32.CloseHandle(process)
+                            stale = False
+                    else:
+                        os.kill(pid, 0)
+                        stale = False
                 except PermissionError:
                     stale = False
                 except (OSError, ValueError):
