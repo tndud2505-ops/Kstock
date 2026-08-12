@@ -407,7 +407,10 @@ def regular_owned(path: str) -> bool:
 
 
 root_stat = os.lstat(tmp_root)
-if not stat.S_ISDIR(root_stat.st_mode) or root_stat.st_uid != os.getuid():
+if (
+    not stat.S_ISDIR(root_stat.st_mode)
+    or root_stat.st_uid not in {0, os.getuid()}
+):
     raise SystemExit("refused: source-handoff evidence root is invalid")
 if not regular_owned(brake_path):
     raise SystemExit("refused: durable BUY brake is not an owned regular file")

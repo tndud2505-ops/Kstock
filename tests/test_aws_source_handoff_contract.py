@@ -223,6 +223,7 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         )
         self.assertIn("restore_retired_durable_adoption_marker", content)
         self.assertIn("exact retired durable adoption evidence is not unique", content)
+        self.assertIn("root_stat.st_uid not in {0, os.getuid()}", content)
         self.assertIn("os.O_WRONLY | os.O_CREAT | os.O_EXCL", content)
         self.assertIn("os.O_NOFOLLOW", content)
         restore = content.index("restore_retired_durable_adoption_marker\n")
