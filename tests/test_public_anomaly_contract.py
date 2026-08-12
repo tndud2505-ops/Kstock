@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import patch
 
 from domains.universe.tradable_core import tradable_core_count
 from scripts.verify_public_data_quality import QualityError, _validate_anomaly
@@ -96,6 +98,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
                 "collected_count": len(codes),
                 "excluded_count": 0,
                 "calculation_version": "kiwoom-rest-anomaly-v2",
+                "universe_fingerprint": hashlib.sha256(
+                    "\n".join(sorted(codes)).encode("ascii")
+                ).hexdigest(),
             }
         )
         payload["risk_pressure"] = [
@@ -184,6 +189,59 @@ class PublicAnomalyContractTest(unittest.TestCase):
                 module._public_anomaly_summary_payload()
 
         self.assertEqual(raised.exception.error, "invalid_anomaly_snapshot")
+
+    def test_public_api_uses_sealed_active_universe_for_anomaly_validation(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_active_anomaly_universe", PUBLIC_API_PATH)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        codes = {"000001", "000002"}
+        payload = _valid_anomaly_payload()
+        snapshot = payload["snapshot"]
+        assert isinstance(snapshot, dict)
+        snapshot.update(
+            {
+                "universe_count": len(codes),
+                "collected_count": len(codes),
+                "excluded_count": 0,
+                "calculation_version": "kiwoom-rest-anomaly-v2",
+                "universe_fingerprint": hashlib.sha256(
+                    "\n".join(sorted(codes)).encode("ascii")
+                ).hexdigest(),
+            }
+        )
+        payload["risk_pressure"] = [
+            {
+                "code": code,
+                "name": f"종목 {code}",
+                "anomaly_risk_score": None,
+                "anomaly_risk_coverage_ratio": 0.0,
+                "anomaly_risk_confidence": "low",
+                "short_component_status": "missing",
+                "short_trade_ratio": None,
+                "short_trade_ratio_5d": None,
+                "short_trade_ratio_20d": None,
+                "short_trade_qty": None,
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "loan_component_status": "not_collected",
+                "loan_balance": None,
+                "loan_change_5d_pct": None,
+                "net_short_component_status": "not_collected",
+                "risk_policy_version": "short-loan-composite-risk-v2",
+                "status": "관측 없음",
+                "summary_line": "관측값이 없습니다.",
+            }
+            for code in sorted(codes)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot_path = Path(tmp) / "anomaly.json"
+            snapshot_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            module._PUBLIC_ANOMALY_SUMMARY_PATH = snapshot_path
+            with patch.object(module, "_active_universe_codes", return_value=codes):
+                result = module._public_anomaly_summary_payload()
+
+        self.assertEqual(result["snapshot"]["universe_count"], len(codes))
 
     def test_public_anomaly_frontend_scaffold_exists(self) -> None:
         expected_files = [

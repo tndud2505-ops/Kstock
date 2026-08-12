@@ -162,7 +162,10 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
         )
         from domains.universe.tradable_core import load_tradable_core_codes
 
-        expected_codes = set(load_tradable_core_codes())
+        # The activated universe is the public availability authority.  The
+        # checked-in common-core reference remains only the fail-closed
+        # fallback when no sealed active artifact is mounted.
+        expected_codes = _active_universe_codes() or set(load_tradable_core_codes())
 
         validate_anomaly_summary(
             payload,
