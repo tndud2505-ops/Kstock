@@ -1120,6 +1120,96 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertNotIn("run_linux_morning_pipeline.py", command)
             self.assertEqual(command[command.index("--event") + 1], "post_close")
 
+    def test_pipeline_retry_resumes_after_verified_collection_stages(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            status_path = root / "tmp" / "linux_pipeline_post_close.last.json"
+            status_path.parent.mkdir(parents=True)
+            status_path.write_text(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "status": "failed",
+                        "event": "post_close",
+                        "failed_stage": "public_partitioned_feature_tape",
+                        "stages": {
+                            name: {"exit_code": 0}
+                            for name in (
+                                "rest_daily_core",
+                                "rest_anomaly_core",
+                                "rest_scan_core",
+                                "longterm_research",
+                            )
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            completed = scheduler_module.subprocess.CompletedProcess(
+                args=["python"],
+                returncode=1,
+            )
+            with mock.patch.object(
+                scheduler_module.subprocess,
+                "run",
+                return_value=completed,
+            ) as run_mock:
+                scheduler_module._run_pipeline(
+                    project_root=root,
+                    rest_env_file=root / "kiwoom.rest.env",
+                    pipeline_env_file=root / "public_pipeline.env",
+                    status_path=status_path,
+                    deployment_mode="production",
+                    skip_deploy=True,
+                    event="post_close",
+                )
+
+            command = run_mock.call_args.args[0]
+            self.assertIn("--resume-after-collection", command)
+            resume = status_path.with_suffix(".resume.json")
+            self.assertTrue(resume.is_file())
+            self.assertEqual(
+                json.loads(resume.read_text(encoding="utf-8"))["failed_stage"],
+                "public_partitioned_feature_tape",
+            )
+
+    def test_pipeline_retry_does_not_resume_with_incomplete_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            status_path = root / "tmp" / "linux_pipeline_post_close.last.json"
+            status_path.parent.mkdir(parents=True)
+            status_path.write_text(
+                json.dumps(
+                    {
+                        "event": "post_close",
+                        "failed_stage": "public_partitioned_feature_tape",
+                        "stages": {"rest_daily_core": {"exit_code": 0}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            completed = scheduler_module.subprocess.CompletedProcess(
+                args=["python"],
+                returncode=1,
+            )
+            with mock.patch.object(
+                scheduler_module.subprocess,
+                "run",
+                return_value=completed,
+            ) as run_mock:
+                scheduler_module._run_pipeline(
+                    project_root=root,
+                    rest_env_file=root / "kiwoom.rest.env",
+                    pipeline_env_file=root / "public_pipeline.env",
+                    status_path=status_path,
+                    deployment_mode="production",
+                    skip_deploy=True,
+                    event="post_close",
+                )
+
+            self.assertNotIn("--resume-after-collection", run_mock.call_args.args[0])
+            self.assertFalse(status_path.with_suffix(".resume.json").exists())
+
     def test_post_close_receipt_allows_one_provider_session_lag_without_live_readiness(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

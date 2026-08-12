@@ -520,6 +520,37 @@ def _run_pipeline(
     skip_deploy: bool,
     event: str = "manual",
 ) -> tuple[bool, dict[str, Any]]:
+    previous_status = _json_load(status_path) or {}
+    resume_failure_stages = {
+        "public_partitioned_feature_tape",
+        "public_static_export",
+        "public_source_quality",
+        "public_release_receipt_write",
+        "public_web_build",
+        "public_bundle_quality",
+        "public_release_receipt_dist_verify",
+        "public_deploy",
+    }
+    required_collection_stages = (
+        "rest_daily_core",
+        "rest_anomaly_core",
+        "rest_scan_core",
+        "longterm_research",
+    )
+    previous_stages = previous_status.get("stages")
+    resume_after_collection = bool(
+        str(previous_status.get("event") or "") == event
+        and str(previous_status.get("failed_stage") or "") in resume_failure_stages
+        and isinstance(previous_stages, dict)
+        and all(
+            isinstance(previous_stages.get(name), dict)
+            and previous_stages[name].get("exit_code") == 0
+            for name in required_collection_stages
+        )
+    )
+    resume_evidence_path = status_path.with_suffix(".resume.json")
+    if resume_after_collection:
+        _write_json_atomic(resume_evidence_path, previous_status)
     command = [
         sys.executable,
         "-m",
@@ -537,6 +568,8 @@ def _run_pipeline(
         "--event",
         event,
     ]
+    if resume_after_collection:
+        command.append("--resume-after-collection")
     if skip_deploy:
         command.append("--skip-deploy")
     # Keep the child pipeline attached to the scheduler's stdout/stderr so
@@ -555,6 +588,8 @@ def _run_pipeline(
     status["scheduler_exit_code"] = int(result.returncode)
     status["scheduler_finished_at"] = datetime.now(KST).isoformat(timespec="seconds")
     _write_json_atomic(status_path, status)
+    if result.returncode == 0 and status.get("status") == "ok":
+        resume_evidence_path.unlink(missing_ok=True)
     print(
         json.dumps(
             {

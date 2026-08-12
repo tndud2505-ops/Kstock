@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from contextlib import contextmanager
 import hashlib
 import ipaddress
 try:
@@ -58,6 +59,56 @@ REST_CREDENTIAL_ALIASES = (
 )
 PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY = "incremental"
 PARTITIONED_HEAVY_WORK_LOCK_NAME = "partitioned_heavy_work.lock"
+LINUX_MORNING_PIPELINE_LOCK_NAME = "linux_morning_pipeline.lock"
+COLLECTION_STAGE_NAMES = frozenset(
+    {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "longterm_research"}
+)
+COLLECTION_RESUME_FAILURE_STAGES = frozenset(
+    {
+        "public_partitioned_feature_tape",
+        "public_static_export",
+        "public_source_quality",
+        "public_release_receipt_write",
+        "public_web_build",
+        "public_bundle_quality",
+        "public_release_receipt_dist_verify",
+        "public_deploy",
+    }
+)
+
+
+@contextmanager
+def _exclusive_process_lock(path: Path, *, busy_error: str):
+    """Own one host-visible lock without making nested tape work self-deadlock."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = None
+    fallback_lock = False
+    try:
+        if fcntl is not None:
+            handle = path.open("w", encoding="utf-8")
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                handle.close()
+                handle = None
+                raise RuntimeError(busy_error) from exc
+        else:
+            try:
+                handle = path.open("x", encoding="utf-8")
+            except FileExistsError as exc:
+                raise RuntimeError(busy_error) from exc
+            fallback_lock = True
+        handle.write(f"{os.getpid()}\n")
+        handle.flush()
+        yield
+    finally:
+        if handle is not None:
+            if fcntl is not None and not fallback_lock:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+        if fallback_lock:
+            path.unlink(missing_ok=True)
 
 
 def _partitioned_feature_tape_command(
@@ -85,6 +136,16 @@ def _partitioned_feature_tape_command(
 
 def _truthy(value: str | None) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_datetime(value: object) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=KST)
+    return parsed
 
 
 def _load_env(path: Path, target: dict[str, str]) -> None:
@@ -589,14 +650,15 @@ def _run_stage(
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
+    resume_after_collection = bool(getattr(args, "resume_after_collection", False))
     anomaly_max_session_lag = 1 if pipeline_event == "post_close" else 0
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
     pipeline_env_path = args.pipeline_env_file.resolve()
-    if not args.reuse_current_cache:
+    if not args.reuse_current_cache and not resume_after_collection:
         _load_env(rest_env_path, environment)
     _load_env(pipeline_env_path, environment)
-    if not args.reuse_current_cache:
+    if not args.reuse_current_cache and not resume_after_collection:
         _normalize_rest_credential_aliases(environment)
     args.public_api_base = str(args.public_api_base or environment.get("KIWOM_PUBLIC_API_BASE") or "http://127.0.0.1:8100")
     skip_deploy = bool(args.skip_deploy or _truthy(environment.get("KIWOM_PIPELINE_SKIP_DEPLOY")))
@@ -604,7 +666,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         environment,
         public_api_base=args.public_api_base,
         skip_deploy=skip_deploy,
-        reuse_current_cache=args.reuse_current_cache,
+        reuse_current_cache=(args.reuse_current_cache or resume_after_collection),
     ) if not args.dry_run else max(60, int(str(environment.get("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS") or "10800")))
     environment.update(
         {
@@ -618,7 +680,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     expected_longterm_count, source_scan_count, expected_scan_count = _public_effective_counts(
         project_root,
-        reuse_current_cache=args.reuse_current_cache,
+        reuse_current_cache=(args.reuse_current_cache or resume_after_collection),
     )
     if expected_scan_count <= 0:
         raise RuntimeError("The active public scan membership must be nonempty")
@@ -644,7 +706,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     }
     _write_status(status_path, status)
     if not args.dry_run:
-        if not args.reuse_current_cache:
+        if not args.reuse_current_cache and not resume_after_collection:
             _validate_secret_file(rest_env_path)
         _validate_secret_file(pipeline_env_path)
         if args.reuse_current_cache:
@@ -652,7 +714,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "external_market_data_calls": 0,
                 "fixed_outbound_ip_probe": False,
             }
-        else:
+        elif not resume_after_collection:
             status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
 
     python = sys.executable
@@ -837,6 +899,116 @@ def run_pipeline(args: argparse.Namespace) -> int:
         if args.reuse_current_cache
         else list(initial_collection_commands)
     )
+
+    if resume_after_collection:
+        previous_status = {}
+        try:
+            loaded = json.loads(status_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                previous_status = loaded
+        except (OSError, json.JSONDecodeError):
+            pass
+        # The current status was written above, so the scheduler seals the
+        # previous result into an adjacent resume file before launching us.
+        resume_evidence_path = status_path.with_suffix(".resume.json")
+        try:
+            loaded = json.loads(resume_evidence_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                previous_status = loaded
+        except (OSError, json.JSONDecodeError):
+            previous_status = {}
+        failed_stage = str(previous_status.get("failed_stage") or "")
+        if failed_stage not in COLLECTION_RESUME_FAILURE_STAGES:
+            raise RuntimeError("collection resume evidence has an unsupported failed stage")
+        if str(previous_status.get("event") or "") != pipeline_event:
+            raise RuntimeError("collection resume evidence event mismatch")
+        previous_started = _parse_datetime(previous_status.get("started_at"))
+        if previous_started is None or previous_started.astimezone(KST).date() != datetime.now(KST).date():
+            raise RuntimeError("collection resume evidence is not from the current KST date")
+        previous_stages = previous_status.get("stages")
+        if not isinstance(previous_stages, dict):
+            raise RuntimeError("collection resume evidence stages are missing")
+        required = ("rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research")
+        for stage_name in required:
+            stage = previous_stages.get(stage_name)
+            if not isinstance(stage, dict) or int(stage.get("exit_code", -1)) != 0:
+                raise RuntimeError(f"collection resume prerequisite is not successful: {stage_name}")
+        active_codes = filter_public_codes(
+            load_tradable_core_codes(project_root / "cache" / "latest_scan.json")
+        )
+        reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
+        active_identity = require_exact_tradable_core_membership(
+            active_codes,
+            reference_codes,
+            actual_label="collection resume scan",
+        )
+        expected_scan_count = int(active_identity["count"])
+        active_universe_path = active_reference_path
+        anomaly_reuse = validate_anomaly_premarket_data(
+            project_root,
+            active_codes=active_codes,
+            now=datetime.now(KST),
+            require_receipt=True,
+            closed_dates=closed_dates,
+            max_as_of_session_lag=anomaly_max_session_lag,
+        )
+        longterm_payload = json.loads(
+            (project_root / "cache" / "longterm_research.json").read_text(encoding="utf-8")
+        )
+        if (
+            not isinstance(longterm_payload, dict)
+            or int(longterm_payload.get("candidate_count") or -1) != expected_scan_count
+            or int(longterm_payload.get("source_count") or -1) != expected_scan_count
+            or str(longterm_payload.get("freshness_status") or "") != "fresh"
+        ):
+            raise RuntimeError("collection resume long-term evidence is invalid")
+        status["resume_after_collection"] = {
+            "verified": True,
+            "failed_stage": failed_stage,
+            "reused_stages": list(required),
+            "universe_count": expected_scan_count,
+            "universe_fingerprint": active_identity["fingerprint"],
+            "anomaly_snapshot_id": anomaly_reuse["snapshot_id"],
+        }
+        status["stages"] = {name: previous_stages[name] for name in required}
+        commands = [
+            (
+                "public_partitioned_feature_tape",
+                _partitioned_feature_tape_command(
+                    python=python,
+                    project_root=project_root,
+                    active_universe_path=active_universe_path,
+                    public_data_root=public_data_root,
+                ),
+            ),
+            (
+                "public_static_export",
+                [
+                    python,
+                    script("export_public_pages_static_snapshots.py"),
+                    "--project-root",
+                    str(project_root),
+                    "--api-base",
+                    args.public_api_base,
+                    "--deployment-mode",
+                    args.deployment_mode,
+                    "--stock-detail-limit",
+                    str(expected_scan_count),
+                    "--chart-period",
+                    "120",
+                    "--min-scan-rows",
+                    str(expected_scan_count),
+                    "--expected-stock-count",
+                    str(expected_scan_count),
+                    "--progress-every",
+                    "100",
+                    "--allow-in-place-fallback",
+                ],
+            ),
+            ("public_source_quality", quality_command(public_data_root, expected_scan_count)),
+            receipt_write,
+        ]
+        _write_status(status_path, status)
     if args.dry_run:
         status["planned_stages"] = (
             [name for name, _ in commands]
@@ -963,16 +1135,32 @@ def run_pipeline(args: argparse.Namespace) -> int:
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
-        _run_stage(
-            name,
-            command,
-            cwd=project_root,
-            environment=stage_environment,
-            status=status,
-            status_path=status_path,
-            timeout_seconds=stage_timeout_seconds,
-            log_path=log_path,
-        )
+        if name in COLLECTION_STAGE_NAMES:
+            with _exclusive_process_lock(
+                project_root / "tmp" / PARTITIONED_HEAVY_WORK_LOCK_NAME,
+                busy_error="partitioned heavy operation lock is already held",
+            ):
+                _run_stage(
+                    name,
+                    command,
+                    cwd=project_root,
+                    environment=stage_environment,
+                    status=status,
+                    status_path=status_path,
+                    timeout_seconds=stage_timeout_seconds,
+                    log_path=log_path,
+                )
+        else:
+            _run_stage(
+                name,
+                command,
+                cwd=project_root,
+                environment=stage_environment,
+                status=status,
+                status_path=status_path,
+                timeout_seconds=stage_timeout_seconds,
+                log_path=log_path,
+            )
         if name == "rest_scan_core" and not args.reuse_current_cache:
             reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
             if source_scan_count > 1000:
@@ -1250,13 +1438,14 @@ def main() -> int:
     parser.add_argument("--status-path", type=Path, default=ROOT / "tmp" / "linux_morning_pipeline.last.json")
     parser.add_argument("--event", choices=("manual", "startup", "morning", "post_close"), default="manual")
     parser.add_argument("--reuse-current-cache", action="store_true")
+    parser.add_argument("--resume-after-collection", action="store_true")
     parser.add_argument("--skip-deploy", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    # The daily pipeline and every full partitioned-tape build share this lock.
-    # This prevents an operator bootstrap or weekly rebuild from competing with
-    # bars/anomaly/scan collection on the small production host.
-    lock_path = args.project_root.resolve() / "tmp" / PARTITIONED_HEAVY_WORK_LOCK_NAME
+    # Prevent duplicate morning/post-close pipelines. Heavy collection stages
+    # take the partitioned-work lock individually; the nested tape process then
+    # owns that same lock itself without self-deadlocking.
+    lock_path = args.project_root.resolve() / "tmp" / LINUX_MORNING_PIPELINE_LOCK_NAME
     if fcntl is None:
         # Windows and Docker Linux have different PID namespaces and cannot
         # safely share a PID-based fallback lock file.
