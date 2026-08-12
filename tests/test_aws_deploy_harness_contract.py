@@ -744,8 +744,13 @@ exit 137
         )[1].split("\n}", 1)[0]
         self.assertIn("timeout=90 if body is not None else 60", final_start)
         self.assertIn("wait_for_scheduler_active_observation()", content)
+        self.assertIn(
+            'scheduler_autotrade_observation=outside_start_window', content
+        )
+        self.assertIn("0 <= heartbeat_age <= 30", content)
+        self.assertIn('verify_activation_brakes_released "$trading_id"', content)
         scheduler_observation = content.index(
-            "wait_for_scheduler_active_observation >>"
+            "if ! wait_for_scheduler_active_observation"
         )
         self.assertGreater(
             scheduler_observation,

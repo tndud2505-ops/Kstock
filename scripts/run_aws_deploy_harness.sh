@@ -960,10 +960,13 @@ PY
 }
 
 wait_for_scheduler_active_observation() {
-  python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
+  local trading_id="$1" observation
+  observation="$(python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
+from datetime import datetime
 import json
 import time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 path = Path(__import__("sys").argv[1])
 deadline = time.monotonic() + 120
@@ -977,6 +980,20 @@ while time.monotonic() < deadline:
         if last_action in {"already_active", "started"}:
             print(f"scheduler_autotrade_observation={last_action}")
             raise SystemExit(0)
+        if last_action == "outside_start_window":
+            now = datetime.now(ZoneInfo("Asia/Seoul"))
+            heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+            start_at = datetime.fromisoformat(str(last.get("start_at") or ""))
+            end_at = datetime.fromisoformat(str(last.get("end_at") or ""))
+            heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
+            if (
+                0 <= heartbeat_age <= 30
+                and start_at.tzinfo is not None
+                and end_at.tzinfo is not None
+                and (now < start_at.astimezone(now.tzinfo) or now > end_at.astimezone(now.tzinfo))
+            ):
+                print("scheduler_autotrade_observation=outside_start_window")
+                raise SystemExit(0)
     except (OSError, ValueError, TypeError):
         last_action = "unreadable"
     time.sleep(2)
@@ -985,6 +1002,14 @@ raise SystemExit(
     f"last_action={last_action}"
 )
 PY
+  )" || return 1
+  echo "$observation"
+  if [[ "$observation" == "scheduler_autotrade_observation=outside_start_window" ]]; then
+    # Outside market hours the scheduler deliberately does not emit
+    # started/already_active.  Reconfirm the already-started real engine and
+    # all released brakes instead of waiting for an impossible daytime event.
+    verify_activation_brakes_released "$trading_id"
+  fi
 }
 
 account_prepare_report_ready() {
@@ -2379,7 +2404,8 @@ if payload.get("durable_buy_brake_engaged") is not False:
         echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
         exit 1
       fi
-      if ! wait_for_scheduler_active_observation >>"$LOG_PATH" 2>&1; then
+      if ! wait_for_scheduler_active_observation \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-scheduler-active-observation safety=fail-closed" >&2
         exit 1
       fi
