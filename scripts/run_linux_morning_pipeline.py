@@ -359,6 +359,48 @@ def _load_latest_scan_codes(scan_path: Path) -> list[str]:
     return list(identity["codes"])
 
 
+def _validate_longterm_resume_evidence(
+    path: Path,
+    *,
+    expected_codes: list[str] | tuple[str, ...],
+) -> dict[str, object]:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    candidates = payload.get("candidates") if isinstance(payload, dict) else None
+    if not isinstance(candidates, list) or any(
+        not isinstance(candidate, dict) for candidate in candidates
+    ):
+        raise RuntimeError("collection resume long-term candidates are invalid")
+    candidate_codes = [str(candidate.get("code") or "").strip() for candidate in candidates]
+    identity = require_exact_tradable_core_membership(
+        candidate_codes,
+        expected_codes,
+        actual_label="collection resume long-term evidence",
+    )
+    diagnostics = payload.get("diagnostics")
+    provenance = payload.get("point_in_time_provenance")
+    if not isinstance(diagnostics, dict) or not isinstance(provenance, dict):
+        raise RuntimeError("collection resume long-term evidence is incomplete")
+    expected_count = int(identity["count"])
+    if (
+        str(payload.get("freshness_status") or "") != "fresh"
+        or int(diagnostics.get("input_rows") or -1) != expected_count
+        or int(diagnostics.get("candidate_count") or -1) != expected_count
+        or int(provenance.get("membership_count") or -1) != expected_count
+        or str(provenance.get("membership_fingerprint") or "")
+        != str(identity["fingerprint"])
+        or provenance.get("point_in_time_membership") is not True
+        or provenance.get("point_in_time_features") is not True
+        or provenance.get("point_in_time_price") is not True
+        or provenance.get("lookahead_free") is not True
+    ):
+        raise RuntimeError("collection resume long-term evidence is invalid")
+    return {
+        "count": expected_count,
+        "fingerprint": identity["fingerprint"],
+        "generated_at": str(payload.get("generated_at") or ""),
+    }
+
+
 def _validate_runtime_environment(
     environment: dict[str, str],
     *,
@@ -958,16 +1000,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
             closed_dates=closed_dates,
             max_as_of_session_lag=anomaly_max_session_lag,
         )
-        longterm_payload = json.loads(
-            (project_root / "cache" / "longterm_research.json").read_text(encoding="utf-8")
+        longterm_reuse = _validate_longterm_resume_evidence(
+            project_root / "cache" / "longterm_research.json",
+            expected_codes=active_identity["codes"],
         )
-        if (
-            not isinstance(longterm_payload, dict)
-            or int(longterm_payload.get("candidate_count") or -1) != expected_scan_count
-            or int(longterm_payload.get("source_count") or -1) != expected_scan_count
-            or str(longterm_payload.get("freshness_status") or "") != "fresh"
-        ):
-            raise RuntimeError("collection resume long-term evidence is invalid")
         status["resume_after_collection"] = {
             "verified": True,
             "failed_stage": failed_stage,
@@ -975,6 +1011,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "universe_count": expected_scan_count,
             "universe_fingerprint": active_identity["fingerprint"],
             "anomaly_snapshot_id": anomaly_reuse["snapshot_id"],
+            "longterm_evidence_fingerprint": longterm_reuse["fingerprint"],
         }
         status["stages"] = {name: previous_stages[name] for name in required}
         commands = [

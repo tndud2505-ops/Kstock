@@ -83,6 +83,40 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "duplicate codes"):
                 pipeline._load_latest_scan_codes(scan_path)
 
+    def test_collection_resume_validates_actual_longterm_board_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "longterm_research.json"
+            codes = ["000001", "000002"]
+            identity = pipeline.tradable_core_membership_identity(codes)
+            payload = {
+                "generated_at": "2026-08-12T23:13:31+09:00",
+                "freshness_status": "fresh",
+                "candidates": [{"code": code} for code in codes],
+                "diagnostics": {"input_rows": 2, "candidate_count": 2},
+                "point_in_time_provenance": {
+                    "membership_count": 2,
+                    "membership_fingerprint": identity["fingerprint"],
+                    "point_in_time_membership": True,
+                    "point_in_time_features": True,
+                    "point_in_time_price": True,
+                    "lookahead_free": True,
+                },
+            }
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            result = pipeline._validate_longterm_resume_evidence(
+                path,
+                expected_codes=codes,
+            )
+
+            self.assertEqual(result["count"], 2)
+            self.assertEqual(result["fingerprint"], identity["fingerprint"])
+
+            payload["point_in_time_provenance"]["lookahead_free"] = False
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "long-term evidence is invalid"):
+                pipeline._validate_longterm_resume_evidence(path, expected_codes=codes)
+
     def test_production_source_guard_excludes_tests_omitted_from_release_image(
         self,
     ) -> None:
