@@ -33,6 +33,27 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME,
             "partitioned_heavy_work.lock",
         )
+        self.assertEqual(
+            pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME,
+            "linux_morning_pipeline.lock",
+        )
+
+    def test_pipeline_and_partitioned_work_use_distinct_reentrant_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_lock = root / pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME
+            heavy_lock = root / pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME
+
+            with pipeline._exclusive_process_lock(
+                pipeline_lock,
+                busy_error="pipeline busy",
+            ):
+                with pipeline._exclusive_process_lock(
+                    heavy_lock,
+                    busy_error="heavy busy",
+                ):
+                    self.assertTrue(pipeline_lock.is_file())
+                    self.assertTrue(heavy_lock.is_file())
 
     def test_partitioned_latest_scan_membership_uses_items_contract(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

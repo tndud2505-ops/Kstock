@@ -311,6 +311,16 @@ retaining the brakes for operator inspection.
 
 ## Deployment Sequence
 
+Public collection and partitioned tape maintenance use two distinct locks.
+`linux_morning_pipeline.lock` prevents duplicate morning/post-close pipelines;
+`partitioned_heavy_work.lock` is acquired only around each heavy collection
+stage and by the tape builder itself. The parent pipeline must never retain the
+partitioned lock while spawning the incremental tape child. If a same-day run
+finishes daily bars, anomaly, global scan, and long-term research but fails at
+the tape or a later publication stage, the scheduler seals those four stage
+receipts and resumes at the tape stage. A missing, stale, cross-event, or
+membership-mismatched receipt fails closed and permits no partial resume.
+
 1. Create `tmp/linux_autotrade.paused`.
 2. Set short-term and long-term live flags off.
 3. Run the external credential verifier and back up owner-only environment
