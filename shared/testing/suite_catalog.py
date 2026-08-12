@@ -120,6 +120,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_simulation_worker_parity",
         "test_public_static_release_receipt",
         "test_public_static_export_contract",
+        "test_recommendation_query_cache",
         "test_research_shared_contract",
         "test_rest_read_path_contract",
         "test_rest_web_shell_account_contract",

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -83,14 +85,38 @@ def search_recommendations(
     return results
 
 
-def get_stock_detail(code: str, *, path: str | Path = DEFAULT_SNAPSHOT_PATH) -> RecommendationRowData | None:
-    snap = load_snapshot_json(path)
+@lru_cache(maxsize=4)
+def _load_stock_detail_index(
+    path_text: str,
+    device: int,
+    inode: int,
+    size: int,
+    modified_ns: int,
+) -> dict[str, RecommendationRowData]:
+    del device, inode, size, modified_ns
+    snap = load_snapshot_json(path_text)
     if snap is None:
+        return {}
+    return {str(row.code): row for row in snap.items}
+
+
+def get_stock_detail(code: str, *, path: str | Path = DEFAULT_SNAPSHOT_PATH) -> RecommendationRowData | None:
+    snapshot_path = Path(path).resolve()
+    try:
+        stat = snapshot_path.stat()
+    except OSError:
         return None
-    for row in snap.items:
-        if row.code == code:
-            return row
-    return None
+    index = _load_stock_detail_index(
+        str(snapshot_path),
+        int(stat.st_dev),
+        int(stat.st_ino),
+        int(stat.st_size),
+        int(stat.st_mtime_ns),
+    )
+    row = index.get(str(code))
+    # Preserve the old fresh-load behavior for callers that may modify a row,
+    # while avoiding an O(N) JSON parse and scan for every public chart.
+    return copy.deepcopy(row) if row is not None else None
 
 
 def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any]:
