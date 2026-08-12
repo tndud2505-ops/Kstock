@@ -640,6 +640,136 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260812").exists()
 
 
+def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Keep nested tape temp paths below the Windows legacy MAX_PATH boundary.
+    root = tmp_path.parent / "adopt"
+    root.mkdir()
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-source-seal-adoption",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = root / "u"
+    materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    daily_root = root / "d"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    release_root = root / "r"
+    public_root = root / "p"
+    descriptor_path = root / "x.json"
+    built = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    legacy_receipt_path = Path(built["tape_root"]) / RECEIPT_FILENAME
+    legacy_receipt = json.loads(legacy_receipt_path.read_text(encoding="utf-8"))
+    legacy_receipt.pop("daily_partition_prefix_fingerprints")
+    legacy_receipt.pop("receipt_id")
+    legacy_receipt["receipt_id"] = _canonical_hash(legacy_receipt)
+    legacy_receipt_path.write_text(
+        json.dumps(
+            legacy_receipt,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="adoption predecessor is invalid"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=release_root,
+            public_data_root=public_root,
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            build_policy="adopt-unsealed",
+            confirmed_unsealed_previous_set_id="0" * 64,
+        )
+    adopted = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="adopt-unsealed",
+        confirmed_unsealed_previous_set_id=built["set_id"],
+    )
+    adopted_root = Path(adopted["tape_root"])
+    adopted_receipt = json.loads(
+        (adopted_root / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    assert adopted["source_seal_adopted"] is True
+    assert adopted["set_id"] != built["set_id"]
+    assert adopted_root.name == "g-20260807"
+    assert adopted_receipt["build_mode"] == "seal_existing_generation_source_v1"
+    assert len(adopted_receipt["daily_partition_prefix_fingerprints"]) == 2
+    assert "daily_partition_prefix_fingerprints" not in json.loads(
+        legacy_receipt_path.read_text(encoding="utf-8")
+    )
+
+    reused = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused["tape_root"] == str(adopted_root)
+    assert reused["incremented"] is False
+
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    incremented = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    incremental_receipt = json.loads(
+        (Path(incremented["tape_root"]) / RECEIPT_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert incremented["incremented"] is True
+    assert incremental_receipt["previous_source_lineage_verified"] is True
+    assert incremental_receipt["operator_confirmed_unsealed_previous"] is False
+
+
 def test_typescript_loader_merges_packaged_partitions_before_simulation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
