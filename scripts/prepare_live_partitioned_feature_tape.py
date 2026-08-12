@@ -37,6 +37,7 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     RECEIPT_FILENAME,
     RECEIPT_SCHEMA_VERSIONS,
+    adopt_unsealed_partitioned_shortterm_feature_tape_source,
     build_partitioned_shortterm_feature_tape,
     increment_partitioned_shortterm_feature_tape,
 )
@@ -52,10 +53,12 @@ DEFAULT_STATUS = ROOT / "tmp" / "live_partitioned_feature_tape.last.json"
 BUILD_POLICY_REUSE_ONLY = "reuse-only"
 BUILD_POLICY_INCREMENTAL = "incremental"
 BUILD_POLICY_BOOTSTRAP = "bootstrap"
+BUILD_POLICY_ADOPT_UNSEALED = "adopt-unsealed"
 BUILD_POLICIES = (
     BUILD_POLICY_REUSE_ONLY,
     BUILD_POLICY_INCREMENTAL,
     BUILD_POLICY_BOOTSTRAP,
+    BUILD_POLICY_ADOPT_UNSEALED,
 )
 
 
@@ -231,7 +234,10 @@ def _find_reusable_tape_root(
                 candidates.append((tape_session, release.name, tape_root))
     if not candidates:
         return None
-    return max(candidates, key=lambda row: (row[0], row[1]))[2]
+    return max(
+        candidates,
+        key=lambda row: (row[0], row[1], row[2].name != "tape-set"),
+    )[2]
 
 
 def _tape_source_artifact_id(tape_root: Path, release_root: Path) -> str:
@@ -337,7 +343,36 @@ def prepare_live_partitioned_feature_tape(
     if safe_policy not in BUILD_POLICIES:
         raise ValueError("live feature-tape build policy is invalid")
     incremented = False
-    if safe_policy in {BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_INCREMENTAL}:
+    source_seal_adopted = False
+    if safe_policy == BUILD_POLICY_ADOPT_UNSEALED:
+        if confirmed_active_universe_artifact_id or confirmed_expensive_full_build:
+            raise ValueError("source-seal adoption must not carry bootstrap confirmation")
+        previous_tape_root = _find_reusable_tape_root(
+            releases,
+            active=active,
+            expected_session=expected_session,
+        )
+        if previous_tape_root is None:
+            raise ValueError("source-seal adoption predecessor is unavailable")
+        tape_root = release / f"g-{expected_session}"
+        release.mkdir(parents=True, exist_ok=True)
+        adopt_unsealed_partitioned_shortterm_feature_tape_source(
+            shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+            metadata_references=[active["rows"]],
+            daily_cache_root=Path(daily_cache_root).resolve(),
+            previous_tape_root=previous_tape_root,
+            destination=tape_root,
+            selected_profile=build_default_shortterm_profile(
+                load_premarket_parameter_config()
+            ),
+            confirmed_unsealed_previous_set_id=str(
+                confirmed_unsealed_previous_set_id or ""
+            ),
+            partition_limit=partition_limit,
+        )
+        built = False
+        source_seal_adopted = True
+    elif safe_policy in {BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_INCREMENTAL}:
         if confirmed_active_universe_artifact_id:
             raise ValueError("daily preparation must not carry a bootstrap confirmation")
         if confirmed_expensive_full_build:
@@ -440,6 +475,7 @@ def prepare_live_partitioned_feature_tape(
         "descriptor_id": descriptor["descriptor_id"],
         "built": built,
         "incremented": incremented,
+        "source_seal_adopted": source_seal_adopted,
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
         "tape_as_of_session": expected_session,

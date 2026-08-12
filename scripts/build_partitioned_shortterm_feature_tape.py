@@ -1120,6 +1120,207 @@ def increment_partitioned_shortterm_feature_tape(
         _release_heavy_operation_lock(heavy_lock)
 
 
+def adopt_unsealed_partitioned_shortterm_feature_tape_source(
+    *,
+    shadow_payload: Mapping[str, Any],
+    metadata_references: Sequence[Sequence[Mapping[str, Any]]],
+    daily_cache_root: Path,
+    previous_tape_root: Path,
+    destination: Path,
+    selected_profile: Mapping[str, Any],
+    confirmed_unsealed_previous_set_id: str,
+    partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
+    heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
+) -> dict[str, Any]:
+    """Seal one legacy full generation without recomputing its feature rows.
+
+    This is an explicit, one-time migration.  The existing immutable tape files
+    are hard-linked into a new generation while the current daily OHLCV prefix
+    is fingerprinted per partition.  Subsequent unattended increments can then
+    prove that history did not change.
+    """
+
+    shadow_artifact_fingerprint = str(
+        shadow_payload.get("artifact_fingerprint") or ""
+    )
+    shadow = verify_shadow_universe(shadow_payload)
+    codes = _validated_codes(shadow.get("codes") or [])
+    rows = shadow.get("rows")
+    if (
+        shadow.get("research_only") is not True
+        or shadow.get("live_authority") is not False
+        or shadow.get("activation_allowed") is not False
+        or shadow.get("point_in_time_membership") is not False
+        or int(shadow.get("actual_count") or 0) != len(codes)
+        or not isinstance(rows, list)
+        or [str(row.get("code") or "") for row in rows] != codes
+    ):
+        raise ValueError("partitioned feature-tape source adoption shadow is invalid")
+    symbol_meta, metadata_audit = resolve_shadow_symbol_metadata(
+        rows,
+        metadata_references=metadata_references,
+    )
+    expected_partitions = partition_symbol_metadata_by_group(
+        symbol_meta,
+        partition_limit=partition_limit,
+    )
+
+    previous_root = Path(previous_tape_root).resolve()
+    previous_set = read_feature_tape_set_manifest(previous_root / "manifest.json")
+    previous_receipt = _load_json(previous_root / RECEIPT_FILENAME)
+    previous_body = dict(previous_receipt)
+    previous_receipt_id = str(previous_body.pop("receipt_id", ""))
+    previous_set_id = str(previous_set.get("set_id") or "")
+    previous_session = str(previous_body.get("daily_cache_as_of") or "")
+    if (
+        previous_body.get("schema_version") not in RECEIPT_SCHEMA_VERSIONS
+        or _sha256(previous_body) != previous_receipt_id
+        or previous_body.get("set_id") != previous_set_id
+        or previous_body.get("shadow_universe_artifact_fingerprint")
+        != shadow_artifact_fingerprint
+        or previous_body.get("shadow_membership_fingerprint")
+        != shadow.get("membership_fingerprint")
+        or int(previous_body.get("universe_count") or 0) != len(codes)
+        or previous_set.get("ordered_codes_sha256")
+        != shadow.get("membership_fingerprint")
+        or str(confirmed_unsealed_previous_set_id or "") != previous_set_id
+        or not re.fullmatch(r"[0-9]{8}", previous_session)
+    ):
+        raise ValueError("partitioned feature-tape source adoption predecessor is invalid")
+    prior_prefixes = previous_body.get("daily_partition_prefix_fingerprints")
+    if isinstance(prior_prefixes, list) and prior_prefixes:
+        raise ValueError("partitioned feature-tape source is already sealed")
+    expected_partition_codes = [
+        [str(row["code"]) for row in partition]
+        for partition in expected_partitions
+    ]
+    previous_partition_rows = list(previous_set.get("partitions") or [])
+    if len(previous_partition_rows) != len(expected_partition_codes):
+        raise ValueError("partitioned feature-tape source adoption partition count changed")
+    for index, descriptor in enumerate(previous_partition_rows):
+        child_root = previous_root / str(descriptor.get("path") or "")
+        child_manifest = read_feature_tape_manifest(child_root)
+        if (
+            child_manifest.get("codes") != expected_partition_codes[index]
+            or descriptor.get("tape_id") != child_manifest.get("tape_id")
+        ):
+            raise ValueError("partitioned feature-tape source adoption partition changed")
+
+    cache_root = Path(daily_cache_root).resolve()
+    observed_cache_codes = {path.stem for path in cache_root.glob("*.pkl")}
+    if (
+        not cache_root.is_dir()
+        or _is_reparse(cache_root)
+        or not set(codes).issubset(observed_cache_codes)
+    ):
+        raise ValueError("partitioned feature-tape source adoption daily cache is invalid")
+    daily_prefix_fingerprints: list[str] = []
+    for partition in expected_partitions:
+        frames = {
+            str(row["code"]): _read_daily_frame(
+                cache_root,
+                str(row["code"]),
+                as_of=previous_session,
+            )
+            for row in partition
+        }
+        daily_prefix_fingerprints.append(
+            _daily_prefix_fingerprint(frames, through_session=previous_session)
+        )
+        del frames
+
+    profile = dict(selected_profile)
+    if not str(profile.get("profile_id") or ""):
+        raise ValueError("partitioned feature-tape source adoption profile is invalid")
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    heavy_lock = _acquire_heavy_operation_lock(heavy_operation_lock_path)
+    staging = destination.with_name(f".t-{uuid.uuid4().hex[:8]}")
+    try:
+        _cleanup_orphan_staging_directories(destination)
+        if destination.exists():
+            raise ValueError("partitioned feature-tape adoption destination must be create-only")
+        shutil.copytree(previous_root, staging, copy_function=os.link)
+        adopted_manifest_path = staging / "manifest.json"
+        adopted_receipt_path = staging / RECEIPT_FILENAME
+        adopted_manifest_path.unlink()
+        adopted_receipt_path.unlink()
+        snapshot_scanned_at = str(
+            previous_set["global_base_identity"].get("snapshot_scanned_at") or ""
+        )
+        source_identity_sha256 = _sha256(
+            {
+                "contract": "partitioned-feature-source-seal-adoption-v1",
+                "previous_set_id": previous_set_id,
+                "previous_build_receipt_id": previous_receipt_id,
+                "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
+            }
+        )
+        base_id = _sha256(
+            {
+                "contract": "partitioned-feature-source-seal-base-v1",
+                "source_identity_sha256": source_identity_sha256,
+                "snapshot_scanned_at": snapshot_scanned_at,
+            }
+        )
+        global_identity = {
+            **dict(previous_set["global_base_identity"]),
+            "base_id": base_id,
+            "snapshot_scanned_at": snapshot_scanned_at,
+            "source_identity_kind": "streaming_feature_source_v1",
+            "source_identity_sha256": source_identity_sha256,
+        }
+        global_meta = {
+            **dict(previous_set["global_simulation_meta"]),
+            "base_id": base_id,
+            "snapshot_scanned_at": snapshot_scanned_at,
+        }
+        adopted_manifest = write_feature_tape_set_manifest(
+            adopted_manifest_path,
+            partition_roots=[
+                staging / str(descriptor["path"])
+                for descriptor in previous_partition_rows
+            ],
+            global_base_identity=global_identity,
+            global_simulation_meta=global_meta,
+            global_symbol_meta=list(previous_set["global_symbol_meta"]),
+        )
+        receipt = {
+            **previous_body,
+            "schema_version": INCREMENTAL_RECEIPT_SCHEMA_VERSION,
+            "build_mode": "seal_existing_generation_source_v1",
+            "previous_set_id": previous_set_id,
+            "previous_build_receipt_id": previous_receipt_id,
+            "previous_session": previous_session,
+            "previous_source_lineage_verified": False,
+            "operator_confirmed_unsealed_previous": True,
+            "metadata_audit": metadata_audit,
+            "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
+            "set_id": adopted_manifest["set_id"],
+            "set_manifest_sha256": _sha256(adopted_manifest_path.read_bytes()),
+            "selected_profile_id": profile["profile_id"],
+            "selected_profile_sha256": _sha256(profile),
+        }
+        receipt["receipt_id"] = _sha256(receipt)
+        adopted_receipt_path.write_bytes(_canonical_bytes(receipt) + b"\n")
+        validated_set = read_feature_tape_set_manifest(
+            staging / "manifest.json",
+            expected_set_id=str(adopted_manifest["set_id"]),
+        )
+        if int(validated_set.get("row_count") or 0) != int(receipt.get("row_count") or 0):
+            raise ValueError("partitioned feature-tape source adoption row count changed")
+        if destination.exists():
+            raise ValueError("partitioned feature-tape adoption destination appeared")
+        os.rename(staging, destination)
+        return receipt
+    except Exception:
+        if staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
+    finally:
+        _release_heavy_operation_lock(heavy_lock)
+
+
 def _load_json(path: Path) -> Any:
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
@@ -1179,6 +1380,7 @@ __all__ = [
     "DEFAULT_HEAVY_OPERATION_LOCK",
     "build_partitioned_shortterm_feature_tape",
     "increment_partitioned_shortterm_feature_tape",
+    "adopt_unsealed_partitioned_shortterm_feature_tape_source",
     "partition_symbol_metadata_by_group",
     "resolve_shadow_symbol_metadata",
 ]
