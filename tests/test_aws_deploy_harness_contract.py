@@ -1428,6 +1428,10 @@ exit 137
         self.assertIn("live_deploy_control.py", content)
         self.assertIn("verify-automatic-premarket", content)
         self.assertIn("verify-anomaly-v2", content)
+        self.assertIn(
+            "docker compose exec -T trading-scheduler python - <<'PY'",
+            content,
+        )
         self.assertNotIn("apply-" + "3m-weights", content)
         self.assertNotIn("/api/autotrade/premarket/" + "weights", content)
         self.assertIn(

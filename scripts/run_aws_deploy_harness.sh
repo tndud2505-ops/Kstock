@@ -2196,7 +2196,10 @@ if [[ "$private_scope" -eq 1 ]]; then
     echo "deploy=failed phase=verify-execution-universe log=$LOG_PATH" >&2
     exit 1
   fi
-  if ! python3 - <<'PY' >>"$LOG_PATH" 2>&1
+  # Run the anomaly readiness check inside the sealed scheduler image.  A
+  # fresh host intentionally has no Python application packages installed;
+  # pandas and the exact runtime source belong to the verified container.
+  if ! docker compose exec -T trading-scheduler python - <<'PY' >>"$LOG_PATH" 2>&1
 from datetime import datetime
 from pathlib import Path
 
