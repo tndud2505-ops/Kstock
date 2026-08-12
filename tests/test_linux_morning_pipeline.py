@@ -15,6 +15,19 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_collection_resume_rebinds_all_downstream_universe_counts(self) -> None:
+        source = Path(pipeline.__file__).read_text(encoding="utf-8")
+        resume_block = source.split("    if resume_after_collection:\n", 1)[1].split(
+            "    if args.dry_run:\n",
+            1,
+        )[0]
+        expected = (
+            '        expected_scan_count = int(active_identity["count"])\n'
+            "        expected_longterm_count = expected_scan_count\n"
+            "        minimum_scan_rows = expected_scan_count\n"
+        )
+        self.assertIn(expected, resume_block)
+
     def test_collection_resume_uses_bounded_age_across_kst_midnight(self) -> None:
         previous = pipeline._validate_collection_resume_started_at(
             "2026-08-12T21:52:08+09:00",

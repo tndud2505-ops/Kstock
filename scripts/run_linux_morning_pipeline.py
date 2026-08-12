@@ -1007,6 +1007,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
             actual_label="collection resume scan",
         )
         expected_scan_count = int(active_identity["count"])
+        expected_longterm_count = expected_scan_count
+        minimum_scan_rows = expected_scan_count
         active_universe_path = active_reference_path
         anomaly_reuse = validate_anomaly_premarket_data(
             project_root,
