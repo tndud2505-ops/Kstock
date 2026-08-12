@@ -74,9 +74,14 @@ fi
 cd "$PROJECT_ROOT"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
 prebuild_tag_restore_marker="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
 [[ -f "$RUNTIME_ENV_FILE" ]] || {
   echo "Missing runtime env: $RUNTIME_ENV_FILE" >&2
+  exit 1
+}
+[[ -f "$authority_env_path" && ! -L "$authority_env_path" ]] || {
+  echo "Missing execution allowlist authority env: $authority_env_path" >&2
   exit 1
 }
 [[ ! -e "$prebuild_tag_restore_marker" ]] || {
@@ -519,6 +524,7 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 handoff_dir="$PROJECT_ROOT/tmp/source-handoff.$stamp"
 install -d -m 700 "$handoff_dir"
 install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
+install -m 600 "$authority_env_path" "$handoff_dir/kiwoom.rest.execution.allowlist.env"
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
   install -m 600 "$durable_brake" "$handoff_dir/adopted-durable-buy-brake"
 fi
@@ -599,6 +605,8 @@ restore_handoff() {
       source_restored=1
       install -m 600 "$handoff_dir/kiwoom.rest.execution.env" \
         "$PROJECT_ROOT/kiwoom.rest.execution.env" || source_restored=0
+      install -m 600 "$handoff_dir/kiwoom.rest.execution.allowlist.env" \
+        "$authority_env_path" || source_restored=0
       git checkout --quiet --detach "$current_commit" || source_restored=0
       observed_main_commit="$(git rev-parse "refs/heads/$production_branch" 2>/dev/null || true)"
       if [[ "$observed_main_commit" == "$target_commit" ]]; then
@@ -636,6 +644,11 @@ trap restore_handoff EXIT
 trap 'exit 130' HUP INT TERM
 
 python3 scripts/live_deploy_control.py rewrite-env-commit   --source-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --output-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --key KIWOOM_REST_TRADING_COMMIT_HASH   --commit "$target_commit"
+python3 scripts/live_deploy_control.py rewrite-env-commit \
+  --source-env-path "$authority_env_path" \
+  --output-env-path "$authority_env_path" \
+  --key KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT \
+  --commit "$target_commit"
 git checkout --quiet --detach "$current_commit"
 git update-ref "refs/heads/$production_branch" "$target_commit" "$previous_main_commit"
 git checkout --quiet "$production_branch"

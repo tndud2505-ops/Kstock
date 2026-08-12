@@ -54,6 +54,26 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn("child_deploy_completed=1", content)
         self.assertNotIn("release_scheduler_pause_after_verified_full_failure", content)
 
+    def test_handoff_moves_execution_and_allowlist_commit_pins_transactionally(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"',
+            content,
+        )
+        self.assertIn(
+            'install -m 600 "$authority_env_path" '
+            '"$handoff_dir/kiwoom.rest.execution.allowlist.env"',
+            content,
+        )
+        self.assertIn("--key KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT", content)
+        restore = content.index(
+            'install -m 600 "$handoff_dir/kiwoom.rest.execution.allowlist.env"'
+        )
+        checkout = content.index('git checkout --quiet --detach "$current_commit"')
+        self.assertLess(restore, checkout)
+
     def test_handoff_refuses_partial_public_transition(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
