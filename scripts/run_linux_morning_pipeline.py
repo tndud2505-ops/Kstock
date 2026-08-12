@@ -934,7 +934,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             if not isinstance(stage, dict) or int(stage.get("exit_code", -1)) != 0:
                 raise RuntimeError(f"collection resume prerequisite is not successful: {stage_name}")
         active_codes = filter_public_codes(
-            load_tradable_core_codes(project_root / "cache" / "latest_scan.json")
+            _load_latest_scan_codes(project_root / "cache" / "latest_scan.json")
         )
         reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
         active_identity = require_exact_tradable_core_membership(
