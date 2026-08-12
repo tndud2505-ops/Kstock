@@ -900,6 +900,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
         else list(initial_collection_commands)
     )
 
+    closed_dates = [
+        value.strip()
+        for value in str(environment.get("KIWOM_KRX_MARKET_CLOSED_DATES") or "").split(",")
+        if value.strip()
+    ]
+
     if resume_after_collection:
         previous_status = {}
         try:
@@ -1051,11 +1057,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
         ))
         if len(active_codes) != expected_scan_count:
             raise RuntimeError("The cached public scan membership changed while release was starting")
-    closed_dates = [
-        value.strip()
-        for value in str(environment.get("KIWOM_KRX_MARKET_CLOSED_DATES") or "").split(",")
-        if value.strip()
-    ]
     anomaly_reuse: dict[str, object] | None = None
     if args.reuse_current_cache:
         try:
