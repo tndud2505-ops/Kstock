@@ -657,6 +657,9 @@ A historical volume correction may cross a pattern-volume threshold. It is
 accepted only when `vol_ratio` changed and every retained OHLC row remains
 identical; the prior point-in-time score stays sealed and the receipt records
 the affected codes.
+Every live tape bootstrap or increment validates the complete latest-scan
+membership and inherits its timezone-aware `scanned_at`. An execution-time
+timestamp is never substituted for the source snapshot timestamp.
 Post-collection resume evidence is valid for at most 12 elapsed hours. This
 allows a sealed post-close run to finish after KST midnight without weakening
 the stale-evidence boundary; future-dated and older receipts fail closed.

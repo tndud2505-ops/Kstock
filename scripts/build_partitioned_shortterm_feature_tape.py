@@ -617,6 +617,7 @@ def build_partitioned_shortterm_feature_tape(
     daily_cache_root: Path,
     destination: Path,
     selected_profile: Mapping[str, Any],
+    snapshot_scanned_at: str | None = None,
     partition_limit: int = MAX_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
     heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
@@ -656,7 +657,9 @@ def build_partitioned_shortterm_feature_tape(
     if not re.fullmatch(r"[0-9]{8}", as_of):
         raise ValueError("partitioned feature-tape selection session is invalid")
     history_source = dict((shadow.get("sources") or {}).get("history") or {})
-    snapshot_scanned_at = str(history_source.get("fetched_at") or "").strip()
+    snapshot_scanned_at = str(
+        snapshot_scanned_at or history_source.get("fetched_at") or ""
+    ).strip()
     if not snapshot_scanned_at:
         raise ValueError("partitioned feature-tape source timestamp is missing")
     destination = Path(destination)
@@ -814,6 +817,7 @@ def increment_partitioned_shortterm_feature_tape(
     destination: Path,
     selected_profile: Mapping[str, Any],
     new_session: str,
+    snapshot_scanned_at: str,
     confirmed_unsealed_previous_set_id: str | None = None,
     partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
@@ -931,7 +935,19 @@ def increment_partitioned_shortterm_feature_tape(
         staging.mkdir()
         partition_root = staging / "partitions"
         partition_root.mkdir()
-        snapshot_scanned_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        snapshot_scanned_at = str(snapshot_scanned_at or "").strip()
+        try:
+            parsed_snapshot_scanned_at = datetime.fromisoformat(
+                snapshot_scanned_at.replace("Z", "+00:00")
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "partitioned feature-tape incremental scan timestamp is invalid"
+            ) from exc
+        if parsed_snapshot_scanned_at.tzinfo is None:
+            raise ValueError(
+                "partitioned feature-tape incremental scan timestamp is invalid"
+            )
         child_roots: list[Path] = []
         child_manifests: list[dict[str, Any]] = []
         daily_prefix_fingerprints: list[str] = []

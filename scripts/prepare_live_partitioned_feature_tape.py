@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date
+from datetime import date, datetime
 import hashlib
 import json
 import os
@@ -70,6 +70,33 @@ def _load_json(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("live feature-tape input must be an object")
     return payload
+
+
+def _load_current_scan_timestamp(
+    active_universe_path: Path,
+    *,
+    expected_codes: list[str],
+) -> str:
+    scan_path = Path(active_universe_path).resolve().parents[1] / "latest_scan.json"
+    payload = _load_json(scan_path)
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise ValueError("live feature-tape scan items are invalid")
+    observed_codes = [str(row.get("code") or "") for row in items if isinstance(row, dict)]
+    if (
+        len(observed_codes) != len(items)
+        or len(set(observed_codes)) != len(observed_codes)
+        or sorted(observed_codes) != expected_codes
+    ):
+        raise ValueError("live feature-tape scan membership mismatch")
+    scanned_at = str(payload.get("scanned_at") or "").strip()
+    try:
+        parsed = datetime.fromisoformat(scanned_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("live feature-tape scan timestamp is invalid") from exc
+    if parsed.tzinfo is None:
+        raise ValueError("live feature-tape scan timestamp is invalid")
+    return scanned_at
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -401,6 +428,10 @@ def prepare_live_partitioned_feature_tape(
                 )
             tape_root = release / f"g-{expected_session}"
             release.mkdir(parents=True, exist_ok=True)
+            snapshot_scanned_at = _load_current_scan_timestamp(
+                active_universe_path,
+                expected_codes=codes,
+            )
             increment_partitioned_shortterm_feature_tape(
                 shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
                 metadata_references=[active["rows"]],
@@ -411,6 +442,7 @@ def prepare_live_partitioned_feature_tape(
                     load_premarket_parameter_config()
                 ),
                 new_session=expected_session,
+                snapshot_scanned_at=snapshot_scanned_at,
                 confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
                 partition_limit=partition_limit,
             )
@@ -446,6 +478,10 @@ def prepare_live_partitioned_feature_tape(
                 destination=requested_tape_root,
                 selected_profile=build_default_shortterm_profile(
                     load_premarket_parameter_config()
+                ),
+                snapshot_scanned_at=_load_current_scan_timestamp(
+                    active_universe_path,
+                    expected_codes=codes,
                 ),
                 partition_limit=partition_limit,
             )

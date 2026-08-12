@@ -138,6 +138,21 @@ def _append_daily_session(cache_root: Path, code: str, session: str) -> None:
     pd.concat([frame, latest.to_frame().T], ignore_index=True).to_pickle(path)
 
 
+def _write_latest_scan(cache_root: Path, codes: list[str]) -> str:
+    scanned_at = "2026-08-10T16:20:00+09:00"
+    (cache_root / "latest_scan.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "scanned_at": scanned_at,
+                "items": [{"code": code} for code in reversed(codes)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return scanned_at
+
+
 def _profile() -> dict:
     return build_default_shortterm_profile(load_premarket_parameter_config())
 
@@ -357,6 +372,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         active_root=active_root,
         source_shadow=shadow,
     )
+    expected_scan_timestamp = _write_latest_scan(tmp_path, shadow["codes"])
     daily_root = tmp_path / "daily"
     daily_root.mkdir()
     for code in shadow["codes"]:
@@ -411,6 +427,12 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert result["universe_count"] == 4
     assert result["partition_count"] == 2
     assert result["orders_authorized"] is False
+    assert (
+        read_feature_tape_set_manifest(Path(result["tape_root"]) / "manifest.json")[
+            "global_simulation_meta"
+        ]["snapshot_scanned_at"]
+        == expected_scan_timestamp
+    )
     assert descriptor["universe_count"] == 4
     assert descriptor["membership_fingerprint"] == candidate["membership_fingerprint"]
     assert descriptor["source_shadow_artifact_fingerprint"] == shadow["artifact_fingerprint"]
@@ -679,6 +701,7 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     )
     active_root = root / "active"
     materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    _write_latest_scan(root, shadow["codes"])
     daily_root = root / "daily"
     daily_root.mkdir()
     for code in shadow["codes"]:
@@ -839,6 +862,7 @@ def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(
     )
     active_root = root / "u"
     materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    _write_latest_scan(root, shadow["codes"])
     daily_root = root / "d"
     daily_root.mkdir()
     for code in shadow["codes"]:
@@ -972,6 +996,7 @@ def test_typescript_loader_merges_packaged_partitions_before_simulation(
         active_root=active_root,
         source_shadow=shadow,
     )
+    _write_latest_scan(tmp_path, shadow["codes"])
     daily_root = tmp_path / "d"
     daily_root.mkdir()
     for code in shadow["codes"]:
