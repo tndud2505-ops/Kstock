@@ -222,6 +222,11 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             content,
         )
         self.assertIn("restore_retired_durable_adoption_marker", content)
+        self.assertIn("source_handoff=active_adoption_reused", content)
+        self.assertIn(
+            'regular_owned(marker_path) and open(marker_path, "rb").read() == brake_bytes',
+            content,
+        )
         self.assertIn("exact retired durable adoption evidence is missing", content)
         self.assertIn("matching_evidence.sort()", content)
         self.assertIn("root_stat.st_uid not in {0, os.getuid()}", content)
