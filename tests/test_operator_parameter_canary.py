@@ -27,14 +27,24 @@ def _artifacts() -> tuple[dict, dict, dict, dict]:
             if key not in {"profile_id", "mutation_paths", "search_kind"}
         }
     )
+    base_identity = {
+        "base_id": "a" * 64,
+        "canonical_payload_sha256": "b" * 64,
+        "universe_count": 946,
+        "membership_fingerprint": "c" * 64,
+    }
     lock = {
         "consensus_profile": profile,
         "consensus_profile_fingerprint": fingerprint,
         "consensus_fold_count": 2,
+        "base_identity": base_identity,
+        "source_base_file_fingerprint": "d" * 64,
     }
     lock["development_lock_fingerprint"] = canonical_fingerprint(lock)
     oos = {
         "sealed_oos_opened": True,
+        "development_lock_fingerprint": lock["development_lock_fingerprint"],
+        "base_identity": deepcopy(base_identity),
         "selected_profile_fingerprint": fingerprint,
         "selected_result": {
             "cumulative_return_pct": -11.0,
@@ -149,6 +159,41 @@ def test_operator_canary_rejects_tampered_development_lock() -> None:
     )
     assert report["automatic_promotion"]["live_apply_allowed"] is False
     assert report["orders_authorized"] is False
+
+
+def test_operator_canary_rejects_cross_base_or_unlinked_oos_evidence() -> None:
+    lock, oos, cost, policy = _artifacts()
+    oos["base_identity"]["base_id"] = "e" * 64
+    oos["artifact_fingerprint"] = canonical_fingerprint(
+        {key: value for key, value in oos.items() if key != "artifact_fingerprint"}
+    )
+
+    report = build_operator_canary_promotion_report(
+        development_lock=lock,
+        sealed_oos_report=oos,
+        execution_cost_report=cost,
+        policy=policy,
+    )
+
+    assert report["automatic_promotion"]["live_apply_allowed"] is False
+    assert "operator_canary_base_identity_mismatch" in report[
+        "automatic_promotion"
+    ]["blockers"]
+
+    lock, oos, cost, policy = _artifacts()
+    oos["development_lock_fingerprint"] = "f" * 64
+    oos["artifact_fingerprint"] = canonical_fingerprint(
+        {key: value for key, value in oos.items() if key != "artifact_fingerprint"}
+    )
+    report = build_operator_canary_promotion_report(
+        development_lock=lock,
+        sealed_oos_report=oos,
+        execution_cost_report=cost,
+        policy=policy,
+    )
+    assert "operator_canary_development_lock_mismatch" in report[
+        "automatic_promotion"
+    ]["blockers"]
 
 
 def test_operator_canary_rejects_disabled_or_expanded_approval() -> None:

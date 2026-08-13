@@ -197,6 +197,7 @@ def prepare_development_lock(
     *,
     round_trip_cost_bps: float = EXPECTED_COST_BPS,
     learn_pattern_components: bool = False,
+    source_base_file_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     identity, prepared, config = _validated_base(base_payload)
     evaluated_cost_bps = _validated_cost_bps(round_trip_cost_bps)
@@ -266,6 +267,14 @@ def prepare_development_lock(
         geometry=geometry,
     )
     blockers: list[str] = []
+    if source_base_file_fingerprint is not None and (
+        len(source_base_file_fingerprint) != 64
+        or any(
+            character not in "0123456789abcdef"
+            for character in source_base_file_fingerprint
+        )
+    ):
+        raise ValueError("development lock source base fingerprint is invalid")
     if consensus_count < MINIMUM_CONSENSUS_FOLDS:
         blockers.append("fold_winner_consensus_below_two_of_three")
     if completion_evidence["completed_session_verified"] is not True:
@@ -303,6 +312,8 @@ def prepare_development_lock(
         "sealed_oos_evaluated": False,
         "blockers": blockers,
     }
+    if source_base_file_fingerprint is not None:
+        lock["source_base_file_fingerprint"] = source_base_file_fingerprint
     lock["development_lock_fingerprint"] = canonical_fingerprint(lock)
     return lock
 

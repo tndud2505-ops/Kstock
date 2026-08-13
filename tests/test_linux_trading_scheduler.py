@@ -97,7 +97,7 @@ def _exact_recent_report() -> dict:
     return report
 
 
-def _internal_canary_report() -> dict:
+def _internal_canary_report(*, source_base_file_fingerprint: str = "d" * 64) -> dict:
     config = load_premarket_parameter_config()
     profile = build_default_shortterm_profile(config)
     profile["outer_weights"] = {"rs": 40.0, "pattern": 40.0, "quality": 20.0}
@@ -109,14 +109,24 @@ def _internal_canary_report() -> dict:
             if key not in {"profile_id", "mutation_paths", "search_kind"}
         }
     )
+    base_identity = {
+        "base_id": "a" * 64,
+        "canonical_payload_sha256": "b" * 64,
+        "universe_count": 946,
+        "membership_fingerprint": "c" * 64,
+    }
     lock = {
         "consensus_profile": profile,
         "consensus_profile_fingerprint": selected_fingerprint,
         "consensus_fold_count": 2,
+        "base_identity": base_identity,
+        "source_base_file_fingerprint": source_base_file_fingerprint,
     }
     lock["development_lock_fingerprint"] = canonical_fingerprint(lock)
     oos = {
         "sealed_oos_opened": True,
+        "development_lock_fingerprint": lock["development_lock_fingerprint"],
+        "base_identity": deepcopy(base_identity),
         "selected_profile_fingerprint": selected_fingerprint,
         "selected_result": {
             "cumulative_return_pct": -11.0,
@@ -246,9 +256,18 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
     def test_premarket_prefers_fresh_internal_operator_canary(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
+            scheduler.shortterm_base_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            base_fingerprint = scheduler_module.shared_file_fingerprint(
+                scheduler.shortterm_base_path
+            )
             scheduler.internal_canary_report_path.parent.mkdir(parents=True, exist_ok=True)
             scheduler.internal_canary_report_path.write_text(
-                json.dumps(_internal_canary_report()),
+                json.dumps(
+                    _internal_canary_report(
+                        source_base_file_fingerprint=str(base_fingerprint)
+                    )
+                ),
                 encoding="utf-8",
             )
             monday = datetime(2026, 8, 10, 8, 20, tzinfo=KST)
@@ -257,6 +276,21 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(result["parameter_refresh_mode"], "weekly_internal_operator_canary")
             self.assertEqual(active["lanes"]["shortterm"]["profile"]["maximum_positions"], 4)
             self.assertEqual(active["lanes"]["shortterm"]["profile"]["maximum_new_buys_per_day"], 1)
+
+    def test_premarket_rejects_internal_canary_from_a_different_current_base(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.shortterm_base_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.shortterm_base_path.write_text("current", encoding="utf-8")
+            scheduler.internal_canary_report_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.internal_canary_report_path.write_text(
+                json.dumps(_internal_canary_report()),
+                encoding="utf-8",
+            )
+
+            monday = datetime(2026, 8, 10, 8, 20, tzinfo=KST)
+
+            self.assertIsNone(scheduler._reusable_internal_canary_report(now=monday))
 
     def test_premarket_rejects_a_stale_v1_internal_canary_contract(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

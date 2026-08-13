@@ -142,13 +142,13 @@ refreshes use their own cooldown and do not consume the engine-start retry.
   `orders_authorized=false`.
 - A failed or negative run leaves the success marker absent and retries only
   within the normal bounded window. It is reported as a research warning, not
-  as proof that the 946-symbol trading engine is unhealthy. No R2 publication
+  as proof that the active trading engine is unhealthy. No R2 publication
   is attempted because production has no feature-preview R2 credential store.
 - Current membership is not PIT membership. This lane cannot expand the public
   site, simulation pointer, runtime profile, execution allowlist, or broker
   order universe. Rollback is disabling
-  `KIWOM_PARTITIONED_RESEARCH_ENABLED`; the existing 946-symbol paths are not
-  rewritten.
+  `KIWOM_PARTITIONED_RESEARCH_ENABLED`; the existing sealed execution and
+  bounded internal-sample paths are not rewritten.
 
 ## Snapshot Policy
 

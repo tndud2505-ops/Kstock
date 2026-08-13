@@ -10,7 +10,9 @@ import pytest
 from domains.universe.shadow_universe import (
     EXCLUSION_FLAGS,
     OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
+    build_active_common_equity_evidence,
     build_shadow_universe,
+    verify_active_common_equity_evidence,
     verify_shadow_universe,
 )
 from scripts import build_shadow_universe as shadow_cli
@@ -231,27 +233,97 @@ def test_shadow_universe_combines_pinned_active_and_legacy_classification() -> N
     assert report["sources"]["active_common_equity"]["code_count"] == 946
 
 
-def test_active_classification_requires_the_pinned_reference() -> None:
+def test_active_classification_accepts_a_dynamic_sealed_reference() -> None:
     evidence = shadow_cli._load_active_common_equity_reference()
-    forged = deepcopy(evidence)
-    forged["codes"] = forged["codes"][:-1]
-    forged["code_count"] -= 1
+    added_code = "999999"
+    dynamic_codes = sorted([*evidence["codes"], added_code])
+    dynamic = build_active_common_equity_evidence(
+        codes=dynamic_codes,
+        source_bytes=json.dumps(dynamic_codes).encode("utf-8"),
+    )
+    kiwoom, krx, history = _masters(1)
+    for rows in (kiwoom, krx, history):
+        rows[0]["code"] = added_code
+    krx[0].pop("security_type")
+    for field in EXCLUSION_FLAGS:
+        krx[0].pop(field)
 
-    with pytest.raises(ValueError, match="active classification evidence membership"):
+    report = build_shadow_universe(
+        kiwoom_rows=kiwoom,
+        krx_rows=krx,
+        history_rows=history,
+        active_codes=dynamic_codes,
+        kiwoom_source=_source("kiwoom", kiwoom),
+        krx_source=_source("krx", krx),
+        history_source=_source("kiwoom_daily", history, as_of="20260807"),
+        selection_session="20260807",
+        active_common_equity_evidence=dynamic,
+        target_count=1,
+    )
+
+    assert report["codes"] == [added_code]
+    assert report["rows"][0]["classification_source"] == (
+        "active_common_equity_evidence"
+    )
+    assert report["sources"]["active_common_equity"]["code_count"] == len(
+        dynamic_codes
+    )
+    verify_shadow_universe(report)
+
+    tampered = deepcopy(report)
+    tampered["sources"]["active_common_equity"]["codes"] = dynamic_codes[:-1]
+    tampered = _rehash(tampered)
+    with pytest.raises(ValueError, match="active classification evidence"):
+        verify_shadow_universe(tampered)
+
+    with pytest.raises(ValueError, match="active anchor membership"):
         build_shadow_universe(
-            kiwoom_rows=_masters(1)[0],
-            krx_rows=_masters(1)[1],
-            history_rows=_masters(1)[2],
-            active_codes=forged["codes"],
-            kiwoom_source=_source("kiwoom", _masters(1)[0]),
-            krx_source=_source("krx", _masters(1)[1]),
+            kiwoom_rows=kiwoom,
+            krx_rows=krx,
+            history_rows=history,
+            active_codes=dynamic_codes[:-1],
+            kiwoom_source=_source("kiwoom", kiwoom),
+            krx_source=_source("krx", krx),
             history_source=_source(
-                "kiwoom_daily", _masters(1)[2], as_of="20260807"
+                "kiwoom_daily", history, as_of="20260807"
             ),
             selection_session="20260807",
-            active_common_equity_evidence=forged,
+            active_common_equity_evidence=dynamic,
             target_count=1,
         )
+
+
+def test_historical_946_active_evidence_remains_verifiable() -> None:
+    evidence = shadow_cli._load_active_common_equity_reference()
+    historical = deepcopy(evidence)
+    historical["schema_version"] = "active-common-equity-evidence-v1"
+    historical = _rehash(historical)
+
+    assert verify_active_common_equity_evidence(historical)[
+        "artifact_fingerprint"
+    ] == historical["artifact_fingerprint"]
+
+
+def test_active_reference_loader_uses_one_resolved_dynamic_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active_path = tmp_path / "active.json"
+    active_path.write_text(
+        json.dumps([{"code": "000001"}, {"code": "000002"}]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        shadow_cli,
+        "resolve_tradable_core_reference_path",
+        lambda: active_path,
+    )
+
+    evidence = shadow_cli._load_active_common_equity_reference()
+
+    assert evidence["codes"] == ["000001", "000002"]
+    assert evidence["source_raw_sha256"] == hashlib.sha256(
+        active_path.read_bytes()
+    ).hexdigest()
 
 
 def test_legacy_reference_is_exactly_pinned_and_self_signed_substitutes_fail() -> None:

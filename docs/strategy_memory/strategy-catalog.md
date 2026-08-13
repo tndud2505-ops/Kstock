@@ -432,7 +432,8 @@ need post-market review evidence.
   - `scripts/run_trading_parameter_harness.py`
   - `platform/api/web_shell_service.py`
 - Required next evidence:
-  - A fresh v2 946-symbol canary proving strictly higher net return and
+  - A fresh v2 canary on the sealed bounded sample (at most 1,000 symbols)
+    proving strictly higher net return and
     objective than the sealed baseline with no worse drawdown before AWS/live
     profile packaging.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
@@ -440,7 +441,8 @@ need post-market review evidence.
 - Rollback:
   - Use the checked-in 45/40/15, RS 70/30, quality 25/25/30/20, minimum score
     55, anomaly maximum deduction 10, and price-confirmed exits. The live
-    execution universe remains 946 and BUY limits remain 4 positions, 1 per
+    execution universe is read from the current sealed membership rather than
+    a fixed count, and BUY limits remain 4 positions, 1 per
     day, 1 per cycle. Because that checked-in profile still enables
     continuous allocation when readiness passes, a true cash-allocation rollback
     requires an explicit runtime-allocation disable or new-BUY pause; keep SELL
@@ -1059,7 +1061,8 @@ need post-market review evidence.
   universe collection and full tape bootstrap remain separately confirmed
   operator actions.
 - Sunday schedule: 12:30-20:30 KST in one bounded child, after the public and
-  outer-weight research lanes and before the separate 21:00 946-symbol canary.
+  outer-weight research lanes and before the separate 21:00 bounded-sample
+  canary.
 - Evaluation contract:
   - up to 2,000 current classified symbols, with a smaller maximum-safe result
     accepted when ambiguous or ineligible securities are excluded
@@ -1067,8 +1070,8 @@ need post-market review evidence.
   - one merged date-level TOP-N, one lifecycle, and one portfolio
   - outer/RS/quality exact research; no partition-return addition or averaging
 - Runtime boundary: reports fix live apply, promotion, runtime connection, and
-  order authority to false. The active site, simulation pointer, 946-symbol
-  execution allowlist, account, and broker order path remain unchanged.
+  order authority to false. The active site, simulation pointer, dynamically
+  sealed execution allowlist, account, and broker order path remain unchanged.
 - Capacity boundary: host preflight 768 MiB available, child termination above
   700 MiB RSS, eight-hour/window deadline, and serialization against the 21:00
   canary.
