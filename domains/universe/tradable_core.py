@@ -143,6 +143,39 @@ def load_tradable_core_reference_codes(
     return codes
 
 
+def load_runtime_tradable_core_codes(
+    *,
+    project_root: Path | None = None,
+    snapshot_path: Path | None = None,
+    minimum_count: int = 1,
+    maximum_count: int | None = None,
+) -> list[str]:
+    """Load the live canonical membership without relying on baked site data.
+
+    Dynamic production universes are sealed under cache/active-universe and are
+    mounted into runtime containers.  Older deployments may not have that
+    artifact, so they retain the checked-in/public snapshot fallback.
+    """
+    root = ROOT if project_root is None else Path(project_root)
+    reference_path = resolve_tradable_core_reference_path(project_root=root)
+    if reference_path.exists():
+        return load_tradable_core_reference_codes(
+            reference_path,
+            minimum_count=minimum_count,
+            maximum_count=maximum_count,
+        )
+    resolved_snapshot = (
+        Path(snapshot_path)
+        if snapshot_path is not None
+        else root / "public-web" / "public" / "data" / "scan-snapshot.json"
+    )
+    return load_tradable_core_codes(
+        resolved_snapshot,
+        minimum_count=minimum_count,
+        maximum_count=maximum_count,
+    )
+
+
 def tradable_core_reference_count(reference_path: Path | None = None) -> int:
     return len(load_tradable_core_reference_codes(reference_path))
 

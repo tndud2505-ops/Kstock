@@ -7,7 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from domains.universe.tradable_core import load_tradable_core_codes, load_tradable_core_rows
+from domains.universe.tradable_core import (
+    load_runtime_tradable_core_codes,
+    load_tradable_core_codes,
+    load_tradable_core_rows,
+)
 
 
 class TradableCoreUniverseTests(unittest.TestCase):
@@ -59,6 +63,31 @@ class TradableCoreUniverseTests(unittest.TestCase):
             snapshot.write_text(json.dumps({"rows": [{"code": "000001"}]}), encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "outside"):
                 load_tradable_core_codes(snapshot, minimum_count=2, maximum_count=3)
+
+    def test_runtime_core_prefers_dynamic_active_universe_over_baked_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            active = root / "cache" / "active-universe" / "current.json"
+            active.parent.mkdir(parents=True)
+            active.write_text(
+                json.dumps(
+                    [
+                        {"code": "000001", "name": "One"},
+                        {"code": "000002", "name": "Two"},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            snapshot = root / "public-web" / "public" / "data" / "scan-snapshot.json"
+            snapshot.parent.mkdir(parents=True)
+            snapshot.write_text(
+                json.dumps({"rows": [{"code": "000999"}]}),
+                encoding="utf-8",
+            )
+
+            codes = load_runtime_tradable_core_codes(project_root=root)
+
+        self.assertEqual(codes, ["000001", "000002"])
 
 
     def test_code_loader_does_not_require_optional_data_science_packages(self) -> None:
