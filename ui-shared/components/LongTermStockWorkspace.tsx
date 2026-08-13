@@ -672,7 +672,6 @@ function renderMobileCandidateRow(
   const href = candidateHrefBuilder?.(candidate);
   const judgment = buildJudgmentMeta(candidate, trendLabel);
   const stability = buildStabilityProfile(candidate);
-
   return (
     <article className="longterm-mobile-candidate-row" key={candidate.code}>
       <div className="longterm-mobile-candidate-main">
@@ -692,6 +691,44 @@ function renderMobileCandidateRow(
           상세
         </a>
       ) : null}
+    </article>
+  );
+}
+
+function renderPublicMobileCandidateRow(
+  candidate: PublicLongTermCandidate,
+  candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
+) {
+  const href = candidateHrefBuilder?.(candidate);
+  const periods = [
+    { label: "3M", value: numberValue(candidate.industry_excess_return_3m_pct) },
+    { label: "1M", value: numberValue(candidate.industry_excess_return_1m_pct) },
+  ].filter((item): item is { label: string; value: number } => item.value !== null);
+  const content = (
+    <>
+      <span className="longterm-mobile-compact-identity">
+        <strong>{candidate.name || candidate.code}</strong>
+        <small>{candidate.code}</small>
+      </span>
+      <span className="longterm-mobile-compact-periods" aria-label={`${candidate.name || candidate.code} 산업 평균 대비 수익률 차이`}>
+        {periods.map((item) => (
+          <span key={item.label} className={`is-${relativeValueTone(item.value)}`}>
+            <small>{item.label}</small>
+            <strong>{formatSignedPercentPoint(item.value)}</strong>
+          </span>
+        ))}
+      </span>
+      <span className="longterm-mobile-compact-arrow" aria-hidden="true">›</span>
+    </>
+  );
+
+  return href ? (
+    <a className="longterm-mobile-candidate-row is-compact" href={href} key={candidate.code} aria-label={`${candidate.name || candidate.code} 상세 보기`}>
+      {content}
+    </a>
+  ) : (
+    <article className="longterm-mobile-candidate-row is-compact" key={candidate.code}>
+      {content}
     </article>
   );
 }
@@ -726,6 +763,7 @@ function renderCandidateTable(
   sortDirection: StockSortDirection,
   onSortChange: (value: StockSortKey) => void,
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
+  compactPublicMobile = false,
 ) {
   return (
     <div className="table-shell longterm-ranking-shell longterm-ranking-mockup-shell">
@@ -742,7 +780,11 @@ function renderCandidateTable(
         </div>
       </div>
       <div className="longterm-mobile-candidate-list">
-        {candidates.map((candidate) => renderMobileCandidateRow(candidate, trendLabel, candidateHrefBuilder))}
+        {candidates.map((candidate) => (
+          compactPublicMobile
+            ? renderPublicMobileCandidateRow(candidate, candidateHrefBuilder)
+            : renderMobileCandidateRow(candidate, trendLabel, candidateHrefBuilder)
+        ))}
       </div>
     </div>
   );
@@ -1011,6 +1053,7 @@ export function LongTermStockWorkspace({
               selectedIndustry={selectedIndustry}
               onSelectIndustry={handleIndustrySelection}
               autoSelectFirst={autoSelectFirstIndustry}
+              publicMobileView={publicControls}
             />
           ) : null}
           {selectedIndustry ? (
@@ -1096,6 +1139,7 @@ export function LongTermStockWorkspace({
                       selectedStockSortDirection,
                       handleStockSortChange,
                       candidateHrefBuilder,
+                      publicControls,
                     )}
                     {renderListPageButtons({
                       pages: selectedIndustryPages,

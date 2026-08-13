@@ -21,6 +21,7 @@ export function LongTermPage() {
         title="산업군 분석 | K Stock"
         description="산업군 흐름을 고르고 같은 화면에서 개별 종목을 비교합니다."
       />
+      <h1 className="longterm-mobile-page-title">산업군</h1>
       <section className="longterm-route-shell">
         <LongTermStockWorkspace
           board={boardQuery.data}

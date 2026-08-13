@@ -449,12 +449,10 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "20일 공매도",
             "대차 5일",
             "공매도 수량",
-            "anomaly-mobile-core-observations",
-            "anomaly-mobile-raw",
+            "anomaly-mobile-observation-strip",
+            'aria-label="주요 공매도·대차 관측값"',
             "연구용 방어 감점 · 매도 신호 아님",
-            "formatOptional(row.loan_balance",
             "formatOptional(row.short_trade_ratio_20d",
-            "formatOptional(row.short_trade_qty",
             "anomaly_sort",
         ):
             self.assertIn(expected, settings_surface)

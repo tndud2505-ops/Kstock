@@ -565,7 +565,6 @@ export function RsLeaderboardWorkspace({
                 </tbody>
               </table>
             </div>
-            {publicControls ? <p className="rs-mobile-interpretation">강한 종목 순위가 아님 · 리더를 뒤따르는 정도</p> : null}
             <div className="rs-mobile-list rs-mobile-group-list" role="list" aria-label="업종별 RS 요약">
               {filteredGroups.map((item) => (
                 <article
@@ -581,24 +580,20 @@ export function RsLeaderboardWorkspace({
                     onClick={() => selectGroup(item.groupKey)}
                   >
                     <strong>{item.groupLabel}</strong>
-                    <small>{`${item.topRow.name} · ${item.topRow.code}`}</small>
                   </button>
                   {publicControls ? (
                     <>
-                      <span className="rs-mobile-metric rs-mobile-follow-score">
-                        <small>후발 추종</small>
-                        <strong>{formatNumber(item.topRow.rsScore, 1)}</strong>
-                      </span>
-                      <span className="rs-mobile-compact-context">
-                        {`격차 ${formatGap(item.topRow.leaderGap) || "미관측"} · 상관 ${formatSimilarity(item.topRow.similarityToLeader) || "미관측"} · ${formatInteger(item.memberCount)}종목`}
-                      </span>
                       {selectedGroup?.groupKey === item.groupKey ? (
                         <div id={`rs-mobile-group-${encodeURIComponent(item.groupKey)}`} className="rs-mobile-inline-members" role="region" aria-label={`${item.groupLabel} 상위 종목`}>
                           <ol>
-                            {selectedMembers.slice(0, 5).map((member) => (
+                            {selectedMembers.map((member) => (
                               <li key={member.code}>
-                                <a href={detailHrefBuilder({ code: member.code })}><strong>{member.name}</strong><span>{member.code}</span></a>
-                                <span>{formatNumber(member.rsScore, 1)}</span>
+                                <a className="rs-mobile-inline-member-line" href={detailHrefBuilder({ code: member.code })}>
+                                  <strong>{member.name}</strong>
+                                  <span>{member.code}</span>
+                                  <small>{`격차 ${formatGap(member.leaderGap) || "미관측"} · 상관 ${formatSimilarity(member.similarityToLeader) || "미관측"}`}</small>
+                                  <b aria-label={`추종점수 ${formatNumber(member.rsScore, 1)}`}>{formatNumber(member.rsScore, 1)}</b>
+                                </a>
                               </li>
                             ))}
                           </ol>

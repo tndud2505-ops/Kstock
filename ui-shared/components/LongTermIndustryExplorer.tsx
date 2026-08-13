@@ -49,6 +49,8 @@ const industryStateProfiles = LONG_TERM_INDUSTRY_STATE_PROFILES;
 type IndustryTrendLabel = LongTermIndustryStateLabel;
 const INDUSTRY_ROW_PAGE_SIZE = 5;
 const MAX_INDUSTRY_ROW_PAGES = 4;
+const MOBILE_INDUSTRY_FILTERS = LONG_TERM_INDUSTRY_STATE_ORDER.map((label) => ({ label, states: [label] as const }));
+type MobileIndustryFilterLabel = LongTermIndustryStateLabel;
 const SELECTED_INDUSTRY_FLOW_HORIZONS = [
   { label: "12M", key: "excessReturn12m" },
   { label: "6M", key: "excessReturn6m" },
@@ -146,6 +148,67 @@ function formatSignedIndustryReturn(value: number | null | undefined) {
 function formatLabeledPercent(label: string, value: number | null | undefined) {
   const formatted = formatPercent(value);
   return formatted ? `${label} ${formatted}` : null;
+}
+
+function mobileIndustryFilterForState(state: string) {
+  return MOBILE_INDUSTRY_FILTERS.find((filter) => filter.states.includes(state as never))?.label || state;
+}
+
+function renderMobileIndustryReturn(row: IndustryHelperRow) {
+  const value = numberValue(row.industryReturn3m);
+  if (value === null) return null;
+  return (
+    <span className={`longterm-mobile-industry-return is-${signedTone(value)}`} aria-label={`${row.industry} 3개월 산업 평균수익률 ${formatSignedIndustryReturn(value)}`}>
+      <small>3개월 평균</small>
+      <strong>{formatSignedIndustryReturn(value)}</strong>
+    </span>
+  );
+}
+
+function renderMobileIndustryChart(row: IndustryHelperRow) {
+  const values = [
+    { label: "12M", value: numberValue(row.industryReturn12m) },
+    { label: "6M", value: numberValue(row.industryReturn6m) },
+    { label: "3M", value: numberValue(row.industryReturn3m) },
+    { label: "1M", value: numberValue(row.industryReturn1m) },
+    { label: "5D", value: numberValue(row.industryReturn5d) },
+  ];
+  const observed = values.flatMap((item) => (item.value === null ? [] : [item.value]));
+  if (observed.length < 2) {
+    return <span className="longterm-mobile-industry-chart is-empty" aria-label={`${row.industry} 기간별 수익률 데이터 부족`} />;
+  }
+
+  const baselineY = 18;
+  const maxMagnitude = Math.max(...observed.map((value) => Math.abs(value)), 1);
+  const chartLabel = values
+    .map((item) => `${item.label} ${formatSignedIndustryReturn(item.value) || "미관측"}`)
+    .join(", ");
+
+  return (
+    <svg
+      className="longterm-mobile-industry-chart"
+      viewBox="0 0 116 36"
+      role="img"
+      aria-label={`${row.industry} 기간별 수익률 비교: ${chartLabel}`}
+    >
+      <line className="longterm-mobile-industry-chart-baseline" x1="2" y1={baselineY} x2="114" y2={baselineY} />
+      {values.map((item, index) => {
+        if (item.value === null) return null;
+        const height = Math.max(1.5, (Math.abs(item.value) / maxMagnitude) * 14);
+        return (
+          <rect
+            key={item.label}
+            className={`is-${signedTone(item.value)}`}
+            x={5 + index * 23}
+            y={item.value >= 0 ? baselineY - height : baselineY}
+            width="9"
+            height={height}
+            rx="1"
+          />
+        );
+      })}
+    </svg>
+  );
 }
 
 function signedTone(value: number | null | undefined) {
@@ -646,6 +709,7 @@ export function LongTermIndustryExplorer({
   selectedIndustry,
   onSelectIndustry,
   autoSelectFirst = true,
+  publicMobileView = false,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
@@ -655,8 +719,11 @@ export function LongTermIndustryExplorer({
   selectedIndustry?: string | null;
   onSelectIndustry?: (industry: string | null) => void;
   autoSelectFirst?: boolean;
+  publicMobileView?: boolean;
 }) {
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
+  const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel>("상승 추세");
+  const [mobileTrendFilterTouched, setMobileTrendFilterTouched] = useState(false);
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy);
@@ -682,6 +749,15 @@ export function LongTermIndustryExplorer({
       ? requestedTrendFilter
       : selectedIndustryTrendFilter || firstPopulatedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
+  const activeMobileTrendFilter = MOBILE_INDUSTRY_FILTERS.some((filter) => filter.label === mobileTrendFilter)
+    ? mobileTrendFilter
+    : "상승 추세";
+  const mobileRows = allRows.filter((row) => (
+    row.samples.length > 0
+    && MOBILE_INDUSTRY_FILTERS.find((filter) => filter.label === activeMobileTrendFilter)?.states.includes(row.trendLabel as never)
+  ));
+  const mobileOverviewRows = allRows.filter((row) => row.samples.length > 0).slice(0, 6);
+  const visibleMobileRows = (mobileTrendFilterTouched ? mobileRows : mobileOverviewRows).slice(0, 6);
   const [industryPageIndex, setIndustryPageIndex] = useState(0);
   const activeSelectedIndustryRow = selectedIndustry ? rows.find((row) => row.groupKey === selectedIndustry) : null;
   const effectiveSelectedIndustryRow = activeSelectedIndustryRow || (autoSelectFirst ? rows[0] : null) || null;
@@ -760,9 +836,58 @@ export function LongTermIndustryExplorer({
       );
     });
 
+  const renderTargetMobileIndustryRows = () => visibleMobileRows.map((row) => {
+    const isSelected = effectiveSelectedIndustry === row.groupKey;
+    return (
+      <button
+        key={`target-mobile-${row.groupKey}`}
+        type="button"
+        className={`longterm-mobile-industry-row${isSelected ? " is-selected" : ""}`}
+        aria-pressed={isSelected}
+        onClick={() => onSelectIndustry?.(row.groupKey)}
+      >
+        <span className="longterm-mobile-industry-name"><strong>{row.industry}</strong></span>
+        <span className={`longterm-mobile-industry-state is-${row.trendTone}`}>{mobileIndustryFilterForState(row.trendLabel)}</span>
+        {renderMobileIndustryChart(row)}
+        {renderMobileIndustryReturn(row)}
+        <span className="longterm-mobile-industry-arrow" aria-hidden="true">›</span>
+      </button>
+    );
+  });
+
   return (
     <section className="shared-industry-explorer">
       <Panel title="산업군 분석">
+        {publicMobileView ? <div className="longterm-mobile-industry-view">
+          <h3>흐름</h3>
+          <div className="longterm-mobile-industry-tabs" role="tablist" aria-label="산업군 흐름 필터">
+            {MOBILE_INDUSTRY_FILTERS.map((filter) => (
+              <button
+                key={filter.label}
+                type="button"
+                role="tab"
+                aria-selected={activeMobileTrendFilter === filter.label}
+                className={activeMobileTrendFilter === filter.label ? "is-active" : ""}
+                onClick={() => {
+                  setMobileTrendFilter(filter.label);
+                  setMobileTrendFilterTouched(true);
+                  setIndustryPageIndex(0);
+                  const nextMobileRow = allRows.find((row) => (
+                    row.samples.length > 0
+                    && filter.states.includes(row.trendLabel as never)
+                  ));
+                  if (nextMobileRow) onSelectIndustry?.(nextMobileRow.groupKey);
+                }}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+          <div className="longterm-mobile-industry-list" role="list" aria-label="산업군 선택 목록">
+            {renderTargetMobileIndustryRows()}
+          </div>
+          {!visibleMobileRows.length ? <p className="longterm-mobile-industry-empty">현재 흐름에 해당하는 산업군이 없습니다.</p> : null}
+        </div> : null}
         <div className="industry-trend-tabs" role="tablist" aria-label="산업군 추세 필터">
           {availableTrendFilters.map((label) => (
             <button

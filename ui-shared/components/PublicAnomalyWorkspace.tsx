@@ -790,43 +790,50 @@ export function PublicAnomalyWorkspace({
           </div>
           <div className="anomaly-mobile-list" role="list" aria-label="공매도·대차 모바일 종목 목록">
             {visibleRows.map(({ row, penalty }, index) => (
-              <article className="anomaly-mobile-row" role="listitem" key={row.code}>
-                <header className="anomaly-mobile-row-head">
-                  <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
-                  <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
-                  <span className="anomaly-mobile-data-status">{dataStatus(row)}</span>
-                </header>
-                <dl className="anomaly-mobile-risk-summary">
-                  <div>
-                    <dt>적용 감점</dt>
-                    <dd className={penalty === null ? "is-unavailable" : undefined}>
-                      <AnomalyMetricHint
-                        label="적용 감점"
-                        detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
-                      >
-                        {penaltyLabel(penalty)}
-                      </AnomalyMetricHint>
-                    </dd>
-                  </div>
-                </dl>
-                {publicControls ? (
-                  <>
-                    <dl className="anomaly-observation-list anomaly-mobile-core-observations">
-                      <div><dt>당일 공매도</dt><dd>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
-                      <div><dt>5일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
-                      <div><dt>대차 5일</dt><dd>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</dd></div>
-                    </dl>
-                    <details className="anomaly-mobile-raw">
-                      <summary>원자료</summary>
-                      <dl className="anomaly-observation-list">
-                        <div><dt>20일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
-                        <div><dt>공매도 수량</dt><dd>{formatOptional(row.short_trade_qty, (value) => `${formatInteger(value)}주`)}</dd></div>
-                        <div><dt>대차잔고</dt><dd>{formatOptional(row.loan_balance, (value) => `${formatInteger(value)}주`)}</dd></div>
-                      </dl>
-                    </details>
-                  </>
-                ) : <ObservationList row={row} />}
-              </article>
+              publicControls ? (
+                <article className="anomaly-mobile-row" role="listitem" key={row.code}>
+                  <header className="anomaly-mobile-row-head">
+                    <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
+                    <span className="anomaly-mobile-stock-identity">
+                      <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
+                    </span>
+                    <span className={`anomaly-mobile-penalty${penalty === null ? " is-unavailable" : ""}`}>
+                      {penaltyLabel(penalty)}
+                    </span>
+                    <span className="anomaly-mobile-observation-strip" aria-label="주요 공매도·대차 관측값">
+                      <span><small>당일</small> <strong>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>5일</small> <strong>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>20일</small> <strong>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>대차</small> <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong></span>
+                    </span>
+                  </header>
+                </article>
+              ) : (
+                <article className="anomaly-mobile-row" role="listitem" key={row.code}>
+                  <header className="anomaly-mobile-row-head">
+                    <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
+                    <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
+                    <span className="anomaly-mobile-data-status">{dataStatus(row)}</span>
+                  </header>
+                  <dl className="anomaly-mobile-risk-summary">
+                    <div>
+                      <dt>적용 감점</dt>
+                      <dd className={penalty === null ? "is-unavailable" : undefined}>
+                        <AnomalyMetricHint
+                          label="적용 감점"
+                          detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
+                        >
+                          {penaltyLabel(penalty)}
+                        </AnomalyMetricHint>
+                      </dd>
+                    </div>
+                  </dl>
+                  <ObservationList row={row} />
+                </article>
+              )
             ))}
           </div>
           <AnomalyPagination
