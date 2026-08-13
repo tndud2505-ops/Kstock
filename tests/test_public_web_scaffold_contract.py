@@ -135,6 +135,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("200", redirects)
         self.assertNotIn("/*", redirects)
 
+        index_html = (PUBLIC_WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<title>한국 주식 종목검색 | K Stock</title>", index_html)
+
         headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
         self.assertIn("/assets/*", headers)
         self.assertIn("Cache-Control:", headers)
@@ -175,7 +178,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, page_meta)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn('robots="noindex,follow"', stock_detail_page)
+        self.assertIn('robots="index,follow"', stock_detail_page)
         self.assertIn('robots="noindex,nofollow"', stock_detail_page)
         self.assertIn("canonicalPath={`/stocks/${code}`}", stock_detail_page)
 

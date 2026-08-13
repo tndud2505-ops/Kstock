@@ -219,7 +219,16 @@ class PublicRouteShellContractTest(unittest.TestCase):
 
             stock_shell = (dist / "stocks" / "005930.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/stocks/005930"', stock_shell)
-            self.assertIn('content="noindex,follow"', stock_shell)
+            self.assertIn('content="index,follow"', stock_shell)
+            self.assertIn("Samsung (005930) 종목정보 | K Stock", stock_shell)
+            self.assertIn("Samsung(005930)의 차트, 비교점수, RS, 품질, 패턴 정보", stock_shell)
+            self.assertEqual(stock_shell.count("<title"), 1)
+            self.assertEqual(stock_shell.count('name="description"'), 1)
+
+            sitemap = (dist / "sitemap.xml").read_text(encoding="utf-8")
+            self.assertIn("<loc>https://kstockclock.com/stocks/005930</loc>", sitemap)
+            self.assertIn("<loc>https://kstockclock.com/stocks/000660</loc>", sitemap)
+            self.assertEqual(sitemap.count("<loc>"), 15)
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
 
     def test_sitemap_includes_the_public_anomaly_route(self) -> None:

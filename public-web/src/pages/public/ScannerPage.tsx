@@ -1122,7 +1122,7 @@ export function ScannerPage() {
   return (
     <div className="page-grid">
       <PageMeta
-        title="종목검색 | K Stock"
+        title="한국 주식 종목검색 | K Stock"
         description="한국 주식 종목을 코드, 이름, 산업군, 차트 유형, 변동성 필터로 검색하고 공개 스냅샷 기준으로 비교합니다."
       />
       <Panel title="" hideHeader className="scanner-page-panel">

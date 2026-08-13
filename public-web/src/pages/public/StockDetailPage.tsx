@@ -89,10 +89,10 @@ export function StockDetailPage() {
   return (
     <>
       <PageMeta
-        title={`${detail?.name || code} 종목 상세 | K Stock`}
-        description={`${detail?.name || code}의 공개 차트 요약과 필터 신호 근거를 확인합니다.`}
+        title={`${detail?.name || code} (${code}) 종목정보 | K Stock`}
+        description={`${detail?.name || code}(${code})의 차트, 비교점수, RS, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`}
         canonicalPath={`/stocks/${code}`}
-        robots="noindex,follow"
+        robots="index,follow"
       />
       <PublicStockDetailWorkspace
         code={code}
