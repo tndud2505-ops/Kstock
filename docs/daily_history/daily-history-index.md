@@ -9,7 +9,14 @@ Use this index before reading individual daily files.
 - [2026-08-13](2026-08-13.md): Kept the sealed 1,984-symbol trading and public
   data contracts intact while adding indexable stock route shells, per-stock
   search metadata, and an active-membership sitemap. Missing stock routes stay
-  noindex, and the change grants no broker or order authority.
+  noindex, and the change grants no broker or order authority. Established
+  avoidance of over-fitted management points as the first operating rule:
+  derive changing counts and identities from the active seal, keep true
+  capacity and authority invariants bounded, and do not hard-code one observed
+  run as a second policy value. Also prevented an aged morning scan from
+  launching another full public pipeline after the existing 08:40 autotrade
+  clock; the observed 14:17 overlap had caused the 14:54 preclose live-quote
+  pass to fail closed with Kiwoom 8005 errors.
 
 - [2026-08-10](2026-08-10.md): Activated the sealed 946-symbol R2 replay in
   production Pages deployment `e24fc90c`, with ten sequential shards and the

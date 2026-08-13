@@ -2248,6 +2248,30 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ):
                 scheduler.run_once(after_morning)
 
+    def test_morning_pipeline_does_not_restart_after_autotrade_start(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            now = datetime(2026, 8, 13, 14, 17, tzinfo=KST)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_SCHEDULER_CATCH_UP": "1",
+                    "KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED": "0",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler,
+                "_run_scheduled_pipeline",
+                side_effect=AssertionError(
+                    "morning pipeline must not compete with live trading"
+                ),
+            ):
+                scheduler.run_once(now)
+
     def test_startup_marker_rechecks_freshness_before_skipping_pipeline(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

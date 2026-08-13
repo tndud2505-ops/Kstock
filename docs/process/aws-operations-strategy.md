@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-08
+Last updated: 2026-08-13
 
 ## Purpose
 
@@ -26,6 +26,13 @@ settings because `KIWOM_LINUX_PIPELINE_RECOVER_ON_START=0`; a container
 recreation waits for the next 06:20/16:20 schedule instead of launching an
 expensive public replay at startup. Set the recovery flag to `1` only for an
 intentional immediate retry after the underlying failure has been fixed.
+
+The ordinary `morning` event may start or retry only before the existing 08:40
+autotrade start clock. Once private trading owns the day, an aged scan does not
+start another full public collection; it waits for the existing 16:20
+post-close event. Explicit startup recovery remains a separate operator-owned
+path. This prevents public REST token and CPU work from competing with live
+quotes, position monitoring, and the 14:40 preclose rerank.
 
 Private account readiness is not a public-pipeline success condition. At the
 08:40 autotrade clock, `trading-scheduler` may health-check and reconnect the
@@ -596,10 +603,12 @@ an operational trial, not a claim that the learned profile is profitable.
 - Capacity gates: do not start below 512 MiB host `MemAvailable`; terminate the
   child above 700 MiB RSS or after two hours. The worker is serialized with the
   other Sunday research clocks.
-- Research contract: 946 symbols only, exact outer/RS/quality search, sealed
-  walk-forward/OOS evidence, and a conservative fill-cost report. The recorded
-  operator approval may open the sealed OOS when development positivity gates
-  fail; the ordinary shadow CLI still leaves that OOS unopened.
+- Research contract: one sealed sample of at most 1,000 symbols, exact
+  outer/RS/quality search, sealed walk-forward/OOS evidence, and a conservative
+  fill-cost report. The current sample contains 946 symbols; that observed
+  count is not a second configured control point. The recorded operator
+  approval may open the sealed OOS when development positivity gates fail; the
+  ordinary shadow CLI still leaves that OOS unopened.
 - Monday/first session 08:20 KST: a fresh valid canary report is preferred over
   the shadow-only outer report. The runtime profile is bounded to four total
   positions and one new BUY per day/cycle. Missing, rejected, stale, or invalid

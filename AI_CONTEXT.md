@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-10
+Last updated: 2026-08-13
 
 ## Purpose
 
@@ -54,18 +54,20 @@ Code and explicit user-approved decisions win when a document disagrees.
   account/order/position caches. Public readiness remains a hard gate for
   engine start and every new BUY, and a scheduler pause prevents even the
   private readiness calls.
-- The checked-in short-term fallback is RS/pattern/quality `33.3/33.3/33.4`.
+- The checked-in short-term fallback is RS/pattern/quality `45/40/15`.
   The latest-63-session outer search remains automatic research but cannot
   promote itself. A separate, explicitly user-approved internal-weight canary
-  runs Sunday at 21:00 on the sealed 946-symbol replay, after the public
-  pipelines. It searches outer, RS gap/similarity, and quality component
+  runs Sunday at 21:00 on one sealed replay of at most 1,000 symbols, after the
+  public pipelines. The current sample contains 946 symbols; that observed
+  count is not a separate configured requirement. It searches outer, RS
+  gap/similarity, and quality component
   weights, then opens the sealed OOS receipt. Non-positive development
   evidence may still open the OOS under the recorded operator approval, but
   live packaging now requires the candidate to have strictly higher net return
   and objective than the exact checked-in baseline, with no worse drawdown, on
   the same sealed evidence. The external grid is the complete positive
   10-point simplex: 36 combinations from 10 through 80, plus the checked-in
-  33.3/33.3/33.4 baseline for 37 exact evaluations. Absolute drawdown above
+  45/40/15 baseline for 37 exact evaluations. Absolute drawdown above
   20%, stale/tampered evidence, low host memory, worker RSS above 700 MiB, or
   any runtime-profile mismatch rejects the candidate. A valid
   candidate is prepared at 08:20 with hard canary limits of four total
@@ -75,13 +77,13 @@ Code and explicit user-approved decisions win when a document disagrees.
 - Filled-order cost learning runs after close. It records adverse fill and fee
   basis points, keeps 40 bps as a non-decreasing evaluation floor, and never
   changes a live order price. With no fills, the report remains `no_evidence`.
-  The production universe remains 946. A separate Sunday 12:30-20:30
-  current-membership research lane can collect and evaluate up to 2,000
-  maximum-safe symbols in partitions under a 700 MiB child RSS ceiling. Its
-  reports always keep live apply, promotion, runtime connection, and order
-  authority disabled. It does not change the site, execution allowlist, or
-  broker universe; PIT membership and physical low-memory Android evidence
-  remain activation blockers.
+  The current sealed AWS calculation and execution membership contains 1,984
+  symbols. A separate Sunday 12:30-20:30 research lane evaluates that dynamic
+  membership in partitions under a 700 MiB child RSS ceiling. Its report keeps
+  live apply, promotion, runtime connection, and order authority disabled; the
+  production membership was activated through the separate deployment and
+  execution-allowlist path. PIT membership and physical low-memory Android
+  evidence remain limits on historical and browser claims.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
   above 103% of the plan price. It is not a market-order contract.
 - The broad premarket path loads, validates, activates or stages a runtime
