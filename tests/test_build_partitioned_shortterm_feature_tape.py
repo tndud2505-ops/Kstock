@@ -795,6 +795,26 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     assert not partitioned_builder_module._is_allowed_volume_pattern_drift(
         {"vol_ratio", "pattern_score", "trade_side"}
     )
+    production_boundary_drift = {
+        "atr",
+        "close",
+        "gap20",
+        "high",
+        "low",
+        "open",
+        "pattern_score",
+        "quality_score",
+        "rs_gap",
+        "similarity",
+        "total_score",
+        "vol_ratio",
+    }
+    assert partitioned_builder_module._is_allowed_corporate_action_boundary_drift(
+        production_boundary_drift
+    )
+    assert not partitioned_builder_module._is_allowed_corporate_action_boundary_drift(
+        production_boundary_drift | {"trade_side"}
+    )
 
     rebased_rows = {
         (str(row["session"]), str(row["code"])): row
