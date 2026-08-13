@@ -421,6 +421,20 @@ const originalName = cloneProvider.metadata.symbol_meta[0].name;
 mutableMetadata.symbol_meta[0].name = 'mutated';
 mutableChildren[0].metadata.symbol_meta[0].name = 'mutated';
 const metadataPinned = cloneProvider.metadata.symbol_meta[0].name === originalName;
+const normalizationMetadata = structuredClone(input.combinedStream.metadata);
+const normalizationChildren = structuredClone(input.childStreams);
+const normalizationCode = normalizationMetadata.symbol_meta[0].code;
+const auditGroup = `unclassified_${normalizationCode}`;
+normalizationMetadata.symbol_meta[0].group_key = auditGroup;
+for (const child of normalizationChildren) {
+  const symbol = child.metadata.symbol_meta.find((row) => row.code === normalizationCode);
+  if (symbol) symbol.group_key = auditGroup;
+}
+const normalizationProvider = partitioned.createPartitionedShorttermSimulationProvider(
+  normalizationMetadata,
+  makeProviders(normalizationChildren),
+);
+const normalizedPublicGroup = normalizationProvider.metadata.symbol_meta[0].group_key;
 process.stdout.write(JSON.stringify({
   oracle,
   observed,
@@ -430,6 +444,7 @@ process.stdout.write(JSON.stringify({
   overlapRejected,
   contractMismatchRejected,
   metadataPinned,
+  normalizedPublicGroup,
 }));
 """
     completed = subprocess.run(
@@ -573,6 +588,7 @@ def test_partitioned_provider_merges_global_universe_before_one_portfolio(
         assert result["overlapRejected"] is True
         assert result["contractMismatchRejected"] is True
         assert result["metadataPinned"] is True
+        assert result["normalizedPublicGroup"] == "other"
         assert {partition for partition, _block in result["reads"]} == set(
             range(len(groups))
         )
