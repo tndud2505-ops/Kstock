@@ -20,6 +20,7 @@ from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import (
     TRADABLE_CORE_REFERENCE_PATH,
     load_tradable_core_reference_codes,
+    resolve_tradable_core_reference_path,
 )
 
 
@@ -62,7 +63,7 @@ def _load_legacy_common_equity_reference() -> dict[str, Any]:
 
 def _load_active_common_equity_reference() -> dict[str, Any]:
     return build_pinned_active_common_equity_evidence(
-        codes=load_tradable_core_reference_codes(),
+        codes=load_tradable_core_reference_codes(TRADABLE_CORE_REFERENCE_PATH),
         source_bytes=TRADABLE_CORE_REFERENCE_PATH.read_bytes(),
     )
 
@@ -127,7 +128,9 @@ def main() -> int:
         kiwoom_rows=kiwoom_rows,
         krx_rows=krx_rows,
         history_rows=history_rows,
-        active_codes=load_tradable_core_reference_codes(),
+        active_codes=load_tradable_core_reference_codes(
+            resolve_tradable_core_reference_path()
+        ),
         kiwoom_source=kiwoom_source,
         krx_source=krx_source,
         history_source=history_source,

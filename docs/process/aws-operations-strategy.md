@@ -311,6 +311,16 @@ retaining the brakes for operator inspection.
 
 ## Deployment Sequence
 
+Public collection and partitioned tape maintenance use two distinct locks.
+`linux_morning_pipeline.lock` prevents duplicate morning/post-close pipelines;
+`partitioned_heavy_work.lock` is acquired only around each heavy collection
+stage and by the tape builder itself. The parent pipeline must never retain the
+partitioned lock while spawning the incremental tape child. If a same-day run
+finishes daily bars, anomaly, global scan, and long-term research but fails at
+the tape or a later publication stage, the scheduler seals those four stage
+receipts and resumes at the tape stage. A missing, stale, cross-event, or
+membership-mismatched receipt fails closed and permits no partial resume.
+
 1. Create `tmp/linux_autotrade.paused`.
 2. Set short-term and long-term live flags off.
 3. Run the external credential verifier and back up owner-only environment
@@ -634,6 +644,25 @@ Every morning-pipeline stage records `started_at`, `finished_at`,
 `duration_seconds`, and `exit_code` in `tmp/linux_pipeline.last.json`. This is
 the capacity baseline for increasing the universe or replay window; weekly
 weight research keeps its separate per-combination timing artifact.
+
+The partitioned daily tape is append-first. Previously sealed rows remain the
+point-in-time record. If the daily-cache prefix changes, the append is allowed
+only when the prior-session boundary differs solely in volume-derived
+`vol_ratio`/quality/total scores, or when one symbol has one exact positive
+OHLC scale across every retained session. The latter rebases only OHLC,
+stop-loss, and target prices to prevent a false split return. Non-uniform price
+changes, other score-axis changes, missing coverage, and calendar jumps fail
+closed. The receipt binds every accepted partition drift and price scale.
+A historical volume correction may cross a pattern-volume threshold. It is
+accepted only when `vol_ratio` changed and every retained OHLC row remains
+identical; the prior point-in-time score stays sealed and the receipt records
+the affected codes.
+Every live tape bootstrap or increment validates the complete latest-scan
+membership and inherits its timezone-aware `scanned_at`. An execution-time
+timestamp is never substituted for the source snapshot timestamp.
+Post-collection resume evidence is valid for at most 12 elapsed hours. This
+allows a sealed post-close run to finish after KST midnight without weakening
+the stale-evidence boundary; future-dated and older receipts fail closed.
 
 ## Verification
 

@@ -16,11 +16,13 @@ import json
 import math
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -61,6 +63,209 @@ _WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
 _WEIGHT_GRID_CACHE_NAME = "public_shortterm_weight_grid_3m.json"
 _WEIGHT_GRID_PROGRESS_NAME = "public_shortterm_weight_grid_3m.progress.json"
 _WEIGHT_GRID_INTERNAL_SOURCE = "cache:public_shortterm_weight_grid_3m"
+_PUBLIC_PRICE_CHANGE_MIN_PCT = -100.0
+_PUBLIC_PRICE_CHANGE_MAX_PCT = 1000.0
+_STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
+_STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-v1"
+_STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
+
+
+def _sanitize_public_anomaly_price_changes(payload: Any) -> Any:
+    """Drop unverified corporate-action price jumps from public anomaly rows."""
+
+    if not isinstance(payload, dict):
+        return payload
+    for section in ("loan_pressure", "short_pressure"):
+        rows = payload.get(section)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            value = row.get("price_change_5d_pct")
+            if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if value < _PUBLIC_PRICE_CHANGE_MIN_PCT or value > _PUBLIC_PRICE_CHANGE_MAX_PCT:
+                row["price_change_5d_pct"] = None
+    return payload
+
+
+def _stock_export_checkpoint_fingerprint(
+    *,
+    scan: dict[str, Any],
+    longterm_summary_path: Path,
+    chart_period: int,
+) -> str:
+    identity = {
+        "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+        "stock_export_contract": _STOCK_EXPORT_CONTRACT_VERSION,
+        "chart_period": int(chart_period),
+        "scan_sha256": hashlib.sha256(
+            json.dumps(scan, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "longterm_summary_sha256": hashlib.sha256(longterm_summary_path.read_bytes()).hexdigest(),
+    }
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _load_matching_stock_checkpoint(
+    *,
+    public_root: Path,
+    current_staging: Path,
+    fingerprint: str,
+) -> Path | None:
+    matches: list[tuple[int, Path]] = []
+    for candidate in public_root.glob(".data-staging-*"):
+        if candidate == current_staging or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        marker = candidate / _STOCK_EXPORT_CHECKPOINT_NAME
+        try:
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if payload != {
+            "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+            "fingerprint": fingerprint,
+        }:
+            continue
+        stocks = candidate / "stocks"
+        if stocks.is_symlink() or not stocks.is_dir():
+            continue
+        matches.append((sum(1 for path in stocks.glob("*.json") if path.is_file() and not path.is_symlink()), candidate))
+    return max(matches, default=(0, None), key=lambda item: item[0])[1]
+
+
+def _reuse_checkpoint_stock_files(
+    *,
+    checkpoint: Path | None,
+    staging: Path,
+    code: str,
+) -> dict[str, Any] | None:
+    if checkpoint is None:
+        return None
+    source_detail = checkpoint / "stocks" / f"{code}.json"
+    source_chart = checkpoint / "stocks" / f"{code}-chart.json"
+    if any(path.is_symlink() or not path.is_file() for path in (source_detail, source_chart)):
+        return None
+    try:
+        detail = json.loads(source_detail.read_text(encoding="utf-8"))
+        chart = json.loads(source_chart.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(detail, dict) or str(detail.get("code") or "") != code:
+        return None
+    if not isinstance(chart, dict) or str(chart.get("code") or "") != code:
+        return None
+    detail_path = staging / "stocks" / source_detail.name
+    chart_path = staging / "stocks" / source_chart.name
+    detail_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source_detail, detail_path)
+    shutil.copyfile(source_chart, chart_path)
+    detail_descriptor = _artifact_descriptor(detail_path, public_path=f"data/stocks/{code}.json")
+    chart_descriptor = _artifact_descriptor(chart_path, public_path=f"data/stocks/{code}-chart.json")
+    return {
+        "code": code,
+        "detail": detail_descriptor["path"],
+        "detail_bytes": detail_descriptor["bytes"],
+        "detail_sha256": detail_descriptor["sha256"],
+        "chart": chart_descriptor["path"],
+        "chart_bytes": chart_descriptor["bytes"],
+        "chart_sha256": chart_descriptor["sha256"],
+        "_detail_source": "reused_existing",
+    }
+
+
+def _remove_matching_stock_checkpoints(*, public_root: Path, fingerprint: str, keep: Path | None = None) -> None:
+    for candidate in public_root.glob(".data-staging-*"):
+        if candidate == keep or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        marker = candidate / _STOCK_EXPORT_CHECKPOINT_NAME
+        try:
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if payload == {
+            "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+            "fingerprint": fingerprint,
+        }:
+            shutil.rmtree(candidate, ignore_errors=True)
+
+
+def _summarize_partitioned_feature_tape(
+    *,
+    project_root: Path,
+    staged_data_root: Path,
+    descriptor_path: Path,
+    query: dict[str, Any],
+    timeout: int,
+) -> dict[str, Any]:
+    public_web = project_root / "public-web"
+    compiler = public_web / "node_modules" / "typescript" / "bin" / "tsc"
+    runner = project_root / "scripts" / "summarize_public_partitioned_feature_tape.mjs"
+    if not compiler.is_file() or not runner.is_file():
+        raise RuntimeError("partitioned simulation runtime compiler is unavailable")
+    temp_root = project_root / "tmp"
+    temp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="partitioned-summary-", dir=temp_root) as raw:
+        output = Path(raw)
+        compiled = subprocess.run(
+            [
+                "node",
+                str(compiler),
+                "-p",
+                str(public_web / "tsconfig.json"),
+                "--noEmit",
+                "false",
+                "--outDir",
+                str(output),
+            ],
+            cwd=public_web,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=max(120, min(timeout, 600)),
+        )
+        if compiled.returncode != 0:
+            raise RuntimeError(
+                "partitioned simulation TypeScript compile failed: "
+                + (compiled.stderr or compiled.stdout)[-2_000:]
+            )
+        loader = next(output.rglob("staticFeatureTapeSet.js"), None)
+        engine = next(output.rglob("shorttermSimulationStreamingEngine.js"), None)
+        if loader is None or engine is None:
+            raise RuntimeError("partitioned simulation compiled modules are missing")
+        completed = subprocess.run(
+            [
+                "node",
+                str(runner),
+                loader.as_uri(),
+                engine.as_uri(),
+                str(staged_data_root),
+                str(descriptor_path),
+            ],
+            cwd=project_root,
+            input=json.dumps(query, ensure_ascii=False),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=max(120, min(timeout, 1800)),
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(
+                "partitioned simulation summary failed: "
+                + (completed.stderr or completed.stdout)[-2_000:]
+            )
+        try:
+            summary = json.loads(completed.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("partitioned simulation summary is invalid JSON") from exc
+        if not isinstance(summary, dict) or not isinstance(summary.get("models"), dict):
+            raise RuntimeError("partitioned simulation summary contract is invalid")
+        return summary
 
 
 def _simulation_replay_cache_path(project_root: Path) -> Path:
@@ -976,6 +1181,85 @@ def _artifact_descriptor(path: Path, *, public_path: str) -> dict[str, Any]:
     }
 
 
+def _copy_partitioned_simulation_set(
+    *,
+    project_root: Path,
+    staging: Path,
+    expected_codes: set[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    descriptor_path = project_root / "cache" / "public_feature_tape_set_descriptor.json"
+    try:
+        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("partitioned public simulation descriptor is missing") from exc
+    if not isinstance(descriptor, dict):
+        raise RuntimeError("partitioned public simulation descriptor is invalid")
+    body = dict(descriptor)
+    descriptor_id = str(body.pop("descriptor_id", ""))
+    encoded = json.dumps(
+        body,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    membership = hashlib.sha256(
+        "\n".join(sorted(expected_codes)).encode("ascii")
+    ).hexdigest()
+    objects = body.get("objects")
+    if (
+        descriptor_id != hashlib.sha256(encoded).hexdigest()
+        or body.get("schema_version") != "public-shortterm-feature-tape-set-v1"
+        or body.get("delivery") != "pages-feature-tape-set-v1"
+        or body.get("public_simulation_only") is not True
+        or body.get("orders_authorized") is not False
+        or int(body.get("universe_count") or 0) != len(expected_codes)
+        or body.get("membership_fingerprint") != membership
+        or body.get("partition_semantics")
+        != "storage_only_global_session_reducer_required"
+        or not isinstance(objects, list)
+        or not objects
+    ):
+        raise RuntimeError("partitioned public simulation descriptor identity mismatch")
+    public_data_root = project_root / "public-web" / "public" / "data"
+    copied: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in objects:
+        if not isinstance(raw, dict):
+            raise RuntimeError("partitioned public simulation object is invalid")
+        path = str(raw.get("path") or "")
+        parts = PurePosixPath(path)
+        if (
+            parts.is_absolute()
+            or ".." in parts.parts
+            or len(parts.parts) < 4
+            or parts.parts[0] != "data"
+            or parts.parts[1] != "simulation"
+            or parts.parts[2] != "feature-tape-sets"
+            or parts.parts[3] != body.get("set_id")
+            or path in seen
+        ):
+            raise RuntimeError("partitioned public simulation object path is unsafe")
+        seen.add(path)
+        relative = Path(*parts.parts[1:])
+        source = public_data_root / relative
+        target = staging / relative
+        if not source.is_file() or source.is_symlink():
+            raise RuntimeError("partitioned public simulation object is missing")
+        observed = _artifact_descriptor(source, public_path=path)
+        if (
+            observed["bytes"] != int(raw.get("bytes") or -1)
+            or observed["sha256"] != raw.get("sha256")
+        ):
+            raise RuntimeError("partitioned public simulation object hash mismatch")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        copied.append({"path": path, "output": path, **observed})
+    if copied[0]["path"] != objects[0].get("path") or not copied[0]["path"].endswith("/manifest.json"):
+        raise RuntimeError("partitioned public simulation manifest object is missing")
+    return descriptor, copied
+
+
 def _unwrap(payload: Any, endpoint: str) -> Any:
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise RuntimeError(f"public API returned failure for {endpoint}: {payload.get('message') or payload.get('error')}")
@@ -1057,6 +1341,9 @@ def export_bundle(
     backup = data_root.parent / f".data-backup-{uuid.uuid4().hex}"
     staging.mkdir(parents=True, exist_ok=False)
     swapped = False
+    retain_staging = False
+    checkpoint_fingerprint: str | None = None
+    checkpoint_source: Path | None = None
     try:
         health = _fetch_json(api_base, "/health", timeout)
         if isinstance(health, dict) and health.get("ok") is False:
@@ -1135,7 +1422,54 @@ def export_bundle(
                 "quality_weight": selected_weights["quality"],
             }
         )
-        simulation_summary = _fetch_json(api_base, simulation_endpoint, max(timeout, 1800))
+        replay_descriptor: dict[str, Any] | None = None
+        feature_tape_set_descriptor: dict[str, Any] | None = None
+        simulation_source_meta: dict[str, Any] | None = None
+        if expected_stock_count > 1_000:
+            feature_tape_set_descriptor, feature_exports = _copy_partitioned_simulation_set(
+                project_root=project_root,
+                staging=staging,
+                expected_codes=expected_universe_codes,
+            )
+            exported.extend(feature_exports)
+            set_manifest_public_path = str(
+                feature_tape_set_descriptor["objects"][0]["path"]
+            )
+            set_manifest_relative = PurePosixPath(set_manifest_public_path)
+            set_manifest = json.loads(
+                (staging / Path(*set_manifest_relative.parts[1:])).read_text(
+                    encoding="utf-8"
+                )
+            )
+            simulation_source_meta = set_manifest.get("global_simulation_meta")
+            if not isinstance(simulation_source_meta, dict):
+                raise RuntimeError(
+                    "partitioned public simulation metadata is missing"
+                )
+            simulation_summary = _summarize_partitioned_feature_tape(
+                project_root=project_root,
+                staged_data_root=staging,
+                descriptor_path=project_root / "cache" / "public_feature_tape_set_descriptor.json",
+                query={
+                    "window": "1m",
+                    "industry": "all",
+                    "top_n": 5,
+                    "min_total_score": 55,
+                    "score_preset": "custom",
+                    "score_weights": {
+                        "rs": selected_weights["rs"],
+                        "chart": selected_weights["pattern"],
+                        "quality": selected_weights["quality"],
+                    },
+                },
+                timeout=max(timeout, 1800),
+            )
+        else:
+            simulation_summary = _fetch_json(
+                api_base,
+                simulation_endpoint,
+                max(timeout, 1800),
+            )
         _json_write(staging / "shortterm-simulation-summary.json", simulation_summary)
         exported.append(
             {
@@ -1144,64 +1478,68 @@ def export_bundle(
                 "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
             }
         )
-        replay_loader = simulation_replay_loader or (
-            lambda: _load_internal_simulation_replay_base(project_root)
-        )
-        simulation_replay = replay_loader()
-        if not isinstance(simulation_replay, dict):
-            raise RuntimeError("public simulation replay base is missing")
-        replay_meta = simulation_replay.get("meta")
-        replay_base_id = str(simulation_replay.get("base_id") or "")
-        if (
-            int(simulation_replay.get("schema_version") or 0) != 5
-            or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
-            or not isinstance(replay_meta, dict)
-        ):
-            raise RuntimeError("public simulation replay base contract is invalid")
-        replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
-        replay_path, replay_delivery = _write_simulation_replay_artifact(
-            staging=staging,
-            replay_relative=replay_relative,
-            payload=simulation_replay,
-        )
-        replay_descriptor = _artifact_descriptor(
-            replay_path,
-            public_path=f"data/{replay_path.relative_to(staging).as_posix()}",
-        )
-        replay_descriptor.update(
-            {
-                "schema_version": simulation_replay["schema_version"],
-                "base_id": replay_base_id,
-                "membership_fingerprint": replay_meta.get("membership_fingerprint"),
-                "universe_count": replay_meta.get("universe_count"),
-                "snapshot_scanned_at": replay_meta.get("snapshot_scanned_at"),
-                "replay_count": len(simulation_replay.get("replays") or []),
-                "rs_component_row_count": replay_meta.get("rs_component_row_count"),
-                "rs_component_coverage_ratio": replay_meta.get("rs_component_coverage_ratio"),
-                "replay_row_count": sum(
-                    len(item.get("rows") or [])
-                    for item in simulation_replay.get("replays") or []
-                    if isinstance(item, dict)
-                ),
-                "anomaly_history_row_count": sum(
-                    len(item.get("rows") or [])
-                    for item in simulation_replay.get("anomaly_history") or []
-                    if isinstance(item, dict)
-                ),
-                **replay_delivery,
-            }
-        )
-        exported.append(
-            {
-                "path": _SIMULATION_REPLAY_INTERNAL_SOURCE,
-                "output": replay_descriptor["path"],
-                "bytes": replay_descriptor["bytes"],
-                "sha256": replay_descriptor["sha256"],
-            }
-        )
+        if expected_stock_count <= 1_000:
+            replay_loader = simulation_replay_loader or (
+                lambda: _load_internal_simulation_replay_base(project_root)
+            )
+            simulation_replay = replay_loader()
+            if not isinstance(simulation_replay, dict):
+                raise RuntimeError("public simulation replay base is missing")
+            replay_meta = simulation_replay.get("meta")
+            replay_base_id = str(simulation_replay.get("base_id") or "")
+            if (
+                int(simulation_replay.get("schema_version") or 0) != 5
+                or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
+                or not isinstance(replay_meta, dict)
+            ):
+                raise RuntimeError("public simulation replay base contract is invalid")
+            simulation_source_meta = replay_meta
+            replay_relative = f"simulation/shortterm-replay-{replay_base_id[:16]}.json"
+            replay_path, replay_delivery = _write_simulation_replay_artifact(
+                staging=staging,
+                replay_relative=replay_relative,
+                payload=simulation_replay,
+            )
+            replay_descriptor = _artifact_descriptor(
+                replay_path,
+                public_path=f"data/{replay_path.relative_to(staging).as_posix()}",
+            )
+            replay_descriptor.update(
+                {
+                    "schema_version": simulation_replay["schema_version"],
+                    "base_id": replay_base_id,
+                    "membership_fingerprint": replay_meta.get("membership_fingerprint"),
+                    "universe_count": replay_meta.get("universe_count"),
+                    "snapshot_scanned_at": replay_meta.get("snapshot_scanned_at"),
+                    "replay_count": len(simulation_replay.get("replays") or []),
+                    "rs_component_row_count": replay_meta.get("rs_component_row_count"),
+                    "rs_component_coverage_ratio": replay_meta.get("rs_component_coverage_ratio"),
+                    "replay_row_count": sum(
+                        len(item.get("rows") or [])
+                        for item in simulation_replay.get("replays") or []
+                        if isinstance(item, dict)
+                    ),
+                    "anomaly_history_row_count": sum(
+                        len(item.get("rows") or [])
+                        for item in simulation_replay.get("anomaly_history") or []
+                        if isinstance(item, dict)
+                    ),
+                    **replay_delivery,
+                }
+            )
+            exported.append(
+                {
+                    "path": _SIMULATION_REPLAY_INTERNAL_SOURCE,
+                    "output": replay_descriptor["path"],
+                    "bytes": replay_descriptor["bytes"],
+                    "sha256": replay_descriptor["sha256"],
+                }
+            )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         for endpoint, filename in endpoint_files.items():
             payload = _fetch_json(api_base, endpoint, timeout)
+            if endpoint == "/api/anomaly/summary":
+                payload = _sanitize_public_anomaly_price_changes(payload)
             if endpoint == "/api/longterm/summary":
                 longterm_metrics = _merge_research_metrics(project_root, payload)
             _json_write(staging / filename, payload)
@@ -1211,6 +1549,8 @@ def export_bundle(
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
         if not isinstance(simulation_summary_meta, dict):
             raise RuntimeError("public simulation summary metadata is missing")
+        if not isinstance(simulation_source_meta, dict):
+            raise RuntimeError("public simulation source metadata is missing")
         for field in (
             "base_id",
             "membership_fingerprint",
@@ -1222,7 +1562,7 @@ def export_bundle(
             "anomaly_scoring_version",
             "anomaly_history_row_count",
         ):
-            if replay_meta.get(field) != simulation_summary_meta.get(field):
+            if simulation_source_meta.get(field) != simulation_summary_meta.get(field):
                 raise RuntimeError(
                     f"public simulation replay/summary metadata differ: {field}"
                 )
@@ -1244,11 +1584,48 @@ def export_bundle(
             raise RuntimeError(
                 f"stock detail limit cannot cover the common universe: limit={stock_detail_limit} rows={len(rows)}"
             )
+        checkpoint_fingerprint = _stock_export_checkpoint_fingerprint(
+            scan=scan,
+            longterm_summary_path=staging / "longterm-summary.json",
+            chart_period=chart_period,
+        )
+        checkpoint_source = _load_matching_stock_checkpoint(
+            public_root=data_root.parent,
+            current_staging=staging,
+            fingerprint=checkpoint_fingerprint,
+        )
+        if checkpoint_source is not None:
+            print(
+                json.dumps(
+                    {
+                        "progress": True,
+                        "stage": "stock_static_export_checkpoint",
+                        "source": str(checkpoint_source),
+                        "available_files": sum(1 for path in (checkpoint_source / "stocks").glob("*.json") if path.is_file()),
+                    },
+                    ensure_ascii=False,
+                ),
+                flush=True,
+            )
+        _json_write(
+            staging / _STOCK_EXPORT_CHECKPOINT_NAME,
+            {
+                "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
+                "fingerprint": checkpoint_fingerprint,
+            },
+        )
 
         def export_stock(index: int, row: Any) -> tuple[int, dict[str, Any]]:
             code = str(row.get("code") or "").strip() if isinstance(row, dict) else ""
             if not code.isdigit() or len(code) != 6:
                 raise RuntimeError(f"invalid scanner code at row {index}: {code!r}")
+            checkpoint_export = _reuse_checkpoint_stock_files(
+                checkpoint=checkpoint_source,
+                staging=staging,
+                code=code,
+            )
+            if checkpoint_export is not None:
+                return index, checkpoint_export
             detail = _reuse_existing_public_detail(data_root / "stocks" / f"{code}.json", row)
             detail_source = "reused_existing"
             if detail is None:
@@ -1338,10 +1715,17 @@ def export_bundle(
                 ("longterm-evidence.json", "data/longterm-evidence.json"),
             )
         }
-        artifact_hashes[replay_descriptor["path"]] = {
-            key: replay_descriptor[key]
-            for key in ("path", "bytes", "sha256")
-        }
+        if replay_descriptor is not None:
+            artifact_hashes[replay_descriptor["path"]] = {
+                key: replay_descriptor[key]
+                for key in ("path", "bytes", "sha256")
+            }
+        if feature_tape_set_descriptor is not None:
+            for row in feature_tape_set_descriptor["objects"]:
+                artifact_hashes[row["path"]] = {
+                    key: row[key]
+                    for key in ("path", "bytes", "sha256")
+                }
         manifest = {
             "schema_version": 2,
             "common_universe_id": "public_scan_common_equity_v1",
@@ -1367,7 +1751,13 @@ def export_bundle(
                 "score_weights": simulation_summary.get("filters", {}).get("score_weights"),
             },
             "candidate_weight_policy": candidate_weight_policy,
-            "simulation_replay": replay_descriptor,
+            **(
+                {"simulation_replay": replay_descriptor}
+                if replay_descriptor is not None
+                else {
+                    "simulation_feature_tape_set": feature_tape_set_descriptor,
+                }
+            ),
             "artifact_hashes": artifact_hashes,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
@@ -1480,6 +1870,7 @@ def export_bundle(
             expected_longterm_count=expected_longterm_count,
             min_longterm_return_coverage=max(1, expected_longterm_count - 10),
         )
+        (staging / _STOCK_EXPORT_CHECKPOINT_NAME).unlink(missing_ok=True)
 
         swap_mode = "atomic_directory_rename"
         try:
@@ -1555,8 +1946,22 @@ def export_bundle(
             except OSError:
                 # Keep the backup for manual recovery if cleanup is blocked.
                 pass
+        if checkpoint_fingerprint is not None:
+            _remove_matching_stock_checkpoints(
+                public_root=data_root.parent,
+                fingerprint=checkpoint_fingerprint,
+            )
         return {"ok": True, "quality": quality, "manifest": manifest, "swap_mode": swap_mode}
     except Exception:
+        marker = staging / _STOCK_EXPORT_CHECKPOINT_NAME
+        stocks = staging / "stocks"
+        retain_staging = marker.is_file() and stocks.is_dir() and any(stocks.glob("*.json"))
+        if retain_staging and checkpoint_fingerprint is not None:
+            _remove_matching_stock_checkpoints(
+                public_root=data_root.parent,
+                fingerprint=checkpoint_fingerprint,
+                keep=staging,
+            )
         if swapped and backup.exists() and data_root.exists():
             failed_new = data_root.parent / f".data-failed-{uuid.uuid4().hex}"
             data_root.rename(failed_new)
@@ -1566,7 +1971,7 @@ def export_bundle(
             backup.rename(data_root)
         raise
     finally:
-        if staging.exists():
+        if staging.exists() and not retain_staging:
             shutil.rmtree(staging, ignore_errors=True)
         if backup.exists() and data_root.exists():
             shutil.rmtree(backup, ignore_errors=True)

@@ -32,6 +32,7 @@ from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import (
     TRADABLE_CORE_REFERENCE_PATH,
     load_tradable_core_reference_codes,
+    resolve_tradable_core_reference_path,
 )
 
 
@@ -351,9 +352,11 @@ def collect_shadow_universe(
     krx_rows = parse_kind_company_list(kind_raw)
     legacy = _load_legacy_evidence()
     legacy_codes = set(str(value) for value in legacy["codes"])
-    active_codes = set(load_tradable_core_reference_codes())
+    active_codes = set(
+        load_tradable_core_reference_codes(resolve_tradable_core_reference_path())
+    )
     active_evidence = build_pinned_active_common_equity_evidence(
-        codes=active_codes,
+        codes=load_tradable_core_reference_codes(TRADABLE_CORE_REFERENCE_PATH),
         source_bytes=TRADABLE_CORE_REFERENCE_PATH.read_bytes(),
     )
     kiwoom_codes = {str(row["code"]) for row in kiwoom_rows}

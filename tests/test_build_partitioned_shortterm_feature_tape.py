@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import shutil
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 import pytest
+import domains.universe.active_universe as active_universe_module
+import scripts.build_partitioned_shortterm_feature_tape as partitioned_builder_module
 
 from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
@@ -13,6 +19,10 @@ from domains.recommendation.shortterm_feature_tape_set import (
 )
 from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
+from domains.universe.active_universe import (
+    build_active_universe_candidate,
+    materialize_active_universe,
+)
 from domains.universe.shadow_universe import (
     EXCLUSION_FLAGS,
     OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
@@ -24,6 +34,14 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     build_partitioned_shortterm_feature_tape,
     partition_symbol_metadata_by_group,
 )
+from scripts.package_public_feature_tape_set import package_public_feature_tape_set
+from scripts.export_public_pages_static_snapshots import (
+    _summarize_partitioned_feature_tape,
+)
+from scripts.prepare_live_partitioned_feature_tape import (
+    prepare_live_partitioned_feature_tape,
+)
+from scripts.verify_public_data_quality import _validate_simulation_feature_tape_set
 
 
 def _canonical_hash(value: object) -> str:
@@ -51,7 +69,7 @@ def _source(provider: str, rows: list[dict], *, as_of: str) -> dict:
     }
 
 
-def _shadow() -> dict:
+def _shadow(selection_session: str = "20260807") -> dict:
     kiwoom: list[dict] = []
     krx: list[dict] = []
     history: list[dict] = []
@@ -71,7 +89,7 @@ def _shadow() -> dict:
         history.append(
             {
                 "code": code,
-                "latest_session": "20260807",
+                "latest_session": selection_session,
                 "completed_session_count": 252,
                 "average_trading_value_20d": index * 100,
                 "median_trading_value_20d": index * 90,
@@ -85,8 +103,8 @@ def _shadow() -> dict:
         active_codes=[],
         kiwoom_source=_source("kiwoom", kiwoom, as_of="20260810"),
         krx_source=_source("krx", krx, as_of="20260810"),
-        history_source=_source("kiwoom_daily", history, as_of="20260807"),
-        selection_session="20260807",
+        history_source=_source("kiwoom_daily", history, as_of=selection_session),
+        selection_session=selection_session,
         target_count=4,
     )
 
@@ -105,6 +123,34 @@ def _write_daily(cache_root: Path, code: str) -> None:
             "volume": [100_000 + index for index in range(len(sessions))],
         }
     ).to_pickle(cache_root / f"{code}.pkl")
+
+
+def _append_daily_session(cache_root: Path, code: str, session: str) -> None:
+    path = cache_root / f"{code}.pkl"
+    frame = pd.read_pickle(path)
+    latest = frame.iloc[-1].copy()
+    latest["date"] = session
+    latest["open"] = float(latest["open"]) * 1.001
+    latest["high"] = float(latest["high"]) * 1.001
+    latest["low"] = float(latest["low"]) * 1.001
+    latest["close"] = float(latest["close"]) * 1.001
+    latest["volume"] = float(latest["volume"]) + 1.0
+    pd.concat([frame, latest.to_frame().T], ignore_index=True).to_pickle(path)
+
+
+def _write_latest_scan(cache_root: Path, codes: list[str]) -> str:
+    scanned_at = "2026-08-10T16:20:00+09:00"
+    (cache_root / "latest_scan.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "scanned_at": scanned_at,
+                "items": [{"code": code} for code in reversed(codes)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return scanned_at
 
 
 def _profile() -> dict:
@@ -209,6 +255,68 @@ def test_partitioned_builder_is_create_only_and_requires_exact_daily_inventory(
     assert not lock_path.exists()
 
 
+def test_partitioned_builder_failure_leaves_no_partial_destination(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shadow = _shadow()
+    cache_root = tmp_path / "daily"
+    cache_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(cache_root, code)
+    destination = tmp_path / "result"
+    orphan = tmp_path / ".t-deadbeef"
+    orphan.mkdir()
+    (orphan / "partial.bin").write_bytes(b"partial")
+
+    def fail_child(**_kwargs):
+        raise RuntimeError("synthetic child failure")
+
+    monkeypatch.setattr(
+        partitioned_builder_module,
+        "_write_and_verify_child_tape",
+        fail_child,
+    )
+    with pytest.raises(RuntimeError, match="synthetic child failure"):
+        build_partitioned_shortterm_feature_tape(
+            shadow_payload=shadow,
+            metadata_references=[[]],
+            daily_cache_root=cache_root,
+            destination=destination,
+            selected_profile=_profile(),
+            partition_limit=2,
+        )
+
+    assert not destination.exists()
+    assert not destination.with_name(f".{destination.name}.create.lock").exists()
+    assert not list(tmp_path.glob(".t-*"))
+
+
+def test_partitioned_builder_uses_the_shared_heavy_operation_lock(
+    tmp_path: Path,
+) -> None:
+    shadow = _shadow()
+    cache_root = tmp_path / "daily"
+    cache_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(cache_root, code)
+    lock_path = tmp_path / "partitioned_heavy_work.lock"
+    held = partitioned_builder_module._acquire_heavy_operation_lock(lock_path)
+    try:
+        with pytest.raises(ValueError, match="heavy operation lock is already held"):
+            build_partitioned_shortterm_feature_tape(
+                shadow_payload=shadow,
+                metadata_references=[[]],
+                daily_cache_root=cache_root,
+                destination=tmp_path / "result",
+                selected_profile=_profile(),
+                partition_limit=2,
+                heavy_operation_lock_path=lock_path,
+            )
+    finally:
+        partitioned_builder_module._release_heavy_operation_lock(held)
+
+
 def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
     metadata = [
         {
@@ -230,3 +338,771 @@ def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
         for row in rows:
             previous = group_to_partition.setdefault(row["group_key"], partition_index)
             assert previous == partition_index
+
+
+def test_live_preparation_packages_one_global_set_without_order_authority(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-partitioned-simulation",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = tmp_path / "active-universe"
+    materialize_active_universe(
+        candidate,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    expected_scan_timestamp = _write_latest_scan(tmp_path, shadow["codes"])
+    daily_root = tmp_path / "daily"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+
+    descriptor_path = tmp_path / "cache" / "descriptor.json"
+    with pytest.raises(ValueError, match="incremental predecessor is unavailable"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    with pytest.raises(ValueError, match="expensive full build is not confirmed"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            build_policy="bootstrap",
+            confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        )
+    with pytest.raises(ValueError, match="bootstrap confirmation mismatch"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            build_policy="bootstrap",
+            confirmed_active_universe_artifact_id="wrong-artifact",
+            confirmed_expensive_full_build=True,
+        )
+    result = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+
+    assert result["universe_count"] == 4
+    assert result["partition_count"] == 2
+    assert result["orders_authorized"] is False
+    assert (
+        read_feature_tape_set_manifest(Path(result["tape_root"]) / "manifest.json")[
+            "global_simulation_meta"
+        ]["snapshot_scanned_at"]
+        == expected_scan_timestamp
+    )
+    assert descriptor["universe_count"] == 4
+    assert descriptor["membership_fingerprint"] == candidate["membership_fingerprint"]
+    assert descriptor["source_shadow_artifact_fingerprint"] == shadow["artifact_fingerprint"]
+    assert descriptor["partition_semantics"] == "storage_only_global_session_reducer_required"
+    assert descriptor["orders_authorized"] is False
+    assert len(descriptor["objects"]) > 2
+    assert result["build_policy"] == "bootstrap"
+    first_public_path = Path(descriptor["objects"][0]["path"])
+    assert first_public_path.parts[0] == "data"
+    assert (tmp_path / "p" / Path(*first_public_path.parts[1:])).is_file()
+
+    quality = _validate_simulation_feature_tape_set(
+        tmp_path / "p",
+        {"simulation_feature_tape_set": descriptor},
+        {
+            "meta": {
+                "universe_count": 4,
+                "membership_fingerprint": candidate["membership_fingerprint"],
+            }
+        },
+        expected_codes=set(shadow["codes"]),
+    )
+    assert quality["symbol_count"] == 4
+    assert quality["partition_count"] == 2
+
+    repeated = package_public_feature_tape_set(
+        source_root=Path(result["tape_root"]),
+        public_data_root=tmp_path / "p",
+        active_universe_path=active_root / "current.json",
+        descriptor_path=descriptor_path,
+    )
+    assert repeated == descriptor
+
+    # The shared cache may retain inactive historical symbols.  They are not
+    # part of the sealed active membership and must be ignored; every active
+    # symbol remains mandatory.
+    _write_daily(daily_root, "999999")
+    reused = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused["built"] is False
+    assert reused["build_policy"] == "incremental"
+    assert reused["incremented"] is False
+    missing_path = daily_root / f"{shadow['codes'][0]}.pkl"
+    missing_backup = daily_root / f"{shadow['codes'][0]}.missing"
+    missing_path.rename(missing_backup)
+    with pytest.raises(ValueError, match="daily cache inventory mismatch"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    missing_backup.rename(missing_path)
+
+    # One old generation without the new source-prefix seal may be migrated
+    # only when the operator confirms that exact predecessor set ID.  The
+    # unattended morning command never carries this confirmation.
+    previous_receipt_path = Path(result["tape_root"]) / RECEIPT_FILENAME
+    previous_receipt = json.loads(previous_receipt_path.read_text(encoding="utf-8"))
+    previous_receipt.pop("daily_partition_prefix_fingerprints")
+    previous_receipt.pop("receipt_id")
+    previous_receipt["receipt_id"] = _canonical_hash(previous_receipt)
+    previous_receipt_path.write_text(
+        json.dumps(
+            previous_receipt,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    with pytest.raises(ValueError, match="exact set confirmation is required"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    incremented = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        confirmed_unsealed_previous_set_id=result["set_id"],
+    )
+    assert incremented["incremented"] is True
+    assert incremented["built"] is False
+    assert incremented["tape_as_of_session"] == "20260810"
+    assert incremented["set_id"] != result["set_id"]
+    incremental_receipt = json.loads(
+        (Path(incremented["tape_root"]) / RECEIPT_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert incremental_receipt["previous_source_lineage_verified"] is False
+    assert incremental_receipt["operator_confirmed_unsealed_previous"] is True
+
+    (daily_root / "999999.pkl").unlink()
+    full_new_root = tmp_path / "full-new"
+    new_shadow = _shadow("20260810")
+    build_partitioned_shortterm_feature_tape(
+        shadow_payload=new_shadow,
+        metadata_references=[candidate["rows"]],
+        daily_cache_root=daily_root,
+        destination=full_new_root,
+        selected_profile=_profile(),
+        partition_limit=2,
+    )
+    incremental_rows = list(
+        iter_feature_tape_set_rows(Path(incremented["tape_root"]) / "manifest.json")
+    )
+    full_rows = list(iter_feature_tape_set_rows(full_new_root / "manifest.json"))
+    assert incremental_rows == full_rows
+
+    repeated_increment = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert repeated_increment["incremented"] is False
+    assert repeated_increment["set_id"] == incremented["set_id"]
+
+    reapproved = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-partitioned-simulation-reapproved",
+        approved_at=datetime(2026, 8, 11, 3, 0, tzinfo=timezone.utc),
+    )
+    materialize_active_universe(
+        reapproved,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    reused_after_reapproval = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused_after_reapproval["built"] is False
+    assert reused_after_reapproval["active_universe_artifact_id"] == reapproved["artifact_id"]
+    assert reused_after_reapproval["tape_source_active_universe_artifact_id"] == candidate["artifact_id"]
+
+    changed_metadata = [dict(row) for row in metadata]
+    changed_metadata[0]["group_key"] = "changed-group"
+    changed = build_active_universe_candidate(
+        shadow,
+        metadata_references=[changed_metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-partitioned-simulation-metadata-change",
+        approved_at=datetime(2026, 8, 11, 4, 0, tzinfo=timezone.utc),
+    )
+    materialize_active_universe(
+        changed,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    with pytest.raises(ValueError, match="incremental predecessor is unavailable"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+
+    # Restore the compatible active membership and prove that a non-uniform
+    # predecessor-session price mutation and a two-session jump both fail
+    # before publishing a new generation directory.
+    materialize_active_universe(
+        candidate,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260811")
+    changed_path = daily_root / f"{shadow['codes'][0]}.pkl"
+    original_frame = pd.read_pickle(changed_path)
+    changed_frame = original_frame.copy()
+    predecessor_index = changed_frame.index[
+        changed_frame["date"].astype(str) == "20260810"
+    ][0]
+    changed_frame.loc[predecessor_index, "close"] = (
+        float(changed_frame.loc[predecessor_index, "close"]) + 1.0
+    )
+    changed_frame.to_pickle(changed_path)
+    with pytest.raises(ValueError, match="price scale is not uniform"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260811").exists()
+    original_frame.to_pickle(changed_path)
+
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260812")
+    with pytest.raises(ValueError, match="not exactly one appended session"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=tmp_path / "r",
+            public_data_root=tmp_path / "p",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260812").exists()
+
+
+def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    # Keep nested tape temp paths below the Windows legacy MAX_PATH boundary.
+    root = tmp_path.parent / "corp"
+    root.mkdir(exist_ok=True)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-corporate-action-increment",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = root / "active"
+    materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    _write_latest_scan(root, shadow["codes"])
+    daily_root = root / "daily"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    descriptor_path = root / "descriptor.json"
+    built = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    first_increment = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert first_increment["set_id"] != built["set_id"]
+    prior_rows = {
+        (str(row["session"]), str(row["code"])): row
+        for row in iter_feature_tape_set_rows(
+            Path(first_increment["tape_root"]) / "manifest.json"
+        )
+    }
+
+    scaled_code = shadow["codes"][0]
+    scaled_path = daily_root / f"{scaled_code}.pkl"
+    scaled_frame = pd.read_pickle(scaled_path)
+    for field in ("open", "high", "low", "close"):
+        scaled_frame[field] = scaled_frame[field].astype(float) * 2.0
+    scaled_frame.to_pickle(scaled_path)
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260811")
+
+    rebased = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    receipt = json.loads(
+        (Path(rebased["tape_root"]) / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    audits = receipt["daily_prefix_drift_audits"]
+    audit = next(
+        item
+        for item in audits
+        if scaled_code in item["corporate_action_price_scales"]
+    )
+    assert receipt["build_mode"] == "append_one_session_reencode_v2"
+    assert audit["corporate_action_price_scales"] == {scaled_code: 2.0}
+    assert audit["corporate_action_prices_rebased"] is True
+    assert audit["point_in_time_score_rows_preserved"] is True
+    assert partitioned_builder_module._is_allowed_volume_pattern_drift(
+        {"vol_ratio", "quality_score", "total_score", "pattern_score"}
+    )
+    assert not partitioned_builder_module._is_allowed_volume_pattern_drift(
+        {"quality_score", "total_score", "pattern_score"}
+    )
+    assert not partitioned_builder_module._is_allowed_volume_pattern_drift(
+        {"vol_ratio", "pattern_score", "trade_side"}
+    )
+
+    rebased_rows = {
+        (str(row["session"]), str(row["code"])): row
+        for row in iter_feature_tape_set_rows(
+            Path(rebased["tape_root"]) / "manifest.json"
+        )
+    }
+    common_sessions = sorted(
+        session
+        for session, code in prior_rows
+        if code == scaled_code and (session, code) in rebased_rows
+    )
+    assert len(common_sessions) == sum(
+        1 for _, code in prior_rows if code == scaled_code
+    )
+    for session in common_sessions:
+        before = prior_rows[(session, scaled_code)]
+        after = rebased_rows[(session, scaled_code)]
+        for field in ("open", "high", "low", "close", "stop_loss", "target_1"):
+            if before[field] is None:
+                assert after[field] is None
+            else:
+                assert after[field] == pytest.approx(float(before[field]) * 2.0)
+        for field in (
+            "total_score",
+            "pattern_score",
+            "rs_score",
+            "rs_gap",
+            "similarity",
+            "quality_score",
+            "atr",
+            "gap20",
+            "gap60",
+            "vol_ratio",
+        ):
+            assert after[field] == before[field]
+
+    # A uniform but unknown scale still fails closed until it is explicitly
+    # added to the reviewed corporate-action contract.
+    scaled_frame = pd.read_pickle(scaled_path)
+    for field in ("open", "high", "low", "close"):
+        scaled_frame[field] = scaled_frame[field].astype(float) * 3.0
+    scaled_frame.to_pickle(scaled_path)
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260812")
+    with pytest.raises(ValueError, match="price scale is not allowed"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=root / "releases",
+            public_data_root=root / "public",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+
+
+def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Keep nested tape temp paths below the Windows legacy MAX_PATH boundary.
+    root = tmp_path.parent / "adopt"
+    root.mkdir()
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-source-seal-adoption",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = root / "u"
+    materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    _write_latest_scan(root, shadow["codes"])
+    daily_root = root / "d"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    release_root = root / "r"
+    public_root = root / "p"
+    descriptor_path = root / "x.json"
+    built = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    legacy_receipt_path = Path(built["tape_root"]) / RECEIPT_FILENAME
+    legacy_receipt = json.loads(legacy_receipt_path.read_text(encoding="utf-8"))
+    legacy_receipt.pop("daily_partition_prefix_fingerprints")
+    legacy_receipt.pop("receipt_id")
+    legacy_receipt["receipt_id"] = _canonical_hash(legacy_receipt)
+    legacy_receipt_path.write_text(
+        json.dumps(
+            legacy_receipt,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="adoption predecessor is invalid"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=release_root,
+            public_data_root=public_root,
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            build_policy="adopt-unsealed",
+            confirmed_unsealed_previous_set_id="0" * 64,
+        )
+    adopted = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="adopt-unsealed",
+        confirmed_unsealed_previous_set_id=built["set_id"],
+    )
+    adopted_root = Path(adopted["tape_root"])
+    adopted_receipt = json.loads(
+        (adopted_root / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    assert adopted["source_seal_adopted"] is True
+    assert adopted["set_id"] != built["set_id"]
+    assert adopted_root.name == "g-20260807"
+    assert adopted_receipt["build_mode"] == "seal_existing_generation_source_v1"
+    assert len(adopted_receipt["daily_partition_prefix_fingerprints"]) == 2
+    assert "daily_partition_prefix_fingerprints" not in json.loads(
+        legacy_receipt_path.read_text(encoding="utf-8")
+    )
+
+    reused = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused["tape_root"] == str(adopted_root)
+    assert reused["incremented"] is False
+
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    incremented = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    incremental_receipt = json.loads(
+        (Path(incremented["tape_root"]) / RECEIPT_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert incremented["incremented"] is True
+    assert incremental_receipt["previous_source_lineage_verified"] is True
+    assert incremental_receipt["operator_confirmed_unsealed_previous"] is False
+
+
+def test_typescript_loader_merges_packaged_partitions_before_simulation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not shutil.which("node"):
+        pytest.skip("node is unavailable")
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-typescript-partitioned-simulation",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = tmp_path / "a"
+    materialize_active_universe(
+        candidate,
+        active_root=active_root,
+        source_shadow=shadow,
+    )
+    _write_latest_scan(tmp_path, shadow["codes"])
+    daily_root = tmp_path / "d"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    descriptor_path = tmp_path / "c" / "descriptor.json"
+    prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    payloads = {
+        "/data/manifest.json": base64.b64encode(
+            json.dumps({"simulation_feature_tape_set": descriptor}).encode("utf-8")
+        ).decode("ascii")
+    }
+    for row in descriptor["objects"]:
+        relative = Path(row["path"])
+        source = tmp_path / "p" / Path(*relative.parts[1:])
+        payloads[f"/{row['path']}"] = base64.b64encode(source.read_bytes()).decode("ascii")
+
+    public_web = Path(__file__).resolve().parents[1] / "public-web"
+    output = tmp_path / "compiled"
+    compile_result = subprocess.run(
+        [
+            "node",
+            str(public_web / "node_modules" / "typescript" / "bin" / "tsc"),
+            "-p",
+            str(public_web / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=public_web,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
+    loader_path = next(output.rglob("staticFeatureTapeSet.js"))
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const decode = (value) => Uint8Array.from(Buffer.from(value, 'base64'));
+globalThis.fetch = async (request) => {
+  const path = String(request);
+  const payload = input.payloads[path];
+  return payload
+    ? new Response(decode(payload), { status: 200 })
+    : new Response('missing', { status: 404 });
+};
+const api = await import(process.argv[1]);
+const source = await api.fetchStaticShorttermFeatureTapeSet();
+if (!source) throw new Error('source missing');
+const block = await source.provider.readBlock(source.provider.metadata.blocks.length - 1);
+process.stdout.write(JSON.stringify({
+  identity: source.identity,
+  runtimeConnected: source.runtimeConnected,
+  partitionCount: source.provider.partitionCount,
+  universeCount: source.provider.metadata.symbol_meta.length,
+  rowCodes: [...new Set(block.rows.map((row) => row.code))].sort(),
+}));
+"""
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", script, loader_path.as_uri()],
+        cwd=public_web,
+        input=json.dumps({"payloads": payloads}),
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    observed = json.loads(run.stdout)
+    assert observed == {
+        "identity": descriptor["set_id"],
+        "runtimeConnected": False,
+        "partitionCount": 2,
+        "universeCount": 4,
+        "rowCodes": shadow["codes"],
+    }
+    summary = _summarize_partitioned_feature_tape(
+        project_root=Path(__file__).resolve().parents[1],
+        staged_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        query={
+            "window": "1m",
+            "industry": "all",
+            "top_n": 2,
+            "min_total_score": 50,
+            "score_preset": "custom",
+            "score_weights": {"rs": 45, "chart": 35, "quality": 20},
+        },
+        timeout=180,
+    )
+    assert summary["meta"]["universe_count"] == 4
+    assert summary["coverage"]["excluded_symbols"] == 0
+    assert set(summary["models"]) == {
+        "recommendation_lifecycle",
+        "recommendation_plan_guard",
+    }

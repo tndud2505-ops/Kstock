@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +77,49 @@ def _classify_replay_requests(
         "static replay network contract failed: "
         f"expected_r2={expected_r2_urls} r2={r2_requests} pages={pages_requests}"
     )
+
+
+def _classify_feature_tape_set_requests(
+    *,
+    feature_set: dict[str, Any],
+    requests: list[str],
+    require_r2_primary: bool,
+) -> dict[str, Any]:
+    if require_r2_primary:
+        raise RuntimeError("R2 primary is not yet available for the partitioned feature-tape set")
+    objects = feature_set.get("objects")
+    if not isinstance(objects, list) or not objects:
+        raise RuntimeError("feature-tape set object inventory is missing")
+    allowed = {
+        "/" + str(row.get("path") or "")
+        for row in objects
+        if isinstance(row, dict)
+    }
+    observed = [
+        url
+        for url in requests
+        if "/data/simulation/feature-tape-sets/" in url
+    ]
+    observed_paths = [urlsplit(url).path for url in observed]
+    if any(path not in allowed for path in observed_paths):
+        raise RuntimeError("feature-tape set fetched an object outside its sealed inventory")
+    required_manifests = {
+        path for path in allowed if path.endswith("/manifest.json")
+    }
+    if not required_manifests.issubset(set(observed_paths)):
+        raise RuntimeError("feature-tape set did not fetch every sealed manifest")
+    block_requests = [path for path in observed_paths if path.endswith(".bin.gz")]
+    if len(set(block_requests)) < int(feature_set.get("partition_count") or 0):
+        raise RuntimeError("feature-tape set did not fetch one block per partition")
+    if any("/shortterm-replay-" in url for url in requests):
+        raise RuntimeError("partitioned simulation unexpectedly fetched the legacy replay")
+    return {
+        "delivery": "pages-feature-tape-set-v1",
+        "object_request_count": len(observed_paths),
+        "unique_object_request_count": len(set(observed_paths)),
+        "block_request_count": len(block_requests),
+        "pages_replay_request": None,
+    }
 
 
 def _finite(value: Any) -> float | None:
@@ -155,23 +198,25 @@ WORKER_TRACE_SCRIPT = r"""
     const worker = new NativeWorker(...args);
     const nativePostMessage = worker.postMessage.bind(worker);
     worker.postMessage = (message, ...rest) => {
-      if (message?.type === "initialize") {
+      if (message?.type === "initialize" || message?.type === "initialize-preview") {
+        const metadata = message.source?.metadata;
+        const previewCount = metadata?.symbol_meta?.length ?? null;
         window.__kstockHarnessWorkerTrace.push({
           direction: "to",
           id: message.id,
           type: message.type,
           at: performance.now(),
-          baseId: message.source?.base_id,
-          replayCount: message.source?.replay_count ?? null,
-          symbolCount: message.source?.universe_count ?? null,
-          universeCount: message.source?.universe_count ?? null,
+          baseId: message.source?.base_id ?? metadata?.base_id,
+          replayCount: message.source?.replay_count ?? previewCount,
+          symbolCount: message.source?.universe_count ?? previewCount,
+          universeCount: message.source?.universe_count ?? previewCount,
           encoding: message.source?.encoding ?? null,
           artifactEncoding: message.source?.artifact_encoding ?? null,
           transportDecoded: message.source?.transport_decoded ?? null,
           compressedBytes: message.source?.compressed_bytes ?? null,
           uncompressedBytes: message.source?.uncompressed_bytes ?? null,
         });
-      } else if (message?.type === "summarize") {
+      } else if (message?.type === "summarize" || message?.type === "summarize-preview") {
         window.__kstockHarnessWorkerTrace.push({
           direction: "to",
           id: message.id,
@@ -183,18 +228,18 @@ WORKER_TRACE_SCRIPT = r"""
     };
     worker.addEventListener("message", (event) => {
       const message = event.data;
-      if (message?.type === "initialized") {
+      if (message?.type === "initialized" || message?.type === "initialized-preview") {
         window.__kstockHarnessWorkerTrace.push({
           direction: "from",
           id: message.id,
           type: message.type,
           ok: message.ok,
           at: performance.now(),
-          replayCount: message.replayCount ?? null,
+          replayCount: message.replayCount ?? message.symbolCount ?? null,
           symbolCount: message.symbolCount ?? null,
-          universeCount: message.universeCount ?? null,
+          universeCount: message.universeCount ?? message.symbolCount ?? null,
         });
-      } else if (message?.type === "summary") {
+      } else if (message?.type === "summary" || message?.type === "summary-preview") {
         window.__kstockHarnessWorkerTrace.push({
           direction: "from",
           id: message.id,
@@ -265,8 +310,21 @@ def verify_site(
             f"browser harness universe mismatch: manifest={universe_count} scan={len(rows)}"
         )
     replay = manifest.get("simulation_replay")
-    if not isinstance(replay, dict) or int(replay.get("universe_count") or 0) != universe_count:
+    feature_set = manifest.get("simulation_feature_tape_set")
+    partitioned = isinstance(feature_set, dict)
+    if partitioned:
+        if (
+            replay is not None
+            or int(feature_set.get("universe_count") or 0) != universe_count
+            or feature_set.get("orders_authorized") is not False
+        ):
+            raise RuntimeError("manifest feature-tape set does not cover the common universe")
+    elif not isinstance(replay, dict) or int(replay.get("universe_count") or 0) != universe_count:
         raise RuntimeError("manifest simulation replay does not cover the common universe")
+    summarize_type = "summarize-preview" if partitioned else "summarize"
+    summary_type = "summary-preview" if partitioned else "summary"
+    initialize_type = "initialize-preview" if partitioned else "initialize"
+    initialized_type = "initialized-preview" if partitioned else "initialized"
 
     search_row = _choose_search_row(rows)
     rs_row = _choose_rs_row(rows)
@@ -362,7 +420,7 @@ def verify_site(
             title_meta = page.locator(".simulation-v2-title-meta.workspace-context-stamp")
             title_meta.wait_for(state="visible")
             initial_request = _wait_for(
-                lambda: _latest_trace(page, direction="to", message_type="summarize"),
+                lambda: _latest_trace(page, direction="to", message_type=summarize_type),
                 detail="initial simulation Worker request",
                 timeout_seconds=30,
             )
@@ -372,7 +430,7 @@ def verify_site(
                         row
                         for row in reversed(_trace(page))
                         if row.get("direction") == "from"
-                        and row.get("type") == "summary"
+                        and row.get("type") == summary_type
                         and row.get("id") == initial_request.get("id")
                     ),
                     None,
@@ -380,7 +438,7 @@ def verify_site(
                 detail="initial simulation Worker response",
                 timeout_seconds=30,
             )
-            initialize = _latest_trace(page, direction="to", message_type="initialize")
+            initialize = _latest_trace(page, direction="to", message_type=initialize_type)
             if not initialize:
                 raise RuntimeError("simulation Worker was not initialized")
             for field in ("replayCount", "symbolCount", "universeCount"):
@@ -392,7 +450,7 @@ def verify_site(
                         row
                         for row in reversed(_trace(page))
                         if row.get("direction") == "from"
-                        and row.get("type") == "initialized"
+                        and row.get("type") == initialized_type
                         and row.get("id") == initialize.get("id")
                     ),
                     None,
@@ -421,7 +479,7 @@ def verify_site(
 
             top_n_input = page.locator(".simulation-v2-inline-fields label", has_text="TOP N").locator("input")
             initial_summary_request_count = len(
-                [row for row in _trace(page) if row.get("direction") == "to" and row.get("type") == "summarize"]
+                [row for row in _trace(page) if row.get("direction") == "to" and row.get("type") == summarize_type]
             )
             top_n_input.fill("1")
             top_n_input.press("Enter")
@@ -432,10 +490,10 @@ def verify_site(
                         [
                             row
                             for row in _trace(page)
-                            if row.get("direction") == "to" and row.get("type") == "summarize"
+                            if row.get("direction") == "to" and row.get("type") == summarize_type
                         ]
                     ) > initial_summary_request_count
-                    and (latest := _latest_trace(page, direction="to", message_type="summarize"))
+                    and (latest := _latest_trace(page, direction="to", message_type=summarize_type))
                     and int((latest.get("query") or {}).get("top_n") or 0) == 1
                     else None
                 ),
@@ -448,7 +506,7 @@ def verify_site(
                         row
                         for row in reversed(_trace(page))
                         if row.get("direction") == "from"
-                        and row.get("type") == "summary"
+                        and row.get("type") == summary_type
                         and row.get("id") == changed_request.get("id")
                     ),
                     None,
@@ -494,10 +552,18 @@ def verify_site(
             simulation_api_requests = [url for url in requests if "/api/simulation/" in url]
             if simulation_api_requests:
                 raise RuntimeError(f"public simulation unexpectedly called live API: {simulation_api_requests}")
-            checks["static_replay_network_contract"] = _classify_replay_requests(
-                replay=replay,
-                requests=requests,
-                require_r2_primary=require_r2_primary,
+            checks["static_replay_network_contract"] = (
+                _classify_feature_tape_set_requests(
+                    feature_set=feature_set,
+                    requests=requests,
+                    require_r2_primary=require_r2_primary,
+                )
+                if partitioned
+                else _classify_replay_requests(
+                    replay=replay,
+                    requests=requests,
+                    require_r2_primary=require_r2_primary,
+                )
             )
             checks["static_replay_network_contract"]["public_simulation_api_requests"] = (
                 simulation_api_requests

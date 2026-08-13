@@ -111,7 +111,8 @@ function nullableNumber(value: number | null | undefined) {
 }
 
 function normalizeGroupKey(value: string | null | undefined) {
-  return String(value || "other").trim() || "other";
+  const key = String(value || "other").trim() || "other";
+  return /^unclassified_\d{6}$/i.test(key) ? "other" : key;
 }
 
 function toGroupLabel(groupKey: string) {

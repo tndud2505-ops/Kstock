@@ -67,7 +67,11 @@ def classify_listing_type(code: str, name: str) -> str:
         return "spac"
     if "리츠" in name_text or "REIT" in upper_name:
         return "reit"
-    if "우" in name_text or re.search(r"(?:\d)?우(?:B)?$", name_text):
+    # Preferred-share names use a terminal marker such as ``우``, ``1우`` or
+    # ``2우B``.  Treating every name containing the syllable ``우`` as a
+    # preferred share incorrectly excludes ordinary companies such as
+    # 성우테크론, 우원개발 and 크라우드웍스.
+    if re.search(r"(?:\d)?우(?:B)?$", name_text):
         return "preferred_stock"
     return "common_equity"
 

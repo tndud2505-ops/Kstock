@@ -65,6 +65,8 @@ _DEFAULT_TOP_N = 5
 _BASE_SCHEMA_VERSION = 5
 _SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v1"
 _RS_SCORING_VERSION = "group-laggard-follow-pit-v1"
+SHORTTERM_SIMULATION_LOGIC_VERSION = _SIMULATION_LOGIC_VERSION
+SHORTTERM_RS_SCORING_VERSION = _RS_SCORING_VERSION
 _UNIVERSE_ID = "public_scan_common_equity_v1"
 _SIMULATION_WARMUP_BARS = 120
 
@@ -304,6 +306,7 @@ def _point_in_time_rs_components(
     symbol_meta: dict[str, _SymbolMeta],
     rs_window: int = 20,
     corr_lookback: int = 60,
+    target_sessions: set[str] | None = None,
 ) -> dict[str, dict[str, dict[str, float | None]]]:
     """Rebuild the existing group/laggard RS score at every historical close."""
     groups: dict[str, list[str]] = {}
@@ -326,6 +329,9 @@ def _point_in_time_rs_components(
             continue
         closes = pd.concat(close_columns, axis=1, join="outer").sort_index()
         for date_value in closes.index:
+            date_token = date_value.strftime("%Y%m%d")
+            if target_sessions is not None and date_token not in target_sessions:
+                continue
             eligible_codes = [
                 str(code)
                 for code in closes.columns
@@ -346,8 +352,6 @@ def _point_in_time_rs_components(
             )
             leader_rs = float(day_momentum[leader_code])
             history = aligned.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
-            date_token = date_value.strftime("%Y%m%d")
-
             # ``aligned`` contains only complete positive close rows, so every
             # return after the first row is finite. Compute all correlations
             # against the selected leader in one matrix operation instead of
@@ -445,6 +449,7 @@ def _load_replays(
     snapshot_rows: list[dict[str, Any]],
     load_daily_df: Callable[[str], pd.DataFrame],
     bars: int,
+    target_sessions: set[str] | None = None,
 ) -> tuple[dict[str, _SymbolMeta], dict[str, ReplayResult]]:
     symbol_meta = _build_symbol_meta(snapshot_rows)
     daily_frames: dict[str, pd.DataFrame] = {}
@@ -456,6 +461,7 @@ def _load_replays(
     rs_components_by_code = _point_in_time_rs_components(
         daily_frames=daily_frames,
         symbol_meta=symbol_meta,
+        target_sessions=target_sessions,
     )
     replays: dict[str, ReplayResult] = {}
     for code, meta in symbol_meta.items():
@@ -482,6 +488,7 @@ def _load_replays(
                 for date, values in components_by_date.items()
             },
             warmup_bars=_SIMULATION_WARMUP_BARS,
+            target_sessions=target_sessions,
         )
         window_rows = _slice_window_rows(list(replay.rows), bars=bars)
         if not window_rows:
@@ -1287,12 +1294,14 @@ def build_shortterm_simulation_base(
     load_daily_df: Callable[[str], pd.DataFrame],
     max_window: str = "1y",
     anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
+    target_sessions: set[str] | None = None,
 ) -> dict[str, Any]:
     safe_window = _normalize_window(max_window)
     symbol_meta, replays = _load_replays(
         snapshot_rows=snapshot_rows,
         load_daily_df=load_daily_df,
         bars=WINDOW_BARS[safe_window],
+        target_sessions=target_sessions,
     )
     normalized_anomaly_history = _normalized_anomaly_history_by_code(
         anomaly_history_by_code
@@ -1555,6 +1564,7 @@ def _build_shortterm_simulation_summary_from_replays(
             "simulated_symbols": len(replays),
             "recommendation_episodes": len(lifecycle_trades),
             "completed_trades": len(lifecycle_trades),
+            "excluded_symbols": max(0, len(symbol_meta) - len(replays)),
             "replay_rows": scoped_replay_row_count,
             "rs_component_rows": scoped_rs_component_row_count,
             "rs_component_coverage_ratio": round(

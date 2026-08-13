@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +15,173 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_production_source_guard_allows_only_uuid_scoped_export_staging(self) -> None:
+        branch = subprocess.CompletedProcess(
+            args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
+        )
+        status = subprocess.CompletedProcess(
+            args=["git", "status"],
+            returncode=0,
+            stdout=(
+                "?? public-web/public/.data-staging-0123456789abcdef0123456789abcdef/stocks/000001.json\n"
+                "?? public-web/public/.data-backup-fedcba9876543210fedcba9876543210/manifest.json\n"
+            ),
+            stderr="",
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, status]):
+            pipeline._assert_production_source_ready(
+                Path("/app"),
+                {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+            )
+
+    def test_production_source_guard_rejects_lookalike_export_staging(self) -> None:
+        branch = subprocess.CompletedProcess(
+            args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
+        )
+        status = subprocess.CompletedProcess(
+            args=["git", "status"],
+            returncode=0,
+            stdout="?? public-web/public/.data-staging-manual/runtime.py\n",
+            stderr="",
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, status]):
+            with self.assertRaisesRegex(RuntimeError, "source changes outside generated public data"):
+                pipeline._assert_production_source_ready(
+                    Path("/app"),
+                    {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+                )
+
+    def test_collection_resume_rebinds_all_downstream_universe_counts(self) -> None:
+        source = Path(pipeline.__file__).read_text(encoding="utf-8")
+        resume_block = source.split("    if resume_after_collection:\n", 1)[1].split(
+            "    if args.dry_run:\n",
+            1,
+        )[0]
+        expected = (
+            '        expected_scan_count = int(active_identity["count"])\n'
+            "        expected_longterm_count = expected_scan_count\n"
+            "        minimum_scan_rows = expected_scan_count\n"
+        )
+        self.assertIn(expected, resume_block)
+
+    def test_collection_resume_uses_bounded_age_across_kst_midnight(self) -> None:
+        previous = pipeline._validate_collection_resume_started_at(
+            "2026-08-12T21:52:08+09:00",
+            now=datetime.fromisoformat("2026-08-13T00:09:12+09:00"),
+        )
+        self.assertEqual(previous.isoformat(), "2026-08-12T21:52:08+09:00")
+
+        with self.assertRaisesRegex(RuntimeError, "evidence is stale"):
+            pipeline._validate_collection_resume_started_at(
+                "2026-08-12T11:00:00+09:00",
+                now=datetime.fromisoformat("2026-08-13T00:09:12+09:00"),
+            )
+        with self.assertRaisesRegex(RuntimeError, "invalid start time"):
+            pipeline._validate_collection_resume_started_at("not-a-time")
+
+    def test_daily_partitioned_tape_stage_is_incremental_without_full_build_authority(self) -> None:
+        command = pipeline._partitioned_feature_tape_command(
+            python="python",
+            project_root=Path("/app"),
+            active_universe_path=Path("/app/cache/active-universe/current.json"),
+            public_data_root=Path("/app/public-web/public/data"),
+        )
+
+        self.assertEqual(
+            command[command.index("--build-policy") + 1],
+            "incremental",
+        )
+        self.assertNotIn("--confirm-expensive-full-build", command)
+        self.assertNotIn("--confirm-active-universe-artifact-id", command)
+        self.assertNotIn("--confirm-unsealed-previous-set-id", command)
+        self.assertEqual(
+            pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME,
+            "partitioned_heavy_work.lock",
+        )
+        self.assertEqual(
+            pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME,
+            "linux_morning_pipeline.lock",
+        )
+
+    def test_pipeline_and_partitioned_work_use_distinct_reentrant_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_lock = root / pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME
+            heavy_lock = root / pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME
+
+            with pipeline._exclusive_process_lock(
+                pipeline_lock,
+                busy_error="pipeline busy",
+            ):
+                with pipeline._exclusive_process_lock(
+                    heavy_lock,
+                    busy_error="heavy busy",
+                ):
+                    self.assertTrue(pipeline_lock.is_file())
+                    self.assertTrue(heavy_lock.is_file())
+
+    def test_partitioned_latest_scan_membership_uses_items_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scan_path = Path(temp_dir) / "latest_scan.json"
+            scan_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 3,
+                        "items": [
+                            {"code": "000002", "rank": 1},
+                            {"code": "000001", "rank": 2},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                pipeline._load_latest_scan_codes(scan_path),
+                ["000001", "000002"],
+            )
+
+            scan_path.write_text(
+                json.dumps({"items": [{"code": "000001"}, {"code": "000001"}]}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "duplicate codes"):
+                pipeline._load_latest_scan_codes(scan_path)
+
+    def test_collection_resume_validates_actual_longterm_board_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "longterm_research.json"
+            codes = ["000001", "000002"]
+            identity = pipeline.tradable_core_membership_identity(codes)
+            payload = {
+                "generated_at": "2026-08-12T23:13:31+09:00",
+                "freshness_status": "fresh",
+                "candidates": [{"code": code} for code in codes],
+                "diagnostics": {"input_rows": 2, "candidate_count": 2},
+                "point_in_time_provenance": {
+                    "membership_count": 2,
+                    "membership_fingerprint": identity["fingerprint"],
+                    "point_in_time_membership": True,
+                    "point_in_time_features": True,
+                    "point_in_time_price": True,
+                    "lookahead_free": True,
+                },
+            }
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            result = pipeline._validate_longterm_resume_evidence(
+                path,
+                expected_codes=codes,
+            )
+
+            self.assertEqual(result["count"], 2)
+            self.assertEqual(result["fingerprint"], identity["fingerprint"])
+
+            payload["point_in_time_provenance"]["lookahead_free"] = False
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "long-term evidence is invalid"):
+                pipeline._validate_longterm_resume_evidence(path, expected_codes=codes)
+
     def test_production_source_guard_excludes_tests_omitted_from_release_image(
         self,
     ) -> None:

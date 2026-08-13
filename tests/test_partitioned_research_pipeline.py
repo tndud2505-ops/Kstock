@@ -57,6 +57,97 @@ def test_selected_daily_cache_is_exact_and_missing_code_fails(tmp_path: Path) ->
         )
 
 
+def test_live_tape_reuse_requires_exact_status_active_and_receipt_evidence(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    tape_root = (
+        project
+        / "cache"
+        / "live-feature-tape-sets"
+        / "releases"
+        / ("a" * 64)
+        / "tape-set"
+    )
+    tape_root.mkdir(parents=True)
+    membership = "b" * 64
+    shadow_fingerprint = "c" * 64
+    set_id = "d" * 64
+    active = {
+        "artifact_id": "a" * 64,
+        "universe_count": 1_984,
+        "membership_fingerprint": membership,
+        "source_shadow_artifact_fingerprint": shadow_fingerprint,
+    }
+    manifest = {
+        "set_id": set_id,
+        "universe_count": 1_984,
+        "ordered_codes_sha256": membership,
+        "sessions": ["20260814"],
+    }
+    receipt = {
+        "schema_version": pipeline.RECEIPT_SCHEMA_VERSIONS[1],
+        "research_only": True,
+        "live_authority": False,
+        "activation_allowed": False,
+        "runtime_connected": False,
+        "orders_authorized": False,
+        "daily_cache_as_of": "20260814",
+        "universe_count": 1_984,
+        "shadow_membership_fingerprint": membership,
+        "shadow_universe_artifact_fingerprint": shadow_fingerprint,
+        "set_id": set_id,
+    }
+    receipt["receipt_id"] = pipeline._sha256(receipt)
+    (tape_root / pipeline.RECEIPT_FILENAME).write_text(
+        json.dumps(receipt),
+        encoding="utf-8",
+    )
+    status_path = project / "tmp" / "live_partitioned_feature_tape.last.json"
+    status_path.parent.mkdir()
+    status = {
+        "schema_version": "live-partitioned-feature-tape-preparation-v1",
+        "ok": True,
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "daily_full_rebuild_allowed": False,
+        "tape_as_of_session": "20260814",
+        "active_universe_artifact_id": active["artifact_id"],
+        "universe_count": 1_984,
+        "membership_fingerprint": membership,
+        "set_id": set_id,
+        "tape_root": str(tape_root),
+    }
+    status_path.write_text(json.dumps(status), encoding="utf-8")
+
+    with mock.patch.object(
+        pipeline,
+        "load_active_universe",
+        return_value=active,
+    ), mock.patch.object(
+        pipeline,
+        "read_feature_tape_set_manifest",
+        return_value=manifest,
+    ):
+        observed = pipeline.load_reusable_live_tape(
+            project_root=project,
+            active_universe_path=project / "cache" / "active-universe" / "current.json",
+            status_path=status_path,
+            selection_session="20260814",
+        )
+        assert observed["receipt_id"] == receipt["receipt_id"]
+
+        status["set_id"] = "e" * 64
+        status_path.write_text(json.dumps(status), encoding="utf-8")
+        with pytest.raises(ValueError, match="evidence mismatch"):
+            pipeline.load_reusable_live_tape(
+                project_root=project,
+                active_universe_path=project / "cache" / "active-universe" / "current.json",
+                status_path=status_path,
+                selection_session="20260814",
+            )
+
+
 def test_partitioned_run_seals_research_only_result_and_never_promotes(
     tmp_path: Path,
 ) -> None:
@@ -143,6 +234,7 @@ def test_partitioned_run_seals_research_only_result_and_never_promotes(
             now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
             target_count=2,
             partition_limit=1,
+            allow_expensive_tape_build=True,
         )
 
     assert collected.call_args.kwargs["source_root_base"] == research / "sources"
@@ -155,9 +247,101 @@ def test_partitioned_run_seals_research_only_result_and_never_promotes(
     assert result["promotion_allowed"] is False
     assert result["orders_authorized"] is False
     assert result["partition_returns_combined"] is False
+    assert result["tape_reused"] is False
+    assert result["full_tape_rebuilt"] is True
     assert "selected_net_return_not_positive" in result["promotion_blockers"]
     latest = json.loads((research / "latest.json").read_text(encoding="utf-8"))
     assert latest["receipt_id"] == result["receipt_id"]
+
+
+def test_partitioned_weekly_research_reuses_sealed_live_tape_without_rebuilding(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    research = tmp_path / "research"
+    (project / "cache").mkdir(parents=True)
+    scan = project / "cache" / "latest_scan.json"
+    scan.write_text(
+        json.dumps({"scanned_at": "2026-08-14T19:00:00+09:00"}),
+        encoding="utf-8",
+    )
+    tape_root = project / "cache" / "live-feature-tape-sets" / "releases" / "a" / "tape-set"
+    tape_root.mkdir(parents=True)
+    shadow_report = {
+        "report_id": "5" * 64,
+        "selected_net_positive": False,
+        "promotion_blockers": ["selected_net_return_not_positive"],
+    }
+    sealed = {
+        "active": {
+            "artifact_id": "a" * 64,
+            "universe_count": 1_984,
+            "membership_fingerprint": "b" * 64,
+            "source_shadow_artifact_fingerprint": "c" * 64,
+        },
+        "manifest": {"set_id": "d" * 64},
+        "receipt": {"set_id": "d" * 64, "receipt_id": "e" * 64},
+        "receipt_id": "e" * 64,
+        "tape_root": tape_root,
+    }
+    with mock.patch.object(
+        pipeline,
+        "load_reusable_live_tape",
+        return_value=sealed,
+    ) as loaded, mock.patch.object(
+        pipeline,
+        "collect_shadow_universe",
+        side_effect=AssertionError("weekly research must not recollect or rebuild the tape"),
+    ), mock.patch.object(
+        pipeline,
+        "build_partitioned_shortterm_feature_tape",
+        side_effect=AssertionError("weekly research must reuse the sealed tape"),
+    ), mock.patch.object(
+        pipeline,
+        "run_partitioned_internal_shadow",
+        return_value=shadow_report,
+    ):
+        result = pipeline.run_partitioned_research(
+            project_root=project,
+            research_root=research,
+            rest_env_file=tmp_path / "unused.env",
+            scan_path=scan,
+            now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
+            sealed_tape_status_path=project / "tmp" / "live-tape.json",
+            active_universe_path=project / "cache" / "active-universe" / "current.json",
+        )
+
+    loaded.assert_called_once()
+    assert result["universe_count"] == 1_984
+    assert result["tape_reused"] is True
+    assert result["full_tape_rebuilt"] is False
+    assert result["set_id"] == "d" * 64
+    assert result["orders_authorized"] is False
+
+
+def test_partitioned_research_never_falls_back_to_full_build_without_confirmation(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    research = tmp_path / "research"
+    (project / "cache").mkdir(parents=True)
+    scan = project / "cache" / "latest_scan.json"
+    scan.write_text(
+        json.dumps({"scanned_at": "2026-08-14T19:00:00+09:00"}),
+        encoding="utf-8",
+    )
+    with mock.patch.object(
+        pipeline,
+        "collect_shadow_universe",
+        side_effect=AssertionError("forbidden full build path must not start"),
+    ), pytest.raises(ValueError, match="expensive full build is forbidden"):
+        pipeline.run_partitioned_research(
+            project_root=project,
+            research_root=research,
+            rest_env_file=tmp_path / "unused.env",
+            scan_path=scan,
+            now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
+        )
 
 
 def test_partitioned_run_rejects_checkout_output(tmp_path: Path) -> None:
