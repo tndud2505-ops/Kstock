@@ -1,10 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-10
+Last updated: 2026-08-13
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-13](2026-08-13.md): Kept the sealed 1,984-symbol trading and public
+  data contracts intact while adding indexable stock route shells, per-stock
+  search metadata, and an active-membership sitemap. Missing stock routes stay
+  noindex, and the change grants no broker or order authority.
 
 - [2026-08-10](2026-08-10.md): Activated the sealed 946-symbol R2 replay in
   production Pages deployment `e24fc90c`, with ten sequential shards and the

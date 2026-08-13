@@ -20,6 +20,8 @@ const FIXED_ROUTES = [
 const ROUTE_META_PATTERN = /\s*<!-- route-meta:start -->[\s\S]*?<!-- route-meta:end -->\s*/g;
 const CANONICAL_TAG_PATTERN = /\s*<link\s+[^>]*rel=["']canonical["'][^>]*\/?>\s*/gi;
 const ROBOTS_TAG_PATTERN = /\s*<meta\s+[^>]*name=["']robots["'][^>]*\/?>\s*/gi;
+const TITLE_TAG_PATTERN = /\s*<title\b[^>]*>[\s\S]*?<\/title>\s*/gi;
+const DESCRIPTION_TAG_PATTERN = /\s*<meta\s+[^>]*name=["']description["'][^>]*\/?>\s*/gi;
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectDir = resolve(scriptDir, "..");
@@ -169,11 +171,22 @@ async function validateStockExport(distDir, stock, expectedRow, scannerTimestamp
   return code;
 }
 
-function addRouteMeta(html, route, robots) {
-  const cleanHtml = html
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function addRouteMeta(html, route, robots, metadata = {}) {
+  let cleanHtml = html
     .replace(ROUTE_META_PATTERN, "\n")
     .replace(CANONICAL_TAG_PATTERN, "\n")
     .replace(ROBOTS_TAG_PATTERN, "\n");
+  if (metadata.title) cleanHtml = cleanHtml.replace(TITLE_TAG_PATTERN, "\n");
+  if (metadata.description) cleanHtml = cleanHtml.replace(DESCRIPTION_TAG_PATTERN, "\n");
   const headEnd = cleanHtml.indexOf("</head>");
   if (headEnd === -1) {
     throw new Error("dist/index.html must contain a closing head tag");
@@ -181,6 +194,10 @@ function addRouteMeta(html, route, robots) {
 
   const canonical = new URL(route, SITE_ORIGIN).href;
   const routeMeta = [
+    ...(metadata.title ? [`    <title>${escapeHtml(metadata.title)}</title>`] : []),
+    ...(metadata.description
+      ? [`    <meta name="description" content="${escapeHtml(metadata.description)}" />`]
+      : []),
     "    <!-- route-meta:start -->",
     `    <link rel="canonical" href="${canonical}" />`,
     `    <meta name="robots" content="${robots}" />`,
@@ -196,10 +213,17 @@ function outputPathForRoute(distDir, route) {
   return join(distDir, ...segments, fileName);
 }
 
-async function writeRouteShell(distDir, baseShell, route, robots) {
+async function writeRouteShell(distDir, baseShell, route, robots, metadata = {}) {
   const outputPath = outputPathForRoute(distDir, route);
   await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, addRouteMeta(baseShell, route, robots), "utf8");
+  await writeFile(outputPath, addRouteMeta(baseShell, route, robots, metadata), "utf8");
+}
+
+function sitemapXml(routes) {
+  const entries = [...new Set(routes)]
+    .map((route) => `  <url>\n    <loc>${new URL(route, SITE_ORIGIN).href}</loc>\n  </url>`)
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }
 
 async function main() {
@@ -343,14 +367,32 @@ async function main() {
   const routeShells = [
     ...FIXED_ROUTES.map((route) => ({ route, robots: "index,follow" })),
     ...industryKeys.map((industry) => ({ route: `/longterm/${industry}`, robots: "index,follow" })),
-    ...stockCodes.map((code) => ({ route: `/stocks/${code}`, robots: "noindex,follow" })),
+    ...stockCodes.map((code) => {
+      const name = String(scanRowByCode.get(code)?.name || code).trim();
+      return {
+        route: `/stocks/${code}`,
+        robots: "index,follow",
+        metadata: {
+          title: `${name} (${code}) 종목정보 | K Stock`,
+          description: `${name}(${code})의 차트, 비교점수, RS, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`,
+        },
+      };
+    }),
   ];
-  for (const { route, robots } of routeShells) {
-    await writeRouteShell(distDir, baseShell, route, robots);
+  for (const { route, robots, metadata } of routeShells) {
+    await writeRouteShell(distDir, baseShell, route, robots, metadata);
   }
 
+  const sitemapRoutes = [
+    "/",
+    ...FIXED_ROUTES,
+    ...industryKeys.map((industry) => `/longterm/${industry}`),
+    ...stockCodes.map((code) => `/stocks/${code}`),
+  ];
+  await writeFile(join(distDir, "sitemap.xml"), sitemapXml(sitemapRoutes), "utf8");
+
   console.log(
-    `Generated ${routeShells.length} route shells (${industryKeys.length} industries, ${stockCodes.length} stocks).`,
+    `Generated ${routeShells.length} route shells and ${new Set(sitemapRoutes).size} sitemap URLs (${industryKeys.length} industries, ${stockCodes.length} stocks).`,
   );
 }
 
