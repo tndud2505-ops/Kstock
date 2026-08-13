@@ -742,7 +742,7 @@ exit 137
         final_start = content.split(
             "start_current_real_engine_while_api_paused() {", 1
         )[1].split("\n}", 1)[0]
-        self.assertIn("timeout=90 if body is not None else 60", final_start)
+        self.assertIn("timeout=240 if body is not None else 60", final_start)
         self.assertIn("wait_for_scheduler_active_observation()", content)
         self.assertIn(
             'scheduler_autotrade_observation=outside_start_window', content
@@ -1563,7 +1563,7 @@ exit 137
         )
         self.assertIn('str(state.get("last_cycle_status") or "").upper() == "OK"', content)
         self.assertIn("cycle_is_current", content)
-        self.assertIn("current position-monitoring cycle within 180 seconds", content)
+        self.assertIn("current position-monitoring cycle within 300 seconds", content)
         self.assertLess(
             content.index("ensure_guarded_position_monitoring >>"),
             content.index("verify-anomaly-v2"),

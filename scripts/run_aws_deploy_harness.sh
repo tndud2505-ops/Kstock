@@ -1156,7 +1156,10 @@ def request(path, body=None):
     )
     with urllib.request.urlopen(
         call,
-        timeout=90 if body is not None else 60,
+        # A guarded real start performs account and position reconciliation.
+        # The 1,984-symbol runtime can exceed 90 seconds on a cold API process,
+        # while BUY remains blocked by the API pause throughout the request.
+        timeout=240 if body is not None else 60,
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
@@ -1450,7 +1453,10 @@ def read_json(url, body=None):
     )
     with urllib.request.urlopen(
         request,
-        timeout=90 if body is not None else 60,
+        # Starting the guarded 1,984-symbol runtime includes broker/account
+        # reconciliation. Keep the request bounded without failing at the old
+        # 90-second limit; the durable and API BUY brakes remain engaged.
+        timeout=240 if body is not None else 60,
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
@@ -1480,7 +1486,7 @@ if state.get("is_engine_active") is not True:
         {"mode": "real", "confirm_live": True},
     )
     action = "started_guarded"
-deadline = time.monotonic() + 180
+deadline = time.monotonic() + 300
 while time.monotonic() < deadline:
     time.sleep(2)
     state = read_json("http://127.0.0.1:8200/api/autotrade/state")
@@ -1508,7 +1514,7 @@ while time.monotonic() < deadline:
             "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
         }))
         raise SystemExit(0)
-raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 180 seconds")
+raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 300 seconds")
 PY
 }
 
