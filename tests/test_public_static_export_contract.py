@@ -2119,6 +2119,68 @@ def test_python_quality_rejects_invalid_non_null_anomaly_price_change() -> None:
             raise AssertionError(f"{section} accepted invalid price_change_5d_pct={value!r}")
 
 
+def test_python_export_sanitizes_unadjusted_anomaly_price_change() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_anomaly_sanitizer_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    payload = _anomaly_fixture()
+    payload["loan_pressure"][0]["price_change_5d_pct"] = 1151.27  # type: ignore[index]
+    payload["short_pressure"][0]["price_change_5d_pct"] = 1151.27  # type: ignore[index]
+
+    sanitized = module._sanitize_public_anomaly_price_changes(payload)
+
+    assert sanitized["loan_pressure"][0]["price_change_5d_pct"] is None
+    assert sanitized["short_pressure"][0]["price_change_5d_pct"] is None
+    assert sanitized["loan_pressure"][0]["anomaly_risk_score"] == 50.0
+
+
+def test_python_export_reuses_only_exact_failed_stock_checkpoint(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_stock_checkpoint_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    public_root = tmp_path / "public-web" / "public"
+    old_staging = public_root / ".data-staging-old"
+    new_staging = public_root / ".data-staging-new"
+    fingerprint = "a" * 64
+    _write_json(old_staging / module._STOCK_EXPORT_CHECKPOINT_NAME, {
+        "version": module._STOCK_EXPORT_CHECKPOINT_VERSION,
+        "fingerprint": fingerprint,
+    })
+    _write_json(old_staging / "stocks" / "000001.json", {"code": "000001", "score": 51})
+    _write_json(old_staging / "stocks" / "000001-chart.json", {"code": "000001", "candles": []})
+    new_staging.mkdir(parents=True)
+
+    checkpoint = module._load_matching_stock_checkpoint(
+        public_root=public_root,
+        current_staging=new_staging,
+        fingerprint=fingerprint,
+    )
+    reused = module._reuse_checkpoint_stock_files(
+        checkpoint=checkpoint,
+        staging=new_staging,
+        code="000001",
+    )
+
+    assert checkpoint == old_staging
+    assert reused is not None
+    assert reused["detail_sha256"] == hashlib.sha256(
+        (new_staging / "stocks" / "000001.json").read_bytes()
+    ).hexdigest()
+    assert module._load_matching_stock_checkpoint(
+        public_root=public_root,
+        current_staging=new_staging,
+        fingerprint="b" * 64,
+    ) is None
+
+
 def test_validator_blocks_non_rest_anomaly_source(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
@@ -2298,6 +2360,193 @@ def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_static_export_copies_exact_partitioned_simulation_inventory(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "partitioned_public_export_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = {"000001", "000002"}
+    membership = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+    set_id = "a" * 64
+    relative = f"simulation/feature-tape-sets/{set_id}/manifest.json"
+    source = tmp_path / "public-web" / "public" / "data" / relative
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"sealed-set-manifest\n")
+    descriptor = {
+        "schema_version": "public-shortterm-feature-tape-set-v1",
+        "delivery": "pages-feature-tape-set-v1",
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "set_id": set_id,
+        "active_universe_artifact_id": "b" * 64,
+        "source_shadow_artifact_fingerprint": "c" * 64,
+        "universe_count": len(codes),
+        "membership_fingerprint": membership,
+        "session_count": 2,
+        "row_count": 4,
+        "partition_count": 2,
+        "partition_semantics": "storage_only_global_session_reducer_required",
+        "objects": [
+            {
+                "relative_path": "manifest.json",
+                "path": f"data/{relative}",
+                "bytes": source.stat().st_size,
+                "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            }
+        ],
+    }
+    descriptor["descriptor_id"] = hashlib.sha256(
+        json.dumps(
+            descriptor,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    _write_json(tmp_path / "cache" / "public_feature_tape_set_descriptor.json", descriptor)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    observed, exported = module._copy_partitioned_simulation_set(
+        project_root=tmp_path,
+        staging=staging,
+        expected_codes=codes,
+    )
+
+    assert observed == descriptor
+    assert exported[0]["path"] == f"data/{relative}"
+    assert (staging / relative).read_bytes() == source.read_bytes()
+
+
+def test_static_export_validates_partitioned_summary_against_set_metadata(
+    tmp_path: Path,
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "partitioned_public_export_end_to_end_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at = "2026-08-11T18:00:00+09:00"
+    codes = ("000001", "000002")
+    summary = _simulation_summary_fixture(scanned_at, codes)
+    scan_rows = [
+        {
+            "code": code,
+            "name": f"Stock {index}",
+            "group_key": "group",
+            "signal_state": "NEUTRAL",
+            "total_score": 60.0,
+            "rs_score": 60.0,
+            "pattern_score": 60.0,
+            "quality_score": 60.0,
+            "scanned_at": scanned_at,
+        }
+        for index, code in enumerate(codes, start=1)
+    ]
+    set_id = "partitioned-test-set"
+    relative = f"simulation/feature-tape-sets/{set_id}/manifest.json"
+    source = tmp_path / "public-web" / "public" / "data" / relative
+    _write_json(
+        source,
+        {
+            "set_id": set_id,
+            "global_simulation_meta": summary["meta"],
+        },
+    )
+    membership = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+    descriptor = {
+        "schema_version": "public-shortterm-feature-tape-set-v1",
+        "delivery": "pages-feature-tape-set-v1",
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "set_id": set_id,
+        "active_universe_artifact_id": "b" * 64,
+        "source_shadow_artifact_fingerprint": "c" * 64,
+        "universe_count": len(codes),
+        "membership_fingerprint": membership,
+        "session_count": 2,
+        "row_count": 4,
+        "partition_count": 2,
+        "partition_semantics": "storage_only_global_session_reducer_required",
+        "objects": [
+            {
+                "relative_path": "manifest.json",
+                **_file_descriptor(source, f"data/{relative}"),
+            }
+        ],
+    }
+    descriptor["descriptor_id"] = hashlib.sha256(
+        json.dumps(
+            descriptor,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    _write_json(
+        tmp_path / "cache" / "public_feature_tape_set_descriptor.json",
+        descriptor,
+    )
+
+    def fake_fetch(_base: str, endpoint: str, _timeout: int):
+        if endpoint == "/health":
+            return {"ok": True}
+        if endpoint == "/api/scan/snapshot":
+            return {"snapshot": {"scanned_at": scanned_at}, "rows": scan_rows}
+        if endpoint == "/api/anomaly/summary":
+            return {"snapshot": {"collected_at": scanned_at}}
+        if endpoint == "/api/longterm/summary":
+            return {"snapshot_scanned_at": scanned_at, "candidates": []}
+        if endpoint in {
+            "/api/longterm/taxonomy",
+            "/api/longterm/theme-map",
+            "/api/longterm/evidence",
+        }:
+            return {}
+        if endpoint.startswith("/api/stocks/") and "/chart" in endpoint:
+            return {"code": endpoint.split("/")[3], "candles": []}
+        if endpoint.startswith("/api/stocks/"):
+            return {"code": endpoint.rsplit("/", 1)[-1]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    original_fetch = module._fetch_json
+    original_validate = module.validate_public_data
+    original_summary = module._summarize_partitioned_feature_tape
+    module._fetch_json = fake_fetch
+    module.validate_public_data = lambda *_args, **_kwargs: {"ok": True}
+    module._summarize_partitioned_feature_tape = lambda **_kwargs: summary
+    try:
+        result = module.export_bundle(
+            project_root=tmp_path,
+            api_base="http://public-api.test",
+            deployment_mode="production",
+            stock_detail_limit=2,
+            chart_period=120,
+            min_scan_rows=2,
+            expected_stock_count=1_001,
+            timeout=1,
+            max_workers=1,
+            progress_every=1,
+            allow_in_place_fallback=False,
+            weight_grid_loader=lambda: _weight_grid_fixture(scanned_at, codes),
+        )
+    finally:
+        module._fetch_json = original_fetch
+        module.validate_public_data = original_validate
+        module._summarize_partitioned_feature_tape = original_summary
+
+    assert result["manifest"]["common_universe_count"] == len(codes)
+    assert result["manifest"]["simulation_feature_tape_set"]["set_id"] == set_id
+    assert result["manifest"]["simulation_provenance"]["base_id"] == summary["meta"]["base_id"]
 
 
 def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp_path: Path) -> None:

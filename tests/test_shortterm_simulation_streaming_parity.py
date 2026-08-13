@@ -650,4 +650,5 @@ def test_streaming_engine_is_connected_only_to_the_preview_worker_surface() -> N
     assert "shorttermSimulationStreamingEngine" in client_source
     assert "summarizePreviewShorttermSimulation" in client_source
     assert "shorttermSimulationStreamingEngine" not in static_source
-    assert "summarizePreviewShorttermSimulation" not in page_source
+    assert "summarizePreviewShorttermSimulation" in page_source
+    assert "fetchStaticShorttermFeatureTapeSet" in page_source

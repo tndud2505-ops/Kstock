@@ -100,6 +100,22 @@ def _percent_change(current: float | None, previous: float | None) -> float | No
     return _round(((current / previous) - 1.0) * 100.0)
 
 
+def _verified_price_change(current: float | None, previous: float | None) -> float | None:
+    """Return a public price change only when the raw series is plausible.
+
+    The Kiwoom short-sale history is not corporate-action adjusted.  Splits,
+    reverse splits, and malformed closes can therefore look like a four-digit
+    five-session return.  That value is display-only and is not an anomaly
+    risk input, so fail closed to an explicit missing observation rather than
+    publishing an unverified return.
+    """
+
+    change = _percent_change(current, previous)
+    if change is None or change < -100.0 or change > 1000.0:
+        return None
+    return change
+
+
 def _iso_date(compact: str) -> str:
     parsed = datetime.strptime(compact, "%Y%m%d")
     return parsed.strftime("%Y-%m-%d")
@@ -400,7 +416,7 @@ def build_rest_anomaly_summary(
             volume_ratio = latest_volume / average_volume if latest_volume is not None and average_volume not in (None, 0) else None
             latest_close = _number(latest.get("close_pric"), absolute=True)
             fifth_close = _number(fifth.get("close_pric"), absolute=True) if fifth else None
-            price_change = _percent_change(latest_close, fifth_close)
+            price_change = _verified_price_change(latest_close, fifth_close)
             trade_ratio = _number(latest.get("trde_wght"), absolute=True)
             short_trade_qty = _integer(latest.get("shrts_qty"), absolute=True)
             if short_trade_qty is None or trade_ratio is None:

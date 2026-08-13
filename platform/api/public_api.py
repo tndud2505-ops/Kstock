@@ -16,6 +16,10 @@ import uuid
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from domains.universe.active_universe import (
+    configured_active_universe_path,
+    load_active_universe,
+)
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import tradable_core_membership_identity
 
@@ -158,7 +162,10 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
         )
         from domains.universe.tradable_core import load_tradable_core_codes
 
-        expected_codes = set(load_tradable_core_codes())
+        # The activated universe is the public availability authority.  The
+        # checked-in common-core reference remains only the fail-closed
+        # fallback when no sealed active artifact is mounted.
+        expected_codes = _active_universe_codes() or set(load_tradable_core_codes())
 
         validate_anomaly_summary(
             payload,
@@ -364,6 +371,17 @@ def _public_stock_static_codes() -> set[str]:
     return detail_codes & chart_codes
 
 
+def _active_universe_codes() -> set[str]:
+    try:
+        active = load_active_universe(configured_active_universe_path())
+    except (OSError, ValueError):
+        return set()
+    codes = [str(code).strip().upper() for code in active.get("codes") or []]
+    if len(codes) != int(active.get("universe_count") or 0):
+        return set()
+    return set(codes)
+
+
 _PUBLIC_SIGNAL_ROW_FIELDS = (
     "code",
     "name",
@@ -460,7 +478,10 @@ def _normalize_public_group_key(value: Any) -> str:
     alias = _PUBLIC_GROUP_KEY_ALIASES.get(normalized)
     if alias:
         return alias
-    return normalized.replace(" ", "_")
+    normalized = normalized.replace(" ", "_")
+    if re.fullmatch(r"unclassified_\d{6}", normalized):
+        return "other"
+    return normalized
 
 
 def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None = None) -> str:
@@ -567,7 +588,10 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
     public_snapshot_has_ma120 = bool(
         public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
     )
-    available_codes = _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
+    active_codes = _active_universe_codes()
+    available_codes = active_codes or (
+        _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
+    )
     excluded_codes = public_data_exclusion_codes()
     default_scanned_at = _snapshot_scanned_at(default_snapshot)
     public_scanned_at = _snapshot_scanned_at(public_snapshot)
@@ -879,7 +903,7 @@ def _is_public_simulation_common_equity(row: dict[str, Any]) -> bool:
     if any(upper_name.startswith(prefix) for prefix in _PUBLIC_SIMULATION_PRODUCT_PREFIXES):
         return False
     normalized_name = name.strip()
-    if normalized_name.startswith(("파워", "마이티")):
+    if normalized_name.startswith(("파워 ", "마이티 ")):
         return False
     if any(pattern.search(normalized_name) for pattern in _PUBLIC_SIMULATION_PRODUCT_NAME_PATTERNS):
         return False

@@ -7,10 +7,11 @@ MODE="${3:-}"
 LIVE_REQUIREMENT=""
 EXPECTED_TARGET_COMMIT=""
 ADOPT_DURABLE_BUY_BRAKE=0
+RESTAGE_OWNED_STAGE_BRAKES=0
 ALLOW_DEGRADED_PUBLIC_SCHEDULER=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
-  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--allow-degraded-public-scheduler]" >&2
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--allow-degraded-public-scheduler]" >&2
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
@@ -28,6 +29,9 @@ for option in "${@:4}"; do
     --adopt-durable-buy-brake)
       ADOPT_DURABLE_BUY_BRAKE=1
       ;;
+    --restage-owned-stage-brakes)
+      RESTAGE_OWNED_STAGE_BRAKES=1
+      ;;
     --allow-degraded-public-scheduler)
       ALLOW_DEGRADED_PUBLIC_SCHEDULER=1
       ;;
@@ -41,8 +45,14 @@ if [[ "$MODE" == "stage-only" && -n "$LIVE_REQUIREMENT" ]]; then
   echo "stage-only does not accept a live-order requirement." >&2
   exit 2
 fi
+if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 \
+  && ( "$MODE" != "stage-only" || "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ) ]]; then
+  echo "Owned stage-brake restaging is stage-only and mutually exclusive with direct adoption." >&2
+  exit 2
+fi
 if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 \
-  && "$ADOPT_DURABLE_BUY_BRAKE" -ne 1 ]]; then
+  && "$ADOPT_DURABLE_BUY_BRAKE" -ne 1 \
+  && "$RESTAGE_OWNED_STAGE_BRAKES" -ne 1 ]]; then
   echo "Degraded public-scheduler recovery requires owned durable BUY-brake adoption." >&2
   exit 2
 fi
@@ -64,9 +74,14 @@ fi
 cd "$PROJECT_ROOT"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
 prebuild_tag_restore_marker="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.required"
 [[ -f "$RUNTIME_ENV_FILE" ]] || {
   echo "Missing runtime env: $RUNTIME_ENV_FILE" >&2
+  exit 1
+}
+[[ -f "$authority_env_path" && ! -L "$authority_env_path" ]] || {
+  echo "Missing execution allowlist authority env: $authority_env_path" >&2
   exit 1
 }
 [[ ! -e "$prebuild_tag_restore_marker" ]] || {
@@ -283,12 +298,26 @@ fi
 durable_brake="$PROJECT_ROOT/tmp/live_new_buys.paused"
 durable_adoption_marker="$PROJECT_ROOT/tmp/live_new_buys.paused.source-handoff-owned"
 durable_adoption_token=""
-[[ ! -e "$pause_path" && ! -L "$pause_path" \
-  && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
-  && ! -e "$stage_pause_marker" && ! -L "$stage_pause_marker" ]] || {
-    echo "Source handoff refused: a manual or prior scheduler brake already exists." >&2
-    exit 1
-  }
+if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ]]; then
+  [[ -f "$pause_path" && ! -L "$pause_path" \
+    && -f "$stage_pause_marker" && ! -L "$stage_pause_marker" \
+    && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
+    && "$(stat -c '%U' "$pause_path")" == "$(id -un)" \
+    && "$(stat -c '%U' "$stage_pause_marker")" == "$(id -un)" \
+    && -s "$pause_path" ]] \
+    && cmp -s "$pause_path" "$stage_pause_marker" \
+    && grep -Eq '^kstock-stage-only-pause-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z$' "$pause_path" || {
+      echo "Source handoff refused: existing stage-only brake provenance is invalid." >&2
+      exit 1
+    }
+else
+  [[ ! -e "$pause_path" && ! -L "$pause_path" \
+    && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
+    && ! -e "$stage_pause_marker" && ! -L "$stage_pause_marker" ]] || {
+      echo "Source handoff refused: a manual or prior scheduler brake already exists." >&2
+      exit 1
+    }
+fi
 retire_owned_adoption_marker() {
   local marker_path="$1" expected_token="$2" retired_path="$3"
   python3 - "$marker_path" "$expected_token" "$retired_path" <<'PY'
@@ -361,6 +390,82 @@ raise SystemExit("refused: adoption marker changed before retirement and was res
 PY
 }
 
+restore_retired_durable_adoption_marker() {
+  python3 - "$PROJECT_ROOT/tmp" "$durable_brake" "$durable_adoption_marker" <<'PY'
+import os
+import re
+import stat
+import sys
+
+tmp_root, brake_path, marker_path = sys.argv[1:]
+token_pattern = re.compile(
+    rb"kstock-source-handoff-durable-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z\n?"
+)
+
+
+def regular_owned(path: str) -> bool:
+    try:
+        observed = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(observed.st_mode) and observed.st_uid == os.getuid()
+
+
+root_stat = os.lstat(tmp_root)
+if (
+    not stat.S_ISDIR(root_stat.st_mode)
+    or root_stat.st_uid not in {0, os.getuid()}
+):
+    raise SystemExit("refused: source-handoff evidence root is invalid")
+if not regular_owned(brake_path):
+    raise SystemExit("refused: durable BUY brake is not an owned regular file")
+brake_bytes = open(brake_path, "rb").read()
+if token_pattern.fullmatch(brake_bytes) is None:
+    raise SystemExit("refused: durable BUY brake token is invalid")
+if os.path.lexists(marker_path):
+    if regular_owned(marker_path) and open(marker_path, "rb").read() == brake_bytes:
+        print(f"source_handoff=active_adoption_reused evidence={marker_path}")
+        raise SystemExit(0)
+    raise SystemExit("refused: active durable adoption marker already exists")
+
+matching_evidence: list[str] = []
+for entry in os.scandir(tmp_root):
+    if not entry.name.startswith("source-handoff.") or not entry.is_dir(follow_symlinks=False):
+        continue
+    candidate = os.path.join(entry.path, "durable_adoption_marker.retired")
+    if not regular_owned(candidate):
+        continue
+    try:
+        if open(candidate, "rb").read() == brake_bytes:
+            matching_evidence.append(candidate)
+    except OSError:
+        continue
+if not matching_evidence:
+    raise SystemExit(
+        "refused: exact retired durable adoption evidence is missing"
+    )
+matching_evidence.sort()
+
+flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+if hasattr(os, "O_NOFOLLOW"):
+    flags |= os.O_NOFOLLOW
+descriptor = os.open(marker_path, flags, 0o600)
+try:
+    os.write(descriptor, brake_bytes)
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+if not regular_owned(marker_path) or open(marker_path, "rb").read() != brake_bytes:
+    raise SystemExit("refused: restored durable adoption marker failed verification")
+print(f"source_handoff=retired_adoption_restored evidence={matching_evidence[-1]}")
+PY
+}
+
+if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ]]; then
+  restore_retired_durable_adoption_marker
+  ADOPT_DURABLE_BUY_BRAKE=1
+fi
+
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
   if ! [[ -f "$durable_brake" && ! -L "$durable_brake" \
     && -f "$durable_adoption_marker" && ! -L "$durable_adoption_marker" \
@@ -419,6 +524,7 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 handoff_dir="$PROJECT_ROOT/tmp/source-handoff.$stamp"
 install -d -m 700 "$handoff_dir"
 install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
+install -m 600 "$authority_env_path" "$handoff_dir/kiwoom.rest.execution.allowlist.env"
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
   install -m 600 "$durable_brake" "$handoff_dir/adopted-durable-buy-brake"
 fi
@@ -499,6 +605,8 @@ restore_handoff() {
       source_restored=1
       install -m 600 "$handoff_dir/kiwoom.rest.execution.env" \
         "$PROJECT_ROOT/kiwoom.rest.execution.env" || source_restored=0
+      install -m 600 "$handoff_dir/kiwoom.rest.execution.allowlist.env" \
+        "$authority_env_path" || source_restored=0
       git checkout --quiet --detach "$current_commit" || source_restored=0
       observed_main_commit="$(git rev-parse "refs/heads/$production_branch" 2>/dev/null || true)"
       if [[ "$observed_main_commit" == "$target_commit" ]]; then
@@ -536,6 +644,11 @@ trap restore_handoff EXIT
 trap 'exit 130' HUP INT TERM
 
 python3 scripts/live_deploy_control.py rewrite-env-commit   --source-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --output-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env"   --key KIWOOM_REST_TRADING_COMMIT_HASH   --commit "$target_commit"
+python3 scripts/live_deploy_control.py rewrite-env-commit \
+  --source-env-path "$authority_env_path" \
+  --output-env-path "$authority_env_path" \
+  --key KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT \
+  --commit "$target_commit"
 git checkout --quiet --detach "$current_commit"
 git update-ref "refs/heads/$production_branch" "$target_commit" "$previous_main_commit"
 git checkout --quiet "$production_branch"

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from contextlib import contextmanager
 import hashlib
 import ipaddress
 try:
@@ -20,6 +21,7 @@ except ImportError:  # Windows-side dry-run and unit-test fallback.
     fcntl = None  # type: ignore[assignment]
 import json
 import os
+import re
 from queue import Empty, Queue
 import subprocess
 import sys
@@ -41,6 +43,8 @@ from domains.universe.tradable_core import (
     load_tradable_core_codes,
     load_tradable_core_reference_codes,
     load_tradable_core_reference_rows,
+    require_exact_tradable_core_membership,
+    resolve_tradable_core_reference_path,
     tradable_core_membership_identity,
 )
 from domains.anomaly.premarket_readiness import (
@@ -54,10 +58,113 @@ REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_SECRET", "KIWOM_REST_APP_SECRET"),
     ("KIWOOM_REST_ACCESS_TOKEN", "KIWOM_REST_ACCESS_TOKEN"),
 )
+PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY = "incremental"
+PARTITIONED_HEAVY_WORK_LOCK_NAME = "partitioned_heavy_work.lock"
+LINUX_MORNING_PIPELINE_LOCK_NAME = "linux_morning_pipeline.lock"
+COLLECTION_STAGE_NAMES = frozenset(
+    {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "longterm_research"}
+)
+COLLECTION_RESUME_FAILURE_STAGES = frozenset(
+    {
+        "public_partitioned_feature_tape",
+        "public_static_export",
+        "public_source_quality",
+        "public_release_receipt_write",
+        "public_web_build",
+        "public_bundle_quality",
+        "public_release_receipt_dist_verify",
+        "public_deploy",
+    }
+)
+COLLECTION_RESUME_MAX_AGE_SECONDS = 12 * 60 * 60
+
+
+@contextmanager
+def _exclusive_process_lock(path: Path, *, busy_error: str):
+    """Own one host-visible lock without making nested tape work self-deadlock."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = None
+    fallback_lock = False
+    try:
+        if fcntl is not None:
+            handle = path.open("w", encoding="utf-8")
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                handle.close()
+                handle = None
+                raise RuntimeError(busy_error) from exc
+        else:
+            try:
+                handle = path.open("x", encoding="utf-8")
+            except FileExistsError as exc:
+                raise RuntimeError(busy_error) from exc
+            fallback_lock = True
+        handle.write(f"{os.getpid()}\n")
+        handle.flush()
+        yield
+    finally:
+        if handle is not None:
+            if fcntl is not None and not fallback_lock:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+        if fallback_lock:
+            path.unlink(missing_ok=True)
+
+
+def _partitioned_feature_tape_command(
+    *,
+    python: str,
+    project_root: Path,
+    active_universe_path: Path,
+    public_data_root: Path,
+) -> list[str]:
+    return [
+        python,
+        str(project_root / "scripts" / "prepare_live_partitioned_feature_tape.py"),
+        "--active-universe",
+        str(active_universe_path),
+        "--daily-cache-root",
+        str(project_root / "cache" / "daily"),
+        "--public-data-root",
+        str(public_data_root),
+        "--partition-limit",
+        "625",
+        "--build-policy",
+        PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY,
+    ]
 
 
 def _truthy(value: str | None) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_datetime(value: object) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=KST)
+    return parsed
+
+
+def _validate_collection_resume_started_at(
+    value: object,
+    *,
+    now: datetime | None = None,
+) -> datetime:
+    previous_started = _parse_datetime(value)
+    if previous_started is None:
+        raise RuntimeError("collection resume evidence has an invalid start time")
+    observed_at = (now or datetime.now(KST)).astimezone(KST)
+    age_seconds = (
+        observed_at - previous_started.astimezone(KST)
+    ).total_seconds()
+    if age_seconds < 0 or age_seconds > COLLECTION_RESUME_MAX_AGE_SECONDS:
+        raise RuntimeError("collection resume evidence is stale")
+    return previous_started
 
 
 def _load_env(path: Path, target: dict[str, str]) -> None:
@@ -216,7 +323,7 @@ def _public_effective_counts(
         source_codes = load_tradable_core_codes(scan_path)
     else:
         source_codes = load_tradable_core_reference_codes(
-            project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+            resolve_tradable_core_reference_path(project_root=project_root)
         )
     effective_codes = filter_public_codes(source_codes)
     return len(effective_codes), len(source_codes), len(effective_codes)
@@ -240,7 +347,7 @@ def _materialize_active_common_universe(
         raise RuntimeError("The active REST scan is not a subset of the canonical reference")
 
     reference_rows = load_tradable_core_reference_rows(
-        project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+        resolve_tradable_core_reference_path(project_root=project_root)
     )
     row_by_code = {str(row.get("code") or "").strip(): row for row in reference_rows}
     active_rows = [row_by_code[code] for code in active_codes]
@@ -258,6 +365,58 @@ def _materialize_active_common_universe(
         "codes": list(active_codes),
         "reference_count": reference_identity["count"],
         "excluded_count": int(reference_identity["count"]) - int(active_identity["count"]),
+    }
+
+
+def _load_latest_scan_codes(scan_path: Path) -> list[str]:
+    payload = json.loads(Path(scan_path).read_text(encoding="utf-8-sig"))
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise RuntimeError("The partitioned live scan must contain an items list")
+    codes = [str(item.get("code") or "").strip() for item in items]
+    identity = tradable_core_membership_identity(codes)
+    return list(identity["codes"])
+
+
+def _validate_longterm_resume_evidence(
+    path: Path,
+    *,
+    expected_codes: list[str] | tuple[str, ...],
+) -> dict[str, object]:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    candidates = payload.get("candidates") if isinstance(payload, dict) else None
+    if not isinstance(candidates, list) or any(
+        not isinstance(candidate, dict) for candidate in candidates
+    ):
+        raise RuntimeError("collection resume long-term candidates are invalid")
+    candidate_codes = [str(candidate.get("code") or "").strip() for candidate in candidates]
+    identity = require_exact_tradable_core_membership(
+        candidate_codes,
+        expected_codes,
+        actual_label="collection resume long-term evidence",
+    )
+    diagnostics = payload.get("diagnostics")
+    provenance = payload.get("point_in_time_provenance")
+    if not isinstance(diagnostics, dict) or not isinstance(provenance, dict):
+        raise RuntimeError("collection resume long-term evidence is incomplete")
+    expected_count = int(identity["count"])
+    if (
+        str(payload.get("freshness_status") or "") != "fresh"
+        or int(diagnostics.get("input_rows") or -1) != expected_count
+        or int(diagnostics.get("candidate_count") or -1) != expected_count
+        or int(provenance.get("membership_count") or -1) != expected_count
+        or str(provenance.get("membership_fingerprint") or "")
+        != str(identity["fingerprint"])
+        or provenance.get("point_in_time_membership") is not True
+        or provenance.get("point_in_time_features") is not True
+        or provenance.get("point_in_time_price") is not True
+        or provenance.get("lookahead_free") is not True
+    ):
+        raise RuntimeError("collection resume long-term evidence is invalid")
+    return {
+        "count": expected_count,
+        "fingerprint": identity["fingerprint"],
+        "generated_at": str(payload.get("generated_at") or ""),
     }
 
 
@@ -361,6 +520,9 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
     # of the Pages image or execution runtime. Generated public data is the only
     # remaining mutable source accepted for production deploy.
     allowed_prefix = "public-web/public/data/"
+    transient_generated_path = re.compile(
+        r"^public-web/public/\.(?:data-staging|data-backup)-[0-9a-f]{32}/"
+    )
     violations: list[str] = []
     for raw_line in status_result.stdout.splitlines():
         if len(raw_line) < 4:
@@ -369,7 +531,10 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
         path = raw_line[3:].strip()
         if " -> " in path:
             path = path.rsplit(" -> ", 1)[-1]
-        if path.replace("\\", "/").startswith(allowed_prefix):
+        normalized_path = path.replace("\\", "/")
+        if normalized_path.startswith(allowed_prefix):
+            continue
+        if transient_generated_path.match(normalized_path):
             continue
         if status_code == " M":
             # The production container mounts the host .git directory read-only.
@@ -552,14 +717,15 @@ def _run_stage(
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
+    resume_after_collection = bool(getattr(args, "resume_after_collection", False))
     anomaly_max_session_lag = 1 if pipeline_event == "post_close" else 0
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
     pipeline_env_path = args.pipeline_env_file.resolve()
-    if not args.reuse_current_cache:
+    if not args.reuse_current_cache and not resume_after_collection:
         _load_env(rest_env_path, environment)
     _load_env(pipeline_env_path, environment)
-    if not args.reuse_current_cache:
+    if not args.reuse_current_cache and not resume_after_collection:
         _normalize_rest_credential_aliases(environment)
     args.public_api_base = str(args.public_api_base or environment.get("KIWOM_PUBLIC_API_BASE") or "http://127.0.0.1:8100")
     skip_deploy = bool(args.skip_deploy or _truthy(environment.get("KIWOM_PIPELINE_SKIP_DEPLOY")))
@@ -567,7 +733,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         environment,
         public_api_base=args.public_api_base,
         skip_deploy=skip_deploy,
-        reuse_current_cache=args.reuse_current_cache,
+        reuse_current_cache=(args.reuse_current_cache or resume_after_collection),
     ) if not args.dry_run else max(60, int(str(environment.get("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS") or "10800")))
     environment.update(
         {
@@ -581,7 +747,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     expected_longterm_count, source_scan_count, expected_scan_count = _public_effective_counts(
         project_root,
-        reuse_current_cache=args.reuse_current_cache,
+        reuse_current_cache=(args.reuse_current_cache or resume_after_collection),
     )
     if expected_scan_count <= 0:
         raise RuntimeError("The active public scan membership must be nonempty")
@@ -607,7 +773,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     }
     _write_status(status_path, status)
     if not args.dry_run:
-        if not args.reuse_current_cache:
+        if not args.reuse_current_cache and not resume_after_collection:
             _validate_secret_file(rest_env_path)
         _validate_secret_file(pipeline_env_path)
         if args.reuse_current_cache:
@@ -615,20 +781,25 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "external_market_data_calls": 0,
                 "fixed_outbound_ip_probe": False,
             }
-        else:
+        elif not resume_after_collection:
             status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
 
     python = sys.executable
     script = lambda name: str(project_root / "scripts" / name)
     rest_env = str(args.rest_env_file.resolve())
     public_data_root = project_root / "public-web" / "public" / "data"
+    active_reference_path = resolve_tradable_core_reference_path(project_root=project_root)
     release_receipt_path = project_root / "cache" / "public_static_release_receipt.json"
     collection_stage_names = [
         "rest_daily_core",
         "rest_scan_core",
         "rest_anomaly_core",
         "longterm_research",
-        "public_simulation_replay_cache",
+        (
+            "public_partitioned_feature_tape"
+            if source_scan_count > 1_000
+            else "public_simulation_replay_cache"
+        ),
         "public_static_export",
     ]
 
@@ -649,40 +820,101 @@ def run_pipeline(args: argparse.Namespace) -> int:
             str(count),
         ]
 
+    def anomaly_command(universe_path: Path, count: int) -> list[str]:
+        return [
+            python,
+            script("refresh_public_anomaly_via_rest.py"),
+            "--env-file",
+            rest_env,
+            "--universe-path",
+            str(universe_path),
+            "--expected-count",
+            str(count),
+            "--min-coverage-ratio",
+            "0.90",
+            "--progress-every",
+            "100",
+            "--output",
+            str(project_root / "cache" / "public_anomaly_summary.json"),
+        ]
+
     initial_collection_commands = [
         (
             "rest_daily_core",
-            [
-                python,
-                script("refresh_public_longterm_daily_via_rest.py"),
-                "--env-file",
-                rest_env,
-                "--universe-path",
-                str(project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name),
-                "--expected-count",
-                str(source_scan_count),
-                "--max-insufficient-history",
-                "10",
-                "--progress-every",
-                "100",
-            ],
+            (
+                [
+                    python,
+                    script("refresh_public_longterm_daily_partitioned_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--universe-path",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--partition-limit",
+                    "1000",
+                    "--max-insufficient-history",
+                    "10",
+                    "--progress-every",
+                    "100",
+                ]
+                if source_scan_count > 1000
+                else [
+                    python,
+                    script("refresh_public_longterm_daily_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--universe-path",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--max-insufficient-history",
+                    "10",
+                    "--progress-every",
+                    "100",
+                ]
+            ),
+        ),
+        *(
+            [("rest_anomaly_core", anomaly_command(active_reference_path, source_scan_count))]
+            if source_scan_count > 1000
+            else []
         ),
         (
             "rest_scan_core",
-            [
-                python,
-                script("refresh_public_scan_via_rest.py"),
-                "--env-file",
-                rest_env,
-                "--expected-count",
-                str(source_scan_count),
-                "--min-success-ratio",
-                "1.0",
-                "--max-missing-data-exclusions",
-                "10",
-                "--progress-every",
-                "100",
-            ],
+            (
+                [
+                    python,
+                    script("refresh_public_scan_partitioned_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--universe-path",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--partition-limit",
+                    "1000",
+                    "--progress-every",
+                    "100",
+                ]
+                if source_scan_count > 1000
+                else [
+                    python,
+                    script("refresh_public_scan_via_rest.py"),
+                    "--env-file",
+                    rest_env,
+                    "--source-snapshot",
+                    str(active_reference_path),
+                    "--expected-count",
+                    str(source_scan_count),
+                    "--min-success-ratio",
+                    "1.0",
+                    "--max-missing-data-exclusions",
+                    "0",
+                    "--progress-every",
+                    "100",
+                ]
+            ),
         ),
     ]
     receipt_write = (
@@ -726,10 +958,125 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     source_quality = ("public_source_quality", quality_command(public_data_root, expected_scan_count))
     commands = (
-        [receipt_source_verify, replay_packaging, source_quality]
+        [
+            receipt_source_verify,
+            *([replay_packaging] if source_scan_count <= 1_000 else []),
+            source_quality,
+        ]
         if args.reuse_current_cache
         else list(initial_collection_commands)
     )
+
+    closed_dates = [
+        value.strip()
+        for value in str(environment.get("KIWOM_KRX_MARKET_CLOSED_DATES") or "").split(",")
+        if value.strip()
+    ]
+
+    if resume_after_collection:
+        previous_status = {}
+        try:
+            loaded = json.loads(status_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                previous_status = loaded
+        except (OSError, json.JSONDecodeError):
+            pass
+        # The current status was written above, so the scheduler seals the
+        # previous result into an adjacent resume file before launching us.
+        resume_evidence_path = status_path.with_suffix(".resume.json")
+        try:
+            loaded = json.loads(resume_evidence_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                previous_status = loaded
+        except (OSError, json.JSONDecodeError):
+            previous_status = {}
+        failed_stage = str(previous_status.get("failed_stage") or "")
+        if failed_stage not in COLLECTION_RESUME_FAILURE_STAGES:
+            raise RuntimeError("collection resume evidence has an unsupported failed stage")
+        if str(previous_status.get("event") or "") != pipeline_event:
+            raise RuntimeError("collection resume evidence event mismatch")
+        _validate_collection_resume_started_at(previous_status.get("started_at"))
+        previous_stages = previous_status.get("stages")
+        if not isinstance(previous_stages, dict):
+            raise RuntimeError("collection resume evidence stages are missing")
+        required = ("rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research")
+        for stage_name in required:
+            stage = previous_stages.get(stage_name)
+            if not isinstance(stage, dict) or int(stage.get("exit_code", -1)) != 0:
+                raise RuntimeError(f"collection resume prerequisite is not successful: {stage_name}")
+        active_codes = filter_public_codes(
+            _load_latest_scan_codes(project_root / "cache" / "latest_scan.json")
+        )
+        reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
+        active_identity = require_exact_tradable_core_membership(
+            active_codes,
+            reference_codes,
+            actual_label="collection resume scan",
+        )
+        expected_scan_count = int(active_identity["count"])
+        expected_longterm_count = expected_scan_count
+        minimum_scan_rows = expected_scan_count
+        active_universe_path = active_reference_path
+        anomaly_reuse = validate_anomaly_premarket_data(
+            project_root,
+            active_codes=active_codes,
+            now=datetime.now(KST),
+            require_receipt=True,
+            closed_dates=closed_dates,
+            max_as_of_session_lag=anomaly_max_session_lag,
+        )
+        longterm_reuse = _validate_longterm_resume_evidence(
+            project_root / "cache" / "longterm_research.json",
+            expected_codes=active_identity["codes"],
+        )
+        status["resume_after_collection"] = {
+            "verified": True,
+            "failed_stage": failed_stage,
+            "reused_stages": list(required),
+            "universe_count": expected_scan_count,
+            "universe_fingerprint": active_identity["fingerprint"],
+            "anomaly_snapshot_id": anomaly_reuse["snapshot_id"],
+            "longterm_evidence_fingerprint": longterm_reuse["fingerprint"],
+        }
+        status["stages"] = {name: previous_stages[name] for name in required}
+        commands = [
+            (
+                "public_partitioned_feature_tape",
+                _partitioned_feature_tape_command(
+                    python=python,
+                    project_root=project_root,
+                    active_universe_path=active_universe_path,
+                    public_data_root=public_data_root,
+                ),
+            ),
+            (
+                "public_static_export",
+                [
+                    python,
+                    script("export_public_pages_static_snapshots.py"),
+                    "--project-root",
+                    str(project_root),
+                    "--api-base",
+                    args.public_api_base,
+                    "--deployment-mode",
+                    args.deployment_mode,
+                    "--stock-detail-limit",
+                    str(expected_scan_count),
+                    "--chart-period",
+                    "120",
+                    "--min-scan-rows",
+                    str(expected_scan_count),
+                    "--expected-stock-count",
+                    str(expected_scan_count),
+                    "--progress-every",
+                    "100",
+                    "--allow-in-place-fallback",
+                ],
+            ),
+            ("public_source_quality", quality_command(public_data_root, expected_scan_count)),
+            receipt_write,
+        ]
+        _write_status(status_path, status)
     if args.dry_run:
         status["planned_stages"] = (
             [name for name, _ in commands]
@@ -750,17 +1097,28 @@ def run_pipeline(args: argparse.Namespace) -> int:
         return 0
 
     active_codes: list[str] = []
+    active_universe_path = active_reference_path
+    if not args.reuse_current_cache and source_scan_count > 1000:
+        active_codes = filter_public_codes(
+            load_tradable_core_reference_codes(active_reference_path)
+        )
+        if len(active_codes) != source_scan_count:
+            raise RuntimeError("The expanded active reference changed while collection was starting")
+        active_identity = tradable_core_membership_identity(active_codes)
+        status["active_common_universe"] = {
+            "path": str(active_reference_path),
+            "count": active_identity["count"],
+            "fingerprint": active_identity["fingerprint"],
+            "reference_count": active_identity["count"],
+            "runtime_excluded_count": 0,
+            "maximum_safe_live": True,
+        }
     if args.reuse_current_cache:
         active_codes = filter_public_codes(load_tradable_core_codes(
             project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
         ))
         if len(active_codes) != expected_scan_count:
             raise RuntimeError("The cached public scan membership changed while release was starting")
-    closed_dates = [
-        value.strip()
-        for value in str(environment.get("KIWOM_KRX_MARKET_CLOSED_DATES") or "").split(",")
-        if value.strip()
-    ]
     anomaly_reuse: dict[str, object] | None = None
     if args.reuse_current_cache:
         try:
@@ -840,27 +1198,55 @@ def run_pipeline(args: argparse.Namespace) -> int:
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
-        _run_stage(
-            name,
-            command,
-            cwd=project_root,
-            environment=stage_environment,
-            status=status,
-            status_path=status_path,
-            timeout_seconds=stage_timeout_seconds,
-            log_path=log_path,
-        )
-        if name == "rest_scan_core" and not args.reuse_current_cache:
-            reference_codes = filter_public_codes(
-                load_tradable_core_reference_codes(
-                    project_root / "data" / TRADABLE_CORE_REFERENCE_PATH.name
+        if name in COLLECTION_STAGE_NAMES:
+            with _exclusive_process_lock(
+                project_root / "tmp" / PARTITIONED_HEAVY_WORK_LOCK_NAME,
+                busy_error="partitioned heavy operation lock is already held",
+            ):
+                _run_stage(
+                    name,
+                    command,
+                    cwd=project_root,
+                    environment=stage_environment,
+                    status=status,
+                    status_path=status_path,
+                    timeout_seconds=stage_timeout_seconds,
+                    log_path=log_path,
                 )
+        else:
+            _run_stage(
+                name,
+                command,
+                cwd=project_root,
+                environment=stage_environment,
+                status=status,
+                status_path=status_path,
+                timeout_seconds=stage_timeout_seconds,
+                log_path=log_path,
             )
-            active_universe_path, active_identity = _materialize_active_common_universe(
-                project_root,
-                reference_codes=reference_codes,
-            )
-            active_codes = [str(code) for code in active_identity["codes"]]
+        if name == "rest_scan_core" and not args.reuse_current_cache:
+            reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
+            if source_scan_count > 1000:
+                observed_codes = _load_latest_scan_codes(
+                    project_root / "cache" / "latest_scan.json"
+                )
+                active_identity = require_exact_tradable_core_membership(
+                    observed_codes,
+                    reference_codes,
+                    actual_label="partitioned live scan",
+                )
+                active_codes = list(active_identity["codes"])
+                active_identity = {
+                    **active_identity,
+                    "reference_count": len(reference_codes),
+                    "excluded_count": 0,
+                }
+            else:
+                active_universe_path, active_identity = _materialize_active_common_universe(
+                    project_root,
+                    reference_codes=reference_codes,
+                )
+                active_codes = [str(code) for code in active_identity["codes"]]
             expected_scan_count = int(active_identity["count"])
             expected_longterm_count = expected_scan_count
             minimum_scan_rows = expected_scan_count
@@ -892,24 +1278,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 }
             commands.extend(
                 [
-                    (
-                        "rest_anomaly_core",
-                        [
-                            python,
-                            script("refresh_public_anomaly_via_rest.py"),
-                            "--env-file",
-                            rest_env,
-                            "--universe-path",
-                            str(active_universe_path),
-                            "--expected-count",
-                            str(expected_scan_count),
-                            "--min-coverage-ratio",
-                            "0.90",
-                            "--progress-every",
-                            "100",
-                            "--output",
-                            str(project_root / "cache" / "public_anomaly_summary.json"),
-                        ],
+                    *(
+                        [("rest_anomaly_core", anomaly_command(active_universe_path, expected_scan_count))]
+                        if source_scan_count <= 1000
+                        else []
                     ),
                     (
                         "longterm_research",
@@ -925,14 +1297,27 @@ def run_pipeline(args: argparse.Namespace) -> int:
                         ],
                     ),
                     (
-                        "public_simulation_replay_cache",
-                        [
-                            python,
-                            script("export_public_pages_static_snapshots.py"),
-                            "--project-root",
-                            str(project_root),
-                            "--prepare-simulation-replay-cache-only",
-                        ],
+                        (
+                            "public_partitioned_feature_tape"
+                            if expected_scan_count > 1_000
+                            else "public_simulation_replay_cache"
+                        ),
+                        (
+                            _partitioned_feature_tape_command(
+                                python=python,
+                                project_root=project_root,
+                                active_universe_path=active_universe_path,
+                                public_data_root=public_data_root,
+                            )
+                            if expected_scan_count > 1_000
+                            else [
+                                python,
+                                script("export_public_pages_static_snapshots.py"),
+                                "--project-root",
+                                str(project_root),
+                                "--prepare-simulation-replay-cache-only",
+                            ]
+                        ),
                     ),
                     (
                         "public_static_export",
@@ -1116,10 +1501,14 @@ def main() -> int:
     parser.add_argument("--status-path", type=Path, default=ROOT / "tmp" / "linux_morning_pipeline.last.json")
     parser.add_argument("--event", choices=("manual", "startup", "morning", "post_close"), default="manual")
     parser.add_argument("--reuse-current-cache", action="store_true")
+    parser.add_argument("--resume-after-collection", action="store_true")
     parser.add_argument("--skip-deploy", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    lock_path = args.project_root.resolve() / "tmp" / "linux_morning_pipeline.lock"
+    # Prevent duplicate morning/post-close pipelines. Heavy collection stages
+    # take the partitioned-work lock individually; the nested tape process then
+    # owns that same lock itself without self-deadlocking.
+    lock_path = args.project_root.resolve() / "tmp" / LINUX_MORNING_PIPELINE_LOCK_NAME
     if fcntl is None:
         # Windows and Docker Linux have different PID namespaces and cannot
         # safely share a PID-based fallback lock file.
@@ -1144,8 +1533,16 @@ def main() -> int:
                 stale = True
                 try:
                     pid = int(lock_path.read_text(encoding="utf-8").strip())
-                    os.kill(pid, 0)
-                    stale = False
+                    if os.name == "nt":
+                        import ctypes
+
+                        process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+                        if process:
+                            ctypes.windll.kernel32.CloseHandle(process)
+                            stale = False
+                    else:
+                        os.kill(pid, 0)
+                        stale = False
                 except PermissionError:
                     stale = False
                 except (OSError, ValueError):

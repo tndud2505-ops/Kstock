@@ -1,0 +1,564 @@
+from __future__ import annotations
+
+import argparse
+from datetime import date, datetime
+import hashlib
+import json
+import os
+import shutil
+import stat
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
+from domains.recommendation.simulation_service import (
+    SHORTTERM_RS_SCORING_VERSION,
+    SHORTTERM_SIMULATION_LOGIC_VERSION,
+)
+from domains.recommendation.shortterm_feature_tape_set import read_feature_tape_set_manifest
+from domains.strategy_parameters.profile_search import build_default_shortterm_profile
+from domains.strategy_parameters.promotion_policy import write_json_atomic
+from domains.universe.active_universe import (
+    configured_active_universe_path,
+    load_active_universe,
+    resolve_active_source_shadow_path,
+)
+from domains.universe.shadow_universe import verify_shadow_universe
+from scripts.build_partitioned_shortterm_feature_tape import (
+    DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
+    RECEIPT_FILENAME,
+    RECEIPT_SCHEMA_VERSIONS,
+    adopt_unsealed_partitioned_shortterm_feature_tape_source,
+    build_partitioned_shortterm_feature_tape,
+    increment_partitioned_shortterm_feature_tape,
+)
+from scripts.package_public_feature_tape_set import (
+    DEFAULT_DESCRIPTOR,
+    package_public_feature_tape_set,
+)
+
+
+SCHEMA_VERSION = "live-partitioned-feature-tape-preparation-v1"
+DEFAULT_RELEASE_ROOT = ROOT / "cache" / "live-feature-tape-sets" / "releases"
+DEFAULT_STATUS = ROOT / "tmp" / "live_partitioned_feature_tape.last.json"
+BUILD_POLICY_REUSE_ONLY = "reuse-only"
+BUILD_POLICY_INCREMENTAL = "incremental"
+BUILD_POLICY_BOOTSTRAP = "bootstrap"
+BUILD_POLICY_ADOPT_UNSEALED = "adopt-unsealed"
+BUILD_POLICIES = (
+    BUILD_POLICY_REUSE_ONLY,
+    BUILD_POLICY_INCREMENTAL,
+    BUILD_POLICY_BOOTSTRAP,
+    BUILD_POLICY_ADOPT_UNSEALED,
+)
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("live feature-tape input is unreadable") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("live feature-tape input must be an object")
+    return payload
+
+
+def _load_current_scan_timestamp(
+    active_universe_path: Path,
+    *,
+    expected_codes: list[str],
+) -> str:
+    scan_path = Path(active_universe_path).resolve().parents[1] / "latest_scan.json"
+    payload = _load_json(scan_path)
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise ValueError("live feature-tape scan items are invalid")
+    observed_codes = [str(row.get("code") or "") for row in items if isinstance(row, dict)]
+    if (
+        len(observed_codes) != len(items)
+        or len(set(observed_codes)) != len(observed_codes)
+        or sorted(observed_codes) != expected_codes
+    ):
+        raise ValueError("live feature-tape scan membership mismatch")
+    scanned_at = str(payload.get("scanned_at") or "").strip()
+    try:
+        parsed = datetime.fromisoformat(scanned_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("live feature-tape scan timestamp is invalid") from exc
+    if parsed.tzinfo is None:
+        raise ValueError("live feature-tape scan timestamp is invalid")
+    return scanned_at
+
+
+def _canonical_bytes(value: Any) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _is_link_or_reparse(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return True
+    return bool(
+        path.is_symlink()
+        or (
+            getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+            and getattr(info, "st_file_attributes", 0)
+            & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+    )
+
+
+def _parse_session(value: Any) -> date:
+    token = str(value or "").strip()
+    if len(token) != 8 or not token.isdigit():
+        raise ValueError("live feature-tape session is invalid")
+    try:
+        return date(int(token[:4]), int(token[4:6]), int(token[6:8]))
+    except ValueError as exc:
+        raise ValueError("live feature-tape session is invalid") from exc
+
+
+def _latest_daily_cache_session(source_root: Path, *, codes: list[str]) -> str:
+    root = Path(source_root).resolve()
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("live feature-tape daily cache root is unsafe")
+    observed = {path.stem for path in root.glob("*.pkl")}
+    if not set(codes).issubset(observed):
+        raise ValueError("live feature-tape daily cache inventory mismatch")
+    latest: str | None = None
+    for code in codes:
+        path = root / f"{code}.pkl"
+        if path.is_symlink() or path.resolve().parent != root:
+            raise ValueError("live feature-tape daily cache path is unsafe")
+        try:
+            frame = pd.read_pickle(path)
+        except Exception as exc:
+            raise ValueError(
+                f"live feature-tape daily cache is unreadable: {code}"
+            ) from exc
+        if not isinstance(frame, pd.DataFrame) or "date" not in frame.columns or frame.empty:
+            raise ValueError(f"live feature-tape daily cache schema is invalid: {code}")
+        session = str(frame["date"].iloc[-1]).strip()
+        _parse_session(session)
+        latest = session if latest is None or session > latest else latest
+    if latest is None:
+        raise ValueError("live feature-tape daily cache is empty")
+    return latest
+
+
+def _reusable_tape_session(
+    tape_root: Path,
+    *,
+    active: dict[str, Any],
+    expected_session: str,
+    require_exact_session: bool = True,
+) -> date | None:
+    try:
+        if not tape_root.is_dir() or tape_root.is_symlink():
+            return None
+        manifest = read_feature_tape_set_manifest(tape_root / "manifest.json")
+        receipt = _load_json(tape_root / RECEIPT_FILENAME)
+        body = dict(receipt)
+        receipt_id = str(body.pop("receipt_id", ""))
+        expected_symbol_meta = [
+            {
+                "code": str(row["code"]),
+                "name": str(row["name"]),
+                "group_key": str(row["group_key"]),
+            }
+            for row in active["rows"]
+        ]
+        observed_symbol_meta = [
+            {
+                "code": str(row.get("code") or ""),
+                "name": str(row.get("name") or ""),
+                "group_key": str(row.get("group_key") or ""),
+            }
+            for row in manifest.get("global_symbol_meta") or []
+        ]
+        identity = dict(manifest.get("global_base_identity") or {})
+        metadata_audit = dict(body.get("metadata_audit") or {})
+        if (
+            body.get("schema_version") not in RECEIPT_SCHEMA_VERSIONS
+            or hashlib.sha256(_canonical_bytes(body)).hexdigest() != receipt_id
+            or int(manifest.get("universe_count") or 0)
+            != int(active["universe_count"])
+            or manifest.get("ordered_codes_sha256")
+            != active["membership_fingerprint"]
+            or body.get("shadow_membership_fingerprint")
+            != active["membership_fingerprint"]
+            or body.get("shadow_universe_artifact_fingerprint")
+            != active["source_shadow_artifact_fingerprint"]
+            or body.get("set_id") != manifest.get("set_id")
+            or observed_symbol_meta != expected_symbol_meta
+            or metadata_audit.get("metadata_reference_sha256")
+            != [hashlib.sha256(_canonical_bytes(active["rows"])).hexdigest()]
+            or identity.get("simulation_logic_version")
+            != SHORTTERM_SIMULATION_LOGIC_VERSION
+            or identity.get("rs_scoring_version") != SHORTTERM_RS_SCORING_VERSION
+        ):
+            return None
+        tape_session = _parse_session(body.get("daily_cache_as_of"))
+        expected_date = _parse_session(expected_session)
+        if require_exact_session and tape_session != expected_date:
+            return None
+        if not require_exact_session and tape_session >= expected_date:
+            return None
+        if not manifest.get("sessions") or str(manifest["sessions"][-1]) != tape_session.strftime("%Y%m%d"):
+            return None
+        return tape_session
+    except (OSError, ValueError):
+        return None
+
+
+def _find_reusable_tape_root(
+    release_root: Path,
+    *,
+    active: dict[str, Any],
+    expected_session: str,
+    require_exact_session: bool = True,
+) -> Path | None:
+    root = Path(release_root)
+    if not root.is_dir() or root.is_symlink():
+        return None
+    candidates: list[tuple[date, str, Path]] = []
+    for release in root.iterdir():
+        if not release.is_dir() or release.is_symlink():
+            continue
+        tape_roots = [release / "tape-set"]
+        tape_roots.extend(
+            path
+            for path in release.glob("g-????????")
+            if path.is_dir()
+            and not path.is_symlink()
+            and len(path.name) == 10
+            and path.name[2:].isdigit()
+        )
+        for tape_root in tape_roots:
+            tape_session = _reusable_tape_session(
+                tape_root,
+                active=active,
+                expected_session=expected_session,
+                require_exact_session=require_exact_session,
+            )
+            if tape_session is not None:
+                candidates.append((tape_session, release.name, tape_root))
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda row: (row[0], row[1], row[2].name != "tape-set"),
+    )[2]
+
+
+def _tape_source_artifact_id(tape_root: Path, release_root: Path) -> str:
+    try:
+        relative = Path(tape_root).resolve().relative_to(Path(release_root).resolve())
+    except ValueError as exc:
+        raise ValueError("live feature-tape source is outside the release root") from exc
+    if not relative.parts:
+        raise ValueError("live feature-tape source artifact is missing")
+    return relative.parts[0]
+
+
+def _materialize_exact_cache_view(
+    source_root: Path,
+    destination: Path,
+    *,
+    codes: list[str],
+) -> None:
+    parent = destination.parent.resolve()
+    if destination.exists():
+        if _is_link_or_reparse(destination) or not destination.is_dir():
+            raise ValueError("live feature-tape cache view is unsafe")
+        observed = sorted(path.stem for path in destination.glob("*.pkl"))
+        if observed == codes:
+            return
+        if destination.resolve().parent != parent:
+            raise ValueError("live feature-tape cache view escaped its parent")
+        shutil.rmtree(destination.resolve())
+    for orphan in destination.parent.glob(".d-????????"):
+        if (
+            len(orphan.name) != 11
+            or any(value not in "0123456789abcdef" for value in orphan.name[3:])
+            or _is_link_or_reparse(orphan)
+            or not orphan.is_dir()
+            or orphan.resolve().parent != parent
+        ):
+            raise ValueError("live feature-tape cache staging path is unsafe")
+        shutil.rmtree(orphan.resolve())
+    staging = destination.with_name(f".d-{uuid.uuid4().hex[:8]}")
+    try:
+        staging.mkdir(parents=True, exist_ok=False)
+        for code in codes:
+            source = source_root / f"{code}.pkl"
+            output = staging / f"{code}.pkl"
+            if (
+                not source.is_file()
+                or _is_link_or_reparse(source)
+                or source.resolve().parent != source_root.resolve()
+            ):
+                raise ValueError(f"live feature-tape daily cache is missing: {code}")
+            try:
+                os.link(source, output)
+            except OSError:
+                with source.open("rb") as reader, output.open("xb") as writer:
+                    shutil.copyfileobj(reader, writer, length=1024 * 1024)
+        observed = sorted(path.stem for path in staging.glob("*.pkl"))
+        if observed != codes:
+            raise ValueError("live feature-tape cache view conflicts")
+        os.rename(staging, destination)
+    except Exception:
+        if staging.exists() and not _is_link_or_reparse(staging):
+            shutil.rmtree(staging.resolve())
+        raise
+
+
+def prepare_live_partitioned_feature_tape(
+    *,
+    active_universe_path: Path,
+    daily_cache_root: Path,
+    release_root: Path,
+    public_data_root: Path,
+    descriptor_path: Path,
+    partition_limit: int,
+    build_policy: str = BUILD_POLICY_INCREMENTAL,
+    confirmed_active_universe_artifact_id: str | None = None,
+    confirmed_expensive_full_build: bool = False,
+    confirmed_unsealed_previous_set_id: str | None = None,
+) -> dict[str, Any]:
+    active = load_active_universe(active_universe_path)
+    source_shadow_path = resolve_active_source_shadow_path(
+        active,
+        active_path=active_universe_path,
+    )
+    source_shadow = _load_json(source_shadow_path)
+    shadow_fingerprint = str(source_shadow.get("artifact_fingerprint") or "")
+    shadow = verify_shadow_universe(source_shadow)
+    codes = [str(code) for code in active["codes"]]
+    if (
+        shadow_fingerprint != active["source_shadow_artifact_fingerprint"]
+        or shadow.get("membership_fingerprint") != active["membership_fingerprint"]
+        or list(shadow.get("codes") or []) != codes
+    ):
+        raise ValueError("live feature-tape source shadow does not match the active universe")
+    releases = Path(release_root)
+    release = releases / str(active["artifact_id"])
+    cache_view = release / "daily"
+    requested_tape_root = release / "tape-set"
+    expected_session = _latest_daily_cache_session(
+        Path(daily_cache_root),
+        codes=codes,
+    )
+    safe_policy = str(build_policy or "").strip()
+    if safe_policy not in BUILD_POLICIES:
+        raise ValueError("live feature-tape build policy is invalid")
+    incremented = False
+    source_seal_adopted = False
+    if safe_policy == BUILD_POLICY_ADOPT_UNSEALED:
+        if confirmed_active_universe_artifact_id or confirmed_expensive_full_build:
+            raise ValueError("source-seal adoption must not carry bootstrap confirmation")
+        previous_tape_root = _find_reusable_tape_root(
+            releases,
+            active=active,
+            expected_session=expected_session,
+        )
+        if previous_tape_root is None:
+            raise ValueError("source-seal adoption predecessor is unavailable")
+        tape_root = release / f"g-{expected_session}"
+        release.mkdir(parents=True, exist_ok=True)
+        adopt_unsealed_partitioned_shortterm_feature_tape_source(
+            shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+            metadata_references=[active["rows"]],
+            daily_cache_root=Path(daily_cache_root).resolve(),
+            previous_tape_root=previous_tape_root,
+            destination=tape_root,
+            selected_profile=build_default_shortterm_profile(
+                load_premarket_parameter_config()
+            ),
+            confirmed_unsealed_previous_set_id=str(
+                confirmed_unsealed_previous_set_id or ""
+            ),
+            partition_limit=partition_limit,
+        )
+        built = False
+        source_seal_adopted = True
+    elif safe_policy in {BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_INCREMENTAL}:
+        if confirmed_active_universe_artifact_id:
+            raise ValueError("daily preparation must not carry a bootstrap confirmation")
+        if confirmed_expensive_full_build:
+            raise ValueError("daily preparation must not confirm an expensive full build")
+        tape_root = _find_reusable_tape_root(
+            releases,
+            active=active,
+            expected_session=expected_session,
+        )
+        if tape_root is not None:
+            built = False
+        elif safe_policy == BUILD_POLICY_REUSE_ONLY:
+            raise ValueError(
+                "daily full rebuild is forbidden; use a sealed tape or an explicitly confirmed bootstrap"
+            )
+        else:
+            previous_tape_root = _find_reusable_tape_root(
+                releases,
+                active=active,
+                expected_session=expected_session,
+                require_exact_session=False,
+            )
+            if previous_tape_root is None:
+                raise ValueError(
+                    "daily incremental predecessor is unavailable; full rebuild remains forbidden"
+                )
+            tape_root = release / f"g-{expected_session}"
+            release.mkdir(parents=True, exist_ok=True)
+            snapshot_scanned_at = _load_current_scan_timestamp(
+                active_universe_path,
+                expected_codes=codes,
+            )
+            increment_partitioned_shortterm_feature_tape(
+                shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                metadata_references=[active["rows"]],
+                daily_cache_root=Path(daily_cache_root).resolve(),
+                previous_tape_root=previous_tape_root,
+                destination=tape_root,
+                selected_profile=build_default_shortterm_profile(
+                    load_premarket_parameter_config()
+                ),
+                new_session=expected_session,
+                snapshot_scanned_at=snapshot_scanned_at,
+                confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
+                partition_limit=partition_limit,
+            )
+            built = False
+            incremented = True
+    else:
+        if str(confirmed_active_universe_artifact_id or "").strip() != str(
+            active["artifact_id"]
+        ):
+            raise ValueError("live feature-tape bootstrap confirmation mismatch")
+        if confirmed_expensive_full_build is not True:
+            raise ValueError("live feature-tape expensive full build is not confirmed")
+        if expected_session != str(active.get("source_selection_session") or ""):
+            raise ValueError("live feature-tape bootstrap source session is stale")
+        observed_session = _reusable_tape_session(
+            requested_tape_root,
+            active=active,
+            expected_session=expected_session,
+        )
+        if observed_session is None:
+            if requested_tape_root.exists():
+                raise ValueError("live feature-tape bootstrap destination is incomplete")
+            release.mkdir(parents=True, exist_ok=True)
+            _materialize_exact_cache_view(
+                Path(daily_cache_root).resolve(),
+                cache_view,
+                codes=codes,
+            )
+            build_partitioned_shortterm_feature_tape(
+                shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                metadata_references=[active["rows"]],
+                daily_cache_root=cache_view,
+                destination=requested_tape_root,
+                selected_profile=build_default_shortterm_profile(
+                    load_premarket_parameter_config()
+                ),
+                snapshot_scanned_at=_load_current_scan_timestamp(
+                    active_universe_path,
+                    expected_codes=codes,
+                ),
+                partition_limit=partition_limit,
+            )
+            built = True
+        else:
+            built = False
+        tape_root = requested_tape_root
+    descriptor = package_public_feature_tape_set(
+        source_root=tape_root,
+        public_data_root=public_data_root,
+        active_universe_path=active_universe_path,
+        descriptor_path=descriptor_path,
+    )
+    result = {
+        "schema_version": SCHEMA_VERSION,
+        "ok": True,
+        "active_universe_artifact_id": active["artifact_id"],
+        "tape_source_active_universe_artifact_id": _tape_source_artifact_id(
+            tape_root,
+            releases,
+        ),
+        "universe_count": active["universe_count"],
+        "membership_fingerprint": active["membership_fingerprint"],
+        "partition_limit": partition_limit,
+        "partition_count": descriptor["partition_count"],
+        "set_id": descriptor["set_id"],
+        "descriptor_id": descriptor["descriptor_id"],
+        "built": built,
+        "incremented": incremented,
+        "source_seal_adopted": source_seal_adopted,
+        "build_policy": safe_policy,
+        "daily_full_rebuild_allowed": False,
+        "tape_as_of_session": expected_session,
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "tape_root": str(tape_root),
+        "descriptor_path": str(descriptor_path),
+    }
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--active-universe",
+        type=Path,
+        default=configured_active_universe_path(),
+    )
+    parser.add_argument("--daily-cache-root", type=Path, default=ROOT / "cache" / "daily")
+    parser.add_argument("--release-root", type=Path, default=DEFAULT_RELEASE_ROOT)
+    parser.add_argument("--public-data-root", type=Path, default=ROOT / "public-web" / "public" / "data")
+    parser.add_argument("--descriptor", type=Path, default=DEFAULT_DESCRIPTOR)
+    parser.add_argument("--partition-limit", type=int, default=DEFAULT_AWS_PARTITION_UNIVERSE_COUNT)
+    parser.add_argument("--build-policy", choices=BUILD_POLICIES, default=BUILD_POLICY_INCREMENTAL)
+    parser.add_argument("--confirm-active-universe-artifact-id")
+    parser.add_argument("--confirm-expensive-full-build", action="store_true")
+    parser.add_argument("--confirm-unsealed-previous-set-id")
+    parser.add_argument("--status", type=Path, default=DEFAULT_STATUS)
+    args = parser.parse_args()
+    if not 1 <= args.partition_limit <= 1000:
+        parser.error("--partition-limit must be between 1 and 1000")
+    result = prepare_live_partitioned_feature_tape(
+        active_universe_path=args.active_universe.resolve(),
+        daily_cache_root=args.daily_cache_root.resolve(),
+        release_root=args.release_root.resolve(),
+        public_data_root=args.public_data_root.resolve(),
+        descriptor_path=args.descriptor.resolve(),
+        partition_limit=args.partition_limit,
+        build_policy=args.build_policy,
+        confirmed_active_universe_artifact_id=args.confirm_active_universe_artifact_id,
+        confirmed_expensive_full_build=args.confirm_expensive_full_build,
+        confirmed_unsealed_previous_set_id=args.confirm_unsealed_previous_set_id,
+    )
+    write_json_atomic(args.status.resolve(), result)
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

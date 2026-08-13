@@ -40,8 +40,12 @@ import { PageMeta } from "../../app/PageMeta";
 import { PUBLIC_API_IS_STATIC_ONLY } from "../../api/client";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
+import { fetchStaticShorttermFeatureTapeSet } from "../../api/staticFeatureTapeSet";
 import { fetchStaticShorttermSimulationBase } from "../../api/staticSimulationBase";
-import { summarizeStaticShorttermSimulation } from "../../simulation/shorttermSimulationWorkerClient";
+import {
+  summarizePreviewShorttermSimulation,
+  summarizeStaticShorttermSimulation,
+} from "../../simulation/shorttermSimulationWorkerClient";
 
 const DEFAULT_WINDOW = "1m";
 const DEFAULT_INDUSTRY = "all";
@@ -343,6 +347,12 @@ export function SimulationPage() {
     staleTime: Infinity,
     retry: false,
   });
+  const featureTapeSetQuery = useQuery({
+    queryKey: ["public", "simulation", "feature-tape-set"],
+    queryFn: ({ signal }) => fetchStaticShorttermFeatureTapeSet(signal),
+    staleTime: Infinity,
+    retry: false,
+  });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
@@ -501,7 +511,10 @@ export function SimulationPage() {
     committedQualityWeights,
   ) ? "default" : "custom";
   const replayBase = replayBaseQuery.data ?? null;
-  const simulationAnomalySettings = PUBLIC_API_IS_STATIC_ONLY && replayBase === null
+  const featureTapeSet = featureTapeSetQuery.data ?? null;
+  const simulationAnomalySettings = PUBLIC_API_IS_STATIC_ONLY
+    && replayBase === null
+    && featureTapeSet === null
     ? defaultAnomalySettings
     : committedAnomalySettings;
 
@@ -552,7 +565,25 @@ export function SimulationPage() {
     ],
     queryFn: () => summarizeStaticShorttermSimulation(replayBase!, simulationQuery),
     enabled:
-      replayBase !== null
+      featureTapeSetQuery.isFetched
+      && featureTapeSet === null
+      && replayBase !== null
+      && scoreRevision > 0
+      && !parameterDefaultsQuery.isPending,
+    placeholderData: (previousData) => previousData,
+  });
+
+  const partitionedReplayQuery = useQuery({
+    queryKey: [
+      "public", "simulation", "partitioned-replay", featureTapeSet?.identity || "missing",
+      window, industry, topN, minTotalScore, startDate || "auto", endDate || "auto",
+      scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
+      JSON.stringify(committedQualityWeights), JSON.stringify(committedRsSettings),
+      JSON.stringify(committedAnomalySettings),
+    ],
+    queryFn: () => summarizePreviewShorttermSimulation(featureTapeSet!, simulationQuery),
+    enabled:
+      featureTapeSet !== null
       && scoreRevision > 0
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
@@ -579,18 +610,24 @@ export function SimulationPage() {
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
     enabled:
       !replayBaseQuery.isPending
+      && !featureTapeSetQuery.isPending
+      && (featureTapeSet === null || partitionedReplayQuery.isError)
       && (replayBase === null || staticReplayQuery.isError)
       && scoreRevision > 0
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
   });
 
-  const data = staticReplayQuery.data ?? summaryQuery.data;
-  const replayUnavailable = replayBase === null || staticReplayQuery.isError;
+  const data = partitionedReplayQuery.data ?? staticReplayQuery.data ?? summaryQuery.data;
+  const replayUnavailable = (
+    (featureTapeSet === null || partitionedReplayQuery.isError)
+    && (replayBase === null || staticReplayQuery.isError)
+  );
   const isStaticFallback = PUBLIC_API_IS_STATIC_ONLY && replayUnavailable && data !== undefined;
   const controlsDisabled = (
     (PUBLIC_API_IS_STATIC_ONLY && replayUnavailable)
-    || (replayBase !== null && !staticReplayQuery.data)
+    || (featureTapeSet !== null && !partitionedReplayQuery.data)
+    || (featureTapeSet === null && replayBase !== null && !staticReplayQuery.data)
   );
   const safeTopNMin = data?.filters.top_n_min ?? 1;
   const safeTopNMax = data?.filters.top_n_max ?? 30;

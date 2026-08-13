@@ -98,6 +98,8 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
                     "candidate_count": 1,
                     "candidates": [{"code": "042700"}],
                 },
+                "candidate_snapshot_scanned_at": stale_scan,
+                "candidate_snapshot_count": 1,
                 "last_live_sync_at": _WEB_SHELL_SERVICE_MODULE._now_iso(),
                 "last_live_sync_status": "OK",
             }
@@ -125,6 +127,8 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
         state = WebShellService.get_autotrade_state(service)
 
         self.assertEqual(state["snapshot_scanned_at"], fresh_scan)
+        self.assertEqual(state["candidate_snapshot_scanned_at"], fresh_scan)
+        self.assertEqual(state["candidate_snapshot_count"], 3)
         self.assertTrue(state["real_scan_fresh"])
         self.assertEqual(state["candidate_count"], 3)
         self.assertNotIn("Candidate scan is older than 180 minutes.", state["real_readiness"]["live_blockers"])

@@ -95,6 +95,51 @@ def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) ->
     assert observed["universe_count"] == 3
 
 
+def test_static_release_receipt_accepts_exact_partitioned_simulation_set(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _static_tree(source)
+    (source / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json").unlink()
+    set_id = "b" * 64
+    object_paths = [
+        f"simulation/feature-tape-sets/{set_id}/manifest.json",
+        f"simulation/feature-tape-sets/{set_id}/partitions/part-0000/blocks/block-0000.bin.gz",
+    ]
+    objects = []
+    for index, relative in enumerate(object_paths):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"sealed-{index}".encode("ascii"))
+        objects.append(
+            {
+                "relative_path": relative.split(f"{set_id}/", 1)[1],
+                "path": f"data/{relative}",
+                "bytes": path.stat().st_size,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        )
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("simulation_replay")
+    manifest["simulation_feature_tape_set"] = {
+        "schema_version": "public-shortterm-feature-tape-set-v1",
+        "public_simulation_only": True,
+        "orders_authorized": False,
+        "objects": objects,
+    }
+    _write_json(manifest_path, manifest)
+
+    written = write_receipt(source, receipt)
+    observed = verify_receipt(source, receipt)
+
+    assert written["file_count"] == 18
+    assert observed["tree_sha256"] == written["tree_sha256"]
+
+
 def test_static_release_receipt_rejects_any_file_change_or_membership_drift(tmp_path: Path) -> None:
     source = tmp_path / "source"
     receipt = tmp_path / "receipt.json"

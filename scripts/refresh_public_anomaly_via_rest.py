@@ -127,7 +127,7 @@ def _load_collection_universe(path: Path):
     excluded = public_data_exclusion_codes()
     reference = {
         str(symbol.code or "").strip(): symbol
-        for symbol in load_tradable_core_reference_universe()
+        for symbol in load_tradable_core_reference_universe(path)
         if str(symbol.code or "").strip() not in excluded
     }
     missing = [code for code in requested_codes if code not in reference]

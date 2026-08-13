@@ -94,15 +94,18 @@ class PublicApiContractTest(unittest.TestCase):
                 {"code": "069660", "name": "KIWOOM 200", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "159800", "name": "마이티 코스피100", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "005935", "name": "Samsung Electronics우", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "045300", "name": "성우테크론", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "046940", "name": "우원개발", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "047310", "name": "파워로직스", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "000660", "name": "SK hynix", "signal_state": "BEARISH_WATCH"},
             ]
         )
 
-        self.assertEqual(["005930", "000660"], [row["code"] for row in filtered_rows])
-        self.assertEqual(meta["raw_row_count"], 6)
-        self.assertEqual(meta["raw_bullish_count"], 5)
-        self.assertEqual(meta["included_row_count"], 2)
-        self.assertEqual(meta["included_bullish_count"], 1)
+        self.assertEqual(["005930", "045300", "046940", "047310", "000660"], [row["code"] for row in filtered_rows])
+        self.assertEqual(meta["raw_row_count"], 9)
+        self.assertEqual(meta["raw_bullish_count"], 8)
+        self.assertEqual(meta["included_row_count"], 5)
+        self.assertEqual(meta["included_bullish_count"], 4)
         self.assertEqual(meta["excluded_row_count"], 4)
         self.assertEqual(meta["excluded_bullish_count"], 4)
 
@@ -1754,6 +1757,105 @@ class PublicApiContractTest(unittest.TestCase):
 
         self.assertEqual({row["code"] for row in rows}, {"001", "002"})
 
+    def test_public_snapshot_projection_bootstraps_active_code_before_static_assets_exist(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_active_keep", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120: float) -> None:
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items):
+                self.items = items
+
+        default_snapshot = FakeSnapshot([FakeItem("001", 1.0)])
+        public_snapshot = FakeSnapshot([FakeItem("001", 10.0), FakeItem("002", 20.0)])
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001"}
+        module._public_stock_static_codes = lambda: set()
+        module._active_universe_codes = lambda: {"001", "002"}
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "ma120": item.ma120,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual({row["code"] for row in rows}, {"001", "002"})
+
+    def test_public_snapshot_projection_excludes_stale_static_code_outside_active_universe(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_active_exact", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str) -> None:
+                self.code = code
+                self.ma120 = 1.0
+
+        class FakeSnapshot:
+            def __init__(self):
+                self.items = [FakeItem("001"), FakeItem("002"), FakeItem("999")]
+
+        snapshot = FakeSnapshot()
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001", "999"}
+        module._public_stock_static_codes = lambda: {"999"}
+        module._active_universe_codes = lambda: {"001", "002"}
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(_path):
+                return snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "ma120": item.ma120,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual({row["code"] for row in rows}, {"001", "002"})
+
     def test_public_group_bridge_uses_canonical_longterm_industry_for_other_rows(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_group_bridge", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -1820,6 +1922,22 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(
             module._bridge_public_group_key({"code": "005930", "group_key": "semiconductor"}, board),
             "semiconductor",
+        )
+
+    def test_public_group_bridge_collapses_unclassified_audit_tokens(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_unclassified_group", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "038530", "group_key": "unclassified_038530"}),
+            "other",
+        )
+        self.assertEqual(
+            module._public_longterm_group_key({"group_key": "unclassified_038530"}),
+            "other",
         )
 
     def test_public_stock_detail_preserves_event_payload_fields(self) -> None:

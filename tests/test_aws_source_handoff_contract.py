@@ -54,6 +54,26 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn("child_deploy_completed=1", content)
         self.assertNotIn("release_scheduler_pause_after_verified_full_failure", content)
 
+    def test_handoff_moves_execution_and_allowlist_commit_pins_transactionally(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"',
+            content,
+        )
+        self.assertIn(
+            'install -m 600 "$authority_env_path" '
+            '"$handoff_dir/kiwoom.rest.execution.allowlist.env"',
+            content,
+        )
+        self.assertIn("--key KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT", content)
+        restore = content.index(
+            'install -m 600 "$handoff_dir/kiwoom.rest.execution.allowlist.env"'
+        )
+        checkout = content.index('git checkout --quiet --detach "$current_commit"')
+        self.assertLess(restore, checkout)
+
     def test_handoff_refuses_partial_public_transition(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
@@ -199,6 +219,43 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertNotIn('rm -f -- "$durable_adoption_marker"', content)
         self.assertLess(staged_postcheck, retire_adoption)
         self.assertLess(durable_postcheck, retire_adoption)
+
+    def test_stage_only_handoff_can_restage_exact_owned_brakes_without_releasing_them(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("--restage-owned-stage-brakes", content)
+        self.assertIn('RESTAGE_OWNED_STAGE_BRAKES=1', content)
+        self.assertIn(
+            "Owned stage-brake restaging is stage-only and mutually exclusive "
+            "with direct adoption.",
+            content,
+        )
+        self.assertIn(
+            "Source handoff refused: existing stage-only brake provenance is invalid.",
+            content,
+        )
+        self.assertIn('cmp -s "$pause_path" "$stage_pause_marker"', content)
+        self.assertIn(
+            "^kstock-stage-only-pause-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z$",
+            content,
+        )
+        self.assertIn("restore_retired_durable_adoption_marker", content)
+        self.assertIn("source_handoff=active_adoption_reused", content)
+        self.assertIn(
+            'regular_owned(marker_path) and open(marker_path, "rb").read() == brake_bytes',
+            content,
+        )
+        self.assertIn("exact retired durable adoption evidence is missing", content)
+        self.assertIn("matching_evidence.sort()", content)
+        self.assertIn("root_stat.st_uid not in {0, os.getuid()}", content)
+        self.assertIn("os.O_WRONLY | os.O_CREAT | os.O_EXCL", content)
+        self.assertIn("os.O_NOFOLLOW", content)
+        restore = content.index("restore_retired_durable_adoption_marker\n")
+        rewrite = content.index("rewrite-env-commit")
+        self.assertLess(restore, rewrite)
+        self.assertNotIn("rm -f -- \"$durable_brake\"", content[:rewrite])
 
     def test_handoff_can_execute_from_pinned_descriptors(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
