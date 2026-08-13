@@ -995,6 +995,92 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(sync_calls, [{"force": True}])
         self.assertEqual(payload["live_sync_result"]["count"], 5)
 
+    def test_engine_start_reuses_fresh_reconciled_account_without_broker_prepare(self):
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(
+            {
+                "last_live_sync_status": "OK",
+                "last_live_sync_at": _WEB_SHELL_SERVICE_MODULE._now_iso(),
+            }
+        )
+        service.get_account_auth_status = lambda: {
+            "connected": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000009999",
+        }
+        service.prepare_account_session = lambda: self.fail(
+            "fresh reconciled account must not perform duplicate broker prepare"
+        )
+
+        payload = WebShellService._account_session_for_engine_start(service)
+
+        self.assertTrue(payload["prepare_completed"])
+        self.assertTrue(payload["prepare_reused_recent_live_sync"])
+        self.assertEqual(payload["live_sync_result"]["reason"], "sync_recent")
+
+    def test_engine_start_prepares_account_when_live_sync_is_stale(self):
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(
+            {
+                "last_live_sync_status": "OK",
+                "last_live_sync_at": "2026-05-27T08:00:00+09:00",
+            }
+        )
+        service.get_account_auth_status = lambda: {
+            "connected": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000009999",
+        }
+        prepare_calls: list[bool] = []
+        service.prepare_account_session = lambda: prepare_calls.append(True) or {
+            "connected": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000009999",
+            "prepare_completed": True,
+            "live_sync_result": {"ok": True, "count": 2},
+        }
+
+        payload = WebShellService._account_session_for_engine_start(service)
+
+        self.assertEqual(prepare_calls, [True])
+        self.assertTrue(payload["prepare_completed"])
+        self.assertNotIn("prepare_reused_recent_live_sync", payload)
+
+    def test_engine_start_performs_non_forced_sync_when_prepare_did_not_reconcile(self):
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.get_account_auth_status = lambda: {
+            "connected": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000009999",
+        }
+        service.prepare_account_session = lambda: {
+            "connected": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000009999",
+            "prepare_completed": True,
+        }
+        sync_calls: list[bool] = []
+        service._maybe_sync_positions_from_live_account = lambda force=False: sync_calls.append(force) or {
+            "ok": True,
+            "count": 2,
+        }
+
+        payload = WebShellService._account_session_for_engine_start(service)
+
+        self.assertEqual(sync_calls, [False])
+        self.assertTrue(payload["live_sync_result"]["ok"])
+
     def test_external_gateway_snapshot_refresh_syncs_trading_center_live_state(self):
         service = object.__new__(WebShellService)
         sync_calls: list[dict] = []

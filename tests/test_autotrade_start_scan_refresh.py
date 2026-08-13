@@ -1780,6 +1780,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         service.order_store = type("OrderStore", (), {"list_pending": lambda _self, limit=200: []})()
         service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
         service.get_gateway_status = lambda: {"connected": True, "capabilities": {"order_submit": True}}
+        service.get_account_auth_status = lambda: {"auth_status": "ready"}
         service.prepare_account_session = lambda: {"auth_status": "ready"}
         service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
         service._load_candidate_snapshot = lambda limit=100, force=False: {
