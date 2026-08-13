@@ -67,6 +67,7 @@ from domains.risk.premarket_parameter_policy import (
     derive_market_strength,
 )
 from domains.rs.rs_logic_domain import LaggardConfig
+from domains.rs.rs_logic_domain import compute_rs_follow_score
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
@@ -75,6 +76,7 @@ from domains.strategy_parameters.runtime_profile import (
     load_runtime_profile,
     validate_runtime_profile,
 )
+from domains.strategy_parameters.profile_search import build_default_shortterm_profile
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from kiwoom_client import KiwoomClient
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
@@ -1913,6 +1915,18 @@ def _live_sync_context_is_fresh(sync_context: dict[str, Any] | None) -> bool:
         return False
     max_live_sync_age = (_LIVE_SYNC_MIN_INTERVAL_SEC * 2.0) / 60.0
     return live_sync_age <= max_live_sync_age
+
+
+def _shortterm_profile_requires_source_scan_refresh(
+    profile: dict[str, Any] | None,
+) -> bool:
+    if not isinstance(profile, dict):
+        return False
+    current_pattern = profile.get("pattern_parameters")
+    checked_in_pattern = build_default_shortterm_profile().get(
+        "pattern_parameters"
+    )
+    return current_pattern != checked_in_pattern
 
 
 def _resolve_cycle_live_sync_result(
@@ -3967,7 +3981,27 @@ class WebShellService:
         candidate_limit = max(int(limit or 0), bullish_available, 100)
         rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
         weights_model = _candidate_score_weights_model(candidate_score_weights)
+        rs_parameters = (
+            shortterm_profile.get("rs_parameters")
+            if isinstance(shortterm_profile.get("rs_parameters"), dict)
+            else {}
+        )
         for row in rows:
+            if (
+                getattr(row, "rs_gap", None) is not None
+                and getattr(row, "similarity", None) is not None
+            ):
+                row.rs_score = compute_rs_follow_score(
+                    rs_gap=getattr(row, "rs_gap", None),
+                    similarity=getattr(row, "similarity", None),
+                    trend_score=getattr(row, "trend_score", None),
+                    is_leader=bool(getattr(row, "is_leader", False)),
+                    gap_weight=float(rs_parameters.get("gap_weight", 70.0)),
+                    similarity_weight=float(
+                        rs_parameters.get("similarity_weight", 30.0)
+                    ),
+                    score_max=float(rs_parameters.get("score_max", 100.0)),
+                )
             row.quality_score = compute_quality_score(
                 atr=getattr(row, "atr", None),
                 gap20=getattr(row, "gap20", None),
@@ -4691,6 +4725,9 @@ class WebShellService:
         )
         profile_scan_refresh_due = bool(
             active_profile_fingerprint
+            and _shortterm_profile_requires_source_scan_refresh(
+                candidate_snapshot.get("shortterm_parameter_profile")
+            )
             and str(
                 state.get(
                     "last_real_scan_runtime_profile_fingerprint"
@@ -5007,7 +5044,7 @@ class WebShellService:
                 "snapshot_age_minutes": _safe_number(scan_age, 3),
                 "preclose_refresh_max_age_minutes": _safe_number(preclose_refresh_minutes, 3),
             }
-        if scan_fresh and not preclose_refresh_due and (not candidate_snapshot_cache_refresh_due or not buy_window_open):
+        if scan_fresh and not preclose_refresh_due:
             result = {
                 "ok": True,
                 "attempted": False,
