@@ -15,7 +15,7 @@ import json
 import math
 import re
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
@@ -362,6 +362,7 @@ def _validate_chart(
     )
     return {
         "latest_volume": latest_volume,
+        "latest_candle_date": dates[-1],
         "zero_volume_days_5": sum(1 for candle in candles[-5:] if _finite_number(candle.get("volume"), f"{path}.volume") <= 0),
         "synthetic_foreign_avg": synthetic_foreign_avg,
     }
@@ -513,6 +514,7 @@ def _validate_simulation(
     strict_freshness: bool,
     expected_universe_codes: set[str],
     expected_snapshot_scanned_at: str,
+    expected_latest_session: date,
     expected_weights: dict[str, float],
 ) -> None:
     """Validate simulation reconciliation and arithmetic without treating it as live trading."""
@@ -587,8 +589,25 @@ def _validate_simulation(
     ).hexdigest()
     if meta.get("membership_fingerprint") != expected_fingerprint:
         raise QualityError("simulation.meta.membership_fingerprint does not match the common scanner universe")
-    if str(meta.get("snapshot_scanned_at") or "") != expected_snapshot_scanned_at:
-        raise QualityError("simulation snapshot timestamp does not match the scanner snapshot")
+    simulation_snapshot_time = _parse_timestamp(
+        meta.get("snapshot_scanned_at"),
+        "simulation.meta.snapshot_scanned_at",
+    )
+    scanner_snapshot_time = _parse_timestamp(
+        expected_snapshot_scanned_at,
+        "scan.snapshot.scanned_at",
+    )
+    if simulation_snapshot_time > scanner_snapshot_time + timedelta(minutes=5):
+        raise QualityError("simulation snapshot is newer than the scanner snapshot")
+    expected_latest_session_text = expected_latest_session.strftime("%Y%m%d")
+    if (
+        simulation_snapshot_time != scanner_snapshot_time
+        and str(filters.get("available_end_date") or "")
+        != expected_latest_session_text
+    ):
+        raise QualityError(
+            "simulation latest session does not match the scanner chart session"
+        )
     score_weights = filters.get("score_weights")
     expected_summary_weights = {
         "rs": expected_weights["rs"],
@@ -1364,6 +1383,7 @@ def validate_public_data(
         min_scan_rows = active_count
     codes, scanner_time = _validate_scan(scan, expected_count, min_scan_rows, strict_freshness=strict_freshness)
     scanner_date = scanner_time.astimezone(KST).date()
+    latest_chart_session: date | None = None
     detail_count = 0
     chart_count = 0
     synthetic_chart_count = 0
@@ -1381,6 +1401,9 @@ def validate_public_data(
             chart_period,
             allow_synthetic=allow_synthetic,
         )
+        chart_session = chart_metrics["latest_candle_date"]
+        if latest_chart_session is None or chart_session > latest_chart_session:
+            latest_chart_session = chart_session
         synthetic_chart_count += int(chart_metrics["synthetic_foreign_avg"])
         state = str(row.get("signal_state") or "").upper()
         if "BULLISH" in state or state in {"ACTIONABLE", "BUY"}:
@@ -1431,6 +1454,7 @@ def validate_public_data(
         strict_freshness=strict_freshness,
         expected_universe_codes=set(codes),
         expected_snapshot_scanned_at=str((scan.get("snapshot") or {}).get("scanned_at") or ""),
+        expected_latest_session=(latest_chart_session or scanner_date),
         expected_weights=effective_weights,
     )
     for name in ("longterm-taxonomy.json", "longterm-theme-map.json", "longterm-evidence.json"):

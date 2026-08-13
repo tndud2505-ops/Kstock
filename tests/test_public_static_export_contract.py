@@ -7,10 +7,12 @@ import shutil
 import subprocess
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+
+import pytest
 
 from domains.risk.premarket_parameter_policy import build_public_parameter_defaults
 
@@ -2347,6 +2349,60 @@ def test_python_quality_validator_accepts_dynamic_common_count_below_stock_cap(t
     )
 
     assert result["scan_rows"] == 2
+
+
+def test_simulation_quality_accepts_reused_tape_for_same_latest_session() -> None:
+    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
+    spec = importlib.util.spec_from_file_location(
+        "incremental_simulation_quality_test",
+        validator_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = ("000001", "000002")
+    payload = _simulation_summary_fixture(
+        "2026-07-02T16:00:00+09:00",
+        codes,
+    )
+
+    module._validate_simulation(
+        payload,
+        strict_freshness=True,
+        expected_universe_codes=set(codes),
+        expected_snapshot_scanned_at="2026-07-03T09:00:00+09:00",
+        expected_latest_session=date(2026, 7, 2),
+        expected_weights=_checked_in_score_weights(),
+    )
+
+
+def test_simulation_quality_rejects_reused_tape_after_market_session_advances() -> None:
+    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
+    spec = importlib.util.spec_from_file_location(
+        "stale_incremental_simulation_quality_test",
+        validator_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = ("000001", "000002")
+    payload = _simulation_summary_fixture(
+        "2026-07-02T16:00:00+09:00",
+        codes,
+    )
+
+    with pytest.raises(
+        module.QualityError,
+        match="simulation latest session does not match the scanner chart session",
+    ):
+        module._validate_simulation(
+            payload,
+            strict_freshness=True,
+            expected_universe_codes=set(codes),
+            expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
+            expected_latest_session=date(2026, 7, 3),
+            expected_weights=_checked_in_score_weights(),
+        )
 
 
 def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
