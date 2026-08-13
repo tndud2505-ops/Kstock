@@ -136,7 +136,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for removed_tagline in ("추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
             self.assertNotIn(removed_tagline, public_simulation_page)
 
-    def test_simulation_pages_explain_metric_basis_and_use_stronger_range_editor(self) -> None:
+    def test_simulation_pages_explain_metric_basis_and_public_uses_calendar_range(self) -> None:
         public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
         operator_simulation_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx").read_text(encoding="utf-8")
         public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
@@ -145,25 +145,20 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "동시 보유 포트폴리오",
             "종료 거래 단순 평균",
-            "simulation-v2-range-summary",
-            "simulation-v2-range-studio",
-            "simulation-v2-range-selector",
-            "simulation-v2-range-input",
-            "simulation-v2-range-calendar",
-            "aria-valuetext",
+            "simulation-v2-date-range",
+            'aria-label="기간 시작일"',
+            'aria-label="기간 종료일"',
             "성과 산정 기준",
         ):
             self.assertIn(token, public_simulation_page)
         self.assertNotIn("기간 편집", public_simulation_page)
         self.assertNotIn("simulation-v2-range-presets", public_simulation_page)
+        self.assertNotIn("simulation-v2-range-studio", public_simulation_page)
+        self.assertNotIn("simulation-v2-range-selector", public_simulation_page)
         self.assertNotIn("RANGE_PRESET_CONFIG", public_simulation_page)
-        self.assertEqual(public_simulation_page.count('type="date"'), 1)
+        self.assertEqual(public_simulation_page.count('type="date"'), 2)
         self.assertIn('const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";', public_simulation_page)
         self.assertIn('const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";', public_simulation_page)
-        self.assertLess(
-            public_simulation_page.index('className="simulation-v2-chart-shell"'),
-            public_simulation_page.index('id="simulation-range-panel"'),
-        )
 
         for token in (
             "동시 보유 포트폴리오",
@@ -178,11 +173,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             ".simulation-v2-chart-shell",
-            ".simulation-v2-range-summary",
-            ".simulation-v2-range-selector",
-            ".simulation-v2-range-input",
-            ".simulation-v2-range-selection",
-            ".simulation-v2-range-studio",
+            ".simulation-v2-date-range",
         ):
             self.assertIn(token, public_global_css)
         for token in (
@@ -200,14 +191,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
-        self.assertIn('const DEFAULT_WINDOW = "1m";', public_simulation_page)
+        self.assertIn('const DEFAULT_WINDOW = "1y";', public_simulation_page)
         self.assertIn(
-            "const [window, setWindow] = useState(DEFAULT_WINDOW);",
+            "const [window] = useState(DEFAULT_WINDOW);",
             public_simulation_page,
         )
-        for window_key in ('key: "1m"', 'key: "3m"', 'key: "6m"', 'key: "1y"'):
-            self.assertIn(window_key, public_simulation_page)
-        self.assertIn("setWindow(event.target.value);", public_simulation_page)
+        self.assertNotIn("WINDOW_OPTIONS", public_simulation_page)
+        self.assertNotIn("setWindow(event.target.value);", public_simulation_page)
         self.assertIn("score_preset: activeScorePreset", public_simulation_page)
         self.assertIn('activeScorePreset === "custom"', public_simulation_page)
         self.assertIn('const DEFAULT_WINDOW = "1m";', operator_simulation_page)

@@ -31,7 +31,7 @@ class MobileTouchCssContractTest(unittest.TestCase):
             ".scanner-page-number,",
             "min-height: 44px;",
             ".simulation-v2-inline-fields input,",
-            ".simulation-v2-range-calendar input {",
+            ".simulation-v2-date-range input {",
             ".chart-controls button:disabled,",
             "cursor: not-allowed;",
             ".simulation-v2-static-notice {",
