@@ -58,7 +58,7 @@ from domains.strategy_parameters.research_journal import (
     membership_fingerprint,
     produce_research_journal_capture,
 )
-from domains.universe.tradable_core import load_tradable_core_codes
+from domains.universe.tradable_core import load_runtime_tradable_core_codes
 from scripts.build_trading_parameter_harness_input import (
     build_and_write_trading_parameter_harness_input,
 )
@@ -1409,7 +1409,7 @@ class LinuxTradingScheduler:
         )
         reservations = _working_buy_reservations(authoritative_orders)
 
-        universe_codes = load_tradable_core_codes()
+        universe_codes = load_runtime_tradable_core_codes(project_root=self.root)
         normalized_universe_codes = sorted(
             {str(code).strip() for code in universe_codes if str(code).strip()}
         )

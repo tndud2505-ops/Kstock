@@ -39,7 +39,7 @@ from domains.anomaly.premarket_readiness import (  # noqa: E402
     validate_anomaly_premarket_data,
 )
 from domains.universe.tradable_core import (  # noqa: E402
-    load_tradable_core_codes,
+    load_runtime_tradable_core_codes,
     require_exact_tradable_core_membership,
     tradable_core_membership_identity,
 )
@@ -318,8 +318,8 @@ def _pipeline_artifacts_ready(
         return False, "latest scan active membership is missing or invalid", status
     project_root = status_path.parent.parent
     try:
-        canonical_codes = load_tradable_core_codes(
-            project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
+        canonical_codes = load_runtime_tradable_core_codes(
+            project_root=project_root,
         )
         require_exact_tradable_core_membership(
             active_codes,

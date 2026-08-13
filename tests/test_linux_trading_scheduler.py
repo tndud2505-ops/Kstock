@@ -2375,7 +2375,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 side_effect=fake_get,
             ), mock.patch.object(
                 scheduler_module,
-                "load_tradable_core_codes",
+                "load_runtime_tradable_core_codes",
                 return_value=["000660", "005930"],
             ), mock.patch.object(
                 scheduler_module,
