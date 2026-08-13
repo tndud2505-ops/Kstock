@@ -1932,6 +1932,7 @@ class LinuxAutotradeScheduler:
         if (
             self._event_reached(self.args.pipeline_at, current)
             and not post_close_reached
+            and current < _kst_clock(current, self.args.autotrade_start_at)
             # When startup recovery is enabled it owns the same-day pipeline
             # decision. Do not let a failed/cooling-down startup fall through
             # to a second morning collection on the next poll. A successful

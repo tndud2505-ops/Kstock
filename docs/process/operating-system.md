@@ -1,6 +1,6 @@
 # KIWOM Operating System
 
-Last updated: 2026-07-31
+Last updated: 2026-08-13
 
 This is the main operating structure for KIWOM agents. Its purpose is to make
 future work faster, more critical, and less dependent on the user remembering
@@ -10,6 +10,53 @@ old conversations.
 
 The agent's job is to create and maintain a useful project structure, not to
 become a document auditor.
+
+### First Principle: Avoid Over-Fitted Management Points
+
+The default decision is to keep one dynamic sealed identity and one existing
+bounded harness. Do not turn a count, fingerprint, timestamp, duration, or
+other value observed in one successful run into a second fixed policy value.
+
+In this rule, a management point is mainly an observed value copied into a new
+config field, environment variable, validator, test expectation, or approval
+rule that must be changed again when normal data changes. Extra timers,
+services, markers, or artifact pointers are the same problem when they exist
+only to preserve that duplicated expectation.
+
+For non-critical work:
+
+- derive counts, fingerprints, sessions, and identities from the existing
+  sealed input instead of hard-coding the latest observed value
+- keep real invariants such as schema, authority, maximum capacity, and order
+  safety separate from observations such as today's symbol count or artifact ID
+- reuse the current owner, harness, schedule, config, and artifact
+- prefer one bounded rule, warning, metric, or automatic recovery over a new
+  exact-value hard stop
+- do not modify a stable harness only to duplicate a bound or identity it
+  already enforces
+- keep the detailed rule here; entry docs may link to it but must not maintain
+  competing copies
+
+Example: `internal learning uses a sealed sample of at most 1,000 symbols` is
+a capacity invariant. `internal learning must always contain exactly 946
+symbols` overfits one observed artifact and becomes an unnecessary management
+point. Likewise, the current 1,984-symbol runtime membership is evidence from
+the active seal, not a new hard-coded target count.
+
+A new or tighter management point is justified only when the failure can
+directly cause one of these outcomes:
+
+- an incorrect live order, position, pending-order, cash, or risk decision
+- broker, account, credential, or public/private authority leakage
+- destructive or non-atomic production deployment, activation, or rollback
+- acceptance of tampered or mismatched evidence into a live authority path
+- a measured resource or scheduling collision that can make a required live
+  service unavailable
+
+Before pinning an exact observed value or adding a duplicate control, record
+why the dynamic sealed identity and existing bound cannot cover the failure,
+who owns the new point, and how it is retired. If those answers are missing,
+keep the existing harness unchanged.
 
 Use documents only when they help agents:
 

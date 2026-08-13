@@ -17,6 +17,13 @@ useful code and document set.
 
 ## Operating Principles
 
+- First principle: do not overfit a contract by turning an observed count,
+  fingerprint, timestamp, or current state into another fixed management
+  value. Prefer a dynamic sealed identity and one existing bounded harness.
+  Pin an exact observed value only when a direct money, authority, credential,
+  destructive-deployment, data-integrity, or proven availability risk requires
+  it. The detailed decision rule lives only in
+  `docs/process/operating-system.md`.
 - Be useful, not agreeable. Challenge trading ideas before implementing them.
 - Separate code facts, document facts, inference, and unverified hypotheses.
 - Prefer warning/scoring/review-first changes before live execution blocks.

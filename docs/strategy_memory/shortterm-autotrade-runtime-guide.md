@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-07-31
+Last updated: 2026-08-13
 
 ## Scope
 
@@ -123,10 +123,12 @@ while the engine is stopped or stages it for the next cycle boundary. Missing,
 stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
 complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 `RS 45 / pattern 40 / quality 15`, RS internals `70/30`, and quality internals
-`25/25/30/20`. It is restricted to the current 946-symbol execution universe
-with maximum positions/new BUYs `4/1 per day/1 per cycle`; it does not activate
-the 1,985-symbol research universe. A cache built against an earlier fallback
-is rejected by config fingerprint and cannot become the active profile.
+`25/25/30/20`. The current AWS execution universe contains 1,984 symbols,
+while internal-weight learning continues on one sealed sample of at most 1,000
+symbols; the current sample contains 946. Applying the learned profile never
+expands the execution universe by itself. Maximum positions/new BUYs remain
+`4/1 per day/1 per cycle`. A cache built against an earlier fallback is
+rejected by config fingerprint and cannot become the active profile.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.

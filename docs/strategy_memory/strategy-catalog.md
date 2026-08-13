@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-08-01
+Last updated: 2026-08-13
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -993,7 +993,10 @@ need post-market review evidence.
 
 ## Strategy: Operator-Approved Internal-Weight Canary
 
-- Status: `strict relative-winner canary`, limited to the canonical 946-symbol universe.
+- Status: `strict relative-winner canary`, using one sealed sample of at most
+  1,000 symbols; the current sample contains 946. The learned profile can be
+  consumed by the separately sealed runtime universe only after the existing
+  promotion, account, risk, allowlist, and activation gates pass.
 - Purpose: Apply the internally searched short-term score weights automatically
   while keeping exposure small enough to collect real execution evidence.
 - Inputs:
