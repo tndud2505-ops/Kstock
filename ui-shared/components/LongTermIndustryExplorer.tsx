@@ -99,7 +99,8 @@ function diffReturns(left: number | null | undefined, right: number | null | und
 export function normalizeIndustryGroupKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "other";
-  return text.replace(/[\s-]+/g, "_").toLowerCase();
+  const key = text.replace(/[\s-]+/g, "_").toLowerCase();
+  return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
 function uniqueNonEmpty(values: Array<string | null | undefined>) {

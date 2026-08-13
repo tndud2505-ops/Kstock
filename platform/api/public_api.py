@@ -478,7 +478,10 @@ def _normalize_public_group_key(value: Any) -> str:
     alias = _PUBLIC_GROUP_KEY_ALIASES.get(normalized)
     if alias:
         return alias
-    return normalized.replace(" ", "_")
+    normalized = normalized.replace(" ", "_")
+    if re.fullmatch(r"unclassified_\d{6}", normalized):
+        return "other"
+    return normalized
 
 
 def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None = None) -> str:

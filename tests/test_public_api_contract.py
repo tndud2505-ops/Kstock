@@ -1924,6 +1924,22 @@ class PublicApiContractTest(unittest.TestCase):
             "semiconductor",
         )
 
+    def test_public_group_bridge_collapses_unclassified_audit_tokens(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_unclassified_group", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "038530", "group_key": "unclassified_038530"}),
+            "other",
+        )
+        self.assertEqual(
+            module._public_longterm_group_key({"group_key": "unclassified_038530"}),
+            "other",
+        )
+
     def test_public_stock_detail_preserves_event_payload_fields(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_stock_event_payload", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)

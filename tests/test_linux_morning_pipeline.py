@@ -15,6 +15,42 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_production_source_guard_allows_only_uuid_scoped_export_staging(self) -> None:
+        branch = subprocess.CompletedProcess(
+            args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
+        )
+        status = subprocess.CompletedProcess(
+            args=["git", "status"],
+            returncode=0,
+            stdout=(
+                "?? public-web/public/.data-staging-0123456789abcdef0123456789abcdef/stocks/000001.json\n"
+                "?? public-web/public/.data-backup-fedcba9876543210fedcba9876543210/manifest.json\n"
+            ),
+            stderr="",
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, status]):
+            pipeline._assert_production_source_ready(
+                Path("/app"),
+                {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+            )
+
+    def test_production_source_guard_rejects_lookalike_export_staging(self) -> None:
+        branch = subprocess.CompletedProcess(
+            args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
+        )
+        status = subprocess.CompletedProcess(
+            args=["git", "status"],
+            returncode=0,
+            stdout="?? public-web/public/.data-staging-manual/runtime.py\n",
+            stderr="",
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, status]):
+            with self.assertRaisesRegex(RuntimeError, "source changes outside generated public data"):
+                pipeline._assert_production_source_ready(
+                    Path("/app"),
+                    {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+                )
+
     def test_collection_resume_rebinds_all_downstream_universe_counts(self) -> None:
         source = Path(pipeline.__file__).read_text(encoding="utf-8")
         resume_block = source.split("    if resume_after_collection:\n", 1)[1].split(

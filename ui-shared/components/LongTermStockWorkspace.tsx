@@ -55,7 +55,8 @@ function numberValue(value: number | null | undefined) {
 function normalizeIndustrySelectionKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "other";
-  return text.replace(/[\s-]+/g, "_").toLowerCase();
+  const key = text.replace(/[\s-]+/g, "_").toLowerCase();
+  return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
 function chunkItems<T>(items: T[], size: number) {

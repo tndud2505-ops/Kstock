@@ -50,6 +50,18 @@ def _classify_industry_state(
 
 
 class SharedPublicUiContractTest(unittest.TestCase):
+    def test_unclassified_audit_groups_share_the_other_bucket(self) -> None:
+        paths = (
+            PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
+            UI_SHARED / "lib" / "rsLeaderboard.ts",
+            UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
+            UI_SHARED / "components" / "LongTermStockWorkspace.tsx",
+        )
+        for path in paths:
+            source = path.read_text(encoding="utf-8")
+            self.assertIn("unclassified_\\d{6}", source, str(path))
+            self.assertIn('? "other" : key', source, str(path))
+
     def test_shared_public_api_factories_exist(self) -> None:
         expected_files = [
             UI_SHARED / "api" / "request.ts",

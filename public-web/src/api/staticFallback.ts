@@ -241,7 +241,8 @@ function normalizePublicGroupKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "";
   const normalized = text.replace(/[-/]+/g, " ").trim().toLowerCase();
-  return normalized.replace(/\s+/g, "_");
+  const key = normalized.replace(/\s+/g, "_");
+  return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
 function buildLongtermGroupBridge(board: PublicLongTermBoard | null | undefined) {
@@ -262,7 +263,7 @@ function bridgeSignalRow(row: PublicSignalRow, bridge: Map<string, string>): Pub
     return current === row.group_key ? row : { ...row, group_key: current };
   }
   const bridged = bridge.get(String(row.code || "").trim());
-  if (!bridged) return row;
+  if (!bridged) return current === "other" && row.group_key !== "other" ? { ...row, group_key: "other" } : row;
   return { ...row, group_key: bridged };
 }
 

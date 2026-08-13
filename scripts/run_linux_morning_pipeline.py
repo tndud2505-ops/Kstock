@@ -21,6 +21,7 @@ except ImportError:  # Windows-side dry-run and unit-test fallback.
     fcntl = None  # type: ignore[assignment]
 import json
 import os
+import re
 from queue import Empty, Queue
 import subprocess
 import sys
@@ -519,6 +520,9 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
     # of the Pages image or execution runtime. Generated public data is the only
     # remaining mutable source accepted for production deploy.
     allowed_prefix = "public-web/public/data/"
+    transient_generated_path = re.compile(
+        r"^public-web/public/\.(?:data-staging|data-backup)-[0-9a-f]{32}/"
+    )
     violations: list[str] = []
     for raw_line in status_result.stdout.splitlines():
         if len(raw_line) < 4:
@@ -527,7 +531,10 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
         path = raw_line[3:].strip()
         if " -> " in path:
             path = path.rsplit(" -> ", 1)[-1]
-        if path.replace("\\", "/").startswith(allowed_prefix):
+        normalized_path = path.replace("\\", "/")
+        if normalized_path.startswith(allowed_prefix):
+            continue
+        if transient_generated_path.match(normalized_path):
             continue
         if status_code == " M":
             # The production container mounts the host .git directory read-only.
