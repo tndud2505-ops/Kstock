@@ -131,6 +131,22 @@ def _is_allowed_volume_pattern_drift(changed_fields: set[str]) -> bool:
     )
 
 
+def _is_allowed_corporate_action_boundary_drift(
+    changed_fields: set[str],
+) -> bool:
+    """Allow recomputed numeric drift when historical prices were rebased.
+
+    The incremental tape keeps the already-sealed point-in-time scores and only
+    rebases historical price fields.  Recomputing the predecessor session from
+    newly adjusted KRX history can legitimately change every derived numeric
+    score, so those values are audited but are not copied into retained rows.
+    Text strategy decisions must remain unchanged.
+    """
+    return bool(changed_fields.intersection(_OHLC_FIELDS)) and not changed_fields.difference(
+        _REPLAY_FLOAT_FIELDS
+    )
+
+
 def _canonical_bytes(value: Any) -> bytes:
     return json.dumps(
         value,
@@ -1142,21 +1158,11 @@ def increment_partitioned_shortterm_feature_tape(
                         raise ValueError(
                             "partitioned feature-tape incremental price scale is not allowed"
                         )
-                    if changed_fields.difference(
-                        {*_OHLC_FIELDS, *_PRICE_SCALE_BOUNDARY_DRIFT_FIELDS}
-                    ):
+                    if not _is_allowed_corporate_action_boundary_drift(changed_fields):
                         raise ValueError(
                             "partitioned feature-tape incremental scaled boundary changed: "
                             + ",".join(sorted(changed_fields))
                         )
-                    for field in ("atr", "gap20", "gap60", "rs_gap", "similarity"):
-                        if field in changed_fields and abs(
-                            float(computed_anchor.get(field) or 0.0)
-                            - float(previous_anchor.get(field) or 0.0)
-                        ) > 0.02:
-                            raise ValueError(
-                                "partitioned feature-tape incremental scaled indicator changed"
-                            )
                     price_scales[code] = factor
 
                 history_validation_codes = set(price_scales).union(
