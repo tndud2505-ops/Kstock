@@ -11,6 +11,7 @@ export const SHORTTERM_FEATURE_TAPE_SET_AUTHORITY = "runtime_disconnected" as co
 const MAX_PARTITION_COUNT = 4;
 const MAX_PARTITION_UNIVERSE = 1_000;
 const MAX_GLOBAL_UNIVERSE = 2_500;
+const PUBLIC_UNCLASSIFIED_GROUP_PATTERN = /^unclassified_[0-9]{6}$/;
 
 const SHARED_META_FIELDS = [
   "simulation_logic_version",
@@ -46,6 +47,10 @@ function sameBlocks(
 
 function symbolIdentity(row: PublicSimulationSymbolMeta) {
   return `${row.code}\u0000${row.name}\u0000${row.group_key}\u0000${row.rs_score}`;
+}
+
+function normalizePublicGroupKey(groupKey: string) {
+  return PUBLIC_UNCLASSIFIED_GROUP_PATTERN.test(groupKey) ? "other" : groupKey;
 }
 
 function validatePartitionMetadata(
@@ -143,6 +148,10 @@ export function createPartitionedShorttermSimulationProvider(
 ): PartitionedShorttermSimulationProvider {
   validatePartitionMetadata(combinedMetadata, providers);
   const metadata = structuredClone(combinedMetadata);
+  metadata.symbol_meta = metadata.symbol_meta.map((row) => ({
+    ...row,
+    group_key: normalizePublicGroupKey(row.group_key),
+  }));
   const pinnedProviders = providers.map((provider) => ({
     metadata: structuredClone(provider.metadata),
     readBlock: (index: number) => provider.readBlock(index),
