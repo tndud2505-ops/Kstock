@@ -94,6 +94,8 @@ _PRICE_SCALE_BOUNDARY_DRIFT_FIELDS = frozenset(
         "atr",
         "gap20",
         "gap60",
+        "rs_gap",
+        "similarity",
         "stop_loss",
         "target_1",
     }
@@ -103,11 +105,16 @@ _ALLOWED_CORPORATE_ACTION_PRICE_SCALES = (
     0.2,
     0.25,
     0.5,
+    10.0 / 11.0,
     2.0,
     4.0,
     5.0,
     10.0,
 )
+# KRX-adjusted history can round each OHLC value independently to whole won.
+_CORPORATE_ACTION_SCALE_MATCH_REL_TOL = 5e-4
+_CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL = 1.5e-4
+_CORPORATE_ACTION_ROUNDED_PRICE_ABS_TOL = 1.0
 _ANOMALY_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
@@ -1073,8 +1080,20 @@ def increment_partitioned_shortterm_feature_tape(
                         disallowed = changed_fields.difference(
                             _POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS
                         )
+                        allowed_rs_rounding_drift = bool(disallowed) and disallowed.issubset(
+                            {"rs_gap", "similarity"}
+                        ) and all(
+                            abs(
+                                float(computed_anchor.get(field) or 0.0)
+                                - float(previous_anchor.get(field) or 0.0)
+                            )
+                            <= 0.02
+                            for field in disallowed
+                        )
                         if _is_allowed_volume_pattern_drift(changed_fields):
                             volume_pattern_drift_codes.add(code)
+                        elif allowed_rs_rounding_drift:
+                            continue
                         elif disallowed:
                             raise ValueError(
                                 "partitioned feature-tape incremental boundary changed"
@@ -1089,10 +1108,15 @@ def increment_partitioned_shortterm_feature_tape(
                                 "partitioned feature-tape incremental price scale is invalid"
                             )
                         ratios.append(computed_value / previous_value)
-                    factor = ratios[0]
+                    factor = sum(ratios) / len(ratios)
                     if any(
-                        not math.isclose(value, factor, rel_tol=1e-6, abs_tol=1e-6)
-                        for value in ratios[1:]
+                        not math.isclose(
+                            value,
+                            factor,
+                            rel_tol=_CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL,
+                            abs_tol=1e-6,
+                        )
+                        for value in ratios
                     ):
                         raise ValueError(
                             "partitioned feature-tape incremental price scale is not uniform"
@@ -1108,7 +1132,7 @@ def increment_partitioned_shortterm_feature_tape(
                             if math.isclose(
                                 factor,
                                 allowed,
-                                rel_tol=1e-6,
+                                rel_tol=_CORPORATE_ACTION_SCALE_MATCH_REL_TOL,
                                 abs_tol=1e-6,
                             )
                         ),
@@ -1122,9 +1146,10 @@ def increment_partitioned_shortterm_feature_tape(
                         {*_OHLC_FIELDS, *_PRICE_SCALE_BOUNDARY_DRIFT_FIELDS}
                     ):
                         raise ValueError(
-                            "partitioned feature-tape incremental scaled boundary changed"
+                            "partitioned feature-tape incremental scaled boundary changed: "
+                            + ",".join(sorted(changed_fields))
                         )
-                    for field in ("atr", "gap20", "gap60"):
+                    for field in ("atr", "gap20", "gap60", "rs_gap", "similarity"):
                         if field in changed_fields and abs(
                             float(computed_anchor.get(field) or 0.0)
                             - float(previous_anchor.get(field) or 0.0)
@@ -1132,7 +1157,7 @@ def increment_partitioned_shortterm_feature_tape(
                             raise ValueError(
                                 "partitioned feature-tape incremental scaled indicator changed"
                             )
-                    price_scales[code] = canonical_factor
+                    price_scales[code] = factor
 
                 history_validation_codes = set(price_scales).union(
                     volume_pattern_drift_codes
@@ -1172,8 +1197,8 @@ def increment_partitioned_shortterm_feature_tape(
                             if not math.isclose(
                                 expected_value,
                                 observed_value,
-                                rel_tol=1e-6,
-                                abs_tol=1e-4,
+                                rel_tol=_CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL,
+                                abs_tol=_CORPORATE_ACTION_ROUNDED_PRICE_ABS_TOL,
                             ):
                                 raise ValueError(
                                     "partitioned feature-tape incremental price scale history changed"

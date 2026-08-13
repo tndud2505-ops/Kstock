@@ -706,6 +706,12 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     daily_root.mkdir()
     for code in shadow["codes"]:
         _write_daily(daily_root, code)
+    rights_code = shadow["codes"][1]
+    rights_path = daily_root / f"{rights_code}.pkl"
+    rights_frame = pd.read_pickle(rights_path)
+    for field in ("open", "high", "low", "close"):
+        rights_frame[field] = rights_frame[field].astype(float) * 100.0
+    rights_frame.to_pickle(rights_path)
     descriptor_path = root / "descriptor.json"
     built = prepare_live_partitioned_feature_tape(
         active_universe_path=active_root / "current.json",
@@ -742,6 +748,10 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     for field in ("open", "high", "low", "close"):
         scaled_frame[field] = scaled_frame[field].astype(float) * 2.0
     scaled_frame.to_pickle(scaled_path)
+    rights_frame = pd.read_pickle(rights_path)
+    for field in ("open", "high", "low", "close"):
+        rights_frame[field] = rights_frame[field].astype(float) * (10.0 / 11.0)
+    rights_frame.to_pickle(rights_path)
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260811")
 
@@ -763,7 +773,17 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
         if scaled_code in item["corporate_action_price_scales"]
     )
     assert receipt["build_mode"] == "append_one_session_reencode_v2"
-    assert audit["corporate_action_price_scales"] == {scaled_code: 2.0}
+    assert audit["corporate_action_price_scales"][scaled_code] == pytest.approx(2.0)
+    rights_audit = next(
+        item
+        for item in audits
+        if rights_code in item["corporate_action_price_scales"]
+    )
+    assert rights_audit["corporate_action_price_scales"][rights_code] == pytest.approx(
+        10.0 / 11.0,
+        rel=5e-4,
+    )
+    assert rights_audit["corporate_action_prices_rebased"] is True
     assert audit["corporate_action_prices_rebased"] is True
     assert audit["point_in_time_score_rows_preserved"] is True
     assert partitioned_builder_module._is_allowed_volume_pattern_drift(

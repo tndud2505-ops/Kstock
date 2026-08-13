@@ -138,6 +138,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_mobile_touch_css_contract",
         "test_public_mobile_scanner_state_contract",
         "test_public_manual_guide_contract",
+        "test_public_mobile_list_release_contract",
         "test_public_route_shell_contract",
         "test_public_web_scaffold_contract",
         "test_simulation_rs_mobile_ui_contract",
