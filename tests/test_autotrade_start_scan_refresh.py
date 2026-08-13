@@ -1670,17 +1670,14 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",
         )
 
-    def test_runtime_cycle_refreshes_candidate_cache_when_trade_fresh_but_cache_window_expired(self) -> None:
+    def test_runtime_cycle_reuses_trade_fresh_source_when_local_cache_window_expired(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: False})()
         service.risk_service = type("Risk", (), {"config": type("Config", (), {"buy_start_hour": 9, "buy_start_minute": 15})()})()
-        refresh_calls: list[dict[str, object]] = []
-        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: refresh_calls.append(dict(kwargs)) or {
-            "ok": True,
-            "refreshed": True,
-            "reason": "start_scan_refresh_done",
-        }
+        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: self.fail(
+            "a trade-fresh 1,984-symbol source must not start a synchronous broker rescan"
+        )
 
         with patch.object(
             web_shell_service,
@@ -1695,10 +1692,51 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             )
 
         self.assertTrue(result["ok"])
-        self.assertTrue(result["attempted"])
-        self.assertEqual(result["trigger"], "runtime_buy_candidate_cache_due")
-        self.assertEqual(len(refresh_calls), 1)
-        self.assertEqual(refresh_calls[0]["max_age_minutes"], 15.0)
+        self.assertFalse(result["attempted"])
+        self.assertEqual(result["reason"], "scan_already_fresh")
+        self.assertTrue(result["candidate_snapshot_cache_refresh_due"])
+
+    def test_start_does_not_rescan_for_locally_recalculable_profile_change(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        shortterm_profile = web_shell_service.build_default_shortterm_profile()
+        service.state_store = _MemoryStateStore(
+            {"last_real_scan_runtime_profile_fingerprint": "a" * 64}
+        )
+        service._save_state_patch = lambda **updates: service.state_store.save(
+            {**service.state_store.load(), **updates}
+        )
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "scanned_at": web_shell_service._now_iso(),
+            "runtime_parameter_profile_fingerprint": "b" * 64,
+            "shortterm_parameter_profile": shortterm_profile,
+        }
+        service._run_real_scan_with_existing_session = lambda **kwargs: self.fail(
+            "outer, RS, and quality parameters are recalculated from sealed source rows"
+        )
+
+        result = web_shell_service.WebShellService._refresh_scan_before_real_start_if_needed(
+            service
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["refreshed"])
+        self.assertEqual(result["reason"], "scan_already_fresh")
+
+    def test_non_default_pattern_profile_still_requires_source_rescan(self) -> None:
+        profile = web_shell_service.build_default_shortterm_profile()
+        changed = json.loads(json.dumps(profile))
+        changed["pattern_parameters"]["slope20_weight"] += 1
+
+        self.assertTrue(
+            web_shell_service._shortterm_profile_requires_source_scan_refresh(
+                changed
+            )
+        )
+        self.assertFalse(
+            web_shell_service._shortterm_profile_requires_source_scan_refresh(
+                profile
+            )
+        )
 
     def test_real_start_with_open_positions_defers_stale_scan_refresh_until_buy_window(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
