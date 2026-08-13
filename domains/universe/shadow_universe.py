@@ -14,15 +14,18 @@ OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION = (
     "shadow-universe-official-source-receipt-v1"
 )
 LEGACY_CLASSIFICATION_SCHEMA_VERSION = "legacy-common-equity-evidence-v1"
-ACTIVE_CLASSIFICATION_SCHEMA_VERSION = "active-common-equity-evidence-v1"
-PINNED_ACTIVE_CODE_COUNT = 946
-PINNED_ACTIVE_MEMBERSHIP_FINGERPRINT = (
+ACTIVE_CLASSIFICATION_SCHEMA_VERSION = "active-common-equity-evidence-v2"
+HISTORICAL_ACTIVE_CLASSIFICATION_SCHEMA_VERSION = (
+    "active-common-equity-evidence-v1"
+)
+HISTORICAL_ACTIVE_V1_CODE_COUNT = 946
+HISTORICAL_ACTIVE_V1_MEMBERSHIP_FINGERPRINT = (
     "8717408914d8d3765c8d689c8d950821bb9d2a422eafc708c8e5c266c820022a"
 )
-PINNED_ACTIVE_SOURCE_RAW_SHA256 = (
+HISTORICAL_ACTIVE_V1_SOURCE_RAW_SHA256 = (
     "5cf2a781e75cfcb7af92a6f56266eddb744a8a533c231123f0ebefdfc6e64acd"
 )
-PINNED_ACTIVE_ARTIFACT_FINGERPRINT = (
+HISTORICAL_ACTIVE_V1_ARTIFACT_FINGERPRINT = (
     "71fcd9d164de2a780eaa451f4c53f2ef2f95c9812e0eb79aebc71b0cce1af80f"
 )
 PINNED_LEGACY_CODE_COUNT = 1_058
@@ -180,7 +183,11 @@ def verify_active_common_equity_evidence(
             "activation_allowed": False,
         }
     payload = deepcopy(dict(evidence))
-    if payload.get("schema_version") != ACTIVE_CLASSIFICATION_SCHEMA_VERSION:
+    schema_version = str(payload.get("schema_version") or "")
+    if schema_version not in {
+        ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+        HISTORICAL_ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+    }:
         raise ValueError("active classification evidence schema is invalid")
     if (
         payload.get("research_only") is not True
@@ -194,23 +201,33 @@ def verify_active_common_equity_evidence(
         not codes
         or codes != sorted(set(codes))
         or int(payload.get("code_count") or 0) != len(codes)
-        or len(codes) != PINNED_ACTIVE_CODE_COUNT
+        or len(codes) > DEFAULT_TARGET_COUNT
         or payload.get("membership_fingerprint") != _membership_fingerprint(codes)
-        or payload.get("membership_fingerprint")
-        != PINNED_ACTIVE_MEMBERSHIP_FINGERPRINT
-        or payload.get("source_raw_sha256") != PINNED_ACTIVE_SOURCE_RAW_SHA256
+        or re.fullmatch(
+            r"[0-9a-f]{64}", str(payload.get("source_raw_sha256") or "")
+        )
+        is None
     ):
         raise ValueError("active classification evidence membership is invalid")
     expected_fingerprint = str(payload.pop("artifact_fingerprint", ""))
     if expected_fingerprint != _fingerprint(payload):
         raise ValueError("active classification evidence fingerprint mismatch")
-    if expected_fingerprint != PINNED_ACTIVE_ARTIFACT_FINGERPRINT:
-        raise ValueError("active classification evidence is not the pinned artifact")
+    if schema_version == HISTORICAL_ACTIVE_CLASSIFICATION_SCHEMA_VERSION and (
+        len(codes) != HISTORICAL_ACTIVE_V1_CODE_COUNT
+        or payload.get("membership_fingerprint")
+        != HISTORICAL_ACTIVE_V1_MEMBERSHIP_FINGERPRINT
+        or payload.get("source_raw_sha256")
+        != HISTORICAL_ACTIVE_V1_SOURCE_RAW_SHA256
+        or expected_fingerprint != HISTORICAL_ACTIVE_V1_ARTIFACT_FINGERPRINT
+    ):
+        raise ValueError(
+            "historical active classification evidence is not the pinned artifact"
+        )
     payload["artifact_fingerprint"] = expected_fingerprint
     return payload
 
 
-def build_pinned_active_common_equity_evidence(
+def build_active_common_equity_evidence(
     *, codes: Iterable[str], source_bytes: bytes
 ) -> dict[str, Any]:
     normalized_codes = sorted(_code(value) for value in codes)
@@ -390,7 +407,7 @@ def build_shadow_universe(
         _code(value) for value in active_evidence.get("codes") or []
     }
     if active_common_codes and active != active_common_codes:
-        raise ValueError("active anchor membership does not match pinned evidence")
+        raise ValueError("active anchor membership does not match sealed evidence")
     legacy_evidence = verify_legacy_common_equity_evidence(
         legacy_common_equity_evidence
     )
@@ -549,6 +566,12 @@ def build_shadow_universe(
                     "artifact_fingerprint"
                 ),
                 "classification_only": True,
+                **(
+                    {"codes": list(active_evidence.get("codes") or [])}
+                    if active_evidence.get("schema_version")
+                    == ACTIVE_CLASSIFICATION_SCHEMA_VERSION
+                    else {}
+                ),
             },
             "legacy_common_equity": {
                 "schema_version": legacy_evidence["schema_version"],
@@ -567,7 +590,16 @@ def build_shadow_universe(
             "source_receipt_rows_binding_verified": True,
             "maximum_safe_eligible_below_target_allowed": True,
             "classification_ambiguous_excluded": True,
-            "active_classification_evidence_pinned": bool(active_common_codes),
+            "active_classification_evidence_pinned": (
+                bool(active_common_codes)
+                and active_evidence.get("schema_version")
+                == HISTORICAL_ACTIVE_CLASSIFICATION_SCHEMA_VERSION
+            ),
+            "active_classification_evidence_sealed": (
+                bool(active_common_codes)
+                and active_evidence.get("schema_version")
+                == ACTIVE_CLASSIFICATION_SCHEMA_VERSION
+            ),
             "legacy_classification_evidence_pinned": bool(legacy_common_codes),
             "official_intersection_required": True,
             "security_type": COMMON_SECURITY_TYPE,
@@ -736,47 +768,88 @@ def verify_shadow_universe(report: Mapping[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("shadow universe official source receipts are invalid")
     active_source = sources.get("active_common_equity")
-    if not isinstance(active_source, Mapping) or active_source != {
-        "schema_version": ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
-        "code_count": int(active_source.get("code_count") or 0),
-        "membership_fingerprint": active_source.get("membership_fingerprint"),
-        "source_raw_sha256": active_source.get("source_raw_sha256"),
-        "artifact_fingerprint": active_source.get("artifact_fingerprint"),
-        "classification_only": True,
-    }:
+    if not isinstance(active_source, Mapping):
         raise ValueError("shadow universe active source receipt is invalid")
-    if int(active_source.get("code_count") or 0) not in {
-        0,
-        PINNED_ACTIVE_CODE_COUNT,
-    }:
-        raise ValueError("shadow universe active source count is invalid")
-    if int(active_source.get("code_count") or 0) == PINNED_ACTIVE_CODE_COUNT and (
-        active_source.get("membership_fingerprint")
-        != PINNED_ACTIVE_MEMBERSHIP_FINGERPRINT
-        or active_source.get("source_raw_sha256")
-        != PINNED_ACTIVE_SOURCE_RAW_SHA256
-        or active_source.get("artifact_fingerprint")
-        != PINNED_ACTIVE_ARTIFACT_FINGERPRINT
-    ):
-        raise ValueError("shadow universe active source is not pinned")
+    active_schema = str(active_source.get("schema_version") or "")
+    active_count = int(active_source.get("code_count") or 0)
+    expected_active_source_keys = {
+        "schema_version",
+        "code_count",
+        "membership_fingerprint",
+        "source_raw_sha256",
+        "artifact_fingerprint",
+        "classification_only",
+    }
+    if active_schema == ACTIVE_CLASSIFICATION_SCHEMA_VERSION:
+        expected_active_source_keys.add("codes")
+    if set(active_source) != expected_active_source_keys:
+        raise ValueError("shadow universe active source receipt is invalid")
     active_selected = any(
         row.get("classification_source") == "active_common_equity_evidence"
         for row in rows
     )
-    if int(active_source.get("code_count") or 0) == 0:
-        if active_selected or active_source != {
-            "schema_version": ACTIVE_CLASSIFICATION_SCHEMA_VERSION,
+    if active_count == 0:
+        empty_active_source = {
+            "schema_version": active_schema,
             "code_count": 0,
             "membership_fingerprint": _membership_fingerprint([]),
             "source_raw_sha256": None,
             "artifact_fingerprint": None,
             "classification_only": True,
-        }:
+        }
+        if active_schema == ACTIVE_CLASSIFICATION_SCHEMA_VERSION:
+            empty_active_source["codes"] = []
+        if active_selected or active_source != empty_active_source:
             raise ValueError("shadow universe active classification is unsealed")
-    if policy.get("active_classification_evidence_pinned") is not (
-        int(active_source.get("code_count") or 0) == PINNED_ACTIVE_CODE_COUNT
-    ):
+    elif active_schema == ACTIVE_CLASSIFICATION_SCHEMA_VERSION:
+        verified_active = verify_active_common_equity_evidence(
+            {
+                "schema_version": active_schema,
+                "codes": list(active_source.get("codes") or []),
+                "code_count": active_count,
+                "membership_fingerprint": active_source.get(
+                    "membership_fingerprint"
+                ),
+                "source_raw_sha256": active_source.get("source_raw_sha256"),
+                "artifact_fingerprint": active_source.get(
+                    "artifact_fingerprint"
+                ),
+                "listing_type": "common_equity",
+                "research_only": True,
+                "live_authority": False,
+                "activation_allowed": False,
+            }
+        )
+        if active_source.get("membership_fingerprint") != verified_active.get(
+            "membership_fingerprint"
+        ):
+            raise ValueError("shadow universe active source membership is invalid")
+    elif active_schema == HISTORICAL_ACTIVE_CLASSIFICATION_SCHEMA_VERSION:
+        if (
+            active_count != HISTORICAL_ACTIVE_V1_CODE_COUNT
+            or active_source.get("membership_fingerprint")
+            != HISTORICAL_ACTIVE_V1_MEMBERSHIP_FINGERPRINT
+            or active_source.get("source_raw_sha256")
+            != HISTORICAL_ACTIVE_V1_SOURCE_RAW_SHA256
+            or active_source.get("artifact_fingerprint")
+            != HISTORICAL_ACTIVE_V1_ARTIFACT_FINGERPRINT
+        ):
+            raise ValueError("shadow universe historical active source is not pinned")
+    else:
+        raise ValueError("shadow universe active source schema is invalid")
+    expected_pinned = (
+        active_count > 0
+        and active_schema == HISTORICAL_ACTIVE_CLASSIFICATION_SCHEMA_VERSION
+    )
+    expected_sealed = (
+        active_count > 0 and active_schema == ACTIVE_CLASSIFICATION_SCHEMA_VERSION
+    )
+    if policy.get("active_classification_evidence_pinned") is not expected_pinned:
         raise ValueError("shadow universe active classification policy is invalid")
+    if active_schema == ACTIVE_CLASSIFICATION_SCHEMA_VERSION and policy.get(
+        "active_classification_evidence_sealed"
+    ) is not expected_sealed:
+        raise ValueError("shadow universe active sealed policy is invalid")
 
     legacy_source = sources.get("legacy_common_equity")
     if not isinstance(legacy_source, Mapping) or legacy_source != {
@@ -851,7 +924,7 @@ __all__ = [
     "MINIMUM_HISTORY_SESSIONS",
     "OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION",
     "SHADOW_UNIVERSE_SCHEMA_VERSION",
-    "build_pinned_active_common_equity_evidence",
+    "build_active_common_equity_evidence",
     "build_shadow_universe",
     "verify_active_common_equity_evidence",
     "verify_legacy_common_equity_evidence",

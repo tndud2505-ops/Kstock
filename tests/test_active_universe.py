@@ -121,6 +121,20 @@ def test_active_universe_candidate_seals_current_membership_without_order_author
     assert candidate["classified_metadata_count"] == 1_900
 
 
+def test_active_universe_accepts_an_explicitly_approved_count_below_1900() -> None:
+    shadow, metadata = _shadow(1_899)
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=1_899,
+        approval_id="user-approved-live-dynamic-count-20260813",
+        approved_at=datetime(2026, 8, 12, 3, 0, tzinfo=timezone.utc),
+    )
+
+    assert candidate["universe_count"] == 1_899
+
+
 def test_active_universe_materializes_immutable_release_and_runtime_loader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

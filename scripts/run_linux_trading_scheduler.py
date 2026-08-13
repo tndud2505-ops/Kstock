@@ -3275,6 +3275,71 @@ class LinuxTradingScheduler:
                 or report.get("automatic_promotion", {}).get("live_apply_allowed") is not True
             ):
                 return None
+            development_lock = report.get("development_lock")
+            sealed_oos = report.get("sealed_oos_report")
+            operator_canary = report.get("operator_canary")
+            automatic_promotion = report.get("automatic_promotion")
+            if not all(
+                isinstance(value, dict)
+                for value in (
+                    development_lock,
+                    sealed_oos,
+                    operator_canary,
+                    automatic_promotion,
+                )
+            ):
+                return None
+            lock_fingerprint = str(
+                development_lock.get("development_lock_fingerprint") or ""
+            )
+            lock_body = {
+                key: deepcopy(value)
+                for key, value in development_lock.items()
+                if key != "development_lock_fingerprint"
+            }
+            oos_fingerprint = str(sealed_oos.get("artifact_fingerprint") or "")
+            oos_body = {
+                key: deepcopy(value)
+                for key, value in sealed_oos.items()
+                if key != "artifact_fingerprint"
+            }
+            current_base_fingerprint = shared_file_fingerprint(
+                self.shortterm_base_path
+            )
+            locked_source_fingerprint = str(
+                development_lock.get("source_base_file_fingerprint") or ""
+            )
+            if (
+                not isinstance(development_lock.get("base_identity"), dict)
+                or not isinstance(sealed_oos.get("base_identity"), dict)
+                or canonical_fingerprint(lock_body) != lock_fingerprint
+                or canonical_fingerprint(oos_body) != oos_fingerprint
+                or sealed_oos.get("development_lock_fingerprint")
+                != lock_fingerprint
+                or development_lock.get("base_identity")
+                != sealed_oos.get("base_identity")
+                or current_base_fingerprint != locked_source_fingerprint
+                or operator_canary.get("development_lock_fingerprint")
+                != lock_fingerprint
+                or operator_canary.get("sealed_oos_artifact_fingerprint")
+                != oos_fingerprint
+                or operator_canary.get("source_base_file_fingerprint")
+                != locked_source_fingerprint
+                or operator_canary.get("base_identity_fingerprint")
+                != canonical_fingerprint(development_lock["base_identity"])
+                or operator_canary.get("selected_result")
+                != sealed_oos.get("selected_result")
+            ):
+                return None
+            promotion_evidence = {
+                key: deepcopy(value)
+                for key, value in operator_canary.items()
+                if key not in {"risk_limits", "selected_result"}
+            }
+            if automatic_promotion.get(
+                "evidence_fingerprint"
+            ) != canonical_fingerprint(promotion_evidence):
+                return None
             profile = build_runtime_profile_from_harness(
                 report,
                 session_date=now.date(),

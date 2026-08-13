@@ -17,6 +17,7 @@ from domains.strategy_parameters.operator_canary import (
     load_internal_canary_policy,
 )
 from domains.strategy_parameters.promotion_policy import write_json_atomic
+from domains.strategy_parameters.selection_artifact import file_fingerprint
 from scripts.run_shortterm_internal_parameter_shadow import _load_base
 from scripts.run_shortterm_internal_walkforward_shadow import (
     evaluate_sealed_oos,
@@ -51,6 +52,7 @@ def run_weekly_internal_canary(
     policy: dict[str, Any],
     receipt_store: Path,
     generated_at: str,
+    source_base_file_fingerprint: str,
 ) -> dict[str, Any]:
     execution_cost = build_execution_cost_report(
         orders,
@@ -59,6 +61,7 @@ def run_weekly_internal_canary(
     development_lock = prepare_development_lock(
         base_payload,
         round_trip_cost_bps=float(execution_cost["effective_round_trip_cost_bps"]),
+        source_base_file_fingerprint=source_base_file_fingerprint,
     )
     sealed_oos = evaluate_sealed_oos(
         base_payload,
@@ -98,12 +101,23 @@ def main() -> int:
     output_root = args.output_root.resolve()
     receipt_store = output_root / "oos-receipts"
     output_root.mkdir(parents=True, exist_ok=True)
+    base_file_fingerprint = file_fingerprint(args.shortterm_base)
+    if (
+        base_file_fingerprint is None
+        or len(base_file_fingerprint) != 64
+        or any(
+            character not in "0123456789abcdef"
+            for character in base_file_fingerprint
+        )
+    ):
+        raise ValueError("short-term base file fingerprint is invalid")
     report = run_weekly_internal_canary(
         base_payload=_load_base(args.shortterm_base),
         orders=_load_orders(args.orders),
         policy=load_internal_canary_policy(args.policy),
         receipt_store=receipt_store,
         generated_at=now.isoformat(timespec="seconds"),
+        source_base_file_fingerprint=base_file_fingerprint,
     )
     dated_output = output_root / f"{session_date}.json"
     latest_output = output_root / "latest.json"

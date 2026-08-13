@@ -12,10 +12,11 @@ def test_weekly_internal_canary_builds_all_artifacts_without_orders(monkeypatch,
         "orders_authorized": False,
         "automatic_promotion": {"status": "auto_live_ready", "live_apply_allowed": True},
     }
-    observed: dict[str, float] = {}
+    observed: dict[str, object] = {}
 
-    def prepare(payload, *, round_trip_cost_bps):
+    def prepare(payload, *, round_trip_cost_bps, source_base_file_fingerprint):
         observed["cost"] = round_trip_cost_bps
+        observed["source_base_file_fingerprint"] = source_base_file_fingerprint
         return lock
 
     monkeypatch.setattr(runner, "prepare_development_lock", prepare)
@@ -41,6 +42,7 @@ def test_weekly_internal_canary_builds_all_artifacts_without_orders(monkeypatch,
         policy={"enabled": True},
         receipt_store=tmp_path,
         generated_at="2026-08-10T21:00:00+09:00",
+        source_base_file_fingerprint="d" * 64,
     )
 
     assert report["development_lock"] == lock
@@ -49,3 +51,4 @@ def test_weekly_internal_canary_builds_all_artifacts_without_orders(monkeypatch,
     assert report["orders_authorized"] is False
     assert report["automatic_promotion"]["live_apply_allowed"] is True
     assert observed["cost"] == 75.0
+    assert observed["source_base_file_fingerprint"] == "d" * 64

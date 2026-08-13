@@ -189,6 +189,27 @@ def build_operator_canary_promotion_report(
     result = sealed_oos_report.get("selected_result")
     baseline_result = sealed_oos_report.get("baseline_result")
     blockers: list[str] = []
+    locked_base_identity = development_lock.get("base_identity")
+    oos_base_identity = sealed_oos_report.get("base_identity")
+    if (
+        not isinstance(locked_base_identity, Mapping)
+        or not isinstance(oos_base_identity, Mapping)
+        or dict(locked_base_identity) != dict(oos_base_identity)
+    ):
+        blockers.append("operator_canary_base_identity_mismatch")
+    if sealed_oos_report.get("development_lock_fingerprint") != lock_fingerprint:
+        blockers.append("operator_canary_development_lock_mismatch")
+    source_base_file_fingerprint = str(
+        development_lock.get("source_base_file_fingerprint") or ""
+    )
+    if (
+        len(source_base_file_fingerprint) != 64
+        or any(
+            character not in "0123456789abcdef"
+            for character in source_base_file_fingerprint
+        )
+    ):
+        blockers.append("operator_canary_source_base_fingerprint_invalid")
     if not isinstance(candidate, dict) or _internal_profile_fingerprint(candidate) != candidate_fingerprint:
         blockers.append("consensus_profile_identity_invalid")
     if int(development_lock.get("consensus_fold_count") or 0) < 2:
@@ -236,6 +257,10 @@ def build_operator_canary_promotion_report(
         "execution_cost_report_fingerprint": cost_fingerprint,
         "approval_id": approval["approval_id"],
         "selected_profile_fingerprint": candidate_fingerprint,
+        "source_base_file_fingerprint": source_base_file_fingerprint,
+        "base_identity_fingerprint": canonical_fingerprint(
+            dict(locked_base_identity)
+        ),
         "canary_profile_fingerprint": profile_fingerprint(shortterm),
         "non_positive_relative_winner_allowed": True,
         "strict_baseline_improvement_required": True,

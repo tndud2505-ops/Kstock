@@ -18,7 +18,10 @@ ACTIVE_UNIVERSE_SCHEMA_VERSION = "active-tradable-core-universe-v2"
 ACTIVE_UNIVERSE_AUTHORITY_CONTRACT = "operator-approved-maximum-safe-live-v1"
 DEFAULT_ACTIVE_UNIVERSE_ROOT = ROOT / "cache" / "active-universe"
 DEFAULT_ACTIVE_UNIVERSE_PATH = DEFAULT_ACTIVE_UNIVERSE_ROOT / "current.json"
-MINIMUM_LIVE_UNIVERSE_COUNT = 1_900
+# The approved candidate already seals its exact expected count and membership.
+# Keep only a non-empty lower bound here; the measured capacity ceiling remains
+# a separate hard safety constraint.
+MINIMUM_LIVE_UNIVERSE_COUNT = 1
 MAXIMUM_LIVE_UNIVERSE_COUNT = 2_000
 MAXIMUM_SOURCE_AGE_DAYS = 7
 _CODE = re.compile(r"[0-9]{6}")
