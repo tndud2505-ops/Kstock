@@ -10238,6 +10238,53 @@ class WebShellService:
         finally:
             self._live_sync_lock.release()
 
+    def _account_session_for_engine_start(self) -> dict[str, Any]:
+        """Reuse a fresh, reconciled account snapshot before doing broker I/O again."""
+        cached_payload = self.get_account_auth_status()
+        sync_context = _normalized_live_sync_context(self.state_store.load())
+        cached_ready = (
+            isinstance(cached_payload, dict)
+            and bool(cached_payload.get("connected"))
+            and str(cached_payload.get("auth_status") or "") == "ready"
+            and bool(cached_payload.get("financial_snapshot_ready"))
+            and str(cached_payload.get("server_mode") or "") == "real"
+            and bool(str(cached_payload.get("resolved_account_no") or "").strip())
+            and _live_sync_context_is_fresh(sync_context)
+        )
+        if cached_ready:
+            payload = dict(cached_payload)
+            payload["prepare_requested"] = False
+            payload["prepare_completed"] = True
+            payload["prepare_reused_recent_live_sync"] = True
+            payload["live_sync_result"] = {
+                "ok": True,
+                "skipped": True,
+                "reason": "sync_recent",
+                "at": sync_context.get("at"),
+            }
+            append_jsonl_debug(
+                "autotrade_loop",
+                "start_account_session_reused",
+                {"last_live_sync_at": sync_context.get("at")},
+            )
+            return payload
+
+        payload = dict(self.prepare_account_session())
+        if (
+            str(payload.get("auth_status") or "") == "ready"
+            and "live_sync_result" not in payload
+        ):
+            live_sync_result = self._maybe_sync_positions_from_live_account(force=False)
+            payload["live_sync_result"] = live_sync_result
+            if not bool(live_sync_result.get("ok")):
+                payload["prepare_completed"] = False
+                payload["last_error"] = str(
+                    live_sync_result.get("error")
+                    or live_sync_result.get("reason")
+                    or "Live holdings/open-orders sync failed."
+                )
+        return payload
+
     def _effective_execution_limits(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
         current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
         profile = _capital_deployment_profile_from_state(current_state)
@@ -11432,14 +11479,12 @@ class WebShellService:
                 raise RuntimeError("External Kiwoom Gateway live order submission is not enabled.")
 
         account_payload = (
-            self.prepare_account_session()
+            self._account_session_for_engine_start()
             if requested_mode == "real"
             else self.get_account_auth_status()
         )
         defer_scan_refresh_until_buy_window = False
         if requested_mode == "real":
-            if isinstance(account_payload, dict) and str(account_payload.get("auth_status") or "") == "ready":
-                self._maybe_sync_positions_from_live_account(force=True)
             positions = self.position_service.list_positions()
             pending_orders = self.order_store.list_pending(200)
             has_active_work = bool(positions or pending_orders)
