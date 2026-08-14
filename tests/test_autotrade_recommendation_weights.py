@@ -448,7 +448,7 @@ def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
                 "pattern": 50.0,
                 "quality": 20.0,
             },
-            "minimum_total_score": 54.0,
+            "minimum_total_score": 55.0,
         }
     )
     profile_path = tmp_path / "active.json"
@@ -489,12 +489,12 @@ def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
         applied_state["active_shortterm_parameter_profile"][
             "minimum_total_score"
         ]
-        == 54.0
+        == 55.0
     )
     assert consumer_call["shortterm_profile"] == (
         policy["shortterm"]["effective_profile"]
     )
-    assert consumer_call["shortterm_profile"]["minimum_total_score"] == 53.8
+    assert consumer_call["shortterm_profile"]["minimum_total_score"] == 55.0
     assert (
         consumer_call["active_allocation_parameters"]["orders_ready"]
         is True
@@ -506,7 +506,7 @@ def test_current_session_daily_policy_overlays_consumers_but_keeps_weekly_anchor
 ) -> None:
     service = _service()
     profile = _runtime_profile(
-        shortterm_updates={"minimum_total_score": 54.0}
+        shortterm_updates={"minimum_total_score": 55.0}
     )
     profile_path = tmp_path / "active.json"
     write_runtime_profile_atomic(profile, path=profile_path)
@@ -713,7 +713,7 @@ def test_candidate_cache_refreshes_when_daily_policy_identity_changes(
 ) -> None:
     service = _service()
     profile = _runtime_profile(
-        shortterm_updates={"minimum_total_score": 54.0}
+        shortterm_updates={"minimum_total_score": 55.0}
     )
     profile_path = tmp_path / "active.json"
     write_runtime_profile_atomic(profile, path=profile_path)

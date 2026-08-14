@@ -611,8 +611,15 @@ an operational trial, not a claim that the learned profile is profitable.
   ordinary shadow CLI still leaves that OOS unopened.
 - Monday/first session 08:20 KST: a fresh valid canary report is preferred over
   the shadow-only outer report. The runtime profile is bounded to four total
-  positions and one new BUY per day/cycle. Missing, rejected, stale, or invalid
-  evidence writes the complete checked-in fallback.
+  positions with a base limit of one new BUY per day/cycle. The existing daily
+  market overlay maps weak/neutral/strong markets to zero/one/two effective
+  short-term BUYs per day, with checked-in strong threshold 80, but never raises
+  the per-cycle limit above one. The same weekly harness evaluates the exact
+  27-case activity grid (strong threshold 70/80/90, score 53/55/57, risk/reward
+  1.5/1.8/2.0) after the existing outer-weight grid. The historical activity
+  replay uses sealed gap20 breadth as a market-strength proxy and does not claim
+  intraday cycle-timing parity. Missing, rejected, stale, or invalid evidence
+  writes the complete checked-in fallback.
 - 20:45 KST on weekdays: filled orders update an evaluation-only execution-cost
   artifact. The 40 bps floor may rise but never fall automatically. It does not
   change broker order prices.

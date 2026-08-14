@@ -12,6 +12,7 @@ from domains.strategy_parameters.evaluation_harness import (
     evaluate_combined_metrics,
     evaluate_longterm_profile,
     evaluate_shared_deployment_profile,
+    evaluate_shortterm_buy_activity_profile,
     evaluate_shortterm_profile,
     evaluate_shortterm_public_base_profile,
     run_recent_window_search,
@@ -849,6 +850,60 @@ def test_shortterm_harness_consumes_wait_and_trade_limits() -> None:
     assert limited["trade_count"] == 1
 
 
+def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity() -> None:
+    rows = [
+        {
+            **_short_row(
+                "2026-01-01",
+                code,
+                rs=90,
+                pattern=90,
+                quality=90,
+                result=1,
+                risk_reward=2.5,
+            ),
+            "gap20": gap20,
+        }
+        for code, gap20 in (("A", 1), ("B", 1), ("C", 1), ("D", -1))
+    ]
+    strong = build_default_shortterm_profile()
+    strong.update(
+        {
+            "minimum_total_score": 53,
+            "minimum_risk_reward": 1.5,
+            "round_trip_cost_bps": 0,
+        }
+    )
+    strong["daily_overlay_parameters"]["shortterm"]["new_buy_count"][
+        "anchor_market_strength"
+    ] = 70
+    neutral = deepcopy(strong)
+    neutral["daily_overlay_parameters"]["shortterm"]["new_buy_count"][
+        "anchor_market_strength"
+    ] = 80
+
+    strong_result = evaluate_shortterm_buy_activity_profile(rows, strong)
+    neutral_result = evaluate_shortterm_buy_activity_profile(rows, neutral)
+
+    assert strong_result["trade_count"] == 2
+    assert neutral_result["trade_count"] == 1
+    assert strong_result["buy_activity_replay"]["sessions"] == [
+        {
+            "session": "2026-01-01",
+            "strength": 75.0,
+            "daily_limit": 2,
+            "cycle_limit": 1,
+            "input_count": 4,
+        }
+    ]
+    assert strong_result["buy_activity_replay"][
+        "intraday_cycle_timing_replayed"
+    ] is False
+    assert strong_result["buy_activity_replay"][
+        "runtime_cycle_limit_unchanged"
+    ] == 1
+
+
 def test_shortterm_harness_consumes_weekly_allocation_ramp_and_curve() -> None:
     rows = [
         {
@@ -1002,7 +1057,7 @@ def test_longterm_harness_consumes_weekly_allocation_weights_and_ramp() -> None:
     }
 
 
-def test_combined_deployment_evaluator_consumes_daily_overlay_relaxation() -> None:
+def test_combined_deployment_evaluator_keeps_grid_score_fixed() -> None:
     short = build_default_shortterm_profile()
     long = build_default_longterm_profile()
     short["minimum_total_score"] = 55
@@ -1067,10 +1122,10 @@ def test_combined_deployment_evaluator_consumes_daily_overlay_relaxation() -> No
     )
 
     assert strict_result["shortterm"]["trade_count"] == 0
-    assert relaxed_result["shortterm"]["trade_count"] == 1
+    assert relaxed_result["shortterm"]["trade_count"] == 0
     assert strict_result["objective"] == -1e12
     assert relaxed_result["objective"] == -1e12
-    assert strict_result["trade_level_objective"] != relaxed_result[
+    assert strict_result["trade_level_objective"] == relaxed_result[
         "trade_level_objective"
     ]
     assert strict_result["market_strength_weight_evidence"] == {
@@ -1084,6 +1139,59 @@ def test_combined_deployment_evaluator_consumes_daily_overlay_relaxation() -> No
             "context_weakening_score",
         ],
     }
+
+
+def test_combined_deployment_evaluator_allows_two_strong_market_buys_across_cycles() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    short.update(
+        {
+            "minimum_total_score": 0,
+            "maximum_positions": 4,
+            "maximum_new_buys_per_day": 1,
+            "maximum_new_buys_per_cycle": 1,
+            "round_trip_cost_bps": 0,
+        }
+    )
+    profile = build_default_allocation_profile()
+    observations = [
+        {
+            **_short_row(
+                "2026-01-01",
+                code,
+                rs=90,
+                pattern=90,
+                quality=90,
+                result=2,
+            ),
+            "_deployment_lane": "shortterm",
+            "market_strength": 100,
+            "cycle": cycle,
+        }
+        for code, cycle in (
+            ("S1", "open"),
+            ("S2", "open"),
+            ("S3", "preclose"),
+        )
+    ]
+
+    result = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+    )
+
+    assert result["shortterm"]["trade_count"] == 2
+    selected_codes = set(result["shortterm"]["selected_codes"])
+    assert "S3" in selected_codes
+    assert len(selected_codes & {"S1", "S2"}) == 1
+    assert (
+        result["overlay_state_replay"]["sessions"][0][
+            "shortterm_maximum_new_buys_per_day"
+        ]
+        == 2
+    )
 
 
 def _shared_long_row(session: str, code: str, risk: float) -> dict:
@@ -1172,8 +1280,10 @@ def test_shared_overlay_replay_is_sequential_and_path_dependent() -> None:
     second_trace = weak_then_strong["overlay_state_replay"]["sessions"]
     assert first_trace[-1]["effective_market_strength"] == 0
     assert second_trace[-1]["effective_market_strength"] > 0
-    assert first_trace[-1]["shortterm_minimum_total_score"] != second_trace[-1][
-        "shortterm_minimum_total_score"
+    assert first_trace[-1]["shortterm_minimum_total_score"] == 55.0
+    assert second_trace[-1]["shortterm_minimum_total_score"] == 55.0
+    assert first_trace[-1]["longterm_entry_scores"] != second_trace[-1][
+        "longterm_entry_scores"
     ]
 
 

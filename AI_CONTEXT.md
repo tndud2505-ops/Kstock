@@ -70,8 +70,15 @@ Code and explicit user-approved decisions win when a document disagrees.
   45/40/15 baseline for 37 exact evaluations. Absolute drawdown above
   20%, stale/tampered evidence, low host memory, worker RSS above 700 MiB, or
   any runtime-profile mismatch rejects the candidate. A valid
-  candidate is prepared at 08:20 with hard canary limits of four total
-  positions, one new BUY per day, and one per cycle. Parameter application
+  candidate is prepared at 08:20 with base canary limits of four total
+  positions, one new BUY per day, and one per cycle. The existing daily market
+  overlay maps weak/neutral/strong markets to zero/one/two effective short-term
+  BUYs per day. The checked-in strong threshold is 80; the per-cycle limit
+  remains one. A weekly activity-only replay compares exactly 27 combinations
+  of strong threshold 70/80/90, minimum score 53/55/57, and minimum
+  risk/reward 1.5/1.8/2.0 without adding a scheduler. Historical market
+  strength uses the sealed session gap20 breadth proxy because intraday cycle
+  timing is not present in the replay base. Parameter application
   never grants broker or order authority; the normal account, brake, readiness,
   allowlist, price, risk, and activation gates still own every order.
 - Filled-order cost learning runs after close. It records adverse fill and fee

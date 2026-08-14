@@ -41,7 +41,7 @@ def _promotion_report(*, short_eligible: bool, long_eligible: bool) -> dict:
     short_profile = lane_profile(fallback, "shortterm")
     long_profile = lane_profile(fallback, "longterm")
     short_profile["profile_id"] = "short-auto"
-    short_profile["minimum_total_score"] = 54
+    short_profile["minimum_total_score"] = 55
     long_profile["profile_id"] = "long-auto"
     long_profile["watch_score"] = 56
     shared_metadata = build_shared_promotion_metadata(

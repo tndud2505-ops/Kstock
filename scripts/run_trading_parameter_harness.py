@@ -33,6 +33,7 @@ from domains.strategy_parameters.evidence_adapters import (
 from domains.strategy_parameters.evaluation_harness import (
     evaluate_longterm_profile,
     evaluate_shared_deployment_profile,
+    evaluate_shortterm_buy_activity_profile,
     evaluate_shortterm_profile,
     evaluate_shortterm_public_base_profile,
     run_recent_window_search,
@@ -45,6 +46,7 @@ from domains.strategy_parameters.profile_search import (
     build_default_shortterm_profile,
     build_longterm_search_profiles,
     build_recent_shortterm_outer_weight_profiles,
+    build_shortterm_buy_activity_profiles,
     build_shortterm_search_profiles,
     searched_parameter_paths,
 )
@@ -726,14 +728,52 @@ def _run_recent_window_weight_harness(
         ),
     )
     selection_completed = recent.get("status") == "selected"
-    selection_ready = bool(
+    outer_selection_ready = bool(
         selection_completed and recent.get("promotion_eligible") is True
     )
-    shortterm_base = (
+    outer_shortterm_base = (
         deepcopy(recent["selected_profile_payload"])
-        if selection_ready
+        if outer_selection_ready
         else deepcopy(checked_in_shortterm_default)
     )
+    buy_activity_profiles = build_shortterm_buy_activity_profiles(
+        config,
+        base_profile=outer_shortterm_base,
+    )
+    buy_activity_baseline = next(
+        profile
+        for profile in buy_activity_profiles
+        if float(
+            profile["daily_overlay_parameters"]["shortterm"]["new_buy_count"][
+                "anchor_market_strength"
+            ]
+        ) == 80.0
+        and float(profile["minimum_total_score"]) == 55.0
+        and float(profile["minimum_risk_reward"]) == 1.5
+    )
+    buy_activity = run_recent_window_search(
+        observations=short_observations,
+        profiles=buy_activity_profiles,
+        baseline_profile=buy_activity_baseline,
+        evaluator=evaluate_shortterm_buy_activity_profile,
+        window_sessions=window_sessions,
+        expected_profile_fingerprints=[
+            canonical_fingerprint(profile)
+            for profile in buy_activity_profiles
+        ],
+        required_profile_count=27,
+    )
+    buy_activity_completed = buy_activity.get("status") == "selected"
+    buy_activity_improved = bool(
+        buy_activity_completed
+        and buy_activity.get("promotion_eligible") is True
+    )
+    shortterm_base = (
+        deepcopy(buy_activity["selected_profile_payload"])
+        if buy_activity_improved
+        else deepcopy(outer_shortterm_base)
+    )
+    selection_ready = bool(outer_selection_ready and buy_activity_completed)
     longterm_base = build_default_longterm_profile(config)
     shared_profile = build_allocation_search_profiles(config)[0]
     exact_deployment = _exact_shared_deployment_profiles(
@@ -788,6 +828,12 @@ def _run_recent_window_weight_harness(
         {
             "selection_contract": selection_contract,
             "window": recent.get("window"),
+            "buy_activity": {
+                "window": buy_activity.get("window"),
+                "evaluation_ledger_fingerprint": buy_activity.get(
+                    "evaluation_ledger_fingerprint"
+                ),
+            },
             "observations": evidence_rows,
             "sealed_base": sealed_base_evidence,
         }
@@ -797,6 +843,12 @@ def _run_recent_window_weight_harness(
         for blocker in list(recent.get("blockers") or [])
         if isinstance(blocker, dict)
     ]
+    if not buy_activity_completed:
+        selection_blockers.extend(
+            dict(blocker)
+            for blocker in list(buy_activity.get("blockers") or [])
+            if isinstance(blocker, dict)
+        )
     auto_live_blockers = [
         {
             "code": "post_selection_validation_required",
@@ -860,6 +912,12 @@ def _run_recent_window_weight_harness(
                         "objective_improvement"
                     ),
                     "post_selection_validation_performed": False,
+                    "buy_activity_selected_result": deepcopy(
+                        buy_activity.get("selected_result") or {}
+                    ),
+                    "buy_activity_objective_improvement": buy_activity.get(
+                        "objective_improvement"
+                    ),
                 }
                 if scope == "shortterm"
                 else {
@@ -949,12 +1007,17 @@ def _run_recent_window_weight_harness(
         "selected_weights": deepcopy(selected_profile.get("outer_weights")),
         "profile_counts": {
             "shortterm": len(weight_profiles),
+            "buy_activity": len(buy_activity_profiles),
             "longterm": 1,
             "shared_allocation": 1,
         },
         "search_strategy": {
-            "mode": "bounded_outer_weight_grid",
+            "mode": "bounded_outer_weight_then_buy_activity_grid",
             "post_selection_validation": False,
+            "buy_activity": {
+                "profile_count": len(buy_activity_profiles),
+                "contract": "session_gap20_positive_breadth_proxy_v1",
+            },
         },
         "evidence_counts": {
             "shortterm_observations": len(evidence_rows),
@@ -991,12 +1054,15 @@ def _run_recent_window_weight_harness(
         "automatic_promotion": automatic_promotion,
         "promotion_artifact": promotion_artifact,
         "searched_parameter_paths": [
-            "shortterm.scoring.final.outer_weights"
+            "shortterm.scoring.final.outer_weights",
+            "allocation.daily_overlay.shortterm.new_buy_anchor_strength",
+            "shortterm.trade.minimum_total_score",
+            "shortterm.trade.minimum_risk_reward",
         ],
         "parameter_consumer_trace": build_consumer_trace(),
         "parameter_effectiveness": {
             "shortterm": {
-                "status": "bounded_weight_grid_evaluated"
+                "status": "bounded_weight_and_buy_activity_grids_evaluated"
                 if selection_ready
                 else "needs_evidence"
             },
@@ -1004,6 +1070,7 @@ def _run_recent_window_weight_harness(
             "shared_allocation": {"status": "checked_in_default_retained"},
         },
         "shortterm": recent,
+        "buy_activity": buy_activity,
         "longterm": {
             "status": "checked_in_default_retained",
             "selected_profile_id": exact_deployment["lanes"]["longterm"].get(
