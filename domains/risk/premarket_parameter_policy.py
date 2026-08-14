@@ -256,8 +256,8 @@ def _normalize_daily_overlay_parameters(value: Any) -> dict[str, Any]:
     )
     if not 0.0 <= zero_strength < anchor_strength <= 100.0:
         raise ValueError("daily overlay new-buy strength anchors are invalid.")
-    if not 1.0 <= maximum_multiplier <= 1.5:
-        raise ValueError("daily overlay new-buy multiplier must stay inside 1..1.5.")
+    if not 1.0 <= maximum_multiplier <= 2.0:
+        raise ValueError("daily overlay new-buy multiplier must stay inside 1..2.")
     if not 0 <= maximum_daily_increase <= 1:
         raise ValueError("daily overlay new-buy daily increase cannot exceed 1.")
 
@@ -319,6 +319,36 @@ def _normalize_daily_overlay_parameters(value: Any) -> dict[str, Any]:
 
 def normalize_daily_overlay_parameters(value: Any) -> dict[str, Any]:
     return _normalize_daily_overlay_parameters(value)
+
+
+def shortterm_buy_count_limits(
+    *,
+    market_strength: float,
+    neutral_market_strength: float,
+    strong_market_strength: float,
+    maximum_multiplier: float,
+    maximum_positions: int,
+    base_daily_limit: int,
+    base_cycle_limit: int,
+) -> tuple[int, int]:
+    """Return the shared weak/neutral/strong 0/1/2 BUY limits."""
+
+    strength = max(0.0, min(100.0, float(market_strength)))
+    neutral = max(0.0, min(100.0, float(neutral_market_strength)))
+    strong = max(neutral, min(100.0, float(strong_market_strength)))
+    positions = max(0, int(maximum_positions))
+    daily_anchor = max(0, int(base_daily_limit))
+    cycle_anchor = max(0, int(base_cycle_limit))
+    if strength < neutral:
+        daily = 0
+    elif strength < strong:
+        daily = daily_anchor
+    else:
+        daily = int(
+            math.floor(daily_anchor * float(maximum_multiplier) + 1e-9)
+        )
+    daily = min(positions, daily)
+    return daily, min(daily, cycle_anchor)
 
 
 def load_premarket_parameter_config_from_payload(
@@ -384,10 +414,10 @@ def load_premarket_parameter_config_from_payload(
     if not isinstance(overlay_search, dict):
         raise ValueError("daily_overlay.search must be an object.")
     overlay_search_bounds = {
-        "shortterm_score_anchor_deviation": (0.0, 2.0, 2.0),
+        "shortterm_score_anchor_deviation": (0.0, 2.0, 0.0),
         "shortterm_score_daily_relaxation": (0.01, 1.0, 1.0),
-        "shortterm_new_buy_anchor_strength": (20.0, 80.0, 50.0),
-        "shortterm_new_buy_maximum_multiplier": (1.0, 1.5, 1.25),
+        "shortterm_new_buy_anchor_strength": (50.0, 100.0, 80.0),
+        "shortterm_new_buy_maximum_multiplier": (1.0, 2.0, 2.0),
         "longterm_entry_anchor_deviation": (0.0, 1.0, 1.0),
         "longterm_entry_daily_relaxation": (0.01, 0.5, 0.5),
     }
@@ -1256,38 +1286,20 @@ def _apply_daily_market_overlay(
     zero_strength = float(count_parameters["zero_count_market_strength"])
     anchor_strength = float(count_parameters["anchor_market_strength"])
     maximum_multiplier = float(count_parameters["maximum_multiplier"])
-    if strength <= anchor_strength:
-        span = max(1.0, anchor_strength - zero_strength)
-        count_multiplier = max(
-            0.0,
-            min(1.0, (strength - zero_strength) / span),
-        )
-    else:
-        count_multiplier = 1.0 + (
-            (maximum_multiplier - 1.0)
-            * (strength - anchor_strength)
-            / (100.0 - anchor_strength)
-        )
-    count_multiplier = max(0.0, min(maximum_multiplier, count_multiplier))
-    target_day_count = min(
-        short_anchor["maximum_positions"],
-        int(
-            math.floor(
-                short_anchor["maximum_new_buys_per_day"]
-                * count_multiplier
-                + 1e-9
-            )
-        ),
+    target_day_count, target_cycle_count = shortterm_buy_count_limits(
+        market_strength=strength,
+        neutral_market_strength=zero_strength,
+        strong_market_strength=anchor_strength,
+        maximum_multiplier=maximum_multiplier,
+        maximum_positions=short_anchor["maximum_positions"],
+        base_daily_limit=short_anchor["maximum_new_buys_per_day"],
+        base_cycle_limit=short_anchor["maximum_new_buys_per_cycle"],
     )
-    target_cycle_count = min(
-        target_day_count,
-        int(
-            math.floor(
-                short_anchor["maximum_new_buys_per_cycle"]
-                * count_multiplier
-                + 1e-9
-            )
-        ),
+    base_day_count = max(0, int(short_anchor["maximum_new_buys_per_day"]))
+    count_multiplier = (
+        float(target_day_count) / float(base_day_count)
+        if base_day_count > 0
+        else 0.0
     )
     previous_stabilized_short = (
         previous.get("shortterm", {}).get("stabilized", {})

@@ -11,6 +11,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from domains.risk.premarket_parameter_policy import (
     normalize_allocation_parameters,
+    shortterm_buy_count_limits,
 )
 
 
@@ -1286,12 +1287,20 @@ def evaluate_shortterm_profile(
                 ),
             ),
         )
+        representative = grouped[session][0]
         daily_limit = min(
             top_k,
-            maximum_new_buys_per_day,
+            max(
+                0,
+                int(
+                    _number(
+                        representative.get("_research_daily_buy_limit"),
+                        maximum_new_buys_per_day,
+                    )
+                ),
+            ),
             capacity,
         )
-        representative = grouped[session][0]
         allocation_snapshot = _profile_allocation_snapshot(
             representative,
             profile,
@@ -1493,6 +1502,85 @@ def evaluate_shortterm_profile(
             "wait_now_tolerance_pct": wait_tolerance,
         },
     }
+
+
+def evaluate_shortterm_buy_activity_profile(
+    observations: list[dict[str, Any]],
+    profile: dict[str, Any],
+) -> dict[str, Any]:
+    """Replay a small BUY-activity grid using existing daily breadth inputs."""
+
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in observations:
+        session = str(row.get("session") or row.get("date") or "")
+        if session:
+            grouped[session].append(row)
+    overlay = profile.get("daily_overlay_parameters") or {}
+    counts = (
+        overlay.get("shortterm", {}).get("new_buy_count", {})
+        if isinstance(overlay, dict)
+        else {}
+    )
+    neutral = _number(counts.get("zero_count_market_strength"), 50.0)
+    strong = _number(counts.get("anchor_market_strength"), 80.0)
+    maximum_multiplier = _number(counts.get("maximum_multiplier"), 2.0)
+    annotated: list[dict[str, Any]] = []
+    session_strengths: list[dict[str, Any]] = []
+    for session in sorted(grouped):
+        rows = grouped[session]
+        valid_gap20 = [
+            _number(row.get("gap20"))
+            for row in rows
+            if row.get("gap20") is not None
+        ]
+        strength = (
+            sum(1 for value in valid_gap20 if value > 0.0)
+            / len(valid_gap20)
+            * 100.0
+            if valid_gap20
+            else 0.0
+        )
+        daily_limit, cycle_limit = shortterm_buy_count_limits(
+            market_strength=strength,
+            neutral_market_strength=neutral,
+            strong_market_strength=strong,
+            maximum_multiplier=maximum_multiplier,
+            maximum_positions=int(_number(profile.get("maximum_positions"), 4)),
+            base_daily_limit=int(
+                _number(profile.get("maximum_new_buys_per_day"), 1)
+            ),
+            base_cycle_limit=int(
+                _number(profile.get("maximum_new_buys_per_cycle"), 1)
+            ),
+        )
+        session_strengths.append(
+            {
+                "session": session,
+                "strength": round(strength, 6),
+                "daily_limit": daily_limit,
+                "cycle_limit": cycle_limit,
+                "input_count": len(valid_gap20),
+            }
+        )
+        for row in rows:
+            annotated.append(
+                {
+                    **row,
+                    "_research_daily_buy_limit": daily_limit,
+                    "cycle": str(row.get("cycle") or f"daily-slot:{row.get('code') or ''}"),
+                }
+            )
+    result = evaluate_shortterm_profile(annotated, profile)
+    result["buy_activity_replay"] = {
+        "contract": "session_gap20_positive_breadth_proxy_v1",
+        "session_count": len(session_strengths),
+        "sessions": session_strengths,
+        "intraday_cycle_timing_replayed": False,
+        "runtime_cycle_limit_unchanged": int(
+            _number(profile.get("maximum_new_buys_per_cycle"), 1)
+        ),
+    }
+    return result
 
 
 def _longterm_component_scores(
@@ -3795,22 +3883,18 @@ def evaluate_shared_deployment_profile(
         zero_strength = float(buy_parameters["zero_count_market_strength"])
         anchor_strength = float(buy_parameters["anchor_market_strength"])
         maximum_multiplier = float(buy_parameters["maximum_multiplier"])
-        if strength <= anchor_strength:
-            multiplier = max(
-                0.0,
-                min(1.0, (strength - zero_strength) / max(1.0, anchor_strength - zero_strength)),
-            )
-        else:
-            multiplier = 1.0 + (maximum_multiplier - 1.0) * (
-                strength - anchor_strength
-            ) / max(1.0, 100.0 - anchor_strength)
-        target_day = min(
-            int(shortterm_profile.get("maximum_positions") or 0),
-            int(math.floor(int(shortterm_profile.get("maximum_new_buys_per_day") or 0) * multiplier + 1e-9)),
-        )
-        target_cycle = min(
-            target_day,
-            int(math.floor(int(shortterm_profile.get("maximum_new_buys_per_cycle") or 0) * multiplier + 1e-9)),
+        target_day, target_cycle = shortterm_buy_count_limits(
+            market_strength=strength,
+            neutral_market_strength=zero_strength,
+            strong_market_strength=anchor_strength,
+            maximum_multiplier=maximum_multiplier,
+            maximum_positions=int(shortterm_profile.get("maximum_positions") or 0),
+            base_daily_limit=int(
+                shortterm_profile.get("maximum_new_buys_per_day") or 0
+            ),
+            base_cycle_limit=int(
+                shortterm_profile.get("maximum_new_buys_per_cycle") or 0
+            ),
         )
         daily_increase = int(buy_parameters["maximum_daily_increase"])
         effective_day = (

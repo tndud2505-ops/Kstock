@@ -21,6 +21,7 @@ from domains.strategy_parameters.profile_search import (
     build_default_shortterm_profile,
     build_longterm_search_profiles,
     build_recent_shortterm_outer_weight_profiles,
+    build_shortterm_buy_activity_profiles,
     build_shortterm_search_profiles,
     _profile_constraints_hold,
 )
@@ -1257,6 +1258,8 @@ def _allowed_semantic_profile_values(
         if lane == "shortterm"
         else build_longterm_search_profiles(config)
     )
+    if lane == "shortterm":
+        profiles.extend(build_shortterm_buy_activity_profiles(config))
     lane_default = (
         build_default_shortterm_profile(config)
         if lane == "shortterm"

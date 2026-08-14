@@ -5,6 +5,7 @@ import json
 import math
 from collections import defaultdict
 from copy import deepcopy
+from itertools import product
 from typing import Any, Iterable
 
 from domains.risk.premarket_parameter_policy import (
@@ -930,7 +931,10 @@ def build_shortterm_coordinate_profiles(
 
     trade_search = trade["search"]
     for name, spec in trade_search.items():
-        for value in _values(spec):
+        values = _values(spec)
+        if len(values) == 1 and values[0] == base.get(name):
+            continue
+        for value in values:
             profiles.append(
                 _with_mutation(
                     base,
@@ -1059,6 +1063,55 @@ def build_recent_shortterm_outer_weight_profiles(
         or list(profile.get("mutation_paths") or [])
         == [RECENT_SHORTTERM_OUTER_WEIGHTS_PATH]
     ]
+
+
+def build_shortterm_buy_activity_profiles(
+    config: dict[str, Any] | None = None,
+    *,
+    base_profile: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Build the small 3x3x3 BUY-activity grid on one fixed score profile."""
+
+    resolved = _resolved_config(config)
+    base = deepcopy(base_profile or build_default_shortterm_profile(resolved))
+    trade = resolved["shortterm"]["trade"]
+    overlay_search = resolved["daily_overlay"]["search"]
+    profiles: list[dict[str, Any]] = []
+    for strong_threshold, minimum_score, minimum_rr in product(
+        _values(overlay_search["shortterm_new_buy_anchor_strength"]),
+        _values(trade["search"]["minimum_total_score"]),
+        _values(trade["search"]["minimum_risk_reward"]),
+    ):
+        candidate = deepcopy(base)
+        candidate["minimum_total_score"] = minimum_score
+        candidate["minimum_risk_reward"] = minimum_rr
+        candidate["maximum_positions"] = int(
+            trade["defaults"]["maximum_positions"]
+        )
+        candidate["maximum_new_buys_per_day"] = int(
+            trade["defaults"]["maximum_new_buys_per_day"]
+        )
+        candidate["maximum_new_buys_per_cycle"] = int(
+            trade["defaults"]["maximum_new_buys_per_cycle"]
+        )
+        overlay = candidate["daily_overlay_parameters"]
+        overlay["shortterm"]["minimum_total_score"][
+            "maximum_anchor_deviation"
+        ] = 0.0
+        counts = overlay["shortterm"]["new_buy_count"]
+        counts["zero_count_market_strength"] = 50.0
+        counts["anchor_market_strength"] = strong_threshold
+        counts["maximum_multiplier"] = 2.0
+        candidate["mutation_paths"] = [
+            "allocation.daily_overlay.shortterm.new_buy_anchor_strength",
+            "shortterm.trade.minimum_total_score",
+            "shortterm.trade.minimum_risk_reward",
+        ]
+        candidate["profile_id"] = (
+            f"{resolved['policy_key']}:short:buy-activity={_fingerprint(candidate)}"
+        )
+        profiles.append(candidate)
+    return _deduplicated(profiles)
 
 
 def build_default_longterm_profile(

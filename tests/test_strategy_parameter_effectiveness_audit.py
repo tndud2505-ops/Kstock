@@ -436,6 +436,12 @@ def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypat
     assert report["shortterm"]["promotion_eligible"] is True
     assert report["shortterm"]["objective_improvement"] == 9.0
     assert report["profile_counts"]["shortterm"] == 37
+    assert report["profile_counts"]["buy_activity"] == 27
+    assert report["search_strategy"]["buy_activity"] == {
+        "profile_count": 27,
+        "contract": "session_gap20_positive_breadth_proxy_v1",
+    }
+    assert report["buy_activity"]["evaluated_candidate_count"] == 27
     assert report["shortterm"]["evaluated_candidate_count"] == 37
     assert len(report["shortterm"]["evaluated_results"]) == 37
     assert report["shortterm"]["evaluated_results"][0][

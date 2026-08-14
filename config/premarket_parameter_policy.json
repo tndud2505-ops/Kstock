@@ -129,12 +129,12 @@
         "maximum_new_buys_per_cycle": 1
       },
       "search": {
-        "minimum_total_score": {"min": 50, "max": 70, "step": 1},
-        "minimum_risk_reward": {"min": 1.3, "max": 2.2, "step": 0.1},
+        "minimum_total_score": {"values": [53, 55, 57]},
+        "minimum_risk_reward": {"values": [1.5, 1.8, 2.0]},
         "wait_now_tolerance_pct": {"values": [0.0, 0.3, 0.5, 0.8, 1.0]},
-        "maximum_positions": {"values": [4, 6, 8, 10, 12]},
-        "maximum_new_buys_per_day": {"values": [1, 2, 3, 5, 8]},
-        "maximum_new_buys_per_cycle": {"values": [1, 2, 3, 4]}
+        "maximum_positions": {"values": [4]},
+        "maximum_new_buys_per_day": {"values": [1]},
+        "maximum_new_buys_per_cycle": {"values": [1]}
       }
     }
   },
@@ -329,13 +329,13 @@
           "neutral_market_strength": 50,
           "absolute_min": 50,
           "absolute_max": 70,
-          "maximum_anchor_deviation": 2,
+          "maximum_anchor_deviation": 0,
           "maximum_daily_relaxation": 1
         },
         "new_buy_count": {
-          "zero_count_market_strength": 0,
-          "anchor_market_strength": 50,
-          "maximum_multiplier": 1.25,
+          "zero_count_market_strength": 50,
+          "anchor_market_strength": 80,
+          "maximum_multiplier": 2.0,
           "maximum_daily_increase": 1
         }
       },
@@ -350,10 +350,10 @@
       }
     },
     "search": {
-      "shortterm_score_anchor_deviation": {"values": [1.0, 2.0]},
+      "shortterm_score_anchor_deviation": {"values": [0.0]},
       "shortterm_score_daily_relaxation": {"values": [0.5, 1.0]},
-      "shortterm_new_buy_anchor_strength": {"values": [40, 50, 60]},
-      "shortterm_new_buy_maximum_multiplier": {"values": [1.0, 1.125, 1.25]},
+      "shortterm_new_buy_anchor_strength": {"values": [70, 80, 90]},
+      "shortterm_new_buy_maximum_multiplier": {"values": [2.0]},
       "longterm_entry_anchor_deviation": {"values": [0.5, 1.0]},
       "longterm_entry_daily_relaxation": {"values": [0.25, 0.5]}
     }

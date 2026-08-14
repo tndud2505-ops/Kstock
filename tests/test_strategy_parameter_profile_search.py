@@ -14,6 +14,7 @@ from domains.strategy_parameters.profile_search import (
     build_longterm_search_profiles,
     build_shortterm_coordinate_profiles,
     build_recent_shortterm_outer_weight_profiles,
+    build_shortterm_buy_activity_profiles,
     build_shortterm_search_profiles,
     searched_parameter_paths,
 )
@@ -111,6 +112,36 @@ def test_recent_outer_grid_uses_the_complete_ten_point_simplex() -> None:
     assert baseline["outer_weights"] not in grid
 
 
+def test_buy_activity_grid_is_exactly_three_by_three_by_three() -> None:
+    profiles = build_shortterm_buy_activity_profiles()
+    combinations = {
+        (
+            float(
+                profile["daily_overlay_parameters"]["shortterm"][
+                    "new_buy_count"
+                ]["anchor_market_strength"]
+            ),
+            float(profile["minimum_total_score"]),
+            float(profile["minimum_risk_reward"]),
+        )
+        for profile in profiles
+    }
+
+    assert len(profiles) == 27
+    assert combinations == {
+        (threshold, score, risk_reward)
+        for threshold in (70.0, 80.0, 90.0)
+        for score in (53.0, 55.0, 57.0)
+        for risk_reward in (1.5, 1.8, 2.0)
+    }
+    assert all(profile["maximum_positions"] == 4 for profile in profiles)
+    assert all(
+        profile["maximum_new_buys_per_day"] == 1
+        and profile["maximum_new_buys_per_cycle"] == 1
+        for profile in profiles
+    )
+
+
 def test_coordinate_search_covers_score_trade_anomaly_and_longterm_groups() -> None:
     shortterm = build_shortterm_coordinate_profiles()
     longterm = build_longterm_coordinate_profiles()
@@ -180,7 +211,8 @@ def test_coordinate_search_covers_score_trade_anomaly_and_longterm_groups() -> N
     assert "allocation.curve.buy_pace_anchors" in shared
     assert "allocation.curve.shortterm_share_anchors" in shared
     assert "allocation.ramp.sessions" in shared
-    assert "allocation.daily_overlay.shortterm.score_anchor_deviation" in shared
+    assert "allocation.daily_overlay.shortterm.score_anchor_deviation" not in shared
+    assert "allocation.daily_overlay.shortterm.new_buy_anchor_strength" in shared
     assert "allocation.daily_overlay.longterm.entry_daily_relaxation" in shared
 
 

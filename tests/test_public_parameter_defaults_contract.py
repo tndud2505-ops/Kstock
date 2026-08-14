@@ -79,7 +79,7 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     shortterm["rs_parameters"]["gap_weight"] = 65
     shortterm["rs_parameters"]["similarity_weight"] = 35
     shortterm["quality_parameters"]["volume_weight"] = 40
-    shortterm["minimum_total_score"] = 52
+    shortterm["minimum_total_score"] = 53
     shortterm["max_penalty"] = 7.0
     shortterm["anomaly_parameters"]["short_window_weights"] = {
         "today": 60,
@@ -161,7 +161,7 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
         exported["shortterm"]["score"]["quality"]["component_weights"]["volume"]
         == 40
     )
-    assert exported["shortterm"]["trade"]["minimum_total_score"] == 52
+    assert exported["shortterm"]["trade"]["minimum_total_score"] == 53
     assert exported["longterm"]["score"]["industry_turnaround_weight"] == 60
     assert exported["longterm"]["trade"]["watch_score"] == 56
     assert exported["longterm"]["trade"]["maximum_positions"] == 8
