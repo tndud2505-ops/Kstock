@@ -864,11 +864,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, global_css)
 
-        for token in (
+        self.assertIn("PublicInfoHint", scanner_page)
+        for removed_token in (
             "scanner-workbench-tabs",
-            "PublicInfoHint",
+            "activeWorkbenchTab",
+            "scanner-score-panel",
         ):
-            self.assertIn(token, scanner_page)
+            self.assertNotIn(removed_token, scanner_page)
 
         for token in ("pattern: {", "score: {"):
             self.assertIn(token, shared_help)
@@ -1577,12 +1579,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("public-parameter-scope-marks", settings)
         self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
-            (scanner, ("scannerRsRawComponentCount", "scannerAnomalyAppliedCount", "RS 저장 점수 유지", "공매도·대차 감점 미적용")),
             (rs, ("is-applied", "재계산 적용", "저장된 추종점수를 표시합니다")),
             (anomaly, ("감점 적용", "원자료 미관측 · 감점 미적용", "penaltyAvailableCount")),
         ):
             for token in tokens:
                 self.assertIn(token, content)
+        for removed_token in (
+            "scannerRsRawComponentCount",
+            "scannerAnomalyAppliedCount",
+            "RS 저장 점수 유지",
+            "공매도·대차 감점 미적용",
+        ):
+            self.assertNotIn(removed_token, scanner)
         self.assertNotIn("anomalyCollectionNotes", anomaly)
         self.assertNotIn("재계산 적용", anomaly)
 

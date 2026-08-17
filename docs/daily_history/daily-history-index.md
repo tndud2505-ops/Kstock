@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-13
+Last updated: 2026-08-17
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-17](2026-08-17.md): Removed the duplicate scanner score tab and
+  explanatory panel while preserving score calculations, sorting, and global
+  settings. Added the supplied Kakao AdFit 160×600 unit as a right rail at
+  1360px and wider; narrower desktop and mobile layouts do not create the ad.
+  No broker, order, risk, or autotrade behavior changed.
 
 - [2026-08-13](2026-08-13.md): Kept the sealed 1,984-symbol trading and public
   data contracts intact while adding indexable stock route shells, per-stock

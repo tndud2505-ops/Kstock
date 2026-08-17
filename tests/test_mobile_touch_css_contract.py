@@ -20,7 +20,6 @@ class MobileTouchCssContractTest(unittest.TestCase):
             "grid-template-columns: repeat(3, minmax(0, 1fr));",
             ".scanner-topic-heading,",
             ".scanner-topic-map button,",
-            ".scanner-workbench-tabs button,",
             ".scanner-condition-buttons button,",
             ".mobile-result-action,",
             ".stock-detail-panel .table-action-link,",

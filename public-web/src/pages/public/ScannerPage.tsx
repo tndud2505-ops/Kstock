@@ -80,7 +80,6 @@ type NumericField =
   | "breakdown_score";
 
 type RuleOperator = ">=" | ">" | "<=" | "<";
-type WorkbenchTab = "filters" | "score";
 
 type NumericRule = {
   field: NumericField;
@@ -99,7 +98,6 @@ type ScannerRouteState = {
   sortBy: SortKey;
   sortDirection: SortDirection;
   currentPage: number;
-  activeWorkbenchTab: WorkbenchTab;
 };
 
 const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
@@ -277,7 +275,6 @@ function parseRouteRule(value: string): NumericRule | null {
 function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState {
   const routeSort = searchParams.get("sort") as SortKey | null;
   const routePage = Number(searchParams.get("page"));
-  const routeTab = searchParams.get("tab");
   return {
     query: searchParams.get("q") || "",
     groupKey: searchParams.get("industry") || "",
@@ -287,7 +284,6 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
     sortBy: routeSort && ROUTE_SORT_KEYS.has(routeSort) ? routeSort : "total_score",
     sortDirection: searchParams.get("order") === "asc" ? "asc" : "desc",
     currentPage: Number.isInteger(routePage) && routePage > 0 ? routePage : 1,
-    activeWorkbenchTab: routeTab === "score" ? "score" : "filters",
   };
 }
 
@@ -302,7 +298,6 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (state.sortBy !== "total_score") nextParams.set("sort", state.sortBy);
   if (state.sortDirection === "asc") nextParams.set("order", "asc");
   if (state.currentPage > 1) nextParams.set("page", String(state.currentPage));
-  if (state.activeWorkbenchTab !== "filters") nextParams.set("tab", state.activeWorkbenchTab);
   return nextParams;
 }
 
@@ -562,7 +557,6 @@ export function ScannerPage() {
   const [selectedChartConditions, setSelectedChartConditions] = useState<string[]>(initialRouteState.selectedChartConditions);
   const [sortBy, setSortBy] = useState<SortKey>(initialRouteState.sortBy);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
-  const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTab>(initialRouteState.activeWorkbenchTab);
   const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [nameColumnWidth, setNameColumnWidth] = useState(14);
@@ -667,17 +661,6 @@ export function ScannerPage() {
     () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
     [anomalySettings, rows],
   );
-  const scannerRsRawComponentCount = useMemo(
-    () => rows.filter((row) => (
-      typeof row.rs_gap === "number" && Number.isFinite(row.rs_gap)
-      && typeof row.similarity === "number" && Number.isFinite(row.similarity)
-    )).length,
-    [rows],
-  );
-  const scannerAnomalyAppliedCount = useMemo(
-    () => Array.from(anomalyPenaltyByCode.values()).filter((penalty) => typeof penalty === "number" && Number.isFinite(penalty)).length,
-    [anomalyPenaltyByCode],
-  );
   const displayTotalScoreByCode = useMemo(
     () =>
       new Map(
@@ -716,7 +699,6 @@ export function ScannerPage() {
     );
   }, [anomalySettings, rows, rsDisplayScoreByCode, userScore]);
   const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
-  const currentSortDisplayLabel = sortBy === "user_score" ? "사용자 점수" : formatSortLabel(sortBy);
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
@@ -750,7 +732,6 @@ export function ScannerPage() {
     setSortBy(routeState.sortBy);
     setSortDirection(routeState.sortDirection);
     setCurrentPage(routeState.currentPage);
-    setActiveWorkbenchTab(routeState.activeWorkbenchTab);
     if (routeState.groupKey) {
       setIsQuickExploreOpen(true);
       setShowAllIndustries(true);
@@ -772,7 +753,6 @@ export function ScannerPage() {
       sortBy,
       sortDirection,
       currentPage,
-      activeWorkbenchTab,
     });
     const nextSearch = nextParams.toString();
     if (nextSearch === searchParams.toString()) {
@@ -782,7 +762,6 @@ export function ScannerPage() {
     lastSyncedSearchRef.current = nextSearch;
     setSearchParams(nextParams, { replace: true });
   }, [
-    activeWorkbenchTab,
     currentPage,
     groupKey,
     metricRules,
@@ -1234,18 +1213,8 @@ export function ScannerPage() {
 
         <details className="scanner-advanced-panel">
           <summary>필터</summary>
-          <div className="scanner-workbench-tabs" role="tablist" aria-label="필터와 점수 기준">
-            <button type="button" role="tab" aria-selected={activeWorkbenchTab === "filters"} className={activeWorkbenchTab === "filters" ? "is-active" : ""} onClick={() => setActiveWorkbenchTab("filters")}>
-              필터
-            </button>
-            <button type="button" role="tab" aria-selected={activeWorkbenchTab === "score"} className={activeWorkbenchTab === "score" ? "is-active" : ""} onClick={() => setActiveWorkbenchTab("score")}>
-              점수
-            </button>
-          </div>
-
-          {activeWorkbenchTab === "filters" ? (
-            <div className="scanner-workbench-panel">
-              <section className="scanner-condition-filter" aria-label="차트 유형">
+          <div className="scanner-workbench-panel">
+            <section className="scanner-condition-filter" aria-label="차트 유형">
                 <div className="scanner-condition-filter-head">
                   <PublicInfoHint label="차트 유형" detail="최근 가격 흐름을 분류한 유형입니다. 매수 신호나 확정 예측은 아닙니다.">
                     <strong>차트 유형</strong>
@@ -1264,9 +1233,9 @@ export function ScannerPage() {
                     );
                   })}
                 </div>
-              </section>
+            </section>
 
-              <section className="scanner-condition-filter" aria-label="보조 조건">
+            <section className="scanner-condition-filter" aria-label="보조 조건">
                 <div className="scanner-condition-filter-head">
                   <PublicInfoHint label="보조 조건" detail="차트 유형과 함께 확인할 거래량·변동성·추세 조건입니다.">
                     <strong>보조 조건</strong>
@@ -1291,9 +1260,9 @@ export function ScannerPage() {
                     );
                   })}
                 </div>
-              </section>
+            </section>
 
-              <section className="scanner-condition-filter" aria-label="수치 조건">
+            <section className="scanner-condition-filter" aria-label="수치 조건">
                 <div className="scanner-condition-filter-head">
                   <PublicInfoHint label="수치 조건" detail="선택한 수치가 현재 공개 스냅샷의 조건을 만족하는 종목만 남깁니다.">
                     <strong>수치 조건</strong>
@@ -1328,46 +1297,8 @@ export function ScannerPage() {
                     추가
                   </button>
                 </div>
-              </section>
-            </div>
-          ) : (
-            <div className="scanner-workbench-panel scanner-score-panel">
-              <section className="scanner-user-score-panel">
-                <div className="scanner-user-score-body">
-                  <div className="scanner-score-header">
-                    <PublicInfoHint
-                      label="리더 추종 산식"
-                      detail="리더 대비 20일 수익률 격차와 일간수익률 상관을 반영합니다. 이 값은 종목검색과 RS 화면에서 공유됩니다."
-                    >
-                      <strong>리더 추종 산식</strong>
-                    </PublicInfoHint>
-                    <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)}% · 상관 ${Math.round(rsSettings.similarityWeight)}%`}</span>
-                  </div>
-                  <p className="scanner-user-score-copy">공통 기준은 상단 ‘기준 설정’에서 변경합니다. 현재값은 이 화면과 RS 화면에 함께 적용됩니다.</p>
-                  <p className={`scanner-user-score-copy scanner-criteria-status${scannerRsRawComponentCount > 0 ? " is-applied" : " is-unavailable"}`} role="status">
-                    {scannerRsRawComponentCount > 0 ? "RS 재계산 적용" : "RS 저장 점수 유지"}
-                    {" · "}
-                    {scannerAnomalyAppliedCount > 0 ? `${formatInteger(scannerAnomalyAppliedCount)}종목 공매도·대차 감점 적용` : "공매도·대차 감점 미적용"}
-                  </p>
-                </div>
-              </section>
-              <section className="scanner-user-score-panel">
-                <div className="scanner-user-score-body">
-                  <div className="scanner-score-header">
-                    <PublicInfoHint label="점수 기준" detail="RS·차트·품질 비중과 품질 세부 기준을 바꿔 검색 결과의 정렬 기준을 조정합니다.">
-                      <strong>점수 기준</strong>
-                    </PublicInfoHint>
-                    <span>{`${currentSortDisplayLabel} · ${sortDirection === "desc" ? "높은 순" : "낮은 순"}`}</span>
-                  </div>
-                  <div className="scanner-user-score-copy">
-                    <p>{userScore.customActive ? "사용자 기준 점수 순서로 다시 보고 있습니다." : "기본 점수 순서를 그대로 보고 있습니다."}</p>
-                    <span>{`현재 기준: ${currentPrimaryScoreLabel} · 후발연동 ${Math.round(activeMainWeights.rs)} / 차트 유형 ${Math.round(activeMainWeights.chart)} / 가격·거래 안정성 ${Math.round(activeMainWeights.quality)}`}</span>
-                  </div>
-                  <p className="scanner-user-score-copy">공통 기준은 상단 ‘기준 설정’에서 변경합니다. 공매도·대차는 연구용 방어적 감점이며 실매매에는 적용하지 않습니다.</p>
-                </div>
-              </section>
-            </div>
-          )}
+            </section>
+          </div>
         </details>
 
         {activeChips.length ? (

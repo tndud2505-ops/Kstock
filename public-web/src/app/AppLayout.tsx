@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-rou
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
-import { KakaoAdFitBanner, useAdFitVariant } from "./KakaoAdFitBanner";
+import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
 import { fetchPublicDataManifest, latestPublicDataTimestamp } from "../api/publicDataMeta";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
 import { formatDateOnly, formatDateTime } from "@shared/utils/formatters";
@@ -117,8 +117,9 @@ export function AppLayout() {
   const mobileMoreRef = useRef<HTMLDivElement>(null);
   const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
-  const adVariant = useAdFitVariant();
+  const isDesktopAdVisible = useDesktopAdFitVisibility();
   const showAd = isAdEligibleRoute(location.pathname);
+  const showDesktopAd = showAd && isDesktopAdVisible;
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
     queryFn: loadStaticParameterDefaults,
@@ -146,7 +147,7 @@ export function AppLayout() {
   const bodyClassName = [
     "public-body",
     isScannerRoute ? "is-scanner-route" : "",
-    showAd && adVariant === "desktop" ? "has-adfit-rail" : "",
+    showDesktopAd ? "has-adfit-rail" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -228,9 +229,6 @@ export function AppLayout() {
           profileFingerprint={parameterProfileFingerprint}
         />
       </header>
-      {showAd && adVariant === "mobile" ? (
-        <KakaoAdFitBanner key={`mobile:${location.pathname}`} pageKey={location.pathname} variant="mobile" />
-      ) : null}
       <div className="public-mobile-nav-shell" ref={mobileMoreRef}>
         <nav className="public-mobile-nav" aria-label="주요 메뉴">
           {mobilePrimaryNavItems.map((item) => {
@@ -292,8 +290,8 @@ export function AppLayout() {
         <main id="main-content" className="public-content">
           <Outlet />
         </main>
-        {showAd && adVariant === "desktop" ? (
-          <KakaoAdFitBanner key={`desktop:${location.pathname}`} pageKey={location.pathname} variant="desktop" />
+        {showDesktopAd ? (
+          <KakaoAdFitBanner key={`desktop:${location.pathname}`} pageKey={location.pathname} />
         ) : null}
       </div>
       <footer className="public-footer">

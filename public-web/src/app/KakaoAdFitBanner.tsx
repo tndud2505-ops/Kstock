@@ -1,22 +1,12 @@
 import { useEffect, useState } from "react";
 
 const ADFIT_SCRIPT_SRC = "https://t1.kakaocdn.net/kas/static/ba.min.js";
-const DESKTOP_MEDIA_QUERY = "(min-width: 1100px)";
-
-const AD_UNITS = {
-  desktop: {
-    id: "DAN-NuCEQmwakaAKHv6p",
-    width: "160",
-    height: "600",
-  },
-  mobile: {
-    id: "DAN-BSqyibr7MQgFxk0p",
-    width: "320",
-    height: "50",
-  },
+const DESKTOP_MEDIA_QUERY = "(min-width: 1360px)";
+const AD_UNIT = {
+  id: "DAN-nAlLQwAbcgXEhRnk",
+  width: "160",
+  height: "600",
 } as const;
-
-type AdVariant = keyof typeof AD_UNITS;
 
 declare global {
   interface Window {
@@ -24,32 +14,30 @@ declare global {
   }
 }
 
-function currentVariant(): AdVariant {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "desktop";
-  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches ? "desktop" : "mobile";
+function isDesktopAdVisible() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
 }
 
-export function useAdFitVariant() {
-  const [variant, setVariant] = useState<AdVariant>(currentVariant);
+export function useDesktopAdFitVisibility() {
+  const [isVisible, setIsVisible] = useState(isDesktopAdVisible);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
-    const handleChange = () => setVariant(mediaQuery.matches ? "desktop" : "mobile");
+    const handleChange = () => setIsVisible(mediaQuery.matches);
     mediaQuery.addEventListener("change", handleChange);
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, []);
 
-  return variant;
+  return isVisible;
 }
 
 type KakaoAdFitBannerProps = {
   pageKey: string;
-  variant: AdVariant;
 };
 
-export function KakaoAdFitBanner({ pageKey, variant }: KakaoAdFitBannerProps) {
+export function KakaoAdFitBanner({ pageKey }: KakaoAdFitBannerProps) {
   const [isEmpty, setIsEmpty] = useState(false);
-  const unit = AD_UNITS[variant];
 
   useEffect(() => {
     setIsEmpty(false);
@@ -59,7 +47,7 @@ export function KakaoAdFitBanner({ pageKey, variant }: KakaoAdFitBannerProps) {
     script.type = "text/javascript";
     script.charset = "utf-8";
     script.src = ADFIT_SCRIPT_SRC;
-    script.dataset.kstockAdfit = `${pageKey}:${variant}`;
+    script.dataset.kstockAdfit = `${pageKey}:desktop`;
     window.kstockAdFitNoAd = handleNoAd;
     document.body.appendChild(script);
 
@@ -67,21 +55,21 @@ export function KakaoAdFitBanner({ pageKey, variant }: KakaoAdFitBannerProps) {
       script.remove();
       if (window.kstockAdFitNoAd === handleNoAd) delete window.kstockAdFitNoAd;
     };
-  }, [pageKey, variant]);
+  }, [pageKey]);
 
   return (
     <aside
-      className={`public-adfit-banner is-${variant}${isEmpty ? " is-empty" : ""}`}
+      className={`public-adfit-banner is-desktop${isEmpty ? " is-empty" : ""}`}
       aria-label="Advertisement"
       aria-hidden={isEmpty || undefined}
     >
       <ins
-        key={`${pageKey}:${variant}`}
+        key={`${pageKey}:desktop`}
         className="kakao_ad_area"
         style={{ display: "none" }}
-        data-ad-unit={unit.id}
-        data-ad-width={unit.width}
-        data-ad-height={unit.height}
+        data-ad-unit={AD_UNIT.id}
+        data-ad-width={AD_UNIT.width}
+        data-ad-height={AD_UNIT.height}
         data-ad-onfail="kstockAdFitNoAd"
       />
     </aside>
