@@ -2160,34 +2160,6 @@ a:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.scanner-workbench-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-bottom: 0.35rem;
-}
-
-.scanner-workbench-tabs button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2rem;
-  padding: 0.4rem 0.78rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.82rem;
-  font-weight: 800;
-}
-
-.scanner-workbench-tabs button.is-active,
-.scanner-workbench-tabs button:hover {
-  border-color: rgba(239, 75, 95, 0.35);
-  background: rgba(239, 75, 95, 0.08);
-  color: var(--accent-strong);
-}
-
 .scanner-workbench-panel {
   display: grid;
   gap: 1rem;
@@ -2252,11 +2224,6 @@ a:focus-visible {
   gap: 0.85rem;
   padding: 0 0.85rem 0.9rem;
   border-top: 1px solid var(--line);
-}
-
-.scanner-score-panel .scanner-user-score-body {
-  padding-top: 0.9rem;
-  border-top: 0;
 }
 
 .rs-score-panel .scanner-user-score-body {
@@ -9666,34 +9633,10 @@ a:focus-visible {
 }
 
 .public-adfit-banner {
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
-  width: 100%;
   overflow: hidden;
-}
-
-.public-body.has-adfit-rail {
-  grid-template-columns: 4.7rem minmax(0, 1fr) 160px;
-}
-
-.public-body.has-adfit-rail:has(> .public-adfit-banner.is-empty) {
-  grid-template-columns: 4.7rem minmax(0, 1fr);
-}
-
-.public-adfit-banner.is-desktop {
-  position: sticky;
-  top: 1rem;
-  align-self: start;
-  width: 160px;
-  min-width: 160px;
-  min-height: 600px;
-  margin-top: 1.25rem;
-}
-
-.public-adfit-banner.is-mobile {
-  min-height: 50px;
-  margin-top: 1rem;
 }
 
 .public-adfit-banner.is-empty {
@@ -9702,11 +9645,24 @@ a:focus-visible {
   margin-top: 0;
 }
 
-@media (max-width: 767px) {
-  .public-adfit-banner.is-mobile {
-    width: calc(100% + 1.8rem);
-    margin-right: -0.9rem;
-    margin-left: -0.9rem;
+@media (min-width: 1360px) {
+  .public-body.has-adfit-rail {
+    grid-template-columns: 4.7rem minmax(0, 1fr) 160px;
+  }
+
+  .public-body.has-adfit-rail:has(> .public-adfit-banner.is-empty) {
+    grid-template-columns: 4.7rem minmax(0, 1fr);
+  }
+
+  .public-adfit-banner.is-desktop {
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    align-self: start;
+    width: 160px;
+    min-width: 160px;
+    min-height: 600px;
+    margin-top: 1.25rem;
   }
 }
 
@@ -13978,7 +13934,6 @@ a.anomaly-hub-stock-link:hover strong {
 @media (max-width: 720px) {
   .scanner-topic-heading,
   .scanner-topic-map button,
-  .scanner-workbench-tabs button,
   .scanner-condition-buttons button,
   .scanner-preset-row button,
   .scanner-user-score-reset,
