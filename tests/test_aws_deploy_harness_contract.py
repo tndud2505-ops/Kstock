@@ -172,6 +172,22 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('prebuild_compose_image_refs+=("$image_ref")', content)
         self.assertIn('prebuild_original_image_ids+=("$image_id")', content)
         self.assertIn('prebuild_container_ids+=("$container_id")', content)
+
+        recovery = content.split(
+            "stopped_private_prebuild_recovery_is_acceptable() {", 1
+        )[1].split("\n}", 1)[0]
+        self.assertIn('"$source_handoff_allows_stopped_private_recovery" -eq 1', recovery)
+        self.assertIn('"$stage_only" -eq 1', content)
+        self.assertIn('"$status" == "exited"', recovery)
+        self.assertIn('"$service" == "trading-api"', recovery)
+        self.assertIn('"$service" == "trading-scheduler"', recovery)
+        self.assertIn('docker cp "$container_id:/opt/kstock/source-commit" -', content)
+        self.assertIn('expected_revision" == "$source_handoff_previous_commit', content)
+        self.assertIn("stopped private services contain mixed source revisions", content)
+        self.assertGreaterEqual(
+            content.count("stopped_private_prebuild_recovery_is_acceptable"),
+            5,
+        )
         self.assertLess(
             cleanup.index("restore_prebuild_service_image_refs"),
             cleanup.index("cleanup_prebuild_image_pins"),

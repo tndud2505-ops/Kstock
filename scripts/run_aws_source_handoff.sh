@@ -9,9 +9,10 @@ EXPECTED_TARGET_COMMIT=""
 ADOPT_DURABLE_BUY_BRAKE=0
 RESTAGE_OWNED_STAGE_BRAKES=0
 ALLOW_DEGRADED_PUBLIC_SCHEDULER=0
+RECOVER_STOPPED_PRIVATE=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
-  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--allow-degraded-public-scheduler]" >&2
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--allow-degraded-public-scheduler] [--recover-stopped-private]" >&2
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
@@ -35,6 +36,9 @@ for option in "${@:4}"; do
     --allow-degraded-public-scheduler)
       ALLOW_DEGRADED_PUBLIC_SCHEDULER=1
       ;;
+    --recover-stopped-private)
+      RECOVER_STOPPED_PRIVATE=1
+      ;;
     *)
       echo "Unknown option: $option" >&2
       exit 2
@@ -54,6 +58,11 @@ if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 \
   && "$ADOPT_DURABLE_BUY_BRAKE" -ne 1 \
   && "$RESTAGE_OWNED_STAGE_BRAKES" -ne 1 ]]; then
   echo "Degraded public-scheduler recovery requires owned durable BUY-brake adoption." >&2
+  exit 2
+fi
+if [[ "$RECOVER_STOPPED_PRIVATE" -eq 1 \
+  && ( "$MODE" != "stage-only" || "$RESTAGE_OWNED_STAGE_BRAKES" -ne 1 ) ]]; then
+  echo "Stopped-private recovery requires stage-only with owned stage-brake restaging." >&2
   exit 2
 fi
 if [[ -n "$EXPECTED_TARGET_COMMIT" \
@@ -235,25 +244,79 @@ current_runtime_health_is_acceptable() {
     || degraded_public_scheduler_is_safe "$service" "$container" "$health"
 }
 
+compose_service_container_id() {
+  local service="$1" candidate oneoff container_number selected=""
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    oneoff="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.oneoff"}}' "$candidate" 2>/dev/null || true)"
+    container_number="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.container-number"}}' "$candidate" 2>/dev/null || true)"
+    if [[ "${oneoff,,}" == "false" && "$container_number" == "1" ]]; then
+      [[ -z "$selected" ]] || return 1
+      selected="$candidate"
+    fi
+  done < <(docker compose ps -aq "$service" 2>/dev/null || true)
+  [[ -n "$selected" ]] || return 1
+  printf '%s\n' "$selected"
+}
+
+read_handoff_embedded_revision() {
+  local service="$1" container="$2" status="$3"
+  if [[ "$status" == "running" ]]; then
+    docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit"
+    return
+  fi
+  [[ "$RECOVER_STOPPED_PRIVATE" -eq 1 \
+    && "$status" == "exited" \
+    && ( "$service" == "trading-api" || "$service" == "trading-scheduler" ) ]] \
+    || return 1
+  docker cp "$container:/opt/kstock/source-commit" - \
+    | tar --extract --to-stdout --file=- source-commit \
+    | tr -d '[:space:]'
+}
+
+configured_private_commit="$(
+  sed -n 's/^KIWOOM_REST_TRADING_COMMIT_HASH=//p' \
+    "$PROJECT_ROOT/kiwoom.rest.execution.env" | head -n 1
+)"
+recovery_private_revision=""
+
 for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
-  container="$(docker compose ps -q "$service")"
+  container="$(compose_service_container_id "$service" || true)"
   [[ -n "$container" ]] || {
-    echo "Source handoff refused: $service is not running." >&2
+    echo "Source handoff refused: $service primary container is missing." >&2
     exit 1
   }
   revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
-  embedded_revision="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+  status="$(docker inspect --format '{{.State.Status}}' "$container")"
+  embedded_revision="$(read_handoff_embedded_revision "$service" "$container" "$status")"
   image_id="$(docker inspect --format '{{.Image}}' "$container")"
   health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
-  [[ "$revision" == "$current_commit" ]] || {
-    echo "Source handoff refused: current HEAD and $service revision differ." >&2
-    exit 1
-  }
-  [[ "$embedded_revision" == "$current_commit" ]] \
-    && current_runtime_health_is_acceptable "$service" "$container" "$health" || {
-    echo "Source handoff refused: $service runtime identity or health is invalid." >&2
-    exit 1
-  }
+  if [[ "$RECOVER_STOPPED_PRIVATE" -eq 1 \
+    && ( "$service" == "trading-api" || "$service" == "trading-scheduler" ) ]]; then
+    [[ "$status" == "exited" \
+      && "$revision" =~ ^[0-9a-f]{40}$ \
+      && "$embedded_revision" == "$revision" \
+      && "$revision" == "$configured_private_commit" ]] || {
+      echo "Source handoff refused: stopped $service recovery identity is invalid." >&2
+      exit 1
+    }
+    if [[ -z "$recovery_private_revision" ]]; then
+      recovery_private_revision="$revision"
+    elif [[ "$revision" != "$recovery_private_revision" ]]; then
+      echo "Source handoff refused: stopped private services contain mixed revisions." >&2
+      exit 1
+    fi
+  else
+    [[ "$revision" == "$current_commit" ]] || {
+      echo "Source handoff refused: current HEAD and $service revision differ." >&2
+      exit 1
+    }
+    [[ "$embedded_revision" == "$current_commit" ]] \
+      && current_runtime_health_is_acceptable "$service" "$container" "$health" || {
+      echo "Source handoff refused: $service runtime identity or health is invalid." >&2
+      exit 1
+    }
+  fi
   docker image inspect "$image_id" >/dev/null || {
     echo "Source handoff refused: $service image is unavailable for rollback." >&2
     exit 1
@@ -517,7 +580,11 @@ PY
 }
 
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
-  claim_current_api_buy_pause
+  if [[ "$RECOVER_STOPPED_PRIVATE" -eq 1 ]]; then
+    echo "source_handoff=api_buy_pause_deferred reason=trading_api_stopped"
+  else
+    claim_current_api_buy_pause
+  fi
 fi
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -544,6 +611,9 @@ mv -f -- "$source_marker_tmp" "$prebuild_tag_restore_marker"
 export KSTOCK_SOURCE_HANDOFF_TOKEN="$token"
 if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 ]]; then
   export KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER=1
+fi
+if [[ "$RECOVER_STOPPED_PRIVATE" -eq 1 ]]; then
+  export KSTOCK_SOURCE_HANDOFF_ALLOW_STOPPED_PRIVATE_RECOVERY=1
 fi
 install -m 600 "$handoff_dir/pause-token" "$pause_path"
 install -m 600 "$handoff_dir/pause-token" "$pause_marker"

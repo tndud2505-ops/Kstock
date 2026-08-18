@@ -174,6 +174,12 @@ if [[ "$source_handoff_marker_owned" -eq 1 \
   && "${KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER:-0}" == "1" ]]; then
   source_handoff_allows_degraded_public_scheduler=1
 fi
+source_handoff_allows_stopped_private_recovery=0
+if [[ "$source_handoff_marker_owned" -eq 1 \
+  && "$stage_only" -eq 1 \
+  && "${KSTOCK_SOURCE_HANDOFF_ALLOW_STOPPED_PRIVATE_RECOVERY:-0}" == "1" ]]; then
+  source_handoff_allows_stopped_private_recovery=1
+fi
 # Every service is built separately by BuildKit and can therefore have a
 # different image ID even when all five images contain the same source. Stamp
 # and verify the immutable source revision instead of comparing image IDs.
@@ -406,6 +412,25 @@ prebuild_runtime_health_is_acceptable() {
     || degraded_public_scheduler_is_safe "$service" "$container" "$health"
 }
 
+stopped_private_prebuild_recovery_is_acceptable() {
+  local service="$1" status="$2"
+  [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 \
+    && "$status" == "exited" \
+    && ( "$service" == "trading-api" || "$service" == "trading-scheduler" ) ]]
+}
+
+read_prebuild_embedded_revision() {
+  local service="$1" container_id="$2" status="$3"
+  if [[ "$status" == "running" ]]; then
+    docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit"
+    return
+  fi
+  stopped_private_prebuild_recovery_is_acceptable "$service" "$status" || return 1
+  docker cp "$container_id:/opt/kstock/source-commit" - \
+    | tar --extract --to-stdout --file=- source-commit \
+    | tr -d '[:space:]'
+}
+
 restore_prebuild_service_image_refs() {
   local index image_tag image_ref expected_image_id actual_image_id service
   local retain_marker="${1:-0}" restore_failed=0 marker_tmp
@@ -467,7 +492,7 @@ restore_prebuild_service_image_refs() {
 }
 
 rollback_prebuild_runtime_from_restored_refs() {
-  local index service container_id current_image health
+  local index service container_id current_image health status
   local -a changed_services=()
   for ((index = 0; index < ${#prebuild_pinned_services[@]}; index++)); do
     service="${prebuild_pinned_services[$index]}"
@@ -490,16 +515,18 @@ rollback_prebuild_runtime_from_restored_refs() {
     [[ -n "$container_id" ]] || return 1
     current_image="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
+    status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
     [[ "$current_image" == "${prebuild_original_image_ids[$index]}" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+      && { prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+        || stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; } \
       || return 1
   done
 }
 
 verify_prebuild_runtime_coherence() {
   local service container_id runtime_revision embedded_revision image_id
-  local image_ref tagged_image_id health
-  local expected_revision="" research_container
+  local image_ref tagged_image_id health status
+  local expected_revision="" expected_private_revision="" research_container
   local -a runtime_services=()
   [[ ! -e "$prebuild_tag_restore_marker_path" \
     || "$source_handoff_marker_owned" -eq 1 ]] || {
@@ -526,23 +553,35 @@ verify_prebuild_runtime_coherence() {
       return 1
     }
     runtime_revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container_id")"
-    embedded_revision="$(docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+    status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
+    embedded_revision="$(read_prebuild_embedded_revision "$service" "$container_id" "$status")"
     image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
     image_ref="$(compose_image_ref_for_service "$service")"
     tagged_image_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
-    [[ "$runtime_revision" =~ ^[0-9a-f]{40}$ \
-      && "$embedded_revision" == "$runtime_revision" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
-      || {
+    if [[ ! "$runtime_revision" =~ ^[0-9a-f]{40}$ \
+      || "$embedded_revision" != "$runtime_revision" ]]; then
       echo "Deploy refused: $service runtime source identity is invalid." >&2
       return 1
-    }
-    if [[ -z "$expected_revision" ]]; then
-      expected_revision="$runtime_revision"
-    elif [[ "$runtime_revision" != "$expected_revision" ]]; then
-      echo "Deploy refused: running services contain mixed source revisions." >&2
-      return 1
+    fi
+    if stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; then
+      if [[ -z "$expected_private_revision" ]]; then
+        expected_private_revision="$runtime_revision"
+      elif [[ "$runtime_revision" != "$expected_private_revision" ]]; then
+        echo "Deploy refused: stopped private services contain mixed source revisions." >&2
+        return 1
+      fi
+    else
+      prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" || {
+        echo "Deploy refused: $service runtime source identity is invalid." >&2
+        return 1
+      }
+      if [[ -z "$expected_revision" ]]; then
+        expected_revision="$runtime_revision"
+      elif [[ "$runtime_revision" != "$expected_revision" ]]; then
+        echo "Deploy refused: running services contain mixed source revisions." >&2
+        return 1
+      fi
     fi
     docker image inspect "$image_id" >/dev/null || {
       echo "Deploy refused: current $service image is unavailable for rollback." >&2
@@ -553,10 +592,17 @@ verify_prebuild_runtime_coherence() {
       return 1
     }
   done
+  if [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 ]]; then
+    [[ "$expected_revision" == "$source_handoff_previous_commit" \
+      && "$expected_private_revision" =~ ^[0-9a-f]{40}$ ]] || {
+      echo "Deploy refused: stopped-private recovery source revisions are incomplete." >&2
+      return 1
+    }
+  fi
 }
 
 verify_prebuild_containers_unchanged() {
-  local index service expected_container expected_image current_container current_image health image_tag
+  local index service expected_container expected_image current_container current_image health status image_tag
   if [[ "${#prebuild_pinned_services[@]}" -ne "${#prebuild_container_ids[@]}" \
     || "${#prebuild_pinned_services[@]}" -ne "${#prebuild_original_image_ids[@]}" ]]; then
     echo "Deploy refused: prebuild runtime identity metadata is incomplete." >&2
@@ -578,8 +624,10 @@ verify_prebuild_containers_unchanged() {
     }
     current_image="$(docker inspect --format '{{.Image}}' "$current_container")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$current_container")"
+    status="$(docker inspect --format '{{.State.Status}}' "$current_container")"
     [[ "$current_image" == "$expected_image" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
+      && { prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
+        || stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; } \
       || {
       echo "Deploy refused: $service runtime changed or became unhealthy during the image build." >&2
       return 1
