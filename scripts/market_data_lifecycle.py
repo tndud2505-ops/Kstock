@@ -17,6 +17,7 @@ import shutil
 from typing import Iterable
 from zoneinfo import ZoneInfo
 
+import holidays
 import pandas as pd
 
 
@@ -45,12 +46,22 @@ class RetentionPruneResult:
     deleted_paths: tuple[str, ...] = ()
 
 
-def parse_closed_dates(values: Iterable[str] | None = None) -> frozenset[str]:
-    """Return validated KRX closed dates from CLI values and the runtime env.
+def _automatic_krx_closed_dates(years: Iterable[int]) -> set[str]:
+    normalized_years = sorted({int(year) for year in years})
+    market_holidays = holidays.financial_holidays("XKRX", years=normalized_years)
+    return {day.strftime("%Y%m%d") for day in market_holidays}
 
-    Weekend handling is deterministic.  Operators can add exceptional KRX
-    closures through ``KIWOM_KRX_MARKET_CLOSED_DATES=YYYYMMDD,...`` until an
-    authoritative calendar feed is introduced.
+
+def parse_closed_dates(
+    values: Iterable[str] | None = None,
+    *,
+    years: Iterable[int] | None = None,
+) -> frozenset[str]:
+    """Return automatic KRX closures plus validated runtime overrides.
+
+    Korean public holidays, substitute holidays, Workers' Day and the KRX
+    year-end closure are automatic. Operators can still add exceptional KRX
+    closures through ``KIWOM_KRX_MARKET_CLOSED_DATES=YYYYMMDD,...``.
     """
 
     raw_values = list(values or [])
@@ -65,6 +76,12 @@ def parse_closed_dates(values: Iterable[str] | None = None) -> frozenset[str]:
             raise ValueError(f"market closed date must use YYYYMMDD: {text!r}")
         datetime.strptime(text, "%Y%m%d")
         parsed.add(text)
+    target_years = set(int(year) for year in (years or ()))
+    target_years.update(int(value[:4]) for value in parsed)
+    if not target_years:
+        current_year = datetime.now(KST).year
+        target_years.update((current_year - 1, current_year, current_year + 1))
+    parsed.update(_automatic_krx_closed_dates(target_years))
     return frozenset(parsed)
 
 
@@ -93,7 +110,10 @@ def latest_completed_session_date(
     """
 
     current = now.astimezone(KST)
-    closed = parse_closed_dates(closed_dates)
+    closed = parse_closed_dates(
+        closed_dates,
+        years=(current.year - 1, current.year, current.year + 1),
+    )
     if _is_session_day(current.date(), closed) and current.timetz().replace(tzinfo=None) >= market_close:
         return current.strftime("%Y%m%d")
     return _previous_session_day(current.date(), closed).strftime("%Y%m%d")

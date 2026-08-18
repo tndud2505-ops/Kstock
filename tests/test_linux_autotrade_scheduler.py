@@ -1260,6 +1260,56 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     max_as_of_session_lag=1,
                 )
 
+    def test_trading_anomaly_gate_accepts_one_provider_session_lag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-06"
+            )
+            write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+                max_as_of_session_lag=1,
+            )
+
+            ready, reason = scheduler_module._anomaly_artifacts_ready(
+                root,
+                active_codes=codes,
+                now=now,
+                max_age_minutes=240.0,
+            )
+
+            self.assertTrue(ready, reason)
+            self.assertIn("bounded provider lag=1", reason)
+
+    def test_trading_anomaly_gate_rejects_two_provider_sessions_lag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-05"
+            )
+            write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+                max_as_of_session_lag=2,
+            )
+
+            ready, reason = scheduler_module._anomaly_artifacts_ready(
+                root,
+                active_codes=codes,
+                now=now,
+                max_age_minutes=240.0,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("session_lag=2 allowed=1", reason)
+
     def test_one_session_lag_skips_weekend_and_configured_closure(self) -> None:
         cases = (
             (
@@ -1292,6 +1342,28 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 self.assertEqual(receipt["expected_as_of_date"], expected)
                 self.assertEqual(receipt["session_lag"], 1)
                 self.assertFalse(receipt["trading_session_ready"])
+
+    def test_substitute_holiday_keeps_friday_anomaly_trading_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 18, 8, 40, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root,
+                codes=codes,
+                now=now,
+                as_of_date="2026-08-14",
+            )
+
+            receipt = write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+            )
+
+            self.assertEqual(receipt["expected_as_of_date"], "2026-08-14")
+            self.assertEqual(receipt["session_lag"], 0)
+            self.assertTrue(receipt["trading_session_ready"])
 
     def test_receipt_rejects_as_of_date_on_configured_market_closure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -54,6 +54,21 @@ class MarketDataLifecycleTest(unittest.TestCase):
             "20260716",
         )
 
+    def test_substitute_public_holiday_is_automatic_market_closure(self) -> None:
+        now = datetime(2026, 8, 18, 8, 40, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20260814")
+
+    def test_workers_day_is_automatic_market_closure(self) -> None:
+        now = datetime(2026, 5, 4, 8, 40, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20260430")
+
+    def test_year_end_market_closure_is_automatic(self) -> None:
+        now = datetime(2026, 12, 31, 16, 0, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20261230")
+
     def test_latest_valid_cache_is_reused_without_remote_refresh(self) -> None:
         with TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "005930.pkl"
