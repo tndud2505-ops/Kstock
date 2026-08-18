@@ -738,7 +738,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 pipeline_env_file=pipeline_env,
                 public_api_base="http://127.0.0.1:8100",
                 deployment_mode="production",
-                event="post_close",
+                event="morning",
                 status_path=root / "status.json",
                 reuse_current_cache=False,
                 skip_deploy=True,

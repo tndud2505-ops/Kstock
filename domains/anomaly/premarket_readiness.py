@@ -19,6 +19,7 @@ from scripts.market_data_lifecycle import latest_completed_session_date, parse_c
 
 RECEIPT_SCHEMA_VERSION = 2
 DEFAULT_MAX_WALL_AGE_MINUTES = 8 * 24 * 60
+ANOMALY_MAX_PROVIDER_SESSION_LAG = 1
 RECEIPT_FILENAME = "premarket_data_ready.json"
 
 
@@ -266,6 +267,7 @@ def write_anomaly_premarket_receipt(
 
 
 __all__ = [
+    "ANOMALY_MAX_PROVIDER_SESSION_LAG",
     "DEFAULT_MAX_WALL_AGE_MINUTES",
     "RECEIPT_FILENAME",
     "validate_anomaly_premarket_data",
