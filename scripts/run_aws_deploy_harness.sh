@@ -891,8 +891,11 @@ try:
     ).fetchone()
     if table is None:
         raise SystemExit("order journal schema is missing")
+    # Rows are append-only order intents. Count both RESERVED and SUBMITTED so
+    # an in-flight broker call cannot disappear from the deployment delta just
+    # because it has not yet been bound to a broker order number.
     row = connection.execute(
-        "SELECT COUNT(*) FROM rest_pilot_order_intents WHERE status='SUBMITTED'"
+        "SELECT COUNT(*) FROM rest_pilot_order_intents"
     ).fetchone()
     print(int(row[0] if row else 0))
 finally:
@@ -1004,6 +1007,34 @@ if state.get("new_buys_paused") is not False:
     raise SystemExit("activation receipt exists but API BUY pause is still engaged")
 if gateway.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("activation receipt exists but durable BUY brake is still engaged")
+PY
+}
+
+activation_can_resume_final_api_release() {
+  local trading_id="$1"
+  [[ ! -e "$activation_guard_path" \
+    && ! -e "$durable_buy_brake_path" \
+    && ! -e "$pause_path" \
+    && ! -e "$stage_only_pause_marker_path" ]] || return 1
+  docker exec -i "$trading_id" python - <<'PY'
+import json
+import urllib.request
+
+def read(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+state = read("http://127.0.0.1:8200/api/autotrade/state")
+gateway = read("http://127.0.0.1:8200/api/gateway/status")
+if state.get("is_engine_active") is not True:
+    raise SystemExit("interrupted activation cannot resume without an active engine")
+if str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("interrupted activation cannot resume outside real mode")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("interrupted activation is not fenced by the final API BUY pause")
+if gateway.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("interrupted activation still has a durable BUY brake")
 PY
 }
 
@@ -2091,12 +2122,39 @@ if [[ "$activate_staged" -eq 1 ]]; then
       && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1 \
-      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1 \
-      && verify_activation_brakes_released \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      deploy_succeeded=1
-      echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
-      exit 0
+      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1; then
+      if verify_activation_brakes_released \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        deploy_succeeded=1
+        echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
+        exit 0
+      fi
+      # SIGKILL can land after the activated receipt and stage/durable brake
+      # releases but before the final API BUY pause is cleared. That exact
+      # one-fence state is safe and idempotent: complete only the final API
+      # release instead of requiring an operator to rebuild provenance.
+      if activation_can_resume_final_api_release \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        set_current_new_buys_pause false aws_activate_staged_resume \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+        new_buys_pause_engaged=0
+        if verify_activation_brakes_released \
+            "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 \
+          && wait_for_scheduler_active_observation \
+            "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+          deploy_succeeded=1
+          echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=resumed-final-api-release brakes=verified-released log=$LOG_PATH"
+          exit 0
+        fi
+        engage_file_brake "$durable_buy_brake_path"
+        claim_stage_only_pause
+        engage_file_brake "$pause_path"
+        set_current_new_buys_pause true aws_activate_staged_resume_failed \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 || true
+        rm -f -- "$activation_receipt_path"
+        echo "deploy=failed phase=resume-final-api-release safety=brakes-retained" >&2
+        exit 1
+      fi
     fi
     if pause_owned_by_stage_only; then
       rm -f -- "$activation_receipt_path"

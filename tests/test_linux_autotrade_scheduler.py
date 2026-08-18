@@ -273,6 +273,26 @@ def _write_ready_pipeline(
 
 
 class LinuxAutotradeSchedulerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Contract tests must never inherit production scheduler controls.
+        # In particular, a production pause path would let a test write its
+        # synthetic maintenance marker into the live runtime directory.
+        self._scheduler_env = mock.patch.dict(
+            os.environ,
+            {
+                "KIWOM_LINUX_AUTOTRADE_PAUSE_FILE": "",
+                "KIWOM_LINUX_PIPELINE_RUN_ON_START": "",
+                "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "",
+                "KIWOM_LINUX_SCHEDULER_CATCH_UP": "",
+                "KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED": "",
+                "KIWOM_LINUX_AUTOTRADE_ENABLED": "",
+                "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "",
+            },
+            clear=False,
+        )
+        self._scheduler_env.start()
+        self.addCleanup(self._scheduler_env.stop)
+
     def test_partitioned_research_runs_once_in_sunday_window(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1253,6 +1273,23 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(RuntimeError, "session_lag=2 allowed=1"):
+                write_anomaly_premarket_receipt(
+                    root,
+                    active_codes=codes,
+                    now=now,
+                    max_as_of_session_lag=1,
+                )
+
+    def test_post_close_receipt_rejects_future_session_even_with_lag_allowance(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-10"
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "later than the latest completed KRX session"):
                 write_anomaly_premarket_receipt(
                     root,
                     active_codes=codes,
