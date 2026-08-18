@@ -1656,8 +1656,8 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
     def test_pipeline_gate_reuses_friday_anomaly_receipt_before_monday_open(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            friday = datetime(2026, 7, 17, 18, 0, tzinfo=KST)
-            monday = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            friday = datetime(2026, 7, 10, 18, 0, tzinfo=KST)
+            monday = datetime(2026, 7, 13, 8, 40, tzinfo=KST)
             _write_ready_pipeline(root, friday)
             status_path = root / "tmp" / "linux_pipeline_morning.last.json"
             status = json.loads(status_path.read_text(encoding="utf-8"))
@@ -1679,7 +1679,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             receipt = json.loads(
                 (root / "cache" / "premarket_data_ready.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(receipt["as_of_date"], "2026-07-17")
+            self.assertEqual(receipt["as_of_date"], "2026-07-10")
 
     def test_pipeline_gate_rejects_tampered_anomaly_after_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
