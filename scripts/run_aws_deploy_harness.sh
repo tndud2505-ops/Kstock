@@ -1629,6 +1629,50 @@ start_staged_guarded_position_monitoring() {
   return "$start_status"
 }
 
+ensure_activation_preclose_snapshot_if_required() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+now = datetime.now(ZoneInfo("Asia/Seoul"))
+clock = now.timetz().replace(tzinfo=None)
+if now.weekday() >= 5 or not (time(14, 40) <= clock < time(15, 15)):
+    print(json.dumps({"ok": True, "action": "preclose_activation_not_required"}))
+    raise SystemExit(0)
+
+request = urllib.request.Request(
+    "http://127.0.0.1:8200/api/autotrade/preclose/rerank",
+    data=b"{}",
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=180) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+payload = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+status = str(payload.get("status") or "").strip().lower()
+if payload.get("ok") is not True or status not in {
+    "snapshot_ready",
+    "ready",
+    "no_eligible",
+}:
+    raise SystemExit(
+        "guarded activation preclose rerank is not ready: "
+        f"status={status or 'unknown'} reason={payload.get('reason') or payload.get('error') or 'unknown'}"
+    )
+print(json.dumps({
+    "ok": True,
+    "action": "preclose_activation_ready",
+    "status": status,
+    "snapshot_scanned_at": payload.get("snapshot_scanned_at"),
+    "universe_count": payload.get("universe_count"),
+    "live_price_count": payload.get("live_price_count"),
+}))
+PY
+}
+
 staged_runtime_has_live_work() {
   local trading_container_id="$1"
   docker exec -i "$trading_container_id" python - <<'PY'
@@ -2438,6 +2482,11 @@ PY
   if [[ "$activate_staged" -eq 1 ]]; then
     if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
+      exit 1
+    fi
+    if ! ensure_activation_preclose_snapshot_if_required \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=activation-preclose-rerank safety=brakes-retained" >&2
       exit 1
     fi
   fi

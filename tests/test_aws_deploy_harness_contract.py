@@ -987,6 +987,27 @@ exit 137
         self.assertIn('&& ! -e "$pause_path"', low_level_start)
         self.assertIn('&& ! -e "$stage_only_pause_marker_path"', low_level_start)
 
+    def test_guarded_activation_builds_required_preclose_snapshot_before_live_audit(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        activation = content.index(
+            "if ! start_staged_guarded_position_monitoring >>"
+        )
+        preclose = content.index(
+            "ensure_activation_preclose_snapshot_if_required", activation
+        )
+        paused_audit = content.index("paused-live-audit", preclose)
+        helper = content.split(
+            "ensure_activation_preclose_snapshot_if_required() {", 1
+        )[1].split("\n}\n\nstaged_runtime_has_live_work()", 1)[0]
+
+        self.assertLess(activation, preclose)
+        self.assertLess(preclose, paused_audit)
+        self.assertIn("time(14, 40) <= clock < time(15, 15)", helper)
+        self.assertIn("/api/autotrade/preclose/rerank", helper)
+        self.assertIn('"snapshot_ready"', helper)
+
     def test_sigkill_never_leaves_live_buy_release_behind_unfinished_guard(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
