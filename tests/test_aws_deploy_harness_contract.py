@@ -658,19 +658,28 @@ exit 137
         self.assertIn('docker exec -i "$trading_container_id"', helper)
         self.assertIn('state.get("live_positions_count")', helper)
         self.assertIn('state.get("working_live_orders_count")', helper)
+        self.assertIn("retain_guarded_position_monitoring_after_gate_failure", activation)
         self.assertIn(
-            'staged_runtime_has_live_work "$activation_trading_container_id"',
-            activation,
-        )
-        self.assertIn("start_staged_guarded_position_monitoring", activation)
-        self.assertIn(
-            "guarded_position_monitoring=active buy_brakes=retained account_gate=failed",
-            activation,
+            'account-reconcile "$activation_trading_container_id"', activation
         )
         self.assertLess(
-            activation.index("staged_runtime_has_live_work"),
+            activation.index("retain_guarded_position_monitoring_after_gate_failure"),
             activation.index('echo "deploy=failed phase=account-reconcile'),
         )
+
+        fallback = content.split(
+            "retain_guarded_position_monitoring_after_gate_failure() {", 1
+        )[1].split("\n}", 1)[0]
+        self.assertIn('"$activate_staged" -eq 1', fallback)
+        self.assertIn("staged_runtime_has_live_work", fallback)
+        self.assertIn("start_staged_guarded_position_monitoring", fallback)
+        self.assertIn("buy_brakes=retained failed_gate=$gate", fallback)
+        for gate in ("execution-universe", "anomaly-v2", "automatic-premarket"):
+            self.assertIn(
+                "retain_guarded_position_monitoring_after_gate_failure \\\n"
+                f'      {gate} "$activation_trading_container_id"',
+                content,
+            )
 
     def test_stage_only_pause_provenance_never_claims_manual_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

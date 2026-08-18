@@ -1633,6 +1633,20 @@ raise SystemExit(0 if positions > 0 or working_orders > 0 else 1)
 PY
 }
 
+retain_guarded_position_monitoring_after_gate_failure() {
+  local gate="$1" trading_container_id="$2"
+  [[ "$activate_staged" -eq 1 ]] || return 0
+  if staged_runtime_has_live_work "$trading_container_id" \
+      >>"$LOG_PATH" 2>&1 \
+    && start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+    echo "guarded_position_monitoring=active buy_brakes=retained failed_gate=$gate" \
+      >>"$LOG_PATH"
+    return 0
+  fi
+  echo "guarded_position_monitoring=not_started failed_gate=$gate" >>"$LOG_PATH"
+  return 0
+}
+
 capture_previous_private_runtime() {
   local trading_container scheduler_container old_commit rollback_source source_autocrlf
   local rollback_trading_image rollback_scheduler_image
@@ -2117,15 +2131,8 @@ if [[ "$activate_staged" -eq 1 ]]; then
     --base-url http://127.0.0.1:8200 --timeout 30 --json \
     >"$prepare_log" 2>&1 || true
   if ! account_prepare_report_ready "$prepare_log"; then
-    if staged_runtime_has_live_work "$activation_trading_container_id" \
-        >>"$LOG_PATH" 2>&1 \
-      && start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
-      echo "guarded_position_monitoring=active buy_brakes=retained account_gate=failed" \
-        >>"$LOG_PATH"
-    else
-      echo "guarded_position_monitoring=not_started account_gate=failed" \
-        >>"$LOG_PATH"
-    fi
+    retain_guarded_position_monitoring_after_gate_failure \
+      account-reconcile "$activation_trading_container_id"
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi
@@ -2316,6 +2323,8 @@ if [[ "$private_scope" -eq 1 ]]; then
     --runtime-scan-path "$runtime_scan_path" \
     --authority-env-path "$authority_env_path" \
     >>"$LOG_PATH" 2>&1; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      execution-universe "$activation_trading_container_id"
     echo "deploy=failed phase=verify-execution-universe log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2345,6 +2354,8 @@ if not ready:
 print(reason)
 PY
   then
+    retain_guarded_position_monitoring_after_gate_failure \
+      anomaly-v2 "$activation_trading_container_id"
     echo "deploy=failed phase=verify-anomaly-v2 log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2355,6 +2366,8 @@ PY
     --wait-seconds 90 \
     --poll-seconds 2 \
     >>"$LOG_PATH" 2>&1; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      automatic-premarket "$activation_trading_container_id"
     echo "deploy=failed phase=verify-automatic-premarket log=$LOG_PATH" >&2
     exit 1
   fi
