@@ -790,9 +790,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
             self.assertEqual(write_receipt.call_args.kwargs["max_as_of_session_lag"], 1)
 
-            source = (ROOT / "scripts" / "run_linux_morning_pipeline.py").read_text(
-                encoding="utf-8"
-            )
+            source = Path(pipeline.__file__).read_text(encoding="utf-8")
             self.assertEqual(
                 source.count("max_as_of_session_lag=anomaly_max_session_lag"),
                 4,

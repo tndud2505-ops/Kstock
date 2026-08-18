@@ -277,21 +277,25 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
         # Contract tests must never inherit production scheduler controls.
         # In particular, a production pause path would let a test write its
         # synthetic maintenance marker into the live runtime directory.
-        self._scheduler_env = mock.patch.dict(
-            os.environ,
-            {
-                "KIWOM_LINUX_AUTOTRADE_PAUSE_FILE": "",
-                "KIWOM_LINUX_PIPELINE_RUN_ON_START": "",
-                "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "",
-                "KIWOM_LINUX_SCHEDULER_CATCH_UP": "",
-                "KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED": "",
-                "KIWOM_LINUX_AUTOTRADE_ENABLED": "",
-                "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "",
-            },
-            clear=False,
+        keys = (
+            "KIWOM_LINUX_AUTOTRADE_PAUSE_FILE",
+            "KIWOM_LINUX_PIPELINE_RUN_ON_START",
+            "KIWOM_LINUX_AUTOTRADE_RUN_ON_START",
+            "KIWOM_LINUX_SCHEDULER_CATCH_UP",
+            "KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED",
+            "KIWOM_LINUX_AUTOTRADE_ENABLED",
+            "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE",
         )
-        self._scheduler_env.start()
-        self.addCleanup(self._scheduler_env.stop)
+        original = {key: os.environ.get(key) for key in keys if key in os.environ}
+        for key in keys:
+            os.environ.pop(key, None)
+
+        def restore_scheduler_env() -> None:
+            for key in keys:
+                os.environ.pop(key, None)
+            os.environ.update(original)
+
+        self.addCleanup(restore_scheduler_env)
 
     def test_partitioned_research_runs_once_in_sunday_window(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
