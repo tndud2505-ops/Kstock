@@ -1598,6 +1598,41 @@ start_staged_guarded_position_monitoring() {
   return "$start_status"
 }
 
+staged_runtime_has_live_work() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+
+
+with urllib.request.urlopen(
+    "http://127.0.0.1:8200/api/autotrade/state", timeout=60
+) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+def count_value(*values):
+    counts = []
+    for value in values:
+        try:
+            counts.append(max(0, int(value or 0)))
+        except (TypeError, ValueError):
+            continue
+    return max(counts or [0])
+
+
+positions = count_value(state.get("live_positions_count"), state.get("positions_open"))
+working_orders = count_value(
+    state.get("live_open_orders_count"),
+    state.get("working_live_orders_count"),
+    state.get("pending_orders_count"),
+)
+print(json.dumps({"positions": positions, "working_orders": working_orders}))
+raise SystemExit(0 if positions > 0 or working_orders > 0 else 1)
+PY
+}
+
 capture_previous_private_runtime() {
   local trading_container scheduler_container old_commit rollback_source source_autocrlf
   local rollback_trading_image rollback_scheduler_image
@@ -2082,6 +2117,15 @@ if [[ "$activate_staged" -eq 1 ]]; then
     --base-url http://127.0.0.1:8200 --timeout 30 --json \
     >"$prepare_log" 2>&1 || true
   if ! account_prepare_report_ready "$prepare_log"; then
+    if staged_runtime_has_live_work "$activation_trading_container_id" \
+        >>"$LOG_PATH" 2>&1 \
+      && start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+      echo "guarded_position_monitoring=active buy_brakes=retained account_gate=failed" \
+        >>"$LOG_PATH"
+    else
+      echo "guarded_position_monitoring=not_started account_gate=failed" \
+        >>"$LOG_PATH"
+    fi
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi

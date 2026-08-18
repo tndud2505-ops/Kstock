@@ -644,6 +644,34 @@ exit 137
             ),
         )
 
+    def test_failed_staged_account_gate_keeps_existing_live_work_monitored(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        helper = content.split("staged_runtime_has_live_work() {", 1)[1].split(
+            "\n}", 1
+        )[0]
+        activation = content.split(
+            'prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"', 1
+        )[1].split("\nfi\n", 1)[0]
+
+        self.assertIn('docker exec -i "$trading_container_id"', helper)
+        self.assertIn('state.get("live_positions_count")', helper)
+        self.assertIn('state.get("working_live_orders_count")', helper)
+        self.assertIn(
+            'staged_runtime_has_live_work "$activation_trading_container_id"',
+            activation,
+        )
+        self.assertIn("start_staged_guarded_position_monitoring", activation)
+        self.assertIn(
+            "guarded_position_monitoring=active buy_brakes=retained account_gate=failed",
+            activation,
+        )
+        self.assertLess(
+            activation.index("staged_runtime_has_live_work"),
+            activation.index('echo "deploy=failed phase=account-reconcile'),
+        )
+
     def test_stage_only_pause_provenance_never_claims_manual_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
