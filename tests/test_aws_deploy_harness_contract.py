@@ -172,6 +172,22 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('prebuild_compose_image_refs+=("$image_ref")', content)
         self.assertIn('prebuild_original_image_ids+=("$image_id")', content)
         self.assertIn('prebuild_container_ids+=("$container_id")', content)
+
+        recovery = content.split(
+            "stopped_private_prebuild_recovery_is_acceptable() {", 1
+        )[1].split("\n}", 1)[0]
+        self.assertIn('"$source_handoff_allows_stopped_private_recovery" -eq 1', recovery)
+        self.assertIn('"$stage_only" -eq 1', content)
+        self.assertIn('"$status" == "exited"', recovery)
+        self.assertIn('"$service" == "trading-api"', recovery)
+        self.assertIn('"$service" == "trading-scheduler"', recovery)
+        self.assertIn('docker cp "$container_id:/opt/kstock/source-commit" -', content)
+        self.assertIn('expected_revision" == "$source_handoff_previous_commit', content)
+        self.assertIn("stopped private services contain mixed source revisions", content)
+        self.assertGreaterEqual(
+            content.count("stopped_private_prebuild_recovery_is_acceptable"),
+            5,
+        )
         self.assertLess(
             cleanup.index("restore_prebuild_service_image_refs"),
             cleanup.index("cleanup_prebuild_image_pins"),
@@ -592,7 +608,10 @@ exit 137
         stage_success = content.index('result=staged')
         self.assertLess(stage_success, content.index("ensure_guarded_position_monitoring >>"))
         self.assertLess(stage_success, content.index("verify-automatic-premarket"))
-        self.assertLess(stage_success, content.index("set_current_new_buys_pause false"))
+        self.assertLess(
+            stage_success,
+            content.index("set_current_new_buys_pause false", stage_success),
+        )
 
     def test_stage_recovery_defers_unavailable_old_api_only_behind_owned_file_brakes(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -627,6 +646,43 @@ exit 137
                 "docker compose up -d --no-build --force-recreate --wait trading-scheduler"
             ),
         )
+
+    def test_failed_staged_account_gate_keeps_existing_live_work_monitored(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        helper = content.split("staged_runtime_has_live_work() {", 1)[1].split(
+            "\n}", 1
+        )[0]
+        activation = content.split(
+            'prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"', 1
+        )[1].split("\nfi\n", 1)[0]
+
+        self.assertIn('docker exec -i "$trading_container_id"', helper)
+        self.assertIn('state.get("live_positions_count")', helper)
+        self.assertIn('state.get("working_live_orders_count")', helper)
+        self.assertIn("retain_guarded_position_monitoring_after_gate_failure", activation)
+        self.assertIn(
+            'account-reconcile "$activation_trading_container_id"', activation
+        )
+        self.assertLess(
+            activation.index("retain_guarded_position_monitoring_after_gate_failure"),
+            activation.index('echo "deploy=failed phase=account-reconcile'),
+        )
+
+        fallback = content.split(
+            "retain_guarded_position_monitoring_after_gate_failure() {", 1
+        )[1].split("\n}", 1)[0]
+        self.assertIn('"$activate_staged" -eq 1', fallback)
+        self.assertIn("staged_runtime_has_live_work", fallback)
+        self.assertIn("start_staged_guarded_position_monitoring", fallback)
+        self.assertIn("buy_brakes=retained failed_gate=$gate", fallback)
+        for gate in ("execution-universe", "anomaly-v2", "automatic-premarket"):
+            self.assertIn(
+                "retain_guarded_position_monitoring_after_gate_failure \\\n"
+                f'      {gate} "$activation_trading_container_id"',
+                content,
+            )
 
     def test_stage_only_pause_provenance_never_claims_manual_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -931,6 +987,27 @@ exit 137
         self.assertIn('&& ! -e "$pause_path"', low_level_start)
         self.assertIn('&& ! -e "$stage_only_pause_marker_path"', low_level_start)
 
+    def test_guarded_activation_builds_required_preclose_snapshot_before_live_audit(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        activation = content.index(
+            "if ! start_staged_guarded_position_monitoring >>"
+        )
+        preclose = content.index(
+            "ensure_activation_preclose_snapshot_if_required", activation
+        )
+        paused_audit = content.index("paused-live-audit", preclose)
+        helper = content.split(
+            "ensure_activation_preclose_snapshot_if_required() {", 1
+        )[1].split("\n}\n\nstaged_runtime_has_live_work()", 1)[0]
+
+        self.assertLess(activation, preclose)
+        self.assertLess(preclose, paused_audit)
+        self.assertIn("time(14, 40) <= clock < time(15, 15)", helper)
+        self.assertIn("/api/autotrade/preclose/rerank", helper)
+        self.assertIn('"snapshot_ready"', helper)
+
     def test_sigkill_never_leaves_live_buy_release_behind_unfinished_guard(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
@@ -1046,6 +1123,30 @@ exit 137
         self.assertIn("claim_stage_only_pause", cleanup_body)
         self.assertIn("set_current_new_buys_pause true aws_deploy_failure", cleanup_body)
         self.assertIn("trap 'exit 130' HUP INT TERM", content)
+
+    def test_final_api_release_interruption_resumes_without_manual_provenance(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        receipt_branch = content.split(
+            'if [[ -f "$activation_receipt_path" ]]; then', 1
+        )[1].split('if ! pause_owned_by_stage_only; then', 1)[0]
+
+        self.assertIn("activation_can_resume_final_api_release", receipt_branch)
+        self.assertIn("aws_activate_staged_resume", receipt_branch)
+        self.assertIn("result=already-activated action=resumed-final-api-release", receipt_branch)
+        self.assertIn('engage_file_brake "$durable_buy_brake_path"', receipt_branch)
+        self.assertIn("claim_stage_only_pause", receipt_branch)
+        self.assertIn("aws_activate_staged_resume_failed", receipt_branch)
+
+    def test_stage_order_delta_counts_reserved_and_submitted_intents(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        counter = content.split("submitted_order_count() {", 1)[1].split("\n}", 1)[0]
+
+        self.assertIn("SELECT COUNT(*) FROM rest_pilot_order_intents", counter)
+        self.assertNotIn("WHERE status='SUBMITTED'", counter)
 
     def test_normal_private_pause_release_rechecks_exact_ownership(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

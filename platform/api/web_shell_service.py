@@ -11520,16 +11520,23 @@ class WebShellService:
             if requested_mode == "real"
             else self.get_account_auth_status()
         )
-        defer_scan_refresh_until_buy_window = False
+        defer_scan_refresh_for_position_management = False
         if requested_mode == "real":
             positions = self.position_service.list_positions()
             pending_orders = self.order_store.list_pending(200)
             has_active_work = bool(positions or pending_orders)
-            defer_scan_refresh_until_buy_window = (not buy_window_open) and has_active_work
-            # Outside the buy window, an engine restart with existing exposure
-            # is for position/order management only. Candidate optimization
-            # triggers a scan refresh and must not delay that recovery path.
-            if not defer_scan_refresh_until_buy_window:
+            defer_scan_refresh_for_position_management = bool(
+                has_active_work
+                and (
+                    (not buy_window_open)
+                    or bool(current_state.get("new_buys_paused"))
+                )
+            )
+            # Outside the buy window, or while the explicit new-BUY pause is
+            # engaged, a restart with existing exposure is for position/order
+            # management only. Candidate optimization can launch a full scan
+            # and must not delay protective monitoring behind the BUY fences.
+            if not defer_scan_refresh_for_position_management:
                 optimization_state = self.state_store.load()
                 optimization_ready_today = _candidate_weight_state_is_ready_for_current_session(
                     optimization_state
@@ -11554,7 +11561,7 @@ class WebShellService:
                             )
                         )
                 current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
-            if not defer_scan_refresh_until_buy_window and not ((not buy_window_open) and premarket_start_window_ready):
+            if not defer_scan_refresh_for_position_management and not ((not buy_window_open) and premarket_start_window_ready):
                 scan_refresh = self._refresh_scan_before_real_start_if_needed()
                 if not scan_refresh.get("ok"):
                     reason = str(scan_refresh.get("error") or scan_refresh.get("scan_blocker") or scan_refresh.get("reason") or "Start scan refresh failed.")
@@ -11571,7 +11578,7 @@ class WebShellService:
             scan_only_blockers = bool(live_blockers) and all(_is_scan_freshness_blocker(item) for item in live_blockers)
             start_autofixable = _only_start_autofixable_blockers(live_blockers)
             if not (
-                (defer_scan_refresh_until_buy_window and scan_only_blockers)
+                (defer_scan_refresh_for_position_management and scan_only_blockers)
                 or ((not buy_window_open) and premarket_start_window_ready and start_autofixable)
             ):
                 raise RuntimeError("; ".join(live_blockers))

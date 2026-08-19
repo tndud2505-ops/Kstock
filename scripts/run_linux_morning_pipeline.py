@@ -48,6 +48,7 @@ from domains.universe.tradable_core import (
     tradable_core_membership_identity,
 )
 from domains.anomaly.premarket_readiness import (
+    ANOMALY_MAX_PROVIDER_SESSION_LAG,
     validate_anomaly_premarket_data,
     write_anomaly_premarket_receipt,
 )
@@ -718,7 +719,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
     resume_after_collection = bool(getattr(args, "resume_after_collection", False))
-    anomaly_max_session_lag = 1 if pipeline_event == "post_close" else 0
+    anomaly_max_session_lag = ANOMALY_MAX_PROVIDER_SESSION_LAG
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
     pipeline_env_path = args.pipeline_env_file.resolve()
@@ -1128,6 +1129,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 now=datetime.now(KST),
                 require_receipt=True,
                 closed_dates=closed_dates,
+                max_as_of_session_lag=anomaly_max_session_lag,
             )
         except RuntimeError as exc:
             status["anomaly_reuse"] = {"ready": False, "reason": str(exc)[:500]}
@@ -1264,6 +1266,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     now=datetime.now(KST),
                     require_receipt=True,
                     closed_dates=closed_dates,
+                    max_as_of_session_lag=anomaly_max_session_lag,
                 )
             except RuntimeError as exc:
                 anomaly_reuse = None

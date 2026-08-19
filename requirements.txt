@@ -1,5 +1,6 @@
 fastapi
 finance-datareader
+holidays==0.103
 matplotlib
 numpy
 pandas

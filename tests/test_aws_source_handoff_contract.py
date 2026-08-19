@@ -114,6 +114,26 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         source_transition = content.index('"status=source_transition_in_progress"')
         self.assertLess(expected_check, source_transition)
 
+    def test_stopped_private_recovery_is_narrow_and_keeps_brakes(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("--recover-stopped-private", content)
+        self.assertIn(
+            '"$MODE" != "stage-only" || "$RESTAGE_OWNED_STAGE_BRAKES" -ne 1',
+            content,
+        )
+        self.assertIn('status" == "exited"', content)
+        self.assertIn('revision" == "$configured_private_commit"', content)
+        self.assertIn("stopped private services contain mixed revisions", content)
+        self.assertIn('docker cp "$container:/opt/kstock/source-commit" -', content)
+        self.assertIn(
+            "source_handoff=api_buy_pause_deferred reason=trading_api_stopped",
+            content,
+        )
+        self.assertIn("KSTOCK_SOURCE_HANDOFF_ALLOW_STOPPED_PRIVATE_RECOVERY=1", content)
+
     def test_handoff_adopts_only_owned_durable_brake_without_a_gap(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
@@ -150,7 +170,9 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         adoption_gate = content.index(
             'Source handoff refused: durable BUY-brake adoption provenance is invalid.'
         )
-        api_claim = content.index("claim_current_api_buy_pause\nfi")
+        api_claim = content.index(
+            "    claim_current_api_buy_pause", adoption_gate
+        )
         rewrite = content.index("rewrite-env-commit")
         self.assertLess(adoption_gate, api_claim)
         self.assertLess(api_claim, rewrite)

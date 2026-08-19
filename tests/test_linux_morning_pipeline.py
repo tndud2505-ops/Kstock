@@ -738,7 +738,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 pipeline_env_file=pipeline_env,
                 public_api_base="http://127.0.0.1:8100",
                 deployment_mode="production",
-                event="post_close",
+                event="morning",
                 status_path=root / "status.json",
                 reuse_current_cache=False,
                 skip_deploy=True,
@@ -789,6 +789,12 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 self.assertEqual(pipeline.run_pipeline(args), 0)
 
             self.assertEqual(write_receipt.call_args.kwargs["max_as_of_session_lag"], 1)
+
+            source = Path(pipeline.__file__).read_text(encoding="utf-8")
+            self.assertEqual(
+                source.count("max_as_of_session_lag=anomaly_max_session_lag"),
+                4,
+            )
 
             commands = {call.args[0]: call.args[1] for call in run_stage.call_args_list}
             for stage in (

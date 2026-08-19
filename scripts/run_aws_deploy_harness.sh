@@ -174,6 +174,12 @@ if [[ "$source_handoff_marker_owned" -eq 1 \
   && "${KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER:-0}" == "1" ]]; then
   source_handoff_allows_degraded_public_scheduler=1
 fi
+source_handoff_allows_stopped_private_recovery=0
+if [[ "$source_handoff_marker_owned" -eq 1 \
+  && "$stage_only" -eq 1 \
+  && "${KSTOCK_SOURCE_HANDOFF_ALLOW_STOPPED_PRIVATE_RECOVERY:-0}" == "1" ]]; then
+  source_handoff_allows_stopped_private_recovery=1
+fi
 # Every service is built separately by BuildKit and can therefore have a
 # different image ID even when all five images contain the same source. Stamp
 # and verify the immutable source revision instead of comparing image IDs.
@@ -406,6 +412,25 @@ prebuild_runtime_health_is_acceptable() {
     || degraded_public_scheduler_is_safe "$service" "$container" "$health"
 }
 
+stopped_private_prebuild_recovery_is_acceptable() {
+  local service="$1" status="$2"
+  [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 \
+    && "$status" == "exited" \
+    && ( "$service" == "trading-api" || "$service" == "trading-scheduler" ) ]]
+}
+
+read_prebuild_embedded_revision() {
+  local service="$1" container_id="$2" status="$3"
+  if [[ "$status" == "running" ]]; then
+    docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit"
+    return
+  fi
+  stopped_private_prebuild_recovery_is_acceptable "$service" "$status" || return 1
+  docker cp "$container_id:/opt/kstock/source-commit" - \
+    | tar --extract --to-stdout --file=- source-commit \
+    | tr -d '[:space:]'
+}
+
 restore_prebuild_service_image_refs() {
   local index image_tag image_ref expected_image_id actual_image_id service
   local retain_marker="${1:-0}" restore_failed=0 marker_tmp
@@ -467,7 +492,7 @@ restore_prebuild_service_image_refs() {
 }
 
 rollback_prebuild_runtime_from_restored_refs() {
-  local index service container_id current_image health
+  local index service container_id current_image health status
   local -a changed_services=()
   for ((index = 0; index < ${#prebuild_pinned_services[@]}; index++)); do
     service="${prebuild_pinned_services[$index]}"
@@ -490,16 +515,18 @@ rollback_prebuild_runtime_from_restored_refs() {
     [[ -n "$container_id" ]] || return 1
     current_image="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
+    status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
     [[ "$current_image" == "${prebuild_original_image_ids[$index]}" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+      && { prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+        || stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; } \
       || return 1
   done
 }
 
 verify_prebuild_runtime_coherence() {
   local service container_id runtime_revision embedded_revision image_id
-  local image_ref tagged_image_id health
-  local expected_revision="" research_container
+  local image_ref tagged_image_id health status
+  local expected_revision="" expected_private_revision="" research_container
   local -a runtime_services=()
   [[ ! -e "$prebuild_tag_restore_marker_path" \
     || "$source_handoff_marker_owned" -eq 1 ]] || {
@@ -526,23 +553,35 @@ verify_prebuild_runtime_coherence() {
       return 1
     }
     runtime_revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container_id")"
-    embedded_revision="$(docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+    status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
+    embedded_revision="$(read_prebuild_embedded_revision "$service" "$container_id" "$status")"
     image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
     image_ref="$(compose_image_ref_for_service "$service")"
     tagged_image_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
-    [[ "$runtime_revision" =~ ^[0-9a-f]{40}$ \
-      && "$embedded_revision" == "$runtime_revision" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
-      || {
+    if [[ ! "$runtime_revision" =~ ^[0-9a-f]{40}$ \
+      || "$embedded_revision" != "$runtime_revision" ]]; then
       echo "Deploy refused: $service runtime source identity is invalid." >&2
       return 1
-    }
-    if [[ -z "$expected_revision" ]]; then
-      expected_revision="$runtime_revision"
-    elif [[ "$runtime_revision" != "$expected_revision" ]]; then
-      echo "Deploy refused: running services contain mixed source revisions." >&2
-      return 1
+    fi
+    if stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; then
+      if [[ -z "$expected_private_revision" ]]; then
+        expected_private_revision="$runtime_revision"
+      elif [[ "$runtime_revision" != "$expected_private_revision" ]]; then
+        echo "Deploy refused: stopped private services contain mixed source revisions." >&2
+        return 1
+      fi
+    else
+      prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" || {
+        echo "Deploy refused: $service runtime source identity is invalid." >&2
+        return 1
+      }
+      if [[ -z "$expected_revision" ]]; then
+        expected_revision="$runtime_revision"
+      elif [[ "$runtime_revision" != "$expected_revision" ]]; then
+        echo "Deploy refused: running services contain mixed source revisions." >&2
+        return 1
+      fi
     fi
     docker image inspect "$image_id" >/dev/null || {
       echo "Deploy refused: current $service image is unavailable for rollback." >&2
@@ -553,10 +592,17 @@ verify_prebuild_runtime_coherence() {
       return 1
     }
   done
+  if [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 ]]; then
+    [[ "$expected_revision" == "$source_handoff_previous_commit" \
+      && "$expected_private_revision" =~ ^[0-9a-f]{40}$ ]] || {
+      echo "Deploy refused: stopped-private recovery source revisions are incomplete." >&2
+      return 1
+    }
+  fi
 }
 
 verify_prebuild_containers_unchanged() {
-  local index service expected_container expected_image current_container current_image health image_tag
+  local index service expected_container expected_image current_container current_image health status image_tag
   if [[ "${#prebuild_pinned_services[@]}" -ne "${#prebuild_container_ids[@]}" \
     || "${#prebuild_pinned_services[@]}" -ne "${#prebuild_original_image_ids[@]}" ]]; then
     echo "Deploy refused: prebuild runtime identity metadata is incomplete." >&2
@@ -578,8 +624,10 @@ verify_prebuild_containers_unchanged() {
     }
     current_image="$(docker inspect --format '{{.Image}}' "$current_container")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$current_container")"
+    status="$(docker inspect --format '{{.State.Status}}' "$current_container")"
     [[ "$current_image" == "$expected_image" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
+      && { prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
+        || stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; } \
       || {
       echo "Deploy refused: $service runtime changed or became unhealthy during the image build." >&2
       return 1
@@ -843,8 +891,11 @@ try:
     ).fetchone()
     if table is None:
         raise SystemExit("order journal schema is missing")
+    # Rows are append-only order intents. Count both RESERVED and SUBMITTED so
+    # an in-flight broker call cannot disappear from the deployment delta just
+    # because it has not yet been bound to a broker order number.
     row = connection.execute(
-        "SELECT COUNT(*) FROM rest_pilot_order_intents WHERE status='SUBMITTED'"
+        "SELECT COUNT(*) FROM rest_pilot_order_intents"
     ).fetchone()
     print(int(row[0] if row else 0))
 finally:
@@ -956,6 +1007,34 @@ if state.get("new_buys_paused") is not False:
     raise SystemExit("activation receipt exists but API BUY pause is still engaged")
 if gateway.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("activation receipt exists but durable BUY brake is still engaged")
+PY
+}
+
+activation_can_resume_final_api_release() {
+  local trading_id="$1"
+  [[ ! -e "$activation_guard_path" \
+    && ! -e "$durable_buy_brake_path" \
+    && ! -e "$pause_path" \
+    && ! -e "$stage_only_pause_marker_path" ]] || return 1
+  docker exec -i "$trading_id" python - <<'PY'
+import json
+import urllib.request
+
+def read(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+state = read("http://127.0.0.1:8200/api/autotrade/state")
+gateway = read("http://127.0.0.1:8200/api/gateway/status")
+if state.get("is_engine_active") is not True:
+    raise SystemExit("interrupted activation cannot resume without an active engine")
+if str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("interrupted activation cannot resume outside real mode")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("interrupted activation is not fenced by the final API BUY pause")
+if gateway.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("interrupted activation still has a durable BUY brake")
 PY
 }
 
@@ -1550,6 +1629,99 @@ start_staged_guarded_position_monitoring() {
   return "$start_status"
 }
 
+ensure_activation_preclose_snapshot_if_required() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+now = datetime.now(ZoneInfo("Asia/Seoul"))
+clock = now.timetz().replace(tzinfo=None)
+if now.weekday() >= 5 or not (time(14, 40) <= clock < time(15, 15)):
+    print(json.dumps({"ok": True, "action": "preclose_activation_not_required"}))
+    raise SystemExit(0)
+
+request = urllib.request.Request(
+    "http://127.0.0.1:8200/api/autotrade/preclose/rerank",
+    data=b"{}",
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=180) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+payload = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+status = str(payload.get("status") or "").strip().lower()
+if payload.get("ok") is not True or status not in {
+    "snapshot_ready",
+    "ready",
+    "no_eligible",
+}:
+    raise SystemExit(
+        "guarded activation preclose rerank is not ready: "
+        f"status={status or 'unknown'} reason={payload.get('reason') or payload.get('error') or 'unknown'}"
+    )
+print(json.dumps({
+    "ok": True,
+    "action": "preclose_activation_ready",
+    "status": status,
+    "snapshot_scanned_at": payload.get("snapshot_scanned_at"),
+    "universe_count": payload.get("universe_count"),
+    "live_price_count": payload.get("live_price_count"),
+}))
+PY
+}
+
+staged_runtime_has_live_work() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+
+
+with urllib.request.urlopen(
+    "http://127.0.0.1:8200/api/autotrade/state", timeout=60
+) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+def count_value(*values):
+    counts = []
+    for value in values:
+        try:
+            counts.append(max(0, int(value or 0)))
+        except (TypeError, ValueError):
+            continue
+    return max(counts or [0])
+
+
+positions = count_value(state.get("live_positions_count"), state.get("positions_open"))
+working_orders = count_value(
+    state.get("live_open_orders_count"),
+    state.get("working_live_orders_count"),
+    state.get("pending_orders_count"),
+)
+print(json.dumps({"positions": positions, "working_orders": working_orders}))
+raise SystemExit(0 if positions > 0 or working_orders > 0 else 1)
+PY
+}
+
+retain_guarded_position_monitoring_after_gate_failure() {
+  local gate="$1" trading_container_id="$2"
+  [[ "$activate_staged" -eq 1 ]] || return 0
+  if staged_runtime_has_live_work "$trading_container_id" \
+      >>"$LOG_PATH" 2>&1 \
+    && start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+    echo "guarded_position_monitoring=active buy_brakes=retained failed_gate=$gate" \
+      >>"$LOG_PATH"
+    return 0
+  fi
+  echo "guarded_position_monitoring=not_started failed_gate=$gate" >>"$LOG_PATH"
+  return 0
+}
+
 capture_previous_private_runtime() {
   local trading_container scheduler_container old_commit rollback_source source_autocrlf
   local rollback_trading_image rollback_scheduler_image
@@ -1994,12 +2166,39 @@ if [[ "$activate_staged" -eq 1 ]]; then
       && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1 \
-      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1 \
-      && verify_activation_brakes_released \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      deploy_succeeded=1
-      echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
-      exit 0
+      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1; then
+      if verify_activation_brakes_released \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        deploy_succeeded=1
+        echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
+        exit 0
+      fi
+      # SIGKILL can land after the activated receipt and stage/durable brake
+      # releases but before the final API BUY pause is cleared. That exact
+      # one-fence state is safe and idempotent: complete only the final API
+      # release instead of requiring an operator to rebuild provenance.
+      if activation_can_resume_final_api_release \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        set_current_new_buys_pause false aws_activate_staged_resume \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+        new_buys_pause_engaged=0
+        if verify_activation_brakes_released \
+            "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 \
+          && wait_for_scheduler_active_observation \
+            "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+          deploy_succeeded=1
+          echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=resumed-final-api-release brakes=verified-released log=$LOG_PATH"
+          exit 0
+        fi
+        engage_file_brake "$durable_buy_brake_path"
+        claim_stage_only_pause
+        engage_file_brake "$pause_path"
+        set_current_new_buys_pause true aws_activate_staged_resume_failed \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 || true
+        rm -f -- "$activation_receipt_path"
+        echo "deploy=failed phase=resume-final-api-release safety=brakes-retained" >&2
+        exit 1
+      fi
     fi
     if pause_owned_by_stage_only; then
       rm -f -- "$activation_receipt_path"
@@ -2034,6 +2233,8 @@ if [[ "$activate_staged" -eq 1 ]]; then
     --base-url http://127.0.0.1:8200 --timeout 30 --json \
     >"$prepare_log" 2>&1 || true
   if ! account_prepare_report_ready "$prepare_log"; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      account-reconcile "$activation_trading_container_id"
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi
@@ -2224,6 +2425,8 @@ if [[ "$private_scope" -eq 1 ]]; then
     --runtime-scan-path "$runtime_scan_path" \
     --authority-env-path "$authority_env_path" \
     >>"$LOG_PATH" 2>&1; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      execution-universe "$activation_trading_container_id"
     echo "deploy=failed phase=verify-execution-universe log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2253,6 +2456,8 @@ if not ready:
 print(reason)
 PY
   then
+    retain_guarded_position_monitoring_after_gate_failure \
+      anomaly-v2 "$activation_trading_container_id"
     echo "deploy=failed phase=verify-anomaly-v2 log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2263,6 +2468,8 @@ PY
     --wait-seconds 90 \
     --poll-seconds 2 \
     >>"$LOG_PATH" 2>&1; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      automatic-premarket "$activation_trading_container_id"
     echo "deploy=failed phase=verify-automatic-premarket log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2275,6 +2482,11 @@ PY
   if [[ "$activate_staged" -eq 1 ]]; then
     if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
+      exit 1
+    fi
+    if ! ensure_activation_preclose_snapshot_if_required \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=activation-preclose-rerank safety=brakes-retained" >&2
       exit 1
     fi
   fi

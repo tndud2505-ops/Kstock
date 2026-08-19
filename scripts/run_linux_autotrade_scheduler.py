@@ -35,6 +35,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.anomaly.premarket_readiness import (  # noqa: E402
+    ANOMALY_MAX_PROVIDER_SESSION_LAG,
     DEFAULT_MAX_WALL_AGE_MINUTES as ANOMALY_MAX_WALL_AGE_MINUTES,
     validate_anomaly_premarket_data,
 )
@@ -246,13 +247,17 @@ def _anomaly_artifacts_ready(
             # collected after Friday close and reused before Monday open.
             max_wall_age_minutes=max(float(max_age_minutes), ANOMALY_MAX_WALL_AGE_MINUTES),
             require_receipt=True,
+            # Kiwoom's short-sale/lending publication can trail the latest
+            # completed KRX session by one session. Keep exact membership,
+            # receipt identity, schema, hash and wall-age checks fail-closed.
+            max_as_of_session_lag=ANOMALY_MAX_PROVIDER_SESSION_LAG,
         )
     except RuntimeError as exc:
         return False, str(exc)[:500]
     return (
         True,
         "matching v2 anomaly receipt is ready for completed KRX session "
-        f"{ready['as_of_date']}",
+        f"{ready['as_of_date']} with bounded provider lag={ready['session_lag']}",
     )
 
 

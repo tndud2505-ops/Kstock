@@ -37,9 +37,9 @@ def _daily_frame(end_date: str = "20260717") -> pd.DataFrame:
 
 class MarketDataLifecycleTest(unittest.TestCase):
     def test_premarket_uses_previous_completed_session(self) -> None:
-        now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)  # Monday
+        now = datetime(2026, 7, 13, 8, 40, tzinfo=KST)  # Monday
 
-        self.assertEqual(latest_completed_session_date(now), "20260717")
+        self.assertEqual(latest_completed_session_date(now), "20260710")
 
     def test_post_close_uses_today_after_close_window(self) -> None:
         now = datetime(2026, 7, 20, 15, 31, tzinfo=KST)
@@ -47,12 +47,32 @@ class MarketDataLifecycleTest(unittest.TestCase):
         self.assertEqual(latest_completed_session_date(now), "20260720")
 
     def test_configured_market_holiday_uses_previous_completed_session(self) -> None:
-        now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+        now = datetime(2026, 7, 13, 8, 40, tzinfo=KST)
 
         self.assertEqual(
-            latest_completed_session_date(now, closed_dates={"20260717"}),
-            "20260716",
+            latest_completed_session_date(now, closed_dates={"20260710"}),
+            "20260709",
         )
+
+    def test_constitution_day_is_automatic_market_closure(self) -> None:
+        now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20260716")
+
+    def test_substitute_public_holiday_is_automatic_market_closure(self) -> None:
+        now = datetime(2026, 8, 18, 8, 40, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20260814")
+
+    def test_workers_day_is_automatic_market_closure(self) -> None:
+        now = datetime(2026, 5, 4, 8, 40, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20260430")
+
+    def test_year_end_market_closure_is_automatic(self) -> None:
+        now = datetime(2026, 12, 31, 16, 0, tzinfo=KST)
+
+        self.assertEqual(latest_completed_session_date(now), "20261230")
 
     def test_latest_valid_cache_is_reused_without_remote_refresh(self) -> None:
         with TemporaryDirectory() as temp_dir:
