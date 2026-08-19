@@ -22,9 +22,14 @@ from domains.universe.active_universe import (
 )
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import tradable_core_membership_identity
+from scripts.public_scan_snapshot_release import verify_public_scan_snapshot_release
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
-_PUBLIC_SCAN_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_scan_snapshot.json"
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PUBLIC_SCAN_RELEASE_ROOT = _PROJECT_ROOT / "cache" / "public-scan-snapshots" / "releases"
+_PUBLIC_SCAN_RELEASE_POINTER_PATH = _PROJECT_ROOT / "cache" / "public_scan_snapshot.release.json"
+_LEGACY_PUBLIC_SCAN_SNAPSHOT_PATH = _PROJECT_ROOT / "cache" / "public_scan_snapshot.json"
+_PUBLIC_SCAN_SNAPSHOT_PATH = _LEGACY_PUBLIC_SCAN_SNAPSHOT_PATH
 _PUBLIC_DATA_ROOT = Path(
     os.environ.get(
         "KIWOM_PUBLIC_DATA_ROOT",
@@ -581,14 +586,24 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
     operator_api = _load_operator_api()
     default_snapshot = operator_api.load_snapshot_json(operator_api.DEFAULT_SNAPSHOT_PATH)
     snapshot = default_snapshot
-    public_snapshot = operator_api.load_snapshot_json(_PUBLIC_SCAN_SNAPSHOT_PATH)
+    active_codes = _active_universe_codes()
+    public_release_verified = False
+    try:
+        public_release = verify_public_scan_snapshot_release(
+            release_root=_PUBLIC_SCAN_RELEASE_ROOT,
+            pointer_path=_PUBLIC_SCAN_RELEASE_POINTER_PATH,
+            expected_codes=sorted(active_codes) if active_codes else None,
+        )
+        public_snapshot = operator_api.load_snapshot_json(Path(public_release["snapshot_path"]))
+        public_release_verified = public_snapshot is not None
+    except (OSError, RuntimeError, ValueError):
+        public_snapshot = operator_api.load_snapshot_json(_PUBLIC_SCAN_SNAPSHOT_PATH)
     snapshot_count = len(getattr(snapshot, "items", []) or []) if snapshot is not None else 0
     public_snapshot_count = len(getattr(public_snapshot, "items", []) or []) if public_snapshot is not None else 0
     snapshot_has_ma120 = bool(snapshot is not None and any(getattr(item, "ma120", None) is not None for item in snapshot.items))
     public_snapshot_has_ma120 = bool(
         public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
     )
-    active_codes = _active_universe_codes()
     available_codes = active_codes or (
         _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
     )
@@ -599,7 +614,9 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         public_scanned_at is None or default_scanned_at is None or public_scanned_at >= default_scanned_at
     )
 
-    if (
+    if public_release_verified and public_snapshot_has_ma120:
+        snapshot = public_snapshot
+    elif (
         public_snapshot is not None
         and public_snapshot_has_ma120
         and public_snapshot_count > snapshot_count
@@ -889,6 +906,13 @@ def _effective_public_scan_snapshot_meta(
         meta_total_scanned = 0
     if row_count > meta_total_scanned:
         effective_meta["total_scanned"] = row_count
+    row_scanned_at = {
+        str(row.get("scanned_at") or "").strip()
+        for row in rows
+        if isinstance(row, dict) and str(row.get("scanned_at") or "").strip()
+    }
+    if len(row_scanned_at) == 1:
+        effective_meta["scanned_at"] = next(iter(row_scanned_at))
     return effective_meta
 
 
@@ -2242,6 +2266,18 @@ def scan_snapshot() -> Any:
     snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
     snapshot_rows = _public_scan_rows_from_snapshot(board=board)
     effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
+    try:
+        public_release = verify_public_scan_snapshot_release(
+            release_root=_PUBLIC_SCAN_RELEASE_ROOT,
+            pointer_path=_PUBLIC_SCAN_RELEASE_POINTER_PATH,
+            expected_codes=sorted(_active_universe_codes()) or None,
+        )
+    except (OSError, RuntimeError, ValueError):
+        public_release = None
+    effective_snapshot_meta["public_release_verified"] = public_release is not None
+    if public_release is not None:
+        effective_snapshot_meta["public_release_id"] = public_release["release_id"]
+        effective_snapshot_meta["public_release_sha256"] = public_release["snapshot_sha256"]
     rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     taxonomy_industries: list[str] = []
     if isinstance(board, dict):

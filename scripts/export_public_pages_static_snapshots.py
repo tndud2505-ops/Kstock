@@ -1332,6 +1332,7 @@ def export_bundle(
     max_workers: int,
     progress_every: int,
     allow_in_place_fallback: bool,
+    require_sealed_scan_release: bool = False,
     simulation_replay_loader: Callable[[], Any] | None = None,
     weight_grid_loader: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
@@ -1352,6 +1353,9 @@ def export_bundle(
         scan = _fetch_json(api_base, "/api/scan/snapshot", timeout)
         if not isinstance(scan, dict) or not isinstance(scan.get("rows"), list):
             raise RuntimeError("scan snapshot has no rows list")
+        scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
+        if require_sealed_scan_release and scan_meta.get("public_release_verified") is not True:
+            raise RuntimeError("verified public scan release is required")
         rows = scan["rows"]
         if len(rows) > expected_stock_count or len(rows) < min_scan_rows:
             raise RuntimeError(
@@ -2028,6 +2032,11 @@ def main() -> int:
         action="store_true",
         help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
     )
+    parser.add_argument(
+        "--require-sealed-scan-release",
+        action="store_true",
+        help="Fail closed unless the public API serves the verified immutable full-scan release.",
+    )
     args = parser.parse_args()
     if args.prepare_simulation_replay_cache_only:
         try:
@@ -2077,6 +2086,7 @@ def main() -> int:
                 max_workers=args.max_workers,
                 progress_every=args.progress_every,
                 allow_in_place_fallback=args.allow_in_place_fallback,
+                require_sealed_scan_release=args.require_sealed_scan_release,
             )
             break
         except (QualityError, RuntimeError, OSError) as exc:

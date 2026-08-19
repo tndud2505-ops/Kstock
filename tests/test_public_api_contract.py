@@ -130,6 +130,24 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(meta["total_scanned"], 937)
         self.assertEqual(meta["universe_total"], 937)
 
+    def test_public_scan_snapshot_meta_uses_one_sealed_row_timestamp(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_meta_time", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        scanned_at = "2026-08-19T10:04:58+09:00"
+
+        meta = module._effective_public_scan_snapshot_meta(
+            [
+                {"code": "000001", "scanned_at": scanned_at},
+                {"code": "000002", "scanned_at": scanned_at},
+            ],
+            {"total_scanned": 2, "scanned_at": "2026-08-19T13:06:24+09:00"},
+        )
+
+        self.assertEqual(meta["scanned_at"], scanned_at)
+
     def test_public_shortterm_simulation_endpoint_forwards_filter_query_params(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_query_params", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -1520,6 +1538,70 @@ class PublicApiContractTest(unittest.TestCase):
 
         self.assertEqual(len(rows), 1)
         self.assertEqual([row["code"] for row in rows], ["001"])
+
+    def test_public_snapshot_projection_prefers_verified_release_over_newer_partial_default(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_verified_release", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, score: float, scanned_at: str) -> None:
+                self.code = code
+                self.ma120 = 1.0
+                self.score = score
+                self.scanned_at = scanned_at
+
+        class FakeSnapshot:
+            def __init__(self, items, scanned_at: str) -> None:
+                self.items = items
+                self.scanned_at = scanned_at
+
+        old_time = "2026-08-19T10:04:58+09:00"
+        new_time = "2026-08-19T13:06:24+09:00"
+        default_snapshot = FakeSnapshot(
+            [FakeItem("000001", 99.0, new_time), FakeItem("000002", 20.0, old_time)],
+            new_time,
+        )
+        public_snapshot = FakeSnapshot(
+            [FakeItem("000001", 10.0, old_time), FakeItem("000002", 20.0, old_time)],
+            old_time,
+        )
+        module._PUBLIC_SCAN_RELEASE_ROOT = "public-scan-releases"
+        module._PUBLIC_SCAN_RELEASE_POINTER_PATH = "public-scan.release.json"
+        module._active_universe_codes = lambda: {"000001", "000002"}
+        module.verify_public_scan_snapshot_release = lambda **_kwargs: {
+            "orders_authorized": False,
+            "snapshot_path": "verified-scan.json",
+            "release_id": "a" * 64,
+            "snapshot_sha256": "a" * 64,
+        }
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                return public_snapshot if str(path) == "verified-scan.json" else default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": item.score,
+                    "ma120": item.ma120,
+                    "scanned_at": item.scanned_at,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual({row["code"]: row["total_score"] for row in rows}, {"000001": 10.0, "000002": 20.0})
 
     def test_public_scan_snapshot_endpoint_does_not_trim_larger_public_snapshot_to_smaller_default_meta(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_scan_snapshot_prefers_public_count", PUBLIC_API_PATH)

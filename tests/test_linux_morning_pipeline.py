@@ -15,6 +15,55 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_public_scan_release_seals_one_full_snapshot_and_rejects_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "latest_scan.json"
+            release_root = root / "releases"
+            pointer = root / "public_scan_snapshot.release.json"
+            scanned_at = "2026-08-19T10:04:58+09:00"
+            source.write_text(
+                json.dumps(
+                    {
+                        "scanned_at": scanned_at,
+                        "items": [
+                            {"code": "000001", "scanned_at": scanned_at},
+                            {"code": "000002", "scanned_at": scanned_at},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            sealed = pipeline.seal_public_scan_snapshot_release(
+                source_path=source,
+                release_root=release_root,
+                pointer_path=pointer,
+                expected_codes=["000001", "000002"],
+            )
+            verified = pipeline.verify_public_scan_snapshot_release(
+                release_root=release_root,
+                pointer_path=pointer,
+                expected_codes=["000001", "000002"],
+            )
+
+            self.assertEqual(verified["release_id"], sealed["release_id"])
+            self.assertEqual(verified["snapshot_sha256"], sealed["snapshot_sha256"])
+            self.assertFalse(verified["orders_authorized"])
+            self.assertEqual(verified["snapshot_scanned_at"], scanned_at)
+
+            snapshot = Path(verified["snapshot_path"])
+            payload = json.loads(snapshot.read_text(encoding="utf-8"))
+            payload["items"][0]["scanned_at"] = "2026-08-19T13:06:24+09:00"
+            snapshot.chmod(0o600)
+            snapshot.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "row timestamp diverges"):
+                pipeline.verify_public_scan_snapshot_release(
+                    release_root=release_root,
+                    pointer_path=pointer,
+                    expected_codes=["000001", "000002"],
+                )
+
     def test_production_source_guard_allows_only_uuid_scoped_export_staging(self) -> None:
         branch = subprocess.CompletedProcess(
             args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
@@ -626,6 +675,16 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 "_run_stage",
             ) as run_stage, mock.patch.object(
                 pipeline,
+                "seal_public_scan_snapshot_release",
+                return_value={
+                    "snapshot_sha256": "scan-sha",
+                    "snapshot_scanned_at": "2026-07-17T15:30:00+09:00",
+                    "universe_count": 937,
+                    "membership_fingerprint": "fingerprint",
+                    "orders_authorized": False,
+                },
+            ) as _seal_release, mock.patch.object(
+                pipeline,
                 "_directory_tree_sha256",
                 return_value="bundle-tree",
             ), mock.patch.object(
@@ -701,7 +760,17 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 pipeline, "validate_anomaly_premarket_data", return_value=receipt
             ), mock.patch.object(
                 pipeline, "_run_stage"
-            ) as run_stage:
+            ) as run_stage, mock.patch.object(
+                pipeline,
+                "seal_public_scan_snapshot_release",
+                return_value={
+                    "snapshot_sha256": "scan-sha",
+                    "snapshot_scanned_at": "2026-07-17T15:30:00+09:00",
+                    "universe_count": 1,
+                    "membership_fingerprint": "fingerprint",
+                    "orders_authorized": False,
+                },
+            ) as _seal_release:
                 self.assertEqual(pipeline.run_pipeline(args), 0)
 
             called_stages = [call.args[0] for call in run_stage.call_args_list]
@@ -747,12 +816,14 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
             def stage_side_effect(name, command, **_kwargs):
                 if name == "rest_scan_core":
+                    scanned_at = "2026-07-17T15:30:00+09:00"
                     (root / "cache" / "latest_scan.json").write_text(
                         json.dumps(
                             {
+                                "scanned_at": scanned_at,
                                 "items": [
-                                    {"code": "000001"},
-                                    {"code": "000003"},
+                                    {"code": "000001", "scanned_at": scanned_at},
+                                    {"code": "000003", "scanned_at": scanned_at},
                                 ]
                             }
                         ),

@@ -79,8 +79,13 @@ def _load_current_scan_timestamp(
     active_universe_path: Path,
     *,
     expected_codes: list[str],
+    scan_snapshot_path: Path | None = None,
 ) -> str:
-    scan_path = Path(active_universe_path).resolve().parents[1] / "latest_scan.json"
+    scan_path = (
+        Path(scan_snapshot_path).resolve()
+        if scan_snapshot_path is not None
+        else Path(active_universe_path).resolve().parents[1] / "latest_scan.json"
+    )
     payload = _load_json(scan_path)
     items = payload.get("items")
     if not isinstance(items, list):
@@ -496,6 +501,7 @@ def prepare_live_partitioned_feature_tape(
     confirmed_unsealed_previous_set_id: str | None = None,
     precomputed_inbox_root: Path | None = None,
     expected_source_commit: str | None = None,
+    scan_snapshot_path: Path | None = None,
 ) -> dict[str, Any]:
     active = load_active_universe(active_universe_path)
     source_shadow_path = resolve_active_source_shadow_path(
@@ -628,6 +634,7 @@ def prepare_live_partitioned_feature_tape(
                 snapshot_scanned_at = _load_current_scan_timestamp(
                     active_universe_path,
                     expected_codes=codes,
+                    scan_snapshot_path=scan_snapshot_path,
                 )
                 previous_receipt = _load_json(previous_tape_root / RECEIPT_FILENAME)
                 previous_session = str(previous_receipt.get("daily_cache_as_of") or "")
@@ -741,6 +748,7 @@ def prepare_live_partitioned_feature_tape(
                 snapshot_scanned_at=_load_current_scan_timestamp(
                     active_universe_path,
                     expected_codes=codes,
+                    scan_snapshot_path=scan_snapshot_path,
                 ),
                 partition_limit=partition_limit,
             )
@@ -810,6 +818,7 @@ def main() -> int:
     parser.add_argument("--confirm-expensive-full-build", action="store_true")
     parser.add_argument("--confirm-unsealed-previous-set-id")
     parser.add_argument("--status", type=Path, default=DEFAULT_STATUS)
+    parser.add_argument("--scan-snapshot", type=Path, default=None)
     args = parser.parse_args()
     if not 1 <= args.partition_limit <= 1000:
         parser.error("--partition-limit must be between 1 and 1000")
@@ -824,6 +833,7 @@ def main() -> int:
         confirmed_active_universe_artifact_id=args.confirm_active_universe_artifact_id,
         confirmed_expensive_full_build=args.confirm_expensive_full_build,
         confirmed_unsealed_previous_set_id=args.confirm_unsealed_previous_set_id,
+        scan_snapshot_path=(args.scan_snapshot.resolve() if args.scan_snapshot is not None else None),
     )
     write_json_atomic(args.status.resolve(), result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
