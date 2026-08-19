@@ -72,7 +72,18 @@ candidate limit.
 
 ## Rollback condition
 
-Rollback to `308ee335` if any non-pullback becomes
+Rollback to production backup commit
+`f2aa2ca84e5b2afceb40c4d6d6e0ccfbb5b148f8` if any non-pullback becomes
 order-eligible, more than two rows are selected, a code is omitted or queried
 twice, incomplete live quotes produce a ready decision, the 15:15 deadline is
 crossed, or position/pending-order reconciliation changes unexpectedly.
+
+## Deployment evidence
+
+- Production source and all five healthy containers:
+  `fb273c11895ada8310f0cd614f830c2a8246362d`
+- Regression: 418 passed, 16 subtests
+- Final audit: `ready=yes`, `live-orders=yes`, `auth=ready`, 3 positions,
+  0 pending orders
+- After-close short-term `PAUSED` is expected; the scheduler is running with
+  next-session events registered for 2026-08-20.
