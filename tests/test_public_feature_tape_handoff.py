@@ -216,6 +216,44 @@ def test_input_snapshot_is_deterministic_and_verifies_exact_inventory(
     assert verified["orders_authorized"] is False
 
 
+def test_input_snapshot_uses_explicit_immutable_scan_release(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = _fixture(tmp_path, monkeypatch)
+    immutable_scan = tmp_path / "immutable-scan.json"
+    immutable_scan.write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "scanned_at": "2026-08-18T10:04:58+09:00",
+                "items": [
+                    {"code": code, "scanned_at": "2026-08-18T10:04:58+09:00"}
+                    for code in reversed(_shadow()["codes"])
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    receipt = seal_input_snapshot(
+        active_universe_path=fixture["active_path"],
+        daily_cache_root=fixture["daily_root"],
+        scan_snapshot_path=immutable_scan,
+        output_dir=tmp_path / "input-immutable",
+    )
+    extracted = tmp_path / "extracted-immutable"
+    verify_input_package(
+        tmp_path / "input-immutable" / "input-receipt.json",
+        tmp_path / "input-immutable" / "input.tar",
+        extract_to=extracted,
+    )
+
+    packaged_scan = json.loads((extracted / "latest_scan.json").read_text(encoding="utf-8"))
+    assert receipt["snapshot_scanned_at"] == "2026-08-18T10:04:58+09:00"
+    assert packaged_scan["scanned_at"] == "2026-08-18T10:04:58+09:00"
+
+
 def test_transfer_package_adopts_atomically_with_exact_contract(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

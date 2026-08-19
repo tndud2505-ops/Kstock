@@ -421,6 +421,42 @@ def upload_and_verify_git_bundle(
     return remote_final
 
 
+def remote_input_seal_command(
+    *,
+    remote_project_root: str,
+    remote_output_name: str,
+) -> list[str]:
+    if not re.fullmatch(r"kstock-feature-input-[0-9a-f]{12}", remote_output_name):
+        raise ValueError("remote feature input output name is invalid")
+    host_output = f"{remote_project_root}/tmp/{remote_output_name}"
+    container_output = f"/app/tmp/{remote_output_name}"
+    script = "\n".join(
+        [
+            "set -eu",
+            "container=$(docker ps --filter label=com.docker.compose.service=morning-pipeline "
+            "--filter status=running --format '{{.ID}}' | sed -n '1p')",
+            'test -n "$container"',
+            "scan_snapshot=$(docker exec -i \"$container\" python -c '"
+            "from pathlib import Path; "
+            "from scripts.public_scan_snapshot_release import "
+            "public_scan_snapshot_paths,verify_public_scan_snapshot_release; "
+            "r,p=public_scan_snapshot_paths(Path(\"/app\")); "
+            "print(verify_public_scan_snapshot_release(release_root=r,pointer_path=p)"
+            "[\"snapshot_path\"])')",
+            'test -n "$scan_snapshot"',
+            "docker exec -i \"$container\" python "
+            "/app/scripts/public_feature_tape_handoff.py seal-input "
+            "--active-universe /app/cache/active-universe/current.json "
+            "--daily-cache-root /app/cache/daily "
+            '--scan-snapshot "$scan_snapshot" '
+            f"--output-dir {shlex.quote(container_output)}",
+            f"test -f {shlex.quote(host_output + '/' + INPUT_ARCHIVE_NAME)}",
+            f"test -f {shlex.quote(host_output + '/' + INPUT_RECEIPT_NAME)}",
+        ]
+    )
+    return ["sh", "-lc", script]
+
+
 def _seal_and_download_input(
     *,
     local_input_root: Path,
@@ -428,19 +464,13 @@ def _seal_and_download_input(
     ssh_key: Path,
     remote_project_root: str,
 ) -> dict[str, Any]:
-    remote_output = f"/tmp/kstock-feature-input-{uuid.uuid4().hex[:12]}"
+    remote_output_name = f"kstock-feature-input-{uuid.uuid4().hex[:12]}"
+    remote_output = f"{remote_project_root}/tmp/{remote_output_name}"
     _remote(
-        [
-            "python3",
-            f"{remote_project_root}/scripts/public_feature_tape_handoff.py",
-            "seal-input",
-            "--active-universe",
-            f"{remote_project_root}/cache/active-universe/current.json",
-            "--daily-cache-root",
-            f"{remote_project_root}/cache/daily",
-            "--output-dir",
-            remote_output,
-        ],
+        remote_input_seal_command(
+            remote_project_root=remote_project_root,
+            remote_output_name=remote_output_name,
+        ),
         ssh_host=ssh_host,
         ssh_key=ssh_key,
         timeout=900,

@@ -412,6 +412,7 @@ def seal_input_snapshot(
     active_universe_path: Path,
     daily_cache_root: Path,
     output_dir: Path,
+    scan_snapshot_path: Path | None = None,
 ) -> dict[str, Any]:
     active_path = Path(active_universe_path).resolve()
     daily_root = Path(daily_cache_root).resolve()
@@ -427,8 +428,16 @@ def seal_input_snapshot(
         != active["membership_fingerprint"]
     ):
         raise TransferPackageRejected("feature-tape input source shadow mismatch")
-    latest_scan = active_path.parents[1] / "latest_scan.json"
-    scanned_at = _load_current_scan_timestamp(active_path, expected_codes=codes)
+    latest_scan = (
+        Path(scan_snapshot_path).resolve()
+        if scan_snapshot_path is not None
+        else active_path.parents[1] / "latest_scan.json"
+    )
+    scanned_at = _load_current_scan_timestamp(
+        active_path,
+        expected_codes=codes,
+        scan_snapshot_path=latest_scan,
+    )
     session = _latest_daily_cache_session(daily_root, codes=codes)
     files: list[tuple[str, Path]] = [
         ("active-universe/current.json", active_path),
@@ -957,6 +966,7 @@ def _parser() -> argparse.ArgumentParser:
     seal = subparsers.add_parser("seal-input")
     seal.add_argument("--active-universe", type=Path, required=True)
     seal.add_argument("--daily-cache-root", type=Path, required=True)
+    seal.add_argument("--scan-snapshot", type=Path)
     seal.add_argument("--output-dir", type=Path, required=True)
     verify_input = subparsers.add_parser("verify-input")
     verify_input.add_argument("--receipt", type=Path, required=True)
@@ -1000,6 +1010,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             active_universe_path=args.active_universe,
             daily_cache_root=args.daily_cache_root,
             output_dir=args.output_dir,
+            scan_snapshot_path=args.scan_snapshot,
         )
     elif args.command == "verify-input":
         result = verify_input_package(

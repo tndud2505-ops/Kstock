@@ -63,6 +63,23 @@ def test_source_handoff_command_preserves_existing_server_contract() -> None:
     ]
 
 
+def test_remote_input_seal_runs_inside_dependency_complete_container() -> None:
+    command = handoff.remote_input_seal_command(
+        remote_project_root="/home/ubuntu/Kstock",
+        remote_output_name="kstock-feature-input-abcdef123456",
+    )
+    rendered = " ".join(command)
+
+    assert command[:2] == ["sh", "-lc"]
+    assert "docker exec" in rendered
+    assert "com.docker.compose.service=morning-pipeline" in rendered
+    assert "verify_public_scan_snapshot_release" in rendered
+    assert "/app/scripts/public_feature_tape_handoff.py seal-input" in rendered
+    assert '--scan-snapshot "$scan_snapshot"' in rendered
+    assert "/app/tmp/kstock-feature-input-abcdef123456" in rendered
+    assert "python3 /home/ubuntu/Kstock/scripts/public_feature_tape_handoff.py" not in rendered
+
+
 def test_target_build_context_comes_only_from_exact_commit_archive(
     monkeypatch,
     tmp_path: Path,
