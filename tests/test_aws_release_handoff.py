@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import io
+import tarfile
+from pathlib import Path
+
+from scripts import run_aws_release_handoff as handoff
+
+
+def test_local_precompute_uses_network_none_and_no_credentials(tmp_path: Path) -> None:
+    command = handoff.docker_precompute_command(
+        image="kstock-precompute:" + "a" * 12,
+        project_root=tmp_path,
+        input_root=tmp_path / "input",
+        output_root=tmp_path / "output",
+        target_commit="a" * 40,
+    )
+
+    assert command[:3] == ["docker", "run", "--rm"]
+    assert command[command.index("--network") + 1] == "none"
+    rendered = " ".join(command)
+    assert "KIWOM_REST_APP_KEY" not in rendered
+    assert "KIWOM_REST_APP_SECRET" not in rendered
+    assert "CLOUDFLARE_API_TOKEN" not in rendered
+    assert "KIWOM_REST_LIVE_ORDERS=0" in rendered
+    assert "KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0" in rendered
+    assert "KIWOM_REST_TRADING_LIVE_ORDERS=0" in rendered
+
+
+def test_remote_publish_is_partial_hash_verified_and_receipt_last() -> None:
+    commands = handoff.remote_publish_commands(
+        remote_project_root="/home/ubuntu/Kstock",
+        target_commit="a" * 40,
+        package_id="b" * 64,
+        archive_sha256="c" * 64,
+        receipt_sha256="d" * 64,
+    )
+    rendered = "\n".join(" ".join(row) for row in commands)
+
+    assert ".partial" in rendered
+    assert "hashlib" in rendered
+    assert rendered.index("feature-tape.tar") < rendered.rindex("transfer-receipt.json")
+    assert "os.link" in rendered
+
+
+def test_source_handoff_command_preserves_existing_server_contract() -> None:
+    command = handoff.remote_source_handoff_command(
+        remote_project_root="/home/ubuntu/Kstock",
+        bundle_path="/tmp/kstock-aaaaaaaa.bundle",
+        target_ref="refs/heads/codex/example",
+        mode="stage-only",
+        target_commit="a" * 40,
+        extra_options=["--allow-degraded-public-scheduler"],
+    )
+
+    assert command == [
+        "/home/ubuntu/Kstock/scripts/run_aws_source_handoff.sh",
+        "/tmp/kstock-aaaaaaaa.bundle",
+        "refs/heads/codex/example",
+        "stage-only",
+        "--expected-target-commit=" + "a" * 40,
+        "--allow-degraded-public-scheduler",
+    ]
+
+
+def test_target_build_context_comes_only_from_exact_commit_archive(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    commands: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        commands.append(list(command))
+        archive = Path(command[command.index("--output") + 1])
+        with tarfile.open(archive, mode="w") as handle:
+            for name, content in (
+                ("Dockerfile", b"FROM python:3.13-slim\n"),
+                ("scripts/exact.py", b"VALUE = 'sealed'\n"),
+            ):
+                member = tarfile.TarInfo(name)
+                member.size = len(content)
+                member.mode = 0o755 if name.endswith(".py") else 0o644
+                handle.addfile(member, io.BytesIO(content))
+        return type("Result", (), {"stdout": "", "stderr": "", "returncode": 0})()
+
+    monkeypatch.setattr(handoff, "_run", fake_run)
+    context = handoff.materialize_target_build_context(
+        project_root=project,
+        target_commit="a" * 40,
+        output_root=workspace,
+    )
+
+    assert commands == [[
+        "git",
+        "archive",
+        "--format=tar",
+        "--output",
+        str(workspace / "target-source.tar"),
+        "a" * 40,
+    ]]
+    assert (context / "Dockerfile").read_text(encoding="utf-8").startswith("FROM")
+    assert (context / "scripts" / "exact.py").read_text(encoding="utf-8") == "VALUE = 'sealed'\n"
+    assert not (workspace / "target-source.tar").exists()
+
+
+def test_precompute_failure_still_invokes_source_handoff(monkeypatch, tmp_path: Path) -> None:
+    events: list[str] = []
+    key = tmp_path / "key.pem"
+    key.write_text("test", encoding="utf-8")
+
+    monkeypatch.setattr(
+        handoff,
+        "prepare_precomputed_transfer",
+        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("precompute unavailable")),
+    )
+    monkeypatch.setattr(handoff, "prepare_git_bundle", lambda **kwargs: tmp_path / "code.bundle")
+    monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *args, **kwargs: "a" * 40)
+    monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", lambda **kwargs: events.append("bundle"))
+    monkeypatch.setattr(handoff, "invoke_remote_source_handoff", lambda **kwargs: events.append("handoff"))
+
+    result = handoff.run_release_handoff(
+        project_root=tmp_path,
+        ssh_host="ubuntu@example.invalid",
+        ssh_key=key,
+        remote_project_root="/home/ubuntu/Kstock",
+        target_ref="refs/heads/codex/example",
+        mode="stage-only",
+        extra_options=[],
+    )
+
+    assert events == ["bundle", "handoff"]
+    assert result["precompute_status"] == "server_compute_fallback"
+    assert result["source_handoff_invoked"] is True

@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-13
+Last updated: 2026-08-19
 
 ## Purpose
 
@@ -54,6 +54,15 @@ Code and explicit user-approved decisions win when a document disagrees.
   account/order/position caches. Public readiness remains a hard gate for
   engine start and every new BUY, and a scheduler pause prevents even the
   private readiness calls.
+- `scripts/run_aws_release_handoff.py` is the local-first AWS release entrypoint.
+  It may seal current AWS public inputs and precompute the public feature tape
+  in a credential-free, network-isolated Linux Docker image built from the
+  exact target commit. The server adopts a transfer only after exact commit,
+  session, active-universe, membership, daily-prefix, profile, and logic checks
+  under the existing heavy-work lock. Missing or rejected precompute evidence
+  falls back to the existing server calculation without changing the named
+  morning-pipeline stage. This adds no service, timer, environment authority,
+  manual date, broker access, or order authority.
 - The checked-in short-term fallback is RS/pattern/quality `45/40/15`.
   The latest-63-session outer search remains automatic research but cannot
   promote itself. A separate, explicitly user-approved internal-weight canary

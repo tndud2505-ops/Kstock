@@ -316,6 +316,43 @@ changing the execution commit pin or checkout. The official five-service
 release. Failure restores the prior checkout and execution environment while
 retaining the brakes for operator inspection.
 
+### Local-first public feature-tape handoff
+
+`scripts/run_aws_release_handoff.py` wraps, but does not replace,
+`scripts/run_aws_source_handoff.sh`. Before the normal source handoff it makes
+one optional attempt to move the expensive public feature-tape calculation off
+the AWS host:
+
+1. AWS seals the current active-universe file, exact source shadow,
+   `latest_scan.json`, and every active symbol's daily cache into a deterministic
+   input package with a content-addressed receipt.
+2. The local harness verifies that package, materializes only the exact target
+   commit from `git archive`, builds its Linux Docker image, and runs the public
+   calculation with `--network none`, no credentials, all live-order flags off,
+   `public_simulation_only=true`, and `orders_authorized=false`.
+3. The deterministic transfer archive is uploaded as unique `.partial` files.
+   AWS verifies each SHA-256 and publishes the archive first and receipt last
+   with create-only filesystem operations.
+4. The unchanged `public_partitioned_feature_tape` morning stage looks in
+   `tmp/public-feature-tape-inbox/<commit>/<package-id>/`. Under the existing
+   `partitioned_heavy_work.lock`, adoption requires the exact target commit,
+   active artifact, source shadow, ordered membership, universe count, latest
+   session, source timestamp, partition-prefix fingerprints, selected profile,
+   simulation logic, RS logic, manifest, receipt, and decoded row count.
+
+Input and transfer readers reject traversal, links, reparse points, devices,
+duplicate paths or JSON keys, extra files, oversized files, and altered hashes.
+Adoption is an atomic create-only rename into the existing immutable release
+tree. Any unavailable helper, Docker failure, download/upload failure, stale
+input, identity mismatch, unsafe package, or conflicting destination is only a
+precompute miss: the source handoff still runs and the existing server-side
+increment/rebase calculation remains the fallback. Source handoff failures
+remain deployment failures and are not hidden by this fallback.
+
+This lane deliberately creates no service, timer, environment setting, manual
+date, or management button. It does not read credentials and does not change
+trading, order, broker, risk, scheduler, or authority behavior.
+
 ## Deployment Sequence
 
 Public collection and partitioned tape maintenance use two distinct locks.
