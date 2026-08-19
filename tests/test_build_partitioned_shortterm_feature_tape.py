@@ -624,9 +624,9 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             partition_limit=2,
         )
 
-    # Restore the compatible active membership and prove that a non-uniform
-    # predecessor-session price mutation and a two-session jump both fail
-    # before publishing a new generation directory.
+    # Restore the compatible active membership and prove that a valid but
+    # non-uniform predecessor correction automatically rebases only the public
+    # simulation lineage.
     materialize_active_universe(
         candidate,
         active_root=active_root,
@@ -635,8 +635,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260811")
     changed_path = daily_root / f"{shadow['codes'][0]}.pkl"
-    original_frame = pd.read_pickle(changed_path)
-    changed_frame = original_frame.copy()
+    changed_frame = pd.read_pickle(changed_path)
     predecessor_index = changed_frame.index[
         changed_frame["date"].astype(str) == "20260810"
     ][0]
@@ -644,30 +643,260 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         float(changed_frame.loc[predecessor_index, "close"]) + 1.0
     )
     changed_frame.to_pickle(changed_path)
-    with pytest.raises(ValueError, match="price scale is not uniform"):
-        prepare_live_partitioned_feature_tape(
-            active_universe_path=active_root / "current.json",
-            daily_cache_root=daily_root,
-            release_root=tmp_path / "r",
-            public_data_root=tmp_path / "p",
-            descriptor_path=descriptor_path,
-            partition_limit=2,
-        )
-    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260811").exists()
-    original_frame.to_pickle(changed_path)
+    automatically_rebased = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert automatically_rebased["rebased"] is True
+    assert automatically_rebased["orders_authorized"] is False
 
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260812")
-    with pytest.raises(ValueError, match="not exactly one appended session"):
+    resumed = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert resumed["incremented_sessions"] == ["20260812"]
+    assert resumed["rebased"] is False
+
+
+def _build_live_preparation_fixture(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict, dict, Path, Path, Path, Path, Path]:
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-live-auto-recovery",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = root / "active"
+    materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    _write_latest_scan(root, shadow["codes"])
+    daily_root = root / "daily"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    return (
+        shadow,
+        candidate,
+        active_root,
+        daily_root,
+        root / "releases",
+        root / "public",
+        root / "descriptor.json",
+    )
+
+
+def test_live_preparation_catches_up_multiple_missing_sessions_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path.parent / "multi-catch-up"
+    root.mkdir()
+    (
+        shadow,
+        candidate,
+        active_root,
+        daily_root,
+        release_root,
+        public_root,
+        descriptor_path,
+    ) = _build_live_preparation_fixture(root, monkeypatch)
+    initial = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    for session in ("20260810", "20260811"):
+        for code in shadow["codes"]:
+            _append_daily_session(daily_root, code, session)
+
+    caught_up = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+
+    assert caught_up["incremented"] is True
+    assert caught_up["incremented_sessions"] == ["20260810", "20260811"]
+    assert caught_up["rebased"] is False
+    assert caught_up["orders_authorized"] is False
+    assert Path(caught_up["tape_root"]).name == "g-20260811"
+    assert (Path(caught_up["tape_root"]).parent / "g-20260810").is_dir()
+    manifest = read_feature_tape_set_manifest(
+        Path(caught_up["tape_root"]) / "manifest.json"
+    )
+    assert manifest["sessions"][-3:] == ["20260807", "20260810", "20260811"]
+    assert caught_up["set_id"] != initial["set_id"]
+
+    reused = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused["set_id"] == caught_up["set_id"]
+    assert reused["incremented"] is False
+    assert reused["incremented_sessions"] == []
+    assert reused["rebased"] is False
+
+
+def test_live_preparation_rebases_incompatible_public_lineage_automatically(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path.parent / "auto-rebase"
+    root.mkdir()
+    (
+        shadow,
+        candidate,
+        active_root,
+        daily_root,
+        release_root,
+        public_root,
+        descriptor_path,
+    ) = _build_live_preparation_fixture(root, monkeypatch)
+    prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+
+    corrected_path = daily_root / f"{shadow['codes'][0]}.pkl"
+    corrected = pd.read_pickle(corrected_path)
+    corrected.loc[corrected.index[-1], "close"] = (
+        float(corrected.loc[corrected.index[-1], "close"]) * 1.005
+    )
+    corrected.to_pickle(corrected_path)
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260811")
+
+    rebased = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    receipt = json.loads(
+        (Path(rebased["tape_root"]) / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    assert rebased["rebased"] is True
+    assert rebased["incremented"] is False
+    assert rebased["incremented_sessions"] == []
+    assert rebased["recovery_mode"] == "automatic_public_lineage_rebase"
+    assert rebased["public_simulation_only"] is True
+    assert rebased["orders_authorized"] is False
+    assert receipt["research_only"] is True
+    assert receipt["runtime_connected"] is False
+    assert receipt["orders_authorized"] is False
+    assert receipt["daily_cache_as_of"] == "20260811"
+
+    reused = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert reused["set_id"] == rebased["set_id"]
+    assert reused["rebased"] is False
+    assert reused["recovery_mode"] == "reuse"
+
+
+def test_live_preparation_rejects_inconsistent_source_calendars(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path.parent / "calendar-mismatch"
+    root.mkdir()
+    (
+        shadow,
+        candidate,
+        active_root,
+        daily_root,
+        release_root,
+        public_root,
+        descriptor_path,
+    ) = _build_live_preparation_fixture(root, monkeypatch)
+    prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=release_root,
+        public_data_root=public_root,
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    for code in shadow["codes"][:-1]:
+        _append_daily_session(daily_root, code, "20260810")
+
+    with pytest.raises(ValueError, match="daily cache calendars do not agree"):
         prepare_live_partitioned_feature_tape(
             active_universe_path=active_root / "current.json",
             daily_cache_root=daily_root,
-            release_root=tmp_path / "r",
-            public_data_root=tmp_path / "p",
+            release_root=release_root,
+            public_data_root=public_root,
             descriptor_path=descriptor_path,
             partition_limit=2,
         )
-    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260812").exists()
+    assert not list(release_root.rglob("g-20260810"))
 
 
 def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
@@ -852,23 +1081,24 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
         ):
             assert after[field] == before[field]
 
-    # A uniform but unknown scale still fails closed until it is explicitly
-    # added to the reviewed corporate-action contract.
+    # A valid but unknown historical scale cannot retain the old sealed score
+    # lineage, so the public-only tape is rebuilt from the corrected source.
     scaled_frame = pd.read_pickle(scaled_path)
     for field in ("open", "high", "low", "close"):
         scaled_frame[field] = scaled_frame[field].astype(float) * 3.0
     scaled_frame.to_pickle(scaled_path)
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260812")
-    with pytest.raises(ValueError, match="price scale is not allowed"):
-        prepare_live_partitioned_feature_tape(
-            active_universe_path=active_root / "current.json",
-            daily_cache_root=daily_root,
-            release_root=root / "releases",
-            public_data_root=root / "public",
-            descriptor_path=descriptor_path,
-            partition_limit=2,
-        )
+    unknown_scale_rebase = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert unknown_scale_rebase["rebased"] is True
+    assert unknown_scale_rebase["orders_authorized"] is False
 
 
 def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(

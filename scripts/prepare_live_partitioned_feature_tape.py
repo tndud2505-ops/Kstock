@@ -35,6 +35,7 @@ from domains.universe.active_universe import (
 from domains.universe.shadow_universe import verify_shadow_universe
 from scripts.build_partitioned_shortterm_feature_tape import (
     DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
+    IncrementalTapeLineageIncompatibleError,
     RECEIPT_FILENAME,
     RECEIPT_SCHEMA_VERSIONS,
     adopt_unsealed_partitioned_shortterm_feature_tape_source,
@@ -134,6 +135,39 @@ def _parse_session(value: Any) -> date:
         raise ValueError("live feature-tape session is invalid") from exc
 
 
+def _daily_cache_sessions(root: Path, *, code: str) -> list[str]:
+    path = root / f"{code}.pkl"
+    if path.is_symlink() or path.resolve().parent != root:
+        raise ValueError("live feature-tape daily cache path is unsafe")
+    try:
+        frame = pd.read_pickle(path)
+    except Exception as exc:
+        raise ValueError(f"live feature-tape daily cache is unreadable: {code}") from exc
+    if not isinstance(frame, pd.DataFrame) or "date" not in frame.columns or frame.empty:
+        raise ValueError(f"live feature-tape daily cache schema is invalid: {code}")
+    sessions = [str(value).strip() for value in frame["date"]]
+    if len(set(sessions)) != len(sessions) or sessions != sorted(sessions):
+        raise ValueError(f"live feature-tape daily cache calendar is invalid: {code}")
+    for session in sessions:
+        _parse_session(session)
+    return sessions
+
+
+def _daily_cache_latest_session(root: Path, *, code: str) -> str:
+    path = root / f"{code}.pkl"
+    if path.is_symlink() or path.resolve().parent != root:
+        raise ValueError("live feature-tape daily cache path is unsafe")
+    try:
+        frame = pd.read_pickle(path)
+    except Exception as exc:
+        raise ValueError(f"live feature-tape daily cache is unreadable: {code}") from exc
+    if not isinstance(frame, pd.DataFrame) or "date" not in frame.columns or frame.empty:
+        raise ValueError(f"live feature-tape daily cache schema is invalid: {code}")
+    session = str(frame["date"].iloc[-1]).strip()
+    _parse_session(session)
+    return session
+
+
 def _latest_daily_cache_session(source_root: Path, *, codes: list[str]) -> str:
     root = Path(source_root).resolve()
     if not root.is_dir() or root.is_symlink():
@@ -141,25 +175,43 @@ def _latest_daily_cache_session(source_root: Path, *, codes: list[str]) -> str:
     observed = {path.stem for path in root.glob("*.pkl")}
     if not set(codes).issubset(observed):
         raise ValueError("live feature-tape daily cache inventory mismatch")
-    latest: str | None = None
+    latest_session: str | None = None
     for code in codes:
-        path = root / f"{code}.pkl"
-        if path.is_symlink() or path.resolve().parent != root:
-            raise ValueError("live feature-tape daily cache path is unsafe")
-        try:
-            frame = pd.read_pickle(path)
-        except Exception as exc:
-            raise ValueError(
-                f"live feature-tape daily cache is unreadable: {code}"
-            ) from exc
-        if not isinstance(frame, pd.DataFrame) or "date" not in frame.columns or frame.empty:
-            raise ValueError(f"live feature-tape daily cache schema is invalid: {code}")
-        session = str(frame["date"].iloc[-1]).strip()
-        _parse_session(session)
-        latest = session if latest is None or session > latest else latest
-    if latest is None:
+        observed_latest = _daily_cache_latest_session(root, code=code)
+        if latest_session is None:
+            latest_session = observed_latest
+        elif observed_latest != latest_session:
+            raise ValueError("live feature-tape daily cache calendars do not agree")
+    if latest_session is None:
         raise ValueError("live feature-tape daily cache is empty")
-    return latest
+    return latest_session
+
+
+def _missing_increment_sessions(
+    source_root: Path,
+    *,
+    codes: list[str],
+    previous_session: str,
+    expected_session: str,
+) -> list[str]:
+    root = Path(source_root).resolve()
+    expected_tail: list[str] | None = None
+    for code in codes:
+        sessions = _daily_cache_sessions(root, code=code)
+        try:
+            previous_index = sessions.index(previous_session)
+        except ValueError as exc:
+            raise ValueError(
+                f"live feature-tape daily cache predecessor is missing: {code}"
+            ) from exc
+        tail = sessions[previous_index + 1 :]
+        if expected_tail is None:
+            expected_tail = tail
+        elif tail != expected_tail:
+            raise ValueError("live feature-tape daily cache calendars do not agree")
+    if not expected_tail or expected_tail[-1] != expected_session:
+        raise ValueError("live feature-tape daily cache catch-up calendar is invalid")
+    return expected_tail
 
 
 def _reusable_tape_session(
@@ -287,9 +339,6 @@ def _materialize_exact_cache_view(
     if destination.exists():
         if _is_link_or_reparse(destination) or not destination.is_dir():
             raise ValueError("live feature-tape cache view is unsafe")
-        observed = sorted(path.stem for path in destination.glob("*.pkl"))
-        if observed == codes:
-            return
         if destination.resolve().parent != parent:
             raise ValueError("live feature-tape cache view escaped its parent")
         shutil.rmtree(destination.resolve())
@@ -370,6 +419,9 @@ def prepare_live_partitioned_feature_tape(
     if safe_policy not in BUILD_POLICIES:
         raise ValueError("live feature-tape build policy is invalid")
     incremented = False
+    incremented_sessions: list[str] = []
+    rebased = False
+    recovery_mode = "reuse"
     source_seal_adopted = False
     if safe_policy == BUILD_POLICY_ADOPT_UNSEALED:
         if confirmed_active_universe_artifact_id or confirmed_expensive_full_build:
@@ -399,6 +451,7 @@ def prepare_live_partitioned_feature_tape(
         )
         built = False
         source_seal_adopted = True
+        recovery_mode = "source_seal_adoption"
     elif safe_policy in {BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_INCREMENTAL}:
         if confirmed_active_universe_artifact_id:
             raise ValueError("daily preparation must not carry a bootstrap confirmation")
@@ -426,28 +479,89 @@ def prepare_live_partitioned_feature_tape(
                 raise ValueError(
                     "daily incremental predecessor is unavailable; full rebuild remains forbidden"
                 )
-            tape_root = release / f"g-{expected_session}"
             release.mkdir(parents=True, exist_ok=True)
             snapshot_scanned_at = _load_current_scan_timestamp(
                 active_universe_path,
                 expected_codes=codes,
             )
-            increment_partitioned_shortterm_feature_tape(
-                shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
-                metadata_references=[active["rows"]],
-                daily_cache_root=Path(daily_cache_root).resolve(),
-                previous_tape_root=previous_tape_root,
-                destination=tape_root,
-                selected_profile=build_default_shortterm_profile(
-                    load_premarket_parameter_config()
-                ),
-                new_session=expected_session,
-                snapshot_scanned_at=snapshot_scanned_at,
-                confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
-                partition_limit=partition_limit,
+            previous_receipt = _load_json(previous_tape_root / RECEIPT_FILENAME)
+            previous_session = str(previous_receipt.get("daily_cache_as_of") or "")
+            missing_sessions = _missing_increment_sessions(
+                Path(daily_cache_root),
+                codes=codes,
+                previous_session=previous_session,
+                expected_session=expected_session,
             )
+            selected_profile = build_default_shortterm_profile(
+                load_premarket_parameter_config()
+            )
+            tape_root = previous_tape_root
+            try:
+                for new_session in missing_sessions:
+                    destination = release / f"g-{new_session}"
+                    increment_partitioned_shortterm_feature_tape(
+                        shadow_payload={
+                            **shadow,
+                            "artifact_fingerprint": shadow_fingerprint,
+                        },
+                        metadata_references=[active["rows"]],
+                        daily_cache_root=Path(daily_cache_root).resolve(),
+                        previous_tape_root=tape_root,
+                        destination=destination,
+                        selected_profile=selected_profile,
+                        new_session=new_session,
+                        snapshot_scanned_at=snapshot_scanned_at,
+                        confirmed_unsealed_previous_set_id=(
+                            confirmed_unsealed_previous_set_id
+                            if not incremented_sessions
+                            else None
+                        ),
+                        partition_limit=partition_limit,
+                    )
+                    tape_root = destination
+                    incremented_sessions.append(new_session)
+            except IncrementalTapeLineageIncompatibleError:
+                tape_root = release / f"g-{expected_session}"
+                rebase_cache_view = release / f"rebase-daily-{expected_session}"
+                _materialize_exact_cache_view(
+                    Path(daily_cache_root).resolve(),
+                    rebase_cache_view,
+                    codes=codes,
+                )
+                try:
+                    build_partitioned_shortterm_feature_tape(
+                        shadow_payload={
+                            **shadow,
+                            "artifact_fingerprint": shadow_fingerprint,
+                        },
+                        metadata_references=[active["rows"]],
+                        daily_cache_root=rebase_cache_view,
+                        destination=tape_root,
+                        selected_profile=selected_profile,
+                        snapshot_scanned_at=snapshot_scanned_at,
+                        as_of_session=expected_session,
+                        partition_limit=partition_limit,
+                    )
+                finally:
+                    if (
+                        rebase_cache_view.exists()
+                        and not _is_link_or_reparse(rebase_cache_view)
+                        and rebase_cache_view.resolve().parent == release.resolve()
+                    ):
+                        shutil.rmtree(rebase_cache_view.resolve())
+                incremented_sessions = []
+                rebased = True
             built = False
-            incremented = True
+            incremented = bool(incremented_sessions)
+            recovery_mode = (
+                "automatic_public_lineage_rebase"
+                if rebased
+                else (
+                    "automatic_multi_session_catch_up"
+                    if len(incremented_sessions) > 1
+                    else "incremental"
+                )
+            )
     else:
         if str(confirmed_active_universe_artifact_id or "").strip() != str(
             active["artifact_id"]
@@ -486,6 +600,7 @@ def prepare_live_partitioned_feature_tape(
                 partition_limit=partition_limit,
             )
             built = True
+            recovery_mode = "confirmed_bootstrap"
         else:
             built = False
         tape_root = requested_tape_root
@@ -511,6 +626,9 @@ def prepare_live_partitioned_feature_tape(
         "descriptor_id": descriptor["descriptor_id"],
         "built": built,
         "incremented": incremented,
+        "incremented_sessions": incremented_sessions,
+        "rebased": rebased,
+        "recovery_mode": recovery_mode,
         "source_seal_adopted": source_seal_adopted,
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
