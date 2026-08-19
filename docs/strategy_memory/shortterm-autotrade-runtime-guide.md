@@ -381,14 +381,32 @@ Clock and universe contract:
 
 - `13:50 ~ 14:40 KST`: broad read-only preparation scan
 - `14:40 ~ 15:15 KST`: current-price rerank and submit window
-- complete structured bullish setup universe, capped at `48`
-- over-cap blocks the decision; candidates are not silently truncated
+- the broad preparation scan and current-price rerank retain the complete
+  structured bullish setup universe
+- `48` is the maximum size of one live-quote request batch, not a global
+  candidate cap; a larger legacy environment value is clamped to `48`, and
+  larger universes are processed in consecutive batches
+- no candidate is silently truncated; a missing batch, missing quote, or
+  deadline crossing blocks the decision
+- requested and resolved universe membership must match exactly by count and
+  fingerprint before the snapshot can become ready
 - snapshot age `<= 15 minutes`
 - live quote age `<= 120 seconds`
-- live price coverage `100%`
+- live price coverage `100%` across the complete rerank universe
 - rank by preclose score, total score, RS, then code
 - select at most two rows per session and one row per group
-- live order eligibility is pullback-only; breakout/rebound are shadow outcomes
+- live order eligibility is pullback-only; breakout/rebound remain quoted
+  shadow outcomes and cannot become live orders
+- the later order-cycle price warmup reuses the same bounded batching path;
+  each code keeps its actual batch quote timestamp for the 120-second freshness
+  gate
+- rerunning or failing the rerank preserves the same-session order-attempt
+  trace; each attempt is persisted before evaluation and cannot reset or exceed
+  the two-attempt session cap
+- attempted group identities are preserved with the codes, so a rerank cannot
+  substitute another code from a group already attempted that session
+- the preparation phase shares the same trace-preservation contract on every
+  success, blocked, running, and failure result
 - `16:20 KST`: public data refresh/deploy only, no BUY
 
 Required conditions at runtime:

@@ -13,7 +13,7 @@ KST = timezone(timedelta(hours=9))
 STRATEGY_ID = "shortterm_preclose_current_price_rerank"
 LIVE_SETUP_ALLOWLIST = {"pullback"}
 SHADOW_SETUP_ALLOWLIST = {"breakout", "rebound"}
-DEFAULT_MAX_QUOTE_UNIVERSE = 48
+DEFAULT_QUOTE_BATCH_SIZE = 48
 DEFAULT_MAX_SELECTED = 2
 DEFAULT_MAX_SELECTED_PER_GROUP = 1
 DEFAULT_SNAPSHOT_MAX_AGE_MINUTES = 15.0
@@ -96,7 +96,7 @@ def build_preclose_rerank_decision(
     weights: dict[str, Any],
     scoring_version: str,
     runtime_commit: str,
-    max_quote_universe: int = DEFAULT_MAX_QUOTE_UNIVERSE,
+    quote_batch_size: int = DEFAULT_QUOTE_BATCH_SIZE,
     max_selected: int = DEFAULT_MAX_SELECTED,
     max_selected_per_group: int = DEFAULT_MAX_SELECTED_PER_GROUP,
     snapshot_max_age_minutes: float = DEFAULT_SNAPSHOT_MAX_AGE_MINUTES,
@@ -118,8 +118,8 @@ def build_preclose_rerank_decision(
         blockers.append("snapshot_scanned_at_missing")
     elif snapshot_age_seconds > float(snapshot_max_age_minutes) * 60.0:
         blockers.append("preclose_snapshot_stale")
-    if len(ranked) > max(0, int(max_quote_universe)):
-        blockers.append("eligible_universe_exceeds_live_quote_cap")
+    if ranked and max(0, int(quote_batch_size)) <= 0:
+        blockers.append("live_quote_cap_disabled")
 
     live_price_count = 0
     stale_quote_count = 0
@@ -219,6 +219,7 @@ def build_preclose_rerank_decision(
         "universe_count": len(decorated),
         "live_price_count": live_price_count,
         "price_coverage_pct": price_coverage_pct,
+        "quote_batch_size": max(0, int(quote_batch_size)),
         "ranked_count": len(decorated),
         "eligible_count": sum(1 for row in decorated if row.get("preclose_setup_eligible")),
         "selected_count": selected_count,
