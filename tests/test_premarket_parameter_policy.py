@@ -181,7 +181,7 @@ def test_at_or_above_target_blocks_new_buy_caps_without_forcing_sell() -> None:
     assert active["forced_sell_to_target"] is False
 
 
-def test_good_market_hard_cap_cannot_outrun_validated_sixty_session_ramp() -> None:
+def test_good_market_turnover_cap_is_separate_from_sixty_session_exposure_pace() -> None:
     policy = build_premarket_parameter_policy(
         account_equity_krw=20_000_000,
         market_strength=100,
@@ -203,12 +203,9 @@ def test_good_market_hard_cap_cannot_outrun_validated_sixty_session_ramp() -> No
     assert active["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
         expected_ramp_cap
     )
-    assert active["daily_new_buy_hard_krw"] == pytest.approx(
-        expected_ramp_cap
-    )
-    assert active["daily_new_buy_hard_krw"] < active[
-        "uncapped_policy_daily_hard_buy_krw"
-    ]
+    assert active["daily_new_buy_soft_krw"] == pytest.approx(expected_ramp_cap)
+    assert active["daily_new_buy_hard_krw"] == 800_000.0
+    assert active["daily_turnover_buy_cap_krw"] == 800_000.0
 
     excess = build_premarket_parameter_policy(
         account_equity_krw=20_000_000,
@@ -231,7 +228,7 @@ def test_good_market_hard_cap_cannot_outrun_validated_sixty_session_ramp() -> No
     assert excess["forced_sell_to_target"] is False
 
 
-def test_fixed_strength_ramp_reaches_target_within_configured_sessions() -> None:
+def test_fixed_strength_turnover_cap_reaches_target_without_exceeding_it() -> None:
     committed_krw = 0.0
     target_krw = 14_000_000.0
 
@@ -255,6 +252,24 @@ def test_fixed_strength_ramp_reaches_target_within_configured_sessions() -> None
     assert active["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
         target_krw / 60
     )
+
+
+def test_market_strength_scales_exposure_target_and_daily_turnover_separately() -> None:
+    weak = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=0,
+        session_date="2026-07-31",
+    )["active_allocation_parameters"]
+    strong = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=100,
+        session_date="2026-07-31",
+    )["active_allocation_parameters"]
+
+    assert weak["target_exposure_ratio"] == 0.10
+    assert weak["daily_turnover_buy_cap_krw"] == 100_000.0
+    assert strong["target_exposure_ratio"] == 0.70
+    assert strong["daily_turnover_buy_cap_krw"] == 800_000.0
 
 
 def test_allocation_exposure_inputs_default_to_zero_and_reject_negative() -> None:
@@ -329,6 +344,9 @@ def test_atomic_automatic_apply_falls_back_when_readiness_is_incomplete() -> Non
     assert policy["orders_ready"] is False
     assert policy["active_allocation_parameters"][
         "daily_new_buy_hard_krw"
+    ] == 0.0
+    assert policy["active_allocation_parameters"][
+        "daily_turnover_buy_cap_krw"
     ] == 0.0
     assert policy["active_allocation_parameters"][
         "rolling_20_session_buy_cap_krw"

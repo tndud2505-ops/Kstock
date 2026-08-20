@@ -335,6 +335,7 @@ def test_real_mode_readiness_failure_blocks_policy_and_retry_marker_contract(
     allocation = consumer_call["active_allocation_parameters"]
     assert allocation["orders_ready"] is False
     assert allocation["daily_new_buy_hard_krw"] == 0.0
+    assert allocation["daily_turnover_buy_cap_krw"] == 0.0
     assert allocation["rolling_5_session_buy_cap_krw"] == 0.0
     assert allocation["rolling_20_session_buy_cap_krw"] == 0.0
 
@@ -706,6 +707,7 @@ def test_stored_preview_allocation_is_recapped_for_current_committed_exposure() 
     assert refreshed["target_gap_krw"] == 20_000.0
     assert refreshed["daily_new_buy_soft_krw"] == pytest.approx(333.3333)
     assert refreshed["daily_new_buy_hard_krw"] == 20_000.0
+    assert refreshed["daily_turnover_buy_cap_krw"] == 20_000.0
 
 
 def test_candidate_cache_refreshes_when_daily_policy_identity_changes(

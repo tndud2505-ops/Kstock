@@ -1387,7 +1387,7 @@ def test_shared_objective_uses_candidate_ledger_and_rolling_caps() -> None:
     assert strict_result["account_objective"]["status"] == "applied"
     assert loose_result["objective"] > strict_result["objective"]
     assert strict_result["rolling_cap_evidence"]["block_counts"] == {
-        "rolling_5_session_committed_buy_cap": 2
+        "rolling_5_session_committed_buy_cap": 1
     }
     assert loose_result["account_replay_evidence"]["candidate_specific"] is True
     effects = audit_profile_effects(
@@ -1564,8 +1564,8 @@ def test_shared_profiles_use_candidate_ledger_exposure_and_candidate_caps() -> N
     assert low_caps[0]["starting_exposure_ratio"] == 0
     assert low_caps[20]["starting_committed_exposure"] == 15
     assert low_caps[20]["starting_exposure_ratio"] == 0.015
-    assert low_caps[20]["effective_daily_buy_cap_ratio"] == 0.0015
-    assert high_caps[20]["effective_daily_buy_cap_ratio"] == 0.003
+    assert low_caps[20]["effective_daily_buy_cap_ratio"] == 0.015
+    assert high_caps[20]["effective_daily_buy_cap_ratio"] == 0.03
     assert low_result["account_replay_evidence"]["session_allocation_overrides_applied"] is True
     assert high_result["account_replay_evidence"]["session_allocation_overrides_applied"] is True
     assert low_caps[20]["target_exposure_ratio"] == 0.03

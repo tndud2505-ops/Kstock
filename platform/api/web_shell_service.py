@@ -975,9 +975,11 @@ def _overlay_conservative_allocation_gap(
             "ceiling_remaining_ratio": round(ceiling_remaining / equity, 6) if equity else 0.0,
             "daily_new_buy_soft_krw": round(soft, 4),
             "daily_new_buy_hard_krw": round(hard, 4),
+            "daily_turnover_buy_cap_krw": round(hard, 4),
             "daily_new_buy_soft_ratio": round(soft / equity, 6) if equity else 0.0,
             "daily_new_buy_hard_ratio": round(hard / equity, 6) if equity else 0.0,
             "daily_hard_buy_ratio": round(hard / equity, 6) if equity else 0.0,
+            "daily_turnover_buy_cap_ratio": round(hard / equity, 6) if equity else 0.0,
         }
     )
     return result

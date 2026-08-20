@@ -15,9 +15,10 @@ _MONEY_QUANTUM = Decimal("0.000001")
 class AccountLedgerReplayPolicy:
     """Policy inputs for a research-only, stateful account replay.
 
-    BUY caps apply to committed order notional when an order is accepted. A
-    later cancel or sell releases cash or exposure, but does not restore the
-    committed BUY allowance for that rolling session window.
+    BUY caps apply to committed order notional when an order is accepted.
+    Cancellation does not erase accepted turnover. A completed SELL releases
+    its cost-basis capital from rolling caps on the next session, while the
+    same-session gross BUY cap remains unchanged.
     """
 
     max_positions: int
@@ -748,13 +749,24 @@ def replay_account_ledger(
     session_calendar = sorted(set(committed_by_date) | {item["date"] for item in normalized_sessions})
     events: list[dict[str, Any]] = []
     session_reports: list[dict[str, Any]] = []
+    recycled_sell_by_date: dict[str, Decimal] = {}
     total_buy_cost = _ZERO
     total_sell_cost = _ZERO
     realized_pnl = _ZERO
 
     def rolling_committed(current_date: str, window: int) -> Decimal:
         eligible = [item for item in session_calendar if item <= current_date]
-        return sum((committed_by_date.get(item, _ZERO) for item in eligible[-window:]), _ZERO)
+        window_dates = eligible[-window:]
+        gross = sum((committed_by_date.get(item, _ZERO) for item in window_dates), _ZERO)
+        recycled = sum(
+            (
+                recycled_sell_by_date.get(item, _ZERO)
+                for item in window_dates
+                if item < current_date
+            ),
+            _ZERO,
+        )
+        return max(_ZERO, gross - recycled)
 
     def append_event(kind: str, session_date: str, **payload: Any) -> None:
         event = {"date": session_date, "event": kind}
@@ -775,6 +787,10 @@ def replay_account_ledger(
         cash += gross - sell_cost
         total_sell_cost += sell_cost
         realized_pnl += pnl
+        released_capital = position["avg_price"] * quantity
+        recycled_sell_by_date[session_date] = (
+            recycled_sell_by_date.get(session_date, _ZERO) + released_capital
+        )
         position["quantity"] -= quantity
         position["remaining_buy_cost"] -= allocated_buy_cost
         append_event(
@@ -831,7 +847,6 @@ def replay_account_ledger(
             ramp_cap = target / allocation_override["ramp_sessions"]
             effective_daily = min(
                 allocation_override["daily_hard_buy_ratio"],
-                ramp_cap,
                 exposure_gap,
             )
             effective_rolling_5 = min(
@@ -1393,6 +1408,13 @@ def replay_account_ledger(
         "pending_buys": pending_rows,
         "committed_buy_by_session": [
             {"date": session_date, "amount": _money(committed_by_date.get(session_date, _ZERO))}
+            for session_date in session_calendar
+        ],
+        "recycled_sell_by_session": [
+            {
+                "date": session_date,
+                "amount": _money(recycled_sell_by_date.get(session_date, _ZERO)),
+            }
             for session_date in session_calendar
         ],
         "equity_curve": [

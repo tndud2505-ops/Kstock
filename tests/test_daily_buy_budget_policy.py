@@ -157,7 +157,7 @@ def test_good_budget_is_a_target_not_a_forced_minimum() -> None:
     assert not hasattr(regime, "minimum_daily_spend_krw")
 
 
-def test_rolling_20_session_cap_blocks_new_buy_but_ignores_sell_and_cancelled_buy() -> None:
+def test_filled_sell_releases_rolling_budget_from_the_next_session_only() -> None:
     rows = [
         {
             "ts": "2026-07-06T10:00:00+09:00",
@@ -169,7 +169,7 @@ def test_rolling_20_session_cap_blocks_new_buy_but_ignores_sell_and_cancelled_bu
             "status": "FILLED",
         },
         {
-            "ts": "2026-07-29T10:00:00+09:00",
+            "ts": "2026-07-30T10:00:00+09:00",
             "action": "SELL",
             "strategy_scope": "shortterm",
             "qty": 10,
@@ -187,7 +187,7 @@ def test_rolling_20_session_cap_blocks_new_buy_but_ignores_sell_and_cancelled_bu
         },
     ]
 
-    limits = shared_buy_budget_limits(
+    same_session_limits = shared_buy_budget_limits(
         rows,
         daily_cap_krw=500_000,
         rolling_5_session_cap_krw=2_000_000,
@@ -197,16 +197,69 @@ def test_rolling_20_session_cap_blocks_new_buy_but_ignores_sell_and_cancelled_bu
         strategy_share_ratio=1.0,
     )
 
-    assert limits["effective_remaining_krw"] == 0.0
+    assert same_session_limits["effective_remaining_krw"] == 0.0
     assert (
-        limits["periods"]["rolling_20_session"]["total_committed_krw"]
+        same_session_limits["periods"]["rolling_20_session"]["total_committed_krw"]
         == 1_000_000.0
     )
+
+    next_session_limits = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=500_000,
+        rolling_5_session_cap_krw=2_000_000,
+        rolling_20_session_cap_krw=1_000_000,
+        now=datetime(2026, 7, 31, 10, 0, tzinfo=KST),
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+
+    rolling_20 = next_session_limits["periods"]["rolling_20_session"]
+    assert rolling_20["total_gross_buy_committed_krw"] == 1_000_000.0
+    assert rolling_20["total_recycled_sell_krw"] == 1_200_000.0
+    assert rolling_20["total_committed_krw"] == 0.0
+    assert next_session_limits["effective_remaining_krw"] == 500_000.0
     assert cap_buy_qty_to_remaining_budget(
         requested_qty=1,
         price=50_000,
-        remaining_budget_krw=limits["effective_remaining_krw"],
-    ) == 0
+        remaining_budget_krw=next_session_limits["effective_remaining_krw"],
+    ) == 1
+
+
+def test_same_day_sell_never_replenishes_the_daily_buy_cap() -> None:
+    rows = [
+        {
+            "ts": "2026-07-30T09:20:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "shortterm",
+            "qty": 4,
+            "filled_qty": 4,
+            "fill_price": 100_000,
+            "status": "FILLED",
+        },
+        {
+            "ts": "2026-07-30T14:00:00+09:00",
+            "action": "SELL",
+            "strategy_scope": "shortterm",
+            "qty": 4,
+            "filled_qty": 4,
+            "fill_price": 105_000,
+            "status": "FILLED",
+        },
+    ]
+
+    limits = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=500_000,
+        rolling_5_session_cap_krw=1_000_000,
+        rolling_20_session_cap_krw=2_000_000,
+        now=NOW,
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+
+    assert limits["periods"]["daily"]["total_committed_krw"] == 400_000.0
+    assert limits["periods"]["daily"]["total_recycled_sell_krw"] == 0.0
+    assert limits["effective_remaining_krw"] == 100_000.0
 
 
 def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget() -> None:

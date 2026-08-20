@@ -699,9 +699,8 @@ def _allocation_with_amounts(
         ceiling_krw - committed_exposure_krw,
     )
     buy_room_krw = min(target_gap_krw, ceiling_remaining_krw)
-    # Keep the ramp stateless and linear from cash: recomputing from the
-    # remaining gap would shrink the allowance every session and only approach
-    # the target asymptotically instead of reaching it within ramp_sessions.
+    # The ramp is a soft net-exposure pace, not the hard daily turnover cap.
+    # Conflating them prevents exited capital from rotating on later sessions.
     effective_ramp_daily_buy_cap_krw = target_krw / ramp_sessions
     uncapped_policy_daily_hard_buy_krw = (
         equity_krw * allocation["daily_hard_buy_ratio"]
@@ -709,7 +708,6 @@ def _allocation_with_amounts(
     daily_soft_krw = min(effective_ramp_daily_buy_cap_krw, buy_room_krw)
     daily_hard_krw = min(
         uncapped_policy_daily_hard_buy_krw,
-        effective_ramp_daily_buy_cap_krw,
         buy_room_krw,
     )
     shortterm_target_krw = target_krw * shortterm_share
@@ -736,6 +734,7 @@ def _allocation_with_amounts(
         "daily_new_buy_soft_ratio": round(daily_soft_krw / equity_krw, 6),
         "daily_new_buy_hard_ratio": round(daily_hard_krw / equity_krw, 6),
         "daily_hard_buy_ratio": round(daily_hard_krw / equity_krw, 6),
+        "daily_turnover_buy_cap_ratio": round(daily_hard_krw / equity_krw, 6),
         "uncapped_policy_daily_hard_buy_ratio": round(
             allocation["daily_hard_buy_ratio"],
             6,
@@ -775,6 +774,7 @@ def _allocation_with_amounts(
         ),
         "daily_new_buy_soft_krw": round(daily_soft_krw, 4),
         "daily_new_buy_hard_krw": round(daily_hard_krw, 4),
+        "daily_turnover_buy_cap_krw": round(daily_hard_krw, 4),
         "uncapped_policy_daily_hard_buy_krw": round(
             uncapped_policy_daily_hard_buy_krw,
             4,
@@ -791,7 +791,11 @@ def _allocation_with_amounts(
             equity_krw * allocation["rolling_20_buy_ratio"],
             4,
         ),
-        "estimated_sessions_from_cash_to_target": int(ramp_sessions),
+        "estimated_sessions_from_cash_to_target": int(
+            math.ceil(target_krw / uncapped_policy_daily_hard_buy_krw)
+            if uncapped_policy_daily_hard_buy_krw > 0.0
+            else 0
+        ),
         "target_is_mandatory": False,
         "forced_sell_to_target": False,
     }
@@ -1763,12 +1767,14 @@ def build_premarket_parameter_policy(
             "daily_new_buy_soft_ratio",
             "daily_new_buy_hard_ratio",
             "daily_hard_buy_ratio",
+            "daily_turnover_buy_cap_ratio",
             "rolling_5_session_buy_cap_ratio",
             "rolling_20_session_buy_cap_ratio",
             "rolling_5_buy_ratio",
             "rolling_20_buy_ratio",
             "daily_new_buy_soft_krw",
             "daily_new_buy_hard_krw",
+            "daily_turnover_buy_cap_krw",
             "rolling_5_session_buy_cap_krw",
             "rolling_20_session_buy_cap_krw",
         ):

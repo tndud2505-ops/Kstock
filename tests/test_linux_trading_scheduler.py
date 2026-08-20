@@ -170,6 +170,22 @@ def _internal_canary_report(*, source_base_file_fingerprint: str = "d" * 64) -> 
 
 
 class LinuxTradingSchedulerTests(unittest.TestCase):
+    def test_ledger_policy_uses_turnover_cap_instead_of_soft_ramp_pace(self) -> None:
+        policy, blockers = scheduler_module.LinuxTradingScheduler._ledger_policy(
+            effective={
+                "shortterm_profile": {"maximum_positions": 4},
+                "allocation": {
+                    "daily_new_buy_hard_krw": 800_000,
+                    "effective_ramp_daily_buy_cap_krw": 233_333,
+                    "rolling_5_session_buy_cap_krw": 2_000_000,
+                    "rolling_20_session_buy_cap_krw": 3_200_000,
+                },
+            }
+        )
+
+        self.assertEqual(blockers, [])
+        self.assertEqual(policy["daily_committed_buy_cap"], 800_000)
+
     def test_internal_canary_worker_environment_excludes_broker_credentials(self) -> None:
         with mock.patch.dict(
             os.environ,
