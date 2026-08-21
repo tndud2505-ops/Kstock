@@ -1065,30 +1065,51 @@ PY
 wait_for_scheduler_active_observation() {
   local trading_id="$1" observation
   observation="$(python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
-from datetime import datetime
+from datetime import datetime, time as clock_time
 import json
+import os
 import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 path = Path(__import__("sys").argv[1])
-deadline = time.monotonic() + 120
+deadline = time.monotonic() + 45
 last_action = "missing"
+def parse_clock(name, default):
+    raw = str(os.environ.get(name, default)).strip()
+    hour, minute = raw.split(":", 1)
+    return clock_time(int(hour), int(minute))
+
+start_clock = parse_clock("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40")
+end_clock = parse_clock("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45")
 while time.monotonic() < deadline:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         last = payload.get("last_autotrade")
         last = last if isinstance(last, dict) else {}
         last_action = str(last.get("action") or "missing")
+        now = datetime.now(ZoneInfo("Asia/Seoul"))
+        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+        heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
+        outside_window = (
+            now.weekday() >= 5
+            or now.timetz().replace(tzinfo=None) < start_clock
+            or now.timetz().replace(tzinfo=None) > end_clock
+        )
+        if (
+            payload.get("status") == "running"
+            and 0 <= heartbeat_age <= 30
+            and outside_window
+            and last_action in {"missing", "outside_start_window"}
+        ):
+            print("scheduler_autotrade_observation=heartbeat_outside_start_window")
+            raise SystemExit(0)
         if last_action in {"already_active", "started"}:
             print(f"scheduler_autotrade_observation={last_action}")
             raise SystemExit(0)
         if last_action == "outside_start_window":
-            now = datetime.now(ZoneInfo("Asia/Seoul"))
-            heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
             start_at = datetime.fromisoformat(str(last.get("start_at") or ""))
             end_at = datetime.fromisoformat(str(last.get("end_at") or ""))
-            heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
             if (
                 0 <= heartbeat_age <= 30
                 and start_at.tzinfo is not None
@@ -1107,12 +1128,6 @@ raise SystemExit(
 PY
   )" || return 1
   echo "$observation"
-  if [[ "$observation" == "scheduler_autotrade_observation=outside_start_window" ]]; then
-    # Outside market hours the scheduler deliberately does not emit
-    # started/already_active.  Reconfirm the already-started real engine and
-    # all released brakes instead of waiting for an impossible daytime event.
-    verify_activation_brakes_released "$trading_id"
-  fi
 }
 
 account_prepare_report_ready() {

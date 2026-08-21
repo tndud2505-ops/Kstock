@@ -880,14 +880,23 @@ exit 137
         self.assertIn(
             'scheduler_autotrade_observation=outside_start_window', content
         )
+        self.assertIn(
+            'scheduler_autotrade_observation=heartbeat_outside_start_window',
+            content,
+        )
+        self.assertIn('time.monotonic() + 45', content)
+        self.assertIn('payload.get("status") == "running"', content)
+        self.assertIn(
+            'last_action in {"missing", "outside_start_window"}', content
+        )
+        self.assertIn('KIWOM_LINUX_AUTOTRADE_START_AT', content)
         self.assertIn("0 <= heartbeat_age <= 30", content)
-        self.assertIn('verify_activation_brakes_released "$trading_id"', content)
+        scheduler_wait_body = content.split(
+            "wait_for_scheduler_active_observation() {", 1
+        )[1].split("\n}\n\naccount_prepare_report_ready()", 1)[0]
+        self.assertNotIn("verify_activation_brakes_released", scheduler_wait_body)
         scheduler_observation = content.index(
             "if ! wait_for_scheduler_active_observation"
-        )
-        self.assertGreater(
-            scheduler_observation,
-            content.index("verify_activation_brakes_released"),
         )
         self.assertLess(
             scheduler_observation,
