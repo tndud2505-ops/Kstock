@@ -1700,12 +1700,34 @@ if (
     }))
     raise SystemExit(0)
 action = "already_active_guarded"
+stale_active_cycle = bool(
+    state.get("is_engine_active") is True
+    and (
+        state.get("cycle_stalled") is True
+        or (
+            str(state.get("last_cycle_status") or "").upper() == "STARTING"
+            and last_cycle_age > 300
+        )
+    )
+)
+if stale_active_cycle:
+    read_json("http://127.0.0.1:8200/api/autotrade/stop", {})
+    stop_deadline = time.monotonic() + 60
+    while time.monotonic() < stop_deadline:
+        state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
+        if state.get("is_engine_active") is not True:
+            break
+        time.sleep(2)
+    else:
+        raise SystemExit("stale guarded engine did not stop through the API")
+    action = "restarted_stale_guarded"
 if state.get("is_engine_active") is not True:
     read_json(
         "http://127.0.0.1:8200/api/autotrade/start",
         {"mode": "real", "confirm_live": True},
     )
-    action = "started_guarded"
+    if action != "restarted_stale_guarded":
+        action = "started_guarded"
 deadline = time.monotonic() + 420
 while time.monotonic() < deadline:
     time.sleep(2)

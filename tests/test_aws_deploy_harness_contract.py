@@ -1793,6 +1793,12 @@ exit 137
         self.assertIn('"action": "reused_fresh_guarded_cycle"', content)
         self.assertIn("fresh_limit_seconds = 300 if continuous_market else 1800", content)
         self.assertIn("0 <= last_cycle_age <= fresh_limit_seconds", content)
+        self.assertIn('state.get("cycle_stalled") is True', guarded_python)
+        self.assertIn(
+            '"http://127.0.0.1:8200/api/autotrade/stop"', guarded_python
+        )
+        self.assertIn('action = "restarted_stale_guarded"', guarded_python)
+        self.assertIn("stale guarded engine did not stop through the API", guarded_python)
         self.assertIn("cycle_is_current", content)
         self.assertIn("current position-monitoring cycle within 420 seconds", content)
         self.assertLess(
