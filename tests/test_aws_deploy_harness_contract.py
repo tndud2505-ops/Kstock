@@ -237,7 +237,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             "degraded_staged_trading_scheduler_is_safe() {", 1
         )[1].split("\n}", 1)[0]
 
-        self.assertIn('"$stage_only" -eq 1', body)
+        self.assertIn('"$stage_only" -eq 1 || "$activate_staged" -eq 1', body)
         self.assertIn('"$service" == "trading-scheduler"', body)
         self.assertIn('"$health" == "unhealthy"', body)
         self.assertIn("pause_owned_by_stage_only", body)
@@ -458,7 +458,11 @@ exit 137
         self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', content)
         self.assertIn("verify_stage_only_runtime", content)
         stage_verify = content[content.index("verify_stage_only_runtime()") : content.index("ensure_guarded_position_monitoring()")]
-        self.assertIn("urllib.request.urlopen(url, timeout=60)", stage_verify)
+        self.assertIn("urllib.request.urlopen(url, timeout=90)", stage_verify)
+        self.assertIn(
+            "degraded_staged_trading_scheduler_is_safe",
+            stage_verify,
+        )
 
     def test_runtime_cleanliness_excludes_tests_omitted_from_aws_images(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

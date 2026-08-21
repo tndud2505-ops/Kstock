@@ -408,7 +408,7 @@ PY
 
 degraded_staged_trading_scheduler_is_safe() {
   local service="$1" container="$2" health="$3" trading_container
-  [[ "$stage_only" -eq 1 \
+  [[ ( "$stage_only" -eq 1 || "$activate_staged" -eq 1 ) \
     && "$service" == "trading-scheduler" \
     && "$health" == "unhealthy" ]] || return 1
   pause_owned_by_stage_only || return 1
@@ -1467,7 +1467,9 @@ verify_stage_only_runtime() {
       return 1
     fi
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
-    [[ "$health" == "healthy" ]] || {
+    [[ "$health" == "healthy" ]] \
+      || degraded_staged_trading_scheduler_is_safe \
+        "$service" "$container" "$health" || {
       echo "stage-only verification failed: $service is $health" >&2
       return 1
     }
@@ -1494,7 +1496,7 @@ def read_json(url):
     # reconciles broker/account snapshots. Keep this bounded, but above the
     # observed 34-36 second startup latency so a healthy staged deploy is not
     # reported as failed.
-    with urllib.request.urlopen(url, timeout=60) as response:
+    with urllib.request.urlopen(url, timeout=90) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
