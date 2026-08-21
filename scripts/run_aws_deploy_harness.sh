@@ -1252,16 +1252,15 @@ import urllib.request
 
 
 def read(path):
-    timeout = 90 if path == "/api/autotrade/state" else 30
     with urllib.request.urlopen(
         "http://127.0.0.1:8200" + path,
-        timeout=timeout,
+        timeout=15,
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
-state = read("/api/autotrade/state")
+state = read("/api/autotrade/control-state")
 gateway = read("/api/gateway/status")
 if state.get("is_engine_active") is not False:
     raise SystemExit("release-ready activation requires a stopped engine")
@@ -1282,6 +1281,7 @@ import json
 import time
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
@@ -1292,19 +1292,15 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(
-        call,
-        # A guarded real start performs account and position reconciliation.
-        # The 1,984-symbol runtime can exceed 90 seconds on a cold API process,
-        # while BUY remains blocked by the API pause throughout the request.
-        timeout=240 if body is not None else 90,
-    ) as response:
+    timeout = 60 if path == "/api/autotrade/start" else 15
+    with urllib.request.urlopen(call, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
-state = request("/api/autotrade/state")
-if state.get("new_buys_paused") is not True:
+control = request("/api/autotrade/control-state")
+state = json.loads(Path("/app/cache/autotrade_state.json").read_text(encoding="utf-8-sig"))
+if control.get("new_buys_paused") is not True:
     raise SystemExit("refusing guarded engine start without the API BUY pause")
 policy = state.get("premarket_parameter_policy")
 today = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
@@ -1320,20 +1316,25 @@ if policy.get("live_applied") is not True or policy.get("orders_ready") is not T
 consumer = state.get("runtime_parameter_consumer_application")
 if not isinstance(consumer, dict) or consumer.get("applied") is not True:
     raise SystemExit("refusing guarded engine start without current runtime consumers")
-if state.get("is_engine_active") is not True:
-    request("/api/autotrade/start", {"mode": "real", "confirm_live": True})
-deadline = time.monotonic() + 90
+if control.get("is_engine_active") is not True:
+    try:
+        request("/api/autotrade/start", {"mode": "real", "confirm_live": True})
+    except TimeoutError:
+        # The start mutation can finish after its legacy full-state response
+        # exceeds the client timeout. Confirm the lightweight receipt below.
+        pass
+deadline = time.monotonic() + 180
 while time.monotonic() < deadline:
-    state = request("/api/autotrade/state")
-    if state.get("is_engine_active") is True and str(
-        state.get("mode") or ""
+    control = request("/api/autotrade/control-state")
+    if control.get("is_engine_active") is True and str(
+        control.get("mode") or ""
     ).lower() == "real":
-        if state.get("new_buys_paused") is not True:
+        if control.get("new_buys_paused") is not True:
             raise SystemExit("engine start unexpectedly released the API BUY pause")
-        print(json.dumps({"ok": True, "engine_state": state.get("engine_state")}))
+        print(json.dumps({"ok": True, "engine_state": control.get("engine_state")}))
         raise SystemExit(0)
     time.sleep(2)
-raise SystemExit("guarded real engine did not become active within 90 seconds")
+raise SystemExit("guarded real engine did not become active within 180 seconds")
 PY
 }
 

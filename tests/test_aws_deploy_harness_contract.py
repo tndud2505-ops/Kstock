@@ -840,8 +840,14 @@ exit 137
 
         final_start = content.split(
             "start_current_real_engine_while_api_paused() {", 1
-        )[1].split("\n}", 1)[0]
-        self.assertIn("timeout=240 if body is not None else 90", final_start)
+        )[1].split(
+            "\n}\n\nstart_staged_current_real_engine_while_api_paused()", 1
+        )[0]
+        self.assertIn('timeout = 60 if path == "/api/autotrade/start" else 15', final_start)
+        self.assertIn('request("/api/autotrade/control-state")', final_start)
+        self.assertNotIn('request("/api/autotrade/state")', final_start)
+        self.assertIn('Path("/app/cache/autotrade_state.json")', final_start)
+        self.assertIn("except TimeoutError:", final_start)
         self.assertIn("wait_for_scheduler_active_observation()", content)
         self.assertIn(
             'scheduler_autotrade_observation=outside_start_window', content
