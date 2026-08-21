@@ -1172,6 +1172,23 @@ PY
 
 stop_current_autotrade_engine() {
   local trading_container_id="$1"
+  if docker exec -i "$trading_container_id" python - <<'PY'
+import json
+from pathlib import Path
+
+for path in (Path("/app/cache/autotrade_state.json"), Path("/app/tmp/autotrade_state.json")):
+    try:
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError):
+        continue
+    if str(state.get("engine_state") or "").upper() == "STOPPED":
+        print(json.dumps({"ok": True, "engine_state": "STOPPED", "source": str(path)}))
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+  then
+    return 0
+  fi
   docker exec -i "$trading_container_id" python - <<'PY'
 import json
 import time
@@ -1428,7 +1445,7 @@ import json,sys,urllib.request
 enabled=sys.argv[1].lower()=="true"
 body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":"aws_deploy_harness"}).encode("utf-8")
 request=urllib.request.Request("http://127.0.0.1:8200/api/autotrade/new-buys-pause",data=body,headers={"Content-Type":"application/json"},method="POST")
-with urllib.request.urlopen(request,timeout=30) as response:
+with urllib.request.urlopen(request,timeout=90) as response:
     envelope=json.loads(response.read().decode("utf-8"))
 payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if bool(payload.get("new_buys_paused")) is not enabled:

@@ -11963,12 +11963,13 @@ class WebShellService:
     ) -> dict[str, Any]:
         reason_text = str(reason or ("operator_risk_exit" if enabled else "operator_resume")).strip()[:160]
         source_text = str(source or "api").strip()[:80] or "api"
+        updated_at = _now_iso()
         self._save_state_patch(
             new_buys_paused=bool(enabled),
             sell_only=bool(enabled),
             new_buys_paused_reason=reason_text,
             sell_only_reason=reason_text,
-            new_buys_paused_updated_at=_now_iso(),
+            new_buys_paused_updated_at=updated_at,
             new_buys_paused_updated_by=source_text,
         )
         append_jsonl_debug(
@@ -11980,7 +11981,16 @@ class WebShellService:
                 "source": source_text,
             },
         )
-        return self.get_autotrade_state()
+        # This is a safety control acknowledgement, not a dashboard read.  A
+        # full autotrade state build can parse the complete candidate universe
+        # and delay an emergency/deploy brake long enough to time out.
+        return {
+            "new_buys_paused": bool(enabled),
+            "sell_only": bool(enabled),
+            "new_buys_paused_reason": reason_text,
+            "new_buys_paused_updated_at": updated_at,
+            "new_buys_paused_updated_by": source_text,
+        }
 
     def start_autotrade(self, *, mode: str | None = None, confirm_live: bool = False) -> dict[str, Any]:
         start_lock = getattr(self, "_engine_start_lock", None)
