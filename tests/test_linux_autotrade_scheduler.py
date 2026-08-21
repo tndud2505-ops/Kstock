@@ -2260,15 +2260,17 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "paused")
             self.assertFalse(any(url.endswith("/api/autotrade/state") for url in calls))
 
-    def test_after_hours_restart_recovers_engine_when_positions_need_monitoring(self) -> None:
+    def test_after_hours_waits_for_next_window_even_with_positions(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             now = datetime(2026, 7, 20, 16, 0, tzinfo=KST)
             _write_ready_pipeline(root, now)
             args = _args(root)
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            calls: list[str] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append(url)
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/gateway/status"):
@@ -2303,16 +2305,22 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
                 scheduler._autotrade_tick(now)
 
-            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"]["action"],
+                "outside_start_window",
+            )
+            self.assertEqual(calls, [])
 
-    def test_after_hours_restart_uses_private_position_count_when_rows_are_omitted(self) -> None:
+    def test_after_hours_waits_without_private_state_request(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             now = datetime(2026, 7, 20, 16, 0, tzinfo=KST)
             _write_ready_pipeline(root, now, event="post_close")
             scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append(url)
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/gateway/status"):
@@ -2347,7 +2355,11 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
                 scheduler._autotrade_tick(now)
 
-            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"]["action"],
+                "outside_start_window",
+            )
+            self.assertEqual(calls, [])
 
     def test_scheduler_does_not_catch_up_on_first_boot_without_flag(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

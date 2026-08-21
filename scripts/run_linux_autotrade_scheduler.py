@@ -1697,15 +1697,22 @@ class LinuxAutotradeScheduler:
                 "end_at": end_at.isoformat(timespec="seconds"),
             }
             return
+        if now > end_at:
+            # Position and order reconciliation already runs in the scheduled
+            # post-close pipeline. Do not restart the live engine or assemble
+            # heavyweight private state after the execution window closes.
+            self.runtime_status["last_autotrade"] = {
+                "action": "outside_start_window",
+                "at": now.isoformat(timespec="seconds"),
+                "start_at": start_at.isoformat(timespec="seconds"),
+                "end_at": end_at.isoformat(timespec="seconds"),
+                "reason": "live engine waits for the next scheduled execution window",
+            }
+            return
         pipeline_events = [
             ("morning", self._event_status_path("morning")),
             ("startup", self._event_status_path("startup")),
         ]
-        if now > end_at:
-            # After the buy window, a successful post-close collection is also
-            # sufficient for position monitoring and engine recovery. It is
-            # never used to authorize a new morning buy window.
-            pipeline_events.append(("post_close", self._event_status_path("post_close")))
         ready, reason, pipeline_status = _trading_data_success_from_events(
             tuple(pipeline_events),
             self.root / "cache" / "latest_scan.json",
@@ -1815,28 +1822,6 @@ class LinuxAutotradeScheduler:
                     "account_refresh_action": account_refresh_action,
                 }
                 return
-            if now > end_at:
-                positions = state.get("positions") if isinstance(state.get("positions"), list) else []
-                pending_orders = state.get("pending_orders") if isinstance(state.get("pending_orders"), list) else []
-                position_count = max(
-                    len(positions),
-                    int(state.get("live_positions_count") or 0),
-                    int(state.get("positions_open") or 0),
-                )
-                pending_count = max(
-                    len(pending_orders),
-                    int(state.get("pending_orders_count") or 0),
-                    int(state.get("working_live_orders_count") or 0),
-                )
-                if position_count <= 0 and pending_count <= 0:
-                    self.runtime_status["last_autotrade"] = {
-                        "action": "outside_start_window",
-                        "at": now.isoformat(timespec="seconds"),
-                        "start_at": start_at.isoformat(timespec="seconds"),
-                        "end_at": end_at.isoformat(timespec="seconds"),
-                        "reason": "no active positions or working orders require after-hours recovery",
-                    }
-                    return
             capabilities = gateway.get("capabilities") if isinstance(gateway.get("capabilities"), dict) else {}
             live_orders_enabled = bool(gateway.get("live_orders_enabled") or state.get("live_orders_enabled"))
             buy_submit = bool(capabilities.get("buy_submit") or capabilities.get("order_submit"))
