@@ -1187,6 +1187,7 @@ PY
   docker exec -i "$trading_container_id" python - <<'PY'
 import json
 import time
+import urllib.error
 import urllib.request
 
 
@@ -1197,29 +1198,35 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    timeout = 90 if path == "/api/autotrade/state" else 30
+    timeout = 20 if path == "/api/autotrade/stop" else 15
     with urllib.request.urlopen(call, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
-state = request("/api/autotrade/state")
+state = request("/api/autotrade/control-state")
 if state.get("is_engine_active") is False and str(
     state.get("engine_state") or ""
 ).upper() == "STOPPED":
     print(json.dumps({"ok": True, "engine_state": "STOPPED"}))
     raise SystemExit(0)
 if state.get("is_engine_active") is True:
-    request(
-        "/api/autotrade/stop",
-        {
-            "source": "aws_deploy_harness",
-            "reason": "staged_activation_atomic_release",
-        },
-    )
+    try:
+        request(
+            "/api/autotrade/stop",
+            {
+                "source": "aws_deploy_harness",
+                "reason": "staged_activation_atomic_release",
+            },
+        )
+    except (TimeoutError, urllib.error.URLError):
+        # The stop endpoint historically returns the heavyweight full state.
+        # Its response can time out after the stop mutation has already been
+        # persisted, so confirm the lightweight control receipt below.
+        pass
 deadline = time.monotonic() + 90
 while time.monotonic() < deadline:
-    state = request("/api/autotrade/state")
+    state = request("/api/autotrade/control-state")
     if state.get("is_engine_active") is False and str(
         state.get("engine_state") or ""
     ).upper() == "STOPPED":

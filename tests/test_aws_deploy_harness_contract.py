@@ -795,9 +795,10 @@ exit 137
             "\n}", 1
         )[0]
         self.assertIn(
-            'timeout = 90 if path == "/api/autotrade/state" else 30',
+            'timeout = 20 if path == "/api/autotrade/stop" else 15',
             stop_body,
         )
+        self.assertIn('request("/api/autotrade/control-state")', stop_body)
         self.assertIn('state.get("is_engine_active") is False', stop_body)
         self.assertLess(
             stop_body.index('state.get("is_engine_active") is False'),
@@ -1649,6 +1650,13 @@ exit 137
             guarded_start.index("claim_stage_only_pause"),
             guarded_start.index('docker start "$scheduler_id"'),
         )
+
+        stop_engine = content.split("stop_current_autotrade_engine() {", 1)[1].split(
+            "\n}\n\nverify_activation_release_ready()", 1
+        )[0]
+        self.assertIn('request("/api/autotrade/control-state")', stop_engine)
+        self.assertNotIn('request("/api/autotrade/state")', stop_engine)
+        self.assertIn("except (TimeoutError, urllib.error.URLError):", stop_engine)
 
     def test_execution_authority_is_independent_of_public_research_policy(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
