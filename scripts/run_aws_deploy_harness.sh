@@ -378,7 +378,8 @@ degraded_public_scheduler_is_safe() {
   python3 - "$PROJECT_ROOT/tmp/linux_orchestrator.last.json" <<'PY'
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, time as clock_time, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -1480,12 +1481,22 @@ set_current_new_buys_pause() {
     exec_prefix=(docker exec -i "$trading_container_id")
   fi
   "${exec_prefix[@]}" python -c '
-import json,sys,urllib.request
+import json,sys,urllib.error,urllib.request
+from pathlib import Path
 enabled=sys.argv[1].lower()=="true"
 body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":"aws_deploy_harness"}).encode("utf-8")
 request=urllib.request.Request("http://127.0.0.1:8200/api/autotrade/new-buys-pause",data=body,headers={"Content-Type":"application/json"},method="POST")
-with urllib.request.urlopen(request,timeout=90) as response:
-    envelope=json.loads(response.read().decode("utf-8"))
+try:
+    with urllib.request.urlopen(request,timeout=15) as response:
+        envelope=json.loads(response.read().decode("utf-8"))
+except (TimeoutError, urllib.error.URLError):
+    if not enabled:
+        raise
+    persisted=json.loads(Path("/app/cache/autotrade_state.json").read_text(encoding="utf-8-sig"))
+    if persisted.get("new_buys_paused") is not True:
+        raise
+    print(json.dumps({"ok":True,"new_buys_paused":True,"reason":persisted.get("new_buys_paused_reason"),"source":"persisted-fail-closed"}))
+    raise SystemExit(0)
 payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if bool(payload.get("new_buys_paused")) is not enabled:
     raise SystemExit("trading API did not confirm the requested new-buy pause state")
@@ -1630,9 +1641,9 @@ def read_json(url, body=None):
     )
     with urllib.request.urlopen(
         request,
-        # Starting the guarded 1,984-symbol runtime includes broker/account
-        # reconciliation. Keep the request bounded without failing at the old
-        # 90-second limit; the durable and API BUY brakes remain engaged.
+        # Starting the guarded held-position runtime includes broker/account
+        # reconciliation. Keep the request bounded; the durable and API BUY
+        # brakes remain engaged throughout.
         timeout=240 if body is not None else 60,
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
@@ -1656,6 +1667,38 @@ if gateway.get("durable_buy_brake_engaged") is not True:
 if state.get("new_buys_paused") is not True:
     raise SystemExit("refusing engine start without the API new-buy pause")
 observed_start_at = datetime.now(timezone.utc)
+now_kst = observed_start_at.astimezone(ZoneInfo("Asia/Seoul"))
+continuous_market = (
+    now_kst.weekday() < 5
+    and clock_time(9, 0) <= now_kst.time().replace(tzinfo=None) < clock_time(15, 40)
+)
+fresh_limit_seconds = 300 if continuous_market else 1800
+last_cycle_raw = str(state.get("last_cycle_at") or "").replace("Z", "+00:00")
+try:
+    last_cycle_at = datetime.fromisoformat(last_cycle_raw)
+    if last_cycle_at.tzinfo is None:
+        last_cycle_at = last_cycle_at.replace(tzinfo=timezone.utc)
+    last_cycle_age = (observed_start_at - last_cycle_at.astimezone(timezone.utc)).total_seconds()
+except ValueError:
+    last_cycle_age = -1
+if (
+    state.get("is_engine_active") is True
+    and str(state.get("mode") or "").lower() == "real"
+    and str(state.get("last_cycle_status") or "").upper() == "OK"
+    and state.get("cycle_stalled") is not True
+    and 0 <= last_cycle_age <= fresh_limit_seconds
+):
+    print(json.dumps({
+        "ok": True,
+        "action": "reused_fresh_guarded_cycle",
+        "engine_state": state.get("engine_state"),
+        "last_cycle_at": state.get("last_cycle_at"),
+        "last_cycle_age_seconds": round(last_cycle_age, 3),
+        "fresh_limit_seconds": fresh_limit_seconds,
+        "positions": count_value(state.get("live_positions_count"), state.get("positions_open")),
+        "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
+    }))
+    raise SystemExit(0)
 action = "already_active_guarded"
 if state.get("is_engine_active") is not True:
     read_json(

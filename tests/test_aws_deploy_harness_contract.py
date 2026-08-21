@@ -1202,6 +1202,12 @@ exit 137
         self.assertIn("claim_stage_only_pause", cleanup_body)
         self.assertIn("set_current_new_buys_pause true aws_deploy_failure", cleanup_body)
         self.assertIn("trap 'exit 130' HUP INT TERM", content)
+        pause_body = content.split("set_current_new_buys_pause() {", 1)[1].split(
+            "\n}\n\nverify_stage_only_runtime()", 1
+        )[0]
+        self.assertIn("urllib.request.urlopen(request,timeout=15)", pause_body)
+        self.assertIn("if not enabled:", pause_body)
+        self.assertIn('"source":"persisted-fail-closed"', pause_body)
 
     def test_final_api_release_interruption_resumes_without_manual_provenance(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -1776,6 +1782,9 @@ exit 137
             content,
         )
         self.assertIn('str(state.get("last_cycle_status") or "").upper() == "OK"', content)
+        self.assertIn('"action": "reused_fresh_guarded_cycle"', content)
+        self.assertIn("fresh_limit_seconds = 300 if continuous_market else 1800", content)
+        self.assertIn("0 <= last_cycle_age <= fresh_limit_seconds", content)
         self.assertIn("cycle_is_current", content)
         self.assertIn("current position-monitoring cycle within 300 seconds", content)
         self.assertLess(
@@ -1788,7 +1797,7 @@ exit 137
         )
         self.assertLess(
             content.index("verify-automatic-premarket"),
-            content.index("paused-live-audit"),
+            content.index("activation_audit=compact phase=paused"),
         )
         self.assertLess(
             content.index("paused-live-audit"),
