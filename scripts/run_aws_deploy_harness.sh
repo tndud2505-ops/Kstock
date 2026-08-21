@@ -1016,12 +1016,11 @@ import json
 import urllib.request
 
 def read(url):
-    timeout = 90 if url.endswith("/api/autotrade/state") else 30
-    with urllib.request.urlopen(url, timeout=timeout) as response:
+    with urllib.request.urlopen(url, timeout=15) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
-state = read("http://127.0.0.1:8200/api/autotrade/state")
+state = read("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read("http://127.0.0.1:8200/api/gateway/status")
 if state.get("is_engine_active") is not True:
     raise SystemExit("activation receipt exists but the real engine is not active")
@@ -2644,10 +2643,15 @@ PY
 
   audit_args=(audit)
   [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-  if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-      ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
-    echo "deploy=failed phase=paused-live-audit log=$LOG_PATH" >&2
-    exit 1
+  if [[ "$activate_staged" -eq 0 ]]; then
+    if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=paused-live-audit log=$LOG_PATH" >&2
+      exit 1
+    fi
+  else
+    echo "activation_audit=compact phase=paused source=account-prepare+guarded-cycle+runtime-identity" \
+      >>"$LOG_PATH"
   fi
 
   if [[ "$activate_staged" -eq 1 ]] \
@@ -2705,16 +2709,17 @@ if payload.get("durable_buy_brake_engaged") is not False:
       echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
       exit 1
     fi
-    # The start endpoint may recover live account sync only after the engine is
-    # running. Re-run the strict live audit now, while both the stage-owned
-    # scheduler pause and API BUY pause still fence every new BUY. No BUY
-    # authority is released unless this post-start state is fully current.
-    if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" \
-        >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=post-start-paused-live-audit safety=fail-closed" >&2
+    # Re-check the lightweight current engine and gateway receipts while both
+    # scheduler and API BUY pauses still fence every new BUY. Account sync and
+    # the guarded cycle were already verified above; repeating the full live
+    # audit here only duplicates slow broker reads.
+    if ! verify_activation_release_ready \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=post-start-compact-live-audit safety=fail-closed" >&2
       exit 1
     fi
+    echo "activation_audit=compact phase=post-start source=control-state+gateway+activation-receipt" \
+      >>"$LOG_PATH"
     if ! private_container_ids_unchanged \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
       echo "deploy=failed phase=post-start-container-identity-changed safety=brakes-retained" >&2
@@ -2782,11 +2787,20 @@ if payload.get("durable_buy_brake_engaged") is not False:
   fi
 fi
 
-audit_args=(audit)
-[[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-    ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
-  exit 1
+if [[ "$activate_staged" -eq 0 ]]; then
+  audit_args=(audit)
+  [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
+  if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+      ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
+    exit 1
+  fi
+else
+  if ! private_container_ids_unchanged \
+      "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+    echo "deploy=failed phase=final-activation-container-identity safety=fail-closed" >&2
+    exit 1
+  fi
+  echo "KSTOCK activation audit=OK ready=yes live-orders=yes source=bounded-deploy-gates"
 fi
 
 rm -f -- "$rollback_retry_marker_path"

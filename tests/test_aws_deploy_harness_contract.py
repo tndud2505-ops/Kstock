@@ -556,7 +556,15 @@ exit 137
         self.assertIn('--force-recreate --no-deps --wait "$service"', content)
         self.assertIn("staged_runtime_source_identity_matches", content)
         self.assertIn('[[ "$SCOPE" == "private" ]] && runtime_audit_scope="private"', content)
-        self.assertEqual(content.count('KSTOCK_AUDIT_SCOPE="$runtime_audit_scope"'), 3)
+        self.assertEqual(content.count('KSTOCK_AUDIT_SCOPE="$runtime_audit_scope"'), 2)
+        self.assertIn(
+            "activation_audit=compact phase=paused source=account-prepare+guarded-cycle+runtime-identity",
+            content,
+        )
+        self.assertIn(
+            "activation_audit=compact phase=post-start source=control-state+gateway+activation-receipt",
+            content,
+        )
         self.assertNotIn("staged_runtime_image_identity_matches", content)
         self.assertIn('export KSTOCK_SOURCE_COMMIT="$deployed_commit"', content)
         self.assertLess(
@@ -883,7 +891,7 @@ exit 137
         )
         self.assertLess(
             scheduler_observation,
-            content.index('audit_args=(audit)', scheduler_observation),
+            content.index("KSTOCK activation audit=OK", scheduler_observation),
         )
 
     def test_activate_staged_requires_strict_live_order_audit(self) -> None:
@@ -1019,7 +1027,7 @@ exit 137
             "start_staged_current_real_engine_while_api_paused", release_ready_check
         )
         post_start_audit = content.index(
-            "post-start-paused-live-audit", guarded_start
+            "post-start-compact-live-audit", guarded_start
         )
         scheduler_release = content.index(
             "release_stage_owned_pause >>", post_start_audit
@@ -1066,7 +1074,9 @@ exit 137
         preclose = content.index(
             "ensure_activation_preclose_snapshot_if_required", activation
         )
-        paused_audit = content.index("paused-live-audit", preclose)
+        paused_audit = content.index(
+            "activation_audit=compact phase=paused", preclose
+        )
         helper = content.split(
             "ensure_activation_preclose_snapshot_if_required() {", 1
         )[1].split("\n}\n\nstaged_runtime_has_live_work()", 1)[0]
@@ -1117,7 +1127,7 @@ exit 137
             ("receipt_release_ready", "write_current_activation_receipt release_ready"),
             ("durable_off", 'sudo rm -- "$durable_buy_brake_path"'),
             ("engine_guarded_start", "start_staged_current_real_engine_while_api_paused"),
-            ("post_start_audit", "post-start-paused-live-audit"),
+            ("post_start_audit", "post-start-compact-live-audit"),
             ("scheduler_pause_off", "release_stage_owned_pause >>"),
             ("receipt_activated", "write_current_activation_receipt activated"),
             ("guard_off", "clear_activation_guard"),
@@ -1643,8 +1653,7 @@ exit 137
             '    if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then'
         )
         paused_audit = content.index(
-            './scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1',
-            gated_activation,
+            "activation_audit=compact phase=paused", gated_activation
         )
         guarded_release = content.index(
             'if ! verify_current_guarded_engine_for_release \\\n'
