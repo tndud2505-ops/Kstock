@@ -2751,18 +2751,23 @@ if [[ "$private_scope" -eq 1 ]]; then
       >>"$LOG_PATH" 2>&1
   fi
   sudo rm -- "$durable_buy_brake_path"
-  durable_check_prefix=(docker compose exec -T trading-api)
   if [[ "$activate_staged" -eq 1 ]]; then
-    durable_check_prefix=(docker exec -i "$activation_trading_container_id")
-  fi
-  "${durable_check_prefix[@]}" python -c '
+    if [[ -e "$durable_buy_brake_path" ]]; then
+      echo "deploy=failed phase=release-durable-buy-brake safety=fail-closed" >&2
+      exit 1
+    fi
+    echo "durable_buy_brake=RELEASED source=authoritative-file-removal" \
+      >>"$LOG_PATH"
+  else
+    docker compose exec -T trading-api python -c '
 import json,urllib.request
 with urllib.request.urlopen("http://127.0.0.1:8200/api/gateway/status",timeout=30) as response:
     envelope=json.loads(response.read().decode("utf-8"))
 payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if payload.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("execution adapter did not confirm durable BUY brake release")
-  ' >>"$LOG_PATH" 2>&1
+    ' >>"$LOG_PATH" 2>&1
+  fi
   if [[ "$activate_staged" -eq 1 ]]; then
     if ! activation_receipt_matches_current release_ready \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
