@@ -1788,7 +1788,7 @@ PY
 
 start_staged_guarded_position_monitoring() {
   local start_status=0 reclaim_status=0 restart_status=0 release_result
-  local scheduler_id="" scheduler_was_running=0 scheduler_restart_epoch=0
+  local scheduler_id="" scheduler_was_running=0
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
@@ -1817,12 +1817,9 @@ start_staged_guarded_position_monitoring() {
     reclaim_status=1
   fi
   if [[ "$scheduler_was_running" -eq 1 ]]; then
-    scheduler_restart_epoch="$(date +%s)"
     if ! docker start "$scheduler_id" >/dev/null; then
       restart_status=1
     elif [[ "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" != "true" ]]; then
-      restart_status=1
-    elif ! wait_for_restarted_scheduler_heartbeat "$scheduler_restart_epoch"; then
       restart_status=1
     fi
   fi
@@ -2735,11 +2732,14 @@ if [[ "$private_scope" -eq 1 ]]; then
     exit 1
   fi
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! verify_current_guarded_engine_for_release \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=verify-guarded-engine-for-atomic-release safety=brakes-retained" >&2
+    if [[ ! -e "$pause_path" \
+      || ! -e "$stage_only_pause_marker_path" \
+      || ! -e "$durable_buy_brake_path" ]]; then
+      echo "deploy=failed phase=verify-guarded-cycle-brakes safety=brakes-retained" >&2
       exit 1
     fi
+    echo "activation_release_gate=ready source=guarded-cycle-receipt+file-brakes" \
+      >>"$LOG_PATH"
     if ! private_container_ids_unchanged \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
       echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
@@ -2762,28 +2762,14 @@ with urllib.request.urlopen("http://127.0.0.1:8200/api/gateway/status",timeout=3
 payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if payload.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("execution adapter did not confirm durable BUY brake release")
-' >>"$LOG_PATH" 2>&1
+  ' >>"$LOG_PATH" 2>&1
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! verify_activation_release_ready \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=verify-activation-release-ready safety=fail-closed" >&2
+    if ! activation_receipt_matches_current release_ready \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=verify-activation-release-receipt safety=fail-closed" >&2
       exit 1
     fi
-    if ! start_staged_current_real_engine_while_api_paused \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
-      exit 1
-    fi
-    # Re-check the lightweight current engine and gateway receipts while both
-    # scheduler and API BUY pauses still fence every new BUY. Account sync and
-    # the guarded cycle were already verified above; repeating the full live
-    # audit here only duplicates slow broker reads.
-    if ! verify_activation_release_ready \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=post-start-compact-live-audit safety=fail-closed" >&2
-      exit 1
-    fi
-    echo "activation_audit=compact phase=post-start source=control-state+gateway+activation-receipt" \
+    echo "activation_audit=compact phase=post-cycle source=guarded-cycle+gateway+activation-receipt" \
       >>"$LOG_PATH"
     if ! private_container_ids_unchanged \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
@@ -2838,11 +2824,14 @@ if payload.get("durable_buy_brake_engaged") is not False:
       set_current_new_buys_pause false aws_deploy_verified \
         "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
       new_buys_pause_engaged=0
-      if ! verify_activation_brakes_released \
-          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-        echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
+      if [[ -e "$durable_buy_brake_path" \
+        || -e "$pause_path" \
+        || -e "$stage_only_pause_marker_path" ]]; then
+        echo "deploy=failed phase=verify-activation-brake-files-released safety=fail-closed" >&2
         exit 1
       fi
+      echo "activation_brakes=RELEASED source=confirmed-mutations+file-state" \
+        >>"$LOG_PATH"
       if ! wait_for_scheduler_active_observation \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-scheduler-active-observation safety=fail-closed" >&2

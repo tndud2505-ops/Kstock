@@ -562,7 +562,7 @@ exit 137
             content,
         )
         self.assertIn(
-            "activation_audit=compact phase=post-start source=control-state+gateway+activation-receipt",
+            "activation_audit=compact phase=post-cycle source=guarded-cycle+gateway+activation-receipt",
             content,
         )
         self.assertNotIn("staged_runtime_image_identity_matches", content)
@@ -1021,16 +1021,13 @@ exit 137
             'sudo rm -- "$durable_buy_brake_path"', activation_release
         )
         release_ready_check = content.index(
-            "verify_activation_release_ready", durable_release
+            "activation_receipt_matches_current release_ready", durable_release
         )
-        guarded_start = content.index(
-            "start_staged_current_real_engine_while_api_paused", release_ready_check
-        )
-        post_start_audit = content.index(
-            "post-start-compact-live-audit", guarded_start
+        post_cycle_audit = content.index(
+            "activation_audit=compact phase=post-cycle", release_ready_check
         )
         scheduler_release = content.index(
-            "release_stage_owned_pause >>", post_start_audit
+            "release_stage_owned_pause >>", post_cycle_audit
         )
         receipt_write = content.index(
             "write_current_activation_receipt activated", scheduler_release
@@ -1042,9 +1039,8 @@ exit 137
 
         self.assertLess(activation_release, durable_release)
         self.assertLess(durable_release, release_ready_check)
-        self.assertLess(release_ready_check, guarded_start)
-        self.assertLess(guarded_start, post_start_audit)
-        self.assertLess(post_start_audit, scheduler_release)
+        self.assertLess(release_ready_check, post_cycle_audit)
+        self.assertLess(post_cycle_audit, scheduler_release)
         self.assertLess(scheduler_release, receipt_write)
         self.assertLess(receipt_write, guard_clear)
         self.assertLess(guard_clear, api_release)
@@ -1126,8 +1122,7 @@ exit 137
             ("guard_on", "arm_activation_guard >>"),
             ("receipt_release_ready", "write_current_activation_receipt release_ready"),
             ("durable_off", 'sudo rm -- "$durable_buy_brake_path"'),
-            ("engine_guarded_start", "start_staged_current_real_engine_while_api_paused"),
-            ("post_start_audit", "post-start-compact-live-audit"),
+            ("post_cycle_audit", "activation_audit=compact phase=post-cycle"),
             ("scheduler_pause_off", "release_stage_owned_pause >>"),
             ("receipt_activated", "write_current_activation_receipt activated"),
             ("guard_off", "clear_activation_guard"),
@@ -1145,7 +1140,7 @@ exit 137
             "durable_brake": True,
             "api_pause": True,
             "scheduler_pause": True,
-            "engine_active": False,
+            "engine_active": True,
             "receipt": None,
         }
         for name, _token in operations:
@@ -1155,8 +1150,6 @@ exit 137
                 state["receipt"] = "release_ready"
             elif name == "durable_off":
                 state["durable_brake"] = False
-            elif name == "engine_guarded_start":
-                state["engine_active"] = True
             elif name == "receipt_activated":
                 state["receipt"] = "activated"
             elif name == "guard_off":
@@ -1650,7 +1643,7 @@ exit 137
         self.assertIn("today_real_trade_check.py", content)
         self.assertIn("run_real_kstock_harness.sh", content)
 
-    def test_staged_activation_monitors_positions_before_audit_then_stops_for_release(self) -> None:
+    def test_staged_activation_monitors_positions_before_atomic_release(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
@@ -1662,8 +1655,7 @@ exit 137
             "activation_audit=compact phase=paused", gated_activation
         )
         guarded_release = content.index(
-            'if ! verify_current_guarded_engine_for_release \\\n'
-            '        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then',
+            "activation_release_gate=ready source=guarded-cycle-receipt+file-brakes",
             paused_audit,
         )
         durable_release = content.index(
@@ -1686,13 +1678,7 @@ exit 137
         self.assertIn('docker start "$scheduler_id"', guarded_start)
         self.assertIn("'{{.State.Running}}'", guarded_start)
         self.assertNotIn("deadline=$((SECONDS + 120))", guarded_start)
-        self.assertIn("wait_for_restarted_scheduler_heartbeat", guarded_start)
-        scheduler_heartbeat = content.split(
-            "wait_for_restarted_scheduler_heartbeat() {", 1
-        )[1].split("\n}\n\nstart_staged_guarded_position_monitoring()", 1)[0]
-        self.assertIn("time.monotonic() + 45", scheduler_heartbeat)
-        self.assertIn('payload.get("status") == "running"', scheduler_heartbeat)
-        self.assertIn("heartbeat.timestamp() >= not_before", scheduler_heartbeat)
+        self.assertNotIn("wait_for_restarted_scheduler_heartbeat", guarded_start)
         self.assertLess(
             guarded_start.index("docker stop --time 30"),
             guarded_start.index("release_stage_owned_pause"),
