@@ -2475,7 +2475,9 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
         service.execution_service = _Execution()
         service.order_store = _Orders()
-        service.get_autotrade_state = lambda: service.state_store.load()
+        service.get_autotrade_state = lambda: self.fail(
+            "stop receipt must not build the heavyweight full autotrade state"
+        )
 
         result = web_shell_service.WebShellService.stop_autotrade(
             service,
@@ -2488,6 +2490,8 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["stop_requested_source"], "discord_autotrade_ops")
         self.assertEqual(result["stop_requested_reason"], "discord_stop_command")
         self.assertIsNotNone(result["stop_requested_at"])
+        self.assertFalse(result["is_engine_active"])
+        self.assertEqual(result["pending_orders_count"], 0)
 
     def test_start_autotrade_rejects_concurrent_start_request(self) -> None:
         class _Execution:

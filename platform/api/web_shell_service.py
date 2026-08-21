@@ -12176,6 +12176,22 @@ class WebShellService:
     def stop_autotrade(self, *, source: str = "api", reason: str = "manual_stop") -> dict[str, Any]:
         source = str(source or "api").strip()[:80] or "api"
         reason = str(reason or "manual_stop").strip()[:160] or "manual_stop"
+
+        def stop_receipt(payload: dict[str, Any]) -> dict[str, Any]:
+            engine_state = str(payload.get("engine_state") or "STOPPED").upper()
+            return {
+                "ok": True,
+                "message": "Autotrade stop requested.",
+                "engine_state": engine_state,
+                "is_engine_active": self._is_engine_active_state(engine_state),
+                "mode": self._normalize_autotrade_mode(payload.get("mode", "paper")),
+                "stop_requested_at": payload.get("stop_requested_at"),
+                "stop_requested_source": payload.get("stop_requested_source"),
+                "stop_requested_reason": payload.get("stop_requested_reason"),
+                "stop_warning": payload.get("stop_warning"),
+                "pending_orders_count": int(payload.get("pending_orders_count", 0) or 0),
+            }
+
         state = self.state_store.load()
         current_engine_state = str(state.get("engine_state", "STOPPED")).upper()
         if not self._is_engine_active_state(current_engine_state):
@@ -12188,7 +12204,7 @@ class WebShellService:
                     "engine_state": current_engine_state,
                 },
             )
-            return self.get_autotrade_state()
+            return stop_receipt(state)
 
         pending_orders = self.order_store.list_pending(200)
         live_pending_orders = [
@@ -12228,7 +12244,7 @@ class WebShellService:
                 "live_pending_orders_count": len(live_pending_orders),
             },
         )
-        return self.get_autotrade_state()
+        return stop_receipt(self.state_store.load())
 
     def cancel_live_working_orders(
         self,
