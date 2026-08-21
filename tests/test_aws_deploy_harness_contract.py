@@ -20,6 +20,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_guarded_deploy_cycle_skips_candidate_work_until_buy_release(self) -> None:
+        content = (ROOT / "platform" / "api" / "web_shell_service.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            "runtime_candidates = [] if guarded_deploy_monitoring_only else raw_candidates",
+            content,
+        )
+        self.assertGreaterEqual(content.count("candidates=runtime_candidates"), 2)
+        self.assertIn("for item in runtime_candidates", content)
+        self.assertIn("and not guarded_deploy_monitoring_only", content)
+
     @unittest.skipIf(os.name == "nt", "run bash syntax validation on the Linux deployment host")
     def test_deploy_harness_has_valid_bash_syntax(self) -> None:
         result = subprocess.run(

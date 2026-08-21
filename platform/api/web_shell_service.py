@@ -10868,6 +10868,7 @@ class WebShellService:
         self._set_engine_state("BUILDING_SNAPSHOT")
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
+        runtime_candidates = [] if guarded_deploy_monitoring_only else raw_candidates
         snapshot_built_at = candidate_snapshot.get("built_at")
         snapshot_scanned_at = candidate_snapshot.get("scanned_at")
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
@@ -10876,7 +10877,7 @@ class WebShellService:
         strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
         if strategy_restore.get("updated"):
             positions_before_cycle = self.position_service.list_positions()
-        context_candidates = [] if guarded_deploy_monitoring_only else raw_candidates
+        context_candidates = runtime_candidates
         context_watch_set = self._build_context_live_watch_set(
             candidates=context_candidates,
             positions=positions_before_cycle,
@@ -10897,7 +10898,7 @@ class WebShellService:
         self._set_engine_state("PRICE_WARMUP")
         price_map, price_sources, price_errors = self._collect_current_prices(
             mode=mode,
-            candidates=raw_candidates,
+            candidates=runtime_candidates,
             allow_live_prices=bool(live_price_codes),
             live_price_codes=live_price_codes,
         )
@@ -10977,7 +10978,13 @@ class WebShellService:
                 if not bool(sync_resolution["ok_for_trading"]):
                     live_sync_ok_for_trading = False
 
-        if mode == "real" and (buy_window_open or preopen_scan_refresh_due) and live_sync_ok_for_trading and not stop_requested_before_orders:
+        if (
+            mode == "real"
+            and not guarded_deploy_monitoring_only
+            and (buy_window_open or preopen_scan_refresh_due)
+            and live_sync_ok_for_trading
+            and not stop_requested_before_orders
+        ):
             cycle_scan_refresh = self._refresh_scan_during_real_cycle_if_needed(
                 candidate_snapshot=candidate_snapshot,
                 mode=mode,
@@ -10987,6 +10994,9 @@ class WebShellService:
                 self._set_engine_state("BUILDING_SNAPSHOT")
                 candidate_snapshot = self._load_candidate_snapshot(limit=100, force=True)
                 raw_candidates = list(candidate_snapshot.get("candidates") or [])
+                runtime_candidates = (
+                    [] if guarded_deploy_monitoring_only else raw_candidates
+                )
                 snapshot_built_at = candidate_snapshot.get("built_at")
                 snapshot_scanned_at = candidate_snapshot.get("scanned_at")
                 snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
@@ -10995,7 +11005,7 @@ class WebShellService:
                 strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
                 if strategy_restore.get("updated"):
                     positions_before_cycle = self.position_service.list_positions()
-                context_candidates = [] if guarded_deploy_monitoring_only else raw_candidates
+                context_candidates = runtime_candidates
                 context_watch_set = self._build_context_live_watch_set(
                     candidates=context_candidates,
                     positions=positions_before_cycle,
@@ -11016,7 +11026,7 @@ class WebShellService:
                 self._set_engine_state("PRICE_WARMUP")
                 price_map, price_sources, price_errors = self._collect_current_prices(
                     mode=mode,
-                    candidates=raw_candidates,
+                    candidates=runtime_candidates,
                     allow_live_prices=bool(live_price_codes),
                     live_price_codes=live_price_codes,
                 )
@@ -11074,7 +11084,7 @@ class WebShellService:
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional_krw=minimum_order_notional_krw,
             )
-            for item in raw_candidates
+            for item in runtime_candidates
         ]
         preclose_decision: dict[str, Any] | None = None
         if preclose_snapshot_active:
