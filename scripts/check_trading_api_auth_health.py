@@ -272,7 +272,15 @@ def main(argv: list[str] | None = None) -> int:
 
     liveness = fetch("liveness", "/health")
     gateway = fetch("gateway", "/api/gateway/status") if liveness is not None else None
-    strategy = fetch("strategy", "/api/autotrade/state") if liveness is not None else None
+    # Docker runs this probe every minute. The full state endpoint assembles
+    # candidates and quote context, so timed-out probes can keep expensive
+    # work alive and overlap the next probe during a broker cycle. The control
+    # receipt contains the engine and pending-order fields needed here.
+    strategy = (
+        fetch("strategy", "/api/autotrade/control-state")
+        if liveness is not None
+        else None
+    )
     exit_code, report, next_state, should_restart = evaluate_auth_health(
         liveness=liveness,
         gateway=gateway,

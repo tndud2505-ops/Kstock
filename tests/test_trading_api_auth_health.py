@@ -146,6 +146,14 @@ class TradingApiAuthHealthTests(unittest.TestCase):
         self.assertIn("--restart-cooldown-seconds", trading)
         self.assertIn("--max-restarts-24h", trading)
 
+    def test_probe_uses_lightweight_autotrade_control_receipt(self) -> None:
+        content = (ROOT / "scripts" / "check_trading_api_auth_health.py").read_text(
+            encoding="utf-8"
+        )
+        main_body = content.split("def main(", 1)[1]
+        self.assertIn('fetch("strategy", "/api/autotrade/control-state")', main_body)
+        self.assertNotIn('fetch("strategy", "/api/autotrade/state")', main_body)
+
 
 if __name__ == "__main__":
     unittest.main()
