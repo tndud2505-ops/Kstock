@@ -1139,7 +1139,6 @@ while time.monotonic() < deadline:
             payload.get("status") == "running"
             and 0 <= heartbeat_age <= 30
             and outside_window
-            and last_action in {"missing", "outside_start_window"}
         ):
             print("scheduler_autotrade_observation=heartbeat_outside_start_window")
             raise SystemExit(0)

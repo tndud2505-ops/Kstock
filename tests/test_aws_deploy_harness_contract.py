@@ -917,9 +917,13 @@ exit 137
         )
         self.assertIn('time.monotonic() + 45', content)
         self.assertIn('payload.get("status") == "running"', content)
-        self.assertIn(
-            'last_action in {"missing", "outside_start_window"}', content
-        )
+        heartbeat_branch = content.split(
+            'payload.get("status") == "running"', 1
+        )[1].split(
+            'print("scheduler_autotrade_observation=heartbeat_outside_start_window")',
+            1,
+        )[0]
+        self.assertNotIn("last_action in", heartbeat_branch)
         self.assertIn('KIWOM_LINUX_AUTOTRADE_START_AT', content)
         self.assertIn("0 <= heartbeat_age <= 30", content)
         scheduler_wait_body = content.split(
