@@ -1237,6 +1237,33 @@ raise SystemExit("staged activation could not confirm a stopped engine")
 PY
 }
 
+verify_current_guarded_engine_for_release() {
+  local trading_container_id="$1"
+  [[ -e "$pause_path" \
+    && -e "$stage_only_pause_marker_path" \
+    && -e "$durable_buy_brake_path" ]] || return 1
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+
+with urllib.request.urlopen(
+    "http://127.0.0.1:8200/api/autotrade/control-state", timeout=15
+) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+safe = bool(
+    state.get("is_engine_active") is True
+    and str(state.get("mode") or "").lower() == "real"
+    and state.get("new_buys_paused") is True
+    and str(state.get("last_cycle_status") or "").upper() == "OK"
+    and state.get("cycle_stalled") is not True
+)
+if not safe:
+    raise SystemExit("audited guarded engine is not safe for atomic release")
+print(json.dumps({"ok": True, "engine_state": state.get("engine_state")}))
+PY
+}
+
 verify_activation_release_ready() {
   local trading_container_id="$1"
   [[ -e "$activation_guard_path" \
@@ -1262,8 +1289,8 @@ def read(path):
 
 state = read("/api/autotrade/control-state")
 gateway = read("/api/gateway/status")
-if state.get("is_engine_active") is not False:
-    raise SystemExit("release-ready activation requires a stopped engine")
+if state.get("is_engine_active") is not True or str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("release-ready activation requires the audited real engine")
 if state.get("new_buys_paused") is not True:
     raise SystemExit("release-ready activation requires the API BUY pause")
 if gateway.get("durable_buy_brake_engaged") is not False:
@@ -2590,9 +2617,9 @@ PY
 
   # A staged activation starts from a deliberately stopped engine, but the
   # live audit requires existing positions to be actively monitored. Start
-  # the engine only after all current-session data/profile gates pass and
-  # while the scheduler pause, API BUY pause, and durable BUY brake are still
-  # engaged. It is stopped again immediately before the atomic release below.
+  # the engine only after all current-session data/profile gates pass and keep
+  # that same audited engine alive through release; the API BUY pause remains
+  # the final authority fence.
   if [[ "$activate_staged" -eq 1 ]]; then
     if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
@@ -2629,9 +2656,9 @@ if [[ "$private_scope" -eq 1 ]]; then
     exit 1
   fi
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! stop_current_autotrade_engine \
+    if ! verify_current_guarded_engine_for_release \
         "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=stop-staged-engine-for-atomic-release safety=brakes-retained" >&2
+      echo "deploy=failed phase=verify-guarded-engine-for-atomic-release safety=brakes-retained" >&2
       exit 1
     fi
     if ! private_container_ids_unchanged \

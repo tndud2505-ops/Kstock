@@ -790,7 +790,7 @@ exit 137
         )[1].split('\nfi\n\nif [[ "$private_scope"', 1)[0]
         self.assertNotIn("docker compose build", activate_body)
         self.assertNotIn("docker compose up", activate_body)
-        self.assertIn("stop_current_autotrade_engine", activate_body)
+        self.assertIn("verify_current_guarded_engine_for_release", content)
         stop_body = content.split("stop_current_autotrade_engine() {", 1)[1].split(
             "\n}", 1
         )[0]
@@ -1626,19 +1626,19 @@ exit 137
             './scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1',
             gated_activation,
         )
-        atomic_stop = content.index(
-            'if ! stop_current_autotrade_engine \\\n'
+        guarded_release = content.index(
+            'if ! verify_current_guarded_engine_for_release \\\n'
             '        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then',
             paused_audit,
         )
         durable_release = content.index(
             'sudo rm -- "$durable_buy_brake_path"',
-            atomic_stop,
+            guarded_release,
         )
 
         self.assertLess(gated_activation, paused_audit)
-        self.assertLess(paused_audit, atomic_stop)
-        self.assertLess(atomic_stop, durable_release)
+        self.assertLess(paused_audit, guarded_release)
+        self.assertLess(guarded_release, durable_release)
 
         guarded_start = content.split(
             "start_staged_guarded_position_monitoring() {", 1
