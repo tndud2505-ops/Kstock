@@ -594,8 +594,6 @@ def build_report(
         critical_failures.append("trading_scheduler_heartbeat_stale")
     if not public_api_ok:
         public_lane_findings.append("public_api_unhealthy")
-    if not trading_api_ok:
-        critical_failures.append("trading_api_unhealthy")
     if not (pipeline_ok or pipeline_running or recovery_active):
         public_lane_findings.append("pipeline_not_healthy_or_recovering")
     if not site_ok:
@@ -639,6 +637,16 @@ def build_report(
         critical_failures.append("account_auth_state_unavailable")
     elif not account_auth_ready:
         critical_failures.append("account_auth_not_ready")
+    trading_api_runtime_ok = bool(
+        trading_api_ok
+        or (
+            autotrade_state_available
+            and gateway_error is None
+            and gateway
+        )
+    )
+    if not trading_api_runtime_ok:
+        critical_failures.append("trading_api_unhealthy")
     broker_error = (
         gateway.get("last_gateway_error")
         or gateway.get("last_error")
@@ -1087,7 +1095,14 @@ def build_report(
         },
         "services": {
             "public_api": {"ok": public_api_ok, "error": public_health_error},
-            "trading_api": {"ok": trading_api_ok, "error": trading_health_error},
+            "trading_api": {
+                "ok": trading_api_runtime_ok,
+                "direct_health_ok": trading_api_ok,
+                "fallback_contract_ok": bool(
+                    not trading_api_ok and trading_api_runtime_ok
+                ),
+                "error": trading_health_error,
+            },
             "account_auth_state": {
                 "ok": account_auth_ready,
                 "source": "passive_gateway_status",

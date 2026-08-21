@@ -171,8 +171,10 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         def fetch(url: str, timeout: int):
             del timeout
             fetched_urls.append(url)
-            if url in {"http://public/health", "http://trading/health"}:
+            if url == "http://public/health":
                 return {"ok": True}
+            if url == "http://trading/health":
+                raise OSError("trading health timed out")
             if url.endswith("/api/gateway/status"):
                 return {
                     "ok": True,
@@ -247,6 +249,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertTrue(report["safety"]["audit_is_read_only"])
         self.assertTrue(report["readiness"]["ready"])
         self.assertTrue(report["readiness"]["live_order_ready"])
+        self.assertTrue(report["services"]["trading_api"]["fallback_contract_ok"])
+        self.assertFalse(report["services"]["trading_api"]["direct_health_ok"])
         self.assertTrue(
             report["scheduler"]["public_pipeline_scheduler"]["heartbeat_fresh"]
         )
