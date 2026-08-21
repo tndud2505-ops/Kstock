@@ -630,7 +630,7 @@ verify_prebuild_runtime_coherence() {
 }
 
 verify_prebuild_containers_unchanged() {
-  local index service expected_container expected_image current_container current_image health status image_tag
+  local index service expected_container expected_image current_container current_image image_tag
   if [[ "${#prebuild_pinned_services[@]}" -ne "${#prebuild_container_ids[@]}" \
     || "${#prebuild_pinned_services[@]}" -ne "${#prebuild_original_image_ids[@]}" ]]; then
     echo "Deploy refused: prebuild runtime identity metadata is incomplete." >&2
@@ -651,13 +651,8 @@ verify_prebuild_containers_unchanged() {
       return 1
     }
     current_image="$(docker inspect --format '{{.Image}}' "$current_container")"
-    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$current_container")"
-    status="$(docker inspect --format '{{.State.Status}}' "$current_container")"
-    [[ "$current_image" == "$expected_image" ]] \
-      && { prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
-        || stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; } \
-      || {
-      echo "Deploy refused: $service runtime changed or became unhealthy during the image build." >&2
+    [[ "$current_image" == "$expected_image" ]] || {
+      echo "Deploy refused: $service runtime image changed during the image build." >&2
       return 1
     }
   done

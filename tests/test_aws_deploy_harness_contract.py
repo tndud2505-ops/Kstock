@@ -186,7 +186,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("stopped private services contain mixed source revisions", content)
         self.assertGreaterEqual(
             content.count("stopped_private_prebuild_recovery_is_acceptable"),
-            5,
+            4,
         )
         self.assertLess(
             cleanup.index("restore_prebuild_service_image_refs"),
@@ -205,6 +205,11 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             build_call,
             content.index('if ! verify_prebuild_containers_unchanged >>"$LOG_PATH"'),
         )
+        postbuild_identity = content.split(
+            "verify_prebuild_containers_unchanged() {", 1
+        )[1].split("\n}\n\npin_previous_runtime_images_for_build()", 1)[0]
+        self.assertIn('current_image" == "$expected_image', postbuild_identity)
+        self.assertNotIn("prebuild_runtime_health_is_acceptable", postbuild_identity)
 
     def test_source_handoff_can_recover_only_a_known_public_scheduler_degradation(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -226,7 +231,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertGreaterEqual(
             content.count("prebuild_runtime_health_is_acceptable"),
-            4,
+            3,
         )
 
     def test_stage_build_accepts_only_fail_closed_trading_scheduler_degradation(self) -> None:
