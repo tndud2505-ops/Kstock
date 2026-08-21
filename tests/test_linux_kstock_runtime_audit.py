@@ -186,16 +186,14 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                     },
                 }
             if url.endswith("/api/strategy/health"):
+                raise OSError("strategy health timed out")
+            if url.endswith("/api/autotrade/control-state"):
                 return {
                     "ok": True,
                     "data": {
                         "engine_state": "RUNNING",
                         "mode": "real",
                         "is_engine_active": True,
-                        "readiness": {
-                            "source": "strategy_state_only",
-                            "live_ready_not_evaluated": True,
-                        },
                         "last_cycle_at": "2026-07-22T10:59:00+09:00",
                         "context_brake_enabled": True,
                         "context_feed_status": "LIVE",
@@ -271,8 +269,13 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             "live_retry_not_fenced_during_failure",
             report["critical_failures"],
         )
-        self.assertTrue(
-            report["autotrade"]["strategy_health_contract"]["live_ready_not_evaluated"]
+        self.assertEqual(
+            report["services"]["autotrade_state"]["source"],
+            "lightweight_autotrade_control_state",
+        )
+        self.assertEqual(
+            report["services"]["autotrade_state"]["strategy_health_error"],
+            "strategy health timed out",
         )
         self.assertFalse(report["trade_evidence"]["broker_fill_proven"])
         self.assertTrue(report["trade_evidence"]["order_submission_proven"])
@@ -282,6 +285,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                 "http://public/health",
                 "http://trading/health",
                 "http://trading/api/strategy/health",
+                "http://trading/api/autotrade/control-state",
                 "http://trading/api/gateway/status",
                 "https://site/data/scan-snapshot.json",
             ],

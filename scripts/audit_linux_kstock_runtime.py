@@ -457,9 +457,30 @@ def build_report(
     strategy_state_raw, strategy_state_error = _safe_fetch(
         fetch,
         f"{trading_api_base.rstrip('/')}/api/strategy/health",
-        15,
+        3,
     )
     strategy_state = strategy_state_raw if isinstance(strategy_state_raw, dict) else {}
+    strategy_state_source = "current_passive_strategy_health"
+    strategy_health_error = strategy_state_error
+    if not str(strategy_state.get("engine_state") or "").strip():
+        control_state_raw, control_state_error = _safe_fetch(
+            fetch,
+            f"{trading_api_base.rstrip('/')}/api/autotrade/control-state",
+            5,
+        )
+        control_state = (
+            control_state_raw if isinstance(control_state_raw, dict) else {}
+        )
+        if str(control_state.get("engine_state") or "").strip():
+            strategy_state = control_state
+            strategy_state_error = None
+            strategy_state_source = "lightweight_autotrade_control_state"
+        elif control_state_error:
+            strategy_state_error = "; ".join(
+                value
+                for value in (strategy_state_error, control_state_error)
+                if value
+            ) or None
     persisted_autotrade = _read_json(project_root / "cache" / "autotrade_state.json") or {}
     autotrade = dict(persisted_autotrade)
     autotrade.update(strategy_state)
@@ -1039,9 +1060,10 @@ def build_report(
             },
             "autotrade_state": {
                 "ok": autotrade_state_available,
-                "source": "current_passive_strategy_health",
+                "source": strategy_state_source,
                 "persisted_state_used_for_diagnostics": bool(persisted_autotrade),
                 "error": strategy_state_error,
+                "strategy_health_error": strategy_health_error,
                 "direct_state_endpoint_probed": False,
                 "last_start_failure": last_start_failure,
                 "last_direct_endpoint_failure": last_state_endpoint_failure,

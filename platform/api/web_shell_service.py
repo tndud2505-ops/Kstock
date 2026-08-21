@@ -12673,6 +12673,8 @@ class WebShellService:
             "engine_state": engine_state,
             "is_engine_active": self._is_engine_active_state(engine_state),
             "mode": self._normalize_autotrade_mode(state.get("mode", "paper")),
+            "context_brake_enabled": self._context_brake_enabled_from_state(state),
+            "context_feed_status": state.get("context_feed_status"),
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_at": state.get("last_cycle_at"),
             "cycle_stalled": bool(stall.get("stalled")),
