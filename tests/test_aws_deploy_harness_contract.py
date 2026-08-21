@@ -229,6 +229,27 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             4,
         )
 
+    def test_stage_build_accepts_only_fail_closed_trading_scheduler_degradation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        body = content.split(
+            "degraded_staged_trading_scheduler_is_safe() {", 1
+        )[1].split("\n}", 1)[0]
+
+        self.assertIn('"$stage_only" -eq 1', body)
+        self.assertIn('"$service" == "trading-scheduler"', body)
+        self.assertIn('"$health" == "unhealthy"', body)
+        self.assertIn("pause_owned_by_stage_only", body)
+        self.assertIn('! -L "$durable_buy_brake_path"', body)
+        self.assertIn('"$trading_container")" == "healthy"', body)
+        self.assertIn('state.get("engine_state")', body)
+        self.assertIn('state.get("new_buys_paused") is True', body)
+        self.assertIn(
+            'degraded_staged_trading_scheduler_is_safe "$service" "$container" "$health"',
+            content,
+        )
+
     @unittest.skipIf(os.name == "nt", "fault injection requires Bash")
     def test_image_tag_restore_fault_injection_keeps_recovery_marker(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

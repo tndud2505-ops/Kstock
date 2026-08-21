@@ -406,10 +406,38 @@ raise SystemExit(0 if safe else 1)
 PY
 }
 
+degraded_staged_trading_scheduler_is_safe() {
+  local service="$1" container="$2" health="$3" trading_container
+  [[ "$stage_only" -eq 1 \
+    && "$service" == "trading-scheduler" \
+    && "$health" == "unhealthy" ]] || return 1
+  pause_owned_by_stage_only || return 1
+  [[ -f "$durable_buy_brake_path" && ! -L "$durable_buy_brake_path" ]] || return 1
+  trading_container="$(compose_service_container_id trading-api || true)"
+  [[ -n "$trading_container" \
+    && "$(docker inspect --format '{{.State.Status}}' "$trading_container")" == "running" \
+    && "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$trading_container")" == "healthy" ]] \
+    || return 1
+  docker exec -i "$trading_container" python - <<'PY'
+import json
+from pathlib import Path
+
+state = json.loads(
+    Path("/app/cache/autotrade_state.json").read_text(encoding="utf-8-sig")
+)
+safe = bool(
+    str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("new_buys_paused") is True
+)
+raise SystemExit(0 if safe else 1)
+PY
+}
+
 prebuild_runtime_health_is_acceptable() {
   local service="$1" container="$2" health="$3"
   [[ "$health" == "healthy" ]] \
-    || degraded_public_scheduler_is_safe "$service" "$container" "$health"
+    || degraded_public_scheduler_is_safe "$service" "$container" "$health" \
+    || degraded_staged_trading_scheduler_is_safe "$service" "$container" "$health"
 }
 
 stopped_private_prebuild_recovery_is_acceptable() {
