@@ -808,6 +808,13 @@ exit 137
         self.assertIn("today_real_trade_check.py", activate_body)
         self.assertIn("--json", activate_body)
         self.assertIn("account_prepare_report_ready", activate_body)
+        account_ready = content.split("account_prepare_report_ready() {", 1)[1].split(
+            "\n}\n\nstop_current_autotrade_engine()", 1
+        )[0]
+        self.assertIn("auth_queries_ready", account_ready)
+        self.assertIn('cash.get("status") == "ok"', account_ready)
+        self.assertIn('open_orders.get("status") in {"ok", "empty"}', account_ready)
+        self.assertIn("auth_pipeline_fallback", account_ready)
         self.assertNotIn('grep -q -- "- OK account_prepare:"', activate_body)
         self.assertIn("activate-staged-provenance-missing", activate_body)
         self.assertIn(

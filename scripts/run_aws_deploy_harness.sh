@@ -1152,7 +1152,16 @@ auth_ready = bool(
     and auth.get("financial_snapshot_ready") is True
     and str(auth.get("resolved_account_no") or "").strip()
 )
-if not (prepare_ready and auth_ready):
+pipeline = auth.get("account_pipeline") if isinstance(auth.get("account_pipeline"), dict) else {}
+cash = pipeline.get("cash_query") if isinstance(pipeline.get("cash_query"), dict) else {}
+holdings = pipeline.get("holdings_query") if isinstance(pipeline.get("holdings_query"), dict) else {}
+open_orders = pipeline.get("open_orders_query") if isinstance(pipeline.get("open_orders_query"), dict) else {}
+auth_queries_ready = bool(
+    cash.get("status") == "ok"
+    and holdings.get("status") in {"ok", "empty"}
+    and open_orders.get("status") in {"ok", "empty"}
+)
+if not (auth_ready and (prepare_ready or auth_queries_ready)):
     reason = (
         prepare.get("last_error")
         or auth.get("last_error")
@@ -1161,7 +1170,8 @@ if not (prepare_ready and auth_ready):
     )
     print(f"account_prepare_ready=false reason={reason}", file=sys.stderr)
     raise SystemExit(1)
-print("account_prepare_ready=true")
+source = "prepare" if prepare_ready else "auth_pipeline_fallback"
+print(f"account_prepare_ready=true source={source}")
 PY
 }
 
