@@ -1772,6 +1772,14 @@ exit 137
         )[0]
         self.assertNotIn('rm -f -- "$pause_path"', rollback_body)
         self.assertIn("ensure_guarded_position_monitoring()", content)
+        guarded_python = content.split(
+            "ensure_guarded_position_monitoring() {\n"
+            "  docker compose exec -T trading-api python - <<'PY'\n",
+            1,
+        )[1].split("\nPY\n}", 1)[0]
+        compile(guarded_python, "ensure_guarded_position_monitoring", "exec")
+        self.assertIn("from zoneinfo import ZoneInfo", guarded_python)
+        self.assertIn("time as clock_time", guarded_python)
         self.assertIn(
             '"http://127.0.0.1:8200/api/autotrade/start"',
             content,

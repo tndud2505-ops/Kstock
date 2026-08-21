@@ -378,8 +378,7 @@ degraded_public_scheduler_is_safe() {
   python3 - "$PROJECT_ROOT/tmp/linux_orchestrator.last.json" <<'PY'
 import json
 import sys
-from datetime import datetime, time as clock_time, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timezone
 from pathlib import Path
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -1629,7 +1628,8 @@ ensure_guarded_position_monitoring() {
 import json
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, time as clock_time, timezone
+from zoneinfo import ZoneInfo
 
 
 def read_json(url, body=None):
