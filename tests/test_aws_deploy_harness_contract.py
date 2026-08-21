@@ -782,6 +782,18 @@ exit 137
         self.assertNotIn("docker compose build", activate_body)
         self.assertNotIn("docker compose up", activate_body)
         self.assertIn("stop_current_autotrade_engine", activate_body)
+        stop_body = content.split("stop_current_autotrade_engine() {", 1)[1].split(
+            "\n}", 1
+        )[0]
+        self.assertIn(
+            'timeout = 90 if path == "/api/autotrade/state" else 30',
+            stop_body,
+        )
+        self.assertIn('state.get("is_engine_active") is False', stop_body)
+        self.assertLess(
+            stop_body.index('state.get("is_engine_active") is False'),
+            stop_body.index('state.get("is_engine_active") is True'),
+        )
         self.assertIn("verify_stage_only_runtime 1", activate_body)
         self.assertIn("today_real_trade_check.py", activate_body)
         self.assertIn("--json", activate_body)
@@ -819,7 +831,7 @@ exit 137
         final_start = content.split(
             "start_current_real_engine_while_api_paused() {", 1
         )[1].split("\n}", 1)[0]
-        self.assertIn("timeout=240 if body is not None else 60", final_start)
+        self.assertIn("timeout=240 if body is not None else 90", final_start)
         self.assertIn("wait_for_scheduler_active_observation()", content)
         self.assertIn(
             'scheduler_autotrade_observation=outside_start_window', content

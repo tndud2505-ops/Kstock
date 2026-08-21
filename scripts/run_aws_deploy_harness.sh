@@ -1021,7 +1021,8 @@ import json
 import urllib.request
 
 def read(url):
-    with urllib.request.urlopen(url, timeout=30) as response:
+    timeout = 90 if url.endswith("/api/autotrade/state") else 30
+    with urllib.request.urlopen(url, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -1049,7 +1050,8 @@ import json
 import urllib.request
 
 def read(url):
-    with urllib.request.urlopen(url, timeout=30) as response:
+    timeout = 90 if url.endswith("/api/autotrade/state") else 30
+    with urllib.request.urlopen(url, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -1183,12 +1185,18 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(call, timeout=30) as response:
+    timeout = 90 if path == "/api/autotrade/state" else 30
+    with urllib.request.urlopen(call, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
 state = request("/api/autotrade/state")
+if state.get("is_engine_active") is False and str(
+    state.get("engine_state") or ""
+).upper() == "STOPPED":
+    print(json.dumps({"ok": True, "engine_state": "STOPPED"}))
+    raise SystemExit(0)
 if state.get("is_engine_active") is True:
     request(
         "/api/autotrade/stop",
@@ -1225,7 +1233,11 @@ import urllib.request
 
 
 def read(path):
-    with urllib.request.urlopen("http://127.0.0.1:8200" + path, timeout=30) as response:
+    timeout = 90 if path == "/api/autotrade/state" else 30
+    with urllib.request.urlopen(
+        "http://127.0.0.1:8200" + path,
+        timeout=timeout,
+    ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
@@ -1266,7 +1278,7 @@ def request(path, body=None):
         # A guarded real start performs account and position reconciliation.
         # The 1,984-symbol runtime can exceed 90 seconds on a cold API process,
         # while BUY remains blocked by the API pause throughout the request.
-        timeout=240 if body is not None else 60,
+        timeout=240 if body is not None else 90,
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
@@ -1709,7 +1721,7 @@ import urllib.request
 
 
 with urllib.request.urlopen(
-    "http://127.0.0.1:8200/api/autotrade/state", timeout=60
+    "http://127.0.0.1:8200/api/autotrade/state", timeout=90
 ) as response:
     envelope = json.loads(response.read().decode("utf-8"))
 state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
