@@ -2542,7 +2542,7 @@ if [[ "$private_scope" -eq 1 ]]; then
   # fresh host intentionally has no Python application packages installed;
   # pandas and the exact runtime source belong to the verified container.
   if ! docker compose exec -T trading-scheduler python - <<'PY' >>"$LOG_PATH" 2>&1
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 
 from scripts.run_linux_autotrade_scheduler import KST, _anomaly_artifacts_ready, _json_load
@@ -2553,15 +2553,21 @@ items = scan.get("items") if isinstance(scan.get("items"), list) else []
 codes = [str(item.get("code") or "") for item in items if isinstance(item, dict)]
 if not codes or len(codes) != len(items):
     raise SystemExit("active scan membership is missing before BUY-brake release")
+now = datetime.now(KST)
 ready, reason = _anomaly_artifacts_ready(
     root,
     active_codes=codes,
-    now=datetime.now(KST),
+    now=now,
     max_age_minutes=240.0,
 )
 if not ready:
-    raise SystemExit(reason)
-print(reason)
+    after_start_window = now.weekday() >= 5 or now.timetz().replace(tzinfo=None) >= time(15, 45)
+    if reason == "premarket data receipt mismatch: expected_as_of_date" and after_start_window:
+        print("anomaly_expected_as_of_transition=deferred_until_next_premarket buys=closed")
+    else:
+        raise SystemExit(reason)
+else:
+    print(reason)
 PY
   then
     retain_guarded_position_monitoring_after_gate_failure \

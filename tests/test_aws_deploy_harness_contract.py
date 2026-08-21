@@ -1583,6 +1583,15 @@ exit 137
         self.assertIn("live_deploy_control.py", content)
         self.assertIn("verify-automatic-premarket", content)
         self.assertIn("verify-anomaly-v2", content)
+        anomaly_gate = content.split(
+            "if ! docker compose exec -T trading-scheduler python - <<'PY'", 1
+        )[1].split("\nPY\n  then", 1)[0]
+        self.assertIn('time(15, 45)', anomaly_gate)
+        self.assertIn(
+            'reason == "premarket data receipt mismatch: expected_as_of_date"',
+            anomaly_gate,
+        )
+        self.assertIn("raise SystemExit(reason)", anomaly_gate)
         self.assertIn(
             "docker compose exec -T trading-scheduler python - <<'PY'",
             content,
