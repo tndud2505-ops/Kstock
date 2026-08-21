@@ -2872,6 +2872,7 @@ class WebShellService:
         self._autotrade_summary_cache_limit: int | None = None
         self._autotrade_summary_cache_expires_at: float = 0.0
         self._start_scan_refresh_lock = threading.Lock()
+        self._candidate_snapshot_lock = threading.Lock()
         self._engine_start_lock = threading.Lock()
         self._runtime_profile_lock = threading.Lock()
         # Runtime risk/execution settings live in memory and must be restored
@@ -4097,6 +4098,14 @@ class WebShellService:
         return _PRECLOSE_SNAPSHOT_PATH if preclose_mode else DEFAULT_SNAPSHOT_PATH
 
     def _load_candidate_snapshot(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
+        candidate_snapshot_lock = getattr(self, "_candidate_snapshot_lock", None)
+        if candidate_snapshot_lock is None:
+            candidate_snapshot_lock = threading.Lock()
+            self._candidate_snapshot_lock = candidate_snapshot_lock
+        with candidate_snapshot_lock:
+            return self._load_candidate_snapshot_unlocked(limit=limit, force=force)
+
+    def _load_candidate_snapshot_unlocked(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
         state = self.state_store.load()
         runtime_context = self._runtime_context_for_consumers(state)
         shortterm_profile = runtime_context["shortterm_profile"]
@@ -4117,12 +4126,20 @@ class WebShellService:
         scanned_at = meta.get("scanned_at")
         signal_counts = meta.get("signal_counts") if isinstance(meta.get("signal_counts"), dict) else {}
         bullish_available = max(0, int(signal_counts.get("BULLISH_CANDIDATE", 0) or 0))
-        source_snapshot = load_snapshot_json(snapshot_path)
-        source_rows = list(getattr(source_snapshot, "items", []) or [])
-        source_universe_codes = [
-            _normalize_symbol_code(getattr(row, "code", ""))
-            for row in source_rows
-        ]
+        meta_universe_codes = meta.get("universe_codes")
+        legacy_source_rows: list[Any] = []
+        if isinstance(meta_universe_codes, list):
+            source_universe_codes = [
+                _normalize_symbol_code(code)
+                for code in meta_universe_codes
+            ]
+        else:
+            source_snapshot = load_snapshot_json(snapshot_path)
+            legacy_source_rows = list(getattr(source_snapshot, "items", []) or [])
+            source_universe_codes = [
+                _normalize_symbol_code(getattr(row, "code", ""))
+                for row in legacy_source_rows
+            ]
         try:
             active_universe_codes = sorted(
                 {_normalize_symbol_code(code) for code in load_tradable_core_codes()}
@@ -4142,14 +4159,20 @@ class WebShellService:
             if sorted_source_universe_codes
             else None
         )
-        source_rows_match_scan_time = bool(
-            source_rows
-            and scanned_at
-            and all(str(getattr(row, "scanned_at", "") or "") == str(scanned_at) for row in source_rows)
+        source_rows_match_scan_time = (
+            bool(meta.get("rows_match_scanned_at"))
+            if "rows_match_scanned_at" in meta
+            else bool(
+                legacy_source_rows
+                and scanned_at
+                and all(
+                    str(getattr(row, "scanned_at", "") or "") == str(scanned_at)
+                    for row in legacy_source_rows
+                )
+            )
         )
         source_scan_complete = bool(
-            source_snapshot is not None
-            and source_codes_valid
+            source_codes_valid
             and active_universe_codes
             and sorted_source_universe_codes == active_universe_codes
             and int(meta.get("total_items") or 0) == len(sorted_source_universe_codes)
