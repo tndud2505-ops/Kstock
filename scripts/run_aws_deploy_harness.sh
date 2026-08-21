@@ -1658,9 +1658,35 @@ raise SystemExit("guarded real engine did not complete a current position-monito
 PY
 }
 
+wait_for_restarted_scheduler_heartbeat() {
+  local not_before_epoch="$1"
+  python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" "$not_before_epoch" <<'PY'
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+import time
+
+path = Path(sys.argv[1])
+not_before = float(sys.argv[2]) - 2.0
+deadline = time.monotonic() + 45
+while time.monotonic() < deadline:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+        if payload.get("status") == "running" and heartbeat.timestamp() >= not_before:
+            print(f"scheduler_restart_heartbeat={heartbeat.isoformat()}")
+            raise SystemExit(0)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        pass
+    time.sleep(1)
+raise SystemExit("restarted trading scheduler did not publish a fresh heartbeat within 45 seconds")
+PY
+}
+
 start_staged_guarded_position_monitoring() {
   local start_status=0 reclaim_status=0 restart_status=0 release_result
-  local scheduler_id="" scheduler_was_running=0
+  local scheduler_id="" scheduler_was_running=0 scheduler_restart_epoch=0
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
@@ -1689,9 +1715,12 @@ start_staged_guarded_position_monitoring() {
     reclaim_status=1
   fi
   if [[ "$scheduler_was_running" -eq 1 ]]; then
+    scheduler_restart_epoch="$(date +%s)"
     if ! docker start "$scheduler_id" >/dev/null; then
       restart_status=1
     elif [[ "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" != "true" ]]; then
+      restart_status=1
+    elif ! wait_for_restarted_scheduler_heartbeat "$scheduler_restart_epoch"; then
       restart_status=1
     fi
   fi

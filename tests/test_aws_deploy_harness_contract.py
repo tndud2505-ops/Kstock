@@ -1636,6 +1636,13 @@ exit 137
         self.assertIn('docker start "$scheduler_id"', guarded_start)
         self.assertIn("'{{.State.Running}}'", guarded_start)
         self.assertNotIn("deadline=$((SECONDS + 120))", guarded_start)
+        self.assertIn("wait_for_restarted_scheduler_heartbeat", guarded_start)
+        scheduler_heartbeat = content.split(
+            "wait_for_restarted_scheduler_heartbeat() {", 1
+        )[1].split("\n}\n\nstart_staged_guarded_position_monitoring()", 1)[0]
+        self.assertIn("time.monotonic() + 45", scheduler_heartbeat)
+        self.assertIn('payload.get("status") == "running"', scheduler_heartbeat)
+        self.assertIn("heartbeat.timestamp() >= not_before", scheduler_heartbeat)
         self.assertLess(
             guarded_start.index("docker stop --time 30"),
             guarded_start.index("release_stage_owned_pause"),
