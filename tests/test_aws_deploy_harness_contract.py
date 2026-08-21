@@ -1786,7 +1786,7 @@ exit 137
         self.assertIn("fresh_limit_seconds = 300 if continuous_market else 1800", content)
         self.assertIn("0 <= last_cycle_age <= fresh_limit_seconds", content)
         self.assertIn("cycle_is_current", content)
-        self.assertIn("current position-monitoring cycle within 300 seconds", content)
+        self.assertIn("current position-monitoring cycle within 420 seconds", content)
         self.assertLess(
             content.index("ensure_guarded_position_monitoring >>"),
             content.index("verify-anomaly-v2"),

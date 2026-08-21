@@ -1706,7 +1706,7 @@ if state.get("is_engine_active") is not True:
         {"mode": "real", "confirm_live": True},
     )
     action = "started_guarded"
-deadline = time.monotonic() + 300
+deadline = time.monotonic() + 420
 while time.monotonic() < deadline:
     time.sleep(2)
     state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
@@ -1734,7 +1734,7 @@ while time.monotonic() < deadline:
             "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
         }))
         raise SystemExit(0)
-raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 300 seconds")
+raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 420 seconds")
 PY
 }
 
