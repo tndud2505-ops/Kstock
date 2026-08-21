@@ -10817,6 +10817,13 @@ class WebShellService:
         gateway_max_order_qty = execution_limits.get("max_buy_qty")
         gateway_max_order_value = execution_limits.get("max_buy_notional")
         state_new_buys_paused, state_new_buy_block_reason = self._new_buys_paused_context(state)
+        guarded_deploy_monitoring_only = bool(
+            mode == "real"
+            and state_new_buys_paused
+            and str(state.get("new_buys_paused_updated_by") or "")
+            == "aws_deploy_harness"
+            and str(state_new_buy_block_reason or "").startswith("aws_")
+        )
         runtime_consumers_ready = (
             self._runtime_parameter_consumers_current(state)
         )
@@ -10869,13 +10876,17 @@ class WebShellService:
         strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
         if strategy_restore.get("updated"):
             positions_before_cycle = self.position_service.list_positions()
+        context_candidates = [] if guarded_deploy_monitoring_only else raw_candidates
         context_watch_set = self._build_context_live_watch_set(
-            candidates=raw_candidates,
+            candidates=context_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
         )
         live_price_codes = list(context_watch_set.get("codes") or [])
-        if str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday":
+        if (
+            not guarded_deploy_monitoring_only
+            and str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday"
+        ):
             for code in _select_preclose_rerank_universe_codes(raw_candidates):
                 if code not in live_price_codes:
                     live_price_codes.append(code)
@@ -10901,7 +10912,7 @@ class WebShellService:
             allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
         )
         live_group_context = self._build_live_group_context(
-            candidates=raw_candidates,
+            candidates=context_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
             watch_set=context_watch_set,
@@ -10984,13 +10995,17 @@ class WebShellService:
                 strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
                 if strategy_restore.get("updated"):
                     positions_before_cycle = self.position_service.list_positions()
+                context_candidates = [] if guarded_deploy_monitoring_only else raw_candidates
                 context_watch_set = self._build_context_live_watch_set(
-                    candidates=raw_candidates,
+                    candidates=context_candidates,
                     positions=positions_before_cycle,
                     pending_orders=pending_orders_for_cycle,
                 )
                 live_price_codes = list(context_watch_set.get("codes") or [])
-                if str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday":
+                if (
+                    not guarded_deploy_monitoring_only
+                    and str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday"
+                ):
                     for code in _select_preclose_rerank_universe_codes(raw_candidates):
                         if code not in live_price_codes:
                             live_price_codes.append(code)
@@ -11016,7 +11031,7 @@ class WebShellService:
                     allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
                 )
                 live_group_context = self._build_live_group_context(
-                    candidates=raw_candidates,
+                    candidates=context_candidates,
                     positions=positions_before_cycle,
                     pending_orders=pending_orders_for_cycle,
                     watch_set=context_watch_set,
