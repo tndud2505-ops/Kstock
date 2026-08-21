@@ -2018,7 +2018,7 @@ rollback_private_runtime() {
       fi
       if [[ "$stage_only" -eq 0 ]]; then
         docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 --json \
+        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 60 --json \
         >"$backup_path/rollback-account-prepare.log" 2>&1 || true
       if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
         rollback_failures+=("rollback_account_auth")
@@ -2272,7 +2272,7 @@ if [[ "$activate_staged" -eq 1 ]]; then
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
   docker exec -i "$activation_trading_container_id" \
     python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 30 --json \
+    --base-url http://127.0.0.1:8200 --timeout 60 --json \
     >"$prepare_log" 2>&1 || true
   if ! account_prepare_report_ready "$prepare_log"; then
     retain_guarded_position_monitoring_after_gate_failure \
@@ -2386,7 +2386,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
     docker compose exec -T trading-api \
       python scripts/today_real_trade_check.py \
-      --base-url http://127.0.0.1:8200 --timeout 30 --json \
+      --base-url http://127.0.0.1:8200 --timeout 60 --json \
       >"$prepare_log" 2>&1 || true
     if ! account_prepare_report_ready "$prepare_log"; then
       echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
