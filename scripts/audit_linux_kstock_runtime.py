@@ -33,6 +33,15 @@ _KNOWN_AUTOTRADE_ENGINE_STATES = {
     "PAUSED",
     "ERROR",
 }
+_ACTIVE_AUTOTRADE_ENGINE_STATES = {
+    "INIT_DATA_LOADING",
+    "ACCOUNT_SYNCING",
+    "BUILDING_SNAPSHOT",
+    "PRICE_WARMUP",
+    "READY",
+    "RUNNING",
+    "PAUSED",
+}
 
 _EXECUTION_CRITICAL_PREFIXES = (
     "common/",
@@ -462,6 +471,7 @@ def build_report(
     strategy_state = strategy_state_raw if isinstance(strategy_state_raw, dict) else {}
     strategy_state_source = "current_passive_strategy_health"
     strategy_health_error = strategy_state_error
+    control_state_error = None
     if not str(strategy_state.get("engine_state") or "").strip():
         control_state_raw, control_state_error = _safe_fetch(
             fetch,
@@ -482,6 +492,36 @@ def build_report(
                 if value
             ) or None
     persisted_autotrade = _read_json(project_root / "cache" / "autotrade_state.json") or {}
+    if not str(strategy_state.get("engine_state") or "").strip():
+        persisted_engine_state = str(
+            persisted_autotrade.get("engine_state") or ""
+        ).upper()
+        persisted_cycle_age = _age_minutes(
+            persisted_autotrade.get("last_cycle_at"), current
+        )
+        persisted_control_fresh = bool(
+            trading_scheduler_liveness["running"]
+            and str(persisted_autotrade.get("mode") or "").lower() == "real"
+            and persisted_engine_state in _ACTIVE_AUTOTRADE_ENGINE_STATES
+            and str(persisted_autotrade.get("last_cycle_status") or "").upper()
+            == "OK"
+            and persisted_cycle_age is not None
+            and persisted_cycle_age <= 5.0
+        )
+        if persisted_control_fresh:
+            strategy_state = dict(persisted_autotrade)
+            strategy_state.update(
+                {
+                    "engine_state": persisted_engine_state,
+                    "is_engine_active": True,
+                    "cycle_stalled": False,
+                    "context_brake_enabled": (
+                        persisted_autotrade.get("context_brake_enabled") is not False
+                    ),
+                }
+            )
+            strategy_state_error = None
+            strategy_state_source = "fresh_persisted_autotrade_state"
     autotrade = dict(persisted_autotrade)
     autotrade.update(strategy_state)
     gateway_raw, gateway_error = _safe_fetch(
@@ -1064,6 +1104,7 @@ def build_report(
                 "persisted_state_used_for_diagnostics": bool(persisted_autotrade),
                 "error": strategy_state_error,
                 "strategy_health_error": strategy_health_error,
+                "control_state_error": control_state_error,
                 "direct_state_endpoint_probed": False,
                 "last_start_failure": last_start_failure,
                 "last_direct_endpoint_failure": last_state_endpoint_failure,

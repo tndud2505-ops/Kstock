@@ -126,6 +126,11 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         (root / "cache" / "autotrade_state.json").write_text(
             json.dumps(
                 {
+                    "engine_state": "READY",
+                    "mode": "real",
+                    "last_cycle_at": "2026-07-22T10:59:00+09:00",
+                    "last_cycle_status": "OK",
+                    "context_feed_status": "LIVE",
                     "candidate_score_weights_applied_at": "2026-07-22T08:39:00+09:00",
                     "last_candidate_weight_optimization_status": "ok",
                     "last_live_sync_status": "ok",
@@ -188,21 +193,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             if url.endswith("/api/strategy/health"):
                 raise OSError("strategy health timed out")
             if url.endswith("/api/autotrade/control-state"):
-                return {
-                    "ok": True,
-                    "data": {
-                        "engine_state": "RUNNING",
-                        "mode": "real",
-                        "is_engine_active": True,
-                        "last_cycle_at": "2026-07-22T10:59:00+09:00",
-                        "context_brake_enabled": True,
-                        "context_feed_status": "LIVE",
-                        "candidate_snapshot": {
-                            "scanned_at": "2026-07-22T10:55:00+09:00",
-                            "source_kind": "default",
-                        },
-                    },
-                }
+                raise OSError("control state timed out")
             if url.endswith("/api/longterm/state"):
                 return {
                     "ok": True,
@@ -251,7 +242,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(report["verdict"], "ok")
         self.assertEqual(report["pipeline"]["latest"]["completed_stages"], ["public_deploy"])
-        self.assertEqual(report["autotrade"]["engine_state"], "RUNNING")
+        self.assertEqual(report["autotrade"]["engine_state"], "READY")
         self.assertEqual(report["public_site"]["row_count"], 1)
         self.assertTrue(report["safety"]["audit_is_read_only"])
         self.assertTrue(report["readiness"]["ready"])
@@ -271,11 +262,15 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         )
         self.assertEqual(
             report["services"]["autotrade_state"]["source"],
-            "lightweight_autotrade_control_state",
+            "fresh_persisted_autotrade_state",
         )
         self.assertEqual(
             report["services"]["autotrade_state"]["strategy_health_error"],
             "strategy health timed out",
+        )
+        self.assertEqual(
+            report["services"]["autotrade_state"]["control_state_error"],
+            "control state timed out",
         )
         self.assertFalse(report["trade_evidence"]["broker_fill_proven"])
         self.assertTrue(report["trade_evidence"]["order_submission_proven"])
