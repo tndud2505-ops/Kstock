@@ -1006,13 +1006,36 @@ clear_activation_guard() {
   activation_guard_armed=0
 }
 
+activation_scheduler_window_status() {
+  python3 - <<'PY'
+from datetime import datetime, time
+import os
+from zoneinfo import ZoneInfo
+
+
+def parse_clock(name, default):
+    raw = str(os.environ.get(name, default)).strip()
+    hour, minute = raw.split(":", 1)
+    return time(int(hour), int(minute))
+
+
+now = datetime.now(ZoneInfo("Asia/Seoul"))
+start = parse_clock("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40")
+end = parse_clock("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45")
+inside = now.weekday() < 5 and start <= now.time().replace(tzinfo=None) <= end
+print("open" if inside else "closed")
+PY
+}
+
 verify_activation_brakes_released() {
-  local trading_id="$1"
+  local trading_id="$1" window_status
   [[ ! -e "$durable_buy_brake_path" \
     && ! -e "$pause_path" \
     && ! -e "$stage_only_pause_marker_path" ]] || return 1
-  docker exec -i "$trading_id" python - <<'PY'
+  window_status="$(activation_scheduler_window_status)" || return 1
+  docker exec -i "$trading_id" python - "$window_status" <<'PY'
 import json
+import sys
 import urllib.request
 
 def read(url):
@@ -1022,10 +1045,17 @@ def read(url):
 
 state = read("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read("http://127.0.0.1:8200/api/gateway/status")
-if state.get("is_engine_active") is not True:
-    raise SystemExit("activation receipt exists but the real engine is not active")
 if str(state.get("mode") or "").lower() != "real":
     raise SystemExit("activation receipt exists but the engine is not in real mode")
+if sys.argv[1] == "open":
+    if state.get("is_engine_active") is not True:
+        raise SystemExit("activation receipt exists but the real engine is not active")
+elif not (
+    state.get("is_engine_active") is False
+    and str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("cycle_stalled") is not True
+):
+    raise SystemExit("after-hours activation did not leave a clean stopped engine")
 if state.get("new_buys_paused") is not False:
     raise SystemExit("activation receipt exists but API BUY pause is still engaged")
 if gateway.get("durable_buy_brake_engaged") is not False:
@@ -1034,13 +1064,15 @@ PY
 }
 
 activation_can_resume_final_api_release() {
-  local trading_id="$1"
+  local trading_id="$1" window_status
   [[ ! -e "$activation_guard_path" \
     && ! -e "$durable_buy_brake_path" \
     && ! -e "$pause_path" \
     && ! -e "$stage_only_pause_marker_path" ]] || return 1
-  docker exec -i "$trading_id" python - <<'PY'
+  window_status="$(activation_scheduler_window_status)" || return 1
+  docker exec -i "$trading_id" python - "$window_status" <<'PY'
 import json
+import sys
 import urllib.request
 
 def read(url):
@@ -1051,10 +1083,17 @@ def read(url):
 
 state = read("http://127.0.0.1:8200/api/autotrade/state")
 gateway = read("http://127.0.0.1:8200/api/gateway/status")
-if state.get("is_engine_active") is not True:
-    raise SystemExit("interrupted activation cannot resume without an active engine")
 if str(state.get("mode") or "").lower() != "real":
     raise SystemExit("interrupted activation cannot resume outside real mode")
+if sys.argv[1] == "open":
+    if state.get("is_engine_active") is not True:
+        raise SystemExit("interrupted activation cannot resume without an active engine")
+elif not (
+    state.get("is_engine_active") is False
+    and str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("cycle_stalled") is not True
+):
+    raise SystemExit("interrupted after-hours activation is not cleanly stopped")
 if state.get("new_buys_paused") is not True:
     raise SystemExit("interrupted activation is not fenced by the final API BUY pause")
 if gateway.get("durable_buy_brake_engaged") is not False:
@@ -2755,6 +2794,24 @@ if [[ "$private_scope" -eq 1 ]]; then
     fi
     echo "activation_release_gate=ready source=guarded-cycle-receipt+file-brakes" \
       >>"$LOG_PATH"
+    if ! activation_window_status="$(activation_scheduler_window_status)"; then
+      echo "deploy=failed phase=resolve-activation-scheduler-window safety=brakes-retained" >&2
+      exit 1
+    fi
+    if [[ "$activation_window_status" == "closed" ]]; then
+      # The guarded cycle has already reconciled held positions. Leaving the
+      # engine alive after the scheduler window starts another quote warmup
+      # that cannot trade, can stall on closed-market quotes, and can race the
+      # final API BUY-pause mutation. Monday's scheduler heartbeat remains the
+      # authority that starts the next live engine.
+      if ! stop_current_autotrade_engine \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        echo "deploy=failed phase=stop-afterhours-guarded-engine safety=brakes-retained" >&2
+        exit 1
+      fi
+      echo "activation_afterhours_engine=STOPPED source=completed-guarded-cycle" \
+        >>"$LOG_PATH"
+    fi
     if ! private_container_ids_unchanged \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
       echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2

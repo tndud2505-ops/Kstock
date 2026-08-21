@@ -877,6 +877,25 @@ exit 137
         self.assertIn('Path("/app/cache/autotrade_state.json")', final_start)
         self.assertIn("except TimeoutError:", final_start)
         self.assertIn("wait_for_scheduler_active_observation()", content)
+        self.assertIn("activation_scheduler_window_status()", content)
+        self.assertIn(
+            'activation_afterhours_engine=STOPPED source=completed-guarded-cycle',
+            content,
+        )
+        release_gate = content.index("activation_release_gate=ready")
+        afterhours_stop = content.index(
+            'if [[ "$activation_window_status" == "closed" ]]', release_gate
+        )
+        self.assertLess(
+            content.index("stop_current_autotrade_engine", afterhours_stop),
+            content.index("arm_activation_guard", afterhours_stop),
+        )
+        released_verifier = content.split(
+            "verify_activation_brakes_released() {", 1
+        )[1].split("\n}\n\nactivation_can_resume_final_api_release()", 1)[0]
+        self.assertIn('sys.argv[1] == "open"', released_verifier)
+        self.assertIn('state.get("is_engine_active") is False', released_verifier)
+        self.assertIn('state.get("cycle_stalled") is not True', released_verifier)
         self.assertIn(
             'scheduler_autotrade_observation=outside_start_window', content
         )
