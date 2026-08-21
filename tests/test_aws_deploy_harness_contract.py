@@ -1626,6 +1626,12 @@ exit 137
         self.assertIn('release_result="$(release_stage_owned_pause)"', guarded_start)
         self.assertIn("ensure_guarded_position_monitoring", guarded_start)
         self.assertIn("claim_stage_only_pause", guarded_start)
+        self.assertIn("docker stop --time 30", guarded_start)
+        self.assertIn('docker start "$scheduler_id"', guarded_start)
+        self.assertLess(
+            guarded_start.index("docker stop --time 30"),
+            guarded_start.index("release_stage_owned_pause"),
+        )
         self.assertLess(
             guarded_start.index("release_stage_owned_pause"),
             guarded_start.index("ensure_guarded_position_monitoring"),
@@ -1633,6 +1639,10 @@ exit 137
         self.assertLess(
             guarded_start.index("ensure_guarded_position_monitoring"),
             guarded_start.index("claim_stage_only_pause"),
+        )
+        self.assertLess(
+            guarded_start.index("claim_stage_only_pause"),
+            guarded_start.index('docker start "$scheduler_id"'),
         )
 
     def test_execution_authority_is_independent_of_public_research_policy(self) -> None:

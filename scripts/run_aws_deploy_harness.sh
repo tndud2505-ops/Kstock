@@ -1657,10 +1657,18 @@ PY
 }
 
 start_staged_guarded_position_monitoring() {
-  local start_status=0 reclaim_status=0 release_result
+  local start_status=0 reclaim_status=0 restart_status=0 release_result
+  local scheduler_id="" scheduler_was_running=0 deadline health
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
+  fi
+
+  scheduler_id="$(docker compose ps -q trading-scheduler)"
+  if [[ -n "$scheduler_id" \
+    && "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" == "true" ]]; then
+    docker stop --time 30 "$scheduler_id" >/dev/null || return 1
+    scheduler_was_running=1
   fi
 
   # The pause file stops both scheduler-driven starts and the API start used
@@ -1669,10 +1677,8 @@ start_staged_guarded_position_monitoring() {
   release_result="$(release_stage_owned_pause)"
   if [[ "$release_result" != "scheduler_pause=stage-only-released" ]]; then
     echo "$release_result" >&2
-    return 1
-  fi
-
-  if ensure_guarded_position_monitoring; then
+    start_status=1
+  elif ensure_guarded_position_monitoring; then
     start_status=0
   else
     start_status=$?
@@ -1680,9 +1686,27 @@ start_staged_guarded_position_monitoring() {
   if ! claim_stage_only_pause || ! pause_owned_by_stage_only; then
     reclaim_status=1
   fi
+  if [[ "$scheduler_was_running" -eq 1 ]]; then
+    if ! docker start "$scheduler_id" >/dev/null; then
+      restart_status=1
+    else
+      deadline=$((SECONDS + 120))
+      health="starting"
+      while (( SECONDS < deadline )); do
+        health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$scheduler_id")"
+        [[ "$health" == "healthy" ]] && break
+        sleep 2
+      done
+      [[ "$health" == "healthy" ]] || restart_status=1
+    fi
+  fi
   if [[ "$reclaim_status" -ne 0 ]]; then
     engage_file_brake "$pause_path"
     echo "failed to restore the stage-owned scheduler pause" >&2
+    return 1
+  fi
+  if [[ "$restart_status" -ne 0 ]]; then
+    echo "failed to restore the staged trading scheduler after guarded start" >&2
     return 1
   fi
   return "$start_status"
