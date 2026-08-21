@@ -1841,8 +1841,9 @@ PY
 }
 
 start_staged_guarded_position_monitoring() {
+  local stop_afterhours="${1:-0}"
   local start_status=0 reclaim_status=0 restart_status=0 release_result
-  local scheduler_id="" scheduler_was_running=0
+  local scheduler_id="" scheduler_was_running=0 trading_id="" window_status=""
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
@@ -1866,6 +1867,19 @@ start_staged_guarded_position_monitoring() {
     start_status=0
   else
     start_status=$?
+  fi
+  if [[ "$start_status" -eq 0 && "$stop_afterhours" -eq 1 ]]; then
+    if ! window_status="$(activation_scheduler_window_status)"; then
+      start_status=1
+    elif [[ "$window_status" == "closed" ]]; then
+      trading_id="$(docker compose ps -q trading-api)"
+      if [[ -z "$trading_id" ]] \
+        || ! stop_current_autotrade_engine "$trading_id"; then
+        start_status=1
+      else
+        echo "activation_afterhours_engine=STOPPED source=immediate-guarded-cycle-completion"
+      fi
+    fi
   fi
   if ! claim_stage_only_pause || ! pause_owned_by_stage_only; then
     reclaim_status=1
@@ -2746,7 +2760,7 @@ PY
   # that same audited engine alive through release; the API BUY pause remains
   # the final authority fence.
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+    if ! start_staged_guarded_position_monitoring 1 >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
       exit 1
     fi

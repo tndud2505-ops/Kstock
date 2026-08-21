@@ -882,6 +882,18 @@ exit 137
             'activation_afterhours_engine=STOPPED source=completed-guarded-cycle',
             content,
         )
+        guarded_start = content.split(
+            "start_staged_guarded_position_monitoring() {", 1
+        )[1].split("\n}\n\nensure_activation_preclose_snapshot_if_required()", 1)[0]
+        self.assertIn('stop_afterhours="${1:-0}"', guarded_start)
+        self.assertIn("stop_current_autotrade_engine", guarded_start)
+        self.assertIn(
+            "activation_afterhours_engine=STOPPED source=immediate-guarded-cycle-completion",
+            guarded_start,
+        )
+        self.assertIn(
+            "start_staged_guarded_position_monitoring 1", content
+        )
         release_gate = content.index("activation_release_gate=ready")
         afterhours_stop = content.index(
             'if [[ "$activation_window_status" == "closed" ]]', release_gate
@@ -1093,7 +1105,7 @@ exit 137
             encoding="utf-8"
         )
         activation = content.index(
-            "if ! start_staged_guarded_position_monitoring >>"
+            "if ! start_staged_guarded_position_monitoring 1 >>"
         )
         preclose = content.index(
             "ensure_activation_preclose_snapshot_if_required", activation
@@ -1677,7 +1689,7 @@ exit 137
         )
         gated_activation = content.index(
             'if [[ "$activate_staged" -eq 1 ]]; then\n'
-            '    if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then'
+            '    if ! start_staged_guarded_position_monitoring 1 >>"$LOG_PATH" 2>&1; then'
         )
         paused_audit = content.index(
             "activation_audit=compact phase=paused", gated_activation
