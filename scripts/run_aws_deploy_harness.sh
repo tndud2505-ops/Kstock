@@ -1520,7 +1520,7 @@ def read_json(url):
 
 expected_commit = sys.argv[1]
 require_inactive = sys.argv[2] == "1"
-state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read_json("http://127.0.0.1:8200/api/gateway/status")
 if require_inactive and state.get("is_engine_active") is not False:
     raise SystemExit("stage-only verification failed: engine inactivity was not confirmed")
@@ -1610,7 +1610,7 @@ def count_value(*values):
     return max(counts or [0])
 
 
-state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read_json("http://127.0.0.1:8200/api/gateway/status")
 if gateway.get("durable_buy_brake_engaged") is not True:
     raise SystemExit("refusing engine start without the durable BUY brake")
@@ -1627,7 +1627,7 @@ if state.get("is_engine_active") is not True:
 deadline = time.monotonic() + 300
 while time.monotonic() < deadline:
     time.sleep(2)
-    state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+    state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
     last_cycle_raw = str(state.get("last_cycle_at") or "").replace("Z", "+00:00")
     try:
         last_cycle_at = datetime.fromisoformat(last_cycle_raw)

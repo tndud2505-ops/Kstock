@@ -12647,6 +12647,30 @@ class WebShellService:
             },
         }
 
+    def get_autotrade_control_state(self) -> dict[str, Any]:
+        """Return persisted engine-control state without broker or candidate reads."""
+        state = self.state_store.load()
+        engine_state = str(state.get("engine_state") or "STOPPED").upper()
+        paused, pause_reason = self._new_buys_paused_context(state)
+        stall = _autotrade_cycle_stall_context(state)
+        return {
+            "generated_at": _now_iso(),
+            "engine_state": engine_state,
+            "is_engine_active": self._is_engine_active_state(engine_state),
+            "mode": self._normalize_autotrade_mode(state.get("mode", "paper")),
+            "last_cycle_status": state.get("last_cycle_status"),
+            "last_cycle_at": state.get("last_cycle_at"),
+            "cycle_stalled": bool(stall.get("stalled")),
+            "cycle_stalled_reason": stall.get("reason"),
+            "new_buys_paused": paused,
+            "sell_only": paused,
+            "new_buys_paused_reason": pause_reason or None,
+            "live_positions_count": int(state.get("live_positions_count", 0) or 0),
+            "positions_open": int(state.get("live_positions_count", 0) or 0),
+            "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),
+            "working_live_orders_count": int(state.get("live_open_orders_count", 0) or 0),
+        }
+
     def get_autotrade_state(self) -> dict[str, Any]:
         state = self.state_store.load()
         positions = self.position_service.list_positions()
