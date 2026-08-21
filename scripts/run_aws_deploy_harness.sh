@@ -1660,7 +1660,7 @@ PY
 
 start_staged_guarded_position_monitoring() {
   local start_status=0 reclaim_status=0 restart_status=0 release_result
-  local scheduler_id="" scheduler_was_running=0 deadline health
+  local scheduler_id="" scheduler_was_running=0
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
@@ -1691,15 +1691,8 @@ start_staged_guarded_position_monitoring() {
   if [[ "$scheduler_was_running" -eq 1 ]]; then
     if ! docker start "$scheduler_id" >/dev/null; then
       restart_status=1
-    else
-      deadline=$((SECONDS + 120))
-      health="starting"
-      while (( SECONDS < deadline )); do
-        health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$scheduler_id")"
-        [[ "$health" == "healthy" ]] && break
-        sleep 2
-      done
-      [[ "$health" == "healthy" ]] || restart_status=1
+    elif [[ "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" != "true" ]]; then
+      restart_status=1
     fi
   fi
   if [[ "$reclaim_status" -ne 0 ]]; then

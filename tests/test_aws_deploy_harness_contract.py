@@ -1634,6 +1634,8 @@ exit 137
         self.assertIn("claim_stage_only_pause", guarded_start)
         self.assertIn("docker stop --time 30", guarded_start)
         self.assertIn('docker start "$scheduler_id"', guarded_start)
+        self.assertIn("'{{.State.Running}}'", guarded_start)
+        self.assertNotIn("deadline=$((SECONDS + 120))", guarded_start)
         self.assertLess(
             guarded_start.index("docker stop --time 30"),
             guarded_start.index("release_stage_owned_pause"),
