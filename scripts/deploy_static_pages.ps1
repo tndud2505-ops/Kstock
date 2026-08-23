@@ -65,17 +65,45 @@ $stockDetailLimit = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOC
 $chartPeriod = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CHART_PERIOD" -DefaultValue "120")
 $minScanRows = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "0")
 $refreshSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS" -DefaultValue "0"
+$validationProfile = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_VALIDATION_PROFILE" -DefaultValue "auto"
 
 if ($deploymentMode -notin @("preview", "production")) {
     throw "KIWOM_PUBLIC_PAGES_DEPLOYMENT_MODE must be preview or production."
 }
+if ($validationProfile -notin @("auto", "ui-fast", "full")) {
+    throw "KIWOM_PUBLIC_PAGES_VALIDATION_PROFILE must be auto, ui-fast, or full."
+}
 if ($refreshSnapshots -and (Test-Truthy $refreshSnapshots)) {
     Write-Warning "Ignoring KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS for static-only deploy; existing public JSON will be used."
 }
+if ($CommitDirty.IsPresent) {
+    throw "-CommitDirty is no longer supported. Commit the public data and build from a clean worktree."
+}
 
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
+$buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 if (-not (Test-Path -LiteralPath $deployScript -PathType Leaf)) {
     throw "deploy_public_pages_bundle.ps1 was not found: $deployScript"
+}
+if (-not (Test-Path -LiteralPath $buildScript -PathType Leaf)) {
+    throw "build_public_pages_bundle.ps1 was not found: $buildScript"
+}
+
+$buildArgs = @{
+    ProjectRoot = $ProjectRoot
+    PublicApiBase = $apiBase
+    DeploymentMode = $deploymentMode
+    BuildProfile = "release"
+    ValidationProfile = $validationProfile
+    StaticOnly = $true
+    StockDetailLimit = $stockDetailLimit
+    ChartPeriod = $chartPeriod
+    MinScanRows = $minScanRows
+}
+& $buildScript @buildArgs
+$buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($buildExitCode -ne 0) {
+    throw "Static Pages release build failed. exit_code=$buildExitCode"
 }
 
 $deployArgs = @{
@@ -91,15 +119,13 @@ $deployArgs = @{
     StockDetailLimit = $stockDetailLimit
     ChartPeriod = $chartPeriod
     MinScanRows = $minScanRows
+    ValidationProfile = $validationProfile
 }
 if ($branch) {
     $deployArgs.Branch = $branch
 }
 if ($compatibilityDate) {
     $deployArgs.CompatibilityDate = $compatibilityDate
-}
-if ($CommitDirty.IsPresent) {
-    $deployArgs.CommitDirty = $true
 }
 if ($CreateProjectIfMissing.IsPresent) {
     $deployArgs.CreateProjectIfMissing = $true
@@ -108,7 +134,7 @@ if ($DryRun.IsPresent) {
     $deployArgs.DryRun = $true
 }
 
-Write-Host "Static Pages deploy: public-web/dist will be rebuilt from existing public JSON."
+Write-Host "Static Pages deploy: one release build was sealed from existing public JSON."
 Write-Host "Runtime API checks: skipped because this is a static-only deployment."
 & $deployScript @deployArgs
 $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }

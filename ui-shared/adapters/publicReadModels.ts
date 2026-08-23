@@ -194,6 +194,7 @@ export function normalizePublicSignalRows(rows: SignalRowLike[] | null | undefin
     rs_value: row.rs_value ?? null,
     leader_code: row.leader_code ?? null,
     leader_name: row.leader_name ?? null,
+    leader_rs_value: row.leader_rs_value ?? null,
     is_laggard_candidate: row.is_laggard_candidate ?? null,
     gap20: row.gap20 ?? null,
     gap60: row.gap60 ?? null,

@@ -4,6 +4,7 @@ export type PublicRsScoreSettings = {
   panelOpen: boolean;
   gapWeight: number;
   similarityWeight: number;
+  scoreMax: number;
 };
 
 export type RsScoreComponents = {
@@ -19,6 +20,7 @@ export const DEFAULT_RS_SCORE_SETTINGS: PublicRsScoreSettings = {
   panelOpen: false,
   gapWeight: 70,
   similarityWeight: 30,
+  scoreMax: 100,
 };
 
 function finiteNumber(value: unknown, fallback: number | null = null) {
@@ -40,22 +42,34 @@ function normalizedSimilarity(value: number | null | undefined) {
   return Math.abs(numeric) > 1 ? numeric / 100 : numeric;
 }
 
-export function normalizeRsScoreSettings(value: Partial<PublicRsScoreSettings> | null | undefined): PublicRsScoreSettings {
+export function normalizeRsScoreSettings(
+  value: Partial<PublicRsScoreSettings> | null | undefined,
+  fallback: PublicRsScoreSettings = DEFAULT_RS_SCORE_SETTINGS,
+): PublicRsScoreSettings {
   return {
     panelOpen: Boolean(value?.panelOpen),
-    gapWeight: clampRsWeight(finiteNumber(value?.gapWeight, DEFAULT_RS_SCORE_SETTINGS.gapWeight)!),
-    similarityWeight: clampRsWeight(finiteNumber(value?.similarityWeight, DEFAULT_RS_SCORE_SETTINGS.similarityWeight)!),
+    gapWeight: clampRsWeight(finiteNumber(value?.gapWeight, fallback.gapWeight)!),
+    similarityWeight: clampRsWeight(finiteNumber(value?.similarityWeight, fallback.similarityWeight)!),
+    scoreMax: clampRsWeight(finiteNumber(value?.scoreMax, fallback.scoreMax)!),
   };
 }
 
-export function readSharedRsScoreSettings(): PublicRsScoreSettings {
-  if (typeof window === "undefined") return DEFAULT_RS_SCORE_SETTINGS;
+export function readSharedRsScoreSettings(
+  fallback: PublicRsScoreSettings = DEFAULT_RS_SCORE_SETTINGS,
+): PublicRsScoreSettings {
+  const normalizedFallback = normalizeRsScoreSettings(fallback);
+  if (typeof window === "undefined") return normalizedFallback;
   try {
     const raw = window.localStorage.getItem(RS_SCORE_STORAGE_KEY);
-    if (!raw) return DEFAULT_RS_SCORE_SETTINGS;
-    return normalizeRsScoreSettings(JSON.parse(raw));
+    if (!raw) return normalizedFallback;
+    const stored = JSON.parse(raw) as Partial<PublicRsScoreSettings>;
+    return normalizeRsScoreSettings({
+      ...stored,
+      // score_max is deployment-owned, not a browser-adjustable preference.
+      scoreMax: normalizedFallback.scoreMax,
+    }, normalizedFallback);
   } catch {
-    return DEFAULT_RS_SCORE_SETTINGS;
+    return normalizedFallback;
   }
 }
 
@@ -76,7 +90,8 @@ export function computeRsScoreFromComponents(
   const gapWeight = normalizedSettings.gapWeight;
   const similarityWeight = normalizedSettings.similarityWeight;
   const totalWeight = gapWeight + similarityWeight;
-  if (totalWeight <= 0) return 0;
+  const scoreMax = normalizedSettings.scoreMax;
+  if (totalWeight <= 0 || scoreMax <= 0) return 0;
 
   const rsGap = Math.max(0, finiteNumber(components.rsGap, 0)!);
   const gapComponent = clampRsWeight(rsGap);
@@ -84,7 +99,8 @@ export function computeRsScoreFromComponents(
   const similarity = normalizedSimilarity(components.similarity);
   const similarityComponent = similarity === null ? 0 : clampRsWeight(similarity * 100);
 
-  return roundScore((gapComponent * gapWeight + similarityComponent * similarityWeight) / totalWeight);
+  const rawScore = (gapComponent * gapWeight + similarityComponent * similarityWeight) / totalWeight;
+  return roundScore(clampRsWeight(rawScore, 0, scoreMax));
 }
 
 export function buildRsDisplayScoreMap(

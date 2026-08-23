@@ -29,12 +29,12 @@ import {
 } from "@shared/utils/scannerFilterHelp";
 import {
   buildRsDisplayScoreMap,
-  readSharedRsScoreSettings,
-  writeSharedRsScoreSettings,
-  RS_SCORE_STORAGE_KEY,
-  normalizeRsScoreSettings,
 } from "@shared/utils/rsScoreSettings";
 import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
+import {
+  PUBLIC_PARAMETER_SETTINGS_EVENT,
+  readPublicParameterSettings,
+} from "@shared/utils/publicParameterSettings";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 import type { FilterMeta, SignalRow, WatchlistSignalItem } from "../../types/scan";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
@@ -273,7 +273,9 @@ export function ScanPage() {
   const [helpMenu, setHelpMenu] = useState<ScannerHelpContextMenuState | null>(null);
   const [activeHelpTopic, setActiveHelpTopic] = useState<ScannerFilterHelpTopicId | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
+  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(
+    () => readPublicParameterSettings().rs,
+  );
   const userId = "default";
 
   const snapshotQuery = useQuery({ queryKey: ["scan", "snapshot"], queryFn: fetchSnapshotMeta });
@@ -311,20 +313,15 @@ export function ScanPage() {
   );
 
   useEffect(() => {
-    writeSharedRsScoreSettings(rsSettings);
-  }, [rsSettings]);
-
-  useEffect(() => {
-    const syncRsSettings = (event: StorageEvent) => {
-      if (event.key !== RS_SCORE_STORAGE_KEY || !event.newValue) return;
-      try {
-        setRsSettings(normalizeRsScoreSettings(JSON.parse(event.newValue)));
-      } catch {
-        setRsSettings(readSharedRsScoreSettings());
-      }
+    const syncRsSettings = () => {
+      setRsSettings(readPublicParameterSettings().rs);
     };
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncRsSettings);
     window.addEventListener("storage", syncRsSettings);
-    return () => window.removeEventListener("storage", syncRsSettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncRsSettings);
+      window.removeEventListener("storage", syncRsSettings);
+    };
   }, []);
 
   const watchlistMutation = useMutation({

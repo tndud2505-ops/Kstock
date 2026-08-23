@@ -109,8 +109,8 @@ type, read the listed docs, then inspect only the relevant code paths.
   development server on `127.0.0.1:5174/`.
 - `scripts/run_kstock_site_harness.ps1` and
   `start_kstock_site_harness.bat`: canonical user-facing `사이트` entrypoint.
-  They rebuild the current `public-web` workspace as a deployable static
-  bundle, validate it, and serve the undeployed preview at
+  They run one sealed release build, apply the selected browser profile, and
+  serve the undeployed preview at
   `127.0.0.1:4175/` without publishing to Cloudflare.
 - `start_public_pages_login.bat`: root BAT for the Cloudflare Wrangler login
   flow used by the public Pages deploy path.
@@ -420,8 +420,8 @@ Likely code:
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
 - `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
   the Cloudflare Pages static deployment handoff
-- `scripts/deploy_public_pages_bundle.ps1` for the build-plus-deploy wrapper
-  around `wrangler pages deploy`, including a `-DryRun` verification path
+- `scripts/deploy_public_pages_bundle.ps1` for verifying and uploading the
+  already sealed `dist` without rebuilding, including a `-DryRun` path
 - `scripts/deploy_static_pages.ps1` for the offline/static-only one-command
   path: rebuild `public-web/dist` from existing validated public JSON and deploy
   Pages without starting the AWS/Linux factory or runtime API
@@ -429,8 +429,9 @@ Likely code:
   visibility checks before a real deploy
 - `scripts/ensure_public_pages_project.ps1` for Pages-project ensure/create
   flow after Wrangler auth is ready
-- `scripts/deploy_public_pages_bundle.ps1` also derives current git metadata
-  and can precheck public API health/CORS before `wrangler pages deploy`
+- `scripts/deploy_public_pages_bundle.ps1` also checks clean remote-main
+  identity, receipt/hash parity, and optional public API health/CORS before
+  `wrangler pages deploy`
 - `public_pages.deploy.env.example`,
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` for the final login + env-driven Pages

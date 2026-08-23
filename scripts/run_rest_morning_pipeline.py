@@ -364,6 +364,7 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
     else:
         tradable_core_count = current_tradable_core_count()
     minimum_return_coverage = max(1, tradable_core_count - 10)
+    minimum_public_stock_coverage = max(1, (tradable_core_count * 9 + 9) // 10)
     stages = [
         PipelineStage(
             "rest_daily_core",
@@ -464,7 +465,11 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                 "-ChartPeriod",
                 "120",
                 "-MinScanRows",
-                str(tradable_core_count),
+                str(minimum_public_stock_coverage),
+                "-MinimumCoverageRatio",
+                "0.90",
+                "-ValidationProfile",
+                "full",
             ),
             root,
             common_timeout,
@@ -501,8 +506,9 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                     "-ChartPeriod",
                     "120",
                     "-MinScanRows",
-                    str(tradable_core_count),
-                    "-CommitDirty",
+                    str(minimum_public_stock_coverage),
+                    "-ValidationProfile",
+                    "full",
                 ),
                 root,
                 common_timeout,

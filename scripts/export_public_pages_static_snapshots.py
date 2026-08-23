@@ -33,7 +33,17 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from domains.recommendation.scoring_logic_domain import build_reason, compute_total_score  # noqa: E402
-from scripts.verify_public_data_quality import QualityError, validate_public_data  # noqa: E402
+from scripts.public_partial_release_policy import (  # noqa: E402
+    DEFAULT_MINIMUM_COVERAGE_RATIO,
+    assess_partial_release,
+)
+from scripts.verify_public_data_quality import (  # noqa: E402
+    QualityError,
+    _parse_timestamp,
+    _validate_chart,
+    _validate_detail,
+    validate_public_data,
+)
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
 
@@ -932,15 +942,15 @@ def _build_candidate_weight_policy(
         tuple(weights[field] for field in ("rs", "pattern", "quality"))
         for weights in expected_grid
     }
-    evaluated: list[dict[str, Any]] = []
-    seen_keys: set[tuple[float, float, float]] = set()
-    timing_payload = payload.get("timing")
-    timing_recorded = isinstance(timing_payload, dict)
     if (
         expected_universe_codes is not None
         and meta.get("membership_fingerprint") != _membership_fingerprint(expected_universe_codes)
     ):
         raise RuntimeError("candidate weight grid membership fingerprint does not match scanner codes")
+    evaluated: list[dict[str, Any]] = []
+    seen_keys: set[tuple[float, float, float]] = set()
+    timing_payload = payload.get("timing")
+    timing_recorded = isinstance(timing_payload, dict)
     metric_fields = (
         "cumulative_return_pct",
         "max_drawdown_pct",
@@ -1332,6 +1342,7 @@ def export_bundle(
     max_workers: int,
     progress_every: int,
     allow_in_place_fallback: bool,
+    minimum_coverage_ratio: float = DEFAULT_MINIMUM_COVERAGE_RATIO,
     simulation_replay_loader: Callable[[], Any] | None = None,
     weight_grid_loader: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
@@ -1551,6 +1562,7 @@ def export_bundle(
             raise RuntimeError("public simulation summary metadata is missing")
         if not isinstance(simulation_source_meta, dict):
             raise RuntimeError("public simulation source metadata is missing")
+        simulation_metadata_warnings: list[dict[str, str]] = []
         for field in (
             "base_id",
             "membership_fingerprint",
@@ -1580,10 +1592,8 @@ def export_bundle(
                 simulation_summary_meta["anomaly_history_row_count"]
             ),
         )
-        if stock_detail_limit < len(rows):
-            raise RuntimeError(
-                f"stock detail limit cannot cover the common universe: limit={stock_detail_limit} rows={len(rows)}"
-            )
+        if stock_detail_limit < 1:
+            stock_detail_limit = len(rows)
         checkpoint_fingerprint = _stock_export_checkpoint_fingerprint(
             scan=scan,
             longterm_summary_path=staging / "longterm-summary.json",
@@ -1615,62 +1625,88 @@ def export_bundle(
             },
         )
 
+        scanner_time = _parse_timestamp(
+            (scan.get("snapshot") or {}).get("scanned_at"),
+            "scan.snapshot.scanned_at",
+        )
+        scanner_date = scanner_time.astimezone(_KST).date()
+
         def export_stock(index: int, row: Any) -> tuple[int, dict[str, Any]]:
             code = str(row.get("code") or "").strip() if isinstance(row, dict) else ""
             if not code.isdigit() or len(code) != 6:
                 raise RuntimeError(f"invalid scanner code at row {index}: {code!r}")
-            checkpoint_export = _reuse_checkpoint_stock_files(
-                checkpoint=checkpoint_source,
-                staging=staging,
-                code=code,
-            )
-            if checkpoint_export is not None:
-                return index, checkpoint_export
-            detail = _reuse_existing_public_detail(data_root / "stocks" / f"{code}.json", row)
-            detail_source = "reused_existing"
-            if detail is None:
-                api_detail = _fetch_json(api_base, f"/api/stocks/{code}", timeout)
-                detail = {**api_detail, **row} if isinstance(api_detail, dict) else dict(row)
-                detail_source = "api_refreshed"
-            chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
             detail_path = staging / "stocks" / f"{code}.json"
             chart_path = staging / "stocks" / f"{code}-chart.json"
-            _json_write(detail_path, detail)
-            _json_write(chart_path, chart)
-            detail_descriptor = _artifact_descriptor(
-                detail_path,
-                public_path=f"data/stocks/{code}.json",
-            )
-            chart_descriptor = _artifact_descriptor(
-                chart_path,
-                public_path=f"data/stocks/{code}-chart.json",
-            )
-            return index, {
-                "code": code,
-                "detail": detail_descriptor["path"],
-                "detail_bytes": detail_descriptor["bytes"],
-                "detail_sha256": detail_descriptor["sha256"],
-                "chart": chart_descriptor["path"],
-                "chart_bytes": chart_descriptor["bytes"],
-                "chart_sha256": chart_descriptor["sha256"],
-                "_detail_source": detail_source,
-            }
+            try:
+                checkpoint_export = _reuse_checkpoint_stock_files(
+                    checkpoint=checkpoint_source,
+                    staging=staging,
+                    code=code,
+                )
+                if checkpoint_export is not None:
+                    return index, checkpoint_export
+                detail = _reuse_existing_public_detail(data_root / "stocks" / f"{code}.json", row)
+                detail_source = "reused_existing"
+                if detail is None:
+                    api_detail = _fetch_json(api_base, f"/api/stocks/{code}", timeout)
+                    detail = {**api_detail, **row} if isinstance(api_detail, dict) else dict(row)
+                    detail_source = "api_refreshed"
+                chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
+                _json_write(detail_path, detail)
+                _json_write(chart_path, chart)
+                detail_descriptor = _artifact_descriptor(
+                    detail_path,
+                    public_path=f"data/stocks/{code}.json",
+                )
+                chart_descriptor = _artifact_descriptor(
+                    chart_path,
+                    public_path=f"data/stocks/{code}-chart.json",
+                )
+                return index, {
+                    "code": code,
+                    "detail": detail_descriptor["path"],
+                    "detail_bytes": detail_descriptor["bytes"],
+                    "detail_sha256": detail_descriptor["sha256"],
+                    "chart": chart_descriptor["path"],
+                    "chart_bytes": chart_descriptor["bytes"],
+                    "chart_sha256": chart_descriptor["sha256"],
+                    "_detail_source": detail_source,
+                }
+            except Exception:
+                detail_path.unlink(missing_ok=True)
+                chart_path.unlink(missing_ok=True)
+                raise
 
         stock_exports: list[dict[str, Any] | None] = [None] * len(rows)
         worker_count = max(1, min(int(max_workers), len(rows)))
         progress_interval = max(1, int(progress_every))
         completed_count = 0
         failed_count = 0
+        rejected_stocks: list[dict[str, str]] = []
         with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="static-export") as executor:
-            futures = [executor.submit(export_stock, index, row) for index, row in enumerate(rows, start=1)]
+            futures = {
+                executor.submit(export_stock, index, row): (
+                    index,
+                    str(row.get("code") or "").strip() if isinstance(row, dict) else "",
+                )
+                for index, row in enumerate(rows, start=1)
+            }
             for future in as_completed(futures):
+                index, failed_code = futures[future]
                 try:
                     index, export = future.result()
-                except Exception:
+                except Exception as exc:
                     failed_count += 1
-                    raise
-                stock_exports[index - 1] = export
-                completed_count += 1
+                    rejected_stocks.append(
+                        {
+                            "code": failed_code,
+                            "reason": f"{type(exc).__name__}: {str(exc)[:400]}",
+                        }
+                    )
+                    export = None
+                if export is not None:
+                    stock_exports[index - 1] = export
+                    completed_count += 1
                 if completed_count % progress_interval == 0 or completed_count == len(rows):
                     print(
                         json.dumps(
@@ -1681,15 +1717,20 @@ def export_bundle(
                                 "total": len(rows),
                                 "completed": completed_count,
                                 "failed": failed_count,
-                                "last_code": export["code"],
+                                "last_code": export["code"] if export is not None else failed_code,
                             },
                             ensure_ascii=False,
                         ),
                         flush=True,
                     )
-        if any(export is None for export in stock_exports):
-            raise RuntimeError("static stock export completed with missing results")
         stock_exports = [export for export in stock_exports if export is not None]
+        partial_release = assess_partial_release(
+            [str(row.get("code") or "").strip() for row in rows],
+            [str(export["code"]) for export in stock_exports],
+            rejected=rejected_stocks,
+            minimum_coverage_ratio=minimum_coverage_ratio,
+        )
+        release_report = partial_release.to_manifest(include_codes=False)
         reused_detail_count = sum(1 for export in stock_exports if export.pop("_detail_source", None) == "reused_existing")
         api_detail_count = len(stock_exports) - reused_detail_count
 
@@ -1764,7 +1805,7 @@ def export_bundle(
             "total_stock_count": len(stock_exports),
             "successful_detail_count": len(stock_exports),
             "chart_count": len(stock_exports),
-            "warning_count": 0,
+            "warning_count": partial_release.rejected_count + len(simulation_metadata_warnings),
             "api_base": "local-public-api",
             "mode": "public-api-export",
             "deployment_mode": deployment_mode,
@@ -1785,18 +1826,22 @@ def export_bundle(
             "exports": exported,
             "longterm_summary_metrics": longterm_metrics,
             "stock_exports": stock_exports,
-            "warnings": [],
+            "warnings": [*simulation_metadata_warnings, *partial_release.rejected],
+            "partial_release": release_report,
             "preserved_files": [],
             "deployment_contract": {
                 "version": 2,
                 "common_universe_id": "public_scan_common_equity_v1",
                 "common_universe_count": len(rows),
                 "expected_stock_count": len(rows),
-                "expected_stock_count_mode": "exact",
+                "expected_stock_count_mode": "coverage",
                 "max_stock_count": expected_stock_count,
                 "min_scan_rows": min_scan_rows,
                 "stock_detail_limit": len(rows),
-                "allow_partial_stock_details": False,
+                "allow_partial_stock_details": True,
+                "minimum_stock_coverage_ratio": minimum_coverage_ratio,
+                "accepted_stock_count": len(stock_exports),
+                "rejected_stock_count": partial_release.rejected_count,
                 "scanner_max_age_hours": 72,
                 "longterm_max_age_days": 7,
                 "anomaly_max_age_hours": 96,
@@ -1806,7 +1851,7 @@ def export_bundle(
                 "chart_count": len(stock_exports),
                 "generated_at": generated_at,
                 "data_as_of": data_as_of,
-                "warning_count": 0,
+                "warning_count": partial_release.rejected_count + len(simulation_metadata_warnings),
                 "simulation_policy": {
                     "window": "1m",
                     "display_performance_window": "1m",
@@ -1869,6 +1914,7 @@ def export_bundle(
             strict_freshness=True,
             expected_longterm_count=expected_longterm_count,
             min_longterm_return_coverage=max(1, expected_longterm_count - 10),
+            minimum_stock_coverage_ratio=minimum_coverage_ratio,
         )
         (staging / _STOCK_EXPORT_CHECKPOINT_NAME).unlink(missing_ok=True)
 
@@ -1937,6 +1983,9 @@ def export_bundle(
             "min_scan_rows": min_scan_rows,
             "common_universe_id": "public_scan_common_equity_v1",
             "common_universe_count": len(rows),
+            "accepted_stock_count": len(stock_exports),
+            "rejected_stock_count": partial_release.rejected_count,
+            "stock_coverage_ratio": partial_release.coverage_ratio,
             "swap_mode": swap_mode,
         }
         _json_write(project_root / "tmp" / "public_web_refresh.last.json", refresh_status)
@@ -2008,6 +2057,12 @@ def main() -> int:
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
+        "--minimum-coverage-ratio",
+        type=float,
+        default=DEFAULT_MINIMUM_COVERAGE_RATIO,
+        help="Publish healthy stock detail/chart pairs when accepted coverage stays at or above this ratio.",
+    )
+    parser.add_argument(
         "--prepare-weight-grid-cache-only",
         action="store_true",
         help="Compute and persist the scheduled weight-grid artifact, then exit.",
@@ -2054,13 +2109,14 @@ def main() -> int:
     if int(args.expected_stock_count) <= 0:
         parser.error("--expected-stock-count must be the positive count resolved from the active scanner snapshot")
     if int(args.stock_detail_limit) <= 0:
-        parser.error("--stock-detail-limit must be the positive active scanner count")
+        args.stock_detail_limit = int(args.expected_stock_count)
     if int(args.min_scan_rows) <= 0:
-        args.min_scan_rows = int(args.expected_stock_count)
-    if args.deployment_mode == "production" and int(args.stock_detail_limit) != int(args.expected_stock_count):
-        parser.error("production --stock-detail-limit must equal --expected-stock-count")
-    if args.deployment_mode == "production" and int(args.min_scan_rows) != int(args.expected_stock_count):
-        parser.error("production --min-scan-rows must equal --expected-stock-count")
+        args.min_scan_rows = max(
+            1,
+            math.ceil(int(args.expected_stock_count) * float(args.minimum_coverage_ratio)),
+        )
+    if not 0 < float(args.minimum_coverage_ratio) <= 1:
+        parser.error("--minimum-coverage-ratio must be within (0, 1]")
     snapshot_retries = max(0, int(args.snapshot_retries))
     retry_count = 0
     while True:
@@ -2077,6 +2133,7 @@ def main() -> int:
                 max_workers=args.max_workers,
                 progress_every=args.progress_every,
                 allow_in_place_fallback=args.allow_in_place_fallback,
+                minimum_coverage_ratio=args.minimum_coverage_ratio,
             )
             break
         except (QualityError, RuntimeError, OSError) as exc:

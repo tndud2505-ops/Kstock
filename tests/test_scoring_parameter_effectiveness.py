@@ -26,7 +26,7 @@ from domains.scan.analysis_logic_domain import (
 )
 from domains.scan.scan_service_application import ScanService
 from domains.scan.stock_service_application import StockService
-from shared.models import CollectedSymbolData, MainRowData, SymbolMeta
+from shared.models import CollectedSymbolData, MainRowData, RSComputedData, RSItem, SymbolMeta
 
 
 PATTERN_INPUTS = {
@@ -119,6 +119,32 @@ def test_rs_weights_and_score_max_change_the_result() -> None:
     assert gap_only == 10.0
     assert similarity_only == 80.0
     assert capped == 20.0
+
+
+@pytest.mark.parametrize("score_max", [80.0, 90.0, 100.0])
+def test_rs_score_max_profiles_cap_after_component_weighting(score_max: float) -> None:
+    assert compute_rs_follow_score(
+        rs_gap=100.0,
+        similarity=1.0,
+        gap_weight=70.0,
+        similarity_weight=30.0,
+        score_max=score_max,
+    ) == score_max
+
+
+def test_rs_score_components_are_clamped_before_weighting() -> None:
+    assert compute_rs_follow_score(
+        rs_gap=200.0,
+        similarity=200.0,
+        gap_weight=70.0,
+        similarity_weight=30.0,
+    ) == 100.0
+    assert compute_rs_follow_score(
+        rs_gap=-20.0,
+        similarity=-200.0,
+        gap_weight=70.0,
+        similarity_weight=30.0,
+    ) == 0.0
 
 
 def test_laggard_config_score_max_is_consumed_by_group_scoring() -> None:
@@ -385,6 +411,37 @@ def test_scan_service_forwards_pattern_parameters_to_all_analysis_paths() -> Non
     assert baseline_item.pattern_score > 0.0
     assert mutated_item.pattern_score == 0.0
     assert mutated_intraday_row.pattern_score == 0.0
+
+
+def test_scan_service_forwards_explicit_rs_leader_contract() -> None:
+    collected = _service_collected_data()
+    service = ScanService(_NoopClient(), include_foreign_metrics=False)
+    item = service.build_scan_item_result(collected)
+    rs_item = RSItem(
+        code=collected.code,
+        name=collected.name,
+        group_key="test",
+        leader_code="000002",
+        leader_name="Leader",
+        rs_value=18.25,
+        rs_gap=12.5,
+        similarity=0.72,
+        trend_score=1.0,
+        total_score=30.35,
+        leader_rs_value=30.75,
+        is_laggard_candidate=True,
+    )
+
+    row = service._build_row(
+        item,
+        rs_data=RSComputedData(by_code={collected.code: rs_item}),
+    )
+
+    assert row.rs_value == 18.25
+    assert row.leader_code == "000002"
+    assert row.leader_name == "Leader"
+    assert row.leader_rs_value == 30.75
+    assert row.is_laggard_candidate is True
 
 
 def test_recommendation_service_forwards_quality_scoring_parameters() -> None:

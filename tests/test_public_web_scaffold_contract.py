@@ -187,7 +187,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("페이지를 찾을 수 없습니다", static_404)
 
         package = json.loads((PUBLIC_WEB / "package.json").read_text(encoding="utf-8"))
-        self.assertIn("node ./scripts/generate-route-shells.mjs", package["scripts"]["build"])
+        self.assertEqual(package["scripts"]["build"], "npm run build:release")
+        self.assertIn("node ./scripts/generate-route-shells.mjs", package["scripts"]["build:release"])
 
         env_example = (PUBLIC_WEB / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VITE_API_BASE=", env_example)
@@ -225,7 +226,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("start_public_pages_deploy.bat", readme)
         self.assertIn("-DryRun", readme)
         self.assertIn("PagesOrigin", readme)
-        self.assertIn("SkipApiChecks", readme)
+        deploy_script = (ROOT / "scripts" / "deploy_public_pages_bundle.ps1").read_text(encoding="utf-8")
+        self.assertIn("[switch]$SkipApiChecks", deploy_script)
 
         wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")
         self.assertIn('pages_build_output_dir = "./dist"', wrangler)
@@ -259,8 +261,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, build_script)
 
         deploy_script = (ROOT / "scripts" / "deploy_public_pages_bundle.ps1").read_text(encoding="utf-8")
-        for token in ("RefreshStaticSnapshots", "StockDetailLimit", "ChartPeriod", "Refresh static snapshots"):
+        for token in ("RefreshStaticSnapshots", "StockDetailLimit", "ChartPeriod", "Build and seal before deploy"):
             self.assertIn(token, deploy_script)
+        self.assertNotIn("& $buildScript @buildArgs", deploy_script)
 
         env_deploy_script = (ROOT / "scripts" / "deploy_public_pages_from_env.ps1").read_text(encoding="utf-8")
         for token in (
@@ -600,10 +603,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             len(candidates) - allowed_missing_12m,
         )
 
-        export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
-        self.assertIn("Merge-LongTermResearchMetrics", export_script)
-        self.assertIn("cache\\longterm_research.json", export_script)
-        self.assertIn("AllowStaleScanSnapshot", export_script)
+        export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.py").read_text(encoding="utf-8")
+        self.assertIn("def _merge_research_metrics", export_script)
+        self.assertIn('"cache" / "longterm_research.json"', export_script)
+        self.assertIn("research_cache_merge", export_script)
 
     def test_public_web_preview_prefers_local_public_api_when_no_runtime_base_is_set(self) -> None:
         client = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")

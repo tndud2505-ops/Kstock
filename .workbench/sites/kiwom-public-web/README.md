@@ -17,7 +17,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harn
   `http://127.0.0.1:4175/methodology?view=loan`
 - 루트 원클릭 실행기: `start_kstock_site_harness.bat`
 - 하네스 상태 파일: `tmp/kstock_site_harness.json`
-- 하네스는 현재 작업공간을 배포 가능한 정적 번들로 빌드하고 검증하지만
+- 하네스는 현재 작업공간을 한 번 빌드하고 선택한 브라우저 프로필로 검증하지만
   Cloudflare 배포는 수행하지 않는다.
 
 `start_public_web_app.bat`의 `5174` 개발 서버는 소스 개발용이며, 사용자가
@@ -52,8 +52,9 @@ fails when any of these drift:
 - `public-web/index.html` AdSense script client id
 - `public-web/public/ads.txt` publisher line
 
-`scripts/deploy_public_pages_bundle.ps1` runs this validator before every Pages
-deploy and aborts the deploy when the contract fails.
+`scripts/build_public_pages_bundle.ps1` performs the release quality/build
+sequence once and seals `dist`. The upload wrapper verifies that seal instead
+of rerunning this entire validator.
 
 ## Folders
 

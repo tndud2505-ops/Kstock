@@ -130,6 +130,31 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(meta["total_scanned"], 937)
         self.assertEqual(meta["universe_total"], 937)
 
+    def test_public_signal_row_keeps_explicit_rs_leader_contract(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_rs_leader", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        row = module._public_signal_row(
+            {
+                "code": "042700",
+                "name": "Hanmi Semiconductor",
+                "leader_code": "000660",
+                "leader_name": "SK hynix",
+                "leader_rs_value": 30.75,
+                "account_id": "must-not-leak",
+            }
+        )
+
+        self.assertEqual(row["leader_code"], "000660")
+        self.assertEqual(row["leader_name"], "SK hynix")
+        self.assertEqual(row["leader_rs_value"], 30.75)
+        self.assertNotIn("account_id", row)
+
     def test_public_shortterm_simulation_endpoint_forwards_filter_query_params(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_query_params", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)

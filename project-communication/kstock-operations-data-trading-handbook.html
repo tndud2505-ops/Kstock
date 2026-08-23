@@ -242,7 +242,7 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-08 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-24 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>전 기능 공통</strong><small>단기·장기·RS·공매도·시뮬레이션</small></div>
@@ -315,7 +315,7 @@
 
         <section data-group="데이터" data-tab="파이프라인 단계">
           <div class="eyebrow">05 · Public Pipeline</div>
-          <h2>한 단계가 실패하면 뒤 단계로 넘어가지 않는다</h2>
+          <h2>핵심 단계는 멈추고, 개별 공개 파일은 격리한다</h2>
           <div class="flow six">
             <div class="flow-step"><strong>1. Daily</strong>기준 목록의 일봉을 append/repair</div>
             <div class="flow-step"><strong>2. Scan</strong>수집 가능 종목을 검증하고 당일 활성 목록 A를 확정</div>
@@ -324,7 +324,7 @@
             <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트 생성</div>
             <div class="flow-step"><strong>6. Build/Deploy</strong>React 검증 후 Pages</div>
           </div>
-          <div class="rule ok"><strong>성공 원칙</strong><p>장전 활성 공통 목록을 한 번 확정하고 스캔 행·상세 JSON·차트·manifest·추천·수급·매매·시뮬레이션의 종목코드와 지문이 정확히 같아야 합니다. 종목 수 자체에는 고정 최소·최대값을 두지 않습니다.</p></div>
+          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리하고 정상 파일을 다시 만들지 않습니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 커버리지가 기본 90% 이상이면 부분 배포합니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
         </section>
 
         <section data-group="데이터" data-tab="append와 복구">
@@ -680,9 +680,9 @@
           <div class="eyebrow">Scenarios 19–25 · Publish</div>
           <h2>정적 빌드와 Cloudflare</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>19</td><td>장전 활성 목록 N, 제외 후 N-k</td><td>안전범위를 만족하면 실제 유효 종목 수만큼 상세·차트를 빌드</td><td>snapshot·manifest parity</td></tr>
-            <tr><td>20</td><td>활성 목록 수·구성이 변함</td><td>고정 숫자를 요구하지 않고 그 장의 공통 목록·스캔·공매도 public/private·실행 allowlist의 종목 코드와 fingerprint가 정확히 같을 때만 통과</td><td>membership·fingerprint parity</td></tr>
-            <tr><td>21</td><td>상세 JSON 한 개 누락</td><td>스캔·상세·차트 코드 불일치로 빌드 실패</td><td>누락 code</td></tr>
+            <tr><td>19</td><td>장전 활성 목록 N, 공개 허용 N-k</td><td>정상 커버리지가 기본 90% 이상이면 허용된 상세·차트만 배포</td><td>source·accepted·quarantine 수</td></tr>
+            <tr><td>20</td><td>활성 목록 수·구성·버전 표기가 변함</td><td>고정 숫자나 문자열 일치를 요구하지 않고 실제 reader 호환성과 공개 산출물 내부 일관성을 확인</td><td>parser compatibility·warning</td></tr>
+            <tr><td>21</td><td>상세 JSON 한 개 누락</td><td>해당 종목만 격리하고 나머지 정상 산출물을 그대로 배포</td><td>누락 code·coverage·warning receipt</td></tr>
             <tr><td>22</td><td>Cloudflare token 오류</td><td>기존 사이트 유지, deploy 단계만 실패 기록</td><td>Wrangler error</td></tr>
             <tr><td>23</td><td>배포만 재시도 가능</td><td>검증된 dist가 있으면 데이터 수집 없이 Pages 재시도</td><td>deploy retry stage</td></tr>
             <tr><td>24</td><td>non-main 또는 소스 dirty</td><td>production source preflight에서 중단</td><td>branch·허용 변경 경로</td></tr>

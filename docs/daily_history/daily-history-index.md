@@ -1,10 +1,18 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-17
+Last updated: 2026-08-24
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-24](2026-08-24.md): Restored candle detail selection and the shared
+  red-up/blue-down chart style, made the central criteria panel the only editor
+  for RS and short-sale/lending research controls, and separated explicit RS
+  leaders from the highest follower. Replaced rebuild-all public release gates
+  with one sealed build and an explicit 90%-coverage partial-detail policy;
+  core manifest, private-field, integrity, and zero-output failures still block.
+  No broker, order, risk, or live runtime authority changed.
 
 - [2026-08-17](2026-08-17.md): Removed the duplicate scanner score tab and
   explanatory panel while preserving score calculations, sorting, and global

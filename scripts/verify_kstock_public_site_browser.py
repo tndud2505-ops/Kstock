@@ -154,6 +154,50 @@ def _choose_rs_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return selected
 
 
+def _choose_chart_fixture(data_root: Path, rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    for row in rows:
+        code = str(row.get("code") or "").strip()
+        if not code:
+            continue
+        path = data_root / "stocks" / f"{code}-chart.json"
+        if not path.is_file():
+            continue
+        chart = _load_object(path)
+        candles = [item for item in chart.get("candles", []) if isinstance(item, dict)]
+        directions = {
+            "up" if float(item.get("close") or 0) >= float(item.get("open") or item.get("close") or 0) else "down"
+            for item in candles
+            if _finite(item.get("close")) is not None
+        }
+        if len(candles) >= 3 and directions == {"up", "down"}:
+            return row, chart
+    raise RuntimeError("no stock chart fixture contains both rising and falling candles")
+
+
+def _chart_date_label(value: Any) -> str:
+    text = str(value or "")
+    if re.fullmatch(r"\d{8}", text):
+        return f"{text[2:4]}.{text[4:6]}.{text[6:8]}"
+    return text
+
+
+def _chart_number(value: Any) -> str:
+    number = _finite(value)
+    if number is None:
+        return "-"
+    return f"{number:,.0f}"
+
+
+def _chart_signed_pct(close_value: Any, base_value: Any) -> str:
+    close = _finite(close_value)
+    base = _finite(base_value)
+    if close is None or base in (None, 0):
+        return "-"
+    value = ((close - base) / base) * 100
+    prefix = "+" if value > 0 else ""
+    return f"{prefix}{value:,.2f}%"
+
+
 def _score_component(row: dict[str, Any], key: str) -> float:
     value = _finite(row.get(key))
     if value is None:
@@ -286,12 +330,335 @@ def _launch_browser(playwright: Any) -> Any:
     raise RuntimeError("; ".join(errors))
 
 
+def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
+    page.get_by_role("button", name="기준 설정", exact=True).click()
+    panel = page.locator("#public-parameter-settings-panel")
+    panel.wait_for(state="visible")
+    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차 감점")
+    if anomaly_group.get_attribute("open") is None:
+        anomaly_group.locator("summary").click()
+    max_penalty = anomaly_group.locator('input[aria-label="최대 감점"]')
+    max_penalty.wait_for(state="visible")
+    return panel, max_penalty
+
+
+def _verify_central_anomaly_route_propagation(
+    *,
+    page: Any,
+    base_url: str,
+    checks: dict[str, Any],
+) -> None:
+    page.goto(urljoin(base_url.rstrip("/") + "/", "anomaly"), wait_until="domcontentloaded")
+    if page.locator(".public-control-settings").count() != 0:
+        raise RuntimeError("anomaly page still renders a page-level settings slot")
+
+    page.evaluate(
+        """() => {
+          window.__kstockPublicParameterEventCount = 0;
+          window.addEventListener("kiwom:public-parameter-settings-change", () => {
+            window.__kstockPublicParameterEventCount += 1;
+          });
+        }"""
+    )
+    panel, max_penalty = _open_central_anomaly_settings(page)
+    anomaly_group = panel.locator(
+        "details.public-parameter-group", has_text="공매도·대차 감점"
+    )
+    editable_slider_count = anomaly_group.locator('input[type="range"]').count()
+    if editable_slider_count < 7:
+        raise RuntimeError(
+            f"central short-sale settings are incomplete: {editable_slider_count}"
+        )
+    anomaly_group_text = anomaly_group.inner_text()
+    if (
+        "공개 비교·연구 화면에만 적용" not in anomaly_group_text
+        or "실매매·주문에는 적용하지 않습니다." not in anomaly_group_text
+    ):
+        raise RuntimeError(
+            "central short-sale settings do not explain the research-only boundary"
+        )
+    anomaly_meta_locator = page.locator(".anomaly-toolbar-meta").first
+    anomaly_meta_locator.wait_for(state="visible")
+    current_value = float(max_penalty.input_value())
+    changed_value = 9.0 if abs(current_value - 9.0) > 0.01 else 8.0
+    _set_range(max_penalty, changed_value)
+    event_count = _wait_for(
+        lambda: (
+            count
+            if (count := int(page.evaluate(
+                "() => window.__kstockPublicParameterEventCount || 0"
+            ))) > 0
+            else None
+        ),
+        detail="central public-parameter change event",
+    )
+    expected_meta = f"최대 {changed_value:.1f}점"
+    anomaly_meta = _wait_for(
+        lambda: (
+            text
+            if expected_meta in (text := anomaly_meta_locator.inner_text())
+            else None
+        ),
+        detail="anomaly screen event-driven setting update",
+    )
+    panel.get_by_role("button", name="닫기", exact=True).click()
+
+    preserved_routes: dict[str, float] = {}
+    for route in ("rs", "", "anomaly", "simulation"):
+        page.goto(urljoin(base_url.rstrip("/") + "/", route), wait_until="domcontentloaded")
+        panel, route_control = _open_central_anomaly_settings(page)
+        route_value = float(route_control.input_value())
+        if abs(route_value - changed_value) > 0.01:
+            route_label = f"/{route}" if route else "/"
+            raise RuntimeError(
+                "central anomaly setting was not preserved across routes: "
+                f"route={route_label} expected={changed_value} actual={route_value}"
+            )
+        preserved_routes[f"/{route}" if route else "/"] = route_value
+        panel.get_by_role("button", name="닫기", exact=True).click()
+
+    panel, reset_control = _open_central_anomaly_settings(page)
+    panel.get_by_role("button", name="기본값으로 초기화", exact=True).click()
+    _wait_for(
+        lambda: (
+            value
+            if abs((value := float(reset_control.input_value())) - changed_value) > 0.01
+            else None
+        ),
+        detail="central anomaly default reset",
+    )
+    panel.get_by_role("button", name="닫기", exact=True).click()
+    checks["central_anomaly_settings"] = {
+        "changed_max_penalty": changed_value,
+        "change_event_count": event_count,
+        "anomaly_meta": anomaly_meta,
+        "preserved_routes": preserved_routes,
+        "page_level_settings": 0,
+    }
+
+
+def _verify_ui_fast_surfaces(
+    *,
+    page: Any,
+    base_url: str,
+    data_root: Path,
+    rows: list[dict[str, Any]],
+    checks: dict[str, Any],
+) -> None:
+    stock, chart = _choose_chart_fixture(data_root, rows)
+    code = str(stock["code"])
+    candles = [item for item in chart.get("candles", []) if isinstance(item, dict)][-120:]
+    selectable: list[tuple[int, dict[str, Any], bool]] = []
+    for index, candle in enumerate(candles):
+        open_value = _finite(candle.get("open"))
+        close_value = _finite(candle.get("close"))
+        if index > 0 and open_value is not None and close_value is not None:
+            selectable.append((index, candle, close_value >= open_value))
+    rising = next((item for item in selectable if item[2]), None)
+    falling = next((item for item in selectable if not item[2]), None)
+    if rising is None or falling is None:
+        raise RuntimeError("chart fixture does not expose both candle directions in the active window")
+
+    page.goto(urljoin(base_url.rstrip("/") + "/", f"stocks/{code}"), wait_until="domcontentloaded")
+    page.locator(".chart-stage.rich-chart").wait_for(state="visible")
+
+    def candle_button(candle: dict[str, Any]) -> Any:
+        return page.get_by_role("button", name=f"{_chart_date_label(candle.get('date'))} 캔들 선택")
+
+    def assert_detail_matches(index: int, candle: dict[str, Any]) -> str:
+        detail.wait_for(state="visible")
+        detail_text = detail.inner_text()
+        expected_tokens = [
+            _chart_date_label(candle.get("date")),
+            "시가",
+            _chart_number(candle.get("open")),
+            "종가",
+            _chart_number(candle.get("close")),
+            "고가",
+            _chart_number(candle.get("high")),
+            "저가",
+            _chart_number(candle.get("low")),
+            "전일 종가",
+            _chart_number(candles[index - 1].get("close")),
+            "전일 대비",
+            _chart_signed_pct(candle.get("close"), candles[index - 1].get("close")),
+            "시가 대비",
+            _chart_signed_pct(candle.get("close"), candle.get("open")),
+            "거래량",
+            _chart_number(candle.get("volume")),
+        ]
+        missing = [token for token in expected_tokens if token not in detail_text]
+        if missing:
+            raise RuntimeError(f"selected candle detail is missing fixture values: {missing}")
+        return detail_text
+
+    rising_button = candle_button(rising[1])
+    rising_button.click()
+    detail = page.locator('.chart-selected-candle[aria-label="선택한 캔들 상세정보"]')
+    rising_detail_text = assert_detail_matches(rising[0], rising[1])
+
+    rising_style = page.locator(".candle-body.candle-up").first.evaluate(
+        "element => ({ fill: getComputedStyle(element).fill, stroke: getComputedStyle(element).stroke })"
+    )
+    falling_style = page.locator(".candle-body.candle-down").first.evaluate(
+        "element => ({ fill: getComputedStyle(element).fill, stroke: getComputedStyle(element).stroke })"
+    )
+    rising_volume_style = page.locator(".volume-bar.candle-up").first.evaluate(
+        "element => ({ fill: getComputedStyle(element).fill, stroke: getComputedStyle(element).stroke })"
+    )
+    falling_volume_style = page.locator(".volume-bar.candle-down").first.evaluate(
+        "element => ({ fill: getComputedStyle(element).fill, stroke: getComputedStyle(element).stroke })"
+    )
+    if "217, 75, 75" not in rising_style["fill"] or "53, 111, 212" not in falling_style["fill"]:
+        raise RuntimeError(f"Korean candle colors are incorrect: up={rising_style} down={falling_style}")
+    if "217, 75, 75" not in rising_volume_style["fill"] or "53, 111, 212" not in falling_volume_style["fill"]:
+        raise RuntimeError("volume colors do not match candle direction")
+
+    falling_button = candle_button(falling[1])
+    falling_button.click()
+    falling_detail_text = assert_detail_matches(falling[0], falling[1])
+    if _chart_date_label(rising[1].get("date")) in falling_detail_text:
+        raise RuntimeError("selecting another candle did not replace the open detail")
+    detail.get_by_role("button", name="일봉 정보 닫기", exact=True).click()
+    if detail.count() != 0:
+        raise RuntimeError("candle detail close button did not close the detail")
+
+    rising_button.click()
+    detail.wait_for(state="visible")
+    stage = page.locator(".chart-stage.rich-chart")
+    stage_box = stage.bounding_box()
+    if not stage_box:
+        raise RuntimeError("chart stage has no rendered bounds")
+    stage.click(position={"x": 4, "y": stage_box["height"] * 0.5})
+    if detail.count() != 0:
+        raise RuntimeError("chart background click did not close selected candle detail")
+
+    rising_button.click()
+    assert_detail_matches(rising[0], rising[1])
+    rising_button.click()
+    if detail.count() != 0:
+        raise RuntimeError("selecting the same candle did not close its detail")
+    falling_button.click()
+    detail.wait_for(state="visible")
+    page.keyboard.press("Escape")
+    if detail.count() != 0:
+        raise RuntimeError("Escape did not close selected candle detail")
+
+    rising_button.focus()
+    page.keyboard.press("Enter")
+    assert_detail_matches(rising[0], rising[1])
+    page.keyboard.press("Escape")
+    falling_button.focus()
+    page.keyboard.press("Space")
+    assert_detail_matches(falling[0], falling[1])
+    page.keyboard.press("Escape")
+
+    box = stage.bounding_box()
+    if not box:
+        raise RuntimeError("chart stage has no rendered bounds")
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.5)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.45, box["y"] + box["height"] * 0.5, steps=4)
+    page.mouse.up()
+    if detail.count() != 0:
+        raise RuntimeError("chart drag incorrectly selected a candle")
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload(wait_until="domcontentloaded")
+    mobile_rising_button = candle_button(rising[1])
+    mobile_falling_button = candle_button(falling[1])
+    mobile_rising_button.click()
+    mobile_rising_detail = assert_detail_matches(rising[0], rising[1])
+    mobile_falling_button.click()
+    mobile_falling_detail = assert_detail_matches(falling[0], falling[1])
+    mobile_up_fill = page.locator(".candle-body.candle-up").first.evaluate(
+        "element => getComputedStyle(element).fill"
+    )
+    mobile_down_fill = page.locator(".candle-body.candle-down").first.evaluate(
+        "element => getComputedStyle(element).fill"
+    )
+    if "217, 75, 75" not in mobile_up_fill or "53, 111, 212" not in mobile_down_fill:
+        raise RuntimeError("mobile candle direction colors are incorrect")
+    detail.get_by_role("button", name="일봉 정보 닫기", exact=True).click()
+    mobile_stage = page.locator(".chart-stage.rich-chart")
+    mobile_box = mobile_stage.bounding_box()
+    if not mobile_box:
+        raise RuntimeError("mobile chart stage has no rendered bounds")
+    page.mouse.move(mobile_box["x"] + mobile_box["width"] * 0.7, mobile_box["y"] + mobile_box["height"] * 0.5)
+    page.mouse.down()
+    page.mouse.move(mobile_box["x"] + mobile_box["width"] * 0.45, mobile_box["y"] + mobile_box["height"] * 0.5, steps=4)
+    page.mouse.up()
+    if detail.count() != 0:
+        raise RuntimeError("mobile chart drag incorrectly selected a candle")
+    overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
+    if overflow:
+        raise RuntimeError("stock chart creates page-level horizontal overflow at 390px")
+    checks["stock_chart_interaction"] = {
+        "code": code,
+        "date": rising[1].get("date"),
+        "desktop_and_mobile": True,
+        "up_color": rising_style["fill"],
+        "down_color": falling_style["fill"],
+        "different_candle_replaced_detail": _chart_date_label(falling[1].get("date")),
+        "close_button": True,
+        "background_close": True,
+        "fixture_detail": rising_detail_text,
+        "mobile_rising_detail": mobile_rising_detail,
+        "mobile_falling_detail": mobile_falling_detail,
+        "keyboard_enter_space": True,
+        "drag_guard": True,
+    }
+
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
+    rs_table = page.locator(".rs-table").first
+    rs_table.wait_for(state="visible")
+    rs_text = rs_table.locator("thead").inner_text()
+    for label in (
+        "리더종목",
+        "최고 추종 종목",
+        "리더 대비 20일 수익률 격차",
+        "리더와 일간수익률 상관",
+    ):
+        if label not in rs_text:
+            raise RuntimeError(f"RS table is missing explicit leader-relative label: {label}")
+    if page.locator(".public-control-settings").count() != 0:
+        raise RuntimeError("RS page still renders a page-level settings slot")
+    explicit_pair = None
+    for table_row in rs_table.locator("tbody tr").all():
+        cells = table_row.locator("td")
+        if cells.count() < 3:
+            continue
+        leader_cell = cells.nth(1).inner_text()
+        follower_cell = cells.nth(2).inner_text()
+        leader_code_match = re.search(r"\b(\d{6})\b", leader_cell)
+        follower_code_match = re.search(r"\b(\d{6})\b", follower_cell)
+        if not leader_code_match or not follower_code_match:
+            continue
+        leader_code = leader_code_match.group(1)
+        follower_code = follower_code_match.group(1)
+        if leader_code == follower_code:
+            continue
+        by_code = {str(row.get("code") or ""): row for row in rows}
+        leader_row = by_code.get(leader_code) or {}
+        follower_row = by_code.get(follower_code) or {}
+        if str(leader_row.get("leader_code") or "") != leader_code:
+            continue
+        if str(follower_row.get("leader_code") or "") != leader_code:
+            continue
+        explicit_pair = {"leader_code": leader_code, "follower_code": follower_code}
+        break
+    if explicit_pair is None:
+        raise RuntimeError("RS summary has no explicit leader / different best-follower pair")
+    checks["rs_leader_copy"] = {"headers": rs_text.splitlines(), **explicit_pair}
+
 def verify_site(
     *,
     base_url: str,
     data_root: Path,
     timeout_ms: int,
     screenshot_path: Path,
+    profile: str = "ui-fast",
     require_r2_primary: bool = False,
 ) -> dict[str, Any]:
     try:
@@ -304,23 +671,29 @@ def verify_site(
     scan = _load_object(data_root / "scan-snapshot.json")
     manifest = _load_object(data_root / "manifest.json")
     rows = [row for row in scan.get("rows", []) if isinstance(row, dict)]
-    universe_count = int(manifest.get("common_universe_count") or 0)
-    if universe_count <= 0 or len(rows) != universe_count:
-        raise RuntimeError(
-            f"browser harness universe mismatch: manifest={universe_count} scan={len(rows)}"
+    if not rows:
+        raise RuntimeError("browser harness has no accepted stock rows")
+    declared_universe_count = int(manifest.get("common_universe_count") or 0)
+    universe_count = len(rows)
+    warnings: list[str] = []
+    if declared_universe_count != universe_count:
+        warnings.append(
+            f"manifest/scan count differs but accepted rows remain usable: manifest={declared_universe_count} scan={universe_count}"
         )
     replay = manifest.get("simulation_replay")
     feature_set = manifest.get("simulation_feature_tape_set")
     partitioned = isinstance(feature_set, dict)
-    if partitioned:
-        if (
-            replay is not None
-            or int(feature_set.get("universe_count") or 0) != universe_count
-            or feature_set.get("orders_authorized") is not False
-        ):
-            raise RuntimeError("manifest feature-tape set does not cover the common universe")
-    elif not isinstance(replay, dict) or int(replay.get("universe_count") or 0) != universe_count:
-        raise RuntimeError("manifest simulation replay does not cover the common universe")
+    simulation_ready = profile == "full"
+    if profile == "full":
+        if partitioned:
+            if feature_set.get("orders_authorized") is not False:
+                raise RuntimeError("public simulation artifact must never authorize orders")
+            if replay is not None or int(feature_set.get("universe_count") or 0) != universe_count:
+                simulation_ready = False
+                warnings.append("simulation feature-tape coverage differs; skipping optional full simulation smoke")
+        elif not isinstance(replay, dict) or int(replay.get("universe_count") or 0) != universe_count:
+            simulation_ready = False
+            warnings.append("simulation replay coverage differs; skipping optional full simulation smoke")
     summarize_type = "summarize-preview" if partitioned else "summarize"
     summary_type = "summary-preview" if partitioned else "summary"
     initialize_type = "initialize-preview" if partitioned else "initialize"
@@ -331,7 +704,7 @@ def verify_site(
     requests: list[str] = []
     failed_requests: list[str] = []
     console_errors: list[str] = []
-    checks: dict[str, Any] = {}
+    checks: dict[str, Any] = {"warnings": warnings}
 
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
@@ -414,6 +787,40 @@ def verify_site(
                 "raw_similarity": rs_row["similarity"],
             }
             page.get_by_role("button", name="기본값으로 초기화").click()
+
+            if profile == "ui-fast" or not simulation_ready:
+                _verify_ui_fast_surfaces(
+                    page=page,
+                    base_url=base_url,
+                    data_root=data_root,
+                    rows=rows,
+                    checks=checks,
+                )
+            _verify_central_anomaly_route_propagation(
+                page=page,
+                base_url=base_url,
+                checks=checks,
+            )
+            if profile == "ui-fast" or not simulation_ready:
+                severe_console_errors = [
+                    message
+                    for message in console_errors
+                    if "favicon" not in message.lower()
+                    and "react devtools" not in message.lower()
+                    and not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
+                ]
+                if severe_console_errors:
+                    raise RuntimeError(f"browser console errors: {severe_console_errors}")
+                checks["expected_static_fallback_failures"] = [
+                    url for url in failed_requests if "/api/scan/snapshot" in url
+                ]
+                return {
+                    "ok": True,
+                    "profile": profile,
+                    "base_url": base_url.rstrip("/"),
+                    "universe_count": universe_count,
+                    "checks": checks,
+                }
 
             requests.clear()
             page.goto(urljoin(base_url.rstrip("/") + "/", "simulation"), wait_until="domcontentloaded")
@@ -533,20 +940,16 @@ def verify_site(
                 "details.public-parameter-group", has_text="공매도·대차 감점"
             )
             anomaly_group.locator("summary").click()
-            info_trigger = anomaly_group.locator(".public-parameter-info-trigger")
-            info_trigger.wait_for(state="visible")
-            if anomaly_group.locator('input[type="range"]').count() != 0:
-                raise RuntimeError("short-sale settings unexpectedly expose editable sliders")
-            anomaly_hint = anomaly_group.locator(".public-info-hint")
-            anomaly_hint.hover()
-            tooltip = page.get_by_role("tooltip")
-            tooltip.wait_for(state="visible")
-            tooltip_text = tooltip.inner_text()
-            if "연구용 방어적 감점" not in tooltip_text or "실매매·주문에는 적용하지 않습니다." not in tooltip_text:
-                raise RuntimeError(f"short-sale tooltip did not explain the MVP boundary: {tooltip_text}")
-            checks["anomaly_info_tooltip"] = {
-                "tooltip": tooltip_text,
-                "editable_slider_count": anomaly_group.locator('input[type="range"]').count(),
+            anomaly_group.locator('input[aria-label*="최대 감점"]').wait_for(state="visible")
+            anomaly_text = anomaly_group.inner_text()
+            editable_slider_count = anomaly_group.locator('input[type="range"]').count()
+            if editable_slider_count < 7:
+                raise RuntimeError(f"central short-sale settings are incomplete: {editable_slider_count}")
+            if "공개 비교·연구 화면에만 적용" not in anomaly_text or "실매매·주문에는 적용하지 않습니다." not in anomaly_text:
+                raise RuntimeError(f"short-sale settings did not explain the research-only boundary: {anomaly_text}")
+            checks["central_anomaly_settings"] = {
+                "research_boundary": anomaly_text,
+                "editable_slider_count": editable_slider_count,
             }
 
             simulation_api_requests = [url for url in requests if "/api/simulation/" in url]
@@ -599,6 +1002,7 @@ def verify_site(
 
     return {
         "ok": True,
+        "profile": profile,
         "base_url": base_url.rstrip("/"),
         "universe_count": universe_count,
         "checks": checks,
@@ -610,6 +1014,7 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:4175")
     parser.add_argument("--data-root", type=Path, default=ROOT / "public-web" / "public" / "data")
     parser.add_argument("--timeout-ms", type=int, default=20_000)
+    parser.add_argument("--profile", choices=("ui-fast", "full"), default="ui-fast")
     parser.add_argument("--output", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser.json")
     parser.add_argument("--failure-screenshot", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser_failure.png")
     parser.add_argument("--require-r2-primary", action="store_true")
@@ -620,6 +1025,7 @@ def main() -> int:
             data_root=args.data_root.resolve(),
             timeout_ms=max(5_000, args.timeout_ms),
             screenshot_path=args.failure_screenshot.resolve(),
+            profile=args.profile,
             require_r2_primary=args.require_r2_primary,
         )
     except Exception as exc:  # noqa: BLE001 - harness must emit one operator-readable failure.

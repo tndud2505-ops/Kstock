@@ -6,6 +6,7 @@ import {
   commitPublicParameterSettings,
   readPublicParameterSettings,
   resetPublicParameterSettings,
+  restorePublicParameterSettings,
   type PublicParameterSettings,
   type PublicParameterSettingsPatch,
 } from "../utils/publicParameterSettings";
@@ -35,6 +36,8 @@ function ParameterSlider({
   detail,
   min = 0,
   max = 100,
+  step = 1,
+  digits = 0,
   suffix = "%",
   onChange,
 }: {
@@ -43,6 +46,8 @@ function ParameterSlider({
   detail: string;
   min?: number;
   max?: number;
+  step?: number;
+  digits?: number;
   suffix?: string;
   onChange: (value: number) => void;
 }) {
@@ -52,13 +57,13 @@ function ParameterSlider({
         <PublicInfoHint label={label} detail={detail}>
           <strong>{label}</strong>
         </PublicInfoHint>
-        <span>{`${Math.round(value)}${suffix}`}</span>
+        <span>{`${value.toFixed(digits)}${suffix}`}</span>
       </span>
       <input
         type="range"
         min={min}
         max={max}
-        step="1"
+        step={step}
         value={value}
         aria-label={label}
         onChange={(event) => onChange(Number(event.target.value || 0))}
@@ -98,6 +103,21 @@ function weightMapsDiffer<T extends Record<string, number>>(left: T, right: T) {
   return Object.keys(left).some((key) => left[key] !== right[key]);
 }
 
+function anomalySettingsDiffer(
+  left: PublicParameterSettings["anomaly"],
+  right: PublicParameterSettings["anomaly"],
+) {
+  return (
+    left.shortTodayWeight !== right.shortTodayWeight
+    || left.shortFiveDayWeight !== right.shortFiveDayWeight
+    || left.shortTwentyDayWeight !== right.shortTwentyDayWeight
+    || left.shortFlowWeight !== right.shortFlowWeight
+    || left.loanBalanceWeight !== right.loanBalanceWeight
+    || left.maxPenalty !== right.maxPenalty
+    || left.riskRangeScale !== right.riskRangeScale
+  );
+}
+
 export function PublicParameterSettings({
   defaults,
   profileFingerprint,
@@ -111,6 +131,8 @@ export function PublicParameterSettings({
     readPublicParameterSettings(deployedDefaults, profileFingerprint)
   ));
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const openingSettingsRef = useRef<PublicParameterSettings | null>(null);
+  const sessionChangedRef = useRef(false);
 
   useEffect(() => {
     const syncSettings = () => {
@@ -127,34 +149,26 @@ export function PublicParameterSettings({
     };
   }, [deployedDefaults, profileFingerprint]);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setSettings(savedSettings);
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setSettings(savedSettings);
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, savedSettings]);
-
-  const discardDraft = () => {
-    setSettings(savedSettings);
+  const discardDraft = useCallback(() => {
+    const openingSettings = openingSettingsRef.current;
+    if (openingSettings && sessionChangedRef.current) {
+      const restored = restorePublicParameterSettings(openingSettings, profileFingerprint);
+      setSettings(restored);
+      setSavedSettings(restored);
+    } else {
+      setSettings(savedSettings);
+    }
+    sessionChangedRef.current = false;
+    openingSettingsRef.current = null;
     setIsOpen(false);
+  }, [profileFingerprint, savedSettings]);
+
+  const markSessionChanged = () => {
+    sessionChangedRef.current = true;
   };
 
   const updateDraftMainWeight = (key: MainWeightKey, value: number) => {
+    markSessionChanged();
     setSettings((current) => ({
       ...current,
       mainWeights: rebalanceWeightMap(current.mainWeights, key, value),
@@ -162,6 +176,7 @@ export function PublicParameterSettings({
   };
 
   const updateDraftQualityWeight = (key: QualityWeightKey, value: number) => {
+    markSessionChanged();
     setSettings((current) => ({
       ...current,
       qualityWeights: rebalanceWeightMap(current.qualityWeights, key, value),
@@ -172,6 +187,7 @@ export function PublicParameterSettings({
     key: "gapWeight" | "similarityWeight",
     value: number,
   ) => {
+    markSessionChanged();
     setSettings((current) => ({
       ...current,
       rs: {
@@ -188,11 +204,65 @@ export function PublicParameterSettings({
     }));
   };
 
+  const updateDraftAnomalyPeriodWeight = (
+    key: "shortTodayWeight" | "shortFiveDayWeight" | "shortTwentyDayWeight",
+    value: number,
+  ) => {
+    markSessionChanged();
+    setSettings((current) => ({
+      ...current,
+      anomaly: {
+        ...current.anomaly,
+        ...rebalanceWeightMap(
+          {
+            shortTodayWeight: current.anomaly.shortTodayWeight,
+            shortFiveDayWeight: current.anomaly.shortFiveDayWeight,
+            shortTwentyDayWeight: current.anomaly.shortTwentyDayWeight,
+          },
+          key,
+          value,
+        ),
+      },
+    }));
+  };
+
+  const updateDraftAnomalyCompositeWeight = (
+    key: "shortFlowWeight" | "loanBalanceWeight",
+    value: number,
+  ) => {
+    markSessionChanged();
+    setSettings((current) => ({
+      ...current,
+      anomaly: {
+        ...current.anomaly,
+        ...rebalanceWeightMap(
+          {
+            shortFlowWeight: current.anomaly.shortFlowWeight,
+            loanBalanceWeight: current.anomaly.loanBalanceWeight,
+          },
+          key,
+          value,
+        ),
+      },
+    }));
+  };
+
+  const updateDraftAnomalyValue = (
+    patch: Partial<PublicParameterSettings["anomaly"]>,
+  ) => {
+    markSessionChanged();
+    setSettings((current) => ({
+      ...current,
+      anomaly: { ...current.anomaly, ...patch },
+    }));
+  };
+
   const hasDraftChanges = (
     weightMapsDiffer(savedSettings.mainWeights, settings.mainWeights)
     || weightMapsDiffer(savedSettings.qualityWeights, settings.qualityWeights)
     || savedSettings.rs.gapWeight !== settings.rs.gapWeight
     || savedSettings.rs.similarityWeight !== settings.rs.similarityWeight
+    || anomalySettingsDiffer(savedSettings.anomaly, settings.anomaly)
   );
 
   const commitDraft = useCallback(() => {
@@ -212,6 +282,9 @@ export function PublicParameterSettings({
         similarityWeight: settings.rs.similarityWeight,
       };
     }
+    if (anomalySettingsDiffer(savedSettings.anomaly, settings.anomaly)) {
+      patch.anomaly = settings.anomaly;
+    }
     if (!Object.keys(patch).length) {
       return;
     }
@@ -223,6 +296,29 @@ export function PublicParameterSettings({
     setSettings(nextSettings);
     setSavedSettings(nextSettings);
   }, [deployedDefaults, profileFingerprint, savedSettings, settings]);
+
+  const acceptAndClose = useCallback(() => {
+    commitDraft();
+    sessionChangedRef.current = false;
+    openingSettingsRef.current = null;
+    setIsOpen(false);
+  }, [commitDraft]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) acceptAndClose();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") discardDraft();
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [acceptAndClose, discardDraft, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !hasDraftChanges) return undefined;
@@ -239,12 +335,14 @@ export function PublicParameterSettings({
         aria-controls="public-parameter-settings-panel"
         onClick={() => {
           if (isOpen) {
-            discardDraft();
+            acceptAndClose();
             return;
           }
           const nextSettings = readPublicParameterSettings(deployedDefaults, profileFingerprint);
           setSettings(nextSettings);
           setSavedSettings(nextSettings);
+          openingSettingsRef.current = nextSettings;
+          sessionChangedRef.current = false;
           setIsOpen(true);
         }}
       >
@@ -262,7 +360,7 @@ export function PublicParameterSettings({
               <strong>공통 기준</strong>
               <p>관련 화면에 함께 전달됩니다. 각 그룹 합계는 100%로 자동 조정됩니다.</p>
             </div>
-            <button type="button" className="public-parameter-settings-close" onClick={discardDraft}>
+            <button type="button" className="public-parameter-settings-close" onClick={acceptAndClose}>
               닫기
             </button>
           </div>
@@ -309,16 +407,58 @@ export function PublicParameterSettings({
               <p className="public-parameter-note">RS 원자료가 있으면 재계산하고, 없으면 저장된 추종점수를 유지합니다.</p>
             </ParameterGroup>
 
-            <ParameterGroup title="공매도·대차 감점" description="종목 정보에서 hover로 확인하는 연구용 지표">
-              <div className="public-parameter-info-body">
-                <PublicInfoHint
-                  label="공매도·대차 감점 설정"
-                  detail="당일·최근 5거래일·최근 20거래일 공매도 흐름과 대차잔고 최근 5거래일 변화를 참고하는 연구용 방어적 감점입니다. 관측값이 없으면 적용하지 않으며 실매매·주문에는 적용하지 않습니다."
-                >
-                  <span className="public-parameter-info-trigger">종목 정보에 마우스를 대면 상세 기준을 확인합니다.</span>
-                </PublicInfoHint>
-                <p className="public-parameter-note">공매도·대차 관측값이 있으면 감점을 적용하고, 없으면 감점하지 않습니다.</p>
-              </div>
+            <ParameterGroup title="공매도·대차 감점" description="공개 비교·시뮬레이션에만 적용하는 연구용 기준">
+              <ParameterSlider
+                label="당일 공매도"
+                detail="당일 공매도 거래비중이 기간별 공매도 흐름에서 차지하는 비중입니다."
+                value={settings.anomaly.shortTodayWeight}
+                onChange={(value) => updateDraftAnomalyPeriodWeight("shortTodayWeight", value)}
+              />
+              <ParameterSlider
+                label="최근 5거래일 공매도"
+                detail="최근 5거래일 공매도 거래비중이 기간별 공매도 흐름에서 차지하는 비중입니다."
+                value={settings.anomaly.shortFiveDayWeight}
+                onChange={(value) => updateDraftAnomalyPeriodWeight("shortFiveDayWeight", value)}
+              />
+              <ParameterSlider
+                label="최근 20거래일 공매도"
+                detail="최근 20거래일 공매도 거래비중이 기간별 공매도 흐름에서 차지하는 비중입니다."
+                value={settings.anomaly.shortTwentyDayWeight}
+                onChange={(value) => updateDraftAnomalyPeriodWeight("shortTwentyDayWeight", value)}
+              />
+              <ParameterSlider
+                label="공매도 반영"
+                detail="기간별 공매도 흐름이 최종 방어 감점에서 차지하는 비중입니다."
+                value={settings.anomaly.shortFlowWeight}
+                onChange={(value) => updateDraftAnomalyCompositeWeight("shortFlowWeight", value)}
+              />
+              <ParameterSlider
+                label="대차 반영"
+                detail="대차잔고 최근 5거래일 변화가 최종 방어 감점에서 차지하는 비중입니다. 공매도 압력이 함께 관측될 때만 반영합니다."
+                value={settings.anomaly.loanBalanceWeight}
+                onChange={(value) => updateDraftAnomalyCompositeWeight("loanBalanceWeight", value)}
+              />
+              <ParameterSlider
+                label="최대 감점"
+                detail="공매도·대차 관측값으로 공개 비교점수에서 차감할 수 있는 최대치입니다."
+                value={settings.anomaly.maxPenalty}
+                min={0}
+                max={10}
+                suffix="점"
+                onChange={(value) => updateDraftAnomalyValue({ maxPenalty: value })}
+              />
+              <ParameterSlider
+                label="위험범위 배율"
+                detail="0.8배는 관측 압력을 빠르게, 1.2배는 완만하게 감점에 반영합니다."
+                value={settings.anomaly.riskRangeScale}
+                min={0.8}
+                max={1.2}
+                step={0.2}
+                digits={1}
+                suffix="배"
+                onChange={(value) => updateDraftAnomalyValue({ riskRangeScale: value as 0.8 | 1 | 1.2 })}
+              />
+              <p className="public-parameter-note">공매도·대차 관측값이 없으면 감점하지 않습니다. 공개 비교·연구 화면에만 적용하며 실매매·주문에는 적용하지 않습니다.</p>
             </ParameterGroup>
           </div>
 
@@ -332,6 +472,7 @@ export function PublicParameterSettings({
                 type="button"
                 className="public-parameter-settings-reset"
                 onClick={() => {
+                  markSessionChanged();
                   const nextSettings = resetPublicParameterSettings(deployedDefaults, profileFingerprint);
                   setSettings(nextSettings);
                   setSavedSettings(nextSettings);

@@ -4,6 +4,7 @@ export const DEFAULT_RS_SCORE_SETTINGS = {
   panelOpen: false,
   gapWeight: 70,
   similarityWeight: 30,
+  scoreMax: 100,
 };
 
 function finiteNumber(value, fallback = null) {
@@ -25,22 +26,28 @@ function normalizedSimilarity(value) {
   return Math.abs(numeric) > 1 ? numeric / 100 : numeric;
 }
 
-export function normalizeRsScoreSettings(value) {
+export function normalizeRsScoreSettings(value, fallback = DEFAULT_RS_SCORE_SETTINGS) {
   return {
     panelOpen: Boolean(value?.panelOpen),
-    gapWeight: clampRsWeight(finiteNumber(value?.gapWeight, DEFAULT_RS_SCORE_SETTINGS.gapWeight)),
-    similarityWeight: clampRsWeight(finiteNumber(value?.similarityWeight, DEFAULT_RS_SCORE_SETTINGS.similarityWeight)),
+    gapWeight: clampRsWeight(finiteNumber(value?.gapWeight, fallback.gapWeight)),
+    similarityWeight: clampRsWeight(finiteNumber(value?.similarityWeight, fallback.similarityWeight)),
+    scoreMax: clampRsWeight(finiteNumber(value?.scoreMax, fallback.scoreMax)),
   };
 }
 
-export function readSharedRsScoreSettings() {
-  if (typeof window === "undefined") return DEFAULT_RS_SCORE_SETTINGS;
+export function readSharedRsScoreSettings(fallback = DEFAULT_RS_SCORE_SETTINGS) {
+  const normalizedFallback = normalizeRsScoreSettings(fallback);
+  if (typeof window === "undefined") return normalizedFallback;
   try {
     const raw = window.localStorage.getItem(RS_SCORE_STORAGE_KEY);
-    if (!raw) return DEFAULT_RS_SCORE_SETTINGS;
-    return normalizeRsScoreSettings(JSON.parse(raw));
+    if (!raw) return normalizedFallback;
+    const stored = JSON.parse(raw);
+    return normalizeRsScoreSettings({
+      ...stored,
+      scoreMax: normalizedFallback.scoreMax,
+    }, normalizedFallback);
   } catch {
-    return DEFAULT_RS_SCORE_SETTINGS;
+    return normalizedFallback;
   }
 }
 
@@ -58,7 +65,8 @@ export function computeRsScoreFromComponents(components, settings = DEFAULT_RS_S
   const gapWeight = normalizedSettings.gapWeight;
   const similarityWeight = normalizedSettings.similarityWeight;
   const totalWeight = gapWeight + similarityWeight;
-  if (totalWeight <= 0) return 0;
+  const scoreMax = normalizedSettings.scoreMax;
+  if (totalWeight <= 0 || scoreMax <= 0) return 0;
 
   const rsGap = Math.max(0, finiteNumber(components.rsGap, 0));
   const gapComponent = clampRsWeight(rsGap);
@@ -66,7 +74,8 @@ export function computeRsScoreFromComponents(components, settings = DEFAULT_RS_S
   const similarity = normalizedSimilarity(components.similarity);
   const similarityComponent = similarity === null ? 0 : clampRsWeight(similarity * 100);
 
-  return roundScore((gapComponent * gapWeight + similarityComponent * similarityWeight) / totalWeight);
+  const rawScore = (gapComponent * gapWeight + similarityComponent * similarityWeight) / totalWeight;
+  return roundScore(clampRsWeight(rawScore, 0, scoreMax));
 }
 
 export function buildRsDisplayScoreMap(rows, settings = DEFAULT_RS_SCORE_SETTINGS) {

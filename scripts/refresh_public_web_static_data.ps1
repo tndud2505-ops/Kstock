@@ -8,7 +8,9 @@ param(
     [int]$MinScanRows = 0,
     [int]$ExpectedStockCount = 0,
     [switch]$AllowPartialStockDetails,
-    [switch]$AllowStaleScanSnapshot
+    [switch]$AllowStaleScanSnapshot,
+    [ValidateRange(0.01, 1.0)]
+    [double]$MinimumCoverageRatio = 0.90
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,25 +27,8 @@ $activeStockCount = @($scanSnapshot.rows).Count
 if ($activeStockCount -le 0) { throw "The active scanner snapshot is empty: $scanSnapshotPath" }
 if ($ExpectedStockCount -le 0) { $ExpectedStockCount = $activeStockCount }
 if ($StockDetailLimit -le 0) { $StockDetailLimit = $activeStockCount }
-if ($MinScanRows -le 0) { $MinScanRows = $activeStockCount }
-
-if ($DeploymentMode -eq "production") {
-    if ($StockDetailLimit -ne $ExpectedStockCount) {
-        throw "Production refreshes require StockDetailLimit to equal the common-core cap."
-    }
-    if ($ExpectedStockCount -ne $activeStockCount) {
-        throw "Production refreshes require ExpectedStockCount to equal the active scanner count."
-    }
-    if ($AllowPartialStockDetails.IsPresent) {
-        throw "Production refreshes require AllowPartialStockDetails=0."
-    }
-}
-if ($AllowStaleScanSnapshot.IsPresent) {
-    throw "AllowStaleScanSnapshot is not supported. Freshness is a hard refresh gate."
-}
-if ($AllowPartialStockDetails.IsPresent) {
-    throw "AllowPartialStockDetails is not supported by the canonical full-universe exporter."
-}
+$coverageFloor = [Math]::Max(1, [Math]::Ceiling($ExpectedStockCount * $MinimumCoverageRatio))
+if ($MinScanRows -le 0 -or $MinScanRows -gt $coverageFloor) { $MinScanRows = $coverageFloor }
 
 $exportScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.py"
 if (-not (Test-Path -LiteralPath $exportScript)) {
@@ -91,6 +76,7 @@ try {
         "--chart-period", [string]$ChartPeriod,
         "--min-scan-rows", [string]$MinScanRows,
         "--expected-stock-count", [string]$ExpectedStockCount,
+        "--minimum-coverage-ratio", [string]$MinimumCoverageRatio,
         "--timeout", "1800",
         "--max-workers", "8",
         "--progress-every", "100",

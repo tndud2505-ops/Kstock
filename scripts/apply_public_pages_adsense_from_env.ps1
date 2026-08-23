@@ -58,17 +58,12 @@ $DeployEnvFile = (Resolve-Path -LiteralPath $DeployEnvFile).Path
 
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
 $applyScript = Join-Path $publicWebRoot "scripts\apply-adsense-artifacts.mjs"
-$publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
 $indexPath = Join-Path $publicWebRoot "index.html"
 $adsTxtPath = Join-Path $publicWebRoot "public\ads.txt"
 
 if (-not (Test-Path -LiteralPath $applyScript)) {
     throw "apply-adsense-artifacts.mjs was not found: $applyScript"
 }
-if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
-    throw "validate_public_web_service.ps1 was not found: $publicWebValidatorScript"
-}
-
 $adsenseEnv = Read-EnvFile -Path $AdSenseEnvFile
 $client = [string]$adsenseEnv["KIWOM_PUBLIC_ADSENSE_CLIENT"]
 $publisher = [string]$adsenseEnv["KIWOM_PUBLIC_ADSENSE_PUBLISHER"]
@@ -110,16 +105,14 @@ try {
         throw "AdSense artifact apply failed. exit_code=$applyExitCode"
     }
 
-    & npm run verify:adsense:google
-    $verifyExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-    if ($verifyExitCode -ne 0) {
-        throw "AdSense Google readiness verification failed. exit_code=$verifyExitCode"
-    }
-
-    & $publicWebValidatorScript
-    $publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-    if ($publicWebValidatorExitCode -ne 0) {
-        throw "Public web validator failed after AdSense apply. exit_code=$publicWebValidatorExitCode"
+    # A deploy verifies AdSense once inside build:release. Only a no-deploy
+    # rehearsal needs to run the standalone check here.
+    if ($SkipDeploy.IsPresent) {
+        & npm run verify:adsense:google
+        $verifyExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        if ($verifyExitCode -ne 0) {
+            throw "AdSense Google readiness verification failed. exit_code=$verifyExitCode"
+        }
     }
 } catch {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

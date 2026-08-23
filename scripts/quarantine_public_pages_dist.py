@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+
+CODE_RE = re.compile(r"\d{6}")
+
+
+def _load_object(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"JSON object required: {path}")
+    return payload
+
+
+def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
+    dist_root = dist_root.resolve()
+    report = _load_object(report_path.resolve())
+    if report.get("ok") is not True:
+        raise ValueError("quality report is not successful")
+    partial = report.get("partial_release")
+    if not isinstance(partial, dict) or int(partial.get("accepted_count") or 0) <= 0:
+        raise ValueError("quality report has no publishable stocks")
+    accepted_rows = partial.get("accepted_codes")
+    if not isinstance(accepted_rows, list) or not accepted_rows:
+        raise ValueError("quality report partial_release.accepted_codes is missing")
+    accepted_codes = {
+        str(code)
+        for code in accepted_rows
+        if CODE_RE.fullmatch(str(code))
+    }
+    if len(accepted_codes) != len(accepted_rows):
+        raise ValueError("quality report contains invalid or duplicate accepted codes")
+
+    data_root = dist_root / "data"
+    manifest_path = data_root / "manifest.json"
+    manifest = _load_object(manifest_path)
+    exports = manifest.get("stock_exports")
+    if not isinstance(exports, list):
+        raise ValueError("dist manifest stock_exports must be a list")
+    if not exports:
+        raise ValueError("dist manifest has zero stock exports")
+    export_codes = {
+        str(item.get("code") or "")
+        for item in exports
+        if isinstance(item, dict) and CODE_RE.fullmatch(str(item.get("code") or ""))
+    }
+    if not accepted_codes.issubset(export_codes):
+        raise ValueError("quality report accepted codes are missing from dist manifest")
+    rejected_codes = export_codes - accepted_codes
+    if not rejected_codes:
+        return {
+            "ok": True,
+            "accepted_count": len(exports),
+            "quarantined_count": 0,
+            "quarantined_codes": [],
+            "removed_files": [],
+        }
+    filtered_exports = [
+        item
+        for item in exports
+        if isinstance(item, dict) and str(item.get("code") or "") in accepted_codes
+    ]
+    if not filtered_exports:
+        raise ValueError("quarantine would leave zero stock exports")
+
+    removed_files: list[str] = []
+    for code in sorted(rejected_codes):
+        for suffix in (".json", "-chart.json"):
+            path = data_root / "stocks" / f"{code}{suffix}"
+            if path.is_file():
+                path.unlink()
+                removed_files.append(path.relative_to(dist_root).as_posix())
+        route_root = dist_root / "stocks" / code
+        if route_root.is_dir():
+            shutil.rmtree(route_root)
+            removed_files.append(route_root.relative_to(dist_root).as_posix() + "/")
+
+    accepted_count = len(filtered_exports)
+    manifest["stock_exports"] = filtered_exports
+    manifest["partial_release"] = partial
+    manifest["successful_detail_count"] = accepted_count
+    manifest["chart_count"] = accepted_count
+    manifest["warning_count"] = int(manifest.get("warning_count") or 0) + len(rejected_codes)
+    manifest_warnings = manifest.get("warnings")
+    if not isinstance(manifest_warnings, list):
+        manifest_warnings = []
+    manifest_warnings.extend(
+        {"code": code, "reason": "quarantined_before_dist_seal"}
+        for code in sorted(rejected_codes)
+    )
+    manifest["warnings"] = manifest_warnings
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        "ok": True,
+        "accepted_count": len(filtered_exports),
+        "quarantined_count": len(rejected_codes),
+        "quarantined_codes": sorted(rejected_codes),
+        "removed_files": removed_files,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Remove quarantined stocks from a built public dist.")
+    parser.add_argument("--dist-root", type=Path, required=True)
+    parser.add_argument("--quality-report", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        result = quarantine_dist(args.dist_root, args.quality_report)
+    except Exception as exc:  # noqa: BLE001 - one release-gate error is intentional.
+        print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
+        return 1
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

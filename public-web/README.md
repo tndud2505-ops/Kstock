@@ -20,10 +20,13 @@ port:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harness.ps1
 ```
 
-It validates and rebuilds the deployable static bundle, serves it on `4175`,
+It runs one release build, serves the sealed bundle on `4175`,
 opens `/methodology?view=loan` (the legacy alias for the combined `공매도`
 guide), records its source/commit/dirty state in
 tmp/kstock_site_harness.json`, and does not deploy.
+
+Use `-BrowserProfile ui-fast|full|none` to choose the browser gate and
+`-NoOpenBrowser` when the preview should start without opening a window.
 
 ## Local build
 
@@ -46,9 +49,9 @@ Recommended settings:
 - Build output directory: `dist`
 - `wrangler.toml` is already included for the static Pages output directory
 
-`npm run build` validates the active-universe contract, freshness, route shells, and
-AdSense review artifacts. It fails when the checked-in static snapshot is
-partial or stale.
+`npm run build` is the release alias: one fast type/Vite build followed by one
+route-shell and AdSense pass. The PowerShell build wrapper runs the public-data
+quality gate once before this command and seals the resulting `dist`.
 
 Environment variable for live API mode:
 
@@ -57,9 +60,9 @@ VITE_API_BASE=https://your-public-api.example.com
 ```
 
 If `VITE_API_BASE` is empty in a production Pages bundle, the app reads the
-static JSON files in `public/data/` first. That mode is only launch-safe after
-`scripts/export_public_pages_static_snapshots.ps1` has written a full scanner
-snapshot.
+static JSON files in `public/data/` first. That mode is launch-safe after the
+exporter has written parseable core indexes and a coherent accepted
+detail/chart set above the configured coverage floor.
 
 Notes:
 
@@ -82,9 +85,9 @@ docker compose up -d
 
 Keep `kiwoom.rest.env` and `public_pipeline.env` on the host as ignored files.
 The API container is research-only and has no public host port; Cloudflare
-Pages serves the generated static bundle. Use
-`python3 scripts/verify_public_data_quality.py` after each collection before
-allowing a Pages deployment.
+Pages serves the generated static bundle. The public release wrapper performs
+the quality pass once before building; do not rerun the same full validator
+during upload.
 
 ## Backend machine
 
@@ -148,14 +151,15 @@ is rebuilt from local caches with execution eligibility disabled. Source
 histories that are too short remain missing rather than receiving generated
 values. Public API launch scripts also force research-only mode.
 
-That writes the read-only scanner, long-term research, and every active stock
-detail/chart JSON pairs into a staging directory. It replaces
-`public-web/public/data/` only after every count, required field, chart, and
-freshness check passes.
+That writes the read-only scanner, long-term research, and healthy stock
+detail/chart JSON pairs into a staging directory. Isolated invalid pairs are
+quarantined with a reason; the accepted subset replaces
+`public-web/public/data/` only when its coverage is at least 90% by default.
 
-The exporter fails when any active member is missing, memberships or fingerprints
-do not agree, a chart has fewer than 20 valid candles, scanner
-data is 72 hours old, or long-term data is seven days old.
+The exporter still fails on an unreadable core index, zero accepted stocks,
+below-floor coverage, stale core data, private-field leakage, or integrity
+failure. A changed count, compatible version label, or one rejected detail is
+reported rather than forcing every successful artifact to be rebuilt.
 `StockDetailLimit`, `ExpectedStockCount`, and `MinScanRows` may be supplied for
 an explicit rehearsal, but their production defaults are resolved from the
 active scanner snapshot rather than a checked-in numeric target.
@@ -205,28 +209,31 @@ tunnel that should not be embedded into the public Pages bundle. In that mode
 `PublicApiBase` is only the snapshot export source; the deployed app reads
 `public/data/*.json` first.
 
-## One-command deploy wrapper
+## Sealed deploy wrapper
 
 From the repository root:
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
+  -PublicApiBase http://127.0.0.1:8100 `
+  -DeploymentMode production `
+  -StaticOnly
+
 powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
   -PublicApiBase http://127.0.0.1:8100 `
   -ProjectName kiwom-public-web `
   -PagesOrigin https://kstockclock.com `
   -StaticOnly `
-  -RefreshStaticSnapshots `
   -DryRun
 ```
 
 The scanner row requirement is derived from the current validated membership;
-do not set a historical fixed count. The command first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
-command. When `-RefreshStaticSnapshots` is present, it refreshes
-`public-web/public/data/` from the read-only public API before building. It also
-derives the current git branch/commit metadata and runs public API health plus
-CORS checks unless `-SkipApiChecks` is used. It now also runs the workbench
-validator `.workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1`
-and `npm run verify:adsense:google` as hard gates before deploy, including the
+do not set a historical fixed count. First run
+`scripts/build_public_pages_bundle.ps1`; it performs the single quality/build
+pass and writes `dist/.kstock-release-receipt.json`. The deploy command verifies
+that receipt, the Git commit, and the dist SHA-256, then uploads that same dist
+without rebuilding. It also runs Cloudflare/public-API preflight unless the
+corresponding checks are explicitly skipped. The release build verifies the
 AdSense ownership contract for:
 
 - `index.html` meta tag
@@ -236,8 +243,9 @@ AdSense ownership contract for:
 Remove
 `-DryRun` when Wrangler auth is already configured locally or
 `CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
-Deploys refuse small, partial, stale, or count-mismatched static snapshots in
-both preview and production modes.
+Deploys refuse stale or unreadable core data, below-floor accepted coverage,
+private-field leakage, and seal/hash mismatch. Compatible count/version drift
+and explicitly quarantined optional items remain warnings.
 
 Optional Cloudflare preflight on its own:
 
@@ -398,6 +406,6 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 
   -StaticOnly
 ```
 
-Use the wrapper rather than calling Wrangler directly. It requires the
-requested Pages branch to match the current Git branch and runs the static
-data, route, AdSense, and worktree gates before upload.
+Use the wrapper rather than calling Wrangler directly. Production requires a
+clean commit that exactly matches `origin/main`; the wrapper verifies the
+sealed static bundle before upload.

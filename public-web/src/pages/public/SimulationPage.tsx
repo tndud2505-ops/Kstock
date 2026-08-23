@@ -16,19 +16,16 @@ import {
   anomalySimulationScoreParameters,
   anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
-  readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
-  writeAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
-import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
 import {
-  DEFAULT_RS_SCORE_SETTINGS,
-  normalizeRsScoreSettings,
-  readSharedRsScoreSettings,
-  RS_SCORE_STORAGE_KEY,
+  PUBLIC_PARAMETER_SETTINGS_EVENT,
+  publicParameterSettingsFromDefaults,
+  readPublicParameterSettings,
+} from "@shared/utils/publicParameterSettings";
+import {
   type PublicRsScoreSettings,
 } from "@shared/utils/rsScoreSettings";
-import { readSharedUserScoreState } from "@shared/utils/userScore";
 import { PageMeta } from "../../app/PageMeta";
 import { PUBLIC_API_IS_STATIC_ONLY } from "../../api/client";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
@@ -60,16 +57,6 @@ function normalizeWeightMap<T extends Record<string, number>>(weights: T): T {
 function weightSignature<T extends Record<string, number>>(weights: T) {
   return JSON.stringify(
     Object.fromEntries(Object.entries(weights).map(([key, value]) => [key, Number(value.toFixed(4))])),
-  );
-}
-
-function isDefaultScoreConfig(
-  mainWeights: PublicUserScoreWeights,
-  qualityWeights: PublicQualityDetailWeights,
-) {
-  return (
-    weightSignature(mainWeights) === weightSignature(DEFAULT_MAIN_WEIGHTS) &&
-    weightSignature(qualityWeights) === weightSignature(DEFAULT_QUALITY_WEIGHTS)
   );
 }
 
@@ -345,7 +332,11 @@ export function SimulationPage() {
       ?? parameterDefaults?.shortterm.score.anomaly_max_penalty
       ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
   );
-  const policyAppliedRef = useRef(false);
+  const deployedParameterSettings = useMemo(
+    () => publicParameterSettingsFromDefaults(parameterDefaults),
+    [parameterDefaults],
+  );
+  const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [window] = useState(DEFAULT_WINDOW);
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
   const [draftTopN, setDraftTopN] = useState(String(DEFAULT_TOP_N));
@@ -354,102 +345,64 @@ export function SimulationPage() {
   const [minTotalScore, setMinTotalScore] = useState(DEFAULT_MIN_TOTAL_SCORE);
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
   const [endDate, setEndDate] = useState<string | undefined>(undefined);
-  const [mainWeights, setMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
-  const [qualityWeights, setQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
-  const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
-    () => readAnomalySimulationSettings(),
+  const [mainWeights, setMainWeights] = useState<PublicUserScoreWeights>(
+    () => initialParameterSettingsRef.current.mainWeights,
   );
-  const [committedMainWeights, setCommittedMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
-  const [committedQualityWeights, setCommittedQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
+  const [qualityWeights, setQualityWeights] = useState<PublicQualityDetailWeights>(
+    () => initialParameterSettingsRef.current.qualityWeights,
+  );
+  const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
+    () => initialParameterSettingsRef.current.anomaly,
+  );
+  const [committedMainWeights, setCommittedMainWeights] = useState<PublicUserScoreWeights>(
+    () => initialParameterSettingsRef.current.mainWeights,
+  );
+  const [committedQualityWeights, setCommittedQualityWeights] = useState<PublicQualityDetailWeights>(
+    () => initialParameterSettingsRef.current.qualityWeights,
+  );
   const [committedRsSettings, setCommittedRsSettings] = useState<PublicRsScoreSettings>(
-    () => readSharedRsScoreSettings(),
+    () => initialParameterSettingsRef.current.rs,
   );
   const [committedAnomalySettings, setCommittedAnomalySettings] = useState<PublicAnomalySimulationSettings>(
-    () => readAnomalySimulationSettings(),
+    () => initialParameterSettingsRef.current.anomaly,
+  );
+  const [scoreCustomActive, setScoreCustomActive] = useState(
+    () => initialParameterSettingsRef.current.customActive.score,
   );
   const [scoreRevision, setScoreRevision] = useState(0);
 
   useEffect(() => {
     const syncSharedParameterSettings = () => {
-      const sharedUserScore = readSharedUserScoreState();
-      const sharedRsSettings = readSharedRsScoreSettings();
-      const sharedAnomalySettings = readAnomalySimulationSettings();
-      setMainWeights(sharedUserScore.mainWeights);
-      setCommittedMainWeights(sharedUserScore.mainWeights);
-      setQualityWeights(sharedUserScore.qualityWeights);
-      setCommittedQualityWeights(sharedUserScore.qualityWeights);
-      setCommittedRsSettings(sharedRsSettings);
-      setAnomalySettings(sharedAnomalySettings);
-      setCommittedAnomalySettings(sharedAnomalySettings);
+      const sharedSettings = readPublicParameterSettings(
+        deployedParameterSettings,
+        anomalyProfileFingerprint,
+      );
+      setMainWeights(sharedSettings.mainWeights);
+      setCommittedMainWeights(sharedSettings.mainWeights);
+      setQualityWeights(sharedSettings.qualityWeights);
+      setCommittedQualityWeights(sharedSettings.qualityWeights);
+      setCommittedRsSettings(sharedSettings.rs);
+      setAnomalySettings(sharedSettings.anomaly);
+      setCommittedAnomalySettings(sharedSettings.anomaly);
+      setScoreCustomActive(sharedSettings.customActive.score);
       setScoreRevision((previous) => previous + 1);
     };
+    syncSharedParameterSettings();
     globalThis.window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
     globalThis.window.addEventListener("storage", syncSharedParameterSettings);
     return () => {
       globalThis.window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
       globalThis.window.removeEventListener("storage", syncSharedParameterSettings);
     };
-  }, []);
+  }, [anomalyProfileFingerprint, deployedParameterSettings]);
 
   useEffect(() => {
-    if (
-      policyAppliedRef.current
-      || parameterDefaultsQuery.isPending
-    ) return;
-
-    const sharedUserScore = readSharedUserScoreState();
-    const sharedRsSettings = readSharedRsScoreSettings();
-    const hasStoredRsSettings = globalThis.window.localStorage.getItem(RS_SCORE_STORAGE_KEY) !== null;
-    const appliedWeights: PublicUserScoreWeights = sharedUserScore.customActive
-      ? sharedUserScore.mainWeights
-      : parameterDefaults
-      ? {
-          rs: parameterDefaults.shortterm.score.outer.rs,
-          chart: parameterDefaults.shortterm.score.outer.pattern,
-          quality: parameterDefaults.shortterm.score.outer.quality,
-        }
-      : DEFAULT_MAIN_WEIGHTS;
-    const appliedQualityWeights: PublicQualityDetailWeights = sharedUserScore.customActive
-      ? sharedUserScore.qualityWeights
-      : parameterDefaults
-      ? {
-          atr: parameterDefaults.shortterm.score.quality.component_weights.atr,
-          gap20: parameterDefaults.shortterm.score.quality.component_weights.gap20,
-          gap60: parameterDefaults.shortterm.score.quality.component_weights.gap60,
-          vol_ratio: parameterDefaults.shortterm.score.quality.component_weights.volume,
-        }
-      : DEFAULT_QUALITY_WEIGHTS;
-    const appliedRsSettings = hasStoredRsSettings
-      ? sharedRsSettings
-      : normalizeRsScoreSettings({
-          panelOpen: false,
-          gapWeight: parameterDefaults?.shortterm.score.rs?.gap_weight
-            ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
-          similarityWeight: parameterDefaults?.shortterm.score.rs?.similarity_weight
-            ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
-        });
-    const appliedAnomalySettings = readAnomalySimulationSettings(
-      deployedAnomalySettings,
-      anomalyProfileFingerprint,
-    );
+    if (parameterDefaultsQuery.isPending) return;
     const appliedMinimumScore = parameterDefaults?.shortterm.trade.minimum_total_score
       ?? DEFAULT_MIN_TOTAL_SCORE;
-
-    policyAppliedRef.current = true;
-    setMainWeights(appliedWeights);
-    setCommittedMainWeights(appliedWeights);
-    setQualityWeights(appliedQualityWeights);
-    setCommittedQualityWeights(appliedQualityWeights);
-    setCommittedRsSettings(appliedRsSettings);
-    setAnomalySettings(appliedAnomalySettings);
-    setCommittedAnomalySettings(appliedAnomalySettings);
     setDraftMinTotalScore(String(appliedMinimumScore));
     setMinTotalScore(appliedMinimumScore);
-    setScoreRevision((previous) => previous + 1);
-  }, [
-    parameterDefaults,
-    parameterDefaultsQuery.isPending,
-  ]);
+  }, [parameterDefaults, parameterDefaultsQuery.isPending]);
 
   const normalizedMainWeights = useMemo(
     () => normalizeWeightMap(mainWeights),
@@ -483,10 +436,7 @@ export function SimulationPage() {
     ].join("|"),
     [committedAnomalySettings, committedMainWeights, committedQualityWeights],
   );
-  const activeScorePreset: PublicUserScorePreset = isDefaultScoreConfig(
-    committedMainWeights,
-    committedQualityWeights,
-  ) ? "default" : "custom";
+  const activeScorePreset: PublicUserScorePreset = scoreCustomActive ? "custom" : "default";
   const replayBase = replayBaseQuery.data ?? null;
   const featureTapeSet = featureTapeSetQuery.data ?? null;
   const simulationAnomalySettings = PUBLIC_API_IS_STATIC_ONLY
@@ -502,7 +452,6 @@ export function SimulationPage() {
       setCommittedMainWeights(normalizedMainWeights);
       setCommittedQualityWeights(normalizedQualityWeights);
       setCommittedAnomalySettings(anomalySettings);
-      writeAnomalySimulationSettings(anomalySettings, anomalyProfileFingerprint);
       setScoreRevision((previous) => previous + 1);
     };
 
@@ -524,7 +473,7 @@ export function SimulationPage() {
       rs_score_parameters: {
         gap_weight: committedRsSettings.gapWeight,
         similarity_weight: committedRsSettings.similarityWeight,
-        score_max: 100,
+        score_max: committedRsSettings.scoreMax,
       },
       anomaly_risk_weights: anomalySimulationRiskWeights(simulationAnomalySettings),
       anomaly_score_parameters: anomalySimulationScoreParameters(simulationAnomalySettings),
@@ -651,6 +600,7 @@ export function SimulationPage() {
     setQualityWeights(fallbackQualityWeights);
     setCommittedMainWeights(fallbackMainWeights);
     setCommittedQualityWeights(fallbackQualityWeights);
+    setScoreCustomActive(false);
   }, [isStaticFallback, parameterDefaults]);
 
   const selectedRows = useMemo(

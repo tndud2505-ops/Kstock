@@ -557,25 +557,6 @@ export function PublicAnomalyWorkspace({
     setSortDirection(nextKey === "name" ? "asc" : "desc");
   };
 
-  const anomalySettingsPanel = (
-    <details
-      className="scanner-user-score-panel rs-score-panel anomaly-policy-panel"
-    >
-      <summary>
-        <div className="scanner-user-score-summary">
-          <span>공통 기준</span>
-        </div>
-      </summary>
-      <div className="scanner-user-score-body anomaly-policy-body">
-        <PublicInfoHint label="공매도·대차 기준" detail="이 기준은 종목검색과 시뮬레이션에도 함께 사용합니다. 관측자료가 없으면 감점을 적용하지 않습니다.">
-          <span className="scanner-user-score-copy">상단 ‘기준 설정’에서 공매도·대차 감점 비중을 변경합니다.</span>
-        </PublicInfoHint>
-        <div className="scanner-user-score-actions">
-          <span>{`현재 · 공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</span>
-        </div>
-      </div>
-    </details>
-  );
   const publicMobileSortControls = (
     <div className="anomaly-mobile-sort-controls is-public" aria-label="공매도 목록 정렬">
       <label>
@@ -657,7 +638,7 @@ export function PublicAnomalyWorkspace({
                 label="공매도·대차 감점 기준"
                 detail="당일·5거래일·20거래일 공매도 흐름과 대차잔고 최근 5거래일 변화를 연구용 종합점수 감점에 반영합니다. 실매매에는 적용하지 않습니다."
               >
-                <span>{`공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 공매도 ${Math.round(displayCompositeWeights.short_flow)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</span>
+                <span>{`공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 공매도 ${Math.round(displayCompositeWeights.short_flow)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 범위 ${formatNumber(displaySettings.riskRangeScale, 1)}배`}</span>
               </PublicInfoHint>
               <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
               <span>{penaltyAvailableCount
@@ -666,7 +647,6 @@ export function PublicAnomalyWorkspace({
             </div>
           )}
           mobileSort={publicMobileSortControls}
-          settings={anomalySettingsPanel}
         />
       ) : (
         <>
@@ -715,13 +695,13 @@ export function PublicAnomalyWorkspace({
               </button>
             </div>
             <div className="anomaly-toolbar-meta" aria-live="polite">
+              <span>{`현재 · 공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 범위 ${formatNumber(displaySettings.riskRangeScale, 1)}배`}</span>
               <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
               <span>{penaltyAvailableCount
                 ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
                 : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
             </div>
           </div>
-          {anomalySettingsPanel}
         </>
       )}
 

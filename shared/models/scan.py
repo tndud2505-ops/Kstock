@@ -84,6 +84,7 @@ class MainRowData:
     rs_value: float | None = None
     leader_code: str | None = None
     leader_name: str | None = None
+    leader_rs_value: float | None = None
     is_laggard_candidate: bool = False
     ma5: float | None = None
     ma20: float | None = None

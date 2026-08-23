@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from domains.recommendation.scoring_logic_domain import compute_quality_score
-from domains.rs.rs_logic_domain import compute_rs_follow_score, compute_rs_groups
+from domains.rs.rs_logic_domain import LaggardConfig, compute_rs_follow_score, compute_rs_groups
 from shared.models import SymbolMeta
 
 
@@ -74,8 +75,13 @@ class RsRecommendationAlignmentTest(unittest.TestCase):
         items = {item.code: item for item in group.items}
 
         self.assertEqual(group.leader_code, "AAA")
+        self.assertEqual(group.leader_name, "Leader")
         self.assertEqual(items["AAA"].total_score, 30.0)
         self.assertEqual(items["AAA"].rs_gap, 0.0)
+        self.assertEqual(items["AAA"].leader_code, "AAA")
+        self.assertEqual(items["AAA"].leader_name, "Leader")
+        self.assertEqual(items["AAA"].leader_rs_value, items["AAA"].rs_value)
+        self.assertEqual(items["BBB"].leader_rs_value, items["AAA"].rs_value)
         self.assertGreater(items["AAA"].rs_value or 0.0, items["BBB"].rs_value or 0.0)
         self.assertGreater(items["BBB"].rs_gap or 0.0, 0.0)
         self.assertEqual(
@@ -87,6 +93,49 @@ class RsRecommendationAlignmentTest(unittest.TestCase):
                 is_leader=False,
             ),
         )
+
+    def test_rs_leader_tie_break_uses_lexically_larger_code(self) -> None:
+        import pandas as pd
+
+        dates = pd.bdate_range("2026-01-01", periods=80)
+        closes = [100.0 + index for index in range(80)]
+        price_map = {
+            "100000": pd.DataFrame({"date": dates, "close": closes}),
+            "200000": pd.DataFrame({"date": dates, "close": closes}),
+        }
+        meta_map = {
+            code: SymbolMeta(code=code, name=code, group_key="tie")
+            for code in price_map
+        }
+
+        [group] = compute_rs_groups(price_map, meta_map)
+
+        self.assertEqual(group.leader_code, "200000")
+        self.assertTrue(next(item for item in group.items if item.code == "200000").is_leader)
+
+    def test_rs_correlation_keeps_existing_maximum_64_daily_returns(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        dates = pd.bdate_range("2025-01-01", periods=100)
+        price_map = {
+            "AAA": pd.DataFrame({"date": dates, "close": [100.0 + index for index in range(100)]}),
+            "BBB": pd.DataFrame({"date": dates, "close": [90.0 + index * 0.7 for index in range(100)]}),
+        }
+        meta_map = {
+            code: SymbolMeta(code=code, name=code, group_key="window")
+            for code in price_map
+        }
+        observed_finite_pairs: list[int] = []
+
+        def capture_correlation(a, b):
+            observed_finite_pairs.append(int((np.isfinite(a) & np.isfinite(b)).sum()))
+            return 0.5
+
+        with patch("domains.rs.rs_logic_domain._corr_with", side_effect=capture_correlation):
+            compute_rs_groups(price_map, meta_map, config=LaggardConfig())
+
+        self.assertEqual(observed_finite_pairs, [64])
 
 
 if __name__ == "__main__":

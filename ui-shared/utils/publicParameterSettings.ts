@@ -8,7 +8,6 @@ import {
 } from "./anomalySimulationSettings";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
-  RS_SCORE_STORAGE_KEY,
   normalizeRsScoreSettings,
   readSharedRsScoreSettings,
   type PublicRsScoreSettings,
@@ -29,12 +28,26 @@ import type {
 import type { PublicParameterDefaults } from "../types/publicParameters";
 
 export const PUBLIC_PARAMETER_SETTINGS_EVENT = "kiwom:public-parameter-settings-change";
+export const PUBLIC_PARAMETER_SETTINGS_META_STORAGE_KEY = "kstock.public.parameterSettingsMeta.v1";
+
+export type PublicParameterOverrideState = {
+  score: boolean;
+  rs: boolean;
+  anomaly: boolean;
+};
+
+const DEFAULT_OVERRIDE_STATE: PublicParameterOverrideState = {
+  score: false,
+  rs: false,
+  anomaly: false,
+};
 
 export type PublicParameterSettings = {
   rs: PublicRsScoreSettings;
   mainWeights: PublicUserScoreWeights;
   qualityWeights: PublicQualityDetailWeights;
   anomaly: PublicAnomalySimulationSettings;
+  customActive: PublicParameterOverrideState;
 };
 
 export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
@@ -42,6 +55,7 @@ export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
   mainWeights: DEFAULT_MAIN_WEIGHTS,
   qualityWeights: DEFAULT_QUALITY_WEIGHTS,
   anomaly: DEFAULT_ANOMALY_SIMULATION_SETTINGS,
+  customActive: DEFAULT_OVERRIDE_STATE,
 };
 
 export type PublicParameterSettingsPatch = {
@@ -57,12 +71,47 @@ function announcePublicParameterSettingsChange() {
   }
 }
 
-function hasStoredRsSettings() {
-  if (typeof window === "undefined") return false;
+type StoredPublicParameterSettingsMeta = {
+  schemaVersion: 1;
+  profileFingerprint: string | null;
+  customActive: PublicParameterOverrideState;
+};
+
+function readStoredOverrideState(legacyScoreActive = false): PublicParameterOverrideState {
+  if (typeof window === "undefined") {
+    return { ...DEFAULT_OVERRIDE_STATE, score: legacyScoreActive };
+  }
   try {
-    return window.localStorage.getItem(RS_SCORE_STORAGE_KEY) !== null;
+    const raw = window.localStorage.getItem(PUBLIC_PARAMETER_SETTINGS_META_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_OVERRIDE_STATE, score: legacyScoreActive };
+    const parsed = JSON.parse(raw) as Partial<StoredPublicParameterSettingsMeta>;
+    if (parsed.schemaVersion !== 1 || !parsed.customActive) {
+      return { ...DEFAULT_OVERRIDE_STATE, score: legacyScoreActive };
+    }
+    return {
+      score: Boolean(parsed.customActive.score),
+      rs: Boolean(parsed.customActive.rs),
+      anomaly: Boolean(parsed.customActive.anomaly),
+    };
   } catch {
-    return false;
+    return { ...DEFAULT_OVERRIDE_STATE, score: legacyScoreActive };
+  }
+}
+
+function writeStoredOverrideState(
+  customActive: PublicParameterOverrideState,
+  profileFingerprint?: string,
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const stored: StoredPublicParameterSettingsMeta = {
+      schemaVersion: 1,
+      profileFingerprint: profileFingerprint || null,
+      customActive,
+    };
+    window.localStorage.setItem(PUBLIC_PARAMETER_SETTINGS_META_STORAGE_KEY, JSON.stringify(stored));
+  } catch {
+    // localStorage can be unavailable in private or embedded contexts.
   }
 }
 
@@ -75,6 +124,7 @@ export function publicParameterSettingsFromDefaults(
       panelOpen: false,
       gapWeight: value.shortterm.score.rs.gap_weight,
       similarityWeight: value.shortterm.score.rs.similarity_weight,
+      scoreMax: value.shortterm.score.rs.score_max,
     }),
     mainWeights: {
       rs: value.shortterm.score.outer.rs,
@@ -91,6 +141,7 @@ export function publicParameterSettingsFromDefaults(
       value.anomaly.score_parameters,
       value.anomaly.max_penalty ?? value.shortterm.score.anomaly_max_penalty,
     ),
+    customActive: DEFAULT_OVERRIDE_STATE,
   };
 }
 
@@ -99,13 +150,17 @@ export function readPublicParameterSettings(
   profileFingerprint?: string,
 ): PublicParameterSettings {
   const userScore = readSharedUserScoreState(defaults.mainWeights);
+  const customActive = readStoredOverrideState(userScore.customActive);
   return {
-    rs: hasStoredRsSettings()
-      ? readSharedRsScoreSettings()
+    rs: customActive.rs
+      ? readSharedRsScoreSettings(defaults.rs)
       : normalizeRsScoreSettings(defaults.rs),
-    mainWeights: userScore.customActive ? userScore.mainWeights : defaults.mainWeights,
-    qualityWeights: userScore.customActive ? userScore.qualityWeights : defaults.qualityWeights,
-    anomaly: readAnomalySimulationSettings(defaults.anomaly, profileFingerprint),
+    mainWeights: customActive.score ? userScore.mainWeights : defaults.mainWeights,
+    qualityWeights: customActive.score ? userScore.qualityWeights : defaults.qualityWeights,
+    anomaly: customActive.anomaly
+      ? readAnomalySimulationSettings(defaults.anomaly, profileFingerprint)
+      : normalizeAnomalySimulationSettings(defaults.anomaly),
+    customActive,
   };
 }
 
@@ -186,8 +241,13 @@ export function updatePublicParameterSettings(
         ...patch.anomaly,
         ...nextPeriodWeights,
         ...nextCompositeWeights,
-      }, profileFingerprint);
+      }, profileFingerprint, true);
     }
+    writeStoredOverrideState({
+      score: currentSettings.customActive.score || Boolean(patch.mainWeights || patch.qualityWeights),
+      rs: currentSettings.customActive.rs || Boolean(patch.rs),
+      anomaly: currentSettings.customActive.anomaly || Boolean(patch.anomaly),
+    }, profileFingerprint);
   } finally {
     announcePublicParameterSettingsChange();
   }
@@ -227,12 +287,57 @@ export function commitPublicParameterSettings(
       writeAnomalySimulationSettings({
         ...currentSettings.anomaly,
         ...patch.anomaly,
-      }, profileFingerprint);
+      }, profileFingerprint, true);
     }
+    writeStoredOverrideState({
+      score: currentSettings.customActive.score || Boolean(patch.mainWeights || patch.qualityWeights),
+      rs: currentSettings.customActive.rs || Boolean(patch.rs),
+      anomaly: currentSettings.customActive.anomaly || Boolean(patch.anomaly),
+    }, profileFingerprint);
   } finally {
     announcePublicParameterSettingsChange();
   }
   return readPublicParameterSettings(defaults, profileFingerprint);
+}
+
+export function restorePublicParameterSettings(
+  settings: PublicParameterSettings,
+  profileFingerprint?: string,
+): PublicParameterSettings {
+  const normalizedRs = normalizeRsScoreSettings(settings.rs);
+  const normalizedAnomaly = normalizeAnomalySimulationSettings(settings.anomaly);
+  const customActive = {
+    score: Boolean(settings.customActive.score),
+    rs: Boolean(settings.customActive.rs),
+    anomaly: Boolean(settings.customActive.anomaly),
+  };
+  const currentUserScore = readSharedUserScoreState(settings.mainWeights);
+  try {
+    writeSharedRsScoreSettings(normalizedRs);
+    writeSharedUserScoreState({
+      ...currentUserScore,
+      preset: customActive.score ? "custom" : "default",
+      customActive: customActive.score,
+      mainWeights: normalizeWeightMap(settings.mainWeights),
+      qualityWeights: normalizeWeightMap(settings.qualityWeights),
+    });
+    writeAnomalySimulationSettings(
+      normalizedAnomaly,
+      profileFingerprint,
+      customActive.anomaly,
+    );
+    writeStoredOverrideState(customActive, profileFingerprint);
+  } finally {
+    announcePublicParameterSettingsChange();
+  }
+  return {
+    ...settings,
+    rs: normalizedRs,
+    mainWeights: normalizeWeightMap(settings.mainWeights),
+    qualityWeights: normalizeWeightMap(settings.qualityWeights),
+    anomaly: normalizedAnomaly,
+    customActive,
+  };
 }
 
 export function resetPublicParameterSettings(
@@ -255,7 +360,8 @@ export function resetPublicParameterSettings(
     writeAnomalySimulationSettings({
       ...normalizeAnomalySimulationSettings(defaults.anomaly),
       panelOpen: currentUserScore.panelOpen,
-    }, profileFingerprint);
+    }, profileFingerprint, false);
+    writeStoredOverrideState(DEFAULT_OVERRIDE_STATE, profileFingerprint);
   } finally {
     announcePublicParameterSettingsChange();
   }

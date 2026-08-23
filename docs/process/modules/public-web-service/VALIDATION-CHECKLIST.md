@@ -58,31 +58,34 @@ disabled by default and requires its own explicit gates.
 | Execution scope | Linux private API now has a multi-symbol `general` composition for the existing engine and retains the single-symbol/one-share pilot rollback; real-account execution is not certified on this workstation | PASS as an explicit boundary; AWS/Docker/real-account smoke remains pending |
 | REST fixed-IP preflight | Kiwoom App Key is used only from the registered outbound IPv4 | PASS read-only on the registered AWS runtime; no order/account call performed |
 | Fresh common-core daily histories | Every code in `public_scan_common_equity_v1` is collected before anomaly/scan/long-term calculation | PASS for all 946 current-core codes through 2026-07-28 |
-| Scanner/detail/chart parity | The active common-core count and membership match across scan, details, charts, scores, timestamps, OHLC, and 120-candle period | PASS: 946 scan rows, 946 details, and 946 charts |
+| Scanner/detail/chart publication | The scanner keeps the source calculation universe; accepted detail/chart pairs are internally coherent, quarantined failures are reported, and coverage stays above the configured floor | Historical PASS: 946 scan rows, 946 details, and 946 charts; current policy also permits an explicit partial accepted subset |
 | Chart provenance | `foreign_avg_source` is real `scan_snapshot`, not a close-price placeholder | PASS: zero synthetic chart sources |
 | Liquidity/actionability | Bullish/actionable rows have positive ATR, volume ratio, and latest volume; no-trade recent candles are surfaced | PASS with 31 explicit `no_trade_recent_candles` warnings and zero blocking quality errors |
-| Full checked-in snapshot audit | `python3 scripts/verify_public_data_quality.py --audit-all` traverses all current-core details/charts without hiding later findings | PASS across 946 details and 946 charts; zero mojibake and zero synthetic payloads |
-| Anomaly provenance/reconciliation | REST source IDs, freshness, exact active membership, at least 90% coverage, numeric bounds, and one v2 `risk_pressure` row per active code agree; legacy payloads cannot score | PASS on 2026-08-02: short 903/946, lending 946/946; observed count is not configured |
+| Public release quality | One quality pass checks core parseability, private-field exclusion, accepted detail/chart compatibility, explicit quarantine reporting, and the configured coverage floor; it does not rebuild or reject every healthy item because one item failed | Historical PASS across 946 details and 946 charts; current partial-release scenarios cover normal, quarantine, and hard-block cases |
+| Anomaly provenance/reconciliation | REST source IDs, freshness, numeric bounds, and at least 90% accepted coverage agree; missing rows remain unobserved and legacy payloads cannot score | PASS on 2026-08-02: short 903/946, lending 946/946; observed count is not configured |
 | Shared anomaly overlay | All consumers use `short-loan-composite-risk-v2` with 50/30/20 short windows, 85/15 short-flow/lending weights, short-confirmed lending, net-short disabled, and one max-10 warning penalty; stale/invalid evidence is neutral | PASS by unit and contract tests; refresh static evidence before publication |
 | Simulation reconciliation | Recent-one-month default reranks each date's full common core, signals at close, executes next open, and discloses current-core survivorship, no fees/slippage, and unavailable historical anomaly scoring | PASS: 946 source/simulated symbols, 21 sessions, shared static/runtime base |
 | Weight-promotion safety | Historical contract: `operator_approved_auto_3m` required exact provenance and 50/35/15 fallback | SUPERSEDED AS CURRENT EVIDENCE: see the 2026-07-31 BLOCKED authority gate above; this row is retained only as dated pre-migration evidence |
 | Long-term trust boundary | Exact common-core candidates, return coverage, `research_only=true`, `autotrade_eligible=false`, and no order flag | PASS: 946 candidates; 3m/6m 946, 12m 945; execution disabled |
-| Encoding/inventory/manifest | No replacement/mojibake characters; no extra/missing JSON; manifest timestamps/counts match | PASS on the fresh 946-code static bundle |
-| Atomic publication | Export validates a staging directory before swapping `public-web/public/data`; failed validation rolls back | PASS end-to-end with the fast exporter and canonical pre-deploy harness |
+| Encoding/inventory/manifest | No replacement/mojibake characters; core indexes parse; accepted manifest/detail/chart/route-shell entries agree; version and source-count drift are advisory when the reader remains compatible | Historical PASS on the fresh 946-code static bundle |
+| Atomic publication | Export validates the staged accepted subset before swapping `public-web/public/data`; core failure or below-floor coverage rolls back, while isolated rejected items remain in the warning receipt | PASS end-to-end with the fast exporter and canonical pre-deploy harness |
 
-## AWS acceptance sequence
+## Release acceptance sequence
 
-Run these from the project root after installing Docker Engine and Compose v2:
+For a public static release, run one quality pass, one release build, seal the
+resulting `dist`, and upload that same directory. Do not rebuild or repeat the
+same full validator during upload:
 
-```bash
-python3 scripts/verify_docker_stack.py --project-root /app --build-no-cache
-bash deployment/install_kstock_service.sh
-python3 scripts/verify_docker_stack.py --project-root /app --run-pipeline
-python3 scripts/verify_public_data_quality.py
-docker compose logs --no-color --tail=200 public-api trading-api morning-pipeline
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_public_pages_bundle.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy_public_pages_bundle.ps1 <deployment arguments>
 ```
 
-Do not promote the Pages bundle until every `FAIL`, `BLOCKED`, and `PENDING`
-row above is either `PASS` or has a written operator-approved exception with
-the raw evidence path. `--ignore-freshness` and `--allow-quality-issues` are
-audit-only switches and must not be used by the scheduled production path.
+The build command writes `public-web\dist\.kstock-release-receipt.json`; the
+deploy command verifies that receipt and uploads the already sealed directory.
+
+Keep hard blockers for an unreadable core manifest, zero accepted stocks,
+below-floor coverage, private trading-field leakage, seal/hash mismatch,
+authentication failure, and build failure. A quarantined optional item,
+compatible version drift, or a changed dynamic count is a warning, not a reason
+to rebuild every successful artifact.

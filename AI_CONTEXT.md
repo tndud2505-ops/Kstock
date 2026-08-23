@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-13
+Last updated: 2026-08-24
 
 ## Purpose
 
@@ -36,6 +36,12 @@ Code and explicit user-approved decisions win when a document disagrees.
   404.
 - Public collection/deployment and private trading are separate services and
   trust boundaries. See `docs/process/aws-operations-strategy.md`.
+- Public static release now uses one quality pass and one sealed release build.
+  An isolated malformed stock detail/chart is quarantined and the coherent
+  accepted subset may publish at or above the normal 90% coverage floor.
+  Unreadable core indexes, private-field leakage, zero/below-floor output, and
+  seal/hash mismatch still block. This publication tolerance does not change
+  the exact source calculation universe or grant trading authority.
 
 ## Current Trading And Safety Truth
 

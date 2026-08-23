@@ -3,8 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SITE_ORIGIN = "https://kstockclock.com";
-const SCANNER_MAX_AGE_MS = 72 * 60 * 60 * 1000;
-const LONGTERM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO = 0.9;
 const FIXED_ROUTES = [
   "/anomaly",
   "/simulation",
@@ -58,6 +57,18 @@ function resolveExpectedStockCount(manifest = null) {
   throw new Error("manifest deployment_contract.expected_stock_count must be a positive integer");
 }
 
+function resolveMinimumCoverageRatio(manifest = null) {
+  const flagIndex = process.argv.indexOf("--minimum-coverage-ratio");
+  const raw = flagIndex === -1
+    ? manifest?.deployment_contract?.minimum_stock_coverage_ratio
+    : process.argv[flagIndex + 1];
+  const value = raw === undefined ? DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO : Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || value > 1) {
+    throw new Error("minimum stock coverage ratio must be within (0, 1]");
+  }
+  return value;
+}
+
 async function readJson(path) {
   const content = await readFile(path, "utf8");
   return JSON.parse(content.replace(/^\uFEFF/, ""));
@@ -69,106 +80,12 @@ function normalizeIndustryKey(value) {
   return normalized && /^[a-z0-9_]+$/.test(normalized) ? normalized : null;
 }
 
-function requiredValue(value) {
-  return value !== null && value !== undefined && (typeof value !== "string" || value.trim() !== "");
-}
-
 function requiredText(value) {
   return typeof value === "string" && value.trim() !== "";
 }
 
 function requiredNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function assertFreshTimestamp(value, label, maxAgeMs) {
-  const timestamp = Date.parse(String(value || ""));
-  if (!Number.isFinite(timestamp)) throw new Error(`${label} must be an ISO-8601 timestamp`);
-  const ageMs = Date.now() - timestamp;
-  if (ageMs < -5 * 60 * 1000) throw new Error(`${label} is unexpectedly in the future`);
-  if (ageMs >= maxAgeMs) throw new Error(`${label} is stale`);
-}
-
-function validCandle(candle) {
-  if (!candle || typeof candle !== "object" || !Number.isFinite(candleDateMs(candle.date))) return false;
-  const values = [candle.open, candle.high, candle.low, candle.close, candle.volume].map(Number);
-  if (!values.every(Number.isFinite)) return false;
-  const [open, high, low, close, volume] = values;
-  return (
-    open > 0 &&
-    high > 0 &&
-    low > 0 &&
-    close > 0 &&
-    volume >= 0 &&
-    high >= Math.max(open, close) &&
-    high >= low &&
-    low <= Math.min(open, close)
-  );
-}
-
-function candleDateMs(value) {
-  const text = String(value || "").trim();
-  const compact = text.match(/^(\d{4})(\d{2})(\d{2})$/);
-  const normalized = compact ? `${compact[1]}-${compact[2]}-${compact[3]}` : text;
-  const timestamp = Date.parse(normalized);
-  return Number.isFinite(timestamp) ? timestamp : NaN;
-}
-
-async function validateStockExport(distDir, stock, expectedRow, scannerTimestamp) {
-  const code = typeof stock?.code === "string" ? stock.code.trim() : "";
-  if (!/^[0-9]{6}$/.test(code)) {
-    throw new Error(`manifest contains an invalid stock code: ${code || "(empty)"}`);
-  }
-
-  const expectedDetail = `data/stocks/${code}.json`;
-  const expectedChart = `data/stocks/${code}-chart.json`;
-  if (stock.detail !== expectedDetail || stock.chart !== expectedChart) {
-    throw new Error(`manifest stock paths do not match the route contract: ${code}`);
-  }
-
-  const [detail, chart] = await Promise.all([
-    readJson(join(distDir, ...expectedDetail.split("/"))),
-    readJson(join(distDir, ...expectedChart.split("/"))),
-  ]);
-  for (const field of ["code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"]) {
-    if (!requiredText(detail?.[field])) throw new Error(`stock detail ${code} is missing required text field: ${field}`);
-  }
-  for (const field of ["total_score", "rs_score", "quality_score", "pattern_score"]) {
-    if (!requiredNumber(detail?.[field])) throw new Error(`stock detail ${code} is missing required numeric field: ${field}`);
-  }
-  if (!Array.isArray(detail?.signal_reasons) || detail.signal_reasons.filter(requiredText).length === 0) {
-    throw new Error(`stock detail ${code} must include at least one signal reason`);
-  }
-  if (String(detail.code) !== code) {
-    throw new Error(`stock detail code mismatch: ${code}`);
-  }
-  for (const field of ["code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"]) {
-    if (String(detail[field]) !== String(expectedRow[field])) {
-      throw new Error(`stock detail ${code} does not match scanner field: ${field}`);
-    }
-  }
-  for (const field of ["total_score", "rs_score", "quality_score", "pattern_score"]) {
-    if (Math.abs(detail[field] - expectedRow[field]) > 0.000001) {
-      throw new Error(`stock detail ${code} does not match scanner numeric field: ${field}`);
-    }
-  }
-  if (String(chart?.code || "") !== code || !requiredValue(chart?.name) || !requiredValue(chart?.period)) {
-    throw new Error(`stock chart metadata is incomplete: ${code}`);
-  }
-  const candles = Array.isArray(chart.candles) ? chart.candles : [];
-  const validCandles = candles.filter(validCandle);
-  if (validCandles.length < 20 || validCandles.length !== candles.length) {
-    throw new Error(`stock chart ${code} must contain only valid candles and at least 20; valid=${validCandles.length}`);
-  }
-  const candleDates = validCandles.map((candle) => candleDateMs(candle.date));
-  if (new Set(candleDates).size !== candleDates.length || candleDates.some((date, index) => index > 0 && date <= candleDates[index - 1])) {
-    throw new Error(`stock chart ${code} candle dates must be unique and strictly ascending`);
-  }
-  const chartAgeMs = scannerTimestamp - candleDates.at(-1);
-  if (chartAgeMs > LONGTERM_MAX_AGE_MS || chartAgeMs < -24 * 60 * 60 * 1000) {
-    throw new Error(`stock chart ${code} latest candle is inconsistent with scanner data`);
-  }
-  return code;
 }
 
 function escapeHtml(value) {
@@ -231,16 +148,25 @@ async function main() {
   const indexPath = join(distDir, "index.html");
   const manifestPath = join(distDir, "data", "manifest.json");
   const scanPath = join(distDir, "data", "scan-snapshot.json");
-  const longtermPath = join(distDir, "data", "longterm-summary.json");
   const taxonomyPath = join(distDir, "data", "longterm-taxonomy.json");
-  const [baseShell, manifest, scanSnapshot, longtermSummary, taxonomy] = await Promise.all([
+  const [baseShell, manifest, scanSnapshot, taxonomy] = await Promise.all([
     readFile(indexPath, "utf8"),
     readJson(manifestPath),
     readJson(scanPath),
-    readJson(longtermPath),
     readJson(taxonomyPath),
   ]);
   const expectedStockCount = resolveExpectedStockCount(manifest);
+  const minimumCoverageRatio = resolveMinimumCoverageRatio(manifest);
+  const qualityReportPath = String(process.env.KSTOCK_QUALITY_REPORT || "").trim();
+  let acceptedCodeSet = null;
+  if (qualityReportPath) {
+    const qualityReport = await readJson(resolve(qualityReportPath));
+    const acceptedCodes = qualityReport?.partial_release?.accepted_codes;
+    if (qualityReport?.ok !== true || !Array.isArray(acceptedCodes) || acceptedCodes.length === 0) {
+      throw new Error("quality report has no accepted stock universe for route shell generation");
+    }
+    acceptedCodeSet = new Set(acceptedCodes.map((code) => String(code || "").trim()));
+  }
 
   if (!Array.isArray(scanSnapshot.rows)) {
     throw new Error("scan-snapshot.json must contain a rows array");
@@ -251,17 +177,9 @@ async function main() {
   if (!Array.isArray(manifest.stock_exports)) {
     throw new Error("manifest.json must contain a stock_exports array");
   }
-  if (scanSnapshot.snapshot?.snapshot_is_stale === true) {
-    throw new Error("scan-snapshot.json is marked stale by the public API");
-  }
   if (Number(scanSnapshot.snapshot?.total_scanned) !== scanSnapshot.rows.length) {
     throw new Error("scan-snapshot.json total_scanned must equal rows");
   }
-  assertFreshTimestamp(scanSnapshot.snapshot?.scanned_at, "scanner data_as_of", SCANNER_MAX_AGE_MS);
-  if (String(longtermSummary.freshness_status || "").toLowerCase() !== "fresh") {
-    throw new Error("longterm-summary.json must have freshness_status=fresh");
-  }
-  assertFreshTimestamp(longtermSummary.snapshot_scanned_at, "longterm data_as_of", LONGTERM_MAX_AGE_MS);
   for (const row of scanSnapshot.rows) {
     for (const field of ["code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"]) {
       if (!requiredText(row?.[field])) throw new Error(`scan-snapshot.json row is missing required text field: ${field}`);
@@ -292,22 +210,21 @@ async function main() {
     throw new Error("scan-snapshot.json stock codes must be valid and unique");
   }
 
+  const releaseWarnings = [];
   if (Number(manifest.deployment_contract?.expected_stock_count) !== expectedStockCount) {
-    throw new Error(`manifest deployment_contract.expected_stock_count must be ${expectedStockCount}`);
+    releaseWarnings.push(`deployment expected stock count differs: ${manifest.deployment_contract?.expected_stock_count} != ${expectedStockCount}`);
   }
   const expectedStockCountMode = String(
     manifest.deployment_contract?.expected_stock_count_mode || "exact",
   ).toLowerCase();
   const minimumStockCount = Number(manifest.deployment_contract?.min_scan_rows);
-  if (!["exact", "maximum"].includes(expectedStockCountMode)) {
-    throw new Error("manifest deployment_contract.expected_stock_count_mode must be exact or maximum");
+  if (!["exact", "maximum", "coverage"].includes(expectedStockCountMode)) {
+    releaseWarnings.push(`unknown expected_stock_count_mode=${expectedStockCountMode}; coverage mode applied`);
   }
   if (expectedStockCountMode === "exact" && scanSnapshot.rows.length !== expectedStockCount) {
-    throw new Error(
-      `scan stock count mismatch; actual=${scanSnapshot.rows.length} expected=${expectedStockCount}`,
-    );
+    releaseWarnings.push(`legacy exact stock count differs: actual=${scanSnapshot.rows.length} expected=${expectedStockCount}`);
   }
-  if (expectedStockCountMode === "maximum") {
+  if (["maximum", "coverage"].includes(expectedStockCountMode)) {
     if (!Number.isInteger(minimumStockCount) || minimumStockCount <= 0 || minimumStockCount > expectedStockCount) {
       throw new Error("manifest deployment_contract.min_scan_rows must be a valid production minimum");
     }
@@ -317,51 +234,57 @@ async function main() {
       );
     }
   }
-  if (manifest.deployment_contract?.allow_partial_stock_details !== false) {
-    throw new Error("manifest must disable partial stock details");
-  }
   const stockDetailLimit = Number(manifest.stock_detail_limit);
   const contractStockDetailLimit = Number(manifest.deployment_contract?.stock_detail_limit);
   const maxStockCount = Number(manifest.deployment_contract?.max_stock_count);
   if (
     !Number.isInteger(stockDetailLimit)
-    || stockDetailLimit !== scanSnapshot.rows.length
-    || contractStockDetailLimit !== stockDetailLimit
+    || stockDetailLimit < 1
+    || contractStockDetailLimit < 1
     || !Number.isInteger(maxStockCount)
     || maxStockCount < stockDetailLimit
   ) {
-    throw new Error("manifest stock_detail_limit must exactly cover the active common universe");
+    throw new Error("manifest stock_detail_limit/max_stock_count must be positive and parse-compatible");
   }
-  if (Number(manifest.warning_count) !== 0 || Number(manifest.deployment_contract?.warning_count) !== 0) {
-    throw new Error("manifest warning_count must be zero");
-  }
-  const countFields = [
-    ["scan_rows", scanSnapshot.rows.length],
-    ["total_stock_count", scanSnapshot.rows.length],
-    ["successful_detail_count", scanSnapshot.rows.length],
-    ["chart_count", scanSnapshot.rows.length],
-  ];
+  const countFields = [["scan_rows", scanSnapshot.rows.length]];
   for (const [field, expected] of countFields) {
     if (Number(manifest[field]) !== expected) {
-      throw new Error(`manifest ${field} mismatch; actual=${manifest[field]} expected=${expected}`);
+      releaseWarnings.push(`manifest ${field} differs; actual=${manifest[field]} expected=${expected}`);
     }
-  }
-  if (manifest.stock_exports.length !== scanSnapshot.rows.length) {
-    throw new Error(
-      `manifest stock_exports mismatch; actual=${manifest.stock_exports.length} expected=${scanSnapshot.rows.length}`,
-    );
   }
 
   const scanRowByCode = new Map(scanSnapshot.rows.map((row) => [row.code.trim(), row]));
-  const scannerTimestamp = Date.parse(scanSnapshot.snapshot.scanned_at);
-  const stockCodes = (
-    await Promise.all(
-      manifest.stock_exports.map((stock) => validateStockExport(distDir, stock, scanRowByCode.get(stock.code), scannerTimestamp)),
-    )
-  ).sort();
-  if (new Set(stockCodes).size !== stockCodes.length || stockCodes.join(",") !== scanCodes.join(",")) {
-    throw new Error("manifest, stock files, and scanner stock codes must match exactly");
+  const stockCodes = [];
+  const rejectedStocks = [];
+  manifest.stock_exports.forEach((stock) => {
+    const code = String(stock?.code || "").trim();
+    if (acceptedCodeSet && !acceptedCodeSet.has(code)) {
+      rejectedStocks.push({ code, reason: "quality_report_quarantine" });
+    } else if (/^[0-9]{6}$/.test(code) && scanRowByCode.has(code) && !stockCodes.includes(code)) {
+      stockCodes.push(code);
+    } else {
+      rejectedStocks.push({
+        code,
+        reason: "invalid_or_duplicate_stock_export",
+      });
+    }
+  });
+  stockCodes.sort();
+  for (const code of scanCodes) {
+    if (!stockCodes.includes(code) && !rejectedStocks.some((row) => row.code === code)) {
+      rejectedStocks.push({ code, reason: "stock_export_missing" });
+    }
   }
+  const stockCoverageRatio = stockCodes.length / scanCodes.length;
+  if (stockCodes.length === 0) {
+    throw new Error("route shell generation blocked: zero accepted stocks");
+  }
+  if (stockCoverageRatio + Number.EPSILON < minimumCoverageRatio) {
+    throw new Error(
+      `route shell stock coverage is below minimum; accepted=${stockCodes.length} source=${scanCodes.length} coverage=${stockCoverageRatio.toFixed(6)} minimum=${minimumCoverageRatio.toFixed(6)}`,
+    );
+  }
+  if (rejectedStocks.length > 0) releaseWarnings.push(`${rejectedStocks.length} stock route(s) quarantined`);
 
   await writeFile(indexPath, addRouteMeta(baseShell, "/", "index,follow"), "utf8");
   const routeShells = [
@@ -390,10 +313,27 @@ async function main() {
     ...stockCodes.map((code) => `/stocks/${code}`),
   ];
   await writeFile(join(distDir, "sitemap.xml"), sitemapXml(sitemapRoutes), "utf8");
+  await writeFile(
+    join(distDir, "data", "route-shell-release-report.json"),
+    `${JSON.stringify({
+      policy: "partial-stock-release-v1",
+      status: rejectedStocks.length ? "partial" : "complete",
+      source_count: scanCodes.length,
+      accepted_count: stockCodes.length,
+      rejected_count: rejectedStocks.length,
+      coverage_ratio: Number(stockCoverageRatio.toFixed(8)),
+      minimum_coverage_ratio: minimumCoverageRatio,
+      accepted_codes: stockCodes,
+      rejected: rejectedStocks,
+      warnings: releaseWarnings,
+    }, null, 2)}\n`,
+    "utf8",
+  );
 
   console.log(
     `Generated ${routeShells.length} route shells and ${new Set(sitemapRoutes).size} sitemap URLs (${industryKeys.length} industries, ${stockCodes.length} stocks).`,
   );
+  for (const warning of releaseWarnings) console.warn(`WARN: ${warning}`);
 }
 
 await main();

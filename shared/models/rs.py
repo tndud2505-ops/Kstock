@@ -15,6 +15,7 @@ class RSItem:
     similarity: float | None
     trend_score: float | None
     total_score: float | None
+    leader_rs_value: float | None = None
     is_leader: bool = False
     is_laggard_candidate: bool = False
     notes: list[str] = field(default_factory=list)

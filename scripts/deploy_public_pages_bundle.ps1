@@ -7,6 +7,8 @@ param(
     [string]$ProductionBranch = "main",
     [ValidateSet("preview", "production")]
     [string]$DeploymentMode = "production",
+    [ValidateSet("auto", "ui-fast", "full")]
+    [string]$ValidationProfile = "auto",
     [string]$CompatibilityDate = "",
     [string]$CommitHash = "",
     [string]$CommitMessage = "",
@@ -47,33 +49,18 @@ if ($expectedStockCount -le 0) {
     throw "The active scanner snapshot is empty: $scanSnapshotPath"
 }
 if ($StockDetailLimit -le 0) { $StockDetailLimit = $expectedStockCount }
-if ($MinScanRows -le 0) { $MinScanRows = $expectedStockCount }
-if ($DeploymentMode -eq "production") {
-    if ($StockDetailLimit -ne $expectedStockCount) {
-        throw "Production deploys require StockDetailLimit to equal the active scanner count."
-    }
-    if ($AllowPartialStockDetails.IsPresent) {
-        throw "Production deploys require AllowPartialStockDetails=0."
-    }
-}
-if ($AllowSmallStaticSnapshots.IsPresent) {
-    throw "AllowSmallStaticSnapshots is not supported. Full static data is a hard deploy gate."
-}
-if ($AllowStaleScanSnapshot.IsPresent) {
-    throw "AllowStaleScanSnapshot is not supported. Freshness is a hard deploy gate."
-}
+$coverageFloor = [Math]::Max(1, [Math]::Floor($expectedStockCount * 0.90))
+if ($MinScanRows -le 0 -or $MinScanRows -ge $expectedStockCount) { $MinScanRows = $coverageFloor }
 
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
-$buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 $preflightScript = Join-Path $ProjectRoot "scripts\check_public_pages_preflight.ps1"
 $ensureProjectScript = Join-Path $ProjectRoot "scripts\ensure_public_pages_project.ps1"
 $corsCheckScript = Join-Path $ProjectRoot "scripts\test_public_api_cors.ps1"
-$publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
+$sealDistScript = Join-Path $ProjectRoot "scripts\seal_public_pages_dist.py"
+$profileResolverScript = Join-Path $ProjectRoot "scripts\resolve_public_release_validation_profile.py"
 $distPath = Join-Path $publicWebRoot "dist"
+$receiptPath = Join-Path $distPath ".kstock-release-receipt.json"
 
-if (-not (Test-Path -LiteralPath $buildScript)) {
-    throw "build_public_pages_bundle.ps1 was not found: $buildScript"
-}
 if (-not (Test-Path -LiteralPath $preflightScript)) {
     throw "check_public_pages_preflight.ps1 was not found: $preflightScript"
 }
@@ -83,8 +70,14 @@ if (-not (Test-Path -LiteralPath $ensureProjectScript)) {
 if (-not (Test-Path -LiteralPath $corsCheckScript)) {
     throw "test_public_api_cors.ps1 was not found: $corsCheckScript"
 }
-if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
-    throw "validate_public_web_service.ps1 was not found: $publicWebValidatorScript"
+if (-not (Test-Path -LiteralPath $sealDistScript -PathType Leaf)) {
+    throw "seal_public_pages_dist.py was not found: $sealDistScript"
+}
+if (-not (Test-Path -LiteralPath $profileResolverScript -PathType Leaf)) {
+    throw "resolve_public_release_validation_profile.py was not found: $profileResolverScript"
+}
+if ($RefreshStaticSnapshots.IsPresent) {
+    throw "RefreshStaticSnapshots belongs to build_public_pages_bundle.ps1. Build and seal before deploy."
 }
 
 function Get-GitText([string[]]$Arguments) {
@@ -113,33 +106,13 @@ if (-not $currentBranch -or $currentBranch -eq "HEAD") {
     throw "Public Pages deploy requires a named current Git branch."
 }
 if (-not $Branch) {
-    $Branch = $currentBranch
-} elseif ($Branch -cne $currentBranch) {
+    $Branch = if ($DeploymentMode -eq "production") { "main" } else { $currentBranch }
+} elseif ($DeploymentMode -ne "production" -and $Branch -cne $currentBranch) {
     throw "Requested deploy branch must match the current Git branch. requested=$Branch current=$currentBranch"
 }
 $dirtyState = Get-GitText @("status", "--porcelain")
-if ($dirtyState -and -not $CommitDirty.IsPresent) {
-    throw "Public Pages deploy requires a clean worktree unless -CommitDirty is explicitly supplied."
-}
-if ($dirtyState -and $CommitDirty.IsPresent) {
-    $dirtyLines = @($dirtyState -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    $unsafeDirtyPaths = @()
-    foreach ($dirtyLine in $dirtyLines) {
-        if ($dirtyLine.Length -lt 4 -or $dirtyLine.Substring(3).Contains(" -> ")) {
-            $unsafeDirtyPaths += $dirtyLine
-            continue
-        }
-        $dirtyPath = $dirtyLine.Substring(3).Trim('"') -replace '\\', '/'
-        if (-not $dirtyPath.StartsWith("public-web/public/data/", [System.StringComparison]::OrdinalIgnoreCase)) {
-            $unsafeDirtyPaths += $dirtyPath
-        }
-    }
-    if ($unsafeDirtyPaths.Count -gt 0) {
-        throw (
-            "-CommitDirty permits only generated public-web/public/data changes. unsafe={0}" -f `
-                (($unsafeDirtyPaths | Sort-Object -Unique) -join ",")
-        )
-    }
+if ($dirtyState) {
+    throw "Public Pages deploy requires a clean worktree. Commit generated public data before sealing and upload."
 }
 if ($DeploymentMode -eq "production") {
     if ($Branch -cne "main") {
@@ -154,6 +127,25 @@ if ($DeploymentMode -eq "production") {
 if (-not $CommitHash) {
     $CommitHash = Get-GitText @("rev-parse", "HEAD")
 }
+$headCommit = Get-GitText @("rev-parse", "HEAD")
+if (-not $headCommit -or $CommitHash -cne $headCommit) {
+    throw "Public Pages deploy commit must equal the checked-out HEAD. requested=$CommitHash head=$headCommit"
+}
+$originMain = ""
+if ($DeploymentMode -eq "production") {
+    & git -C $ProjectRoot fetch --quiet origin main
+    $fetchExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($fetchExitCode -ne 0) {
+        throw "Production deploy could not refresh origin/main lineage."
+    }
+    $originMain = Get-GitText @("rev-parse", "--verify", "refs/remotes/origin/main")
+    if (-not $originMain) {
+        throw "Production deploy could not resolve origin/main lineage."
+    }
+    if ($headCommit -cne $originMain) {
+        throw "Production deploy HEAD must exactly match origin/main after push. head=$headCommit origin_main=$originMain"
+    }
+}
 if (-not $CommitMessage) {
     $CommitMessage = Get-GitText @("log", "-1", "--pretty=%s")
 }
@@ -161,56 +153,77 @@ if (-not $PagesOrigin) {
     $PagesOrigin = "https://{0}.pages.dev" -f $ProjectName
 }
 
-$buildArgs = @{
-    ProjectRoot = $ProjectRoot
-    PublicApiBase = $PublicApiBase
-    DeploymentMode = $DeploymentMode
-    StockDetailLimit = $StockDetailLimit
-    ChartPeriod = $ChartPeriod
-    MinScanRows = $MinScanRows
-}
-if ($RefreshStaticSnapshots.IsPresent) {
-    $buildArgs.RefreshStaticSnapshots = $true
-}
-if ($StaticOnly.IsPresent) {
-    $buildArgs.StaticOnly = $true
-} elseif ($RuntimeApiBase) {
-    $buildArgs.RuntimeApiBase = $RuntimeApiBase
-}
-if ($AllowPartialStockDetails.IsPresent) {
-    $buildArgs.AllowPartialStockDetails = $true
-}
-& $buildScript @buildArgs
-$buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-if ($buildExitCode -ne 0) {
-    throw "Public Pages bundle build failed. exit_code=$buildExitCode"
+if (-not (Test-Path -LiteralPath $distPath -PathType Container) -or -not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) {
+    throw "Public Pages deploy requires a sealed release build: $receiptPath"
 }
 
-& powershell -NoProfile -ExecutionPolicy Bypass -File $publicWebValidatorScript `
-    -ProjectRoot $ProjectRoot `
-    -MinScanRows $MinScanRows `
-    -ExpectedStockCount $expectedStockCount
-$publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-if ($publicWebValidatorExitCode -ne 0) {
-    throw "Public web validator failed. exit_code=$publicWebValidatorExitCode"
+$pythonPath = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
+    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -eq $pythonCommand) {
+        throw "Python is required to verify the sealed public release bundle."
+    }
+    $pythonPath = [string]$pythonCommand.Source
+}
+& $pythonPath $sealDistScript `
+    --verify `
+    --dist-root $distPath `
+    --data-root (Join-Path $distPath "data") `
+    --receipt $receiptPath `
+    --git-commit $CommitHash
+$sealVerifyExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($sealVerifyExitCode -ne 0) {
+    throw "Public Pages sealed release verification failed. exit_code=$sealVerifyExitCode"
+}
+$releaseReceipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ([string]$releaseReceipt.git_branch -cne $currentBranch) {
+    throw "Sealed release source branch mismatch. receipt=$($releaseReceipt.git_branch) current=$currentBranch"
+}
+if ([string]$releaseReceipt.deployment_mode -cne $DeploymentMode) {
+    throw "Sealed release deployment mode mismatch. receipt=$($releaseReceipt.deployment_mode) requested=$DeploymentMode"
+}
+if ([bool]$releaseReceipt.static_only -ne [bool]$StaticOnly.IsPresent) {
+    throw "Sealed release runtime mode mismatch. Rebuild with the requested StaticOnly mode."
 }
 
-if (-not (Test-Path -LiteralPath $distPath)) {
-    throw "public-web dist was not found after build: $distPath"
+$profileOutput = & $pythonPath $profileResolverScript `
+    --project-root $ProjectRoot `
+    --requested-profile $ValidationProfile `
+    --json
+$profileExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($profileExitCode -ne 0) {
+    throw "Public release validation profile resolution failed. exit_code=$profileExitCode"
 }
-
-$scanSnapshotPath = Join-Path $publicWebRoot "public\data\scan-snapshot.json"
-if (-not (Test-Path -LiteralPath $scanSnapshotPath -PathType Leaf)) {
-    throw "static scanner snapshot was not found: $scanSnapshotPath"
+$profileDecision = $profileOutput | Select-Object -Last 1 | ConvertFrom-Json
+$effectiveValidationProfile = [string]$profileDecision.effective_profile
+if ($ValidationProfile -eq "ui-fast" -and $effectiveValidationProfile -eq "full") {
+    Write-Warning (
+        "Sensitive public data/calculation paths changed; validation profile was promoted from ui-fast to full. paths={0}" -f `
+            (@($profileDecision.sensitive_paths) -join ",")
+    )
 }
-try {
-    $scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Encoding UTF8 -Raw | ConvertFrom-Json
-    $scanRows = @($scanSnapshot.rows)
-} catch {
-    throw "static scanner snapshot is not valid JSON: $($_.Exception.Message)"
+$sealedValidationProfile = [string]$releaseReceipt.validation_profile
+if ($sealedValidationProfile -notin @("ui-fast", "full")) {
+    throw "Sealed release validation profile is missing or unsupported."
 }
-if ($scanRows.Count -lt $MinScanRows -or $scanRows.Count -gt $expectedStockCount) {
-    throw ("Static scanner snapshot is outside the common-core deploy range. rows={0} min={1} max={2}." -f $scanRows.Count, $MinScanRows, $expectedStockCount)
+if ($effectiveValidationProfile -eq "full" -and $sealedValidationProfile -ne "full") {
+    throw "Public data changed after the comparison base; rebuild with full validation before deploy."
+}
+$smokeReceiptPath = Join-Path $ProjectRoot "tmp\kstock_sealed_dist_smoke_receipt.json"
+if (-not (Test-Path -LiteralPath $smokeReceiptPath -PathType Leaf)) {
+    throw "Public Pages deploy requires a sealed-dist browser smoke receipt: $smokeReceiptPath"
+}
+$smokeReceipt = Get-Content -LiteralPath $smokeReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$requiredBrowserProfile = if ($sealedValidationProfile -eq "full") { "full" } else { "ui-fast" }
+if (
+    $smokeReceipt.used_sealed_dist -ne $true -or
+    [string]$smokeReceipt.release_git_commit -cne [string]$releaseReceipt.git_commit -or
+    [string]$smokeReceipt.release_dist_sha256 -cne [string]$releaseReceipt.dist_sha256 -or
+    [string]$smokeReceipt.release_data_sha256 -cne [string]$releaseReceipt.data_sha256 -or
+    [string]$smokeReceipt.browser_profile -cne $requiredBrowserProfile -or
+    $null -eq $smokeReceipt.browser_verification
+) {
+    throw "Sealed-dist browser smoke receipt does not match the release commit/dist/data/profile."
 }
 
 $deployArgs = @(
@@ -230,9 +243,6 @@ if ($CommitHash) {
 }
 if ($CommitMessage) {
     $deployArgs += @("--commit-message", $CommitMessage)
-}
-if ($CommitDirty.IsPresent) {
-    $deployArgs += @("--commit-dirty", "true")
 }
 if ($SkipCaching.IsPresent) {
     $deployArgs += "--skip-caching"
@@ -308,7 +318,8 @@ try {
 
     Push-Location $publicWebRoot
     try {
-        & npx @deployArgs
+        $deployOutput = @(& npx @deployArgs 2>&1)
+        $deployOutput | ForEach-Object { Write-Host ([string]$_) }
         $deployExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
         if ($deployExitCode -ne 0) {
             throw "Cloudflare Pages deploy failed. exit_code=$deployExitCode"
@@ -316,6 +327,67 @@ try {
     } finally {
         Pop-Location
     }
+
+    $deployOutputText = ($deployOutput | Out-String)
+    $deploymentUrls = [regex]::Matches($deployOutputText, 'https://[a-zA-Z0-9.-]+\.pages\.dev') | ForEach-Object { $_.Value }
+    $deploymentUrl = [string]($deploymentUrls | Select-Object -Last 1)
+    if (-not $deploymentUrl) {
+        $deploymentUrl = $PagesOrigin.TrimEnd("/")
+    }
+    $releaseMarkerUrl = $deploymentUrl.TrimEnd("/") + "/release-marker.json"
+    $deployedMarker = $null
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            $deployedMarker = Invoke-RestMethod -Uri $releaseMarkerUrl -TimeoutSec 15
+            if ($null -ne $deployedMarker) { break }
+        } catch {
+            if ($attempt -lt 5) { Start-Sleep -Seconds 3 }
+        }
+    }
+    if ($null -eq $deployedMarker) {
+        throw "Cloudflare Pages release marker could not be verified: $releaseMarkerUrl"
+    }
+    if (
+        [string]$deployedMarker.git_commit -cne [string]$releaseReceipt.git_commit -or
+        [string]$deployedMarker.data_sha256 -cne [string]$releaseReceipt.data_sha256 -or
+        [string]$deployedMarker.asset_sha256 -cne [string]$releaseReceipt.asset_sha256 -or
+        [string]$deployedMarker.validation_profile -cne [string]$releaseReceipt.validation_profile
+    ) {
+        throw "Cloudflare Pages release marker does not match the sealed commit/data/assets/profile."
+    }
+    foreach ($asset in @($releaseReceipt.asset_files)) {
+        $assetPath = [string]$asset.path
+        if (-not $assetPath -or -not $asset.sha256) {
+            throw "Sealed release asset descriptor is incomplete."
+        }
+        $encodedPath = (($assetPath -split "/") | ForEach-Object { [Uri]::EscapeDataString($_) }) -join "/"
+        $assetUrl = $deploymentUrl.TrimEnd("/") + "/" + $encodedPath
+        $tempAssetPath = [System.IO.Path]::GetTempFileName()
+        try {
+            Invoke-WebRequest -Uri $assetUrl -OutFile $tempAssetPath -TimeoutSec 30 | Out-Null
+            $actualBytes = (Get-Item -LiteralPath $tempAssetPath).Length
+            $actualSha256 = (Get-FileHash -LiteralPath $tempAssetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualBytes -ne [long]$asset.bytes -or $actualSha256 -cne [string]$asset.sha256) {
+                throw "Deployed asset does not match sealed dist: $assetPath"
+            }
+        } finally {
+            Remove-Item -LiteralPath $tempAssetPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $lastDeployedReceiptPath = Join-Path $ProjectRoot "tmp\public_pages_last_deployed_release.json"
+    $lastDeployedReceipt = [ordered]@{}
+    foreach ($property in $releaseReceipt.PSObject.Properties) {
+        $lastDeployedReceipt[$property.Name] = $property.Value
+    }
+    $lastDeployedReceipt["deployment_url"] = $deploymentUrl
+    $lastDeployedReceipt["release_marker_url"] = $releaseMarkerUrl
+    $lastDeployedReceipt["verified_at"] = (Get-Date).ToUniversalTime().ToString("o")
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $lastDeployedReceiptPath) | Out-Null
+    [System.IO.File]::WriteAllText(
+        $lastDeployedReceiptPath,
+        (($lastDeployedReceipt | ConvertTo-Json -Depth 8) + [Environment]::NewLine),
+        (New-Object System.Text.UTF8Encoding($false))
+    )
 } finally {
     if ($tokenWasSet) {
         if ($null -eq $previousToken) {

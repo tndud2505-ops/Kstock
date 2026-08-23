@@ -16,6 +16,7 @@ type RsRowLike = Pick<
   | "rs_value"
   | "leader_code"
   | "leader_name"
+  | "leader_rs_value"
   | "total_score"
   | "pattern_score"
   | "quality_score"
@@ -48,6 +49,7 @@ export type RsLeaderboardEntry = {
   similarityToLeader: number | null;
   explicitLeaderCode: string | null;
   explicitLeaderName: string | null;
+  explicitLeaderRsValue: number | null;
   leaderStrength: number;
   leaderStrengthLabel: string;
   followerVerdict: RsFollowerVerdict;
@@ -219,6 +221,7 @@ function toBaseEntry(row: RsRowLike): BaseEntry | null {
     similarityToLeader: normalizeSimilarity(row.similarity),
     explicitLeaderCode: row.leader_code || null,
     explicitLeaderName: row.leader_name || null,
+    explicitLeaderRsValue: nullableNumber(row.leader_rs_value),
     reasons: Array.isArray(row.signal_reasons) ? row.signal_reasons.filter(Boolean) : [],
     actionHint: row.action_hint || null,
     scannedAt: row.scanned_at || null,
@@ -237,7 +240,7 @@ function resolveLeader(members: BaseEntry[]) {
   if (perfectCorrelationRows.length === 1) return perfectCorrelationRows[0];
   const strongestRawReturn = [...members]
     .filter((member) => member.rsValue !== null)
-    .sort((left, right) => numeric(right.rsValue) - numeric(left.rsValue) || left.code.localeCompare(right.code, "ko"))[0];
+    .sort((left, right) => numeric(right.rsValue) - numeric(left.rsValue) || right.code.localeCompare(left.code, "ko"))[0];
   return strongestRawReturn || members[0];
 }
 
@@ -272,8 +275,13 @@ function buildGroupEntries(baseMembers: BaseEntry[], settings: PublicRsScoreSett
           settings,
         )
       : numeric(member.storedRsScore);
-    const leaderStrength = member.rsValue !== null ? member.rsValue : numeric(member.storedRsScore);
-    const leaderStrengthLabel = member.rsValue !== null ? "최근 20일 성격" : "저장 RS";
+    const explicitLeaderStrength = member.code === leaderBase.code ? member.explicitLeaderRsValue : null;
+    const leaderStrength = member.rsValue !== null
+      ? member.rsValue
+      : explicitLeaderStrength ?? numeric(member.storedRsScore);
+    const leaderStrengthLabel = member.rsValue !== null || explicitLeaderStrength !== null
+      ? "20일 수익률"
+      : "저장 RS";
     return {
       ...member,
       rsScore,

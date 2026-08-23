@@ -166,6 +166,26 @@ verification:
 report_format:
 ```
 
+## Public Deployment Tolerance
+
+- Public static releases are artifact-tolerant. Quarantine a malformed stock
+  detail and publish the coherent accepted subset; do not rebuild or reject
+  every successful artifact because one item failed.
+- Treat literal version, fingerprint, and item-count differences as warnings
+  when the deployed reader can parse the schema. Block only an actually
+  incompatible contract, not a different label or generated count.
+- Keep the accepted manifest, scanner rows, detail files, and reported counts
+  internally coherent. The normal minimum coverage floor is 90%; zero accepted
+  stocks, coverage below the configured floor, malformed core indexes,
+  integrity/tamper failures, authentication/build failures, and leakage of
+  private trading fields remain hard blockers.
+- Do not add exact-universe-count gates, retry-all loops, or tests that require
+  every independent public artifact to succeed. A failed item must produce an
+  explicit quarantine/warning record so the next run can repair only that item.
+- UI-only releases use one release build and upload that sealed `dist` without
+  rebuilding it. Escalate to full data validation only when public data,
+  formulas, or simulation inputs changed.
+
 ## Completion Rule
 
 Before saying work is complete, verify:

@@ -54,7 +54,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "rsSimilarityDetail",
             "rs-mobile-group-select",
             "rs-mobile-member-link",
-            "후발 추종",
+            "최고 추종 종목",
             "rs-mobile-inline-members",
             "selectedMembers.map",
             "rs-mobile-inline-member-line",
@@ -65,7 +65,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "rs-table-shell-bottom",
             "리더보다 뒤처진 폭이 클수록 점수가 커질 수 있습니다.",
             "시장 대비 상대강도·상승확률이 아닙니다.",
-            "일간수익률로 계산한 피어슨 상관계수",
+            "겹치는 일간수익률 최대 64개로 계산한 피어슨 상관계수",
             "차트 모양 유사도·상승확률이 아닙니다.",
         ):
             self.assertIn(token, source)
@@ -74,8 +74,8 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
     def test_rs_methodology_examples_match_the_actual_laggard_score_direction(self) -> None:
         source = METHODOLOGY_PAGE.read_text(encoding="utf-8")
         for token in (
-            "업종별 최고 추종점수 종목",
-            "후발 종목은 리더보다 뒤처진 폭이 클수록 추종점수가 높아질 수 있습니다.",
+            "업종별 리더종목과 최고 추종 종목을 분리해 보여줍니다.",
+            "격차: 리더 수익률 - 종목 수익률",
             "높은 점수를 강한 종목으로 읽지 않습니다.",
             "가상 A · 005930 (리더)",
             "<b role=\"cell\">30.0</b><span role=\"cell\">0.0p</span><span role=\"cell\">100%</span>",

@@ -34,12 +34,12 @@ Get-Content $resolvedEnvFile | ForEach-Object {
 }
 
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
-$publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
+$buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 if (-not (Test-Path -LiteralPath $deployScript)) {
     throw "deploy_public_pages_bundle.ps1 was not found: $deployScript"
 }
-if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
-    throw "validate_public_web_service.ps1 was not found: $publicWebValidatorScript"
+if (-not (Test-Path -LiteralPath $buildScript)) {
+    throw "build_public_pages_bundle.ps1 was not found: $buildScript"
 }
 
 function Get-ProcessEnvOrDefault([string]$Name, [string]$DefaultValue = "") {
@@ -66,8 +66,8 @@ $refreshStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_REFR
 $stockDetailLimit = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "0"
 $chartPeriod = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CHART_PERIOD" -DefaultValue "120"
 $minScanRows = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "0"
-$allowSmallStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ALLOW_SMALL_STATIC_SNAPSHOTS" -DefaultValue "0"
 $allowPartialStockDetails = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS" -DefaultValue "0"
+$validationProfile = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_VALIDATION_PROFILE" -DefaultValue "auto"
 
 if (-not $apiBase) {
     throw "KIWOM_PUBLIC_API_BASE is required in the deploy env file."
@@ -82,14 +82,39 @@ if ($deploymentMode -eq "production") {
     if ($productionBranch -cne "main") {
         throw "Production deploy requires KIWOM_PUBLIC_PAGES_PRODUCTION_BRANCH=main."
     }
-    if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
-        throw "Production deploy requires KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0."
-    }
 } elseif (-not $branch -or $branch -eq "main") {
     throw "Preview deploy requires KIWOM_PUBLIC_PAGES_BRANCH to be a non-main branch."
 }
-if ($allowSmallStaticSnapshots -in @("1", "true", "TRUE", "yes", "YES")) {
-    throw "KIWOM_PUBLIC_PAGES_ALLOW_SMALL_STATIC_SNAPSHOTS is not supported."
+if ($validationProfile -notin @("auto", "ui-fast", "full")) {
+    throw "KIWOM_PUBLIC_PAGES_VALIDATION_PROFILE must be auto, ui-fast, or full."
+}
+
+$buildArgs = @{
+    ProjectRoot = $ProjectRoot
+    PublicApiBase = $apiBase
+    DeploymentMode = $deploymentMode
+    MinScanRows = [int]$minScanRows
+    StockDetailLimit = [int]$stockDetailLimit
+    ChartPeriod = [int]$chartPeriod
+    BuildProfile = "release"
+    ValidationProfile = $validationProfile
+}
+if ($runtimeApiBase) {
+    $buildArgs.RuntimeApiBase = $runtimeApiBase
+}
+if ($staticOnly -in @("1", "true", "TRUE", "yes", "YES")) {
+    $buildArgs.StaticOnly = $true
+}
+if ($refreshStaticSnapshots -in @("1", "true", "TRUE", "yes", "YES")) {
+    $buildArgs.RefreshStaticSnapshots = $true
+}
+if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
+    $buildArgs.AllowPartialStockDetails = $true
+}
+& $buildScript @buildArgs
+$buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($buildExitCode -ne 0) {
+    throw "Public Pages release build failed. exit_code=$buildExitCode"
 }
 
 $args = @{
@@ -103,6 +128,7 @@ $args = @{
     MinScanRows = [int]$minScanRows
     StockDetailLimit = [int]$stockDetailLimit
     ChartPeriod = [int]$chartPeriod
+    ValidationProfile = $validationProfile
 }
 if ($branch) {
     $args.Branch = $branch
@@ -121,9 +147,6 @@ if ($skipApiChecks -in @("1", "true", "TRUE", "yes", "YES")) {
 }
 if ($staticOnly -in @("1", "true", "TRUE", "yes", "YES")) {
     $args.StaticOnly = $true
-}
-if ($refreshStaticSnapshots -in @("1", "true", "TRUE", "yes", "YES")) {
-    $args.RefreshStaticSnapshots = $true
 }
 if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
     $args.AllowPartialStockDetails = $true

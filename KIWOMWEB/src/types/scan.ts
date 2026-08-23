@@ -35,6 +35,7 @@ export type SignalRow = {
   rs_value?: number;
   leader_code?: string | null;
   leader_name?: string | null;
+  leader_rs_value?: number | null;
   is_laggard_candidate?: boolean;
   quality_score?: number;
   total_score?: number;

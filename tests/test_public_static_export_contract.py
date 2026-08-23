@@ -794,7 +794,12 @@ def _write_static_fixture(
     )
 
 
-def _run_validator(data_root: Path, *, expected_stock_count: int = 2) -> subprocess.CompletedProcess[str]:
+def _run_validator(
+    data_root: Path,
+    *,
+    expected_stock_count: int = 2,
+    minimum_coverage_ratio: float = 0.90,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             "powershell",
@@ -812,6 +817,8 @@ def _run_validator(data_root: Path, *, expected_stock_count: int = 2) -> subproc
             "2",
             "-ExpectedStockCount",
             str(expected_stock_count),
+            "-MinimumCoverageRatio",
+            str(minimum_coverage_ratio),
         ],
         cwd=ROOT,
         capture_output=True,
@@ -820,6 +827,24 @@ def _run_validator(data_root: Path, *, expected_stock_count: int = 2) -> subproc
         errors="replace",
         check=False,
     )
+
+
+def _refresh_manifest_hashes(data_root: Path) -> None:
+    """Keep fixture integrity valid when a test is targeting another rule."""
+
+    manifest_path = data_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for public_path in list(manifest["artifact_hashes"]):
+        artifact_path = data_root / public_path.removeprefix("data/")
+        manifest["artifact_hashes"][public_path] = _file_descriptor(artifact_path, public_path)
+    for stock_export in manifest["stock_exports"]:
+        for kind in ("detail", "chart"):
+            artifact_path = data_root / str(stock_export[kind]).removeprefix("data/")
+            if not artifact_path.is_file():
+                continue
+            stock_export[f"{kind}_bytes"] = artifact_path.stat().st_size
+            stock_export[f"{kind}_sha256"] = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    _write_json(manifest_path, manifest)
 
 
 def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
@@ -836,57 +861,59 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     adsense_apply_script = ADSENSE_APPLY_SCRIPT.read_text(encoding="utf-8")
     adsense_apply_wrapper = ADSENSE_APPLY_WRAPPER.read_text(encoding="utf-8")
     validator = VALIDATOR.read_text(encoding="utf-8")
+    python_exporter = PYTHON_EXPORT_SCRIPT.read_text(encoding="utf-8")
+    python_validator = (ROOT / "scripts" / "verify_public_data_quality.py").read_text(encoding="utf-8")
 
     assert "[int]$StockDetailLimit = 0" in export_script
     assert "[int]$MinScanRows = 0" in export_script
-    assert ".data-staging-" in export_script
-    assert ".data-backup-" in export_script
-    assert "Recover-PublicDataSwapState" in export_script
-    assert "[System.IO.Directory]::Move" in export_script
-    assert "Remove-Item -LiteralPath $publicDataRoot" not in export_script
-    assert export_script.index("-DataRoot $stagingDataRoot") < export_script.index("\n    Publish-StagedData\n")
-    assert "deployment_contract" in export_script
-    assert "stock_detail_limit = $codes.Count" in export_script
-    assert "max_stock_count = $ExpectedStockCount" in export_script
-    assert "total_stock_count" in export_script
-    assert "successful_detail_count" in export_script
-    assert "chart_count" in export_script
-    assert "warning_count" in export_script
-    assert "data_as_of" in export_script
-    assert "anomaly-summary.json" in export_script
-    assert 'Save-JsonEndpoint -Path "/api/anomaly/summary"' in export_script
-    assert '$preservedStaticFiles = @("anomaly-summary.json")' not in export_script
-    assert "Assert-AnomalySummaryPayload" in export_script
-    assert "-ExpectedUniverseCount $rows.Count" in export_script
-    assert "$anomalyMinShortCoverageRatio = 0.90" in export_script
-    assert "universe_count must equal" in export_script
-    assert "short-sale coverage below threshold" in export_script
+    assert ".data-staging-" in python_exporter
+    assert ".data-backup-" in python_exporter
+    assert "data_root.rename(backup)" in python_exporter
+    assert "staging.rename(data_root)" in python_exporter
+    assert "deployment_contract" in python_exporter
+    assert "stock_detail_limit" in python_exporter
+    assert "max_stock_count" in python_exporter
+    for token in (
+        "total_stock_count",
+        "successful_detail_count",
+        "chart_count",
+        "warning_count",
+        "data_as_of",
+        "anomaly-summary.json",
+    ):
+        assert token in python_exporter
+    assert "validate_public_data(" in python_exporter
 
     assert '[string]$DeploymentMode = "production"' in refresh_script
     assert "[int]$StockDetailLimit = 0" in refresh_script
     assert "[int]$ExpectedStockCount = 0" in refresh_script
-    assert "Production refreshes require AllowPartialStockDetails=0." in refresh_script
-    assert "Freshness is a hard refresh gate." in refresh_script
+    assert "--minimum-coverage-ratio" in refresh_script
+    assert "export_public_pages_static_snapshots.py" in refresh_script
 
-    assert deploy_script.index("$buildScript @buildArgs") < deploy_script.index("& npx @deployArgs")
+    assert "& $buildScript @buildArgs" not in deploy_script
+    assert deploy_script.index("--verify") < deploy_script.index("& npx @deployArgs")
     assert "[ValidateSet(\"preview\", \"production\")]" in deploy_script
     assert 'Production deploys require Branch=main' in deploy_script
     assert 'Preview deploys require a non-main branch' in deploy_script
     assert "Requested deploy branch must match the current Git branch" in deploy_script
-    assert "requires a clean worktree unless -CommitDirty" in deploy_script
-    assert "-CommitDirty permits only generated public-web/public/data changes" in deploy_script
+    assert "Public Pages deploy requires a clean worktree" in deploy_script
+    assert "HEAD must exactly match origin/main after push" in deploy_script
+    assert "rebuild with full validation before deploy" in deploy_script
     assert "($output | Out-String).TrimEnd()" in deploy_script
     assert "$expectedStockCount = @($scanSnapshot.rows).Count" in build_script
-    assert "validate_public_web_service.ps1" in build_script
-    assert build_script.index("& powershell -NoProfile") < build_script.index("npm run build")
-    assert build_script.index("npm run build") < build_script.index("npm run verify:adsense:google")
-    assert "scanner_max_age_hours = 72" in export_script
-    assert "longterm_max_age_days = 7" in export_script
-    assert "anomaly_max_age_hours = 96" in export_script
-    assert "anomaly_max_as_of_age_days = 10" in export_script
+    assert build_script.count("& $pythonPath @qualityArgs") == 1
+    assert build_script.count("npm run build:$BuildProfile") == 1
+    assert "seal_public_pages_dist.py" in build_script
+    assert '"scanner_max_age_hours": 72' in python_exporter
+    assert '"longterm_max_age_days": 7' in python_exporter
+    assert '"anomaly_max_age_hours": 96' in python_exporter
+    assert '"anomaly_max_as_of_age_days": 10' in python_exporter
     assert "PRODUCTION_EXPECTED_STOCK_COUNT" not in route_generator
-    assert "manifest must disable partial stock details" in route_generator
-    assert "longterm-summary.json must have freshness_status=fresh" in route_generator
+    assert "KSTOCK_QUALITY_REPORT" in route_generator
+    assert "partial_release?.accepted_codes" in route_generator
+    assert "Promise.allSettled" not in route_generator
+    assert "route-shell-release-report.json" in route_generator
+    assert "longterm-summary.json must have freshness_status=fresh" not in route_generator
     assert "verify-adsense-readiness.mjs --require-google-artifacts" in package_json
 
     assert 'KIWOM_PUBLIC_PAGES_DEPLOYMENT_MODE' in env_deploy_script
@@ -897,15 +924,21 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert "KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0" in env_example
     assert "[int]$StockDetailLimit = 0" in daily_deploy_script
     assert 'DeploymentMode = "production"' in daily_deploy_script
+    assert daily_deploy_script.count("& $buildScript @buildArgs") == 1
+    assert "CommitDirty = $true" not in daily_deploy_script
     assert 'DeploymentMode = "preview"' in quick_tunnel_deploy_script
+    assert quick_tunnel_deploy_script.count("& $buildScript") == 1
     assert "upsertAdSenseMeta" in adsense_apply_script
     assert "upsertAdSenseScript" not in adsense_apply_script
     assert '"- global script: absent"' in adsense_apply_script
     assert "[System.IO.File]::WriteAllText($indexPath, $indexBefore" in adsense_apply_wrapper
 
     assert "[int]$ExpectedStockCount = 0" in validator
-    assert "Get-ProhibitedJsonString" in validator
-    assert "Get-ValidCandleCount" in validator
+    assert "verify_public_data_quality.py" in validator
+    assert "--minimum-stock-coverage-ratio" in validator
+    assert "Get-FileHash" not in validator
+    assert "FORBIDDEN_PUBLIC_TRADING_FIELDS" in python_validator
+    assert "def _validate_chart" in python_validator
 
 
 def test_failed_export_keeps_existing_data_and_removes_staging(tmp_path: Path) -> None:
@@ -1620,7 +1653,7 @@ def test_candidate_weight_policy_id_is_stable_across_generation_times() -> None:
         simulation_summary=_simulation_summary_fixture(scanned_at, codes),
     )
 
-def test_candidate_weight_policy_is_reusable_until_research_retention_expires() -> None:
+def test_candidate_weight_policy_age_is_advisory_for_static_release() -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location("public_static_policy_freshness_test", validator_path)
     assert spec is not None and spec.loader is not None
@@ -1642,12 +1675,7 @@ def test_candidate_weight_policy_is_reusable_until_research_retention_expires() 
     policy["session_date"] = expired_at.astimezone(
         timezone(timedelta(hours=9))
     ).date().isoformat()
-    try:
-        validator._validate_candidate_weight_policy(policy)
-    except validator.QualityError as exc:
-        assert "older than the research retention window" in str(exc)
-    else:
-        raise AssertionError("expired research policy was accepted")
+    validator._validate_candidate_weight_policy(policy)
 
 def test_public_refresh_wrapper_only_invokes_the_canonical_python_writer() -> None:
     refresh_script = REFRESH_SCRIPT.read_text(encoding="utf-8")
@@ -1802,46 +1830,15 @@ def test_validator_accepts_the_shared_short_loan_penalty_in_scan_score() -> None
     assert codes == ["000001"]
 
 
-def test_interrupted_swap_backup_is_restored_before_export_attempt(tmp_path: Path) -> None:
-    public_root = tmp_path / "public-web" / "public"
-    backup_root = public_root / f".data-backup-{'a' * 32}"
-    sentinel = backup_root / "sentinel.json"
-    _write_json(sentinel, {"state": "recover"})
+def test_python_exporter_restores_the_current_swap_backup_on_failure() -> None:
+    exporter = PYTHON_EXPORT_SCRIPT.read_text(encoding="utf-8")
 
-    result = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(EXPORT_SCRIPT),
-            "-ProjectRoot",
-            str(tmp_path),
-            "-ApiBase",
-            "http://127.0.0.1:1",
-            "-DeploymentMode",
-            "preview",
-            "-ExpectedStockCount",
-            "2",
-            "-MinScanRows",
-            "2",
-            "-StockDetailLimit",
-            "2",
-            "-SkipApiEnsure",
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-
-    assert result.returncode != 0
-    recovered = public_root / "data" / "sentinel.json"
-    assert json.loads(recovered.read_text(encoding="utf-8")) == {"state": "recover"}
-    assert not list(public_root.glob(".data-staging-*"))
+    promotion = exporter.index("data_root.rename(backup)")
+    rollback = exporter.index("if swapped and backup.exists() and data_root.exists():")
+    assert promotion < rollback
+    assert "data_root.rename(failed_new)" in exporter[rollback:]
+    assert "backup.rename(data_root)" in exporter[rollback:]
+    assert "shutil.rmtree(staging, ignore_errors=True)" in exporter[rollback:]
 
 
 def test_cli_retries_once_when_scan_snapshot_changes_during_export(monkeypatch, capsys) -> None:
@@ -1889,6 +1886,20 @@ def test_validator_accepts_complete_fresh_contract_and_normal_double_hyphen(tmp_
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_validator_quarantines_one_bad_stock_when_coverage_floor_is_met(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    (data_root / "stocks" / "000002-chart.json").write_text("{invalid", encoding="utf-8")
+
+    result = _run_validator(data_root, minimum_coverage_ratio=0.50)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["partial_release"]["status"] == "partial"
+    assert payload["partial_release"]["accepted_codes"] == ["000001"]
+    assert payload["quarantined_stock_count"] == 1
+
+
 def test_validator_accepts_derived_unverified_anomaly_history_identity(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(
@@ -1901,7 +1912,7 @@ def test_validator_accepts_derived_unverified_anomaly_history_identity(tmp_path:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_validator_blocks_manifest_count_mismatch(tmp_path: Path) -> None:
+def test_validator_allows_parseable_manifest_count_drift(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
     manifest_path = data_root / "manifest.json"
@@ -1911,8 +1922,12 @@ def test_validator_blocks_manifest_count_mismatch(tmp_path: Path) -> None:
 
     result = _run_validator(data_root)
 
-    assert result.returncode == 1
-    assert "successful_detail_count" in result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(result.stdout)
+    assert any(
+        warning.get("field") == "manifest.successful_detail_count"
+        for warning in payload["quality_warnings"]
+    )
 
 
 def test_validator_blocks_non_numeric_scanner_score(tmp_path: Path) -> None:
@@ -1926,7 +1941,7 @@ def test_validator_blocks_non_numeric_scanner_score(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "snapshot row field 'total_score' must be numeric" in result.stdout + result.stderr
+    assert "scan.rows[0].total_score must be numeric" in result.stdout + result.stderr
 
 
 def test_validator_blocks_non_numeric_stock_detail_score(tmp_path: Path) -> None:
@@ -1940,7 +1955,7 @@ def test_validator_blocks_non_numeric_stock_detail_score(tmp_path: Path) -> None
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "stock detail 000001 field 'total_score' must be numeric" in result.stdout + result.stderr
+    assert "accepted stock coverage is below minimum" in result.stdout + result.stderr
 
 
 def test_validator_blocks_missing_stock_file_from_complete_set(tmp_path: Path) -> None:
@@ -1952,8 +1967,7 @@ def test_validator_blocks_missing_stock_file_from_complete_set(tmp_path: Path) -
 
     assert result.returncode == 1
     output = result.stdout + result.stderr
-    assert "detail files count must equal scan_rows" in output
-    assert "stocks/000002.json" in output
+    assert "accepted stock coverage is below minimum" in output
 
 
 def test_validator_blocks_fewer_than_twenty_valid_candles(tmp_path: Path) -> None:
@@ -1963,7 +1977,7 @@ def test_validator_blocks_fewer_than_twenty_valid_candles(tmp_path: Path) -> Non
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "valid candles" in result.stdout + result.stderr
+    assert "zero accepted stocks" in result.stdout + result.stderr
 
 
 def test_validator_blocks_stale_chart_candles(tmp_path: Path) -> None:
@@ -1973,7 +1987,7 @@ def test_validator_blocks_stale_chart_candles(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "latest candle is inconsistent" in result.stdout + result.stderr
+    assert "zero accepted stocks" in result.stdout + result.stderr
 
 
 def test_validator_blocks_detail_that_does_not_match_scanner_row(tmp_path: Path) -> None:
@@ -1987,7 +2001,7 @@ def test_validator_blocks_detail_that_does_not_match_scanner_row(tmp_path: Path)
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "does not match scanner numeric field 'total_score'" in result.stdout + result.stderr
+    assert "accepted stock coverage is below minimum" in result.stdout + result.stderr
 
 
 def test_validator_blocks_private_trading_fields_in_public_scan(tmp_path: Path) -> None:
@@ -2011,7 +2025,7 @@ def test_validator_blocks_scanner_at_or_beyond_72_hours(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "scanner data is stale" in result.stdout + result.stderr
+    assert "scan.snapshot.scanned_at is stale" in result.stdout + result.stderr
 
 
 def test_validator_blocks_scanner_marked_stale_by_api(tmp_path: Path) -> None:
@@ -2031,7 +2045,7 @@ def test_validator_blocks_longterm_at_or_beyond_seven_days(tmp_path: Path) -> No
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "longterm data is stale" in result.stdout + result.stderr
+    assert "longterm.snapshot_scanned_at is stale" in result.stdout + result.stderr
 
 
 def test_validator_blocks_non_fresh_longterm_status(tmp_path: Path) -> None:
@@ -2052,7 +2066,7 @@ def test_validator_blocks_stale_anomaly_collection(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "anomaly snapshot is stale" in result.stdout + result.stderr
+    assert "anomaly.snapshot.collected_at is stale" in result.stdout + result.stderr
 
 
 def test_validator_blocks_old_anomaly_market_date(tmp_path: Path) -> None:
@@ -2193,7 +2207,7 @@ def test_validator_blocks_non_rest_anomaly_source(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "source must be kiwoom_rest" in result.stdout + result.stderr
+    assert "anomaly source/freshness contract failed" in result.stdout + result.stderr
 
 
 def test_validator_blocks_unsupported_anomaly_fields(tmp_path: Path) -> None:
@@ -2203,13 +2217,21 @@ def test_validator_blocks_unsupported_anomaly_fields(tmp_path: Path) -> None:
     payload["news"] = []
     payload["short_pressure"][0]["short_balance_ratio"] = 3.2  # type: ignore[index]
     _write_json(data_root / "anomaly-summary.json", payload)
+    _refresh_manifest_hashes(data_root)
 
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    output = result.stdout + result.stderr
-    assert "unsupported root field 'news'" in output
-    assert "unsupported short_pressure field 'short_balance_ratio'" in output
+    assert "unsupported root fields: news" in result.stdout + result.stderr
+
+    payload.pop("news")
+    _write_json(data_root / "anomaly-summary.json", payload)
+    _refresh_manifest_hashes(data_root)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "short_pressure[0] contains unsupported fields: short_balance_ratio" in result.stdout + result.stderr
 
 
 def test_validator_blocks_anomaly_manifest_timestamp_mismatch(tmp_path: Path) -> None:
@@ -2237,7 +2259,7 @@ def test_validator_blocks_exact_placeholder_value_without_raw_double_hyphen_fals
 
     assert result.returncode == 1
     output = result.stdout + result.stderr
-    assert "prohibited placeholder" in output
+    assert "prohibited placeholder value" in output
     assert "normal--range" not in output
 
 
@@ -2250,7 +2272,7 @@ def test_validator_blocks_embedded_korean_not_ready_phrase(tmp_path: Path) -> No
     result = _run_validator(data_root)
 
     assert result.returncode == 1
-    assert "prohibited placeholder" in result.stdout + result.stderr
+    assert "prohibited placeholder value" in result.stdout + result.stderr
 
 
 def test_validator_allows_legitimate_news_title_containing_preparing_phrase(tmp_path: Path) -> None:
@@ -2263,6 +2285,7 @@ def test_validator_allows_legitimate_news_title_containing_preparing_phrase(tmp_
         "direct_events": [{"title": f"Team is calmly {preparing} for training"}],
     }
     _write_json(detail_path, detail)
+    _refresh_manifest_hashes(data_root)
 
     result = _run_validator(data_root)
 
@@ -2412,6 +2435,7 @@ def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
     evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     evidence["groups"] = [{"key": "official_but_not_ready", "label": "Official but not ready", "count": 0}]
     _write_json(evidence_path, evidence)
+    _refresh_manifest_hashes(data_root)
 
     result = _run_validator(data_root)
 

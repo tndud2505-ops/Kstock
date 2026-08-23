@@ -96,7 +96,7 @@ VWAP이지 현재 외국인 보유분의 실제 원가, 남은 수량의 평단�
 
 - 그룹/업종 안에서 20일 수익률 최고 종목을 leader로 잡는다.
 - `rs_gap = (leader 20일 수익률 - 본인 수익률) × 100`.
-- `similarity`는 60일 일수익률 상관계수다.
+- `similarity`는 현재 구현상 최대 64개 일수익률의 피어슨 상관계수다.
 - 기본값은 `RS = 70% × clamp(rs_gap) + 30% × clamp(similarity × 100)`이며
   0~100으로 제한된다. leader는 gap 0, similarity 100으로 30점이다.
 - 기본 탐색값: gap 40~85(5 단위), similarity는 `100-gap`, score max 80/90/100.

@@ -13,6 +13,7 @@ export type PublicAnomalySimulationSettings = {
   shortTodayWeight: number;
   shortFiveDayWeight: number;
   shortTwentyDayWeight: number;
+  riskRangeScale: 0.8 | 1 | 1.2;
 };
 
 export type AnomalyPeriodWeightKey =
@@ -28,6 +29,7 @@ export const DEFAULT_ANOMALY_SIMULATION_SETTINGS: PublicAnomalySimulationSetting
   shortTodayWeight: 50,
   shortFiveDayWeight: 30,
   shortTwentyDayWeight: 20,
+  riskRangeScale: 1,
 };
 
 function finiteNumber(value: unknown, fallback: number) {
@@ -36,6 +38,12 @@ function finiteNumber(value: unknown, fallback: number) {
 
 function clamp(value: number, minimum: number, maximum: number) {
   return Math.max(minimum, Math.min(maximum, value));
+}
+
+function nearestAllowed(value: number, values: readonly number[]) {
+  return values.reduce((best, current) => (
+    Math.abs(current - value) < Math.abs(best - value) ? current : best
+  ));
 }
 
 function normalizeWeights<T extends Record<string, number>>(weights: T): T {
@@ -62,6 +70,10 @@ export function normalizeAnomalySimulationSettings(
   const shortTodayWeight = clamp(finiteNumber(value?.shortTodayWeight, fallback.shortTodayWeight), 0, 100);
   const shortFiveDayWeight = clamp(finiteNumber(value?.shortFiveDayWeight, fallback.shortFiveDayWeight), 0, 100);
   const shortTwentyDayWeight = clamp(finiteNumber(value?.shortTwentyDayWeight, fallback.shortTwentyDayWeight), 0, 100);
+  const riskRangeScale = nearestAllowed(
+    finiteNumber(value?.riskRangeScale, fallback.riskRangeScale),
+    [0.8, 1, 1.2],
+  ) as PublicAnomalySimulationSettings["riskRangeScale"];
   return {
     panelOpen: Boolean(value?.panelOpen ?? fallback.panelOpen),
     maxPenalty,
@@ -70,6 +82,7 @@ export function normalizeAnomalySimulationSettings(
     shortTodayWeight,
     shortFiveDayWeight,
     shortTwentyDayWeight,
+    riskRangeScale,
   };
 }
 
@@ -132,6 +145,7 @@ export function anomalySettingsFromScoreParameters(
         shortFiveDayWeight: parameters.short_5d_weight,
         shortTwentyDayWeight: parameters.short_20d_weight
           ?? 100 - parameters.short_today_weight - parameters.short_5d_weight,
+        riskRangeScale: parameters.risk_range_scale as 0.8 | 1 | 1.2,
       }
     : {
         shortFlowWeight: parameters.composite_weights.short_flow,
@@ -139,6 +153,9 @@ export function anomalySettingsFromScoreParameters(
         shortTodayWeight: parameters.short_window_weights.short_today,
         shortFiveDayWeight: parameters.short_window_weights.short_5d,
         shortTwentyDayWeight: parameters.short_window_weights.short_20d,
+        riskRangeScale: (
+          (parameters.short_ratio_risk_full_pct - parameters.short_ratio_risk_start_pct) / 30
+        ) as 0.8 | 1 | 1.2,
       };
   return normalizeAnomalySimulationSettings({
     ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -157,9 +174,9 @@ export function anomalySimulationScoreParameters(
     short_window_weights: periodWeights,
     composite_weights: compositeWeights,
     short_ratio_risk_start_pct: 10,
-    short_ratio_risk_full_pct: 40,
+    short_ratio_risk_full_pct: 10 + 30 * normalized.riskRangeScale,
     loan_change_risk_start_pct: 10,
-    loan_change_risk_full_pct: 50,
+    loan_change_risk_full_pct: 10 + 40 * normalized.riskRangeScale,
     loan_requires_short_confirmation: true,
     net_short_balance_enabled: false,
   };
@@ -261,17 +278,20 @@ export function computePublicAnomalyPenalty(
 type StoredAnomalySimulationSettings = {
   schemaVersion: 3;
   profileFingerprint: string | null;
+  customActive?: boolean;
   settings: PublicAnomalySimulationSettings;
 };
 
 function writeStoredSettings(
   settings: PublicAnomalySimulationSettings,
   profileFingerprint?: string,
+  customActive = true,
 ) {
   const normalized = normalizeAnomalySimulationSettings(settings);
   const stored: StoredAnomalySimulationSettings = {
     schemaVersion: 3,
     profileFingerprint: profileFingerprint || null,
+    customActive,
     settings: normalized,
   };
   window.localStorage.setItem(ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY, JSON.stringify(stored));
@@ -283,21 +303,16 @@ export function readAnomalySimulationSettings(
   profileFingerprint?: string,
 ): PublicAnomalySimulationSettings {
   const normalizedFallback = normalizeAnomalySimulationSettings(fallback);
+  void profileFingerprint;
   if (typeof window === "undefined") return normalizedFallback;
   try {
     const raw = window.localStorage.getItem(ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) as Partial<StoredAnomalySimulationSettings> : null;
     if (parsed?.schemaVersion === 3 && parsed.settings) {
-      if (!profileFingerprint || parsed.profileFingerprint === profileFingerprint) {
+      if (parsed.customActive === true) {
         return normalizeAnomalySimulationSettings(parsed.settings, normalizedFallback);
       }
-      if (parsed.profileFingerprint) {
-        writeStoredSettings(normalizedFallback, profileFingerprint);
-        return normalizedFallback;
-      }
-      const adopted = normalizeAnomalySimulationSettings(parsed.settings, normalizedFallback);
-      writeStoredSettings(adopted, profileFingerprint);
-      return adopted;
+      return normalizedFallback;
     }
 
     const legacyV2Raw = window.localStorage.getItem(LEGACY_V2_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
@@ -310,16 +325,11 @@ export function readAnomalySimulationSettings(
     const legacyPenalty = legacyPenaltyRaw === null || legacyPenaltyRaw.trim() === ""
       ? Number.NaN
       : Number(legacyPenaltyRaw);
-    const migrated = normalizeAnomalySimulationSettings(
-      {
-        ...normalizedFallback,
-        ...legacyParsed,
-        maxPenalty: Number.isFinite(legacyPenalty) ? legacyPenalty : legacyParsed?.maxPenalty,
-      },
-      normalizedFallback,
-    );
-    if (profileFingerprint) writeStoredSettings(migrated, profileFingerprint);
-    return migrated;
+    // Legacy page mounts wrote defaults without recording user intent. Treat
+    // them as inactive so a deployed profile remains authoritative.
+    void legacyParsed;
+    void legacyPenalty;
+    return normalizedFallback;
   } catch {
     return normalizedFallback;
   }
@@ -328,10 +338,11 @@ export function readAnomalySimulationSettings(
 export function writeAnomalySimulationSettings(
   settings: PublicAnomalySimulationSettings,
   profileFingerprint?: string,
+  customActive = true,
 ) {
   if (typeof window === "undefined") return;
   try {
-    writeStoredSettings(settings, profileFingerprint);
+    writeStoredSettings(settings, profileFingerprint, customActive);
   } catch {
     // localStorage can be unavailable in private or embedded contexts.
   }

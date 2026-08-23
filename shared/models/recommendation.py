@@ -97,6 +97,11 @@ class RecommendationRowData:
     preclose_price_source: str | None = None
     trade_plan: TradePlan | None = None
     scanned_at: str | None = None
+    rs_value: float | None = None
+    leader_code: str | None = None
+    leader_name: str | None = None
+    leader_rs_value: float | None = None
+    is_laggard_candidate: bool = False
 
 
 @dataclass

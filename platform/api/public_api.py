@@ -420,6 +420,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "rs_value",
     "leader_code",
     "leader_name",
+    "leader_rs_value",
     "is_laggard_candidate",
     "gap20",
     "gap60",

@@ -18,12 +18,16 @@ if (-not $ProjectRoot) {
 
 $quickTunnelScript = Join-Path $ProjectRoot "scripts\start_public_api_quick_tunnel.ps1"
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
+$buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 
 if (-not (Test-Path -LiteralPath $quickTunnelScript)) {
     throw "start_public_api_quick_tunnel.ps1 was not found: $quickTunnelScript"
 }
 if (-not (Test-Path -LiteralPath $deployScript)) {
     throw "deploy_public_pages_bundle.ps1 was not found: $deployScript"
+}
+if (-not (Test-Path -LiteralPath $buildScript)) {
+    throw "build_public_pages_bundle.ps1 was not found: $buildScript"
 }
 
 $quickTunnelArgs = @{
@@ -41,6 +45,18 @@ if (-not $publicApiBase) {
     throw "Quick tunnel did not return a public API URL."
 }
 
+& $buildScript `
+    -ProjectRoot $ProjectRoot `
+    -PublicApiBase $publicApiBase `
+    -RuntimeApiBase $publicApiBase `
+    -DeploymentMode preview `
+    -BuildProfile release `
+    -ValidationProfile auto
+$buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($buildExitCode -ne 0) {
+    throw "Quick tunnel Pages release build failed. exit_code=$buildExitCode"
+}
+
 $deployArgs = @{
     ProjectRoot = $ProjectRoot
     PublicApiBase = $publicApiBase
@@ -48,6 +64,8 @@ $deployArgs = @{
     PagesOrigin = $PagesOrigin
     ProductionBranch = $ProductionBranch
     DeploymentMode = "preview"
+    ValidationProfile = "auto"
+    RuntimeApiBase = $publicApiBase
 }
 if ($CompatibilityDate) {
     $deployArgs.CompatibilityDate = $CompatibilityDate

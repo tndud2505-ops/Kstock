@@ -23,10 +23,10 @@
 - No public route for incomplete anomaly or news content.
 - No Cloudflare Pages build that depends on local operator-only runtime state.
 - No catch-all `200` rewrite that turns unknown URLs into soft 404 pages.
-- No production deploy with stale, partial, or internally inconsistent
-  scanner/detail/chart manifest data. Scanner, long-term, anomaly, stock-detail,
-  chart, and simulation membership must exactly match the common calculation
-  universe; drift is a deployment failure.
+- No production deploy with stale core indexes or internally inconsistent
+  accepted artifacts. Calculation inputs keep their sealed common-universe
+  membership, while an isolated public detail/chart failure is quarantined and
+  the coherent accepted subset may publish above the configured coverage floor.
 
 ## Review Checklist
 
@@ -39,5 +39,7 @@
 - Console has no relevant errors.
 - Mobile viewport has no horizontal overflow.
 - Boundary validator passes.
-- Scanner rows, detail files, chart files, and manifest counts match.
+- The scanner source count, accepted detail/chart count, coverage, and
+  quarantined codes are reported; accepted manifest/detail/chart/route-shell
+  entries match each other.
 - User-facing wording explains the service without defensive/internal notes.

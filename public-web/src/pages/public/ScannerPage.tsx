@@ -19,41 +19,35 @@ import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
 import {
   DEFAULT_QUALITY_WEIGHTS,
-  SHARED_USER_SCORE_STORAGE_KEY,
   USER_SCORE_PRESETS,
   computeUserQualityScore,
   computeUserScore,
   createDefaultUserScoreState,
   normalizeWeightMap,
   qualityScoreBreakdown,
-  readSharedUserScoreState,
-  writeSharedUserScoreState,
 } from "@shared/utils/userScore";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
-  RS_SCORE_STORAGE_KEY,
   buildRsDisplayScoreMap,
   normalizeRsScoreSettings,
-  readSharedRsScoreSettings,
-  writeSharedRsScoreSettings,
 } from "@shared/utils/rsScoreSettings";
 import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
 import {
   anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
-  ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY,
   computePublicAnomalyPenalty,
-  readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
-  writeAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
-import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
+import {
+  PUBLIC_PARAMETER_SETTINGS_EVENT,
+  readPublicParameterSettings,
+  type PublicParameterSettings,
+} from "@shared/utils/publicParameterSettings";
 
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
 const INDUSTRY_COLLAPSED_LIMIT = 6;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;
-const SCANNER_PARAMETER_PROFILE_STORAGE_KEY = "kstock.public.scannerParameterProfile.v1";
 const DEFAULT_ANOMALY_MAX_PENALTY = 10;
 
 function parameterEvidenceLabel(status?: string | null) {
@@ -541,6 +535,18 @@ function uniqueValues(values: Array<string | null | undefined>) {
   return Array.from(new Set(values.map((value) => String(value || "").trim()).filter(Boolean)));
 }
 
+function userScoreStateFromPublicSettings(
+  settings: PublicParameterSettings,
+  previous?: PublicUserScoreState,
+): PublicUserScoreState {
+  return {
+    ...createDefaultUserScoreState(settings.mainWeights, settings.qualityWeights),
+    panelOpen: previous?.panelOpen ?? false,
+    preset: settings.customActive.score ? "custom" : "default",
+    customActive: settings.customActive.score,
+  };
+}
+
 export function ScannerPage() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -563,29 +569,19 @@ export function ScannerPage() {
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [metricDraft, setMetricDraft] = useState<NumericRule>({ field: "rs_score", operator: ">=", value: 60 });
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
-  const [userScore, setUserScore] = useState<PublicUserScoreState>(() => readSharedUserScoreState());
-  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
-  const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
-    () => readAnomalySimulationSettings(),
+  const initialParameterSettingsRef = useRef(readPublicParameterSettings());
+  const [userScore, setUserScore] = useState<PublicUserScoreState>(
+    () => userScoreStateFromPublicSettings(initialParameterSettingsRef.current),
   );
-  const [parameterProfileVersion, setParameterProfileVersion] = useState<string | null>(null);
+  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(
+    () => initialParameterSettingsRef.current.rs,
+  );
+  const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
+    () => initialParameterSettingsRef.current.anomaly,
+  );
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const compactQuery = useMemo(() => normalizeSearchToken(deferredQuery), [deferredQuery]);
   const queryVariants = useMemo(() => buildSearchQueries(deferredQuery), [deferredQuery]);
-
-  useEffect(() => {
-    const syncSharedParameterSettings = () => {
-      setUserScore(readSharedUserScoreState());
-      setRsSettings(readSharedRsScoreSettings());
-      setAnomalySettings(readAnomalySimulationSettings());
-    };
-    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
-    window.addEventListener("storage", syncSharedParameterSettings);
-    return () => {
-      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
-      window.removeEventListener("storage", syncSharedParameterSettings);
-    };
-  }, []);
 
   const snapshotQuery = useQuery({
     queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
@@ -639,10 +635,13 @@ export function ScannerPage() {
         ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
       similarityWeight: parameterDefaults?.shortterm.score.rs?.similarity_weight
         ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
+      scoreMax: parameterDefaults?.shortterm.score.rs?.score_max
+        ?? DEFAULT_RS_SCORE_SETTINGS.scoreMax,
     }),
     [
       parameterDefaults?.shortterm.score.rs?.gap_weight,
       parameterDefaults?.shortterm.score.rs?.similarity_weight,
+      parameterDefaults?.shortterm.score.rs?.score_max,
     ],
   );
   const baselineAnomalySettings = useMemo<PublicAnomalySimulationSettings>(
@@ -656,6 +655,33 @@ export function ScannerPage() {
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
     parameterDefaults?.config_fingerprint,
   );
+  const deployedParameterSettings = useMemo<PublicParameterSettings>(() => ({
+    rs: baselineRsSettings,
+    mainWeights: baselineWeights,
+    qualityWeights: baselineQualityWeights,
+    anomaly: baselineAnomalySettings,
+    customActive: { score: false, rs: false, anomaly: false },
+  }), [baselineAnomalySettings, baselineQualityWeights, baselineRsSettings, baselineWeights]);
+
+  useEffect(() => {
+    const syncSharedParameterSettings = () => {
+      const sharedSettings = readPublicParameterSettings(
+        deployedParameterSettings,
+        anomalyProfileFingerprint,
+      );
+      setUserScore((previous) => userScoreStateFromPublicSettings(sharedSettings, previous));
+      setRsSettings(sharedSettings.rs);
+      setAnomalySettings(sharedSettings.anomaly);
+    };
+    syncSharedParameterSettings();
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+    window.addEventListener("storage", syncSharedParameterSettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
+      window.removeEventListener("storage", syncSharedParameterSettings);
+    };
+  }, [anomalyProfileFingerprint, deployedParameterSettings]);
+
   const rsDisplayScoreByCode = useMemo(() => buildRsDisplayScoreMap(rows, rsSettings), [rows, rsSettings]);
   const anomalyPenaltyByCode = useMemo(
     () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
@@ -773,65 +799,6 @@ export function ScannerPage() {
     sortBy,
     sortDirection,
   ]);
-
-  useEffect(() => {
-    writeSharedUserScoreState(userScore);
-  }, [userScore]);
-
-  useEffect(() => {
-    writeSharedRsScoreSettings(rsSettings);
-  }, [rsSettings]);
-
-  useEffect(() => {
-    if (!parameterDefaults || typeof window === "undefined") return;
-    const nextProfileVersion = [
-      parameterDefaults.profile_id,
-      parameterDefaults.config_fingerprint,
-      parameterDefaults.selection.effective_profile_id,
-      parameterDefaults.selection.status,
-    ].join(":");
-    if (parameterProfileVersion === nextProfileVersion) return;
-
-    const storedProfileVersion = window.localStorage.getItem(SCANNER_PARAMETER_PROFILE_STORAGE_KEY);
-    if (storedProfileVersion !== nextProfileVersion) {
-      const hasStoredUserScore = window.localStorage.getItem(SHARED_USER_SCORE_STORAGE_KEY) !== null;
-      const hasStoredRsSettings = window.localStorage.getItem(RS_SCORE_STORAGE_KEY) !== null;
-      const hasStoredAnomalySettings = window.localStorage.getItem(ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY) !== null;
-      setUserScore((previous) => hasStoredUserScore
-        ? readSharedUserScoreState(baselineWeights)
-        : {
-            ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights),
-            panelOpen: previous.panelOpen,
-          });
-      setAnomalySettings(readAnomalySimulationSettings(baselineAnomalySettings, anomalyProfileFingerprint));
-      setRsSettings((previous) => hasStoredRsSettings
-        ? readSharedRsScoreSettings()
-        : {
-            ...baselineRsSettings,
-            panelOpen: previous.panelOpen,
-          });
-      if (!hasStoredAnomalySettings) {
-        setAnomalySettings({ ...baselineAnomalySettings });
-      }
-    } else {
-      setAnomalySettings(readAnomalySimulationSettings(baselineAnomalySettings, anomalyProfileFingerprint));
-    }
-    window.localStorage.setItem(SCANNER_PARAMETER_PROFILE_STORAGE_KEY, nextProfileVersion);
-    setParameterProfileVersion(nextProfileVersion);
-  }, [
-    anomalyProfileFingerprint,
-    baselineAnomalySettings,
-    baselineQualityWeights,
-    baselineRsSettings,
-    baselineWeights,
-    parameterDefaults,
-    parameterProfileVersion,
-  ]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !parameterProfileVersion) return;
-    writeAnomalySimulationSettings(anomalySettings, anomalyProfileFingerprint);
-  }, [anomalyProfileFingerprint, anomalySettings, parameterProfileVersion]);
 
   useEffect(() => {
     if (!sortKeyOptions.includes(sortBy)) {

@@ -216,6 +216,7 @@ def _score_rs_group(
 
     leader_name = _get_meta(leader_code).name
     leader_rs = rs_map.get(leader_code)
+    leader_rs_value = (leader_rs * 100.0) if leader_rs is not None else None
 
     trend_map: dict[str, float] = {}
     for code in present:
@@ -267,6 +268,7 @@ def _score_rs_group(
                     similarity=None,
                     trend_score=None,
                     total_score=None,
+                    leader_rs_value=leader_rs_value,
                     is_leader=False,
                     is_laggard_candidate=False,
                     notes=["no_close_data"],
@@ -301,6 +303,7 @@ def _score_rs_group(
                         similarity_weight=cfg.w_sim,
                         score_max=cfg.score_max,
                     ),
+                    leader_rs_value=leader_rs_value,
                     is_leader=True,
                     is_laggard_candidate=False,
                     notes=["leader"],
@@ -321,6 +324,7 @@ def _score_rs_group(
                     similarity=safe_float(sim),
                     trend_score=trend,
                     total_score=None,
+                    leader_rs_value=leader_rs_value,
                     is_leader=False,
                     is_laggard_candidate=False,
                     notes=["rs_nan"],
@@ -361,6 +365,7 @@ def _score_rs_group(
                 similarity=sim_f,
                 trend_score=trend,
                 total_score=total,
+                leader_rs_value=leader_rs_value,
                 is_leader=False,
                 is_laggard_candidate=is_laggard,
                 notes=item_notes,

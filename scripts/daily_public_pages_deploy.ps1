@@ -23,6 +23,7 @@ $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $logPath = Join-Path $tmpRoot "public_pages_daily_deploy-$stamp.log"
 $lastRunPath = Join-Path $tmpRoot "public_pages_daily_deploy.last.json"
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
+$buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 
 function Write-LastRunStatus([string]$Status, [string]$Message, [int]$ExitCode) {
     $payload = [ordered]@{
@@ -41,22 +42,51 @@ if (-not (Test-Path -LiteralPath $deployScript -PathType Leaf)) {
     Write-LastRunStatus -Status "failed" -Message "deploy script missing" -ExitCode 1
     throw "deploy_public_pages_bundle.ps1 was not found: $deployScript"
 }
+if (-not (Test-Path -LiteralPath $buildScript -PathType Leaf)) {
+    Write-LastRunStatus -Status "failed" -Message "build script missing" -ExitCode 1
+    throw "build_public_pages_bundle.ps1 was not found: $buildScript"
+}
 
 $env:NO_COLOR = "1"
 
 Start-Transcript -Path $logPath -Force | Out-Null
 try {
+    $scanSnapshot = Get-Content -LiteralPath (Join-Path $ProjectRoot "public-web\public\data\scan-snapshot.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $activeStockCount = @($scanSnapshot.rows).Count
+    if ($activeStockCount -le 0) {
+        throw "The committed public scanner snapshot is empty."
+    }
+    $coverageFloor = [Math]::Max(1, [Math]::Ceiling($activeStockCount * 0.90))
+    if ($StockDetailLimit -le 0) { $StockDetailLimit = $activeStockCount }
+    if ($MinScanRows -le 0 -or $MinScanRows -gt $coverageFloor) { $MinScanRows = $coverageFloor }
+
+    $buildArgs = @{
+        ProjectRoot = $ProjectRoot
+        PublicApiBase = $PublicApiBase
+        DeploymentMode = "production"
+        BuildProfile = "release"
+        ValidationProfile = "full"
+        StaticOnly = $true
+        StockDetailLimit = $StockDetailLimit
+        ChartPeriod = $ChartPeriod
+        MinScanRows = $MinScanRows
+    }
+    & $buildScript @buildArgs
+    $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($buildExitCode -ne 0) {
+        throw "Public Pages daily release build failed. exit_code=$buildExitCode"
+    }
+
     $deployArgs = @{
         ProjectRoot = $ProjectRoot
         PublicApiBase = $PublicApiBase
         Branch = $Branch
         DeploymentMode = "production"
         StaticOnly = $true
-        RefreshStaticSnapshots = $true
         StockDetailLimit = $StockDetailLimit
         ChartPeriod = $ChartPeriod
         MinScanRows = $MinScanRows
-        CommitDirty = $true
+        ValidationProfile = "full"
     }
     if ($AllowPartialStockDetails.IsPresent) {
         $deployArgs.AllowPartialStockDetails = $true

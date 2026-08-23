@@ -5,7 +5,6 @@ export function PublicControlShell({
   meta,
   notices,
   mobileSort,
-  settings,
   children,
   className = "",
 }: {
@@ -13,12 +12,11 @@ export function PublicControlShell({
   meta?: ReactNode;
   notices?: ReactNode;
   mobileSort?: ReactNode;
-  settings?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
   return (
-    <section className={`public-control-shell${className ? ` ${className}` : ""}`} aria-label="검색 및 추가 설정">
+    <section className={`public-control-shell${className ? ` ${className}` : ""}`} aria-label="검색 및 목록 도구">
       <div className="public-control-header">
         <div className="public-control-search">{search}</div>
         {meta || notices ? (
@@ -29,7 +27,6 @@ export function PublicControlShell({
         ) : null}
       </div>
       {mobileSort ? <div className="public-control-mobile-sort">{mobileSort}</div> : null}
-      {settings ? <div className="public-control-settings">{settings}</div> : null}
       {children}
     </section>
   );

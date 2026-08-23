@@ -499,11 +499,14 @@ def test_static_export_paths_publish_the_same_parameter_profile() -> None:
     assert "runtime_profile_path=(" in python_exporter
     assert '"active_trading_parameter_profile.json"' in python_exporter
     assert '"public_artifact": "data/parameter-defaults.json"' in python_exporter
-    assert "export_trading_parameter_defaults.py" in powershell_exporter
-    assert "--runtime-profile-path" in powershell_exporter
-    assert 'public_artifact = "data/parameter-defaults.json"' in powershell_exporter
+    assert "export_public_pages_static_snapshots.py" in powershell_exporter
+    assert powershell_exporter.count("& $pythonPath @exportArgs") == 1
+    assert "export_trading_parameter_defaults.py" not in powershell_exporter
+    assert "--runtime-profile-path" not in powershell_exporter
+    assert 'public_artifact = "data/parameter-defaults.json"' not in powershell_exporter
+    assert "export_parameter_defaults(" in python_exporter
     assert "config_fingerprint" in python_exporter
-    assert "config_fingerprint" in powershell_exporter
+    assert "config_fingerprint" not in powershell_exporter
 
 
 def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
@@ -538,17 +541,18 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert 'fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json")' in static_fallback
     assert "parameterDefaults.shortterm.score.outer.rs" in simulation
     assert "parameterDefaults.shortterm.score.quality.component_weights.volume" in simulation
-    assert "const appliedWeights: PublicUserScoreWeights = sharedUserScore.customActive" in simulation
+    assert "readPublicParameterSettings" in simulation
+    assert "setScoreCustomActive(sharedSettings.customActive.score)" in simulation
     assert "const fallbackMainWeights: PublicUserScoreWeights = parameterDefaults" in simulation
     assert ": DEFAULT_MAIN_WEIGHTS" in simulation
     assert "화면 성과 1개월 · 가중치 선택 3개월" not in simulation
-    assert "parameterDefaults.profile_id" in scanner
-    assert "parameterDefaults.config_fingerprint" in scanner
-    assert "parameterDefaults.selection.effective_profile_id" in scanner
-    assert "parameterDefaults.selection.status" in scanner
+    assert "parameterDefaults?.profile_id" in scanner
+    assert "parameterDefaults?.config_fingerprint" in scanner
+    assert "parameterDefaults?.selection.effective_profile_id" in scanner
+    assert "parameterDefaults?.selection.status" in scanner
     assert "parameterDefaults?.shortterm.score.rs?.gap_weight" in scanner
     assert "parameterDefaults?.shortterm.score.rs?.similarity_weight" in scanner
-    assert "...baselineRsSettings" in scanner
+    assert "rs: baselineRsSettings" in scanner
     assert "기본값은 갭 70%, 유사도 30%입니다." not in scanner
     assert "validated_runtime_profile_automatically_applied" in public_parameter_types
     assert "gap_weight: number;" in public_parameter_types
@@ -556,12 +560,13 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "loadStaticParameterDefaults" in rs_page
     assert "parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight" in rs_page
     assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
+    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.score_max" in rs_page
     assert "defaultRsSettings={deployedRsDefaults}" in rs_page
     assert "const canAdjustRsFormula = rsRawComponentCount > 0" in rs_workspace
     assert "PublicInfoHint" in rs_workspace
     assert "배포 기본값: 20일 수익률 격차" not in rs_workspace
     assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
-    assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" in scanner
+    assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner
     assert "?? snapshotMeta?.weights?.rs ?? 50" in scanner
     assert "loadStaticParameterDefaults" in app_layout
     assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
@@ -590,10 +595,9 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     assert "각 그룹 합계는 100%로 자동 조정됩니다." in common_settings
 
     for token in (
-        "public-parameter-info-body",
-        "public-parameter-info-trigger",
+        "PublicInfoHint",
         "RS 원자료가 있으면 재계산하고",
-        "공매도·대차 관측값이 있으면 감점을 적용하고",
+        "공매도·대차 관측값이 없으면 감점하지 않습니다.",
         "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
@@ -627,8 +631,8 @@ def test_public_parameter_changes_reach_every_affected_screen_and_simulation_que
         assert "addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT" in screen
 
     for token in (
-        "setCommittedRsSettings(sharedRsSettings)",
-        "setCommittedAnomalySettings(sharedAnomalySettings)",
+        "setCommittedRsSettings(sharedSettings.rs)",
+        "setCommittedAnomalySettings(sharedSettings.anomaly)",
         "committedRsSettings",
         "committedAnomalySettings",
         "JSON.stringify(committedRsSettings)",
@@ -681,8 +685,8 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     anomaly = (
         ROOT / "ui-shared" / "components" / "PublicAnomalyWorkspace.tsx"
     ).read_text(encoding="utf-8")
-    anomaly_editor = (
-        ROOT / "ui-shared" / "components" / "AnomalySimulationSettingsEditor.tsx"
+    common_settings = (
+        ROOT / "ui-shared" / "components" / "PublicParameterSettings.tsx"
     ).read_text(encoding="utf-8")
 
     assert "numberValue(candidate.longterm_score)" in longterm
@@ -693,6 +697,7 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "공매도·대차 감점" in anomaly
     assert "수급 관찰점수" not in anomaly
     assert "적용 감점" in anomaly
-    assert "최대 감점" in anomaly_editor
+    assert 'title="공매도·대차 감점"' in common_settings
+    assert 'label="최대 감점"' in common_settings
     assert 'label="오늘"' not in anomaly
     assert 'label="대차잔고"' not in anomaly

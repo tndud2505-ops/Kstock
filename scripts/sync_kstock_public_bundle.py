@@ -134,6 +134,7 @@ def sync_bundle(
     data_root: Path,
     timeout: int,
     max_workers: int,
+    strict_freshness: bool = True,
 ) -> dict[str, Any]:
     parsed_url = urlparse(base_url)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
@@ -175,7 +176,7 @@ def sync_bundle(
             expected_count=0,
             min_scan_rows=0,
             chart_period=chart_period,
-            strict_freshness=True,
+            strict_freshness=strict_freshness,
             strict_quality=True,
         )
 
@@ -217,6 +218,11 @@ def main() -> int:
     parser.add_argument("--data-root", type=Path, default=ROOT / "public-web" / "public" / "data")
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument("--max-workers", type=int, default=12)
+    parser.add_argument(
+        "--allow-stale-scan",
+        action="store_true",
+        help="install a hash-verified deployed bundle for repair even when its scanner timestamp is stale",
+    )
     args = parser.parse_args()
     try:
         result = sync_bundle(
@@ -224,6 +230,7 @@ def main() -> int:
             data_root=args.data_root,
             timeout=max(10, args.timeout),
             max_workers=args.max_workers,
+            strict_freshness=not args.allow_stale_scan,
         )
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))

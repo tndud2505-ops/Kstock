@@ -35,6 +35,11 @@ def _row() -> RecommendationRowData:
         reason="context contract fixture",
         similarity=0.72,
         rs_gap=12.5,
+        rs_value=18.25,
+        leader_code="000660",
+        leader_name="SK hynix",
+        leader_rs_value=30.75,
+        is_laggard_candidate=True,
         group_leader_weakness_score=86.0,
         group_breadth_weakness_score=64.0,
         market_risk_off_score=51.0,
@@ -66,6 +71,11 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(payload["items"][0]["preclose_entry_score"], 55.5)
         self.assertEqual(payload["items"][0]["rs_gap"], 12.5)
         self.assertEqual(payload["items"][0]["similarity"], 0.72)
+        self.assertEqual(payload["items"][0]["rs_value"], 18.25)
+        self.assertEqual(payload["items"][0]["leader_code"], "000660")
+        self.assertEqual(payload["items"][0]["leader_name"], "SK hynix")
+        self.assertEqual(payload["items"][0]["leader_rs_value"], 30.75)
+        self.assertTrue(payload["items"][0]["is_laggard_candidate"])
         self.assertEqual(payload["items"][0]["ma120"], 120000.0)
         self.assertEqual(payload["items"][0]["foreign_avg_5"], 118000.0)
         self.assertEqual(payload["items"][0]["foreign_avg_20"], 119500.0)
@@ -77,6 +87,11 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(restored.preclose_entry_score, 55.5)
         self.assertEqual(restored.rs_gap, 12.5)
         self.assertEqual(restored.similarity, 0.72)
+        self.assertEqual(restored.rs_value, 18.25)
+        self.assertEqual(restored.leader_code, "000660")
+        self.assertEqual(restored.leader_name, "SK hynix")
+        self.assertEqual(restored.leader_rs_value, 30.75)
+        self.assertTrue(restored.is_laggard_candidate)
         self.assertEqual(restored.ma120, 120000.0)
         self.assertEqual(restored.foreign_avg_5, 118000.0)
         self.assertEqual(restored.foreign_avg_20, 119500.0)
@@ -90,6 +105,11 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(payload["group_breadth_weakness_score"], 64.0)
         self.assertEqual(payload["market_risk_off_score"], 51.0)
         self.assertEqual(payload["preclose_entry_score"], 55.5)
+        self.assertEqual(payload["rs_value"], 18.25)
+        self.assertEqual(payload["leader_code"], "000660")
+        self.assertEqual(payload["leader_name"], "SK hynix")
+        self.assertEqual(payload["leader_rs_value"], 30.75)
+        self.assertTrue(payload["is_laggard_candidate"])
         self.assertEqual(payload["ma120"], 120000.0)
         self.assertEqual(payload["foreign_avg_5"], 118000.0)
         self.assertEqual(payload["foreign_avg_20"], 119500.0)
@@ -161,6 +181,57 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(rec.foreign_avg_5, 118000.0)
         self.assertEqual(rec.foreign_avg_20, 119500.0)
         self.assertEqual(rec.foreign_avg_40, 121000.0)
+
+    def test_recommendation_row_preserves_explicit_rs_leader_contract(self) -> None:
+        row = MainRowData(
+            code="042700",
+            name="Hanmi Semiconductor",
+            group_key="semiconductor",
+            signal_state="BULLISH_CANDIDATE",
+            ma_status="BULLISH",
+            pattern_name="BREAKOUT_READY",
+            pattern_score=68.0,
+            rs_score=72.0,
+            rs_gap=12.5,
+            rs_value=18.25,
+            leader_code="000660",
+            leader_name="SK hynix",
+            leader_rs_value=30.75,
+            is_laggard_candidate=True,
+        )
+
+        rec = RecommendationService().build_recommendations([row])[0]
+
+        self.assertEqual(rec.rs_value, 18.25)
+        self.assertEqual(rec.leader_code, "000660")
+        self.assertEqual(rec.leader_name, "SK hynix")
+        self.assertEqual(rec.leader_rs_value, 30.75)
+        self.assertTrue(rec.is_laggard_candidate)
+
+    def test_legacy_snapshot_without_explicit_rs_leader_fields_remains_readable(self) -> None:
+        payload = snapshot_to_dict(
+            RecommendationSnapshot(
+                scanned_at="2026-05-19T15:00:00+09:00",
+                weights=RecommendationWeights(),
+                items=[_row()],
+            )
+        )
+        for field in (
+            "rs_value",
+            "leader_code",
+            "leader_name",
+            "leader_rs_value",
+            "is_laggard_candidate",
+        ):
+            payload["items"][0].pop(field, None)
+
+        restored = dict_to_snapshot(payload).items[0]
+
+        self.assertIsNone(restored.rs_value)
+        self.assertIsNone(restored.leader_code)
+        self.assertIsNone(restored.leader_name)
+        self.assertIsNone(restored.leader_rs_value)
+        self.assertFalse(restored.is_laggard_candidate)
 
 
 if __name__ == "__main__":

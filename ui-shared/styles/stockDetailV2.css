@@ -1,0 +1,184 @@
+.chart-shell {
+  --chart-up-color: #d94b4b;
+  --chart-down-color: #356fd4;
+}
+
+.chart-stage.rich-chart {
+  position: relative;
+}
+
+.chart-shell .legend-swatch.is-candle {
+  background: linear-gradient(
+    90deg,
+    var(--chart-up-color) 0 50%,
+    var(--chart-down-color) 50% 100%
+  );
+}
+
+.chart-shell .candle-up {
+  fill: var(--chart-up-color);
+  stroke: var(--chart-up-color);
+}
+
+.chart-shell .candle-down {
+  fill: var(--chart-down-color);
+  stroke: var(--chart-down-color);
+}
+
+.chart-selection-guide {
+  stroke: rgba(24, 33, 43, 0.3);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.candle-selectable {
+  cursor: pointer;
+  outline: none;
+}
+
+.candle-hit-area {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.candle-selectable:focus-visible .candle-body,
+.candle-selectable.is-selected .candle-body {
+  stroke-width: 2.5;
+}
+
+.chart-selected-candle {
+  position: absolute;
+  z-index: 3;
+  top: 0.75rem;
+  display: grid;
+  gap: 0.45rem;
+  width: min(24rem, calc(100% - 1.5rem));
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(20, 30, 45, 0.12);
+  pointer-events: none;
+}
+
+.chart-selected-candle.is-left {
+  left: 0.75rem;
+}
+
+.chart-selected-candle.is-right {
+  right: 0.75rem;
+}
+
+.chart-selected-candle-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.15rem;
+}
+
+.chart-selected-candle-heading strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-selected-candle-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.15rem;
+  line-height: 1;
+  pointer-events: auto;
+}
+
+.chart-selected-candle-close:hover,
+.chart-selected-candle-close:focus-visible {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.chart-selected-candle-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem 0;
+}
+
+.chart-selected-candle-grid > div {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.15rem 0.65rem;
+  border-left: 1px solid var(--line);
+}
+
+.chart-selected-candle-grid > div:first-child,
+.chart-selected-candle-grid > div:nth-child(4n + 1) {
+  border-left: 0;
+}
+
+.chart-selected-candle-grid span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.chart-selected-candle-grid strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.chart-selected-candle-grid strong.is-positive {
+  color: var(--chart-up-color);
+}
+
+.chart-selected-candle-grid strong.is-negative {
+  color: var(--chart-down-color);
+}
+
+@media (max-width: 720px) {
+  .chart-selected-candle {
+    top: 0.45rem;
+    width: min(19rem, calc(100% - 0.9rem));
+  }
+
+  .chart-selected-candle.is-left {
+    left: 0.45rem;
+  }
+
+  .chart-selected-candle.is-right {
+    right: 0.45rem;
+  }
+
+  .chart-selected-candle-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .chart-selected-candle-grid > div {
+    padding-inline: 0.45rem;
+  }
+
+  .chart-selected-candle-grid > div:nth-child(2n + 1) {
+    border-left: 0;
+  }
+
+  .chart-selected-candle-grid span {
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+
+  .chart-selected-candle-grid strong {
+    overflow-wrap: normal;
+    font-size: 0.8rem;
+  }
+}

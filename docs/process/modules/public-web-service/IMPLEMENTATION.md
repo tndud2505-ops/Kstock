@@ -209,21 +209,29 @@ the public long-term product.
 - If a Pages build includes static data, it is a fallback snapshot, not a live
   trading runtime.
 - Static export is atomic. It completes in a staging directory and replaces the
-  current fallback only after all validation succeeds.
-- Scanner rows, exported stock details, exported stock charts, and manifest
-  counts must be equal for the full public universe. Each published stock needs
-  required identity/score fields and at least 20 valid candles.
-- Cross-surface universe alignment is exact. Scanner metadata, long-term
-  candidates, anomaly metadata, stock details, charts, and simulation must use
-  the same common-universe membership and count. Validation reports overlap,
-  missing, and extra samples for diagnosis, then fails promotion. Eligible or
-  bullish candidate counts may be smaller because they are filter results, not
-  separate calculation universes.
+  current fallback only after the core indexes parse and the accepted stock
+  detail/chart coverage remains at or above the configured floor, normally
+  90%.
+- The scanner remains the source calculation universe. An isolated malformed
+  stock detail or chart is quarantined with its code and reason; the coherent
+  accepted detail/chart subset is published without rebuilding successful
+  artifacts. The accepted manifest, descriptors, detail files, chart files,
+  and generated route shells must agree with each other.
+- Cross-surface membership and fingerprint equality remain a calculation-time
+  rule for the source scan, anomaly, simulation, research, and private runtime
+  inputs. They are not an exact-count publication rule for optional stock
+  detail routes. A partial public detail release grants no broker, order, or
+  runtime-profile authority.
 - Scanner data older than 72 hours and long-term data older than seven days
-  block a build or deploy. A partial or mismatched manifest also blocks it.
+  still block a build or deploy. A partial detail manifest is allowed when it
+  is internally coherent and above the coverage floor; an unreadable core
+  manifest, zero accepted stocks, below-floor coverage, or seal/hash mismatch
+  blocks publication.
 - Anomaly collection older than 96 hours, a market as-of date older than ten
-  days, a non-REST source, a partial coverage result, or the committed
-  unavailable marker blocks static promotion and deployment.
+  days, a non-REST source, or the committed unavailable marker blocks static
+  promotion. Isolated missing rows stay explicit and may publish only when the
+  accepted coverage remains above the configured floor; they are never
+  relabeled as observed zero values.
 - The production Pages branch is `main`; other branches are preview-only.
 - Scheduled deploys may mark only generated `public-web/public/data/**` files
   dirty. `-CommitDirty` rejects source changes, renames, and every other path.
@@ -267,9 +275,10 @@ Shorter runtime documents link here instead of restating it.
 - Unreadable pickle files, invalid/missing columns, duplicate or unordered
   dates, malformed OHLCV, and impossible OHLC bounds are moved to
   `cache/daily/quarantine/` before a targeted repair. They are retained for
-  diagnosis and are never served to the scanner. A provider failure keeps the
-  last known-good public deployment and blocks new publication; it does not
-  silently publish a partial replacement.
+  diagnosis and are never served to the scanner. A core provider/index failure
+  keeps the last known-good deployment. An isolated symbol failure is reported
+  and quarantined; the accepted subset may publish above the coverage floor
+  instead of forcing every successful artifact to be rebuilt.
 - Quarantine evidence is retained for 30 days by default and bounded to 500
   files or 512 MiB, newest first. Pruning is reported in the daily refresh
   status. These limits are explicit CLI settings and never apply to healthy

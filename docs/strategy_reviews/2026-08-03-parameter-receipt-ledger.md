@@ -191,7 +191,7 @@ artifact다. 배포 리시트와 로컬 현재 파일을 같은 것으로 말하
 | 기울기 | 최근 20/60일 종가 OLS 기울기÷평균종가 | A | C | 추세 설명용 |
 | 거래량비 | 최근 5일 평균÷20일 평균 | A | C | 과열/확인 보조. 호가 유동성 대체 불가 |
 | 현 `ATR` | 14일 `abs(종가차)` 평균÷평균종가 | A | D | 표준 ATR 아님. 이름과 해석 불신 |
-| RS | leader 20일 수익률 gap 70% + 60일 상관 30% | A | D | 강한 종목 RS가 아니라 후발주 수렴 가설 |
+| RS | leader 20일 수익률 gap 70% + 최대 64개 일수익률 상관 30% | A | D | 강한 종목 RS가 아니라 후발주 수렴 가설 |
 | 패턴 | slope/gap/pullback/rebound/ATR/volume 가중합, label 보정 | A | D | 체계화된 휴리스틱, 독립 OOS 없음 |
 | 품질 | ATR/gap20/gap60/volume 각 25, 관측항목만 재평균 | A | C/D | 결측 항목이 분모에서 빠져 비교 왜곡 가능 |
 | 최종 runtime 기본 | `50/35/15 - anomaly penalty` | A | C | 안전한 fallback일 뿐 최적값 아님 |

@@ -29,10 +29,13 @@ export function RsLeaderboardPage() {
         ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
       similarityWeight: parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight
         ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
+      scoreMax: parameterDefaultsQuery.data?.shortterm.score.rs?.score_max
+        ?? DEFAULT_RS_SCORE_SETTINGS.scoreMax,
     }),
     [
       parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight,
       parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight,
+      parameterDefaultsQuery.data?.shortterm.score.rs?.score_max,
     ],
   );
 

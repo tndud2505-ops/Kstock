@@ -1410,7 +1410,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn(".simulation-v2-kpi-rail", public_css)
         self.assertIn(".simulation-v2-kpi-rail", local_css)
 
-    def test_public_search_and_settings_share_one_control_shell(self) -> None:
+    def test_public_search_uses_control_shell_and_settings_have_one_global_owner(self) -> None:
         shell = (UI_SHARED / "components" / "PublicControlShell.tsx").read_text(encoding="utf-8")
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
@@ -1418,9 +1418,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
         rs_workspace = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
         anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
 
-        for token in ("public-control-shell", "public-control-header", "public-control-notices", "settings"):
+        for token in ("public-control-shell", "public-control-header", "public-control-notices"):
             self.assertIn(token, shell)
+        self.assertNotIn("settings", shell)
         self.assertIn("PublicControlShell", scanner)
         self.assertIn('className="scanner-public-control-shell"', scanner)
         self.assertIn('className="rs-public-control-shell"', rs_workspace)
@@ -1431,8 +1433,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("notices={rsDataStatus}", rs_workspace)
         self.assertNotIn("const anomalyCollectionNotes", anomaly_workspace)
         self.assertNotIn("notices={anomalyCollectionNotes}", anomaly_workspace)
-        for token in (".public-control-shell", ".public-control-header", ".public-control-notices", ".public-control-settings"):
+        for token in (".public-control-shell", ".public-control-header", ".public-control-notices"):
             self.assertIn(token, public_css)
+        self.assertNotIn(".public-control-settings", public_css)
+        self.assertEqual(layout.count("<PublicParameterSettings"), 1)
+        self.assertNotIn("settings={", rs_workspace)
+        self.assertNotIn("settings={", anomaly_workspace)
 
     def test_public_policy_copy_and_adsense_recheck_contract(self) -> None:
         about_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AboutPage.tsx").read_text(encoding="utf-8")
@@ -1571,15 +1577,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'title="품질 세부 기준"',
             'title="RS 산식"',
             'title="공매도·대차 감점"',
-            "public-parameter-info-body",
-            "public-parameter-info-trigger",
+            'label="당일 공매도"',
+            'label="최근 5거래일 공매도"',
+            'label="최근 20거래일 공매도"',
+            'label="최대 감점"',
+            'label="위험범위 배율"',
             "실매매·주문에는 적용하지 않습니다.",
         ):
             self.assertIn(token, settings)
         self.assertNotIn("public-parameter-scope-marks", settings)
         self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
-            (rs, ("is-applied", "재계산 적용", "저장된 추종점수를 표시합니다")),
+            (rs, ("is-applied", "재계산 적용", "저장된 후발연동 점수를 표시합니다")),
             (anomaly, ("감점 적용", "원자료 미관측 · 감점 미적용", "penaltyAvailableCount")),
         ):
             for token in tokens:

@@ -19,6 +19,10 @@ type StaticPayload =
   | PublicStockDetail
   | PublicStockChart;
 
+type StaticReleaseManifest = {
+  stock_exports?: Array<{ code?: string | null }>;
+};
+
 const STATIC_ENDPOINTS: Record<string, string> = {
   "/api/anomaly/summary": "/data/anomaly-summary.json",
   "/api/scan/snapshot": "/data/scan-snapshot.json",
@@ -409,12 +413,23 @@ function foreignAvgLevelsFromSignalRow(row: PublicSignalRow | null | undefined) 
 }
 
 async function loadStaticScannerSnapshot() {
-  const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
-  const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+  const [rawSnapshot, longtermBoard, manifest] = await Promise.all([
+    fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json"),
+    fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json"),
+    fetchStaticJson<StaticReleaseManifest>("/data/manifest.json"),
+  ]);
   if (!rawSnapshot) return null;
+  const publishableCodes = new Set(
+    (manifest?.stock_exports || [])
+      .map((item) => String(item?.code || "").trim())
+      .filter((code) => /^[0-9]{6}$/.test(code)),
+  );
+  const visibleRows = publishableCodes.size > 0
+    ? (rawSnapshot.rows || []).filter((row) => publishableCodes.has(row.code))
+    : (rawSnapshot.rows || []);
   const versionedSnapshot: PublicScannerSnapshot = {
     ...rawSnapshot,
-    rows: (rawSnapshot.rows || []).map((row) => ({
+    rows: visibleRows.map((row) => ({
       ...row,
       atr: row.atr_definition === "wilder_true_range_14_v1" ? row.atr : null,
       atr_definition: row.atr_definition === "wilder_true_range_14_v1" ? row.atr_definition : null,
