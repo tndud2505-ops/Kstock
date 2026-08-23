@@ -132,6 +132,15 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
                     "code": "000001",
                     "name": "Fast",
                     "group_key": "same",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "EARLY_TURN",
+                    "pattern_score": 40.0,
+                    "quality_score": 60.0,
+                    "anomaly_risk_penalty": 0.0,
+                    "total_score": 1.0,
+                    "reason": "legacy",
+                    "signal_reasons": ["legacy"],
+                    "rank": 2,
                     "leader_code": "legacy",
                     "leader_name": "Legacy",
                     "leader_rs_value": -1.0,
@@ -144,6 +153,15 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
                     "code": "000002",
                     "name": "Slow",
                     "group_key": "same",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "EARLY_TURN",
+                    "pattern_score": 70.0,
+                    "quality_score": 80.0,
+                    "anomaly_risk_penalty": 0.0,
+                    "total_score": 2.0,
+                    "reason": "legacy",
+                    "signal_reasons": ["legacy"],
+                    "rank": 1,
                     "leader_code": "legacy",
                     "leader_name": "Legacy",
                     "leader_rs_value": -1.0,
@@ -154,10 +172,25 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
                 },
             ]
             (data_root / "scan-snapshot.json").write_text(
-                json.dumps({"rows": rows}), encoding="utf-8"
+                json.dumps(
+                    {
+                        "snapshot": {"weights": {"rs": 45, "pattern": 40, "quality": 15}},
+                        "rows": rows,
+                    }
+                ),
+                encoding="utf-8",
             )
             (data_root / "manifest.json").write_text(
-                json.dumps({"artifact_hashes": {}}), encoding="utf-8"
+                json.dumps(
+                    {
+                        "artifact_hashes": {},
+                        "stock_exports": [
+                            {"code": "000001"},
+                            {"code": "000002"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
             )
             (data_root / "parameter-defaults.json").write_text(
                 json.dumps(
@@ -186,6 +219,10 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
             (stocks_root / "000002-chart.json").write_text(
                 json.dumps(_dated_chart(slow)), encoding="utf-8"
             )
+            for code in ("000001", "000002"):
+                (stocks_root / f"{code}.json").write_text(
+                    json.dumps({"code": code}), encoding="utf-8"
+                )
 
             report = enrich_public_rs_leader_metadata(
                 data_root, repair_derived_rs=True
@@ -196,12 +233,29 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
 
             self.assertEqual(report.configured_score_max, 80.0)
             self.assertEqual(report.repaired_derived_rows, 2)
+            self.assertEqual(report.repaired_dependent_rows, 2)
+            self.assertEqual(report.detail_changed_count, 2)
             self.assertEqual(report.uncomputed_derived_rows, 0)
             self.assertEqual({row["leader_code"] for row in repaired}, {"000001"})
-            self.assertEqual(repaired[0]["rs_gap"], 0.0)
-            self.assertEqual(repaired[0]["similarity"], 1.0)
+            repaired_by_code = {row["code"]: row for row in repaired}
+            self.assertEqual(repaired_by_code["000001"]["rs_gap"], 0.0)
+            self.assertEqual(repaired_by_code["000001"]["similarity"], 1.0)
             self.assertLessEqual(max(row["rs_score"] for row in repaired), 80.0)
-            self.assertEqual(repaired[1]["rs_score"], 80.0)
+            self.assertEqual(repaired_by_code["000002"]["rs_score"], 80.0)
+            self.assertEqual([row["rank"] for row in repaired], [1, 2])
+            self.assertGreaterEqual(repaired[0]["total_score"], repaired[1]["total_score"])
+            details = {
+                code: json.loads((stocks_root / f"{code}.json").read_text(encoding="utf-8"))
+                for code in ("000001", "000002")
+            }
+            for row in repaired:
+                detail = details[row["code"]]
+                self.assertEqual(detail["rs_score"], row["rs_score"])
+                self.assertEqual(detail["total_score"], row["total_score"])
+                self.assertEqual(detail["reason"], row["reason"])
+                self.assertEqual(detail["rank"], row["rank"])
+            manifest = json.loads((data_root / "manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(all("detail_sha256" in row for row in manifest["stock_exports"]))
 
     def test_equal_returns_use_lexicographically_larger_stock_code(self) -> None:
         snapshot = {

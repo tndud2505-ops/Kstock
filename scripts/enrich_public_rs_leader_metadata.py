@@ -47,6 +47,8 @@ class EnrichmentReport:
     existing_rs_gap_mismatch_count: int
     repair_derived_rs: bool
     repaired_derived_rows: int
+    repaired_dependent_rows: int
+    detail_changed_count: int
     uncomputed_derived_rows: int
     configured_score_max: float
     repair_field_mismatch_counts: dict[str, int]
@@ -247,6 +249,8 @@ def enrich_snapshot_payload(
         existing_rs_gap_mismatch_count=existing_rs_gap_mismatch_count,
         repair_derived_rs=False,
         repaired_derived_rows=0,
+        repaired_dependent_rows=0,
+        detail_changed_count=0,
         uncomputed_derived_rows=0,
         configured_score_max=100.0,
         repair_field_mismatch_counts={},
@@ -342,6 +346,112 @@ def _repair_derived_rs(
     return repaired_rows, uncomputed_rows, mismatch_counts
 
 
+def _expected_reason(row: dict[str, Any]) -> str:
+    parts = [str(row.get("signal_state") or ""), str(row.get("pattern_name") or "")]
+    if float(row.get("rs_score") or 0.0):
+        parts.append(f"RS 점수 {float(row.get('rs_score') or 0.0):.0f}")
+    if row.get("gap20") is not None:
+        parts.append(f"gap20 {float(row['gap20']):.1f}")
+    if row.get("atr") is not None:
+        parts.append(f"ATR {float(row['atr']):.1f}")
+    if float(row.get("bullish_score") or 0.0) > 0:
+        parts.append(f"B{float(row.get('bullish_score') or 0.0):.0f}")
+    if float(row.get("bearish_score") or 0.0) > 0:
+        parts.append(f"Be{float(row.get('bearish_score') or 0.0):.0f}")
+    if float(row.get("breakdown_score") or 0.0) > 0:
+        parts.append(f"Bd{float(row.get('breakdown_score') or 0.0):.0f}")
+    if float(row.get("anomaly_risk_penalty") or 0.0) > 0:
+        parts.append(f"short/loan risk -{float(row.get('anomaly_risk_penalty') or 0.0):.1f}")
+    return " / ".join(parts)
+
+
+def _repair_dependent_fields(snapshot: dict[str, Any]) -> int:
+    metadata = snapshot.get("snapshot")
+    weights = metadata.get("weights") if isinstance(metadata, dict) else None
+    if not isinstance(weights, dict):
+        return 0
+    try:
+        applied = {field: float(weights[field]) for field in ("rs", "pattern", "quality")}
+    except (KeyError, TypeError, ValueError):
+        return 0
+    weight_total = sum(applied.values())
+    if not math.isfinite(weight_total) or weight_total <= 0:
+        return 0
+
+    repaired_codes: set[str] = set()
+    rows = snapshot["rows"]
+    for row in rows:
+        anomaly_penalty = max(0.0, min(10.0, float(row.get("anomaly_risk_penalty") or 0.0)))
+        expected_total = round(
+            max(
+                0.0,
+                min(
+                    100.0,
+                    applied["rs"] / weight_total * float(row.get("rs_score") or 0.0)
+                    + applied["pattern"] / weight_total * float(row.get("pattern_score") or 0.0)
+                    + applied["quality"] / weight_total * float(row.get("quality_score") or 0.0)
+                    - anomaly_penalty,
+                ),
+            ),
+            2,
+        )
+        expected_reason = _expected_reason(row)
+        expected_reasons = expected_reason.split(" / ")
+        if (
+            row.get("total_score") != expected_total
+            or row.get("reason") != expected_reason
+            or row.get("signal_reasons") != expected_reasons
+        ):
+            repaired_codes.add(str(row.get("code") or ""))
+            row["total_score"] = expected_total
+            row["reason"] = expected_reason
+            row["signal_reasons"] = expected_reasons
+
+    rows.sort(key=lambda row: float(row.get("total_score") or 0.0), reverse=True)
+    for rank, row in enumerate(rows, start=1):
+        if row.get("rank") != rank:
+            repaired_codes.add(str(row.get("code") or ""))
+            row["rank"] = rank
+    return len(repaired_codes)
+
+
+DETAIL_SYNC_FIELDS = (
+    "leader_code",
+    "leader_name",
+    "leader_rs_value",
+    "rs_value",
+    "rs_gap",
+    "similarity",
+    "rs_score",
+    "total_score",
+    "reason",
+    "signal_reasons",
+    "rank",
+)
+
+
+def _synchronise_detail_payloads(
+    data_root: Path,
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, bytes], int]:
+    changed: dict[str, bytes] = {}
+    for row in rows:
+        code = str(row.get("code") or "").strip()
+        detail_path = data_root / "stocks" / f"{code}.json"
+        try:
+            detail = json.loads(detail_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(detail, dict):
+            continue
+        for field in DETAIL_SYNC_FIELDS:
+            detail[field] = row.get(field)
+        content = _json_bytes(detail)
+        if detail_path.read_bytes() != content:
+            changed[code] = content
+    return changed, len(changed)
+
+
 def _artifact_descriptor(content: bytes, public_path: str) -> dict[str, Any]:
     return {
         "path": public_path,
@@ -372,6 +482,8 @@ def enrich_public_rs_leader_metadata(
     enriched, report = enrich_snapshot_payload(snapshot, load_chart)
     configured_score_max = 100.0
     repaired_derived_rows = 0
+    repaired_dependent_rows = 0
+    detail_changed_count = 0
     uncomputed_derived_rows = 0
     repair_field_mismatch_counts: dict[str, int] = {}
     if repair_derived_rs:
@@ -384,8 +496,14 @@ def enrich_public_rs_leader_metadata(
             uncomputed_derived_rows,
             repair_field_mismatch_counts,
         ) = _repair_derived_rs(enriched, load_chart, config)
+        repaired_dependent_rows = _repair_dependent_fields(enriched)
     scan_content = _json_bytes(enriched)
     scan_changed = scan_path.read_bytes() != scan_content
+    detail_contents: dict[str, bytes] = {}
+    if repair_derived_rs:
+        detail_contents, detail_changed_count = _synchronise_detail_payloads(
+            data_root, enriched["rows"]
+        )
 
     manifest_changed = False
     manifest: dict[str, Any] | None = None
@@ -399,12 +517,26 @@ def enrich_public_rs_leader_metadata(
         expected_descriptor = _artifact_descriptor(scan_content, "data/scan-snapshot.json")
         if manifest["artifact_hashes"].get("data/scan-snapshot.json") != expected_descriptor:
             manifest["artifact_hashes"]["data/scan-snapshot.json"] = expected_descriptor
-            manifest_content = _json_bytes(manifest)
-            manifest_changed = manifest_path.read_bytes() != manifest_content
+        if detail_contents and isinstance(manifest.get("stock_exports"), list):
+            for export in manifest["stock_exports"]:
+                if not isinstance(export, dict):
+                    continue
+                code = str(export.get("code") or "")
+                content = detail_contents.get(code)
+                if content is None:
+                    continue
+                descriptor = _artifact_descriptor(content, f"data/stocks/{code}.json")
+                export["detail"] = descriptor["path"]
+                export["detail_bytes"] = descriptor["bytes"]
+                export["detail_sha256"] = descriptor["sha256"]
+        manifest_content = _json_bytes(manifest)
+        manifest_changed = manifest_path.read_bytes() != manifest_content
 
     if write:
         if scan_changed:
             _atomic_write(scan_path, scan_content)
+        for code, content in detail_contents.items():
+            _atomic_write(data_root / "stocks" / f"{code}.json", content)
         if manifest_changed and manifest_content is not None:
             _atomic_write(manifest_path, manifest_content)
 
@@ -413,6 +545,8 @@ def enrich_public_rs_leader_metadata(
             **asdict(report),
             "repair_derived_rs": repair_derived_rs,
             "repaired_derived_rows": repaired_derived_rows,
+            "repaired_dependent_rows": repaired_dependent_rows,
+            "detail_changed_count": detail_changed_count,
             "uncomputed_derived_rows": uncomputed_derived_rows,
             "configured_score_max": configured_score_max,
             "repair_field_mismatch_counts": repair_field_mismatch_counts,
