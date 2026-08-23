@@ -976,14 +976,25 @@ async function loadVerifiedRows(
   }
   const descriptor = manifest.blocks[blockIndex];
   const loaded = await loadBlock(descriptor);
-  const compressed = asBytes(loaded);
-  if (compressed.byteLength !== descriptor.bytes || compressed.byteLength > MAX_COMPRESSED_BYTES) {
-    throw new Error("feature tape compressed block mismatch");
+  const received = asBytes(loaded);
+  const receivedIdentity = await sha256Hex(received);
+  let raw: Uint8Array;
+  if (
+    received.byteLength === descriptor.uncompressed_bytes
+    && receivedIdentity === descriptor.uncompressed_sha256
+  ) {
+    // Static hosts may attach Content-Encoding: gzip to *.gz objects, so the
+    // browser returns verified transport-decoded bytes here.
+    raw = received;
+  } else {
+    if (received.byteLength !== descriptor.bytes || received.byteLength > MAX_COMPRESSED_BYTES) {
+      throw new Error("feature tape compressed block mismatch");
+    }
+    if (receivedIdentity !== descriptor.sha256) {
+      throw new Error("feature tape compressed block mismatch");
+    }
+    raw = await decompressGzipCapped(received, descriptor.uncompressed_bytes);
   }
-  if (await sha256Hex(compressed) !== descriptor.sha256) {
-    throw new Error("feature tape compressed block mismatch");
-  }
-  const raw = await decompressGzipCapped(compressed, descriptor.uncompressed_bytes);
   if (await sha256Hex(raw) !== descriptor.uncompressed_sha256) {
     throw new Error("feature tape uncompressed block mismatch");
   }

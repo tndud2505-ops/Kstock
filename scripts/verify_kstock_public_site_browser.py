@@ -231,7 +231,9 @@ def _number_from_text(value: str) -> float:
 
 
 def _set_range(locator: Any, value: float) -> None:
-    locator.fill(str(value))
+    numeric = float(value)
+    serialized = str(int(numeric)) if numeric.is_integer() else format(numeric, "g")
+    locator.fill(serialized)
 
 
 WORKER_TRACE_SCRIPT = r"""

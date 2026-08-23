@@ -152,14 +152,25 @@ async function digest(bytes: Uint8Array | string) {
     .join("");
 }
 
-async function fetchBytes(path: string, expected: ObjectDescriptor, signal?: AbortSignal) {
+async function fetchBytes(
+  path: string,
+  expected: ObjectDescriptor,
+  signal?: AbortSignal,
+  transportDecoded?: Pick<ShorttermFeatureTapeBlockDescriptor, "uncompressed_bytes" | "uncompressed_sha256">,
+) {
   const response = await fetch(`/${path}`, { cache: "force-cache", signal });
   if (!response.ok) throw new Error(`Feature tape set object request failed: ${response.status}`);
   const raw = await response.arrayBuffer();
-  if (raw.byteLength !== expected.bytes || await digest(new Uint8Array(raw)) !== expected.sha256) {
+  const bytes = new Uint8Array(raw);
+  const identity = await digest(bytes);
+  const compressedMatches = raw.byteLength === expected.bytes && identity === expected.sha256;
+  const decodedMatches = transportDecoded !== undefined
+    && raw.byteLength === transportDecoded.uncompressed_bytes
+    && identity === transportDecoded.uncompressed_sha256;
+  if (!compressedMatches && !decodedMatches) {
     throw new Error("Feature tape set object identity mismatch");
   }
-  return new Uint8Array(raw);
+  return bytes;
 }
 
 async function parseDescriptor(value: unknown): Promise<PublicFeatureTapeSetDescriptor> {
@@ -309,7 +320,7 @@ export async function fetchStaticShorttermFeatureTapeSet(
       const relative = `${partition.path}/${block.path}`;
       const source = objects.get(relative);
       if (!source) throw new Error("Feature tape set block is missing");
-      return fetchBytes(source.path, source);
+      return fetchBytes(source.path, source, undefined, block);
     }));
   }
   const metadata: CanonicalSimulationStreamMetadata = {
