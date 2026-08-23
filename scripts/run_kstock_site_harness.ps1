@@ -26,7 +26,8 @@ function Test-KStockPreview([string]$Url) {
         return (
             $response.StatusCode -ge 200 -and
             $response.StatusCode -lt 500 -and
-            $response.Content -like "*<title>K Stock</title>*"
+            $response.Content -match '(?is)<title>[^<]*K Stock</title>' -and
+            $response.Content -match '(?is)<div\s+id=["'']root["'']\s*>\s*</div>'
         )
     } catch {
         return $false

@@ -293,7 +293,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'DeploymentMode = "preview"',
             'StaticOnly = $true',
             'preview_public_pages_bundle.ps1',
-            '<title>K Stock</title>',
+            '<title>[^<]*K Stock</title>',
             'KSTOCK_PREDEPLOY_SITE',
             'public-web',
             'deployed = $false',
@@ -304,6 +304,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
         self.assertNotIn("/api/simulation/shortterm/weight-grid", harness)
         self.assertNotIn("candidate weight policy/simulation base_id mismatch", harness)
+        self.assertNotIn('<title>K Stock</title>', harness)
         self.assertIn("run_kstock_site_harness.ps1", launcher)
         self.assertIn("KSTOCK pre-deploy site harness", agents)
         self.assertIn("run_kstock_site_harness.ps1", workbench)
