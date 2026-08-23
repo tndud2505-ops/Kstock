@@ -361,7 +361,14 @@ try {
             throw "Sealed release asset descriptor is incomplete."
         }
         $encodedPath = (($assetPath -split "/") | ForEach-Object { [Uri]::EscapeDataString($_) }) -join "/"
-        $assetUrl = $deploymentUrl.TrimEnd("/") + "/" + $encodedPath
+        # Cloudflare Pages canonically redirects /index.html to /. Verify the
+        # same entry asset at its canonical URL so Windows PowerShell 5 does
+        # not fail on a valid HTTP 308 response.
+        $assetUrl = if ($assetPath -ceq "index.html") {
+            $deploymentUrl.TrimEnd("/") + "/"
+        } else {
+            $deploymentUrl.TrimEnd("/") + "/" + $encodedPath
+        }
         $tempAssetPath = [System.IO.Path]::GetTempFileName()
         try {
             Invoke-WebRequest -Uri $assetUrl -OutFile $tempAssetPath -TimeoutSec 30 | Out-Null
