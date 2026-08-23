@@ -743,8 +743,10 @@ def verify_site(
             checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
 
             search.fill(str(rs_row["code"]))
+            # The fifth desktop column is the RS-derived comparison score. Keep
+            # this interaction check independent from user-facing label wording.
             rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
-                'td[data-label="리더 추종"] strong'
+                "td:nth-child(5) strong"
             ).first
             rs_display.wait_for(state="visible")
             initial_rs = _number_from_text(rs_display.inner_text())
