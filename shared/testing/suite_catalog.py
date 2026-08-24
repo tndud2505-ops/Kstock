@@ -150,6 +150,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_web_surface_split_contract",
     },
     "ops": {
+        "test_configure_aws_docker_dns",
         "test_partitioned_live_scan",
         "test_partitioned_live_daily_refresh",
         "test_api_external_gateway_startup",

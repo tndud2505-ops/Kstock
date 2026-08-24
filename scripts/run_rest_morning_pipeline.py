@@ -70,6 +70,7 @@ class PipelineConfig:
     dry_run: bool = False
     skip_deploy: bool = False
     stage_timeout_seconds: int = 10800
+    smoke_timeout_seconds: int = 600
     lock_stale_seconds: int = 21600
 
 
@@ -317,6 +318,20 @@ def resolve_runtime_config(config: PipelineConfig, environment: Mapping[str, str
         except ValueError as exc:
             raise PipelineConfigurationError("KIWOOM_PIPELINE_STAGE_TIMEOUT_SECONDS must be an integer") from exc
 
+    smoke_timeout_seconds = int(config.smoke_timeout_seconds)
+    smoke_timeout_override = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "").strip()
+    if smoke_timeout_override:
+        try:
+            smoke_timeout_seconds = int(smoke_timeout_override)
+        except ValueError as exc:
+            raise PipelineConfigurationError(
+                "KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be an integer"
+            ) from exc
+    if not 60 <= smoke_timeout_seconds <= 1200:
+        raise PipelineConfigurationError(
+            "KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be between 60 and 1200"
+        )
+
     return replace(
         config,
         expected_outbound_ip=expected_outbound_ip,
@@ -326,6 +341,7 @@ def resolve_runtime_config(config: PipelineConfig, environment: Mapping[str, str
         pages_origin=pages_origin,
         skip_deploy=config.skip_deploy or _truthy(environment.get("KIWOOM_PIPELINE_SKIP_DEPLOY")),
         stage_timeout_seconds=max(60, stage_timeout_seconds),
+        smoke_timeout_seconds=smoke_timeout_seconds,
     )
 
 
@@ -478,6 +494,23 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
     if not config.skip_deploy:
         stages.append(
             PipelineStage(
+                "public_smoke",
+                (
+                    powershell,
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(root / "scripts" / "invoke_sealed_dist_browser_smoke.ps1"),
+                    "-ProjectRoot",
+                    str(root),
+                ),
+                root,
+                config.smoke_timeout_seconds,
+            )
+        )
+        stages.append(
+            PipelineStage(
                 "public_deploy",
                 (
                     powershell,
@@ -529,6 +562,28 @@ def default_stage_runner(stage: PipelineStage, environment: Mapping[str, str]) -
         timeout=stage.timeout_seconds,
         check=False,
     )
+
+
+_BROKER_SECRET_ENV_NAMES = {
+    "KIWOOM_REST_APP_KEY",
+    "KIWOOM_REST_APP_SECRET",
+    "KIWOOM_REST_ACCESS_TOKEN",
+    "KIWOOM_REST_ENV_FILE",
+    "KIWOM_REST_APP_KEY",
+    "KIWOM_REST_APP_SECRET",
+    "KIWOM_REST_ACCESS_TOKEN",
+}
+_BROKER_COLLECTION_STAGES = {"rest_daily_core", "rest_anomaly_core", "rest_scan_core"}
+
+
+def stage_environment(stage: PipelineStage, environment: Mapping[str, str]) -> dict[str, str]:
+    scoped = dict(environment)
+    if stage.name not in _BROKER_COLLECTION_STAGES:
+        for name in _BROKER_SECRET_ENV_NAMES:
+            scoped.pop(name, None)
+    if stage.name != "public_deploy":
+        scoped.pop("CLOUDFLARE_API_TOKEN", None)
+    return scoped
 
 
 def fetch_outbound_ip(url: str, timeout_seconds: float) -> str:
@@ -731,7 +786,7 @@ def execute_pipeline(
             stage_status["started_at"] = _now_iso()
             _atomic_write_json(config.status_path, payload)
             try:
-                completed = runner(stage, environment)
+                completed = runner(stage, stage_environment(stage, environment))
                 exit_code = int(completed.returncode)
                 stdout = completed.stdout
                 stderr = completed.stderr

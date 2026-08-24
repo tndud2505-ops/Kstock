@@ -680,6 +680,30 @@ Post-collection resume evidence is valid for at most 12 elapsed hours. This
 allows a sealed post-close run to finish after KST midnight without weakening
 the stale-evidence boundary; future-dated and older receipts fail closed.
 
+## Docker DNS Resilience
+
+- The AWS host must configure Docker with the VPC resolver
+  `169.254.169.253`; an optional resolver discovered from the host may follow
+  it. Do not rely only on Docker forwarding through the host
+  `systemd-resolved` stub.
+- `deployment/install_kstock_service.sh` applies the resolver change under the
+  canonical runtime-recreation lock. It preserves unrelated daemon settings,
+  validates the candidate file, restarts Docker only after a real change, and
+  restores the exact previous file if activation fails.
+- The morning fixed-IP preflight retries transient DNS and timeout failures
+  with bounded exponential backoff, then tries the allowlisted secondary IP
+  service. A valid but unexpected outbound IP fails immediately; exhausted
+  endpoints also fail closed.
+- A DNS failure must identify `fixed_ip_preflight` in the status receipt. It
+  must not be reported as a Kiwoom collection failure because no market-data
+  stage has started at that point.
+- Recovery keeps both BUY brakes engaged, restores held-position monitoring,
+  reruns collection without live-order authority, and releases BUY last after
+  a fresh passive audit. Never use a test order or cancel to verify DNS repair.
+- Rollback: keep BUY brakes engaged, restore the newest owner-only Docker
+  daemon backup, validate it, restart Docker, and rerun the passive audit. Do
+  not delete order journals, account caches, or position state.
+
 ## Verification
 
 - Interpret the audit against its reported KST phase. Premarket weights,

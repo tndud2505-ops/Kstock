@@ -24,6 +24,7 @@ $logPath = Join-Path $tmpRoot "public_pages_daily_deploy-$stamp.log"
 $lastRunPath = Join-Path $tmpRoot "public_pages_daily_deploy.last.json"
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
 $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
+$smokeScript = Join-Path $ProjectRoot "scripts\invoke_sealed_dist_browser_smoke.ps1"
 
 function Write-LastRunStatus([string]$Status, [string]$Message, [int]$ExitCode) {
     $payload = [ordered]@{
@@ -45,6 +46,10 @@ if (-not (Test-Path -LiteralPath $deployScript -PathType Leaf)) {
 if (-not (Test-Path -LiteralPath $buildScript -PathType Leaf)) {
     Write-LastRunStatus -Status "failed" -Message "build script missing" -ExitCode 1
     throw "build_public_pages_bundle.ps1 was not found: $buildScript"
+}
+if (-not (Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
+    Write-LastRunStatus -Status "failed" -Message "sealed-dist smoke script missing" -ExitCode 1
+    throw "invoke_sealed_dist_browser_smoke.ps1 was not found: $smokeScript"
 }
 
 $env:NO_COLOR = "1"
@@ -75,6 +80,12 @@ try {
     $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     if ($buildExitCode -ne 0) {
         throw "Public Pages daily release build failed. exit_code=$buildExitCode"
+    }
+
+    & $smokeScript -ProjectRoot $ProjectRoot
+    $smokeExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($smokeExitCode -ne 0) {
+        throw "Public Pages daily sealed-dist browser smoke failed. exit_code=$smokeExitCode"
     }
 
     $deployArgs = @{

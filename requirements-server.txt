@@ -5,6 +5,7 @@ finance-datareader
 matplotlib
 numpy
 pandas
+playwright==1.61.0
 pydantic
 pykrx
 uvicorn

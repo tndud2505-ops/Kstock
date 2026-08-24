@@ -58,6 +58,7 @@ class RestMorningPipelineTest(unittest.TestCase):
                 "longterm_research",
                 "public_api_ready",
                 "public_bundle",
+                "public_smoke",
                 "public_deploy",
             ],
         )
@@ -66,6 +67,7 @@ class RestMorningPipelineTest(unittest.TestCase):
         self.assertIn("refresh_public_scan_via_rest.py", commands)
         self.assertIn("refresh_public_anomaly_via_rest.py", commands)
         self.assertIn("ensure_public_api_server.ps1", commands)
+        self.assertIn("invoke_sealed_dist_browser_smoke.ps1", commands)
         self.assertNotIn("--reuse-current-cache", commands)
         self.assertNotIn("submit_stock_order", commands)
         self.assertNotIn("account-snapshot", commands)
@@ -90,6 +92,23 @@ class RestMorningPipelineTest(unittest.TestCase):
         command = list(stage.command)
         self.assertEqual(command[command.index("-HostAddress") + 1], "localhost")
         self.assertEqual(command[command.index("-Port") + 1], "8123")
+
+    def test_public_smoke_uses_a_bounded_independent_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            config = pipeline.replace(self._config(Path(raw_root)), stage_timeout_seconds=10800)
+            environment = {"KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS": "601"}
+            resolved = pipeline.resolve_runtime_config(config, environment)
+            smoke = next(item for item in pipeline.build_stage_plan(resolved) if item.name == "public_smoke")
+
+        self.assertEqual(smoke.timeout_seconds, 601)
+        self.assertNotEqual(smoke.timeout_seconds, config.stage_timeout_seconds)
+        for invalid in ("59", "1201", "not-an-int"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(pipeline.PipelineConfigurationError):
+                    pipeline.resolve_runtime_config(
+                        config,
+                        {"KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS": invalid},
+                    )
 
     def test_public_api_base_must_remain_loopback_http(self) -> None:
         with tempfile.TemporaryDirectory() as raw_root:
@@ -127,13 +146,44 @@ class RestMorningPipelineTest(unittest.TestCase):
             self.assertEqual(payload["failed_stage"], "rest_anomaly_core")
             self.assertEqual(
                 [item["status"] for item in payload["stages"]],
-                ["ok", "failed", "pending", "pending", "pending", "pending", "pending"],
+                ["ok", "failed", "pending", "pending", "pending", "pending", "pending", "pending"],
             )
             serialized = json.dumps(payload, ensure_ascii=False)
             self.assertNotIn("test-app-key", serialized)
             self.assertNotIn("test-app-secret", serialized)
             self.assertNotIn("cloudflare-test-token", serialized)
             self.assertFalse(list(config.status_path.parent.glob("*.tmp")))
+
+    def test_only_collection_receives_broker_secrets_and_only_deploy_receives_cloudflare(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root)
+            config = self._config(root)
+            observed: dict[str, dict[str, str]] = {}
+
+            def runner(stage: pipeline.PipelineStage, environment):
+                observed[stage.name] = dict(environment)
+                return subprocess.CompletedProcess(list(stage.command), 0, stdout="", stderr="")
+
+            outcome = pipeline.execute_pipeline(
+                config,
+                runner=runner,
+                ip_fetcher=lambda _url, _timeout: "203.0.113.10",
+                base_environ={
+                    "KIWOOM_REST_APP_KEY": "broker-key",
+                    "KIWOOM_REST_APP_SECRET": "broker-secret",
+                    "KIWOOM_REST_ACCESS_TOKEN": "broker-token",
+                    "CLOUDFLARE_API_TOKEN": "cloudflare-token",
+                },
+            )
+
+        self.assertEqual(outcome.exit_code, 0)
+        collection = {"rest_daily_core", "rest_anomaly_core", "rest_scan_core"}
+        for name, environment in observed.items():
+            with self.subTest(stage=name):
+                self.assertEqual("KIWOOM_REST_APP_KEY" in environment, name in collection)
+                self.assertEqual("KIWOOM_REST_APP_SECRET" in environment, name in collection)
+                self.assertEqual("KIWOOM_REST_ACCESS_TOKEN" in environment, name in collection)
+                self.assertEqual("CLOUDFLARE_API_TOKEN" in environment, name == "public_deploy")
 
     def test_dry_run_executes_no_subprocess_and_does_not_require_secrets(self) -> None:
         with tempfile.TemporaryDirectory() as raw_root:

@@ -14,6 +14,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPLATE="$ROOT_DIR/deployment/kstock-public-pipeline.service"
 UNIT_PATH="/etc/systemd/system/kstock-public-pipeline.service"
 DOCKER_BIN="$(command -v docker || true)"
+DOCKERD_BIN="$(command -v dockerd || true)"
 PYTHON_BIN="$(command -v python3 || true)"
 FLOCK_BIN="$(command -v flock || true)"
 BASH_BIN="$(command -v bash || true)"
@@ -28,6 +29,10 @@ if [[ -z "$PYTHON_BIN" ]]; then
   echo "python3 is not installed or not on PATH." >&2
   exit 1
 fi
+if [[ "$ACTION" == "install" && -z "$DOCKERD_BIN" ]]; then
+  echo "dockerd is required to validate Docker daemon DNS configuration." >&2
+  exit 1
+fi
 if [[ -z "$FLOCK_BIN" || -z "$BASH_BIN" ]]; then
   echo "flock and bash are required for deployment-safe service activation." >&2
   exit 1
@@ -38,6 +43,104 @@ if [[ "$ACTION" == "install" ]]; then
     --runtime-env-file "$RUNTIME_ENV" \
     --project-root "$ROOT_DIR" >/dev/null
   echo "credential_guard=ready"
+
+  RUNTIME_LOCK_PATH="$ROOT_DIR/tmp/aws_runtime_recreation.lock"
+  RUNTIME_LOCK_INHERITED=0
+  RUNTIME_LOCK_FD=""
+  if [[ -n "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" ]]; then
+    [[ "$KSTOCK_RUNTIME_RECREATION_LOCK_FD" =~ ^[0-9]+$ \
+      && -e "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD" ]] || {
+      echo "inherited runtime recreation lock is invalid." >&2
+      exit 1
+    }
+    inherited_lock_path="$(readlink -f -- "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD")"
+    expected_lock_path="$(readlink -f -- "$RUNTIME_LOCK_PATH")"
+    [[ "$inherited_lock_path" == "$expected_lock_path" ]] || {
+      echo "inherited runtime recreation lock path does not match." >&2
+      exit 1
+    }
+    "$FLOCK_BIN" -n "$KSTOCK_RUNTIME_RECREATION_LOCK_FD" || {
+      echo "inherited runtime recreation lock is not held." >&2
+      exit 1
+    }
+    RUNTIME_LOCK_INHERITED=1
+    RUNTIME_LOCK_FD="$KSTOCK_RUNTIME_RECREATION_LOCK_FD"
+  else
+    mkdir -p -- "$ROOT_DIR/tmp"
+    exec {RUNTIME_LOCK_FD}>"$RUNTIME_LOCK_PATH"
+    "$FLOCK_BIN" -n "$RUNTIME_LOCK_FD" || {
+      echo "runtime recreation lock is already held." >&2
+      exit 1
+    }
+  fi
+  echo "runtime_lock=acquired inherited=$RUNTIME_LOCK_INHERITED"
+
+  DOCKER_DNS_PRIMARY="${KSTOCK_DOCKER_DNS_PRIMARY:-169.254.169.253}"
+  DOCKER_DNS_SECONDARY="${KSTOCK_DOCKER_DNS_SECONDARY:-}"
+  DOCKER_DNS_ARGS=(
+    --config-path /etc/docker/daemon.json
+    --backup-dir /var/backups/kstock/docker
+    --primary-resolver "$DOCKER_DNS_PRIMARY"
+    --validator "$DOCKERD_BIN"
+    --status-only
+  )
+  if [[ -n "$DOCKER_DNS_SECONDARY" ]]; then
+    DOCKER_DNS_ARGS+=(--secondary-resolver "$DOCKER_DNS_SECONDARY")
+  fi
+  DOCKER_DNS_RESULT="$(
+    sudo "$PYTHON_BIN" "$ROOT_DIR/scripts/configure_aws_docker_dns.py" \
+      "${DOCKER_DNS_ARGS[@]}"
+  )"
+  DOCKER_DNS_BACKUP=""
+  IFS=$'\t' read -r DOCKER_DNS_STATUS DOCKER_DNS_BACKUP \
+    <<< "$DOCKER_DNS_RESULT"
+  case "$DOCKER_DNS_STATUS" in
+    changed-with-backup)
+      [[ -n "$DOCKER_DNS_BACKUP" ]] || {
+        echo "Docker DNS transaction did not report its backup path." >&2
+        exit 1
+      }
+      if ! sudo systemctl restart docker; then
+        RESTORE_STATUS=0
+        OLD_DAEMON_RESTART_STATUS=0
+        sudo "$PYTHON_BIN" "$ROOT_DIR/scripts/configure_aws_docker_dns.py" \
+          --config-path /etc/docker/daemon.json \
+          --validator "$DOCKERD_BIN" \
+          --restore-backup "$DOCKER_DNS_BACKUP" >/dev/null \
+          || RESTORE_STATUS=$?
+        sudo systemctl restart docker || OLD_DAEMON_RESTART_STATUS=$?
+        echo "Docker restart failed after DNS change; original config restored. restore_status=$RESTORE_STATUS old_daemon_restart_status=$OLD_DAEMON_RESTART_STATUS" >&2
+        exit 1
+      fi
+      echo "docker_dns=changed docker_restart=complete"
+      ;;
+    changed-new)
+      if ! sudo systemctl restart docker; then
+        RESTORE_STATUS=0
+        OLD_DAEMON_RESTART_STATUS=0
+        sudo "$PYTHON_BIN" "$ROOT_DIR/scripts/configure_aws_docker_dns.py" \
+          --config-path /etc/docker/daemon.json \
+          --validator "$DOCKERD_BIN" \
+          --restore-created >/dev/null \
+          || RESTORE_STATUS=$?
+        sudo systemctl restart docker || OLD_DAEMON_RESTART_STATUS=$?
+        echo "Docker restart failed after DNS config creation; created config removed. restore_status=$RESTORE_STATUS old_daemon_restart_status=$OLD_DAEMON_RESTART_STATUS" >&2
+        exit 1
+      fi
+      echo "docker_dns=created docker_restart=complete"
+      ;;
+    unchanged)
+      [[ -z "$DOCKER_DNS_BACKUP" ]] || {
+        echo "Unexpected backup path for unchanged Docker DNS config." >&2
+        exit 1
+      }
+      echo "docker_dns=unchanged"
+      ;;
+    *)
+      echo "unexpected Docker DNS configuration status: $DOCKER_DNS_RESULT" >&2
+      exit 1
+      ;;
+  esac
 fi
 
 TEMP_UNIT="$(mktemp)"
@@ -58,22 +161,7 @@ fi
 
 sudo install -m 0644 "$TEMP_UNIT" "$UNIT_PATH"
 sudo systemctl daemon-reload
-if [[ -n "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" ]]; then
-  [[ "$KSTOCK_RUNTIME_RECREATION_LOCK_FD" =~ ^[0-9]+$ \
-    && -e "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD" ]] || {
-    echo "inherited runtime recreation lock is invalid." >&2
-    exit 1
-  }
-  inherited_lock_path="$(readlink -f -- "/proc/$$/fd/$KSTOCK_RUNTIME_RECREATION_LOCK_FD")"
-  expected_lock_path="$(readlink -f -- "$ROOT_DIR/tmp/aws_runtime_recreation.lock")"
-  [[ "$inherited_lock_path" == "$expected_lock_path" ]] || {
-    echo "inherited runtime recreation lock path does not match." >&2
-    exit 1
-  }
-  flock -n "$KSTOCK_RUNTIME_RECREATION_LOCK_FD" || {
-    echo "inherited runtime recreation lock is not held." >&2
-    exit 1
-  }
+if [[ "$RUNTIME_LOCK_INHERITED" == "1" ]]; then
   # The deploy harness already owns and reconciles the running stack. Enabling
   # the boot unit must not invoke a competing Compose operation under that lock.
   sudo systemctl enable kstock-public-pipeline
@@ -91,6 +179,12 @@ if [[ -n "${KSTOCK_RUNTIME_RECREATION_LOCK_FD:-}" ]]; then
   fi
   echo "systemd=$SYSTEMD_STATE enabled=$SYSTEMD_ENABLED activation=deferred_by_deploy_lock"
 else
+  # The unit acquires the same non-blocking lock in ExecStart. Release our
+  # installer-owned descriptor only after DNS recovery and unit installation,
+  # immediately before handing activation ownership to systemd.
+  echo "runtime_lock=handoff_to_systemd"
+  eval "exec ${RUNTIME_LOCK_FD}>&-"
+  RUNTIME_LOCK_FD=""
   sudo systemctl enable --now kstock-public-pipeline
   SYSTEMD_STATE="$(sudo systemctl is-active kstock-public-pipeline || true)"
   if [[ "$SYSTEMD_STATE" != "active" ]]; then

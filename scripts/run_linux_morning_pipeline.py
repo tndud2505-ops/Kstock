@@ -22,11 +22,13 @@ except ImportError:  # Windows-side dry-run and unit-test fallback.
 import json
 import os
 import re
+import signal
 from queue import Empty, Queue
 import subprocess
 import sys
 from threading import Thread
 import time
+from typing import Mapping
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,6 +79,15 @@ COLLECTION_RESUME_FAILURE_STAGES = frozenset(
     }
 )
 COLLECTION_RESUME_MAX_AGE_SECONDS = 12 * 60 * 60
+FIXED_IP_CHECK_ENDPOINTS = (
+    "https://api.ipify.org",
+    "https://checkip.amazonaws.com",
+)
+FIXED_IP_CHECK_ENDPOINT_ALLOWLIST = frozenset(FIXED_IP_CHECK_ENDPOINTS)
+FIXED_IP_CHECK_DEFAULT_RETRIES = 2
+FIXED_IP_CHECK_MAX_RETRIES = 4
+FIXED_IP_CHECK_TIMEOUT_SECONDS = 5
+FIXED_IP_CHECK_INITIAL_BACKOFF_SECONDS = 0.25
 
 
 @contextmanager
@@ -474,6 +485,78 @@ def _validate_runtime_environment(
     return stage_timeout
 
 
+def _resolve_smoke_timeout_seconds(environment: Mapping[str, str]) -> int:
+    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "600").strip()
+    try:
+        timeout_seconds = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be an integer") from exc
+    if not 60 <= timeout_seconds <= 1200:
+        raise RuntimeError("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be between 60 and 1200")
+    return timeout_seconds
+
+
+def _release_source_identity(project_root: Path, environment: Mapping[str, str]) -> tuple[str, str]:
+    expected_commit = str(environment.get("KSTOCK_SOURCE_COMMIT") or "").strip().lower()
+    branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main").strip()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError("release source identity requires git rev-parse HEAD") from exc
+    commit = result.stdout.strip().lower() if result.returncode == 0 else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise RuntimeError("release source HEAD must resolve to an exact 40-hex git commit")
+    if expected_commit and expected_commit != commit:
+        raise RuntimeError(
+            "KSTOCK_SOURCE_COMMIT does not match the checked-out git HEAD: "
+            f"expected={expected_commit} actual={commit}"
+        )
+    return commit, branch or "main"
+
+
+def _public_deploy_command(project_name: str, branch: str, commit: str) -> list[str]:
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise RuntimeError("public deploy commit must be an exact 40-hex git commit")
+    return [
+        "npx",
+        "--yes",
+        "wrangler@4.111.0",
+        "pages",
+        "deploy",
+        "dist",
+        "--project-name",
+        project_name,
+        "--branch",
+        branch,
+        "--commit-hash",
+        commit,
+    ]
+
+
+def _assert_release_source_unchanged(
+    project_root: Path,
+    environment: Mapping[str, str],
+    *,
+    sealed_commit: str,
+    sealed_branch: str,
+) -> None:
+    current_commit, current_branch = _release_source_identity(project_root, environment)
+    if (current_commit, current_branch) != (sealed_commit, sealed_branch):
+        raise RuntimeError(
+            "release source changed after dist sealing: "
+            f"sealed={sealed_commit}/{sealed_branch} "
+            f"current={current_commit}/{current_branch}"
+        )
+
+
 def _assert_production_source_ready(project_root: Path, environment: dict[str, str]) -> None:
     expected_branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main").strip()
     branch_result = subprocess.run(
@@ -572,16 +655,68 @@ def _fixed_ip_preflight(environment: dict[str, str]) -> str:
         raise RuntimeError("KIWOM_REST_EXPECTED_OUTBOUND_IP is invalid") from exc
     if expected_ip.version != 4:
         raise RuntimeError("KIWOM_REST_EXPECTED_OUTBOUND_IP must be an IPv4 address")
-    check_url = str(environment.get("KIWOM_REST_OUTBOUND_IP_CHECK_URL") or "https://api.ipify.org").strip()
-    with urllib.request.urlopen(check_url, timeout=15) as response:
-        observed = response.read().decode("utf-8").strip()
+
+    configured_endpoints = str(
+        environment.get("KIWOM_REST_OUTBOUND_IP_CHECK_ENDPOINTS") or ""
+    ).strip()
+    legacy_primary = str(environment.get("KIWOM_REST_OUTBOUND_IP_CHECK_URL") or "").strip()
+    if configured_endpoints:
+        endpoints = tuple(
+            dict.fromkeys(part.strip() for part in configured_endpoints.split(",") if part.strip())
+        )
+    elif legacy_primary:
+        endpoints = tuple(dict.fromkeys((legacy_primary, FIXED_IP_CHECK_ENDPOINTS[1])))
+    else:
+        endpoints = FIXED_IP_CHECK_ENDPOINTS
+    unsupported = [url for url in endpoints if url not in FIXED_IP_CHECK_ENDPOINT_ALLOWLIST]
+    if unsupported:
+        raise RuntimeError("fixed outbound IP check endpoint override contains an unsupported endpoint")
+    if not endpoints or len(endpoints) > len(FIXED_IP_CHECK_ENDPOINT_ALLOWLIST):
+        raise RuntimeError("fixed outbound IP check endpoint override is invalid")
+
+    raw_retries = str(
+        environment.get("KIWOM_REST_OUTBOUND_IP_CHECK_RETRIES")
+        or FIXED_IP_CHECK_DEFAULT_RETRIES
+    ).strip()
     try:
-        observed_ip = ipaddress.ip_address(observed)
+        retry_count = int(raw_retries)
     except ValueError as exc:
-        raise RuntimeError(f"outbound IP check returned an invalid address: {observed!r}") from exc
-    if observed_ip != expected_ip:
-        raise RuntimeError(f"fixed outbound IP mismatch: expected={expected} observed={observed}")
-    return str(observed_ip)
+        raise RuntimeError("KIWOM_REST_OUTBOUND_IP_CHECK_RETRIES must be an integer") from exc
+    if not 0 <= retry_count <= FIXED_IP_CHECK_MAX_RETRIES:
+        raise RuntimeError(
+            f"KIWOM_REST_OUTBOUND_IP_CHECK_RETRIES must be between 0 and {FIXED_IP_CHECK_MAX_RETRIES}"
+        )
+
+    for endpoint in endpoints:
+        for attempt in range(retry_count + 1):
+            try:
+                with urllib.request.urlopen(
+                    endpoint,
+                    timeout=FIXED_IP_CHECK_TIMEOUT_SECONDS,
+                ) as response:
+                    observed = response.read(64).decode("utf-8").strip()
+            except (OSError, TimeoutError):
+                if attempt < retry_count:
+                    time.sleep(
+                        min(
+                            FIXED_IP_CHECK_INITIAL_BACKOFF_SECONDS * (2**attempt),
+                            1.0,
+                        )
+                    )
+                    continue
+                break
+            except UnicodeError:
+                break
+            try:
+                observed_ip = ipaddress.ip_address(observed)
+            except ValueError:
+                break
+            if observed_ip != expected_ip:
+                raise RuntimeError(
+                    f"fixed outbound IP mismatch: expected={expected} observed={observed}"
+                )
+            return str(observed_ip)
+    raise RuntimeError("fixed outbound IP check failed after bounded retries") from None
 
 
 def _run_stage(
@@ -614,6 +749,7 @@ def _run_stage(
     output_queue: Queue[str | None] = Queue()
     reader: Thread | None = None
     try:
+        start_new_session = os.name == "posix"
         process = subprocess.Popen(
             command,
             cwd=cwd,
@@ -624,6 +760,7 @@ def _run_stage(
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            start_new_session=start_new_session,
         )
         assert process.stdout is not None
 
@@ -639,8 +776,7 @@ def _run_stage(
         deadline = time.monotonic() + timeout_seconds
         while not stream_closed or process.poll() is None:
             if time.monotonic() >= deadline:
-                process.kill()
-                process.wait()
+                _terminate_stage_process_tree(process)
                 raise subprocess.TimeoutExpired(command, timeout_seconds)
             try:
                 raw_line = output_queue.get(timeout=0.25)
@@ -714,6 +850,47 @@ def _run_stage(
         _write_status(status_path, status)
 
 
+def _terminate_stage_process_tree(
+    process: subprocess.Popen[str],
+    *,
+    grace_seconds: float = 5.0,
+) -> None:
+    if process.poll() is not None:
+        return
+    if os.name != "posix":
+        process.terminate()
+        try:
+            process.wait(timeout=grace_seconds)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        return
+
+    process_group = os.getpgid(process.pid)
+    try:
+        os.killpg(process_group, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline:
+        process.poll()
+        try:
+            os.killpg(process_group, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        try:
+            os.killpg(process_group, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        process.wait(timeout=grace_seconds)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
@@ -735,6 +912,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         skip_deploy=skip_deploy,
         reuse_current_cache=(args.reuse_current_cache or resume_after_collection),
     ) if not args.dry_run else max(60, int(str(environment.get("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS") or "10800")))
+    smoke_timeout_seconds = _resolve_smoke_timeout_seconds(environment)
     environment.update(
         {
             "KIWOM_RESEARCH_ONLY_API": "1",
@@ -768,6 +946,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "event": pipeline_event,
         "skip_deploy": skip_deploy,
         "stage_timeout_seconds": stage_timeout_seconds,
+        "smoke_timeout_seconds": smoke_timeout_seconds,
         "log_path": str(log_path),
         "stages": {},
     }
@@ -782,7 +961,34 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "fixed_outbound_ip_probe": False,
             }
         elif not resume_after_collection:
-            status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
+            preflight_started_at = datetime.now(KST).isoformat()
+            status["current_stage"] = "fixed_ip_preflight"
+            status["current_stage_started_at"] = preflight_started_at
+            status["stages"]["fixed_ip_preflight"] = {
+                "status": "running",
+                "started_at": preflight_started_at,
+            }
+            _write_status(status_path, status)
+            try:
+                status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
+            except Exception:
+                status["stages"]["fixed_ip_preflight"].update(
+                    {
+                        "status": "failed",
+                        "finished_at": datetime.now(KST).isoformat(),
+                    }
+                )
+                _write_status(status_path, status)
+                raise
+            status["stages"]["fixed_ip_preflight"].update(
+                {
+                    "status": "completed",
+                    "finished_at": datetime.now(KST).isoformat(),
+                }
+            )
+            status.pop("current_stage", None)
+            status.pop("current_stage_started_at", None)
+            _write_status(status_path, status)
 
     python = sys.executable
     script = lambda name: str(project_root / "scripts" / name)
@@ -1088,7 +1294,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "public_release_receipt_dist_verify",
         ]
         if not skip_deploy:
-            status["planned_stages"].append("public_deploy")
+            status["planned_stages"].extend(
+                ["public_dist_seal", "public_smoke", "public_deploy"]
+            )
         status["ok"] = True
         status["status"] = "dry_run"
         status["finished_at"] = datetime.now(KST).isoformat()
@@ -1453,6 +1661,74 @@ def run_pipeline(args: argparse.Namespace) -> int:
     status.pop("current_stage", None)
     status.pop("current_stage_started_at", None)
     if not skip_deploy:
+        dist_root = frontend_root / "dist"
+        dist_release_receipt_path = dist_root / ".kstock-release-receipt.json"
+        smoke_receipt_path = project_root / "tmp" / "kstock_sealed_dist_smoke_receipt.json"
+        status["current_stage"] = "public_dist_seal"
+        status["current_stage_started_at"] = datetime.now(KST).isoformat()
+        _write_status(status_path, status)
+        release_commit, release_branch = _release_source_identity(project_root, environment)
+        _run_stage(
+            "public_dist_seal",
+            [
+                python,
+                script("seal_public_pages_dist.py"),
+                "--dist-root",
+                str(dist_root),
+                "--data-root",
+                str(dist_root / "data"),
+                "--source-data-root",
+                str(public_data_root),
+                "--receipt",
+                str(dist_release_receipt_path),
+                "--git-commit",
+                release_commit,
+                "--git-branch",
+                release_branch,
+                "--deployment-mode",
+                args.deployment_mode,
+                "--validation-profile",
+                "full",
+                "--static-only",
+            ],
+            cwd=project_root,
+            environment=build_environment,
+            status=status,
+            status_path=status_path,
+            timeout_seconds=stage_timeout_seconds,
+            log_path=log_path,
+        )
+        status.pop("current_stage", None)
+        status.pop("current_stage_started_at", None)
+        _write_status(status_path, status)
+
+        status["current_stage"] = "public_smoke"
+        status["current_stage_started_at"] = datetime.now(KST).isoformat()
+        _write_status(status_path, status)
+        _run_stage(
+            "public_smoke",
+            [
+                python,
+                script("run_sealed_dist_browser_smoke.py"),
+                "--dist-root",
+                str(dist_root),
+                "--release-receipt",
+                str(dist_release_receipt_path),
+                "--smoke-receipt",
+                str(smoke_receipt_path),
+                "--browser-profile",
+                "full",
+            ],
+            cwd=project_root,
+            environment=build_environment,
+            status=status,
+            status_path=status_path,
+            timeout_seconds=smoke_timeout_seconds,
+            log_path=log_path,
+        )
+        status.pop("current_stage", None)
+        status.pop("current_stage_started_at", None)
+        status["sealed_dist_smoke_receipt"] = str(smoke_receipt_path)
         status["deploy_bundle_tree_sha256"] = _directory_tree_sha256(frontend_root / "dist")
     _write_status(status_path, status)
 
@@ -1466,9 +1742,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
         _write_status(status_path, status)
         if args.deployment_mode == "production":
             _assert_production_source_ready(project_root, environment)
+        _assert_release_source_unchanged(
+            project_root,
+            environment,
+            sealed_commit=release_commit,
+            sealed_branch=release_branch,
+        )
         if _directory_tree_sha256(frontend_root / "dist") != status["deploy_bundle_tree_sha256"]:
             raise RuntimeError("public deploy bundle changed after receipt validation")
-        deploy_command = ["npx", "--yes", "wrangler@4.111.0", "pages", "deploy", "dist", "--project-name", project_name, "--branch", branch]
+        deploy_command = _public_deploy_command(project_name, branch, release_commit)
         _run_stage(
             "public_deploy",
             deploy_command,

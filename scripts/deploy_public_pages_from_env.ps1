@@ -35,11 +35,15 @@ Get-Content $resolvedEnvFile | ForEach-Object {
 
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
 $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
+$smokeScript = Join-Path $ProjectRoot "scripts\invoke_sealed_dist_browser_smoke.ps1"
 if (-not (Test-Path -LiteralPath $deployScript)) {
     throw "deploy_public_pages_bundle.ps1 was not found: $deployScript"
 }
 if (-not (Test-Path -LiteralPath $buildScript)) {
     throw "build_public_pages_bundle.ps1 was not found: $buildScript"
+}
+if (-not (Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
+    throw "invoke_sealed_dist_browser_smoke.ps1 was not found: $smokeScript"
 }
 
 function Get-ProcessEnvOrDefault([string]$Name, [string]$DefaultValue = "") {
@@ -115,6 +119,12 @@ if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
 $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 if ($buildExitCode -ne 0) {
     throw "Public Pages release build failed. exit_code=$buildExitCode"
+}
+
+& $smokeScript -ProjectRoot $ProjectRoot
+$smokeExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($smokeExitCode -ne 0) {
+    throw "Public Pages sealed-dist browser smoke failed. exit_code=$smokeExitCode"
 }
 
 $args = @{

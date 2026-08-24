@@ -6,6 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     MPLBACKEND=Agg \
     TZ=Asia/Seoul
 
@@ -34,7 +35,9 @@ RUN git config --system --add safe.directory /app
 
 COPY requirements-server.txt ./requirements-server.txt
 RUN python -m pip install --upgrade pip setuptools wheel \
-    && python -m pip install --no-cache-dir -r requirements-server.txt
+    && python -m pip install --no-cache-dir -r requirements-server.txt \
+    && python -m playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY public-web/package.json public-web/package-lock.json ./public-web/
 RUN cd public-web && npm ci --no-audit --no-fund

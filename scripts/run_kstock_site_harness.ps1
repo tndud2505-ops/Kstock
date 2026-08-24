@@ -50,8 +50,9 @@ $bundleSyncScript = Join-Path $ProjectRoot "scripts\sync_kstock_public_bundle.py
 $browserVerifyScript = Join-Path $ProjectRoot "scripts\verify_kstock_public_site_browser.py"
 $previewScript = Join-Path $ProjectRoot "scripts\preview_public_pages_bundle.ps1"
 $sealDistScript = Join-Path $ProjectRoot "scripts\seal_public_pages_dist.py"
+$previewMarkerVerifyScript = Join-Path $ProjectRoot "scripts\verify_sealed_public_preview.py"
 $openScript = Join-Path $ProjectRoot "scripts\open_kiwoom_app_window.ps1"
-foreach ($requiredScript in @($buildScript, $fastExportScript, $bundleSyncScript, $browserVerifyScript, $previewScript, $sealDistScript, $openScript)) {
+foreach ($requiredScript in @($buildScript, $fastExportScript, $bundleSyncScript, $browserVerifyScript, $previewScript, $sealDistScript, $previewMarkerVerifyScript, $openScript)) {
     if (-not (Test-Path -LiteralPath $requiredScript -PathType Leaf)) {
         throw "Required KSTOCK site harness script was not found: $requiredScript"
     }
@@ -219,6 +220,16 @@ if ($listener) {
 
 if (-not (Test-KStockPreview -Url $previewUrl)) {
     throw "KSTOCK preview identity check failed: $previewUrl"
+}
+
+if ($UseSealedDist.IsPresent) {
+    & $pythonPath $previewMarkerVerifyScript `
+        --base-url $previewUrl `
+        --receipt $releaseReceiptPath
+    $previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($previewMarkerExitCode -ne 0) {
+        throw "KSTOCK served preview does not match the sealed dist. exit_code=$previewMarkerExitCode"
+    }
 }
 
 $reviewUrl = "$previewUrl$Route"

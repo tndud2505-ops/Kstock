@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,243 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    @staticmethod
+    def _ip_response(value: str) -> mock.MagicMock:
+        response = mock.MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = value.encode("utf-8")
+        return response
+
+    def test_fixed_ip_preflight_retries_primary_transient_failure(self) -> None:
+        response = self._ip_response("203.0.113.44\n")
+        environment = {"KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44"}
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            side_effect=[OSError("temporary DNS failure"), response],
+        ) as urlopen, mock.patch.object(pipeline.time, "sleep") as sleep:
+            observed = pipeline._fixed_ip_preflight(environment)
+
+        self.assertEqual(observed, "203.0.113.44")
+        self.assertEqual(
+            [call.args[0] for call in urlopen.call_args_list],
+            ["https://api.ipify.org", "https://api.ipify.org"],
+        )
+        sleep.assert_called_once_with(0.25)
+
+    def test_fixed_ip_preflight_uses_allowlisted_fallback_after_primary_exhaustion(self) -> None:
+        response = self._ip_response("203.0.113.44")
+        environment = {"KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44"}
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            side_effect=[
+                OSError("temporary DNS failure"),
+                TimeoutError("timed out"),
+                ConnectionError("connection reset"),
+                response,
+            ],
+        ) as urlopen, mock.patch.object(pipeline.time, "sleep"):
+            observed = pipeline._fixed_ip_preflight(environment)
+
+        self.assertEqual(observed, "203.0.113.44")
+        self.assertEqual(
+            [call.args[0] for call in urlopen.call_args_list],
+            [
+                "https://api.ipify.org",
+                "https://api.ipify.org",
+                "https://api.ipify.org",
+                "https://checkip.amazonaws.com",
+            ],
+        )
+
+    def test_fixed_ip_preflight_mismatch_never_tries_fallback(self) -> None:
+        response = self._ip_response("198.51.100.20")
+        environment = {"KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44"}
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            return_value=response,
+        ) as urlopen, mock.patch.object(pipeline.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "fixed outbound IP mismatch"):
+                pipeline._fixed_ip_preflight(environment)
+
+        urlopen.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_fixed_ip_preflight_all_endpoints_fail_closed_without_endpoint_details(self) -> None:
+        environment = {"KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44"}
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            side_effect=OSError("secret resolver detail for api.ipify.org"),
+        ) as urlopen, mock.patch.object(pipeline.time, "sleep"):
+            with self.assertRaises(RuntimeError) as raised:
+                pipeline._fixed_ip_preflight(environment)
+
+        self.assertEqual(urlopen.call_count, 6)
+        self.assertEqual(str(raised.exception), "fixed outbound IP check failed after bounded retries")
+
+    def test_fixed_ip_preflight_allows_conservative_endpoint_and_retry_overrides(self) -> None:
+        response = self._ip_response("203.0.113.44")
+        environment = {
+            "KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_ENDPOINTS": (
+                "https://checkip.amazonaws.com,https://api.ipify.org"
+            ),
+            "KIWOM_REST_OUTBOUND_IP_CHECK_RETRIES": "0",
+        }
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            side_effect=[OSError("temporary"), response],
+        ) as urlopen, mock.patch.object(pipeline.time, "sleep") as sleep:
+            observed = pipeline._fixed_ip_preflight(environment)
+
+        self.assertEqual(observed, "203.0.113.44")
+        self.assertEqual(
+            [call.args[0] for call in urlopen.call_args_list],
+            ["https://checkip.amazonaws.com", "https://api.ipify.org"],
+        )
+        sleep.assert_not_called()
+
+    def test_fixed_ip_preflight_rejects_non_allowlisted_endpoint_override(self) -> None:
+        environment = {
+            "KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_ENDPOINTS": "https://example.com/ip",
+        }
+
+        with mock.patch.object(pipeline.urllib.request, "urlopen") as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "unsupported endpoint"):
+                pipeline._fixed_ip_preflight(environment)
+
+        urlopen.assert_not_called()
+
+    def test_fixed_ip_preflight_rejects_non_allowlisted_legacy_endpoint_before_request(self) -> None:
+        environment = {
+            "KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_URL": "https://example.com/ip",
+        }
+
+        with mock.patch.object(pipeline.urllib.request, "urlopen") as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "unsupported endpoint"):
+                pipeline._fixed_ip_preflight(environment)
+
+        urlopen.assert_not_called()
+
+    def test_fixed_ip_preflight_preserves_allowlisted_legacy_primary(self) -> None:
+        response = self._ip_response("203.0.113.44")
+        environment = {
+            "KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_URL": "https://api.ipify.org",
+        }
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            return_value=response,
+        ) as urlopen:
+            observed = pipeline._fixed_ip_preflight(environment)
+
+        self.assertEqual(observed, "203.0.113.44")
+        urlopen.assert_called_once_with(
+            "https://api.ipify.org",
+            timeout=pipeline.FIXED_IP_CHECK_TIMEOUT_SECONDS,
+        )
+
+    def test_fixed_ip_preflight_backoff_is_exponential_and_capped(self) -> None:
+        environment = {
+            "KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_ENDPOINTS": "https://api.ipify.org",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_RETRIES": "4",
+        }
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            side_effect=OSError("temporary"),
+        ) as urlopen, mock.patch.object(pipeline.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "failed after bounded retries"):
+                pipeline._fixed_ip_preflight(environment)
+
+        self.assertEqual(urlopen.call_count, 5)
+        self.assertEqual(
+            [call.args[0] for call in sleep.call_args_list],
+            [0.25, 0.5, 1.0, 1.0],
+        )
+
+    def test_fixed_ip_preflight_reordered_first_mismatch_never_tries_second(self) -> None:
+        response = self._ip_response("198.51.100.20")
+        environment = {
+            "KIWOM_REST_EXPECTED_OUTBOUND_IP": "203.0.113.44",
+            "KIWOM_REST_OUTBOUND_IP_CHECK_ENDPOINTS": (
+                "https://checkip.amazonaws.com,https://api.ipify.org"
+            ),
+            "KIWOM_REST_OUTBOUND_IP_CHECK_RETRIES": "0",
+        }
+
+        with mock.patch.object(
+            pipeline.urllib.request,
+            "urlopen",
+            return_value=response,
+        ) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "fixed outbound IP mismatch"):
+                pipeline._fixed_ip_preflight(environment)
+
+        urlopen.assert_called_once_with(
+            "https://checkip.amazonaws.com",
+            timeout=pipeline.FIXED_IP_CHECK_TIMEOUT_SECONDS,
+        )
+
+    def test_fixed_ip_preflight_failure_status_identifies_stage_without_network_detail(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            rest_env = root / "kiwoom.rest.env"
+            pipeline_env = root / "public_pipeline.env"
+            status_path = root / "status.json"
+            rest_env.write_text("", encoding="utf-8")
+            pipeline_env.write_text("", encoding="utf-8")
+            argv = [
+                "run_linux_morning_pipeline.py",
+                "--project-root",
+                str(root),
+                "--rest-env-file",
+                str(rest_env),
+                "--pipeline-env-file",
+                str(pipeline_env),
+                "--status-path",
+                str(status_path),
+                "--skip-deploy",
+            ]
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                sys, "argv", argv
+            ), mock.patch.object(
+                pipeline, "_validate_runtime_environment", return_value=120
+            ), mock.patch.object(
+                pipeline, "_validate_secret_file"
+            ), mock.patch.object(
+                pipeline, "_public_effective_counts", return_value=(1, 1, 1)
+            ), mock.patch.object(
+                pipeline,
+                "_fixed_ip_preflight",
+                side_effect=RuntimeError("fixed outbound IP check failed after bounded retries"),
+            ):
+                self.assertEqual(pipeline.main(), 1)
+
+            payload = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["failed_stage"], "fixed_ip_preflight")
+            self.assertEqual(payload["stages"]["fixed_ip_preflight"]["status"], "failed")
+            self.assertEqual(
+                payload["error"],
+                "fixed outbound IP check failed after bounded retries",
+            )
+            self.assertNotIn("api.ipify.org", status_path.read_text(encoding="utf-8"))
+
     def test_production_source_guard_allows_only_uuid_scoped_export_staging(self) -> None:
         branch = subprocess.CompletedProcess(
             args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
@@ -336,6 +574,85 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertGreaterEqual(payload["stages"]["test_stage"]["duration_seconds"], 0)
             self.assertIn('"processed": 100', log_path.read_text(encoding="utf-8"))
 
+    @unittest.skipUnless(os.name == "posix", "process-group lifecycle is a Linux contract")
+    def test_run_stage_timeout_terminates_descendant_process_group(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            child_pid_path = root / "child.pid"
+            status_path = root / "status.json"
+            log_path = root / "stage.log"
+            status = {"ok": False, "status": "running", "stages": {}}
+            command = [
+                sys.executable,
+                "-c",
+                (
+                    "import pathlib, subprocess, sys, time; "
+                    "child=subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)']); "
+                    f"pathlib.Path({str(child_pid_path)!r}).write_text(str(child.pid)); "
+                    "print('child-ready', flush=True); time.sleep(300)"
+                ),
+            ]
+
+            with self.assertRaisesRegex(RuntimeError, "stage timed out"):
+                pipeline._run_stage(
+                    "timeout_tree",
+                    command,
+                    cwd=root,
+                    environment=dict(os.environ),
+                    status=status,
+                    status_path=status_path,
+                    timeout_seconds=1,
+                    log_path=log_path,
+                )
+
+            child_pid = int(child_pid_path.read_text(encoding="utf-8"))
+            deadline = time.monotonic() + 5
+            while Path(f"/proc/{child_pid}").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(Path(f"/proc/{child_pid}").exists())
+
+    def test_release_source_identity_rejects_override_that_differs_from_head(self) -> None:
+        head = "a" * 40
+
+        with mock.patch.object(
+            pipeline.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess(
+                ["git", "rev-parse", "--verify", "HEAD"], 0, head + "\n", ""
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "KSTOCK_SOURCE_COMMIT"):
+                pipeline._release_source_identity(
+                    Path("/project"),
+                    {
+                        "KSTOCK_SOURCE_COMMIT": "b" * 40,
+                        "KIWOM_PUBLIC_PAGES_BRANCH": "main",
+                    },
+                )
+
+    def test_public_deploy_command_binds_wrangler_metadata_to_sealed_head(self) -> None:
+        head = "c" * 40
+
+        command = pipeline._public_deploy_command("kiwom-public-web", "main", head)
+
+        self.assertEqual(command[command.index("--commit-hash") + 1], head)
+        with self.assertRaisesRegex(RuntimeError, "40-hex"):
+            pipeline._public_deploy_command("kiwom-public-web", "main", "unknown")
+
+    def test_release_source_binding_rejects_head_change_after_dist_seal(self) -> None:
+        with mock.patch.object(
+            pipeline,
+            "_release_source_identity",
+            return_value=("d" * 40, "main"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "changed after dist sealing"):
+                pipeline._assert_release_source_unchanged(
+                    Path("/project"),
+                    {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
+                    sealed_commit="c" * 40,
+                    sealed_branch="main",
+                )
+
     def test_runtime_validation_requires_official_rest_origin_and_deploy_token(self) -> None:
         environment = {
             "KIWOM_MARKET_DATA_PROVIDER": "rest",
@@ -435,6 +752,72 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 ],
             )
             self.assertNotIn("public_deploy", payload["planned_stages"])
+
+    def test_deploy_plan_seals_and_browser_smokes_the_same_dist_before_upload(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            rest_env = root / "kiwoom.rest.env"
+            pipeline_env = root / "public_pipeline.env"
+            rest_env.write_text(
+                "KIWOOM_REST_APP_KEY=placeholder\nKIWOOM_REST_APP_SECRET=placeholder\n",
+                encoding="utf-8",
+            )
+            pipeline_env.write_text("CLOUDFLARE_API_TOKEN=configured\n", encoding="utf-8")
+            args = argparse.Namespace(
+                project_root=root,
+                rest_env_file=rest_env,
+                pipeline_env_file=pipeline_env,
+                public_api_base="",
+                deployment_mode="production",
+                status_path=root / "status.json",
+                reuse_current_cache=False,
+                skip_deploy=False,
+                dry_run=True,
+            )
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline,
+                "_public_effective_counts",
+                return_value=(3, 3, 3),
+            ):
+                self.assertEqual(pipeline.run_pipeline(args), 0)
+
+            planned = json.loads(args.status_path.read_text(encoding="utf-8"))["planned_stages"]
+            self.assertEqual(
+                planned[-3:],
+                ["public_dist_seal", "public_smoke", "public_deploy"],
+            )
+            self.assertEqual(planned.count("public_web_build"), 1)
+
+    def test_linux_public_smoke_timeout_is_bounded_and_independent(self) -> None:
+        self.assertEqual(pipeline._resolve_smoke_timeout_seconds({}), 600)
+        self.assertEqual(
+            pipeline._resolve_smoke_timeout_seconds(
+                {"KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS": "601"}
+            ),
+            601,
+        )
+        for invalid in ("59", "1201", "not-an-int"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(RuntimeError):
+                    pipeline._resolve_smoke_timeout_seconds(
+                        {"KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS": invalid}
+                    )
+
+    def test_morning_image_installs_one_pinned_playwright_chromium_layer(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        requirements = (root / "requirements-server.txt").read_text(encoding="utf-8")
+        dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+
+        self.assertRegex(requirements, r"(?m)^playwright==[0-9]+\.[0-9]+\.[0-9]+$")
+        self.assertIn("PLAYWRIGHT_BROWSERS_PATH=/ms-playwright", dockerfile)
+        self.assertEqual(
+            dockerfile.count("playwright install --with-deps --only-shell chromium"),
+            1,
+        )
+        self.assertLess(
+            dockerfile.index("playwright install --with-deps --only-shell chromium"),
+            dockerfile.index("COPY . ."),
+        )
 
     def test_cache_only_dry_run_plans_no_collection_or_api_export(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -630,6 +1013,10 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 return_value="bundle-tree",
             ), mock.patch.object(
                 pipeline,
+                "_release_source_identity",
+                return_value=("a" * 40, "main"),
+            ), mock.patch.object(
+                pipeline,
                 "_assert_production_source_ready",
                 side_effect=RuntimeError("production source changed during pipeline"),
             ):
@@ -709,6 +1096,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertIn("rest_daily_core", called_stages)
             self.assertIn("rest_scan_core", called_stages)
             payload = json.loads(args.status_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["stages"]["fixed_ip_preflight"]["status"], "completed")
             self.assertTrue(payload["stages"]["rest_anomaly_core"]["reused"])
             self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], 1)
 

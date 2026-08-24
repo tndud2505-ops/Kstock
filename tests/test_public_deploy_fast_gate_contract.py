@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
+import socket
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -375,6 +378,170 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertEqual(tunnel.count("& $deployScript @deployArgs"), 1)
         self.assertIn("minimum_public_stock_coverage", morning)
         self.assertNotIn('"-CommitDirty"', morning)
+
+    def test_canonical_windows_deploy_wrappers_smoke_the_sealed_dist_before_upload(self) -> None:
+        helper_path = ROOT / "scripts" / "invoke_sealed_dist_browser_smoke.ps1"
+        self.assertTrue(helper_path.is_file())
+        helper = helper_path.read_text(encoding="utf-8")
+        self.assertIn("run_kstock_site_harness.ps1", helper)
+        self.assertIn("-UseSealedDist", helper)
+        self.assertIn("-BrowserProfile $browserProfile", helper)
+        self.assertIn("-NoOpenBrowser", helper)
+        self.assertIn("[System.Net.Sockets.TcpListener]", helper)
+        self.assertIn("Get-NetTCPConnection -LocalPort $previewPort", helper)
+        self.assertIn("Stop-Process -Id", helper)
+        self.assertIn("finally", helper)
+        self.assertNotIn("build_public_pages_bundle.ps1", helper)
+
+        for relative in (
+            "scripts/daily_public_pages_deploy.ps1",
+            "scripts/deploy_public_pages_from_env.ps1",
+            "scripts/deploy_static_pages.ps1",
+            "scripts/deploy_public_pages_quick_tunnel.ps1",
+        ):
+            with self.subTest(relative=relative):
+                wrapper = self._read(relative)
+                build_at = wrapper.index("& $buildScript")
+                smoke_at = wrapper.index("& $smokeScript")
+                deploy_at = wrapper.index("& $deployScript", build_at)
+                self.assertLess(build_at, smoke_at)
+                self.assertLess(smoke_at, deploy_at)
+                self.assertEqual(wrapper.count("& $smokeScript"), 1)
+
+    def test_sealed_preview_rejects_a_stale_existing_listener(self) -> None:
+        from scripts.verify_sealed_public_preview import verify_preview
+
+        stale_marker = {
+            "version": 1,
+            "git_commit": "old-commit",
+            "deployment_mode": "production",
+            "validation_profile": "full",
+            "data_sha256": "1" * 64,
+            "asset_sha256": "2" * 64,
+            "asset_file_count": 1,
+            "asset_files": [{"path": "index.html", "bytes": 3, "sha256": "3" * 64}],
+        }
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
+                payload = json.dumps(stale_marker).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, _format: str, *_args: object) -> None:
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        receipt = {**stale_marker, "git_commit": "new-commit"}
+        try:
+            with self.assertRaisesRegex(RuntimeError, "served release marker git_commit mismatch"):
+                verify_preview(
+                    base_url=f"http://127.0.0.1:{server.server_port}",
+                    receipt=receipt,
+                    timeout_seconds=2,
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_site_harness_verifies_served_marker_before_writing_smoke_receipt(self) -> None:
+        harness = self._read("scripts/run_kstock_site_harness.ps1")
+        verify_at = harness.index("verify_sealed_public_preview.py")
+        receipt_at = harness.index("kstock_sealed_dist_smoke_receipt.json")
+        self.assertLess(verify_at, receipt_at)
+
+    def test_cross_platform_browser_smoke_uses_isolated_port_cleans_up_and_strips_secrets(self) -> None:
+        from scripts.run_sealed_dist_browser_smoke import run_smoke
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            dist = root / "dist"
+            assets = dist / "assets"
+            assets.mkdir(parents=True)
+            index_bytes = b"<html><title>K Stock</title><div id='root'></div></html>"
+            asset_bytes = b"console.log('sealed')"
+            (dist / "index.html").write_bytes(index_bytes)
+            (assets / "main.js").write_bytes(asset_bytes)
+            descriptors = [
+                {
+                    "path": "index.html",
+                    "bytes": len(index_bytes),
+                    "sha256": __import__("hashlib").sha256(index_bytes).hexdigest(),
+                },
+                {
+                    "path": "assets/main.js",
+                    "bytes": len(asset_bytes),
+                    "sha256": __import__("hashlib").sha256(asset_bytes).hexdigest(),
+                },
+            ]
+            receipt = {
+                "version": 1,
+                "git_commit": "sealed-commit",
+                "deployment_mode": "production",
+                "validation_profile": "full",
+                "data_sha256": "1" * 64,
+                "dist_sha256": "2" * 64,
+                "asset_sha256": "3" * 64,
+                "asset_file_count": len(descriptors),
+                "asset_files": descriptors,
+            }
+            (dist / "release-marker.json").write_text(
+                json.dumps({key: receipt[key] for key in (
+                    "version",
+                    "git_commit",
+                    "deployment_mode",
+                    "validation_profile",
+                    "data_sha256",
+                    "asset_sha256",
+                    "asset_file_count",
+                    "asset_files",
+                )}),
+                encoding="utf-8",
+            )
+            receipt_path = dist / ".kstock-release-receipt.json"
+            receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+            smoke_receipt_path = root / "smoke.json"
+            observed: dict[str, object] = {}
+
+            def browser_runner(*, base_url, data_root, profile, environment):
+                observed.update(
+                    base_url=base_url,
+                    data_root=data_root,
+                    profile=profile,
+                    environment=dict(environment),
+                )
+                return {"ok": True, "profile": profile}
+
+            result = run_smoke(
+                dist_root=dist,
+                release_receipt_path=receipt_path,
+                smoke_receipt_path=smoke_receipt_path,
+                browser_profile="full",
+                browser_runner=browser_runner,
+                seal_verifier=lambda _dist, _receipt: receipt,
+                base_environment={
+                    "SAFE_VALUE": "kept",
+                    "KIWOOM_REST_APP_KEY": "broker-key",
+                    "KIWOOM_REST_APP_SECRET": "broker-secret",
+                    "KIWOOM_REST_ACCESS_TOKEN": "broker-token",
+                    "CLOUDFLARE_API_TOKEN": "cloudflare-token",
+                },
+            )
+
+            environment = observed["environment"]
+            self.assertEqual(environment, {"SAFE_VALUE": "kept"})
+            self.assertTrue(result["used_sealed_dist"])
+            self.assertEqual(result["release_dist_sha256"], receipt["dist_sha256"])
+            self.assertEqual(json.loads(smoke_receipt_path.read_text(encoding="utf-8")), result)
+            port = int(str(observed["base_url"]).rsplit(":", 1)[1])
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", port))
 
 
 if __name__ == "__main__":
