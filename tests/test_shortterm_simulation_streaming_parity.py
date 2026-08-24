@@ -517,6 +517,10 @@ def test_streaming_summary_matches_oracle_for_every_window_and_partition(
         }
         for window in ("1m", "3m", "6m", "1y")
     ]
+    queries.append({
+        **queries[-1],
+        "symbol_codes": [str(base["symbol_meta"][0]["code"])],
+    })
     streams = [_stream_fixture(base, size) for size in (1, 7, 13, 21)]
 
     result = _run_node(compiled_engines, base=base, streams=streams, queries=queries)

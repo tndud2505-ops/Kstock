@@ -222,6 +222,15 @@ function normalizeDate(value: string | undefined) {
   return SESSION.test(normalized) ? normalized : "";
 }
 
+function normalizeSymbolCodes(values: string[] | undefined) {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(
+    values
+      .map((value) => String(value || "").trim())
+      .filter((value) => /^\d{6}$/.test(value)),
+  )].sort();
+}
+
 function normalizePreset(value: PublicUserScorePreset | undefined): PublicUserScorePreset {
   const normalized = String(value || "default").trim().toLowerCase();
   return normalized in SCORE_PRESET_WEIGHTS || normalized === "custom"
@@ -762,6 +771,8 @@ export async function summarizeShorttermSimulationStream(
   const industry = String(query.industry || "all").trim() || "all";
   const topN = normalizeTopN(query.top_n);
   const minScore = normalizeMinScore(query.min_total_score);
+  const symbolCodes = normalizeSymbolCodes(query.symbol_codes);
+  const symbolCodeSet = new Set(symbolCodes);
   const scoreConfig = resolveScoreConfig(query);
   const windowSessions = metadata.sessions.slice(-WINDOW_BARS[window]);
   const [startDate, endDate] = resolveRange(
@@ -795,7 +806,9 @@ export async function summarizeShorttermSimulationStream(
     for (const session of descriptor.sessions) {
       if (!windowSet.has(session)) continue;
       await checkpoint(hooks);
-      const items = rowsForSession(block, session);
+      const items = rowsForSession(block, session).filter(
+        (item) => symbolCodeSet.size === 0 || symbolCodeSet.has(item.code),
+      );
       for (const item of items) {
         simulatedCodes.add(item.code);
       }
@@ -878,11 +891,15 @@ export async function summarizeShorttermSimulationStream(
       industryOptions.push({ key: item.group_key, label: item.group_key });
     }
   }
+  const symbolOptions = [...metaByCode.values()]
+    .sort((left, right) => left.name.localeCompare(right.name, "ko") || left.code.localeCompare(right.code))
+    .map((item) => ({ key: item.code, label: item.name }));
 
   return {
     filters: {
       window,
       industry,
+      symbol_codes: symbolCodes,
       top_n: topN,
       min_total_score: minScore,
       start_date: startDate,
@@ -904,6 +921,7 @@ export async function summarizeShorttermSimulationStream(
       anomaly_score_parameters: anomalyScoreParameters,
       window_options: Object.entries(WINDOW_LABELS).map(([key, label]) => ({ key, label })),
       industry_options: industryOptions,
+      symbol_options: symbolOptions,
       top_n_min: TOP_N_MIN,
       top_n_max: TOP_N_MAX,
       min_total_score_min: MIN_SCORE_MIN,

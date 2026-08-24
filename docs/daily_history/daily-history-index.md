@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-24
+Last updated: 2026-08-25
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-25](2026-08-25.md): Added selected-symbol support to the production
+  partitioned simulation stream, kept TOP 5 fixed, and verified the sealed
+  1,984-symbol browser Worker without a public Simulation API call. Reused the
+  completed post-close data instead of scanning again; no broker, order, risk,
+  or live runtime authority changed.
 
 - [2026-08-24](2026-08-24.md): Restored candle detail selection and the shared
   red-up/blue-down chart style, made the central criteria panel the only editor
