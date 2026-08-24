@@ -328,6 +328,12 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         )
         self.assertIn("upgrade_empty_owned_full_brake_for_resume", content)
         self.assertIn("kstock-deploy-pause-v1:", content)
+        self.assertIn("existing full deploy-brake provenance is invalid", content)
+        self.assertIn('cmp -s "$pause_path" "$deploy_pause_marker"', content)
+        self.assertIn(
+            "^kstock-deploy-pause-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z$",
+            content,
+        )
         self.assertIn("full deploy-brake provenance changed during resume", content)
         self.assertIn("exact empty full-brake handoff evidence is missing", content)
         self.assertIn("empty full brake changed during provenance upgrade", content)

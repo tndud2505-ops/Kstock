@@ -412,6 +412,18 @@ if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ]]; then
       echo "Source handoff refused: existing stage-only brake provenance is invalid." >&2
       exit 1
     }
+elif [[ "$RESUME_OWNED_FULL_BRAKES" -eq 1 ]]; then
+  [[ -f "$pause_path" && ! -L "$pause_path" \
+    && -f "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
+    && ! -e "$stage_pause_marker" && ! -L "$stage_pause_marker" \
+    && "$(stat -c '%U' "$pause_path")" == "$(id -un)" \
+    && "$(stat -c '%U' "$deploy_pause_marker")" == "$(id -un)" \
+    && -s "$pause_path" ]] \
+    && cmp -s "$pause_path" "$deploy_pause_marker" \
+    && grep -Eq '^kstock-deploy-pause-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z$' "$pause_path" || {
+      echo "Source handoff refused: existing full deploy-brake provenance is invalid." >&2
+      exit 1
+    }
 else
   [[ ! -e "$pause_path" && ! -L "$pause_path" \
     && ! -e "$deploy_pause_marker" && ! -L "$deploy_pause_marker" \
