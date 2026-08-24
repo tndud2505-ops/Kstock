@@ -7,6 +7,7 @@ import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScore
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type {
   PublicSimulationEquityPoint,
+  PublicSimulationOption,
   PublicSimulationTradeRow,
 } from "@shared/types/publicSimulation";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
@@ -186,6 +187,91 @@ function EquityCurve({
   );
 }
 
+function SymbolSelector({
+  options,
+  selectedCodes,
+  disabled,
+  onChange,
+}: {
+  options: PublicSimulationOption[];
+  selectedCodes: string[];
+  disabled: boolean;
+  onChange: (codes: string[]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
+  const nameByCode = useMemo(
+    () => new Map(options.map((option) => [option.key, option.label])),
+    [options],
+  );
+  const filteredOptions = useMemo(() => {
+    const needle = search.trim().toLocaleLowerCase("ko");
+    const matches = needle
+      ? options.filter((option) =>
+          option.key.includes(needle) || option.label.toLocaleLowerCase("ko").includes(needle),
+        )
+      : options;
+    return matches.slice(0, 80);
+  }, [options, search]);
+  const summary = selectedCodes.length === 0
+    ? "전체 종목"
+    : selectedCodes.length === 1
+      ? `${nameByCode.get(selectedCodes[0]) || selectedCodes[0]} ${selectedCodes[0]}`
+      : `${nameByCode.get(selectedCodes[0]) || selectedCodes[0]} 외 ${formatInteger(selectedCodes.length - 1)}종목`;
+
+  function toggleCode(code: string) {
+    const next = new Set(selectedCodes);
+    if (next.has(code)) next.delete(code);
+    else next.add(code);
+    onChange([...next].sort());
+  }
+
+  return (
+    <div className="simulation-v2-symbol-filter">
+      <span>종목</span>
+      <details
+        onToggle={(event) => {
+          if (disabled && event.currentTarget.open) event.currentTarget.open = false;
+        }}
+      >
+        <summary aria-disabled={disabled || undefined}>{summary}</summary>
+        <div className="simulation-v2-symbol-menu">
+          <label className="simulation-v2-symbol-search">
+            <span className="sr-only">종목명 또는 코드 검색</span>
+            <input
+              type="search"
+              value={search}
+              placeholder="종목명 또는 코드 검색"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <div className="simulation-v2-symbol-menu-head">
+            <span>{selectedCodes.length ? `${formatInteger(selectedCodes.length)}종목 선택` : "전체 종목 적용"}</span>
+            <button type="button" onClick={() => onChange([])}>전체 종목</button>
+          </div>
+          <div className="simulation-v2-symbol-options" role="group" aria-label="시뮬레이션 종목 선택">
+            {filteredOptions.map((option) => (
+              <label key={option.key}>
+                <input
+                  type="checkbox"
+                  checked={selectedSet.has(option.key)}
+                  onChange={() => toggleCode(option.key)}
+                />
+                <span>{option.label}</span>
+                <small>{option.key}</small>
+              </label>
+            ))}
+          </div>
+          {filteredOptions.length === 0 ? <p>검색 결과가 없습니다.</p> : null}
+          {!search.trim() && options.length > filteredOptions.length ? (
+            <p>종목명이나 코드를 입력하면 전체 종목에서 찾습니다.</p>
+          ) : null}
+        </div>
+      </details>
+    </div>
+  );
+}
+
 type TradeSortKey = "recent" | "return_desc" | "return_asc" | "hold_asc" | "hold_desc";
 
 function tradeRecencyKey(row: PublicSimulationTradeRow) {
@@ -339,12 +425,14 @@ export function SimulationPage() {
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [window] = useState(DEFAULT_WINDOW);
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
-  const [draftTopN, setDraftTopN] = useState(String(DEFAULT_TOP_N));
-  const [topN, setTopN] = useState(DEFAULT_TOP_N);
-  const [draftMinTotalScore, setDraftMinTotalScore] = useState(String(DEFAULT_MIN_TOTAL_SCORE));
+  const [draftIndustry, setDraftIndustry] = useState(DEFAULT_INDUSTRY);
+  const [selectedSymbolCodes, setSelectedSymbolCodes] = useState<string[]>([]);
+  const [draftSymbolCodes, setDraftSymbolCodes] = useState<string[]>([]);
   const [minTotalScore, setMinTotalScore] = useState(DEFAULT_MIN_TOTAL_SCORE);
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
   const [endDate, setEndDate] = useState<string | undefined>(undefined);
+  const [draftStartDate, setDraftStartDate] = useState<string | undefined>(undefined);
+  const [draftEndDate, setDraftEndDate] = useState<string | undefined>(undefined);
   const [mainWeights, setMainWeights] = useState<PublicUserScoreWeights>(
     () => initialParameterSettingsRef.current.mainWeights,
   );
@@ -400,7 +488,6 @@ export function SimulationPage() {
     if (parameterDefaultsQuery.isPending) return;
     const appliedMinimumScore = parameterDefaults?.shortterm.trade.minimum_total_score
       ?? DEFAULT_MIN_TOTAL_SCORE;
-    setDraftMinTotalScore(String(appliedMinimumScore));
     setMinTotalScore(appliedMinimumScore);
   }, [parameterDefaults, parameterDefaultsQuery.isPending]);
 
@@ -463,7 +550,8 @@ export function SimulationPage() {
     () => ({
       window,
       industry,
-      top_n: topN,
+      symbol_codes: selectedSymbolCodes.length ? selectedSymbolCodes : undefined,
+      top_n: DEFAULT_TOP_N,
       min_total_score: minTotalScore,
       start_date: startDate,
       end_date: endDate,
@@ -478,13 +566,13 @@ export function SimulationPage() {
       anomaly_risk_weights: anomalySimulationRiskWeights(simulationAnomalySettings),
       anomaly_score_parameters: anomalySimulationScoreParameters(simulationAnomalySettings),
     }),
-    [activeScorePreset, committedMainWeights, committedQualityWeights, committedRsSettings, endDate, industry, minTotalScore, simulationAnomalySettings, startDate, topN, window],
+    [activeScorePreset, committedMainWeights, committedQualityWeights, committedRsSettings, endDate, industry, minTotalScore, selectedSymbolCodes, simulationAnomalySettings, startDate, window],
   );
 
   const staticReplayQuery = useQuery({
     queryKey: [
       "public", "simulation", "static-replay", replayBase?.base_id || "missing",
-      window, industry, topN, minTotalScore, startDate || "auto", endDate || "auto",
+      window, industry, DEFAULT_TOP_N, minTotalScore, selectedSymbolCodes.join(","), startDate || "auto", endDate || "auto",
       scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
       JSON.stringify(committedQualityWeights), JSON.stringify(committedRsSettings),
       JSON.stringify(committedAnomalySettings),
@@ -502,7 +590,7 @@ export function SimulationPage() {
   const partitionedReplayQuery = useQuery({
     queryKey: [
       "public", "simulation", "partitioned-replay", featureTapeSet?.identity || "missing",
-      window, industry, topN, minTotalScore, startDate || "auto", endDate || "auto",
+      window, industry, DEFAULT_TOP_N, minTotalScore, selectedSymbolCodes.join(","), startDate || "auto", endDate || "auto",
       scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
       JSON.stringify(committedQualityWeights), JSON.stringify(committedRsSettings),
       JSON.stringify(committedAnomalySettings),
@@ -522,8 +610,9 @@ export function SimulationPage() {
       "shortterm",
       window,
       industry,
-      topN,
+      DEFAULT_TOP_N,
       minTotalScore,
+      selectedSymbolCodes.join(","),
       startDate || "auto",
       endDate || "auto",
       scoreRevision,
@@ -539,6 +628,7 @@ export function SimulationPage() {
       && !featureTapeSetQuery.isPending
       && (featureTapeSet === null || partitionedReplayQuery.isError)
       && (replayBase === null || staticReplayQuery.isError)
+      && selectedSymbolCodes.length === 0
       && scoreRevision > 0
       && !parameterDefaultsQuery.isPending,
     placeholderData: (previousData) => previousData,
@@ -555,11 +645,8 @@ export function SimulationPage() {
     || (featureTapeSet !== null && !partitionedReplayQuery.data)
     || (featureTapeSet === null && replayBase !== null && !staticReplayQuery.data)
   );
-  const safeTopNMin = data?.filters.top_n_min ?? 1;
-  const safeTopNMax = data?.filters.top_n_max ?? 30;
-  const safeMinTotalScoreMin = data?.filters.min_total_score_min ?? 50;
-  const safeMinTotalScoreMax = data?.filters.min_total_score_max ?? 70;
   const industryOptions = data?.filters.industry_options ?? [{ key: "all", label: "전체 산업군" }];
+  const symbolOptions = data?.filters.symbol_options ?? [];
   const dateOptions = data?.filters.date_options ?? [];
   const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";
   const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";
@@ -590,12 +677,14 @@ export function SimulationPage() {
     const fallbackMinimumScore = parameterDefaults?.shortterm.trade.minimum_total_score
       ?? DEFAULT_MIN_TOTAL_SCORE;
     setIndustry(DEFAULT_INDUSTRY);
-    setTopN(DEFAULT_TOP_N);
-    setDraftTopN(String(DEFAULT_TOP_N));
+    setDraftIndustry(DEFAULT_INDUSTRY);
+    setSelectedSymbolCodes([]);
+    setDraftSymbolCodes([]);
     setMinTotalScore(fallbackMinimumScore);
-    setDraftMinTotalScore(String(fallbackMinimumScore));
     setStartDate(undefined);
     setEndDate(undefined);
+    setDraftStartDate(undefined);
+    setDraftEndDate(undefined);
     setMainWeights(fallbackMainWeights);
     setQualityWeights(fallbackQualityWeights);
     setCommittedMainWeights(fallbackMainWeights);
@@ -620,35 +709,27 @@ export function SimulationPage() {
     return parts.join(" · ");
   }, [activeModelSummary, data]);
 
-  const resolvedStartIndex = useMemo(() => {
-    const index = dateOptions.findIndex((value) => value === resolvedStartDate);
-    return index >= 0 ? index : 0;
-  }, [dateOptions, resolvedStartDate]);
-
-  const resolvedEndIndex = useMemo(() => {
-    const index = dateOptions.findIndex((value) => value === resolvedEndDate);
-    return index >= 0 ? index : Math.max(dateOptions.length - 1, 0);
-  }, [dateOptions, resolvedEndDate]);
-
   const lastDateIndex = Math.max(dateOptions.length - 1, 0);
+  const draftResolvedStartDate = draftStartDate ?? resolvedStartDate;
+  const draftResolvedEndDate = draftEndDate ?? resolvedEndDate;
+  const draftStartIndex = Math.max(dateOptions.findIndex((value) => value === draftResolvedStartDate), 0);
+  const draftEndOptionIndex = dateOptions.findIndex((value) => value === draftResolvedEndDate);
+  const draftEndIndex = draftEndOptionIndex >= 0 ? draftEndOptionIndex : lastDateIndex;
+  const selectedSymbolSignature = selectedSymbolCodes.join(",");
+  const draftSymbolSignature = draftSymbolCodes.join(",");
+  const filtersDirty = (
+    draftIndustry !== industry
+    || draftSymbolSignature !== selectedSymbolSignature
+    || draftResolvedStartDate !== (startDate ?? resolvedStartDate)
+    || draftResolvedEndDate !== (endDate ?? resolvedEndDate)
+  );
+  const filtersBusy = partitionedReplayQuery.isFetching || staticReplayQuery.isFetching || summaryQuery.isFetching;
 
-  function commitTopN(rawValue: string) {
-    const parsedTopN = Number.parseInt(rawValue, 10);
-    const safeTopN = Number.isFinite(parsedTopN)
-      ? Math.max(safeTopNMin, Math.min(safeTopNMax, parsedTopN))
-      : DEFAULT_TOP_N;
-    setTopN(safeTopN);
-    setDraftTopN(String(safeTopN));
-  }
-
-  function commitMinTotalScore(rawValue: string) {
-    const parsedScore = Number.parseFloat(rawValue);
-    const safeScore = Number.isFinite(parsedScore)
-      ? Math.max(safeMinTotalScoreMin, Math.min(safeMinTotalScoreMax, parsedScore))
-      : DEFAULT_MIN_TOTAL_SCORE;
-    setMinTotalScore(safeScore);
-    setDraftMinTotalScore(String(safeScore));
-  }
+  useEffect(() => {
+    if (!dateOptions.length) return;
+    setDraftStartDate((current) => current && dateOptions.includes(current) ? current : resolvedStartDate);
+    setDraftEndDate((current) => current && dateOptions.includes(current) ? current : resolvedEndDate);
+  }, [dateOptions, resolvedEndDate, resolvedStartDate]);
 
   function commitStartDateInputValue(rawValue: string) {
     if (!dateOptions.length || !rawValue) return;
@@ -656,10 +737,9 @@ export function SimulationPage() {
     if (normalizedDate.length !== 8) return;
     const nextStartIndex = Math.min(
       findLastDateIndexOnOrBefore(dateOptions, normalizedDate),
-      Math.max(resolvedEndIndex - 1, 0),
+      Math.max(draftEndIndex - 1, 0),
     );
-    setStartDate(dateOptions[nextStartIndex]);
-    setEndDate(resolvedEndDate);
+    setDraftStartDate(dateOptions[nextStartIndex]);
   }
 
   function commitEndDateInputValue(rawValue: string) {
@@ -668,27 +748,36 @@ export function SimulationPage() {
     if (normalizedDate.length !== 8) return;
     const nextEndIndex = Math.max(
       findLastDateIndexOnOrBefore(dateOptions, normalizedDate),
-      Math.min(resolvedStartIndex + 1, lastDateIndex),
+      Math.min(draftStartIndex + 1, lastDateIndex),
     );
-    setStartDate(resolvedStartDate);
-    setEndDate(dateOptions[nextEndIndex]);
+    setDraftEndDate(dateOptions[nextEndIndex]);
+  }
+
+  function applySimulationFilters() {
+    if (!filtersDirty || controlsDisabled || filtersBusy) return;
+    setIndustry(draftIndustry);
+    setSelectedSymbolCodes(draftSymbolCodes);
+    setStartDate(draftResolvedStartDate);
+    setEndDate(draftResolvedEndDate);
   }
 
   return (
     <div className="page-grid">
       <PageMeta
         title="종목검색 시뮬레이션 | K Stock"
-        description="종가 추천 신호를 다음 거래일 시가에 반영했을 때의 기간별 숏텀 성과를 비교합니다."
+        description="종가 선별 조건을 다음 거래일 시가에 적용한 과거 재생 결과를 비교합니다."
       />
       <div className="simulation-page simulation-v2-page">
         <header className="simulation-v2-header">
-          <h1>종목검색 시뮬레이션</h1>
+          <h1>시뮬레이션</h1>
           {snapshotSummary ? (
             <p className="simulation-v2-title-meta workspace-context-stamp">
-              {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개`}
+              {`${snapshotSummary} · ${selectedSymbolCodes.length ? `선택 ${formatInteger(selectedSymbolCodes.length)}종목` : industry === "all" ? "전체 산업군" : "선택 산업군"}`}
             </p>
           ) : null}
           <p className="simulation-v2-title-meta simulation-v2-boundary">
+            <strong>과거 재생 · 현재 종목군 기준 · 비용 미반영</strong>
+            <span className="simulation-v2-boundary-detail">종가 선별 조건을 다음 거래일 시가에 적용한 기록입니다.</span>
             <PublicInfoHint
               label="공매도·대차 감점"
               detail={anomalyInfoDetail}
@@ -702,9 +791,43 @@ export function SimulationPage() {
           <section className="simulation-v2-controls">
             <div className="simulation-v2-control-layout">
               <div className="simulation-v2-inline-fields">
+                <SymbolSelector
+                  options={symbolOptions}
+                  selectedCodes={draftSymbolCodes}
+                  disabled={controlsDisabled || symbolOptions.length === 0}
+                  onChange={setDraftSymbolCodes}
+                />
+
+                <fieldset className="simulation-v2-date-range">
+                  <legend>기간</legend>
+                  <div>
+                    <input
+                      type="date"
+                      aria-label="기간 시작일"
+                      value={formatDateInputValue(draftResolvedStartDate)}
+                      min={formatDateInputValue(dateOptions[0])}
+                      max={formatDateInputValue(dateOptions[Math.max(draftEndIndex - 1, 0)])}
+                      disabled={controlsDisabled}
+                      onChange={(event) => commitStartDateInputValue(event.target.value)}
+                      onBlur={(event) => commitStartDateInputValue(event.target.value)}
+                    />
+                    <span aria-hidden="true">~</span>
+                    <input
+                      type="date"
+                      aria-label="기간 종료일"
+                      value={formatDateInputValue(draftResolvedEndDate)}
+                      min={formatDateInputValue(dateOptions[Math.min(draftStartIndex + 1, lastDateIndex)])}
+                      max={formatDateInputValue(dateOptions[lastDateIndex])}
+                      disabled={controlsDisabled}
+                      onChange={(event) => commitEndDateInputValue(event.target.value)}
+                      onBlur={(event) => commitEndDateInputValue(event.target.value)}
+                    />
+                  </div>
+                </fieldset>
+
                 <label>
                   <span>산업군</span>
-                  <select value={industry} disabled={controlsDisabled} onChange={(event) => setIndustry(event.target.value)}>
+                  <select value={draftIndustry} disabled={controlsDisabled} onChange={(event) => setDraftIndustry(event.target.value)}>
                     {industryOptions.map((option) => (
                       <option key={option.key} value={option.key}>
                         {option.label}
@@ -713,55 +836,22 @@ export function SimulationPage() {
                   </select>
                 </label>
 
-                <label>
-                  <span>TOP N</span>
-                  <input
-                    type="number"
-                    min={safeTopNMin}
-                    max={safeTopNMax}
-                    disabled={controlsDisabled}
-                    value={draftTopN}
-                    onChange={(event) => setDraftTopN(event.target.value)}
-                    onBlur={(event) => commitTopN(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        commitTopN((event.target as HTMLInputElement).value);
-                      }
-                    }}
-                  />
-                </label>
-
-                <fieldset className="simulation-v2-date-range">
-                  <legend>기간</legend>
-                  <div>
-                    <input
-                      type="date"
-                      aria-label="기간 시작일"
-                      value={formatDateInputValue(resolvedStartDate)}
-                      min={formatDateInputValue(dateOptions[0])}
-                      max={formatDateInputValue(dateOptions[Math.max(resolvedEndIndex - 1, 0)])}
-                      disabled={controlsDisabled}
-                      onChange={(event) => commitStartDateInputValue(event.target.value)}
-                    />
-                    <span aria-hidden="true">~</span>
-                    <input
-                      type="date"
-                      aria-label="기간 종료일"
-                      value={formatDateInputValue(resolvedEndDate)}
-                      min={formatDateInputValue(dateOptions[Math.min(resolvedStartIndex + 1, lastDateIndex)])}
-                      max={formatDateInputValue(dateOptions[lastDateIndex])}
-                      disabled={controlsDisabled}
-                      onChange={(event) => commitEndDateInputValue(event.target.value)}
-                    />
-                  </div>
-                </fieldset>
+                <button
+                  className="simulation-v2-run-button"
+                  type="button"
+                  disabled={controlsDisabled || filtersBusy || !filtersDirty}
+                  aria-busy={filtersBusy || undefined}
+                  onClick={applySimulationFilters}
+                >
+                  실행
+                </button>
               </div>
             </div>
           </section>
 
           {isStaticFallback ? (
             <p className="simulation-v2-static-notice" role="status">
-              현재 배포본은 저장된 결과만 표시합니다. 새 검증 번들이 배포되면 산업군·기간·TOP N·점수 설정을 다시 계산할 수 있습니다.
+              현재 배포본은 저장된 결과만 표시합니다. 새 검증 번들이 배포되면 종목·산업군·기간·점수 설정을 다시 계산할 수 있습니다.
             </p>
           ) : null}
           {staticReplayQuery.isFetching || summaryQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
@@ -787,7 +877,14 @@ export function SimulationPage() {
                 <section className="simulation-v2-performance-summary" aria-label="시뮬레이션 성과">
                   <dl className="simulation-v2-performance-grid">
                     <div>
-                      <dt>누적 수익</dt>
+                      <dt>
+                        <PublicInfoHint
+                          label="성과 산정 기준"
+                          detail="누적 수익과 최대 낙폭은 동시 보유 포트폴리오 기준이며, 승률과 평균 거래 손익은 종료 거래 단순 평균입니다."
+                        >
+                          <span className="simulation-v2-performance-basis">누적 수익</span>
+                        </PublicInfoHint>
+                      </dt>
                       <dd className={metricTone(activeModelSummary.cumulative_return_pct)}>
                         {signedPercent(activeModelSummary.cumulative_return_pct)}
                       </dd>
@@ -803,18 +900,12 @@ export function SimulationPage() {
                       <dd>{formatPercent(activeModelSummary.win_rate_pct)}</dd>
                     </div>
                     <div>
-                      <dt>평균 거래 수익</dt>
+                      <dt>평균 거래 손익</dt>
                       <dd className={metricTone(activeModelSummary.average_trade_return_pct)}>
                         {signedPercent(activeModelSummary.average_trade_return_pct)}
                       </dd>
                     </div>
                   </dl>
-                  <PublicInfoHint
-                    label="성과 산정 기준"
-                    detail="누적 수익과 최대 낙폭은 동시 보유 포트폴리오 기준이며, 승률과 평균 거래 수익은 종료 거래 단순 평균입니다."
-                  >
-                    <span className="simulation-v2-performance-basis">성과 산정 기준</span>
-                  </PublicInfoHint>
                 </section>
 
                 <div className="simulation-v2-chart-shell">

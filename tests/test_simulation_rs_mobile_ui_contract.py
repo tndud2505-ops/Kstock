@@ -35,6 +35,22 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertIn("현재 배포본은 저장된 결과만 표시합니다.", source)
         self.assertIn("새 검증 번들이 배포되면", source)
 
+    def test_simulation_uses_fixed_top_symbol_picker_and_plain_metrics(self) -> None:
+        source = SIMULATION_PAGE.read_text(encoding="utf-8")
+        for token in (
+            "function SymbolSelector",
+            "symbol_codes: selectedSymbolCodes.length",
+            "top_n: DEFAULT_TOP_N",
+            "과거 재생 · 현재 종목군 기준 · 비용 미반영",
+            "누적 수익",
+            "최대 낙폭",
+            "승률",
+            "평균 거래 손익",
+        ):
+            self.assertIn(token, source)
+        self.assertNotIn("TOP N", source)
+        self.assertNotIn("draftTopN", source)
+
     def test_rs_mobile_lists_sorting_and_keyboard_selection_are_wired(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         page = RS_PAGE.read_text(encoding="utf-8")

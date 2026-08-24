@@ -813,4 +813,22 @@ def test_simulation_page_enables_summary_after_worker_replay_failure() -> None:
     )
 
     assert "(replayBase === null || staticReplayQuery.isError)" in source
-    assert "const replayUnavailable = replayBase === null || staticReplayQuery.isError;" in source
+    assert "(featureTapeSet === null || partitionedReplayQuery.isError)" in source
+
+
+def test_browser_worker_filters_to_selected_symbols_without_server_work(tmp_path: Path) -> None:
+    summary = _browser_summary(
+        tmp_path,
+        _base_fixture(),
+        {
+            "window": "1m",
+            "top_n": 5,
+            "min_total_score": 50.0,
+            "symbol_codes": ["000002"],
+        },
+    )
+
+    assert summary["filters"]["symbol_codes"] == ["000002"]
+    assert summary["coverage"]["source_symbols"] == 2
+    assert summary["coverage"]["simulated_symbols"] == 1
+    assert {row["code"] for row in summary["trade_rows"]} <= {"000002"}

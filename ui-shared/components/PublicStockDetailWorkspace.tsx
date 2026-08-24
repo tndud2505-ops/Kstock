@@ -28,6 +28,17 @@ function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function isInternalScoreReason(reason: string) {
+  const compactReason = reason.replace(/\s+/g, "");
+  return /^(?:B|Be|Bd)\d+(?:\.\d+)?$/i.test(compactReason)
+    || compactReason.toLowerCase().startsWith("short/loanrisk");
+}
+
+function isRepeatedCalculationReason(reason: string) {
+  const compactReason = reason.replace(/\s+/g, "");
+  return ["20일선거리", "60일선거리", "ATR", "거래량"].some((marker) => compactReason.includes(marker));
+}
+
 function labelForSignalState(state: string | null | undefined) {
   const labels: Record<string, string> = {
     BULLISH_CANDIDATE: "상승 신호 우세",
@@ -170,7 +181,11 @@ export function PublicStockDetailWorkspace({
   const completeCandles = candles.filter((candle) => typeof candle?.close === "number" && Number.isFinite(candle.close));
   const chartDataReady = completeCandles.length >= MIN_RENDERABLE_CANDLES;
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
-  const publicReasons = (detail?.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean);
+  const publicReasons = (detail?.signal_reasons || [])
+    .map(formatPublicSignalReason)
+    .filter(Boolean)
+    .filter((reason) => !isInternalScoreReason(reason))
+    .filter((reason) => !isRepeatedCalculationReason(reason));
   const foreignAvgSource = chart?.foreign_avg_source || null;
   const foreignAvg = (
     foreignAvgSource
@@ -195,9 +210,9 @@ export function PublicStockDetailWorkspace({
       eventGroups.some((group) => group.items.length),
   );
   const metricItems: StockDetailMetricItem[] = [];
-  if (numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
-  if (numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
-  if ((numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
+  if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
+  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
+  if (!publicControls && (numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
     metricItems.push({
       key: "anomaly-risk",
       label: "공매도·대차 감점",
@@ -305,8 +320,13 @@ export function PublicStockDetailWorkspace({
   }
 
   return (
-    <div className="page-grid">
-      <Panel title={detail?.name || code} subtitle={detail?.code || code} className="stock-detail-panel" actions={actions}>
+    <div className={`page-grid${publicControls ? " stock-detail-public-page" : ""}`}>
+      <Panel
+        title={detail?.name || code}
+        subtitle={detail?.code || code}
+        className="stock-detail-panel"
+        actions={actions}
+      >
         <div className="toolbar stock-detail-toolbar">
           <StatusBadge tone="info">{labelForSignalState(detail?.signal_state)}</StatusBadge>
         </div>
@@ -315,12 +335,12 @@ export function PublicStockDetailWorkspace({
         ) : (
           <>
             <StockDetailMetricsGrid items={metricItems} />
-            {calculationRows.length ? (
-              <section className="stock-detail-calculation-panel" aria-label="계산 근거">
-                <div className="stock-detail-calculation-head">
-                  <strong>계산 근거</strong>
-                  <span>검색 표의 보조 수치를 상세에서 확인합니다.</span>
-                </div>
+            {publicControls && (calculationRows.length || publicReasons.length) ? (
+              <details className="stock-detail-calculation-panel stock-detail-public-evidence">
+                <summary className="stock-detail-calculation-head">
+                  <strong>선정·계산 근거</strong>
+                  <span>{numberValue(detail.total_score) !== null ? `${formatNumber(detail.total_score, 1)}점` : `${publicReasons.length}개`}</span>
+                </summary>
                 <div className="stock-detail-calculation-list">
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
@@ -339,14 +359,35 @@ export function PublicStockDetailWorkspace({
                       </div>
                     </div>
                   ))}
+                  {publicReasons.length ? <StockDetailReasonList title="추가 선정 근거" reasons={publicReasons} limit={5} /> : null}
+                </div>
+              </details>
+            ) : !publicControls && calculationRows.length ? (
+              <section className="stock-detail-calculation-panel" aria-label="계산 근거">
+                <div className="stock-detail-calculation-head">
+                  <strong>계산 근거</strong>
+                  <span>검색 표의 보조 수치를 상세에서 확인합니다.</span>
+                </div>
+                <div className="stock-detail-calculation-list">
+                  {calculationRows.map((row) => (
+                    <div className="stock-detail-calculation-row" key={row.key}>
+                      <strong>{row.label}</strong>
+                      <div>
+                        <strong className="stock-detail-calculation-value">{row.value}</strong>
+                        {row.detail ? <p>{row.detail}</p> : null}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </section>
             ) : null}
             {chartDataReady ? <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} /> : null}
             <div className="stock-detail-desktop-extra">
-              <div className="stock-detail-subrail">
-                {subrailItems.map((item) => <span key={item}>{item}</span>)}
-              </div>
+              {!publicControls ? (
+                <div className="stock-detail-subrail">
+                  {subrailItems.map((item) => <span key={item}>{item}</span>)}
+                </div>
+              ) : null}
               {hasEventPanel ? (
                 <section className="stock-detail-event-panel">
                   <div className="stock-detail-event-head">
@@ -396,7 +437,7 @@ export function PublicStockDetailWorkspace({
                   </div>
                 </section>
               ) : null}
-              {publicReasons.length ? <StockDetailReasonList title="필터 근거" reasons={publicReasons} limit={5} /> : null}
+              {!publicControls && publicReasons.length ? <StockDetailReasonList title="필터 근거" reasons={publicReasons} limit={5} /> : null}
             </div>
           </>
         )}
