@@ -1172,7 +1172,8 @@ def increment_partitioned_shortterm_feature_tape(
                     )
                     if canonical_factor is None:
                         raise ValueError(
-                            "partitioned feature-tape incremental price scale is not allowed"
+                            "partitioned feature-tape incremental price scale is not allowed: "
+                            f"code={code} factor={factor:.8f}"
                         )
                     if not _is_allowed_corporate_action_boundary_drift(changed_fields):
                         raise ValueError(
