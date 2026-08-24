@@ -328,6 +328,12 @@ BUY-brake file can legitimately be empty while the exact stage pause token and
 handoff evidence remain. A restage upgrades that empty, owned brake to a new
 handoff provenance token atomically only when those receipts match; it never
 releases the brake during recovery.
+Automatic `deploy-YYYYMMDDTHHMMSSZ` rollback directories retain the newest
+three copies by default (`KSTOCK_DEPLOY_BACKUP_KEEP`). Pruning runs before a
+new source bundle is written and again after the backup is complete, so a full
+disk cannot turn normal backup growth into a deployment outage. Named manual,
+credential, DNS, and source-handoff evidence directories are outside this
+automatic retention rule.
 It then writes the deploy-owned scheduler pause and durable BUY brake before
 changing the execution commit pin or checkout. The official five-service
 `full` or `stage-only` harness owns build, reconciliation, audit, and brake

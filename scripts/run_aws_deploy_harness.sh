@@ -295,6 +295,14 @@ cleanup_docker_artifacts_after_success() {
     --build-cache-keep-storage "${KSTOCK_DOCKER_BUILD_CACHE_KEEP_STORAGE:-4GB}" \
     --execute
 }
+
+prune_old_deploy_backups() {
+  local backup_root="$1"
+  python3 scripts/prune_kstock_deploy_backups.py \
+    --backup-root "$backup_root" \
+    --keep "${KSTOCK_DEPLOY_BACKUP_KEEP:-3}" \
+    --execute
+}
 deploy_succeeded=0
 new_buys_pause_engaged=0
 backup_path=""
@@ -2527,6 +2535,8 @@ fi
 
 if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   backup_root="${KSTOCK_DEPLOY_BACKUP_ROOT:-$HOME/kstock-deploy-backups}"
+  install -d -m 700 "$backup_root"
+  prune_old_deploy_backups "$backup_root" >>"$LOG_PATH" 2>&1
   backup_path="$backup_root/deploy-${STAMP}"
   install -d -m 700 "$backup_path"
   git bundle create "$backup_path/source.bundle" HEAD >>"$LOG_PATH" 2>&1
@@ -2542,6 +2552,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   if [[ -f "$RUNTIME_ENV_FILE" ]]; then
     install -m 600 "$RUNTIME_ENV_FILE" "$backup_path/runtime.env"
   fi
+  prune_old_deploy_backups "$backup_root" >>"$LOG_PATH" 2>&1
   if [[ -e "$pause_path" ]]; then
     if ! transient_pause_owned_by_deploy; then
       pause_was_present=1

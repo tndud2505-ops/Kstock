@@ -158,6 +158,20 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             content,
         )
 
+    def test_automatic_deploy_backups_are_pruned_before_new_bundle_creation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        first_prune = content.index('prune_old_deploy_backups "$backup_root"')
+        bundle = content.index('git bundle create "$backup_path/source.bundle" HEAD')
+        second_prune = content.index(
+            'prune_old_deploy_backups "$backup_root"', first_prune + 1
+        )
+
+        self.assertLess(first_prune, bundle)
+        self.assertLess(bundle, second_prune)
+        self.assertIn('KSTOCK_DEPLOY_BACKUP_KEEP:-3', content)
+
     def test_failed_build_restores_mutable_compose_tags_and_refuses_mixed_runtime(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
