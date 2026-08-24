@@ -123,9 +123,6 @@ class PublicResearchScheduler:
             self.lock_path.unlink(missing_ok=True)
 
     def _due(self, now: datetime) -> bool:
-        age_hours = _artifact_age_hours(self.cache_path, now)
-        if age_hours is None or age_hours >= float(self.args.max_artifact_age_hours):
-            return True
         current_minutes = now.hour * 60 + now.minute
         in_window = (
             now.weekday() == int(self.args.weekday)
@@ -133,6 +130,9 @@ class PublicResearchScheduler:
         )
         if not in_window:
             return False
+        age_hours = _artifact_age_hours(self.cache_path, now)
+        if age_hours is None or age_hours >= float(self.args.max_artifact_age_hours):
+            return True
         previous = _read_object(self.status_path) or {}
         return not (
             previous.get("ok") is True

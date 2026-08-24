@@ -23,10 +23,17 @@ def _scheduler(root: Path) -> research.PublicResearchScheduler:
     return research.PublicResearchScheduler(args)
 
 
-def test_missing_artifact_is_due_without_waiting_for_weekly_window() -> None:
+def test_missing_artifact_waits_for_weekly_window() -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         scheduler = _scheduler(Path(temp_dir))
         now = datetime(2026, 8, 6, 12, 0, tzinfo=research.KST)
+        assert scheduler._due(now) is False
+
+
+def test_missing_artifact_is_due_inside_weekly_window() -> None:
+    with tempfile.TemporaryDirectory() as temp_dir:
+        scheduler = _scheduler(Path(temp_dir))
+        now = datetime(2026, 8, 9, 4, 30, tzinfo=research.KST)
         assert scheduler._due(now) is True
 
 
