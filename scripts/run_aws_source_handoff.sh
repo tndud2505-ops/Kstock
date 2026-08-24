@@ -241,7 +241,7 @@ PY
 authenticated_trading_scheduler_health_is_safe() {
   local service="$1" container="$2" health="$3"
   [[ "$service" == "trading-scheduler" && "$health" == "unhealthy" ]] || return 1
-  timeout 25s docker exec -i "$container" \
+  timeout 45s docker exec -i "$container" \
     python scripts/check_linux_pipeline_health.py \
       --status-path /app/tmp/linux_trading_orchestrator.last.json \
       --max-age-hours 96 \
