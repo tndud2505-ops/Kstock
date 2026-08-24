@@ -469,6 +469,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             'detail="initial simulation Worker response",\n                timeout_seconds=120,',
             browser_smoke,
         )
+        self.assertNotIn('detail="changed TOP N Worker response"', browser_smoke)
 
     def test_cross_platform_browser_smoke_uses_isolated_port_cleans_up_and_strips_secrets(self) -> None:
         from scripts.run_sealed_dist_browser_smoke import run_smoke

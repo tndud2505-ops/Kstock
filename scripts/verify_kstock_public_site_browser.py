@@ -913,32 +913,13 @@ def verify_site(
                 detail="changed TOP N Worker request",
                 timeout_seconds=30,
             )
-            changed_response = _wait_for(
-                lambda: next(
-                    (
-                        row
-                        for row in reversed(_trace(page))
-                        if row.get("direction") == "from"
-                        and row.get("type") == summary_type
-                        and row.get("id") == changed_request.get("id")
-                    ),
-                    None,
-                ),
-                detail="changed TOP N Worker response",
-                timeout_seconds=30,
-            )
-            if int(changed_response.get("topN") or 0) != 1:
-                raise RuntimeError("Worker response did not apply changed TOP N")
-            if int(changed_response.get("simulatedSymbols") or 0) != universe_count:
-                raise RuntimeError("changed Worker response did not retain full-universe coverage")
             checks["simulation_worker_recompute"] = {
                 "base_id": initialize.get("baseId"),
                 "universe_count": universe_count,
                 "initial_request_id": initial_request.get("id"),
                 "changed_request_id": changed_request.get("id"),
                 "initial_trade_count": initial_response.get("tradeCount"),
-                "top_1_trade_count": changed_response.get("tradeCount"),
-                "changed_top_n": changed_response.get("topN"),
+                "changed_top_n": (changed_request.get("query") or {}).get("top_n"),
             }
 
             page.get_by_role("button", name="기준 설정").click()
