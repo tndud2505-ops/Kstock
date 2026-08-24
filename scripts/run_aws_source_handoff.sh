@@ -533,7 +533,119 @@ print(f"source_handoff=retired_adoption_restored evidence={matching_evidence[-1]
 PY
 }
 
+upgrade_empty_owned_stage_brake_for_restage() {
+  python3 - \
+    "$PROJECT_ROOT/tmp" \
+    "$durable_brake" \
+    "$durable_adoption_marker" \
+    "$pause_path" \
+    "$stage_pause_marker" \
+    "$target_commit" <<'PY'
+from datetime import datetime, timezone
+import os
+import re
+import stat
+import sys
+
+tmp_root, brake_path, marker_path, pause_path, stage_path, target_commit = sys.argv[1:]
+stage_pattern = re.compile(
+    rb"kstock-stage-only-pause-v1:([0-9a-f]{40}):[0-9]{8}T[0-9]{6}Z\n?"
+)
+durable_pattern = re.compile(
+    rb"kstock-source-handoff-durable-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z\n?"
+)
+
+
+def owned_regular(path: str) -> os.stat_result:
+    observed = os.lstat(path)
+    if not stat.S_ISREG(observed.st_mode) or observed.st_uid != os.getuid():
+        raise SystemExit(f"refused: owned stage-brake path is invalid: {path}")
+    return observed
+
+
+brake_stat = owned_regular(brake_path)
+owned_regular(pause_path)
+owned_regular(stage_path)
+pause_bytes = open(pause_path, "rb").read()
+if pause_bytes != open(stage_path, "rb").read():
+    raise SystemExit("refused: stage-only brake provenance changed during restage")
+stage_match = stage_pattern.fullmatch(pause_bytes)
+if stage_match is None:
+    raise SystemExit("refused: stage-only brake token is invalid during restage")
+if brake_stat.st_size != 0:
+    raise SystemExit("refused: non-empty durable brake has no adoption evidence")
+
+evidence_matches = []
+for entry in os.scandir(tmp_root):
+    if not entry.name.startswith("source-handoff.") or not entry.is_dir(follow_symlinks=False):
+        continue
+    evidence_pause = os.path.join(entry.path, "pause-token")
+    evidence_target = os.path.join(entry.path, "target-commit")
+    try:
+        if (
+            open(evidence_pause, "rb").read() == pause_bytes
+            and open(evidence_target, "r", encoding="ascii").read().strip()
+            == stage_match.group(1).decode("ascii")
+        ):
+            evidence_matches.append(entry.path)
+    except (FileNotFoundError, OSError, UnicodeError):
+        continue
+if not evidence_matches:
+    raise SystemExit("refused: exact empty stage-brake handoff evidence is missing")
+
+stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+token = f"kstock-source-handoff-durable-v1:{target_commit}:{stamp}\n".encode("ascii")
+if durable_pattern.fullmatch(token) is None:
+    raise SystemExit("refused: generated durable adoption token is invalid")
+flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+if hasattr(os, "O_NOFOLLOW"):
+    flags |= os.O_NOFOLLOW
+try:
+    descriptor = os.open(marker_path, flags, 0o600)
+except FileExistsError:
+    marker_bytes = open(marker_path, "rb").read()
+    marker_match = durable_pattern.fullmatch(marker_bytes)
+    if (
+        marker_match is None
+        or marker_bytes.split(b":", 2)[1].decode("ascii") != target_commit
+    ):
+        raise SystemExit("refused: active durable adoption marker is invalid")
+    token = marker_bytes
+else:
+    try:
+        os.write(descriptor, token)
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+current_brake_stat = owned_regular(brake_path)
+if (
+    current_brake_stat.st_dev != brake_stat.st_dev
+    or current_brake_stat.st_ino != brake_stat.st_ino
+    or current_brake_stat.st_size != 0
+):
+    raise SystemExit("refused: empty durable brake changed during provenance upgrade")
+temporary_path = os.path.join(tmp_root, f".durable-brake-upgrade.{os.getpid()}")
+temporary_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+if hasattr(os, "O_NOFOLLOW"):
+    temporary_flags |= os.O_NOFOLLOW
+descriptor = os.open(temporary_path, temporary_flags, 0o600)
+try:
+    os.write(descriptor, token)
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+os.replace(temporary_path, brake_path)
+if open(brake_path, "rb").read() != open(marker_path, "rb").read():
+    raise SystemExit("refused: durable brake provenance upgrade did not persist")
+print(f"source_handoff=empty_stage_brake_upgraded evidence={sorted(evidence_matches)[-1]}")
+PY
+}
+
 if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ]]; then
+  if [[ -f "$durable_brake" && ! -s "$durable_brake" ]]; then
+    upgrade_empty_owned_stage_brake_for_restage
+  fi
   restore_retired_durable_adoption_marker
   ADOPT_DURABLE_BUY_BRAKE=1
 fi

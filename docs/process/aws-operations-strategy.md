@@ -323,6 +323,11 @@ deploy-owned source-handoff marker is active. Direct harness runs without that
 marker retain the stricter same-revision preflight. This prevents the child
 preflight from rejecting a lineage-safe mixed runtime after the parent has
 already validated it, without weakening ordinary deployments.
+If an initial stage-only source handoff fails before activation, its durable
+BUY-brake file can legitimately be empty while the exact stage pause token and
+handoff evidence remain. A restage upgrades that empty, owned brake to a new
+handoff provenance token atomically only when those receipts match; it never
+releases the brake during recovery.
 It then writes the deploy-owned scheduler pause and durable BUY brake before
 changing the execution commit pin or checkout. The official five-service
 `full` or `stage-only` harness owns build, reconciliation, audit, and brake

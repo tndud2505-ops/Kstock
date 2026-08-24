@@ -272,6 +272,16 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             content,
         )
         self.assertIn("restore_retired_durable_adoption_marker", content)
+        self.assertIn("upgrade_empty_owned_stage_brake_for_restage", content)
+        self.assertIn("exact empty stage-brake handoff evidence is missing", content)
+        self.assertIn('current_brake_stat.st_ino != brake_stat.st_ino', content)
+        self.assertIn('marker_bytes.split(b":", 2)[1].decode("ascii") != target_commit', content)
+        self.assertIn("os.replace(temporary_path, brake_path)", content)
+        self.assertIn("source_handoff=empty_stage_brake_upgraded", content)
+        restage_block = content.split(
+            'if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ]]; then', 2
+        )[-1]
+        upgrade = restage_block.index("upgrade_empty_owned_stage_brake_for_restage")
         self.assertIn("source_handoff=active_adoption_reused", content)
         self.assertIn(
             'regular_owned(marker_path) and open(marker_path, "rb").read() == brake_bytes',
@@ -282,8 +292,9 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn("root_stat.st_uid not in {0, os.getuid()}", content)
         self.assertIn("os.O_WRONLY | os.O_CREAT | os.O_EXCL", content)
         self.assertIn("os.O_NOFOLLOW", content)
-        restore = content.index("restore_retired_durable_adoption_marker\n")
+        restore = restage_block.index("restore_retired_durable_adoption_marker")
         rewrite = content.index("rewrite-env-commit")
+        self.assertLess(upgrade, restore)
         self.assertLess(restore, rewrite)
         self.assertNotIn("rm -f -- \"$durable_brake\"", content[:rewrite])
 
