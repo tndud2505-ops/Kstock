@@ -457,6 +457,15 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         receipt_at = harness.index("kstock_sealed_dist_smoke_receipt.json")
         self.assertLess(verify_at, receipt_at)
 
+    def test_browser_smoke_waits_for_simulation_surface_not_optional_meta(self) -> None:
+        browser_smoke = self._read("scripts/verify_kstock_public_site_browser.py")
+
+        self.assertIn('name="종목검색 시뮬레이션", exact=True', browser_smoke)
+        self.assertNotIn(
+            'page.locator(".simulation-v2-title-meta.workspace-context-stamp")',
+            browser_smoke,
+        )
+
     def test_cross_platform_browser_smoke_uses_isolated_port_cleans_up_and_strips_secrets(self) -> None:
         from scripts.run_sealed_dist_browser_smoke import run_smoke
 

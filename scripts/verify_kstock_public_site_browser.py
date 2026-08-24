@@ -828,8 +828,9 @@ def verify_site(
 
             requests.clear()
             page.goto(urljoin(base_url.rstrip("/") + "/", "simulation"), wait_until="domcontentloaded")
-            title_meta = page.locator(".simulation-v2-title-meta.workspace-context-stamp")
-            title_meta.wait_for(state="visible")
+            page.get_by_role("heading", name="종목검색 시뮬레이션", exact=True).wait_for(
+                state="visible"
+            )
             initial_request = _wait_for(
                 lambda: _latest_trace(page, direction="to", message_type=summarize_type),
                 detail="initial simulation Worker request",
