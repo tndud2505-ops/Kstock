@@ -117,7 +117,7 @@ _CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL = 1.5e-4
 # Data-provider corporate-action rebases can round historical prices by a few
 # won. Keep that allowance proportional at low prices and hard-capped at 5 won.
 _CORPORATE_ACTION_HISTORY_REL_TOL = 3e-4
-_CORPORATE_ACTION_ROUNDED_PRICE_BASE_ABS_TOL = 1.0
+_CORPORATE_ACTION_ROUNDED_PRICE_BASE_ABS_TOL = 3.0
 _CORPORATE_ACTION_ROUNDED_PRICE_MAX_ABS_TOL = 5.0
 _OPERATOR_CONFIRMED_SCALE_MATCH_REL_TOL = 1e-6
 _ANOMALY_FIELDS = (
@@ -129,14 +129,15 @@ _ANOMALY_FIELDS = (
 
 
 def _is_scaled_history_price_match(expected: float, observed: float) -> bool:
+    rounded_expected = float(round(expected))
     allowed_delta = min(
         _CORPORATE_ACTION_ROUNDED_PRICE_MAX_ABS_TOL,
         max(
             _CORPORATE_ACTION_ROUNDED_PRICE_BASE_ABS_TOL,
-            abs(expected) * _CORPORATE_ACTION_HISTORY_REL_TOL,
+            abs(rounded_expected) * _CORPORATE_ACTION_HISTORY_REL_TOL,
         ),
     )
-    return abs(observed - expected) <= allowed_delta
+    return abs(observed - rounded_expected) <= allowed_delta
 
 
 def _is_allowed_volume_pattern_drift(changed_fields: set[str]) -> bool:

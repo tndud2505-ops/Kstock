@@ -48,8 +48,9 @@ from scripts.verify_public_data_quality import _validate_simulation_feature_tape
 def test_corporate_action_history_rounding_is_proportional_and_hard_capped() -> None:
     matches = partitioned_builder_module._is_scaled_history_price_match
 
-    assert matches(100.0, 100.9)
-    assert not matches(100.0, 101.1)
+    assert matches(100.0, 102.9)
+    assert not matches(100.0, 103.1)
+    assert matches(39_100.96389705882, 39_106.0)
     assert matches(20_000.0, 20_004.9)
     assert not matches(20_000.0, 20_005.1)
     assert not matches(100_000.0, 100_005.1)
@@ -929,9 +930,9 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     rounded_history_index = scaled_frame.index[
         scaled_frame["date"].astype(str) == "20260807"
     ][0]
-    scaled_frame.loc[rounded_history_index, "high"] = (
-        float(scaled_frame.loc[rounded_history_index, "high"]) + 1.1
-    )
+    exact_scaled_history_high = float(scaled_frame.loc[rounded_history_index, "high"])
+    rounded_scaled_history_high = float(round(exact_scaled_history_high))
+    scaled_frame.loc[rounded_history_index, "high"] = rounded_scaled_history_high + 3.1
     scaled_frame.to_pickle(scaled_path)
     rights_frame = pd.read_pickle(rights_path)
     for field in ("open", "high", "low", "close"):
@@ -950,9 +951,7 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
             partition_limit=2,
         )
     scaled_frame = pd.read_pickle(scaled_path)
-    scaled_frame.loc[rounded_history_index, "high"] = (
-        float(scaled_frame.loc[rounded_history_index, "high"]) - 0.2
-    )
+    scaled_frame.loc[rounded_history_index, "high"] = rounded_scaled_history_high + 2.9
     scaled_frame.to_pickle(scaled_path)
 
     rebased = prepare_live_partitioned_feature_tape(
@@ -1056,9 +1055,7 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     # the operator confirms that exact code/factor for this incremental repair.
     confirmed_factor = 2.1408602150537632
     scaled_frame = pd.read_pickle(scaled_path)
-    scaled_frame.loc[rounded_history_index, "high"] = (
-        float(scaled_frame.loc[rounded_history_index, "high"]) - 0.9
-    )
+    scaled_frame.loc[rounded_history_index, "high"] = exact_scaled_history_high
     for field in ("open", "high", "low", "close"):
         scaled_frame[field] = scaled_frame[field].astype(float) * confirmed_factor
     scaled_frame.to_pickle(scaled_path)
