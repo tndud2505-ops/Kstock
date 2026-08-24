@@ -239,16 +239,21 @@ PY
 }
 
 authenticated_trading_scheduler_health_is_safe() {
-  local service="$1" container="$2" health="$3"
+  local service="$1" container="$2" health="$3" attempt
   [[ "$service" == "trading-scheduler" && "$health" == "unhealthy" ]] || return 1
-  timeout --kill-after=5s 45s docker exec -i "$container" \
-    python scripts/check_linux_pipeline_health.py \
-      --status-path /app/tmp/linux_trading_orchestrator.last.json \
-      --max-age-hours 96 \
-      --trading-api-base http://trading-api:8200 \
-      --scheduler-pause-path /app/tmp/linux_autotrade.paused \
-      --durable-buy-brake-path /app/tmp/live_new_buys.paused \
-    >/dev/null
+  for attempt in 1 2; do
+    if timeout --kill-after=5s 60s docker exec -i "$container" \
+      python scripts/check_linux_pipeline_health.py \
+        --status-path /app/tmp/linux_trading_orchestrator.last.json \
+        --max-age-hours 96 \
+        --trading-api-base http://trading-api:8200 \
+        --scheduler-pause-path /app/tmp/linux_autotrade.paused \
+        --durable-buy-brake-path /app/tmp/live_new_buys.paused \
+      >/dev/null; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 current_runtime_health_is_acceptable() {

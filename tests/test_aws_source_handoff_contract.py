@@ -220,7 +220,8 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
 
         self.assertIn('service" == "trading-scheduler"', content)
         self.assertIn('health" == "unhealthy"', content)
-        self.assertIn("timeout --kill-after=5s 45s docker exec -i", content)
+        self.assertIn("for attempt in 1 2; do", content)
+        self.assertIn("timeout --kill-after=5s 60s docker exec -i", content)
         self.assertIn("python scripts/check_linux_pipeline_health.py", content)
         self.assertIn("--trading-api-base http://trading-api:8200", content)
         self.assertIn("--durable-buy-brake-path /app/tmp/live_new_buys.paused", content)
