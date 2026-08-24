@@ -408,7 +408,13 @@ def partition_symbol_metadata_by_group(
     return partitions
 
 
-def _read_daily_frame(cache_root: Path, code: str, *, as_of: str) -> pd.DataFrame:
+def _read_daily_frame(
+    cache_root: Path,
+    code: str,
+    *,
+    as_of: str,
+    allow_later_sessions: bool = False,
+) -> pd.DataFrame:
     root = cache_root.resolve()
     path = root / f"{code}.pkl"
     if _is_reparse(root) or _is_reparse(path) or root not in path.resolve().parents:
@@ -428,8 +434,16 @@ def _read_daily_frame(cache_root: Path, code: str, *, as_of: str) -> pd.DataFram
         or dates.str.fullmatch(r"[0-9]{8}", na=False).sum() != len(frame)
         or dates.duplicated().any()
         or list(dates) != sorted(dates)
-        or str(dates.iloc[-1]) != as_of
     ):
+        raise ValueError(f"partitioned feature-tape daily cache coverage is invalid: {code}")
+    if allow_later_sessions:
+        if as_of not in set(dates):
+            raise ValueError(
+                f"partitioned feature-tape daily cache coverage is invalid: {code}"
+            )
+        frame = frame.loc[dates <= as_of].copy()
+        dates = frame["date"].astype(str).str.strip()
+    elif str(dates.iloc[-1]) != as_of:
         raise ValueError(f"partitioned feature-tape daily cache coverage is invalid: {code}")
     for field in ("open", "high", "low", "close"):
         values = pd.to_numeric(frame[field], errors="coerce")
@@ -842,6 +856,7 @@ def increment_partitioned_shortterm_feature_tape(
     new_session: str,
     snapshot_scanned_at: str,
     confirmed_unsealed_previous_set_id: str | None = None,
+    allow_later_cache_sessions: bool = False,
     partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
     heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
@@ -993,6 +1008,7 @@ def increment_partitioned_shortterm_feature_tape(
                     cache_root,
                     str(row["code"]),
                     as_of=new_session,
+                    allow_later_sessions=allow_later_cache_sessions,
                 )
                 for row in partition
             }

@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 import domains.universe.active_universe as active_universe_module
 import scripts.build_partitioned_shortterm_feature_tape as partitioned_builder_module
+import scripts.prepare_live_partitioned_feature_tape as live_tape_module
 
 from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
@@ -340,6 +341,38 @@ def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
             assert previous == partition_index
 
 
+def test_incremental_catchup_is_bounded_and_requires_identical_calendars(
+    tmp_path: Path,
+) -> None:
+    daily_root = tmp_path / "daily"
+    daily_root.mkdir()
+    pd.DataFrame(
+        {"date": [f"202608{day:02d}" for day in range(10, 17)]}
+    ).to_pickle(daily_root / "000001.pkl")
+
+    with pytest.raises(ValueError, match="bounded session limit"):
+        live_tape_module._incremental_catchup_sessions(
+            daily_root,
+            codes=["000001"],
+            previous_session="20260810",
+            expected_session="20260816",
+        )
+
+    pd.DataFrame({"date": ["20260810", "20260811", "20260812"]}).to_pickle(
+        daily_root / "000001.pkl"
+    )
+    pd.DataFrame({"date": ["20260810", "20260812"]}).to_pickle(
+        daily_root / "000002.pkl"
+    )
+    with pytest.raises(ValueError, match="daily calendars mismatch"):
+        live_tape_module._incremental_catchup_sessions(
+            daily_root,
+            codes=["000001", "000002"],
+            previous_session="20260810",
+            expected_session="20260812",
+        )
+
+
 def test_live_preparation_packages_one_global_set_without_order_authority(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -624,9 +657,9 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             partition_limit=2,
         )
 
-    # Restore the compatible active membership and prove that a non-uniform
-    # predecessor-session price mutation and a two-session jump both fail
-    # before publishing a new generation directory.
+    # Restore the compatible active membership. A non-uniform predecessor
+    # mutation still fails closed, while a bounded two-session catch-up must
+    # append every missing trading session in order.
     materialize_active_universe(
         candidate,
         active_root=active_root,
@@ -658,16 +691,31 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
 
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260812")
-    with pytest.raises(ValueError, match="not exactly one appended session"):
-        prepare_live_partitioned_feature_tape(
-            active_universe_path=active_root / "current.json",
-            daily_cache_root=daily_root,
-            release_root=tmp_path / "r",
-            public_data_root=tmp_path / "p",
-            descriptor_path=descriptor_path,
-            partition_limit=2,
-        )
-    assert not (tmp_path / "r" / candidate["artifact_id"] / "g-20260812").exists()
+    caught_up = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=tmp_path / "r",
+        public_data_root=tmp_path / "p",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+    )
+    assert caught_up["incremented"] is True
+    assert caught_up["incremented_sessions"] == ["20260811", "20260812"]
+    assert caught_up["tape_as_of_session"] == "20260812"
+    intermediate = tmp_path / "r" / candidate["artifact_id"] / "g-20260811"
+    final = tmp_path / "r" / candidate["artifact_id"] / "g-20260812"
+    assert intermediate.is_dir()
+    assert final.is_dir()
+    intermediate_receipt = json.loads(
+        (intermediate / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    final_receipt = json.loads(
+        (final / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    assert intermediate_receipt["previous_session"] == "20260810"
+    assert intermediate_receipt["daily_cache_as_of"] == "20260811"
+    assert final_receipt["previous_session"] == "20260811"
+    assert final_receipt["daily_cache_as_of"] == "20260812"
 
 
 def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(

@@ -60,6 +60,7 @@ BUILD_POLICIES = (
     BUILD_POLICY_BOOTSTRAP,
     BUILD_POLICY_ADOPT_UNSEALED,
 )
+MAX_INCREMENTAL_CATCHUP_SESSIONS = 5
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -160,6 +161,60 @@ def _latest_daily_cache_session(source_root: Path, *, codes: list[str]) -> str:
     if latest is None:
         raise ValueError("live feature-tape daily cache is empty")
     return latest
+
+
+def _incremental_catchup_sessions(
+    source_root: Path,
+    *,
+    codes: list[str],
+    previous_session: str,
+    expected_session: str,
+) -> list[str]:
+    previous_date = _parse_session(previous_session)
+    expected_date = _parse_session(expected_session)
+    if previous_date >= expected_date:
+        raise ValueError("live feature-tape incremental session range is invalid")
+    root = Path(source_root).resolve()
+    expected: list[str] | None = None
+    for code in codes:
+        path = root / f"{code}.pkl"
+        if path.is_symlink() or path.resolve().parent != root:
+            raise ValueError("live feature-tape incremental daily cache path is unsafe")
+        try:
+            frame = pd.read_pickle(path)
+        except Exception as exc:
+            raise ValueError(
+                f"live feature-tape incremental daily cache is unreadable: {code}"
+            ) from exc
+        if not isinstance(frame, pd.DataFrame) or "date" not in frame.columns or frame.empty:
+            raise ValueError(
+                f"live feature-tape incremental daily cache schema is invalid: {code}"
+            )
+        sessions = [str(value).strip() for value in frame["date"].tolist()]
+        if sessions != sorted(set(sessions)):
+            raise ValueError("live feature-tape incremental daily calendar is invalid")
+        for session in sessions:
+            _parse_session(session)
+        if previous_session not in sessions:
+            raise ValueError("live feature-tape incremental predecessor session is missing")
+        catchup = [
+            session
+            for session in sessions
+            if previous_session < session <= expected_session
+        ]
+        if not catchup or catchup[-1] != expected_session:
+            raise ValueError("live feature-tape incremental daily calendars do not reach the target")
+        if expected is None:
+            expected = catchup
+        elif catchup != expected:
+            raise ValueError("live feature-tape incremental daily calendars mismatch")
+    if not expected:
+        raise ValueError("live feature-tape incremental session range is empty")
+    if len(expected) > MAX_INCREMENTAL_CATCHUP_SESSIONS:
+        raise ValueError(
+            "live feature-tape incremental catch-up exceeds the bounded session limit"
+        )
+    return expected
 
 
 def _reusable_tape_session(
@@ -370,6 +425,7 @@ def prepare_live_partitioned_feature_tape(
     if safe_policy not in BUILD_POLICIES:
         raise ValueError("live feature-tape build policy is invalid")
     incremented = False
+    incremented_sessions: list[str] = []
     source_seal_adopted = False
     if safe_policy == BUILD_POLICY_ADOPT_UNSEALED:
         if confirmed_active_universe_artifact_id or confirmed_expensive_full_build:
@@ -426,26 +482,39 @@ def prepare_live_partitioned_feature_tape(
                 raise ValueError(
                     "daily incremental predecessor is unavailable; full rebuild remains forbidden"
                 )
-            tape_root = release / f"g-{expected_session}"
             release.mkdir(parents=True, exist_ok=True)
             snapshot_scanned_at = _load_current_scan_timestamp(
                 active_universe_path,
                 expected_codes=codes,
             )
-            increment_partitioned_shortterm_feature_tape(
-                shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
-                metadata_references=[active["rows"]],
-                daily_cache_root=Path(daily_cache_root).resolve(),
-                previous_tape_root=previous_tape_root,
-                destination=tape_root,
-                selected_profile=build_default_shortterm_profile(
-                    load_premarket_parameter_config()
-                ),
-                new_session=expected_session,
-                snapshot_scanned_at=snapshot_scanned_at,
-                confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
-                partition_limit=partition_limit,
+            previous_receipt = _load_json(previous_tape_root / RECEIPT_FILENAME)
+            previous_session = str(previous_receipt.get("daily_cache_as_of") or "")
+            incremented_sessions = _incremental_catchup_sessions(
+                Path(daily_cache_root),
+                codes=codes,
+                previous_session=previous_session,
+                expected_session=expected_session,
             )
+            selected_profile = build_default_shortterm_profile(
+                load_premarket_parameter_config()
+            )
+            current_tape_root = previous_tape_root
+            for session in incremented_sessions:
+                tape_root = release / f"g-{session}"
+                increment_partitioned_shortterm_feature_tape(
+                    shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                    metadata_references=[active["rows"]],
+                    daily_cache_root=Path(daily_cache_root).resolve(),
+                    previous_tape_root=current_tape_root,
+                    destination=tape_root,
+                    selected_profile=selected_profile,
+                    new_session=session,
+                    snapshot_scanned_at=snapshot_scanned_at,
+                    confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
+                    allow_later_cache_sessions=session != expected_session,
+                    partition_limit=partition_limit,
+                )
+                current_tape_root = tape_root
             built = False
             incremented = True
     else:
@@ -511,6 +580,7 @@ def prepare_live_partitioned_feature_tape(
         "descriptor_id": descriptor["descriptor_id"],
         "built": built,
         "incremented": incremented,
+        "incremented_sessions": incremented_sessions,
         "source_seal_adopted": source_seal_adopted,
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
