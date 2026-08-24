@@ -515,8 +515,9 @@ need post-market review evidence.
 - Purpose: Let the short-term engine scale with market quality while treating
   long-term plus short-term holdings as one combined account exposure budget.
 - Confirmed from code:
-  - `capital_deployment_profile=seed_15m_fast` applies to both
-    `small_seed_10m` and `seed_15m` capital profiles.
+  - `capital_deployment_profile=seed_15m_fast` applies to
+    `small_seed_10m`, `seed_15m`, and `seed_30m` capital profiles. Crossing
+    20m KRW therefore does not silently disable the overlay.
   - Combined exposure targets are:
     - `defensive`: `30%`
     - `neutral`: `50%`
@@ -529,6 +530,12 @@ need post-market review evidence.
     `max_order_qty` and `max_order_value`, so live order sizing is reduced
     before Gateway preview/submit instead of repeatedly producing oversized
     preview-blocked orders.
+  - REST `general` execution preserves the selected fast overlay. REST `pilot`
+    still forces `current_safe`. The fast overlay can use the hard capacity of
+    12 positions and its `1/2/3` regime cycle limits even when the learned base
+    profile is `4 positions / 1 per cycle`; the daily BUY cap, loss brakes,
+    quote/freshness checks, group exposure, and Gateway quantity/notional caps
+    remain authoritative.
 - Not confirmed:
   - Whether the `100%` good-market target improves realized returns after tax,
     slippage, failed fills, and intraday reversal risk.
@@ -901,8 +908,9 @@ need post-market review evidence.
     allocation.
   - Daily drawdown checks include a conservative open-position unrealized
     drawdown blocker for new buys.
-  - A 15m KRW seed capital profile now exists as `seed_15m`. When
-    `capital_deployment_profile=seed_15m_fast`, the market-regime targets are
+  - A 15m KRW seed capital profile exists as `seed_15m`. When
+    `capital_deployment_profile=seed_15m_fast` and the account is in a seed
+    profile through `seed_30m`, the market-regime targets are
     an aggressive trial overlay: defensive 30% / 6 positions / 1 new buy per
     cycle, neutral 50% / 9 positions / 2 new buys, and good 100% / 12 positions /
     3 new buys. `current_safe` restores the conservative sizing profile and its
@@ -958,6 +966,9 @@ need post-market review evidence.
     trial control, not proven edge. It increases deployment only after the
     same live quote, stale scan, live sync, daily loss, stop-loss streak, and
     group exposure gates pass.
+  - Fast deployment changes entry capacity only. It does not add a maximum
+    holding period or force existing positions out before their active
+    stop/trailing/target rules.
   - If targets/stops are poorly generated, the price gate can look precise but
     still enforce a weak plan.
   - Near-target buy blocking may skip valid momentum continuation trades.
@@ -1026,6 +1037,9 @@ need post-market review evidence.
   - maximum new BUYs per day `1`
   - maximum new BUYs per cycle `1`
   - no change to SELL, order type, price, account, allowlist, or broker gates
+  - these are learned base-profile bounds; `seed_15m_fast` may override only
+    effective position/cycle capacity up to `12/3`, while the dated daily
+    overlay and all safety/broker gates remain separate
 - Automatic rejection and rollback:
   - absolute MDD over 20%
   - net return or objective not strictly better than baseline, or drawdown worse

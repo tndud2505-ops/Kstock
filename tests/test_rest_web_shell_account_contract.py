@@ -12,6 +12,7 @@ if _SPEC is None or _SPEC.loader is None:
 _MODULE = module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_MODULE)
 WebShellService = _MODULE.WebShellService
+_effective_cycle_buy_cap = _MODULE._effective_cycle_buy_cap
 
 
 class _StateStore:
@@ -403,6 +404,93 @@ class RestWebShellAccountContractTests(unittest.TestCase):
         self.assertEqual(limits["max_buy_qty"], 1)
         self.assertEqual(limits["max_buy_notional"], 100_000)
         self.assertEqual(limits["max_new_buys_per_cycle"], 1)
+
+    def test_rest_general_execution_preserves_fast_seed_profile(self) -> None:
+        service = self._service()
+        original_backend_status = service.client.backend_status
+
+        def general_backend_status() -> dict:
+            payload = original_backend_status()
+            payload["execution_mode"] = "general"
+            payload["max_buy_qty"] = 10
+            payload["max_buy_notional"] = 1_000_000
+            payload["max_new_buys_per_cycle"] = 4
+            return payload
+
+        service.client.backend_status = general_backend_status
+        service.state_store.state.update(
+            {
+                "capital_deployment_profile": "seed_15m_fast",
+                "minimum_order_notional_krw": 300_000,
+            }
+        )
+
+        limits = service._effective_execution_limits(service.state_store.load())
+
+        self.assertEqual(limits["source"], "kiwoom_rest")
+        self.assertEqual(limits["execution_mode"], "general")
+        self.assertEqual(limits["capital_deployment_profile"], "seed_15m_fast")
+        self.assertEqual(limits["minimum_order_notional_krw"], 0.0)
+        self.assertEqual(limits["max_buy_qty"], 10)
+        self.assertEqual(limits["max_buy_notional"], 1_000_000)
+        self.assertEqual(limits["max_new_buys_per_cycle"], 4)
+
+    def test_fast_cycle_cap_ignores_runtime_soft_one_but_keeps_gateway_caps(self) -> None:
+        self.assertEqual(
+            _effective_cycle_buy_cap(
+                configured_cycle_cap=1,
+                market_regime_cycle_cap=3,
+                gateway_cycle_cap=4,
+                capital_deployment_profile="seed_15m_fast",
+                capital_profile_name="seed_30m",
+                preclose_snapshot_active=False,
+            ),
+            3,
+        )
+        self.assertEqual(
+            _effective_cycle_buy_cap(
+                configured_cycle_cap=1,
+                market_regime_cycle_cap=3,
+                gateway_cycle_cap=2,
+                capital_deployment_profile="seed_15m_fast",
+                capital_profile_name="seed_30m",
+                preclose_snapshot_active=False,
+            ),
+            2,
+        )
+        self.assertEqual(
+            _effective_cycle_buy_cap(
+                configured_cycle_cap=1,
+                market_regime_cycle_cap=3,
+                gateway_cycle_cap=4,
+                capital_deployment_profile="current_safe",
+                capital_profile_name="seed_30m",
+                preclose_snapshot_active=False,
+            ),
+            1,
+        )
+        self.assertEqual(
+            _effective_cycle_buy_cap(
+                configured_cycle_cap=1,
+                market_regime_cycle_cap=3,
+                gateway_cycle_cap=4,
+                capital_deployment_profile="seed_15m_fast",
+                capital_profile_name="seed_30m",
+                preclose_snapshot_active=True,
+            ),
+            2,
+        )
+        self.assertEqual(
+            _effective_cycle_buy_cap(
+                configured_cycle_cap=1,
+                market_regime_cycle_cap=0,
+                gateway_cycle_cap=4,
+                capital_deployment_profile="seed_15m_fast",
+                capital_profile_name="seed_30m",
+                preclose_snapshot_active=False,
+            ),
+            0,
+        )
 
 
 if __name__ == "__main__":

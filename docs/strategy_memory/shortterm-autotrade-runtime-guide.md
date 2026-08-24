@@ -126,8 +126,11 @@ complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 `25/25/30/20`. The current AWS execution universe contains 1,984 symbols,
 while internal-weight learning continues on one sealed sample of at most 1,000
 symbols; the current sample contains 946. Applying the learned profile never
-expands the execution universe by itself. Maximum positions/new BUYs remain
-`4/1 per day/1 per cycle`. A cache built against an earlier fallback is
+expands the execution universe by itself. The learned base limits remain
+`4 positions / 1 per cycle`; the daily overlay can raise the daily BUY cap to
+`2`. The separately selected `seed_15m_fast` deployment overlay can raise only
+the effective position/cycle targets described below, without rewriting the
+learned profile. A cache built against an earlier fallback is
 rejected by config fingerprint and cannot become the active profile.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
@@ -358,9 +361,20 @@ than assuming these are the current cash limits:
 For `seed_15m_fast`, the target investment ratio is interpreted as combined
 account exposure, not short-term-only exposure:
 
-- `defensive`: `0.30`
-- `neutral`: `0.50`
-- `good`: `1.00`
+- It applies to `small_seed_10m`, `seed_15m`, and `seed_30m` capital profiles.
+- REST `general` execution preserves it; REST `pilot` deliberately forces
+  `current_safe`.
+- `defensive`: `0.30`, target `6` positions, `1` new BUY per cycle
+- `neutral`: `0.50`, target `9` positions, `2` new BUYs per cycle
+- `good`: `1.00`, target `12` positions, `3` new BUYs per cycle
+- The active hard ceilings remain `12` open positions and `4` new BUYs per
+  cycle. The daily BUY limit, orders-ready state, quote/freshness checks,
+  drawdown and stop-loss brakes, group exposure, broker quantity/notional caps,
+  and buy window continue to block or reduce orders independently.
+- A working BUY for a symbol without an existing position reserves one position
+  slot until it fills or leaves working state. Duplicate working BUY records for
+  the same symbol reserve one slot; a top-up for an existing position reserves
+  no additional slot.
 
 Order planning caps the next BUY by the remaining value under that combined
 exposure target. If long-term holdings or existing short-term holdings already
@@ -370,6 +384,10 @@ This means the engine adds aggression mainly in `good`, while `neutral` and
 `defensive` preserve capital and wait for better breadth. Even in `good`,
 available cash, cash reserve, per-trade risk, position count, and Gateway hard
 caps can keep actual exposure below the target.
+
+The fast overlay does not add a time-based exit. Existing positions still exit
+only through the active stop, break-even/trailing, and target rules. Any maximum
+holding rule is a separate strategy change requiring replay evidence.
 
 ## 4. Preclose Current-Price Rerank Entry
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -25,6 +25,9 @@ _HARD_MAX_DAILY_NEW_POSITIONS = 8
 _HARD_MAX_NEW_BUYS_PER_CYCLE = 4
 _FALLBACK_MINIMUM_RISK_REWARD = 1.5
 _MINIMUM_SEARCH_RISK_REWARD = 1.3
+_FAST_SEED_CAPITAL_PROFILES = frozenset(
+    {"small_seed_10m", "seed_15m", "seed_30m"}
+)
 
 
 @dataclass
@@ -449,7 +452,23 @@ class RiskService:
         effective_daily_loss_limit = abs(float(daily_loss_limit if daily_loss_limit is not None else self.config.daily_loss_limit))
         fast_seed_profile = (
             str(capital_deployment_profile or "current_safe").strip() == "seed_15m_fast"
-            and str(capital_profile_name or "").strip() in {"small_seed_10m", "seed_15m"}
+            and str(capital_profile_name or "").strip() in _FAST_SEED_CAPITAL_PROFILES
+        )
+        effective_position_limit = (
+            self._hard_max_open_positions
+            if fast_seed_profile
+            else min(
+                int(self.config.max_open_positions),
+                self._hard_max_open_positions,
+            )
+        )
+        effective_cycle_ceiling = (
+            self._hard_max_new_buys_per_cycle
+            if fast_seed_profile
+            else min(
+                int(self.config.max_new_buys_per_cycle),
+                self._hard_max_new_buys_per_cycle,
+            )
         )
         market_risk = max(0.0, min(100.0, float(market_risk_off_score or 0.0)))
         breadth_weakness = max(0.0, min(100.0, float(group_breadth_weakness_score or 0.0)))
@@ -479,7 +498,7 @@ class RiskService:
                 if risk_off
                 else min(
                     max(0, int(target_position_count)),
-                    int(self.config.max_open_positions),
+                    effective_position_limit,
                     self._hard_max_open_positions,
                 )
             )
@@ -488,8 +507,7 @@ class RiskService:
                 if risk_off
                 else min(
                     max(0, int(max_new_buys_per_cycle)),
-                    int(self.config.max_new_buys_per_cycle),
-                    self._hard_max_new_buys_per_cycle,
+                    effective_cycle_ceiling,
                 )
             )
             effective_daily_target = (
@@ -898,6 +916,18 @@ class RiskService:
             available_cash=available_cash,
             current_price=current_price,
         )
+        if (
+            str(capital_deployment_profile or "current_safe").strip()
+            == "seed_15m_fast"
+            and profile.name in _FAST_SEED_CAPITAL_PROFILES
+        ):
+            profile = replace(
+                profile,
+                max_open_positions=max(
+                    int(profile.max_open_positions),
+                    int(self._hard_max_open_positions),
+                ),
+            )
         market_regime = self.assess_market_regime(
             actionable_candidates_count=actionable_candidates_count,
             top_candidate_score=top_candidate_score,

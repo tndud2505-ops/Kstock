@@ -118,6 +118,9 @@ _START_SCAN_REFRESH_TIMEOUT_SEC = 900.0
 _PUBLIC_WEB_REFRESH_COOLDOWN_SEC = 300.0
 _CAPITAL_DEPLOYMENT_PROFILE_DEFAULT = "seed_15m_fast"
 _MINIMUM_ORDER_NOTIONAL_DEFAULT_KRW = 300_000.0
+_FAST_SEED_CAPITAL_PROFILES = frozenset(
+    {"small_seed_10m", "seed_15m", "seed_30m"}
+)
 _SIMULATION_SERVER_MESSAGE = (
     "Kiwoom is connected to the simulation server. Close the current Kiwoom/OpenAPI "
     "session and log in to the live server before real trading."
@@ -1541,11 +1544,13 @@ def _capital_deployment_trace(
     profile_name = str(getattr(capital_profile, "name", "") or "")
     requested_profile = _normalize_capital_deployment_profile(capital_deployment_profile)
     fast_overlay_requested = requested_profile == "seed_15m_fast"
-    fast_overlay_applied = bool(fast_overlay_requested and profile_name == "seed_15m")
+    fast_overlay_applied = bool(
+        fast_overlay_requested and profile_name in _FAST_SEED_CAPITAL_PROFILES
+    )
     fast_overlay_blocked_reason = None
     if fast_overlay_requested and not fast_overlay_applied:
         fast_overlay_blocked_reason = (
-            "seed_15m_fast only applies when capital_profile.name is seed_15m; "
+            "seed_15m_fast only applies to seed capital profiles through seed_30m; "
             f"current capital_profile.name={profile_name or 'unknown'}"
         )
     return {
@@ -1566,6 +1571,30 @@ def _capital_deployment_trace(
         "allow_new_buys": bool(getattr(market_regime, "allow_new_buys", False)),
         "market_regime_reason": str(getattr(market_regime, "reason", "") or ""),
     }
+
+
+def _effective_cycle_buy_cap(
+    *,
+    configured_cycle_cap: int,
+    market_regime_cycle_cap: int,
+    gateway_cycle_cap: int | None,
+    capital_deployment_profile: str,
+    capital_profile_name: str,
+    preclose_snapshot_active: bool,
+) -> int:
+    fast_seed_profile = bool(
+        _normalize_capital_deployment_profile(capital_deployment_profile)
+        == "seed_15m_fast"
+        and str(capital_profile_name or "").strip() in _FAST_SEED_CAPITAL_PROFILES
+    )
+    cycle_buy_cap = max(0, int(market_regime_cycle_cap))
+    if not fast_seed_profile:
+        cycle_buy_cap = min(cycle_buy_cap, max(0, int(configured_cycle_cap)))
+    if gateway_cycle_cap is not None:
+        cycle_buy_cap = min(cycle_buy_cap, max(0, int(gateway_cycle_cap)))
+    if preclose_snapshot_active:
+        cycle_buy_cap = min(cycle_buy_cap, 2)
+    return cycle_buy_cap
 
 
 def _operator_runtime_warning(
@@ -6729,6 +6758,22 @@ class WebShellService:
             if isinstance(runtime_context.get("pending_buy_codes"), set)
             else None
         )
+        if "reserved_new_position_buy_slots" in runtime_context:
+            reserved_new_position_buy_slots = max(
+                0,
+                int(runtime_context.get("reserved_new_position_buy_slots") or 0),
+            )
+        else:
+            reserved_slots_fn = getattr(
+                self.execution_service,
+                "_reserved_new_position_buy_slots",
+                None,
+            )
+            reserved_new_position_buy_slots = (
+                int(reserved_slots_fn(positions=positions_for_preflight))
+                if callable(reserved_slots_fn)
+                else 0
+            )
         buy_count_by_code = (
             runtime_context.get("buy_count_by_code")
             if isinstance(runtime_context.get("buy_count_by_code"), dict)
@@ -6801,7 +6846,9 @@ class WebShellService:
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=daily_realized_pnl,
             current_group_count=current_group_count,
-            current_open_positions=len(positions_for_preflight),
+            current_open_positions=(
+                len(positions_for_preflight) + reserved_new_position_buy_slots
+            ),
             today_buy_count_total=today_buy_count_total,
             today_symbol_buy_count=today_symbol_buy_count,
             max_buys_per_symbol_per_day=int(self.execution_service.config.max_buys_per_symbol_per_day),
@@ -8855,6 +8902,11 @@ class WebShellService:
             "max_order_value": _safe_number(backend_status.get("max_order_value") or backend_status.get("max_buy_notional"), 4),
             "max_buy_qty": _safe_int(backend_status.get("max_buy_qty") or backend_status.get("max_order_qty"), 0) or None,
             "max_buy_notional": _safe_number(backend_status.get("max_buy_notional") or backend_status.get("max_order_value"), 4),
+            "max_new_buys_per_cycle": _safe_int(
+                backend_status.get("max_new_buys_per_cycle"),
+                0,
+            )
+            or None,
             "capabilities": {
                 "quotes": bool(gateway_capabilities.get("quotes", connected)),
                 "daily_bars": bool(gateway_capabilities.get("daily_bars", False)),
@@ -10352,7 +10404,9 @@ class WebShellService:
             max_new_buys = _safe_int(status.get("max_new_buys_per_cycle"), 0)
             result.update(
                 {
-                    "capital_deployment_profile": "current_safe",
+                    "capital_deployment_profile": (
+                        profile if execution_mode == "general" else "current_safe"
+                    ),
                     "minimum_order_notional_krw": 0.0,
                     "max_buy_qty": max_buy_qty,
                     "max_buy_notional": max_buy_notional,
@@ -10765,14 +10819,16 @@ class WebShellService:
             group_breadth_weakness_score=actionable_group_breadth_weakness_score,
             context_weakening_score=actionable_context_weakening_score,
         )
-        cycle_buy_cap = min(
-            int(self.execution_service.config.max_new_buys_per_cycle),
-            int(market_regime.max_new_buys_per_cycle),
+        cycle_buy_cap = _effective_cycle_buy_cap(
+            configured_cycle_cap=int(
+                self.execution_service.config.max_new_buys_per_cycle
+            ),
+            market_regime_cycle_cap=int(market_regime.max_new_buys_per_cycle),
+            gateway_cycle_cap=execution_limits.get("max_new_buys_per_cycle"),
+            capital_deployment_profile=capital_deployment_profile,
+            capital_profile_name=capital_profile.name,
+            preclose_snapshot_active=preclose_snapshot_active,
         )
-        if execution_limits.get("max_new_buys_per_cycle") is not None:
-            cycle_buy_cap = min(cycle_buy_cap, int(execution_limits["max_new_buys_per_cycle"]))
-        if preclose_snapshot_active:
-            cycle_buy_cap = min(cycle_buy_cap, 2)
         deployed_capital_for_trace = 0.0
         for pos in list(positions_before_cycle or []):
             qty = _safe_int(pos.get("qty"), 0)
@@ -11816,6 +11872,9 @@ class WebShellService:
             for row in pending_orders
             if str(row.get("action") or "").strip().upper() == "BUY" and _normalize_symbol_code(row.get("code"))
         }
+        reserved_new_position_buy_slots = len(
+            pending_buy_codes.difference(position_by_code)
+        )
         today_key = _now_kst().date().isoformat()
         buy_count_by_code: dict[str, int] = {}
         buy_count_today_total = 0
@@ -11862,6 +11921,7 @@ class WebShellService:
             "group_position_counts": group_position_counts,
             "pending_buy_group_counts": pending_buy_group_counts,
             "pending_buy_codes": pending_buy_codes,
+            "reserved_new_position_buy_slots": reserved_new_position_buy_slots,
             "daily_realized_pnl": self.order_store.realized_pnl_today(),
             "buy_count_today_total": buy_count_today_total,
             "buy_count_by_code": buy_count_by_code,

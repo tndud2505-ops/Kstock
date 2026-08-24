@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -246,6 +247,152 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(good.target_investment_ratio, 1.00)
         self.assertEqual(good.target_position_count, 12)
         self.assertEqual(good.max_new_buys_per_cycle, 3)
+
+    def test_seed_15m_fast_remains_active_after_account_enters_30m_profile(self) -> None:
+        service = RiskService()
+        profile = service.build_capital_profile(
+            account_equity=20_648_910.0,
+            available_cash=20_000_000.0,
+            current_price=100_000.0,
+        )
+
+        regime = service.assess_market_regime(
+            actionable_candidates_count=1,
+            top_candidate_score=57.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+            daily_loss_limit=profile.daily_loss_limit,
+            capital_deployment_profile="seed_15m_fast",
+            capital_profile_name=profile.name,
+        )
+
+        self.assertEqual(profile.name, "seed_30m")
+        self.assertEqual(regime.name, "defensive")
+        self.assertEqual(regime.target_investment_ratio, 0.30)
+        self.assertEqual(regime.target_position_count, 6)
+
+    def test_fast_seed_uses_hard_position_capacity_after_runtime_profile_sets_four(self) -> None:
+        service = RiskService()
+        service.apply_runtime_parameters(
+            shortterm_profile={
+                "maximum_positions": 4,
+                "maximum_new_buys_per_day": 2,
+                "maximum_new_buys_per_cycle": 1,
+                "minimum_risk_reward": 1.5,
+            },
+            active_allocation_parameters=None,
+        )
+
+        fast = service.build_buy_preflight(
+            daily_realized_pnl=0.0,
+            current_group_count=0,
+            current_open_positions=4,
+            today_buy_count_total=0,
+            today_symbol_buy_count=0,
+            current_price=13_330.0,
+            available_cash=20_000_000.0,
+            account_equity=20_648_910.0,
+            stop_loss=12_800.0,
+            target_1=14_500.0,
+            risk_reward_1=2.0,
+            suggested_position_pct=5.0,
+            snapshot_age_minutes=1.0,
+            has_position=False,
+            has_pending_buy=False,
+            trade_setup="rebound",
+            now=datetime(2026, 8, 24, 14, 0, tzinfo=_KST),
+            capital_deployment_profile="seed_15m_fast",
+        )
+        safe = service.build_buy_preflight(
+            daily_realized_pnl=0.0,
+            current_group_count=0,
+            current_open_positions=4,
+            today_buy_count_total=0,
+            today_symbol_buy_count=0,
+            current_price=13_330.0,
+            available_cash=20_000_000.0,
+            account_equity=20_648_910.0,
+            stop_loss=12_800.0,
+            target_1=14_500.0,
+            risk_reward_1=2.0,
+            suggested_position_pct=5.0,
+            snapshot_age_minutes=1.0,
+            has_position=False,
+            has_pending_buy=False,
+            trade_setup="rebound",
+            now=datetime(2026, 8, 24, 14, 0, tzinfo=_KST),
+            capital_deployment_profile="current_safe",
+        )
+
+        self.assertEqual(fast["capital_profile"]["max_open_positions"], 12)
+        self.assertNotIn("Maximum concurrent positions reached.", fast["blockers"])
+        self.assertEqual(fast["market_regime"]["max_new_buys_per_cycle"], 1)
+        self.assertEqual(safe["capital_profile"]["max_open_positions"], 4)
+        self.assertIn("Maximum concurrent positions reached.", safe["blockers"])
+
+    def test_fast_seed_neutral_restores_two_buy_cycle_but_keeps_daily_cap(self) -> None:
+        service = RiskService()
+        service.apply_runtime_parameters(
+            shortterm_profile={
+                "maximum_positions": 4,
+                "maximum_new_buys_per_day": 2,
+                "maximum_new_buys_per_cycle": 1,
+            },
+            active_allocation_parameters=None,
+        )
+
+        regime = service.assess_market_regime(
+            actionable_candidates_count=3,
+            top_candidate_score=65.0,
+            capital_deployment_profile="seed_15m_fast",
+            capital_profile_name="seed_30m",
+        )
+
+        self.assertEqual(regime.name, "neutral")
+        self.assertEqual(regime.target_position_count, 9)
+        self.assertEqual(regime.max_new_buys_per_cycle, 2)
+        self.assertEqual(service.config.max_daily_new_positions, 2)
+
+    def test_pending_new_buy_reserves_one_hard_position_slot(self) -> None:
+        execution = object.__new__(ExecutionService)
+        execution.order_store = SimpleNamespace(
+            list_pending=lambda _limit: [
+                {"code": "A900001", "action": "BUY"},
+                {"code": "900001", "action": "BUY"},
+                {"code": "000001", "action": "BUY"},
+                {"code": "900002", "action": "SELL"},
+            ]
+        )
+        positions = [{"code": f"{index:06d}"} for index in range(1, 12)]
+
+        reserved = execution._reserved_new_position_buy_slots(
+            positions=positions
+        )
+
+        self.assertEqual(reserved, 1)
+        service = RiskService()
+        preflight = service.build_buy_preflight(
+            daily_realized_pnl=0.0,
+            current_group_count=0,
+            current_open_positions=len(positions) + reserved,
+            today_buy_count_total=0,
+            today_symbol_buy_count=0,
+            current_price=13_330.0,
+            available_cash=20_000_000.0,
+            account_equity=20_648_910.0,
+            stop_loss=12_800.0,
+            target_1=14_500.0,
+            risk_reward_1=2.0,
+            suggested_position_pct=5.0,
+            snapshot_age_minutes=1.0,
+            has_position=False,
+            has_pending_buy=False,
+            trade_setup="pullback",
+            now=datetime(2026, 8, 24, 14, 0, tzinfo=_KST),
+            capital_deployment_profile="seed_15m_fast",
+        )
+
+        self.assertIn("Maximum concurrent positions reached.", preflight["blockers"])
 
     def test_current_safe_profile_preserves_existing_defensive_18_percent(self) -> None:
         service = RiskService()

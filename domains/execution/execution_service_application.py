@@ -168,6 +168,35 @@ class ExecutionService:
             if is_shortterm_owned(row, include_unscoped=True)
         ]
 
+    @staticmethod
+    def _position_slot_code(value: Any) -> str:
+        code = str(value or "").strip().upper()
+        if code.startswith("A") and len(code) >= 7:
+            code = code[1:]
+        return code[-6:] if len(code) >= 6 else code
+
+    def _reserved_new_position_buy_slots(
+        self,
+        *,
+        positions: list[dict[str, Any]] | None = None,
+    ) -> int:
+        active_positions = positions if positions is not None else self._shortterm_positions()
+        position_codes = {
+            self._position_slot_code(row.get("code"))
+            for row in active_positions
+            if self._position_slot_code(row.get("code"))
+        }
+        pending_new_codes: set[str] = set()
+        for row in self.order_store.list_pending(1000):
+            if not is_shortterm_owned(row, include_unscoped=True):
+                continue
+            if str(row.get("action") or row.get("side") or "").strip().upper() != "BUY":
+                continue
+            code = self._position_slot_code(row.get("code"))
+            if code and code not in position_codes:
+                pending_new_codes.add(code)
+        return len(pending_new_codes)
+
     def _buy_count_today(self, *, code: str) -> int:
         today = datetime.now(_KST).date().isoformat()
         target = str(code or "").upper()
@@ -953,7 +982,9 @@ class ExecutionService:
         positions = self._shortterm_positions()
         portfolio_unrealized_pnl = self._portfolio_unrealized_pnl(positions)
         negative_position_ratio = self._portfolio_negative_position_ratio(positions)
-        current_open_positions = len(positions)
+        current_open_positions = len(positions) + self._reserved_new_position_buy_slots(
+            positions=positions
+        )
         preflight_open_positions = max(0, current_open_positions - 1) if existing_top_up_allowed else current_open_positions
         preflight_group_count = max(0, int(current_group_count) - 1) if existing_top_up_allowed else int(current_group_count)
         equity_base = max(float(account_equity or available_cash), float(available_cash), float(current_price))

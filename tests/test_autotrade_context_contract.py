@@ -2,6 +2,7 @@ import sys
 import unittest
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -20,6 +21,7 @@ WebShellService = _WEB_SHELL_SERVICE_MODULE.WebShellService
 _autotrade_candidate_to_dict = _WEB_SHELL_SERVICE_MODULE._autotrade_candidate_to_dict
 _operator_runtime_warning = _WEB_SHELL_SERVICE_MODULE._operator_runtime_warning
 _summarize_autotrade_candidate_blockers = _WEB_SHELL_SERVICE_MODULE._summarize_autotrade_candidate_blockers
+_capital_deployment_trace = _WEB_SHELL_SERVICE_MODULE._capital_deployment_trace
 
 
 class _DummyWatchlistStore:
@@ -96,6 +98,31 @@ class _BlockingRiskService:
 
 
 class AutoTradeContextContractTests(unittest.TestCase):
+    def test_fast_overlay_trace_marks_seed_30m_applied(self) -> None:
+        trace = _capital_deployment_trace(
+            capital_profile=SimpleNamespace(
+                name="seed_30m",
+                capital_base=20_648_910.0,
+            ),
+            capital_deployment_profile="seed_15m_fast",
+            actionable_count=3,
+            actionable_top_score=65.0,
+            market_regime=SimpleNamespace(
+                name="neutral",
+                target_investment_ratio=0.5,
+                target_position_count=9,
+                max_new_buys_per_cycle=2,
+                allow_new_buys=True,
+                reason="test",
+            ),
+            cycle_buy_cap=2,
+            current_investment_ratio=0.1,
+        )
+
+        self.assertTrue(trace["fast_overlay_requested"])
+        self.assertTrue(trace["fast_overlay_applied"])
+        self.assertIsNone(trace["fast_overlay_blocked_reason"])
+
     def test_web_shell_candidate_snapshot_preserves_context_scores(self) -> None:
         row = MainRowData(
             code="042700",
