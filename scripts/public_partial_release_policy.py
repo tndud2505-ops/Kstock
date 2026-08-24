@@ -13,7 +13,7 @@ import re
 from typing import Any, Iterable, Mapping
 
 
-DEFAULT_MINIMUM_COVERAGE_RATIO = 0.90
+DEFAULT_MINIMUM_COVERAGE_RATIO = 0.0
 _CODE_RE = re.compile(r"^[0-9]{6}$")
 
 
@@ -89,8 +89,8 @@ def assess_partial_release(
     """Return a coherent accepted universe or raise on a true release blocker."""
 
     minimum = float(minimum_coverage_ratio)
-    if not math.isfinite(minimum) or minimum <= 0 or minimum > 1:
-        raise ValueError("minimum_coverage_ratio must be within (0, 1]")
+    if not math.isfinite(minimum) or minimum < 0 or minimum > 1:
+        raise ValueError("minimum_coverage_ratio must be within [0, 1]")
     source = _normalize_codes(source_codes, label="source")
     if not source:
         raise PartialReleaseBlocked("source universe is empty")
@@ -115,7 +115,7 @@ def assess_partial_release(
             rejected_by_code.setdefault(code, "not_exported")
 
     coverage = len(accepted) / len(source)
-    if coverage + 1e-12 < minimum:
+    if minimum > 0 and coverage + 1e-12 < minimum:
         raise PartialReleaseBlocked(
             "accepted stock coverage is below minimum: "
             f"accepted={len(accepted)} source={len(source)} "

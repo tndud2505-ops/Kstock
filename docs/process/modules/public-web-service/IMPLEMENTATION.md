@@ -149,7 +149,10 @@ the public long-term product.
     compares the latest row with the sixth most recent row, and
     `loan_repayment_qty` uses the latest repayment quantity.
   - `ka10014` supplies each universe symbol's daily short-sale trend.
-    `short_trade_qty` and `short_trade_ratio` use the latest response row;
+    `short_trade_qty` and `short_trade_ratio` use the latest response row.
+    `short_trade_qty_5d` and `short_trade_qty_20d` are strict sums of five and
+    twenty complete response rows, while the matching ratio fields remain the
+    rolling daily-ratio averages;
     `volume_ratio` is the latest total trading volume divided by the mean of the
     previous five rows, and `price_change_5d_pct` compares the latest close with
     the sixth most recent close.

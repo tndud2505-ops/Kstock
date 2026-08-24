@@ -60,6 +60,9 @@ REQUIRED_SCAN_FIELDS = {
     "signal_reasons",
     "rs_gap",
     "similarity",
+    "leader_code",
+    "leader_name",
+    "leader_rs_value",
 }
 FORBIDDEN_PUBLIC_TRADING_FIELDS = {
     "access_token",
@@ -399,6 +402,35 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
         row_time = _parse_timestamp(row.get("scanned_at"), f"scan.rows[{index}].scanned_at")
         if abs((row_time - scanned_at).total_seconds()) > 300:
             raise QualityError(f"scan row timestamp diverges from snapshot: code={row['code']}")
+    rows_by_group: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        rows_by_group.setdefault(str(row.get("group_key") or ""), []).append(row)
+    for group_key, group_rows in rows_by_group.items():
+        leader_triplets = {
+            (
+                str(row.get("leader_code") or ""),
+                str(row.get("leader_name") or ""),
+                row.get("leader_rs_value"),
+            )
+            for row in group_rows
+        }
+        if len(leader_triplets) != 1:
+            raise QualityError(f"scan RS leader metadata diverges within group: {group_key}")
+        leader_code, leader_name, leader_rs_raw = next(iter(leader_triplets))
+        if not leader_code and not leader_name and leader_rs_raw is None:
+            continue
+        if not leader_code or not leader_name or leader_rs_raw is None:
+            raise QualityError(f"scan RS leader metadata is incomplete: {group_key}")
+        leader_rows = [row for row in group_rows if str(row.get("code") or "") == leader_code]
+        if len(leader_rows) != 1:
+            raise QualityError(f"scan RS leader row is missing or duplicated: {group_key}/{leader_code}")
+        leader_rs_value = _finite_number(leader_rs_raw, f"scan[{group_key}].leader_rs_value")
+        actual_leader_value = _finite_number(
+            leader_rows[0].get("rs_value"),
+            f"scan[{group_key}].leader.rs_value",
+        )
+        if abs(leader_rs_value - actual_leader_value) > 1e-6:
+            raise QualityError(f"scan RS leader value mismatch: {group_key}/{leader_code}")
     return codes, scanned_at
 
 
@@ -550,8 +582,19 @@ def _validate_anomaly(
     universe = int(snapshot["universe_count"])
     collected = int(_finite_number(snapshot.get("collected_count"), "anomaly.collected_count"))
     excluded = int(_finite_number(snapshot.get("excluded_count"), "anomaly.excluded_count"))
-    if collected <= 0 or excluded < 0 or collected + excluded != universe or collected / universe < 0.90:
+    coverage_ratio = collected / universe if universe else 0.0
+    if collected <= 0 or excluded < 0 or collected + excluded != universe:
         raise QualityError("anomaly coverage/reconciliation failed")
+    if minimum_coverage_ratio > 0 and coverage_ratio + 1e-12 < minimum_coverage_ratio:
+        raise QualityError(
+            "anomaly coverage is below the explicitly requested floor: "
+            f"coverage={coverage_ratio:.6f} minimum={minimum_coverage_ratio:.6f}"
+        )
+    if excluded:
+        warnings.append(
+            "anomaly published a reconciled partial source set: "
+            f"collected={collected} excluded={excluded} coverage={coverage_ratio:.2%}"
+        )
     _assert_fresh(snapshot.get("collected_at"), "anomaly.snapshot.collected_at", 96, strict=strict_freshness)
     try:
         as_of = date.fromisoformat(_required_text(snapshot.get("as_of_date"), "anomaly.snapshot.as_of_date"))
@@ -588,7 +631,7 @@ def _validate_anomaly(
             optional_non_negative_fields = (
                 ("loan_repayment_qty",)
                 if name == "loan_pressure"
-                else ("volume_ratio",)
+                else ("volume_ratio", "short_trade_qty_5d", "short_trade_qty_20d")
             )
             for field in required_non_negative_fields:
                 value = _finite_number(row.get(field), f"anomaly.{name}[{index}].{field}")
@@ -656,6 +699,16 @@ def _validate_anomaly(
                         f"anomaly risk_pressure[{index}] risk policy must be "
                         f"{ANOMALY_PRODUCTION_RISK_POLICY_VERSION}"
                     )
+            for field in ("short_trade_qty", "short_trade_qty_5d", "short_trade_qty_20d"):
+                raw_quantity = row.get(field)
+                if raw_quantity is None:
+                    continue
+                quantity = _finite_number(
+                    raw_quantity,
+                    f"anomaly.risk_pressure[{index}].{field}",
+                )
+                if quantity < 0:
+                    raise QualityError(f"anomaly.risk_pressure[{index}].{field} is negative")
         if len(risk_codes) != len(set(risk_codes)):
             raise QualityError("anomaly risk_pressure contains duplicate codes")
         if is_v2 and (len(risk_codes) != expected_universe_count or set(risk_codes) != expected_codes):
@@ -1962,7 +2015,7 @@ def main() -> int:
         "--minimum-stock-coverage-ratio",
         type=float,
         default=DEFAULT_MINIMUM_COVERAGE_RATIO,
-        help="Allow isolated stock detail/chart quarantine while this accepted coverage ratio is maintained.",
+        help="Optional explicit accepted-coverage floor; default 0 publishes any nonzero coherent subset.",
     )
     parser.add_argument(
         "--ignore-freshness",

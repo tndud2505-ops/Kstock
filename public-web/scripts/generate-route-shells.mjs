@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SITE_ORIGIN = "https://kstockclock.com";
-const DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO = 0.9;
+const DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO = 0;
 const FIXED_ROUTES = [
   "/anomaly",
   "/simulation",
@@ -63,8 +63,8 @@ function resolveMinimumCoverageRatio(manifest = null) {
     ? manifest?.deployment_contract?.minimum_stock_coverage_ratio
     : process.argv[flagIndex + 1];
   const value = raw === undefined ? DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO : Number(raw);
-  if (!Number.isFinite(value) || value <= 0 || value > 1) {
-    throw new Error("minimum stock coverage ratio must be within (0, 1]");
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error("minimum stock coverage ratio must be within [0, 1]");
   }
   return value;
 }

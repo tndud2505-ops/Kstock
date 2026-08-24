@@ -149,6 +149,8 @@ function mergeRiskRows(
       short_trade_ratio_5d: risk?.short_trade_ratio_5d ?? short?.short_trade_ratio_5d ?? signal?.short_trade_ratio_5d ?? null,
       short_trade_ratio_20d: risk?.short_trade_ratio_20d ?? short?.short_trade_ratio_20d ?? signal?.short_trade_ratio_20d ?? null,
       short_trade_qty: risk?.short_trade_qty ?? short?.short_trade_qty ?? null,
+      short_trade_qty_5d: risk?.short_trade_qty_5d ?? short?.short_trade_qty_5d ?? null,
+      short_trade_qty_20d: risk?.short_trade_qty_20d ?? short?.short_trade_qty_20d ?? null,
       net_short_balance_ratio: risk?.net_short_balance_ratio ?? signal?.net_short_balance_ratio ?? null,
       net_short_balance_change_5d_pct: risk?.net_short_balance_change_5d_pct ?? signal?.net_short_balance_change_5d_pct ?? null,
       net_short_component_status: risk?.net_short_component_status ?? signal?.net_short_component_status ?? "not_collected",
@@ -209,6 +211,20 @@ function shortTodayDetail(row: PublicAnomalyRiskRow) {
   return metricDetail([ratio, quantity].filter(Boolean).join(" / "), "당일 공매도 거래비중 / 공매도 수량");
 }
 
+function shortWindowDetail(
+  ratio: number | null | undefined,
+  quantity: number | null | undefined,
+  sessions: 5 | 20,
+) {
+  const ratioLabel = percentLabel(ratio, 2);
+  const quantityLabel = shortQuantityLabel(quantity) || "누적 수량 미집계";
+  const value = `${ratioLabel} / ${quantityLabel}`;
+  return metricDetail(
+    value,
+    `최근 ${sessions}거래일 평균 공매도 거래비중 / 일별 공매도 체결량 합계. 현재 순공매도 잔고가 아님`,
+  );
+}
+
 function loanChangeDetail(row: PublicAnomalyRiskRow) {
   const change = formatOptional(row.loan_change_5d_pct, formatSignedPercent);
   const balance = loanBalanceLabel(row.loan_balance);
@@ -243,13 +259,19 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
     } : null,
     hasNumber(row.short_trade_ratio_5d) ? {
       label: "5일 공매도",
-      value: `${formatNumber(row.short_trade_ratio_5d, 2)}%`,
-      detail: metricDetail(`${formatNumber(row.short_trade_ratio_5d, 2)}%`, "최근 5관측일 공매도 비중"),
+      value: [
+        `${formatNumber(row.short_trade_ratio_5d, 2)}%`,
+        shortQuantityLabel(row.short_trade_qty_5d) || "누적 수량 미집계",
+      ].join(" / "),
+      detail: shortWindowDetail(row.short_trade_ratio_5d, row.short_trade_qty_5d, 5),
     } : null,
     hasNumber(row.short_trade_ratio_20d) ? {
       label: "20일 공매도",
-      value: `${formatNumber(row.short_trade_ratio_20d, 2)}%`,
-      detail: metricDetail(`${formatNumber(row.short_trade_ratio_20d, 2)}%`, "최근 20관측일 공매도 비중"),
+      value: [
+        `${formatNumber(row.short_trade_ratio_20d, 2)}%`,
+        shortQuantityLabel(row.short_trade_qty_20d) || "누적 수량 미집계",
+      ].join(" / "),
+      detail: shortWindowDetail(row.short_trade_ratio_20d, row.short_trade_qty_20d, 20),
     } : null,
     hasNumber(row.short_trade_qty) ? {
       label: "공매도 수량",
@@ -744,17 +766,19 @@ export function PublicAnomalyWorkspace({
                     <td className="is-numeric anomaly-raw-cell">
                       <AnomalyMetricHint
                         label="5일 공매도"
-                        detail={metricDetail(percentLabel(row.short_trade_ratio_5d, 2), "최근 5관측일 공매도 비중")}
+                        detail={shortWindowDetail(row.short_trade_ratio_5d, row.short_trade_qty_5d, 5)}
                       >
                         <strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong>
+                        <span>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</span>
                       </AnomalyMetricHint>
                     </td>
                     <td className="is-numeric anomaly-raw-cell">
                       <AnomalyMetricHint
                         label="20일 공매도"
-                        detail={metricDetail(percentLabel(row.short_trade_ratio_20d, 2), "최근 20관측일 공매도 비중")}
+                        detail={shortWindowDetail(row.short_trade_ratio_20d, row.short_trade_qty_20d, 20)}
                       >
                         <strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong>
+                        <span>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</span>
                       </AnomalyMetricHint>
                     </td>
                     <td className="is-numeric anomaly-raw-cell">
@@ -781,11 +805,11 @@ export function PublicAnomalyWorkspace({
                       {penaltyLabel(penalty)}
                     </span>
                     <span className="anomaly-mobile-observation-strip" aria-label="주요 공매도·대차 관측값">
-                      <span><small>당일</small> <strong>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <span><small>당일</small> <strong>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</strong>{shortQuantityLabel(row.short_trade_qty) ? <small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty)}</small> : null}</span>
                       <i aria-hidden="true">·</i>
-                      <span><small>5일</small> <strong>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <span><small>5일</small> <strong>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</strong><small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></span>
                       <i aria-hidden="true">·</i>
-                      <span><small>20일</small> <strong>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <span><small>20일</small> <strong>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</strong><small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></span>
                       <i aria-hidden="true">·</i>
                       <span><small>대차</small> <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong></span>
                     </span>

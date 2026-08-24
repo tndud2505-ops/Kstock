@@ -172,9 +172,23 @@ def _rolling_average(
     return _round(mean(observed))
 
 
+def _rolling_quantity_sum(
+    values: list[int | None],
+    index: int,
+    *,
+    window: int,
+) -> int | None:
+    start = max(0, index - window + 1)
+    observed = values[start : index + 1]
+    if len(observed) < window or any(value is None for value in observed):
+        return None
+    return sum(int(value) for value in observed if value is not None)
+
+
 def _short_history_payload(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     dated = _dated_rows_ascending(rows)
     ratios = [_number(row.get("trde_wght"), absolute=True) for row in dated]
+    quantities = [_integer(row.get("shrts_qty"), absolute=True) for row in dated]
     payload: list[dict[str, Any]] = []
     for index, row in enumerate(dated):
         ratio = ratios[index]
@@ -196,7 +210,9 @@ def _short_history_payload(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any
                     window=20,
                     minimum_observations=15,
                 ),
-                "short_trade_qty": _integer(row.get("shrts_qty"), absolute=True),
+                "short_trade_qty": quantities[index],
+                "short_trade_qty_5d": _rolling_quantity_sum(quantities, index, window=5),
+                "short_trade_qty_20d": _rolling_quantity_sum(quantities, index, window=20),
                 "loan_change_5d_pct": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
@@ -426,6 +442,8 @@ def build_rest_anomaly_summary(
             metrics = {
                 "price_change_5d_pct": price_change,
                 "short_trade_qty": short_trade_qty,
+                "short_trade_qty_5d": latest_history.get("short_trade_qty_5d"),
+                "short_trade_qty_20d": latest_history.get("short_trade_qty_20d"),
                 "short_trade_ratio": _round(trade_ratio),
                 "short_trade_ratio_5d": latest_history.get("short_trade_ratio_5d"),
                 "short_trade_ratio_20d": latest_history.get("short_trade_ratio_20d"),
@@ -445,6 +463,8 @@ def build_rest_anomaly_summary(
                     "code": code,
                     "name": str(symbol.name or code),
                     "short_trade_qty": short_trade_qty,
+                    "short_trade_qty_5d": latest_history.get("short_trade_qty_5d"),
+                    "short_trade_qty_20d": latest_history.get("short_trade_qty_20d"),
                     "short_trade_ratio": _round(trade_ratio),
                     "short_trade_ratio_5d": latest_history.get("short_trade_ratio_5d"),
                     "short_trade_ratio_20d": latest_history.get("short_trade_ratio_20d"),
@@ -594,6 +614,8 @@ def build_rest_anomaly_summary(
                 "short_trade_ratio_5d": short_row.get("short_trade_ratio_5d"),
                 "short_trade_ratio_20d": short_row.get("short_trade_ratio_20d"),
                 "short_trade_qty": short_row.get("short_trade_qty"),
+                "short_trade_qty_5d": short_row.get("short_trade_qty_5d"),
+                "short_trade_qty_20d": short_row.get("short_trade_qty_20d"),
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
@@ -669,6 +691,8 @@ def build_rest_anomaly_summary(
         "short_trade_ratio_5d",
         "short_trade_ratio_20d",
         "short_trade_qty",
+        "short_trade_qty_5d",
+        "short_trade_qty_20d",
         "net_short_balance_ratio",
         "net_short_balance_change_5d_pct",
         "net_short_component_status",
@@ -707,6 +731,8 @@ def build_rest_anomaly_summary(
                 "short_trade_ratio_5d": None,
                 "short_trade_ratio_20d": None,
                 "short_trade_qty": None,
+                "short_trade_qty_5d": None,
+                "short_trade_qty_20d": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
@@ -1024,6 +1050,8 @@ def validate_anomaly_summary(
             "code",
             "name",
             "short_trade_qty",
+            "short_trade_qty_5d",
+            "short_trade_qty_20d",
             "short_trade_ratio",
             "short_trade_ratio_5d",
             "short_trade_ratio_20d",
@@ -1048,6 +1076,8 @@ def validate_anomaly_summary(
             "short_trade_ratio_5d",
             "short_trade_ratio_20d",
             "short_trade_qty",
+            "short_trade_qty_5d",
+            "short_trade_qty_20d",
             "net_short_balance_ratio",
             "net_short_balance_change_5d_pct",
             "net_short_component_status",
@@ -1076,6 +1106,8 @@ def validate_anomaly_summary(
         "loan_pressure": {"loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct"},
         "short_pressure": {
             "short_trade_qty",
+            "short_trade_qty_5d",
+            "short_trade_qty_20d",
             "short_trade_ratio",
             "short_trade_ratio_5d",
             "short_trade_ratio_20d",
@@ -1091,6 +1123,8 @@ def validate_anomaly_summary(
             "short_trade_ratio_5d",
             "short_trade_ratio_20d",
             "short_trade_qty",
+            "short_trade_qty_5d",
+            "short_trade_qty_20d",
             "net_short_balance_ratio",
             "net_short_balance_change_5d_pct",
             "loan_balance",

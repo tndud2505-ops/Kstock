@@ -10,8 +10,8 @@ param(
     [switch]$VerifyRuntimeSimulation,
     [ValidateSet("ui-fast", "full", "none")]
     [string]$BrowserProfile = "ui-fast",
-    [ValidateRange(0.01, 1.0)]
-    [double]$MinimumCoverageRatio = 0.90,
+    [ValidateRange(0.0, 1.0)]
+    [double]$MinimumCoverageRatio = 0.0,
     [Alias("SkipBuild")]
     [switch]$UseSealedDist,
     [Alias("NoBrowser")]

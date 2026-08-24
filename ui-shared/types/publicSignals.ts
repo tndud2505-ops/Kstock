@@ -34,9 +34,9 @@ export type PublicSignalRow = {
   similarity?: number | null;
   rs_gap?: number | null;
   rs_value?: number | null;
-  leader_code?: string | null;
-  leader_name?: string | null;
-  leader_rs_value?: number | null;
+  leader_code: string | null;
+  leader_name: string | null;
+  leader_rs_value: number | null;
   is_laggard_candidate?: boolean | null;
   gap20?: number | null;
   gap60?: number | null;

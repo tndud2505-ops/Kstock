@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from domains.universe.tradable_core import tradable_core_count
-from scripts.verify_public_data_quality import QualityError, _validate_anomaly
+from scripts.verify_public_data_quality import QualityError, _validate_anomaly, _validate_scan
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -56,6 +56,8 @@ def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
                 "code": "000002",
                 "name": "종목 2",
                 "short_trade_qty": 300,
+                "short_trade_qty_5d": 1200,
+                "short_trade_qty_20d": 4400,
                 "short_trade_ratio": 7.5,
                 "volume_ratio": 1.4,
                 "price_change_5d_pct": -0.8,
@@ -67,6 +69,43 @@ def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
 
 
 class PublicAnomalyContractTest(unittest.TestCase):
+    def test_modern_scan_requires_coherent_explicit_rs_leader_metadata(self) -> None:
+        now = datetime.now(timezone(timedelta(hours=9))).isoformat()
+        row = {
+            "code": "000001",
+            "name": "리더",
+            "group_key": "group",
+            "signal_state": "BULLISH_CANDIDATE",
+            "pattern_name": "WEAK_MIXED",
+            "primary_chart_state": "WEAK_MIXED",
+            "scanned_at": now,
+            "total_score": 50.0,
+            "rs_score": 50.0,
+            "quality_score": 50.0,
+            "pattern_score": 50.0,
+            "signal_reasons": ["fixture"],
+            "rs_gap": 0.0,
+            "rs_value": 12.5,
+            "similarity": 1.0,
+            "leader_code": "000001",
+            "leader_name": "리더",
+            "leader_rs_value": 12.5,
+        }
+        scan = {"snapshot": {"scanned_at": now, "total_scanned": 1}, "rows": [row]}
+        codes, _ = _validate_scan(scan, expected_count=1, min_rows=1, strict_freshness=False)
+        self.assertEqual(codes, ["000001"])
+
+        for missing_field in ("leader_code", "leader_name", "leader_rs_value"):
+            broken = {**row}
+            broken.pop(missing_field)
+            with self.subTest(missing_field=missing_field), self.assertRaisesRegex(QualityError, "missing fields"):
+                _validate_scan(
+                    {"snapshot": {"scanned_at": now, "total_scanned": 1}, "rows": [broken]},
+                    expected_count=1,
+                    min_rows=1,
+                    strict_freshness=False,
+                )
+
     def test_quality_gate_separates_v2_production_from_legacy_audit(self) -> None:
         legacy = _valid_anomaly_payload()
 
@@ -86,6 +125,31 @@ class PublicAnomalyContractTest(unittest.TestCase):
             expected_codes={f"{index:06d}" for index in range(TEST_UNIVERSE_COUNT)},
             allow_legacy=True,
         )
+
+    def test_anomaly_partial_collection_warns_by_default_and_only_blocks_an_explicit_floor(self) -> None:
+        payload = _valid_anomaly_payload()
+        snapshot = payload["snapshot"]
+        assert isinstance(snapshot, dict)
+        snapshot["collected_count"] = 1
+        snapshot["excluded_count"] = TEST_UNIVERSE_COUNT - 1
+        warnings = _validate_anomaly(
+            payload,
+            strict_freshness=False,
+            expected_universe_count=TEST_UNIVERSE_COUNT,
+            expected_codes=set(),
+            allow_legacy=True,
+        )
+        self.assertTrue(any("reconciled partial source set" in item for item in warnings))
+
+        with self.assertRaisesRegex(QualityError, "explicitly requested floor"):
+            _validate_anomaly(
+                payload,
+                strict_freshness=False,
+                expected_universe_count=TEST_UNIVERSE_COUNT,
+                expected_codes=set(),
+                allow_legacy=True,
+                minimum_coverage_ratio=0.90,
+            )
 
     def test_production_quality_gate_requires_v2_policy_and_full_membership(self) -> None:
         codes = {"000001", "000002"}
@@ -338,6 +402,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "loan_change_5d_pct",
             "loan_repayment_qty",
             "short_trade_qty",
+            "short_trade_qty_5d",
+            "short_trade_qty_20d",
             "short_trade_ratio",
             "volume_ratio",
             "price_change_5d_pct",
@@ -394,8 +460,11 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("AnomalyMetricHint", workspace)
         self.assertIn("공매도·대차 설정을 종합점수에 반영한 최종 감점", workspace)
         self.assertIn("당일 공매도 거래비중 / 공매도 수량", workspace)
-        self.assertIn("최근 5관측일 공매도 비중", workspace)
-        self.assertIn("최근 20관측일 공매도 비중", workspace)
+        self.assertIn("`최근 ${sessions}거래일 평균 공매도 거래비중 / 일별 공매도 체결량 합계. 현재 순공매도 잔고가 아님`", workspace)
+        self.assertIn("누적 수량 미집계", workspace)
+        self.assertIn("수량 미집계", workspace)
+        self.assertIn("shortWindowDetail(row.short_trade_ratio_5d, row.short_trade_qty_5d, 5)", workspace)
+        self.assertIn("shortWindowDetail(row.short_trade_ratio_20d, row.short_trade_qty_20d, 20)", workspace)
         self.assertIn("실제 공매도 예정 물량이나 순공매도잔고가 아님", workspace)
         self.assertNotIn("anomaly-weight-controls", workspace)
         self.assertNotIn("updateRiskWeight", workspace)
@@ -497,6 +566,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "종목 수",
         ):
             self.assertIn(f'label="{label}"', rs)
+        self.assertIn('`${formatNumber(value, 1)}%p 뒤처짐`', rs)
+        self.assertIn('`${formatNumber(Math.abs(value), 1)}%p 앞섬`', rs)
+        self.assertNotIn('`${formatNumber(value, 1)}p`', rs)
 
 
 if __name__ == "__main__":

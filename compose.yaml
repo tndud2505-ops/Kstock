@@ -276,7 +276,10 @@ services:
         - --durable-buy-brake-path
         - /app/tmp/live_new_buys.paused
       interval: 60s
-      timeout: 10s
+      # The authenticated read-only account/status probe can take 12-13s on
+      # Kiwoom latency. Keep the health timeout above that observed bound so a
+      # healthy stopped-after-close scheduler is not marked unhealthy.
+      timeout: 20s
       retries: 3
       start_period: 60s
     command:

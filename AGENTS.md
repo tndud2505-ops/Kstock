@@ -175,10 +175,12 @@ report_format:
   when the deployed reader can parse the schema. Block only an actually
   incompatible contract, not a different label or generated count.
 - Keep the accepted manifest, scanner rows, detail files, and reported counts
-  internally coherent. The normal minimum coverage floor is 90%; zero accepted
-  stocks, coverage below the configured floor, malformed core indexes,
-  integrity/tamper failures, authentication/build failures, and leakage of
-  private trading fields remain hard blockers.
+  internally coherent. Coverage is recorded as a warning/receipt metric, not a
+  default percentage gate: publish every coherent accepted stock even when
+  many independent stock artifacts were quarantined. Zero accepted stocks,
+  malformed core indexes, integrity/tamper failures, authentication/build
+  failures, and leakage of private trading fields remain hard blockers. A
+  non-zero coverage floor may be requested explicitly for a special release.
 - Do not add exact-universe-count gates, retry-all loops, or tests that require
   every independent public artifact to succeed. A failed item must produce an
   explicit quarantine/warning record so the next run can repair only that item.

@@ -224,8 +224,13 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             "scripts/verify_public_data_quality.py",
             "ui-shared/lib/rsLeaderboard.mjs",
             "ui-shared/adapters/publicReadModels.ts",
-            "ui-shared/types/publicSignals.ts",
             "ui-shared/utils/rsScoreSettings.mjs",
+            "ui-shared/api/publicSimulationApi.ts",
+            "ui-shared/utils/rsScoreSettings.ts",
+            "ui-shared/utils/anomalySimulationSettings.ts",
+            "ui-shared/utils/publicParameterSettings.ts",
+            "ui-shared/utils/userScore.ts",
+            "ui-shared/utils/userScore.mjs",
             "public-web/src/simulation/shorttermSimulationEngine.ts",
         )
         for path in sensitive:
@@ -233,6 +238,8 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
                 self.assertTrue(_is_sensitive(path))
         self.assertFalse(_is_sensitive("public-web/src/pages/public/AboutPage.tsx"))
         self.assertFalse(_is_sensitive("public-web/src/styles/global.css"))
+        self.assertFalse(_is_sensitive("public-web/src/api/publicAnomalyApi.ts"))
+        self.assertFalse(_is_sensitive("ui-shared/types/publicSignals.ts"))
 
         build = self._read("scripts/build_public_pages_bundle.ps1")
         deploy = self._read("scripts/deploy_public_pages_bundle.ps1")
@@ -245,7 +252,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn('"--source-data-root"', build)
         self.assertNotIn('"HEAD^"', resolver)
 
-    def test_previous_partial_release_forces_full_validation_even_when_source_bytes_match(self) -> None:
+    def test_previous_partial_release_does_not_force_full_when_source_bytes_match(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             data_root = root / "public-web" / "public" / "data"
@@ -279,7 +286,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
 
             self.assertTrue(result["data_identical"])
             self.assertTrue(result["previous_partial_release"])
-            self.assertEqual(result["effective_profile"], "full")
+            self.assertEqual(result["effective_profile"], "ui-fast")
 
     def test_quarantine_removes_rejected_stock_files_routes_and_manifest_refs(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

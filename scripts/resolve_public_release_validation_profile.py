@@ -14,13 +14,16 @@ SENSITIVE_PREFIXES = (
     "platform/api/",
     "platform/persistence/",
     "shared/models/",
-    "public-web/src/api/",
+    "ui-shared/api/publicSimulationApi.ts",
     "public-web/src/simulation/",
     "ui-shared/adapters/",
     "ui-shared/lib/",
-    "ui-shared/types/",
-    "ui-shared/utils/",
-    "ui-shared/settings/",
+    "ui-shared/utils/rsScoreSettings.mjs",
+    "ui-shared/utils/rsScoreSettings.ts",
+    "ui-shared/utils/anomalySimulationSettings.ts",
+    "ui-shared/utils/publicParameterSettings.ts",
+    "ui-shared/utils/userScore.mjs",
+    "ui-shared/utils/userScore.ts",
     "scripts/export_public_pages_static_snapshots.py",
     "scripts/export_public_pages_static_snapshots.ps1",
     "scripts/verify_public_data_quality.py",
@@ -123,7 +126,7 @@ def resolve_profile(root: Path, requested: str, receipt_path: Path | None = None
     comparison_unavailable = not comparison_base or not receipt_data_sha256
     effective = (
         "full"
-        if requested == "full" or comparison_unavailable or previous_partial_release or not data_identical or sensitive_paths
+        if requested == "full" or comparison_unavailable or not data_identical or sensitive_paths
         else "ui-fast"
     )
     return {

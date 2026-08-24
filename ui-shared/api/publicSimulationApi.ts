@@ -56,6 +56,13 @@ export function createPublicSimulationApi(apiRequest: ApiRequestFn) {
         params.set("anomaly_short_today_weight", String(anomalyScoreParameters.short_window_weights.short_today));
         params.set("anomaly_short_5d_weight", String(anomalyScoreParameters.short_window_weights.short_5d));
         params.set("anomaly_short_flow_weight", String(anomalyScoreParameters.composite_weights.short_flow));
+        const riskRangeScale = (
+          anomalyScoreParameters.short_ratio_risk_full_pct
+          - anomalyScoreParameters.short_ratio_risk_start_pct
+        ) / 30;
+        if (Number.isFinite(riskRangeScale)) {
+          params.set("anomaly_risk_range_scale", String(riskRangeScale));
+        }
       }
       const suffix = params.toString();
       const path = suffix ? `/api/simulation/shortterm/summary?${suffix}` : "/api/simulation/shortterm/summary";

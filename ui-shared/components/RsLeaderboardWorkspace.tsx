@@ -143,7 +143,9 @@ function formatSimilarity(value: number | null | undefined) {
 
 function formatGap(value: number | null | undefined) {
   if (value === null || value === undefined || Number.isNaN(value)) return null;
-  return `${formatNumber(value, 1)}p`;
+  if (value > 0) return `${formatNumber(value, 1)}%p 뒤처짐`;
+  if (value < 0) return `${formatNumber(Math.abs(value), 1)}%p 앞섬`;
+  return "0.0%p 차이 없음";
 }
 
 function clampPercent(value: number) {

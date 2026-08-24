@@ -49,7 +49,7 @@ if ($expectedStockCount -le 0) {
     throw "The active scanner snapshot is empty: $scanSnapshotPath"
 }
 if ($StockDetailLimit -le 0) { $StockDetailLimit = $expectedStockCount }
-$coverageFloor = [Math]::Max(1, [Math]::Floor($expectedStockCount * 0.90))
+$coverageFloor = 1
 if ($MinScanRows -le 0 -or $MinScanRows -ge $expectedStockCount) { $MinScanRows = $coverageFloor }
 
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
@@ -355,6 +355,8 @@ try {
     ) {
         throw "Cloudflare Pages release marker does not match the sealed commit/data/assets/profile."
     }
+    # asset_files is the compiled entry inventory only (normally a handful of
+    # HTML/JS/CSS files), not the per-stock data tree. Verify all of it.
     foreach ($asset in @($releaseReceipt.asset_files)) {
         $assetPath = [string]$asset.path
         if (-not $assetPath -or -not $asset.sha256) {

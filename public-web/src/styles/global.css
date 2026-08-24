@@ -15408,6 +15408,11 @@ a.anomaly-hub-stock-link:hover strong {
     font-size: 0.72rem;
   }
 
+  .public-shell .anomaly-mobile-observation-strip .anomaly-mobile-quantity {
+    color: var(--muted);
+    font-size: 0.66rem;
+  }
+
   .public-shell .longterm-ranking-shell {
     gap: 0;
     overflow: visible;

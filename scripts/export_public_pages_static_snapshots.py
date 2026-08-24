@@ -2124,8 +2124,8 @@ def main() -> int:
             1,
             math.ceil(int(args.expected_stock_count) * float(args.minimum_coverage_ratio)),
         )
-    if not 0 < float(args.minimum_coverage_ratio) <= 1:
-        parser.error("--minimum-coverage-ratio must be within (0, 1]")
+    if not 0 <= float(args.minimum_coverage_ratio) <= 1:
+        parser.error("--minimum-coverage-ratio must be within [0, 1]")
     snapshot_retries = max(0, int(args.snapshot_retries))
     retry_count = 0
     while True:

@@ -13,8 +13,8 @@ param(
     [int]$StockDetailLimit = 0,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 0,
-    [ValidateRange(0.01, 1.0)]
-    [double]$MinimumCoverageRatio = 0.90,
+    [ValidateRange(0.0, 1.0)]
+    [double]$MinimumCoverageRatio = 0.0,
     [switch]$AllowPartialStockDetails,
     [switch]$AllowStaleScanSnapshot
 )

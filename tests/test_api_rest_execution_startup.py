@@ -51,6 +51,7 @@ class ApiRestExecutionStartupTests(unittest.TestCase):
         self.assertIn("/app/tmp/linux_autotrade.paused", scheduler_block)
         self.assertIn("--durable-buy-brake-path", scheduler_block)
         self.assertIn("/app/tmp/live_new_buys.paused", scheduler_block)
+        self.assertIn("timeout: 20s", scheduler_block)
 
     def test_rest_execution_factory_receives_read_only_market_data_delegate(self) -> None:
         market_data_client = object()

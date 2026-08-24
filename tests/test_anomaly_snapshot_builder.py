@@ -12,6 +12,7 @@ from unittest import mock
 from domains.anomaly.scoring_policy import build_anomaly_risk_by_code
 from domains.anomaly.rest_snapshot_application import (
     AnomalyCollectionPolicy,
+    _short_history_payload,
     build_rest_anomaly_summary,
     validate_anomaly_scoring_snapshot,
     validate_anomaly_summary,
@@ -222,6 +223,21 @@ def _valid_summary_payload() -> dict:
 
 
 class RestAnomalySummaryTest(unittest.TestCase):
+    def test_short_history_sums_complete_five_and_twenty_session_quantities(self) -> None:
+        rows = [
+            {
+                "dt": f"202607{day:02d}",
+                "shrts_qty": str(day),
+                "trde_wght": str(day),
+            }
+            for day in range(1, 21)
+        ]
+
+        latest = _short_history_payload(rows)[-1]
+
+        self.assertEqual(latest["short_trade_qty_5d"], 90)
+        self.assertEqual(latest["short_trade_qty_20d"], 210)
+
     def test_cli_defaults_to_latest_completed_krx_session(self) -> None:
         with mock.patch.object(sys, "argv", ["refresh_public_anomaly_via_rest.py"]), mock.patch.object(
             anomaly_refresh,
@@ -257,6 +273,8 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertEqual(summary["loan_pressure"][0]["loan_repayment_qty"], 120)
         self.assertAlmostEqual(summary["loan_pressure"][0]["loan_change_5d_pct"], 25.0)
         self.assertEqual(summary["short_pressure"][0]["short_trade_qty"], 240)
+        self.assertEqual(summary["short_pressure"][0]["short_trade_qty_5d"], 380)
+        self.assertIsNone(summary["short_pressure"][0]["short_trade_qty_20d"])
         self.assertAlmostEqual(summary["short_pressure"][0]["short_trade_ratio"], 12.0)
         self.assertAlmostEqual(summary["short_pressure"][0]["short_trade_ratio_5d"], 5.2)
         self.assertIsNone(summary["short_pressure"][0]["short_trade_ratio_20d"])
@@ -322,6 +340,8 @@ class RestAnomalySummaryTest(unittest.TestCase):
         )
         self.assertEqual(scoring_row["history"][-1]["short_trade_ratio"], 12.0)
         self.assertAlmostEqual(scoring_row["history"][-1]["short_trade_ratio_5d"], 5.2)
+        self.assertEqual(scoring_row["history"][-1]["short_trade_qty_5d"], 380)
+        self.assertIsNone(scoring_row["history"][-1]["short_trade_qty_20d"])
         validate_anomaly_scoring_snapshot(
             scoring_snapshots[0],
             expected_codes={"000000", "000001"},

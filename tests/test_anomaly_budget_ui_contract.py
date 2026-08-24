@@ -36,8 +36,49 @@ def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade()
         "anomaly_short_today_weight",
         "anomaly_short_5d_weight",
         "anomaly_short_flow_weight",
+        "anomaly_risk_range_scale",
     ):
         assert query_key in simulation_api
+
+
+def test_public_simulation_api_serializes_the_selected_anomaly_risk_range() -> None:
+    api_path = ROOT / "ui-shared" / "api" / "publicSimulationApi.ts"
+    typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
+    script = f"""
+const fs = require("fs");
+const ts = require({json.dumps(str(typescript_path))});
+const source = fs.readFileSync({json.dumps(str(api_path))}, "utf8");
+const compiled = ts.transpileModule(source, {{
+  compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
+}}).outputText;
+const moduleValue = {{ exports: {{}} }};
+new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
+let requestedPath = "";
+const api = moduleValue.exports.createPublicSimulationApi((path) => {{ requestedPath = path; return Promise.resolve(null); }});
+api.fetchShorttermSimulationSummary({{
+  anomaly_score_parameters: {{
+    short_window_weights: {{ short_today: 50, short_5d: 30, short_20d: 20 }},
+    composite_weights: {{ short_flow: 85, loan_balance: 15 }},
+    short_ratio_risk_start_pct: 10,
+    short_ratio_risk_full_pct: 46,
+    loan_change_risk_start_pct: 10,
+    loan_change_risk_full_pct: 58,
+    loan_requires_short_confirmation: true,
+    net_short_balance_enabled: false,
+  }},
+}});
+if (!requestedPath.includes("anomaly_risk_range_scale=1.2")) {{
+  throw new Error(`risk range was not serialized: ${{requestedPath}}`);
+}}
+"""
+    completed = subprocess.run(
+        ["node", "-e", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 def test_anomaly_weights_are_independent_and_normalized_only_for_calculation() -> None:

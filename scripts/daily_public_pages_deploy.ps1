@@ -61,7 +61,7 @@ try {
     if ($activeStockCount -le 0) {
         throw "The committed public scanner snapshot is empty."
     }
-    $coverageFloor = [Math]::Max(1, [Math]::Ceiling($activeStockCount * 0.90))
+    $coverageFloor = 1
     if ($StockDetailLimit -le 0) { $StockDetailLimit = $activeStockCount }
     if ($MinScanRows -le 0 -or $MinScanRows -gt $coverageFloor) { $MinScanRows = $coverageFloor }
 

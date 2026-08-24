@@ -31,6 +31,8 @@ export type PublicShortPressureRow = {
   code: string;
   name: string;
   short_trade_qty: number | null;
+  short_trade_qty_5d?: number | null;
+  short_trade_qty_20d?: number | null;
   short_trade_ratio: number | null;
   short_trade_ratio_5d?: number | null;
   short_trade_ratio_20d?: number | null;
@@ -56,6 +58,8 @@ export type PublicAnomalyRiskRow = {
   short_trade_ratio_5d: number | null;
   short_trade_ratio_20d: number | null;
   short_trade_qty?: number | null;
+  short_trade_qty_5d?: number | null;
+  short_trade_qty_20d?: number | null;
   net_short_balance_ratio: number | null;
   net_short_balance_change_5d_pct: number | null;
   net_short_component_status: string;

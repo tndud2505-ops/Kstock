@@ -59,8 +59,6 @@ class PublicPartialReleasePolicyTests(unittest.TestCase):
 
     def test_critical_coverage_blockers(self) -> None:
         scenarios = [
-            (20_000, 17_999, 0.90, "below minimum"),
-            (100, 89, 0.90, "below minimum"),
             (10, 0, 0.90, "zero accepted"),
             (1, 0, 0.10, "zero accepted"),
             (0, 0, 0.90, "source universe is empty"),
@@ -72,12 +70,19 @@ class PublicPartialReleasePolicyTests(unittest.TestCase):
                     assess_partial_release(source, source[:accepted_count], minimum_coverage_ratio=minimum)
 
     def test_invalid_minimum_coverage_is_rejected(self) -> None:
-        for minimum in (-0.1, 0.0, 1.01, math.nan):
+        for minimum in (-0.1, 1.01, math.nan):
             with self.subTest(minimum=minimum), self.assertRaises(ValueError):
                 assess_partial_release(["000001"], ["000001"], minimum_coverage_ratio=minimum)
 
-    def test_default_coverage_floor_is_ninety_percent(self) -> None:
-        self.assertEqual(DEFAULT_MINIMUM_COVERAGE_RATIO, 0.90)
+    def test_default_coverage_floor_is_disabled(self) -> None:
+        self.assertEqual(DEFAULT_MINIMUM_COVERAGE_RATIO, 0.0)
+
+    def test_default_policy_publishes_any_nonzero_coherent_subset(self) -> None:
+        source = _codes(20_000)
+        decision = assess_partial_release(source, source[:1])
+        self.assertEqual(decision.accepted_count, 1)
+        self.assertEqual(decision.rejected_count, 19_999)
+        self.assertEqual(decision.status, "partial")
 
     def test_duplicate_source_code_is_a_core_manifest_blocker(self) -> None:
         with self.assertRaisesRegex(PartialReleaseBlocked, "duplicate source code"):
@@ -175,6 +180,21 @@ class PublicPartialReleasePolicyTests(unittest.TestCase):
         self.assertIn("--minimum-coverage-ratio", source)
         self.assertEqual(source.count("& $pythonPath @qualityArgs"), 1)
         self.assertNotIn("does not allow partial stock details", source)
+
+    def test_zero_default_coverage_is_connected_to_export_shell_harness_and_morning(self) -> None:
+        exporter = Path("scripts/export_public_pages_static_snapshots.py").read_text(encoding="utf-8")
+        route_shells = Path("public-web/scripts/generate-route-shells.mjs").read_text(encoding="utf-8")
+        harness = Path("scripts/run_kstock_site_harness.ps1").read_text(encoding="utf-8")
+        morning = Path("scripts/run_rest_morning_pipeline.py").read_text(encoding="utf-8")
+        daily = Path("scripts/daily_public_pages_deploy.ps1").read_text(encoding="utf-8")
+
+        self.assertIn("0 <= float(args.minimum_coverage_ratio) <= 1", exporter)
+        self.assertIn("DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO = 0", route_shells)
+        self.assertIn("value < 0 || value > 1", route_shells)
+        self.assertIn("[double]$MinimumCoverageRatio = 0.0", harness)
+        self.assertIn("minimum_public_stock_coverage = 1", morning)
+        self.assertIn('"-MinimumCoverageRatio",\n                "0",', morning)
+        self.assertIn("$coverageFloor = 1", daily)
 
     def test_ui_fast_gate_blocks_private_fields_even_in_an_unrelated_public_json(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

@@ -381,8 +381,12 @@ def _verify_central_anomaly_route_propagation(
         )
     anomaly_meta_locator = page.locator(".anomaly-toolbar-meta").first
     anomaly_meta_locator.wait_for(state="visible")
+    observed_penalties = page.locator(
+        ".anomaly-hub-table tbody td.is-emphasis:not(.is-unavailable)"
+    )
+    penalty_before = observed_penalties.first.inner_text() if observed_penalties.count() else ""
     current_value = float(max_penalty.input_value())
-    changed_value = 9.0 if abs(current_value - 9.0) > 0.01 else 8.0
+    changed_value = 0.0 if current_value > 0.01 else 10.0
     _set_range(max_penalty, changed_value)
     event_count = _wait_for(
         lambda: (
@@ -403,6 +407,16 @@ def _verify_central_anomaly_route_propagation(
         ),
         detail="anomaly screen event-driven setting update",
     )
+    penalty_after = ""
+    if penalty_before:
+        penalty_after = _wait_for(
+            lambda: (
+                text
+                if (text := observed_penalties.first.inner_text()) != penalty_before
+                else None
+            ),
+            detail="anomaly screen recalculated penalty output",
+        )
     panel.get_by_role("button", name="닫기", exact=True).click()
 
     preserved_routes: dict[str, float] = {}
@@ -434,6 +448,8 @@ def _verify_central_anomaly_route_propagation(
         "changed_max_penalty": changed_value,
         "change_event_count": event_count,
         "anomaly_meta": anomaly_meta,
+        "penalty_before": penalty_before,
+        "penalty_after": penalty_after,
         "preserved_routes": preserved_routes,
         "page_level_settings": 0,
     }
