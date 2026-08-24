@@ -1329,6 +1329,29 @@ def _merge_research_metrics(project_root: Path, summary: Any) -> dict[str, Any]:
     return {"applied": True, "reason": "research_cache_merge", "enriched_candidates": changed, "source": str(research_path)}
 
 
+def _fetch_longterm_summary_with_stable_research(
+    *,
+    project_root: Path,
+    api_base: str,
+    timeout: int,
+    attempts: int = 3,
+) -> tuple[Any, dict[str, Any]]:
+    if attempts < 1:
+        raise ValueError("longterm research snapshot attempts must be positive")
+    for attempt in range(attempts):
+        payload = _fetch_json(api_base, "/api/longterm/summary", timeout)
+        try:
+            return payload, _merge_research_metrics(project_root, payload)
+        except RuntimeError as exc:
+            if (
+                str(exc) != "longterm research and public summary timestamps differ"
+                or attempt + 1 >= attempts
+            ):
+                raise
+            time.sleep(0.25 * (attempt + 1))
+    raise RuntimeError("longterm research snapshot did not stabilize")
+
+
 def export_bundle(
     *,
     project_root: Path,
@@ -1552,11 +1575,16 @@ def export_bundle(
             )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         for endpoint, filename in endpoint_files.items():
-            payload = _fetch_json(api_base, endpoint, timeout)
+            if endpoint == "/api/longterm/summary":
+                payload, longterm_metrics = _fetch_longterm_summary_with_stable_research(
+                    project_root=project_root,
+                    api_base=api_base,
+                    timeout=timeout,
+                )
+            else:
+                payload = _fetch_json(api_base, endpoint, timeout)
             if endpoint == "/api/anomaly/summary":
                 payload = _sanitize_public_anomaly_price_changes(payload)
-            if endpoint == "/api/longterm/summary":
-                longterm_metrics = _merge_research_metrics(project_root, payload)
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 

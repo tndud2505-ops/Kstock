@@ -70,6 +70,39 @@ def _weighted_total(*, rs: float, pattern: float, quality: float) -> float:
     )
 
 
+def test_longterm_export_retries_a_concurrent_research_snapshot_change(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("public_static_longterm_retry_test", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    research_path = tmp_path / "cache" / "longterm_research.json"
+    _write_json(
+        research_path,
+        {
+            "freshness_status": "fresh",
+            "snapshot_scanned_at": "2026-08-24T15:31:00+09:00",
+            "candidates": [{"code": "000001", "return_3m_pct": 3.0}],
+        },
+    )
+    payloads = iter(
+        [
+            {"snapshot_scanned_at": "2026-08-24T15:30:00+09:00", "candidates": []},
+            {"snapshot_scanned_at": "2026-08-24T15:31:00+09:00", "candidates": []},
+        ]
+    )
+    module._fetch_json = lambda *_args, **_kwargs: next(payloads)
+    module.time.sleep = lambda *_args, **_kwargs: None
+
+    payload, metrics = module._fetch_longterm_summary_with_stable_research(
+        project_root=tmp_path,
+        api_base="http://public-api.test",
+        timeout=30,
+    )
+
+    assert payload["snapshot_scanned_at"] == "2026-08-24T15:31:00+09:00"
+    assert metrics["applied"] is True
+
+
 def _anomaly_fixture(
     *,
     collected_age_hours: int = 0,
