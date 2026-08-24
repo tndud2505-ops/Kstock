@@ -373,6 +373,115 @@ def test_incremental_catchup_is_bounded_and_requires_identical_calendars(
         )
 
 
+def test_explicit_rebase_repairs_noncanonical_history_without_overwrite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
+    root = tmp_path.parent / "rebase"
+    root.mkdir(exist_ok=True)
+    shadow = _shadow()
+    metadata = [
+        {
+            "code": code,
+            "name": f"stock-{int(code)}",
+            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
+            "group_key": f"group-{int(code) % 2}",
+            "industry": "test",
+            "sub_industry": None,
+            "is_etf": False,
+        }
+        for code in shadow["codes"]
+    ]
+    candidate = build_active_universe_candidate(
+        shadow,
+        metadata_references=[metadata],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=4,
+        approval_id="test-explicit-feature-tape-rebase",
+        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    active_root = root / "active"
+    materialize_active_universe(candidate, active_root=active_root, source_shadow=shadow)
+    _write_latest_scan(root, shadow["codes"])
+    daily_root = root / "daily"
+    daily_root.mkdir()
+    for code in shadow["codes"]:
+        _write_daily(daily_root, code)
+    descriptor_path = root / "descriptor.json"
+    common = {
+        "active_universe_path": active_root / "current.json",
+        "daily_cache_root": daily_root,
+        "release_root": root / "releases",
+        "public_data_root": root / "public",
+        "descriptor_path": descriptor_path,
+        "partition_limit": 2,
+    }
+    prepare_live_partitioned_feature_tape(
+        **common,
+        build_policy="bootstrap",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260810")
+    prepare_live_partitioned_feature_tape(**common)
+
+    corrected_path = daily_root / f"{shadow['codes'][0]}.pkl"
+    corrected = pd.read_pickle(corrected_path)
+    correction_index = corrected.index[corrected["date"].astype(str) == "20260810"][0]
+    for field in ("open", "high", "low", "close"):
+        corrected.loc[correction_index, field] = (
+            float(corrected.loc[correction_index, field]) * 2.14086022
+        )
+    corrected.to_pickle(corrected_path)
+    for code in shadow["codes"]:
+        _append_daily_session(daily_root, code, "20260811")
+
+    with pytest.raises(ValueError, match="price scale is not allowed"):
+        prepare_live_partitioned_feature_tape(**common)
+    with pytest.raises(ValueError, match="rebase confirmation mismatch"):
+        prepare_live_partitioned_feature_tape(
+            **common,
+            build_policy="rebase",
+            confirmed_active_universe_artifact_id="wrong",
+            confirmed_expensive_full_build=True,
+        )
+    with pytest.raises(ValueError, match="expensive full build is not confirmed"):
+        prepare_live_partitioned_feature_tape(
+            **common,
+            build_policy="rebase",
+            confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        )
+
+    rebased = prepare_live_partitioned_feature_tape(
+        **common,
+        build_policy="rebase",
+        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+        confirmed_expensive_full_build=True,
+    )
+    expected_root = (
+        root / "releases" / str(candidate["artifact_id"]) / "g-20260811"
+    )
+    assert Path(rebased["tape_root"]) == expected_root
+    assert rebased["rebased"] is True
+    assert rebased["orders_authorized"] is False
+    receipt = json.loads((expected_root / RECEIPT_FILENAME).read_text(encoding="utf-8"))
+    assert receipt["daily_cache_as_of"] == "20260811"
+    assert receipt["source_selection_session"] == "20260807"
+
+    reused = prepare_live_partitioned_feature_tape(**common)
+    assert reused["incremented"] is False
+    assert reused["set_id"] == rebased["set_id"]
+    with pytest.raises(ValueError, match="destination already exists"):
+        prepare_live_partitioned_feature_tape(
+            **common,
+            build_policy="rebase",
+            confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
+            confirmed_expensive_full_build=True,
+        )
+
+
 def test_live_preparation_packages_one_global_set_without_order_authority(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -655,6 +655,7 @@ def build_partitioned_shortterm_feature_tape(
     destination: Path,
     selected_profile: Mapping[str, Any],
     snapshot_scanned_at: str | None = None,
+    as_of_session: str | None = None,
     partition_limit: int = MAX_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
     heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
@@ -690,8 +691,13 @@ def build_partitioned_shortterm_feature_tape(
     observed_cache_codes = sorted(path.stem for path in cache_root.glob("*.pkl"))
     if observed_cache_codes != codes:
         raise ValueError("partitioned feature-tape daily cache inventory mismatch")
-    as_of = str(shadow.get("selection_session") or "")
-    if not re.fullmatch(r"[0-9]{8}", as_of):
+    source_selection_session = str(shadow.get("selection_session") or "")
+    as_of = str(as_of_session or source_selection_session)
+    if (
+        not re.fullmatch(r"[0-9]{8}", source_selection_session)
+        or not re.fullmatch(r"[0-9]{8}", as_of)
+        or as_of < source_selection_session
+    ):
         raise ValueError("partitioned feature-tape selection session is invalid")
     history_source = dict((shadow.get("sources") or {}).get("history") or {})
     snapshot_scanned_at = str(
@@ -815,6 +821,7 @@ def build_partitioned_shortterm_feature_tape(
             "partition_counts": [len(partition) for partition in partitions],
             "group_aligned_partitions": True,
             "metadata_audit": metadata_audit,
+            "source_selection_session": source_selection_session,
             "daily_cache_as_of": as_of,
             "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
             "set_id": set_manifest["set_id"],

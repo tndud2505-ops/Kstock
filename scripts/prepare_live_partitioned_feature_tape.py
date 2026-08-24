@@ -54,11 +54,13 @@ BUILD_POLICY_REUSE_ONLY = "reuse-only"
 BUILD_POLICY_INCREMENTAL = "incremental"
 BUILD_POLICY_BOOTSTRAP = "bootstrap"
 BUILD_POLICY_ADOPT_UNSEALED = "adopt-unsealed"
+BUILD_POLICY_REBASE = "rebase"
 BUILD_POLICIES = (
     BUILD_POLICY_REUSE_ONLY,
     BUILD_POLICY_INCREMENTAL,
     BUILD_POLICY_BOOTSTRAP,
     BUILD_POLICY_ADOPT_UNSEALED,
+    BUILD_POLICY_REBASE,
 )
 MAX_INCREMENTAL_CATCHUP_SESSIONS = 5
 
@@ -427,6 +429,7 @@ def prepare_live_partitioned_feature_tape(
     incremented = False
     incremented_sessions: list[str] = []
     source_seal_adopted = False
+    rebased = False
     if safe_policy == BUILD_POLICY_ADOPT_UNSEALED:
         if confirmed_active_universe_artifact_id or confirmed_expensive_full_build:
             raise ValueError("source-seal adoption must not carry bootstrap confirmation")
@@ -455,6 +458,52 @@ def prepare_live_partitioned_feature_tape(
         )
         built = False
         source_seal_adopted = True
+    elif safe_policy == BUILD_POLICY_REBASE:
+        if confirmed_unsealed_previous_set_id:
+            raise ValueError("explicit rebase must not carry predecessor confirmation")
+        if str(confirmed_active_universe_artifact_id or "").strip() != str(
+            active["artifact_id"]
+        ):
+            raise ValueError("live feature-tape rebase confirmation mismatch")
+        if confirmed_expensive_full_build is not True:
+            raise ValueError("live feature-tape expensive full build is not confirmed")
+        tape_root = release / f"g-{expected_session}"
+        if tape_root.exists():
+            raise ValueError("live feature-tape rebase destination already exists")
+        release.mkdir(parents=True, exist_ok=True)
+        cache_view = release / f".r-{uuid.uuid4().hex[:8]}"
+        try:
+            _materialize_exact_cache_view(
+                Path(daily_cache_root).resolve(),
+                cache_view,
+                codes=codes,
+            )
+            build_partitioned_shortterm_feature_tape(
+                shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                metadata_references=[active["rows"]],
+                daily_cache_root=cache_view,
+                destination=tape_root,
+                selected_profile=build_default_shortterm_profile(
+                    load_premarket_parameter_config()
+                ),
+                snapshot_scanned_at=_load_current_scan_timestamp(
+                    active_universe_path,
+                    expected_codes=codes,
+                ),
+                as_of_session=expected_session,
+                partition_limit=partition_limit,
+            )
+        finally:
+            if cache_view.exists():
+                if (
+                    _is_link_or_reparse(cache_view)
+                    or not cache_view.is_dir()
+                    or cache_view.resolve().parent != release.resolve()
+                ):
+                    raise ValueError("live feature-tape rebase cache view is unsafe")
+                shutil.rmtree(cache_view.resolve())
+        built = True
+        rebased = True
     elif safe_policy in {BUILD_POLICY_REUSE_ONLY, BUILD_POLICY_INCREMENTAL}:
         if confirmed_active_universe_artifact_id:
             raise ValueError("daily preparation must not carry a bootstrap confirmation")
@@ -581,6 +630,7 @@ def prepare_live_partitioned_feature_tape(
         "built": built,
         "incremented": incremented,
         "incremented_sessions": incremented_sessions,
+        "rebased": rebased,
         "source_seal_adopted": source_seal_adopted,
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
