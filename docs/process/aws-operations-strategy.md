@@ -318,6 +318,11 @@ rollback image must exist, and that revision must be an ancestor of the sealed
 target. An unrelated, invalid, or forward-incompatible revision blocks the
 handoff. After `stage-only` or `full`, all five services must again identify the
 exact target commit.
+The child deploy harness applies the same rule while an authenticated,
+deploy-owned source-handoff marker is active. Direct harness runs without that
+marker retain the stricter same-revision preflight. This prevents the child
+preflight from rejecting a lineage-safe mixed runtime after the parent has
+already validated it, without weakening ordinary deployments.
 It then writes the deploy-owned scheduler pause and durable BUY brake before
 changing the execution commit pin or checkout. The official five-service
 `full` or `stage-only` harness owns build, reconciliation, audit, and brake

@@ -173,6 +173,17 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(verify_call, pin_call)
         self.assertLess(pin_call, build_call)
         self.assertIn("running services contain mixed source revisions", content)
+        self.assertIn("source_handoff_runtime_revision_is_acceptable()", content)
+        self.assertIn(
+            'git merge-base --is-ancestor "$runtime_revision" "$deployed_commit"',
+            content,
+        )
+        self.assertIn('runtime_revision" != "$expected_revision"', content)
+        self.assertIn('source_handoff_marker_owned" -ne 1', content)
+        self.assertIn(
+            "runtime revision is not an ancestor of the source-handoff target",
+            content,
+        )
         self.assertIn("current $service image is unavailable for rollback", content)
         self.assertIn("mutable Compose tag for $service differs from the running image", content)
         self.assertIn("prebuild_runtime_health_is_acceptable()", content)

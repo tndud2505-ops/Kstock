@@ -447,6 +447,12 @@ stopped_private_prebuild_recovery_is_acceptable() {
     && ( "$service" == "trading-api" || "$service" == "trading-scheduler" ) ]]
 }
 
+source_handoff_runtime_revision_is_acceptable() {
+  local runtime_revision="$1"
+  [[ "$source_handoff_marker_owned" -eq 1 ]] || return 1
+  git merge-base --is-ancestor "$runtime_revision" "$deployed_commit"
+}
+
 read_prebuild_embedded_revision() {
   local service="$1" container_id="$2" status="$3"
   if [[ "$status" == "running" ]]; then
@@ -592,6 +598,11 @@ verify_prebuild_runtime_coherence() {
       echo "Deploy refused: $service runtime source identity is invalid." >&2
       return 1
     fi
+    if [[ "$source_handoff_marker_owned" -eq 1 ]] \
+      && ! source_handoff_runtime_revision_is_acceptable "$runtime_revision"; then
+      echo "Deploy refused: $service runtime revision is not an ancestor of the source-handoff target." >&2
+      return 1
+    fi
     if stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; then
       if [[ -z "$expected_private_revision" ]]; then
         expected_private_revision="$runtime_revision"
@@ -606,7 +617,8 @@ verify_prebuild_runtime_coherence() {
       }
       if [[ -z "$expected_revision" ]]; then
         expected_revision="$runtime_revision"
-      elif [[ "$runtime_revision" != "$expected_revision" ]]; then
+      elif [[ "$runtime_revision" != "$expected_revision" \
+        && "$source_handoff_marker_owned" -ne 1 ]]; then
         echo "Deploy refused: running services contain mixed source revisions." >&2
         return 1
       fi
