@@ -140,6 +140,12 @@ def _is_scaled_history_price_match(expected: float, observed: float) -> bool:
     return abs(observed - rounded_expected) <= allowed_delta
 
 
+def _missing_history_validation_codes(
+    row_counts: Mapping[str, int],
+) -> list[str]:
+    return sorted(code for code, count in row_counts.items() if count <= 0)
+
+
 def _is_allowed_volume_pattern_drift(changed_fields: set[str]) -> bool:
     return (
         changed_fields.difference(_POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS)
@@ -1242,6 +1248,9 @@ def increment_partitioned_shortterm_feature_tape(
                 history_validation_codes = set(price_scales).union(
                     volume_pattern_drift_codes
                 )
+                validated_history_row_counts = {
+                    code: 0 for code in history_validation_codes
+                }
                 if history_validation_codes:
                     frame_rows_by_code = {
                         code: {
@@ -1250,7 +1259,6 @@ def increment_partitioned_shortterm_feature_tape(
                         }
                         for code in history_validation_codes
                     }
-                    validated_scaled_rows = 0
                     for previous_row in iter_feature_tape_rows(
                         previous_child_root,
                         expected_base_identity=previous_manifest["base_identity"],
@@ -1281,10 +1289,14 @@ def increment_partitioned_shortterm_feature_tape(
                                 raise ValueError(
                                     "partitioned feature-tape incremental price scale history changed"
                                 )
-                        validated_scaled_rows += 1
-                    if validated_scaled_rows != len(history_validation_codes) * len(retained_sessions):
+                        validated_history_row_counts[code] += 1
+                    missing_history_codes = _missing_history_validation_codes(
+                        validated_history_row_counts
+                    )
+                    if missing_history_codes:
                         raise ValueError(
-                            "partitioned feature-tape incremental history coverage is incomplete"
+                            "partitioned feature-tape incremental history coverage is missing: "
+                            + ",".join(missing_history_codes)
                         )
                 prefix_drift_audits.append(
                     {
@@ -1305,6 +1317,10 @@ def increment_partitioned_shortterm_feature_tape(
                         "volume_pattern_drift_codes": sorted(
                             volume_pattern_drift_codes
                         ),
+                        "validated_history_row_counts": {
+                            code: validated_history_row_counts[code]
+                            for code in sorted(validated_history_row_counts)
+                        },
                     }
                 )
             latest_rs_count = sum(

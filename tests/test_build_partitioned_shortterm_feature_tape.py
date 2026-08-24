@@ -56,6 +56,13 @@ def test_corporate_action_history_rounding_is_proportional_and_hard_capped() -> 
     assert not matches(100_000.0, 100_005.1)
 
 
+def test_history_validation_accepts_variable_row_counts_but_not_zero() -> None:
+    missing = partitioned_builder_module._missing_history_validation_codes
+
+    assert missing({"001": 180, "002": 79}) == []
+    assert missing({"001": 180, "002": 0}) == ["002"]
+
+
 def _canonical_hash(value: object) -> str:
     return hashlib.sha256(
         json.dumps(
@@ -985,6 +992,8 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     assert rights_audit["corporate_action_prices_rebased"] is True
     assert audit["corporate_action_prices_rebased"] is True
     assert audit["point_in_time_score_rows_preserved"] is True
+    assert audit["validated_history_row_counts"][scaled_code] > 0
+    assert rights_audit["validated_history_row_counts"][rights_code] > 0
     assert partitioned_builder_module._is_allowed_volume_pattern_drift(
         {"vol_ratio", "quality_score", "total_score", "pattern_score"}
     )
