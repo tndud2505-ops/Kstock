@@ -8,11 +8,12 @@ LIVE_REQUIREMENT=""
 EXPECTED_TARGET_COMMIT=""
 ADOPT_DURABLE_BUY_BRAKE=0
 RESTAGE_OWNED_STAGE_BRAKES=0
+RESUME_OWNED_FULL_BRAKES=0
 ALLOW_DEGRADED_PUBLIC_SCHEDULER=0
 RECOVER_STOPPED_PRIVATE=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
-  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--allow-degraded-public-scheduler] [--recover-stopped-private]" >&2
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--resume-owned-full-brakes] [--allow-degraded-public-scheduler] [--recover-stopped-private]" >&2
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
@@ -33,6 +34,9 @@ for option in "${@:4}"; do
     --restage-owned-stage-brakes)
       RESTAGE_OWNED_STAGE_BRAKES=1
       ;;
+    --resume-owned-full-brakes)
+      RESUME_OWNED_FULL_BRAKES=1
+      ;;
     --allow-degraded-public-scheduler)
       ALLOW_DEGRADED_PUBLIC_SCHEDULER=1
       ;;
@@ -52,6 +56,13 @@ fi
 if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 \
   && ( "$MODE" != "stage-only" || "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ) ]]; then
   echo "Owned stage-brake restaging is stage-only and mutually exclusive with direct adoption." >&2
+  exit 2
+fi
+if [[ "$RESUME_OWNED_FULL_BRAKES" -eq 1 \
+  && ( "$MODE" != "full" \
+    || "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 \
+    || "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ) ]]; then
+  echo "Owned full-brake resume requires full mode and is mutually exclusive with other adoption paths." >&2
   exit 2
 fi
 if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 \
@@ -661,9 +672,114 @@ print(f"source_handoff=empty_stage_brake_upgraded evidence={sorted(evidence_matc
 PY
 }
 
+upgrade_empty_owned_full_brake_for_resume() {
+  python3 - \
+    "$PROJECT_ROOT/tmp" \
+    "$durable_brake" \
+    "$durable_adoption_marker" \
+    "$pause_path" \
+    "$deploy_pause_marker" \
+    "$target_commit" <<'PY'
+from datetime import datetime, timezone
+import os
+import re
+import stat
+import sys
+
+tmp_root, brake_path, marker_path, pause_path, deploy_path, target_commit = sys.argv[1:]
+deploy_pattern = re.compile(
+    rb"kstock-deploy-pause-v1:([0-9a-f]{40}):[0-9]{8}T[0-9]{6}Z\n?"
+)
+durable_pattern = re.compile(
+    rb"kstock-source-handoff-durable-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z\n?"
+)
+
+
+def owned_regular(path: str) -> os.stat_result:
+    observed = os.lstat(path)
+    if not stat.S_ISREG(observed.st_mode) or observed.st_uid != os.getuid():
+        raise SystemExit(f"refused: owned full-brake path is invalid: {path}")
+    return observed
+
+
+brake_stat = owned_regular(brake_path)
+owned_regular(pause_path)
+owned_regular(deploy_path)
+pause_bytes = open(pause_path, "rb").read()
+if pause_bytes != open(deploy_path, "rb").read():
+    raise SystemExit("refused: full deploy-brake provenance changed during resume")
+deploy_match = deploy_pattern.fullmatch(pause_bytes)
+if deploy_match is None:
+    raise SystemExit("refused: full deploy-brake token is invalid during resume")
+if brake_stat.st_size != 0:
+    raise SystemExit("refused: non-empty durable brake has no adoption evidence")
+
+evidence_matches = []
+for entry in os.scandir(tmp_root):
+    if not entry.name.startswith("source-handoff.") or not entry.is_dir(follow_symlinks=False):
+        continue
+    evidence_pause = os.path.join(entry.path, "pause-token")
+    evidence_target = os.path.join(entry.path, "target-commit")
+    try:
+        if (
+            open(evidence_pause, "rb").read() == pause_bytes
+            and open(evidence_target, "r", encoding="ascii").read().strip()
+            == deploy_match.group(1).decode("ascii")
+        ):
+            evidence_matches.append(entry.path)
+    except (FileNotFoundError, OSError, UnicodeError):
+        continue
+if not evidence_matches:
+    raise SystemExit("refused: exact empty full-brake handoff evidence is missing")
+
+stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+token = f"kstock-source-handoff-durable-v1:{target_commit}:{stamp}\n".encode("ascii")
+if durable_pattern.fullmatch(token) is None:
+    raise SystemExit("refused: generated durable adoption token is invalid")
+flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+if hasattr(os, "O_NOFOLLOW"):
+    flags |= os.O_NOFOLLOW
+descriptor = os.open(marker_path, flags, 0o600)
+try:
+    os.write(descriptor, token)
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+
+current_brake_stat = owned_regular(brake_path)
+if (
+    current_brake_stat.st_dev != brake_stat.st_dev
+    or current_brake_stat.st_ino != brake_stat.st_ino
+    or current_brake_stat.st_size != 0
+):
+    raise SystemExit("refused: empty full brake changed during provenance upgrade")
+temporary_path = os.path.join(tmp_root, f".durable-full-brake-upgrade.{os.getpid()}")
+temporary_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+if hasattr(os, "O_NOFOLLOW"):
+    temporary_flags |= os.O_NOFOLLOW
+descriptor = os.open(temporary_path, temporary_flags, 0o600)
+try:
+    os.write(descriptor, token)
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+os.replace(temporary_path, brake_path)
+if open(brake_path, "rb").read() != open(marker_path, "rb").read():
+    raise SystemExit("refused: full-brake adoption token did not persist")
+print(f"source_handoff=empty_full_brake_upgraded evidence={sorted(evidence_matches)[-1]}")
+PY
+}
+
 if [[ "$RESTAGE_OWNED_STAGE_BRAKES" -eq 1 ]]; then
   if [[ -f "$durable_brake" && ! -s "$durable_brake" ]]; then
     upgrade_empty_owned_stage_brake_for_restage
+  fi
+  restore_retired_durable_adoption_marker
+  ADOPT_DURABLE_BUY_BRAKE=1
+fi
+if [[ "$RESUME_OWNED_FULL_BRAKES" -eq 1 ]]; then
+  if [[ -f "$durable_brake" && ! -s "$durable_brake" ]]; then
+    upgrade_empty_owned_full_brake_for_resume
   fi
   restore_retired_durable_adoption_marker
   ADOPT_DURABLE_BUY_BRAKE=1

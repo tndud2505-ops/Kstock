@@ -414,6 +414,26 @@ raise SystemExit(0 if safe else 1)
 PY
 }
 
+authenticated_source_handoff_trading_scheduler_is_safe() {
+  local service="$1" container="$2" health="$3" attempt
+  [[ "$source_handoff_marker_owned" -eq 1 \
+    && "$service" == "trading-scheduler" \
+    && "$health" == "unhealthy" ]] || return 1
+  for attempt in 1 2; do
+    if timeout --kill-after=5s 60s docker exec -i "$container" \
+      python scripts/check_linux_pipeline_health.py \
+        --status-path /app/tmp/linux_trading_orchestrator.last.json \
+        --max-age-hours 96 \
+        --trading-api-base http://trading-api:8200 \
+        --scheduler-pause-path /app/tmp/linux_autotrade.paused \
+        --durable-buy-brake-path /app/tmp/live_new_buys.paused \
+      >/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 degraded_staged_trading_scheduler_is_safe() {
   local service="$1" container="$2" health="$3" trading_container
   [[ ( "$stage_only" -eq 1 || "$activate_staged" -eq 1 ) \
@@ -445,6 +465,7 @@ prebuild_runtime_health_is_acceptable() {
   local service="$1" container="$2" health="$3"
   [[ "$health" == "healthy" ]] \
     || degraded_public_scheduler_is_safe "$service" "$container" "$health" \
+    || authenticated_source_handoff_trading_scheduler_is_safe "$service" "$container" "$health" \
     || degraded_staged_trading_scheduler_is_safe "$service" "$container" "$health"
 }
 

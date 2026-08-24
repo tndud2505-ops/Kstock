@@ -293,6 +293,26 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             content,
         )
 
+    def test_source_handoff_rechecks_timeout_only_trading_scheduler_health(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        body = content.split(
+            "authenticated_source_handoff_trading_scheduler_is_safe() {", 1
+        )[1].split("\n}", 1)[0]
+
+        self.assertIn('"$source_handoff_marker_owned" -eq 1', body)
+        self.assertIn('service" == "trading-scheduler"', body)
+        self.assertIn('health" == "unhealthy"', body)
+        self.assertIn("for attempt in 1 2; do", body)
+        self.assertIn("timeout --kill-after=5s 60s docker exec -i", body)
+        self.assertIn("python scripts/check_linux_pipeline_health.py", body)
+        self.assertIn("--trading-api-base http://trading-api:8200", body)
+        self.assertIn(
+            'authenticated_source_handoff_trading_scheduler_is_safe "$service" "$container" "$health"',
+            content,
+        )
+
     @unittest.skipIf(os.name == "nt", "fault injection requires Bash")
     def test_image_tag_restore_fault_injection_keeps_recovery_marker(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

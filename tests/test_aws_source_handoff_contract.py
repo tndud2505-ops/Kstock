@@ -315,6 +315,35 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertLess(restore, rewrite)
         self.assertNotIn("rm -f -- \"$durable_brake\"", content[:rewrite])
 
+    def test_full_handoff_can_resume_only_exact_owned_failure_brakes(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("--resume-owned-full-brakes", content)
+        self.assertIn("RESUME_OWNED_FULL_BRAKES=1", content)
+        self.assertIn(
+            "Owned full-brake resume requires full mode and is mutually exclusive",
+            content,
+        )
+        self.assertIn("upgrade_empty_owned_full_brake_for_resume", content)
+        self.assertIn("kstock-deploy-pause-v1:", content)
+        self.assertIn("full deploy-brake provenance changed during resume", content)
+        self.assertIn("exact empty full-brake handoff evidence is missing", content)
+        self.assertIn("empty full brake changed during provenance upgrade", content)
+        self.assertIn("source_handoff=empty_full_brake_upgraded", content)
+        resume_block = content.split(
+            'if [[ "$RESUME_OWNED_FULL_BRAKES" -eq 1 ]]; then', 2
+        )[-1]
+        upgrade = resume_block.index("upgrade_empty_owned_full_brake_for_resume")
+        restore = resume_block.index("restore_retired_durable_adoption_marker")
+        adoption = resume_block.index("ADOPT_DURABLE_BUY_BRAKE=1")
+        rewrite = content.index("rewrite-env-commit")
+        self.assertLess(upgrade, restore)
+        self.assertLess(restore, adoption)
+        self.assertLess(adoption, rewrite)
+        self.assertNotIn("rm -f -- \"$durable_brake\"", content[:rewrite])
+
     def test_handoff_can_execute_from_pinned_descriptors(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
