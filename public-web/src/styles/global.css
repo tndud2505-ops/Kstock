@@ -15493,3 +15493,264 @@ a.anomaly-hub-stock-link:hover strong {
     font-size: 1.2rem;
   }
 }
+
+/* Final simulation controls: fixed TOP 5, explicit date/symbol run, compact metrics. */
+.simulation-v2-inline-fields {
+  grid-template-columns: minmax(13rem, 1.2fr) minmax(19rem, 1.35fr) minmax(10rem, 0.75fr) auto;
+  align-items: end;
+}
+
+.simulation-v2-symbol-filter {
+  position: relative;
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.simulation-v2-symbol-filter > span {
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
+.simulation-v2-symbol-filter details {
+  position: relative;
+  min-width: 0;
+}
+
+.simulation-v2-symbol-filter summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.65rem;
+  padding: 0.55rem 2.2rem 0.55rem 0.75rem;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 5px;
+  background: #fff;
+  color: #0f172a;
+  cursor: pointer;
+  font-size: 0.86rem;
+  list-style: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.simulation-v2-symbol-filter summary::-webkit-details-marker {
+  display: none;
+}
+
+.simulation-v2-symbol-filter summary::after {
+  position: absolute;
+  right: 0.8rem;
+  color: #64748b;
+  content: "⌄";
+}
+
+.simulation-v2-symbol-filter summary[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.simulation-v2-symbol-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  display: grid;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: 26rem;
+  padding: 0.7rem;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: #fff;
+  box-shadow: 0 0.75rem 1.8rem rgba(15, 23, 42, 0.12);
+}
+
+.simulation-v2-symbol-search input {
+  width: 100%;
+  min-height: 2.5rem;
+  border-radius: 3px;
+}
+
+.simulation-v2-symbol-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.15rem 0.45rem;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.92);
+  color: #64748b;
+  font-size: 0.76rem;
+}
+
+.simulation-v2-symbol-menu-head button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #0f5ea8;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.simulation-v2-symbol-options {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.simulation-v2-symbol-options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.55rem;
+  align-items: center;
+  min-height: 2.45rem;
+  padding: 0.35rem 0.15rem;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.72);
+  cursor: pointer;
+}
+
+.simulation-v2-symbol-options input {
+  min-height: auto;
+  margin: 0;
+  padding: 0;
+}
+
+.simulation-v2-symbol-options span {
+  min-width: 0;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.simulation-v2-symbol-options small,
+.simulation-v2-symbol-menu > p {
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.simulation-v2-symbol-menu > p {
+  margin: 0;
+  padding: 0.6rem 0.15rem 0.1rem;
+}
+
+.simulation-v2-run-button {
+  min-height: 2.65rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid #111827;
+  border-radius: 4px;
+  background: #111827;
+  color: #fff;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.simulation-v2-run-button:disabled {
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.simulation-v2-board {
+  grid-template-columns: minmax(11.5rem, 0.24fr) minmax(0, 1fr);
+  gap: clamp(1.25rem, 2.5vw, 2.25rem);
+  align-items: stretch;
+}
+
+.simulation-v2-performance-summary {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.simulation-v2-performance-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.simulation-v2-performance-grid > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.simulation-v2-performance-grid dd {
+  margin: 0;
+  font-size: 0.96rem;
+  letter-spacing: 0;
+}
+
+/* Public stock detail: one collapsed evidence surface, no duplicate chart summary rail. */
+.stock-detail-public-page .stock-detail-panel .chart-stats {
+  display: none;
+}
+
+.stock-detail-public-evidence {
+  margin: 0.75rem 0 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.stock-detail-public-evidence > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.stock-detail-public-evidence > summary::-webkit-details-marker {
+  display: none;
+}
+
+.stock-detail-public-evidence > summary::after {
+  flex: 0 0 auto;
+  margin-left: 0.35rem;
+  color: var(--muted);
+  content: "＋";
+}
+
+.stock-detail-public-evidence[open] > summary::after {
+  content: "−";
+}
+
+.stock-detail-public-evidence > .stock-detail-calculation-list {
+  border-top: 1px solid var(--line);
+}
+
+.stock-detail-public-evidence .stock-detail-reason-list {
+  margin: 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 900px) {
+  .simulation-v2-inline-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  }
+
+  .simulation-v2-board {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .simulation-v2-symbol-menu {
+    position: static;
+    width: 100%;
+    margin-top: 0.35rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .simulation-v2-inline-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .simulation-v2-date-range > div {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+}

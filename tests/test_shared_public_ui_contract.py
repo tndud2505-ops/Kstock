@@ -185,6 +185,31 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, operator_global_css)
         self.assertIn(".simulation-v2-range-pill", operator_global_css)
 
+    def test_public_simulation_supports_client_side_symbol_selection(self) -> None:
+        simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        simulation_engine = (PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationEngine.ts").read_text(encoding="utf-8")
+
+        self.assertIn("function SymbolSelector", simulation_page)
+        self.assertIn("symbol_codes: selectedSymbolCodes.length", simulation_page)
+        self.assertIn("top_n: DEFAULT_TOP_N", simulation_page)
+        self.assertIn("symbol_codes: symbolCodes", simulation_engine)
+        self.assertIn("symbol_options: symbolOptions", simulation_engine)
+        self.assertNotIn("TOP N", simulation_page)
+
+    def test_public_stock_detail_merges_and_collapses_public_evidence(self) -> None:
+        workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
+        public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for token in (
+            "stock-detail-public-evidence",
+            "선정·계산 근거",
+            'title="추가 선정 근거"',
+            "isInternalScoreReason",
+            "!publicControls && publicReasons.length",
+        ):
+            self.assertIn(token, workspace)
+        self.assertIn(".stock-detail-public-page .stock-detail-panel .chart-stats", public_css)
+
     def test_simulation_score_weights_are_direct_only_and_use_the_rs_panel_rhythm(self) -> None:
         public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
         operator_simulation_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx").read_text(encoding="utf-8")

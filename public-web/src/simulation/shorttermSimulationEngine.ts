@@ -144,6 +144,15 @@ function normalizeDate(value: string | undefined) {
   return /^\d{8}$/.test(normalized) ? normalized : "";
 }
 
+function normalizeSymbolCodes(values: string[] | undefined) {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(
+    values
+      .map((value) => String(value || "").trim())
+      .filter((value) => /^\d{6}$/.test(value)),
+  )].sort();
+}
+
 function normalizePreset(value: PublicUserScorePreset | undefined): PublicUserScorePreset {
   const normalized = String(value || "default").trim().toLowerCase();
   return normalized in SCORE_PRESET_WEIGHTS || normalized === "custom"
@@ -511,11 +520,16 @@ function summarizeModel(trades: CompletedTrade[], dates: string[], rowsByCode: M
 export function summarizeShorttermSimulationBase(base: PublicShorttermSimulationBase, query: PublicSimulationQuery = {}): PublicShorttermSimulationSummary {
   const window = normalizeWindow(query.window);
   const industry = String(query.industry || "all").trim() || "all";
+  const symbolCodes = normalizeSymbolCodes(query.symbol_codes);
+  const symbolCodeSet = new Set(symbolCodes);
   const topN = normalizeTopN(query.top_n);
   const minScore = normalizeMinScore(query.min_total_score);
   const config = resolveScoreConfig(query);
   const metaByCode = new Map(base.symbol_meta.map((item) => [item.code, item]));
-  const replays = base.replays.map((replay) => ({ ...replay, rows: replay.rows.slice(-WINDOW_BARS[window]) })).filter((replay) => replay.rows.length);
+  const replays = base.replays
+    .filter((replay) => symbolCodeSet.size === 0 || symbolCodeSet.has(replay.code))
+    .map((replay) => ({ ...replay, rows: replay.rows.slice(-WINDOW_BARS[window]) }))
+    .filter((replay) => replay.rows.length);
   const datesBeforeRange = allDates(replays);
   const [startDate, endDate] = resolveRange(datesBeforeRange, window, query.start_date, query.end_date);
   const scoped = replays.map((replay) => ({ ...replay, rows: replay.rows.filter((row) => row.date >= startDate && row.date <= endDate) })).filter((replay) => replay.rows.length);
@@ -550,9 +564,12 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
   for (const item of [...metaByCode.values()].sort((a, b) => a.group_key.localeCompare(b.group_key) || a.code.localeCompare(b.code))) {
     if (item.group_key && !seen.has(item.group_key)) { seen.add(item.group_key); industryOptions.push({ key: item.group_key, label: item.group_key }); }
   }
+  const symbolOptions = [...metaByCode.values()]
+    .sort((left, right) => left.name.localeCompare(right.name, "ko") || left.code.localeCompare(right.code))
+    .map((item) => ({ key: item.code, label: item.name }));
   return {
     filters: {
-      window, industry, top_n: topN, min_total_score: minScore,
+      window, industry, symbol_codes: symbolCodes, top_n: topN, min_total_score: minScore,
       start_date: startDate, end_date: endDate,
       available_start_date: datesBeforeRange[0] || "",
       available_end_date: datesBeforeRange.length ? datesBeforeRange[datesBeforeRange.length - 1] : "",
@@ -564,6 +581,7 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
       ) as PublicRsScoreParameters,
       anomaly_risk_weights: { max_penalty: anomalyProfile.maxPenalty }, anomaly_score_parameters: anomalyScoreParameters,
       window_options: Object.entries(WINDOW_LABELS).map(([key, label]) => ({ key, label })), industry_options: industryOptions,
+      symbol_options: symbolOptions,
       top_n_min: TOP_N_MIN, top_n_max: TOP_N_MAX, min_total_score_min: MIN_SCORE_MIN, min_total_score_max: MIN_SCORE_MAX,
     },
     coverage: {

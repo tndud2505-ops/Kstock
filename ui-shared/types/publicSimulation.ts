@@ -72,6 +72,7 @@ export type PublicShorttermSimulationSummary = {
   filters: {
     window: string;
     industry: string;
+    symbol_codes?: string[];
     top_n: number;
     min_total_score: number;
     start_date: string;
@@ -87,6 +88,7 @@ export type PublicShorttermSimulationSummary = {
     anomaly_score_parameters: PublicAnomalyScoreParameters;
     window_options: PublicSimulationOption[];
     industry_options: PublicSimulationOption[];
+    symbol_options?: PublicSimulationOption[];
     top_n_min: number;
     top_n_max: number;
     min_total_score_min: number;
@@ -196,6 +198,7 @@ export type PublicCandidateWeightPolicy = {
 export type PublicSimulationQuery = {
   window?: string;
   industry?: string;
+  symbol_codes?: string[];
   top_n?: number;
   min_total_score?: number;
   start_date?: string;
