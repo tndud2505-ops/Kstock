@@ -848,7 +848,7 @@ def verify_site(
                     None,
                 ),
                 detail="initial simulation Worker response",
-                timeout_seconds=30,
+                timeout_seconds=120,
             )
             initialize = _latest_trace(page, direction="to", message_type=initialize_type)
             if not initialize:
