@@ -15655,6 +15655,14 @@ a.anomaly-hub-stock-link:hover strong {
   color: #64748b;
 }
 
+.simulation-v2-calculation-status {
+  margin: 0;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 0.8rem;
+}
+
 .simulation-v2-board {
   grid-template-columns: minmax(11.5rem, 0.24fr) minmax(0, 1fr);
   gap: clamp(1.25rem, 2.5vw, 2.25rem);

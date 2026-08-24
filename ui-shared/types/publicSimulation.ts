@@ -3,6 +3,7 @@ import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScore
 export type PublicSimulationOption = {
   key: string;
   label: string;
+  group_key?: string;
 };
 
 export type PublicSimulationEquityPoint = {

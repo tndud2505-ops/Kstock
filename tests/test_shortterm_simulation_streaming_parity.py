@@ -521,6 +521,10 @@ def test_streaming_summary_matches_oracle_for_every_window_and_partition(
         **queries[-1],
         "symbol_codes": [str(base["symbol_meta"][0]["code"])],
     })
+    queries.append({
+        **queries[-2],
+        "industry": "group-b",
+    })
     streams = [_stream_fixture(base, size) for size in (1, 7, 13, 21)]
 
     result = _run_node(compiled_engines, base=base, streams=streams, queries=queries)
@@ -531,6 +535,7 @@ def test_streaming_summary_matches_oracle_for_every_window_and_partition(
         )
     assert all(partition_result == result["observed"][0] for partition_result in result["observed"])
     assert all(read_count > 0 for read_count in result["reads"])
+    assert result["oracle"][-1]["coverage"]["simulated_symbols"] == 2
 
 
 def test_partitioned_provider_merges_global_universe_before_one_portfolio(

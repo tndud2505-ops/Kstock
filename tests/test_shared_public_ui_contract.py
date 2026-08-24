@@ -194,6 +194,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("top_n: DEFAULT_TOP_N", simulation_page)
         self.assertIn("symbol_codes: symbolCodes", simulation_engine)
         self.assertIn("symbol_options: symbolOptions", simulation_engine)
+        self.assertIn("group_key: item.group_key", simulation_engine)
+        self.assertIn("scopedSymbolOptions", simulation_page)
+        self.assertIn("changeDraftIndustry", simulation_page)
+        self.assertIn('filtersBusy ? "계산 중" : filtersDirty ? "실행" : "적용됨"', simulation_page)
         self.assertNotIn("TOP N", simulation_page)
 
     def test_public_stock_detail_merges_and_collapses_public_evidence(self) -> None:

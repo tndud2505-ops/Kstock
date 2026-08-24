@@ -527,7 +527,13 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
   const config = resolveScoreConfig(query);
   const metaByCode = new Map(base.symbol_meta.map((item) => [item.code, item]));
   const replays = base.replays
-    .filter((replay) => symbolCodeSet.size === 0 || symbolCodeSet.has(replay.code))
+    .filter((replay) => {
+      const meta = metaByCode.get(replay.code);
+      return (
+        (symbolCodeSet.size === 0 || symbolCodeSet.has(replay.code))
+        && (industry === "all" || meta?.group_key === industry)
+      );
+    })
     .map((replay) => ({ ...replay, rows: replay.rows.slice(-WINDOW_BARS[window]) }))
     .filter((replay) => replay.rows.length);
   const datesBeforeRange = allDates(replays);
@@ -566,7 +572,7 @@ export function summarizeShorttermSimulationBase(base: PublicShorttermSimulation
   }
   const symbolOptions = [...metaByCode.values()]
     .sort((left, right) => left.name.localeCompare(right.name, "ko") || left.code.localeCompare(right.code))
-    .map((item) => ({ key: item.code, label: item.name }));
+    .map((item) => ({ key: item.code, label: item.name, group_key: item.group_key }));
   return {
     filters: {
       window, industry, symbol_codes: symbolCodes, top_n: topN, min_total_score: minScore,

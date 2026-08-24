@@ -807,7 +807,10 @@ export async function summarizeShorttermSimulationStream(
       if (!windowSet.has(session)) continue;
       await checkpoint(hooks);
       const items = rowsForSession(block, session).filter(
-        (item) => symbolCodeSet.size === 0 || symbolCodeSet.has(item.code),
+        (item) => (
+          (symbolCodeSet.size === 0 || symbolCodeSet.has(item.code))
+          && (industry === "all" || metaByCode.get(item.code)?.group_key === industry)
+        ),
       );
       for (const item of items) {
         simulatedCodes.add(item.code);
@@ -893,7 +896,7 @@ export async function summarizeShorttermSimulationStream(
   }
   const symbolOptions = [...metaByCode.values()]
     .sort((left, right) => left.name.localeCompare(right.name, "ko") || left.code.localeCompare(right.code))
-    .map((item) => ({ key: item.code, label: item.name }));
+    .map((item) => ({ key: item.code, label: item.name, group_key: item.group_key }));
 
   return {
     filters: {

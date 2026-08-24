@@ -11,6 +11,7 @@ import type {
   PublicSimulationTradeRow,
 } from "@shared/types/publicSimulation";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
+import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   anomalySimulationRiskWeights,
@@ -190,11 +191,13 @@ function EquityCurve({
 function SymbolSelector({
   options,
   selectedCodes,
+  scopeLabel,
   disabled,
   onChange,
 }: {
   options: PublicSimulationOption[];
   selectedCodes: string[];
+  scopeLabel: string;
   disabled: boolean;
   onChange: (codes: string[]) => void;
 }) {
@@ -213,8 +216,9 @@ function SymbolSelector({
       : options;
     return matches.slice(0, 80);
   }, [options, search]);
+  const allScopeLabel = scopeLabel === "전체 종목" ? scopeLabel : `${scopeLabel} 전체`;
   const summary = selectedCodes.length === 0
-    ? "전체 종목"
+    ? allScopeLabel
     : selectedCodes.length === 1
       ? `${nameByCode.get(selectedCodes[0]) || selectedCodes[0]} ${selectedCodes[0]}`
       : `${nameByCode.get(selectedCodes[0]) || selectedCodes[0]} 외 ${formatInteger(selectedCodes.length - 1)}종목`;
@@ -246,8 +250,8 @@ function SymbolSelector({
             />
           </label>
           <div className="simulation-v2-symbol-menu-head">
-            <span>{selectedCodes.length ? `${formatInteger(selectedCodes.length)}종목 선택` : "전체 종목 적용"}</span>
-            <button type="button" onClick={() => onChange([])}>전체 종목</button>
+            <span>{selectedCodes.length ? `${formatInteger(selectedCodes.length)}종목 선택` : `${allScopeLabel} · ${formatInteger(options.length)}종목 자동 적용`}</span>
+            <button type="button" onClick={() => onChange([])}>{allScopeLabel}</button>
           </div>
           <div className="simulation-v2-symbol-options" role="group" aria-label="시뮬레이션 종목 선택">
             {filteredOptions.map((option) => (
@@ -264,7 +268,7 @@ function SymbolSelector({
           </div>
           {filteredOptions.length === 0 ? <p>검색 결과가 없습니다.</p> : null}
           {!search.trim() && options.length > filteredOptions.length ? (
-            <p>종목명이나 코드를 입력하면 전체 종목에서 찾습니다.</p>
+            <p>{`${scopeLabel} 종목에서 검색합니다.`}</p>
           ) : null}
         </div>
       </details>
@@ -647,6 +651,15 @@ export function SimulationPage() {
   );
   const industryOptions = data?.filters.industry_options ?? [{ key: "all", label: "전체 산업군" }];
   const symbolOptions = data?.filters.symbol_options ?? [];
+  const draftIndustryLabel = draftIndustry === "all"
+    ? "전체 종목"
+    : formatPublicIndustryLabel(
+      industryOptions.find((option) => option.key === draftIndustry)?.label || draftIndustry,
+    );
+  const symbolOptionsHaveGroups = symbolOptions.some((option) => Boolean(option.group_key));
+  const scopedSymbolOptions = draftIndustry === "all" || !symbolOptionsHaveGroups
+    ? symbolOptions
+    : symbolOptions.filter((option) => option.group_key === draftIndustry);
   const dateOptions = data?.filters.date_options ?? [];
   const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";
   const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";
@@ -761,6 +774,11 @@ export function SimulationPage() {
     setEndDate(draftResolvedEndDate);
   }
 
+  function changeDraftIndustry(nextIndustry: string) {
+    setDraftIndustry(nextIndustry);
+    setDraftSymbolCodes([]);
+  }
+
   return (
     <div className="page-grid">
       <PageMeta
@@ -772,7 +790,7 @@ export function SimulationPage() {
           <h1>시뮬레이션</h1>
           {snapshotSummary ? (
             <p className="simulation-v2-title-meta workspace-context-stamp">
-              {`${snapshotSummary} · ${selectedSymbolCodes.length ? `선택 ${formatInteger(selectedSymbolCodes.length)}종목` : industry === "all" ? "전체 산업군" : "선택 산업군"}`}
+              {`${snapshotSummary} · ${selectedSymbolCodes.length ? `선택 ${formatInteger(selectedSymbolCodes.length)}종목` : industry === "all" ? "전체 산업군" : formatPublicIndustryLabel(industry)}`}
             </p>
           ) : null}
           <p className="simulation-v2-title-meta simulation-v2-boundary">
@@ -792,9 +810,10 @@ export function SimulationPage() {
             <div className="simulation-v2-control-layout">
               <div className="simulation-v2-inline-fields">
                 <SymbolSelector
-                  options={symbolOptions}
+                  options={scopedSymbolOptions}
                   selectedCodes={draftSymbolCodes}
-                  disabled={controlsDisabled || symbolOptions.length === 0}
+                  scopeLabel={draftIndustryLabel}
+                  disabled={controlsDisabled || scopedSymbolOptions.length === 0}
                   onChange={setDraftSymbolCodes}
                 />
 
@@ -827,10 +846,10 @@ export function SimulationPage() {
 
                 <label>
                   <span>산업군</span>
-                  <select value={draftIndustry} disabled={controlsDisabled} onChange={(event) => setDraftIndustry(event.target.value)}>
+                  <select value={draftIndustry} disabled={controlsDisabled} onChange={(event) => changeDraftIndustry(event.target.value)}>
                     {industryOptions.map((option) => (
                       <option key={option.key} value={option.key}>
-                        {option.label}
+                        {option.key === "all" ? option.label : formatPublicIndustryLabel(option.label || option.key)}
                       </option>
                     ))}
                   </select>
@@ -843,7 +862,7 @@ export function SimulationPage() {
                   aria-busy={filtersBusy || undefined}
                   onClick={applySimulationFilters}
                 >
-                  실행
+                  {filtersBusy ? "계산 중" : filtersDirty ? "실행" : "적용됨"}
                 </button>
               </div>
             </div>
@@ -852,6 +871,11 @@ export function SimulationPage() {
           {isStaticFallback ? (
             <p className="simulation-v2-static-notice" role="status">
               현재 배포본은 저장된 결과만 표시합니다. 새 검증 번들이 배포되면 종목·산업군·기간·점수 설정을 다시 계산할 수 있습니다.
+            </p>
+          ) : null}
+          {filtersBusy ? (
+            <p className="simulation-v2-calculation-status" role="status" aria-live="polite">
+              {data ? "선택한 조건으로 다시 계산 중입니다." : "시뮬레이션 데이터를 불러오는 중입니다."}
             </p>
           ) : null}
           {staticReplayQuery.isFetching || summaryQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
