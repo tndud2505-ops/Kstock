@@ -115,6 +115,7 @@ _ALLOWED_CORPORATE_ACTION_PRICE_SCALES = (
 _CORPORATE_ACTION_SCALE_MATCH_REL_TOL = 5e-4
 _CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL = 1.5e-4
 _CORPORATE_ACTION_ROUNDED_PRICE_ABS_TOL = 1.0
+_OPERATOR_CONFIRMED_SCALE_MATCH_REL_TOL = 1e-6
 _ANOMALY_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
@@ -863,6 +864,7 @@ def increment_partitioned_shortterm_feature_tape(
     new_session: str,
     snapshot_scanned_at: str,
     confirmed_unsealed_previous_set_id: str | None = None,
+    confirmed_price_scales: Mapping[str, float] | None = None,
     allow_later_cache_sessions: bool = False,
     partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
@@ -875,6 +877,24 @@ def increment_partitioned_shortterm_feature_tape(
     )
     shadow = verify_shadow_universe(shadow_payload)
     codes = _validated_codes(shadow.get("codes") or [])
+    operator_confirmed_price_scales: dict[str, float] = {}
+    for raw_code, raw_factor in dict(confirmed_price_scales or {}).items():
+        code = str(raw_code).strip()
+        try:
+            factor = float(raw_factor)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "partitioned feature-tape price-scale confirmation is invalid"
+            ) from exc
+        if (
+            code not in codes
+            or not math.isfinite(factor)
+            or factor <= 0.0
+            or math.isclose(factor, 1.0)
+        ):
+            raise ValueError("partitioned feature-tape price-scale confirmation is invalid")
+        operator_confirmed_price_scales[code] = factor
+    used_operator_confirmations: dict[str, float] = {}
     rows = shadow.get("rows")
     if (
         shadow.get("research_only") is not True
@@ -1178,10 +1198,24 @@ def increment_partitioned_shortterm_feature_tape(
                         None,
                     )
                     if canonical_factor is None:
-                        raise ValueError(
-                            "partitioned feature-tape incremental price scale is not allowed: "
-                            f"code={code} factor={factor:.8f}"
-                        )
+                        confirmed_factor = operator_confirmed_price_scales.get(code)
+                        if confirmed_factor is None:
+                            raise ValueError(
+                                "partitioned feature-tape incremental price scale is not allowed: "
+                                f"code={code} factor={factor:.8f}"
+                            )
+                        if not math.isclose(
+                            factor,
+                            confirmed_factor,
+                            rel_tol=_OPERATOR_CONFIRMED_SCALE_MATCH_REL_TOL,
+                            abs_tol=1e-8,
+                        ):
+                            raise ValueError(
+                                "partitioned feature-tape price-scale confirmation does not match: "
+                                f"code={code} confirmed={confirmed_factor:.12g} "
+                                f"observed={factor:.12g}"
+                            )
+                        used_operator_confirmations[code] = confirmed_factor
                     if not _is_allowed_corporate_action_boundary_drift(changed_fields):
                         raise ValueError(
                             "partitioned feature-tape incremental scaled boundary changed: "
@@ -1249,6 +1283,11 @@ def increment_partitioned_shortterm_feature_tape(
                         "corporate_action_price_scales": {
                             code: price_scales[code] for code in sorted(price_scales)
                         },
+                        "operator_confirmed_price_scales": {
+                            code: used_operator_confirmations[code]
+                            for code in sorted(price_scales)
+                            if code in used_operator_confirmations
+                        },
                         "volume_pattern_drift_codes": sorted(
                             volume_pattern_drift_codes
                         ),
@@ -1283,8 +1322,10 @@ def increment_partitioned_shortterm_feature_tape(
                     "snapshot_scanned_at": snapshot_scanned_at,
                 }
             )
+            previous_identity = dict(previous_manifest["base_identity"])
+            previous_identity.pop("canonical_payload_sha256", None)
             identity = {
-                **dict(previous_manifest["base_identity"]),
+                **previous_identity,
                 "base_id": base_id,
                 "snapshot_scanned_at": snapshot_scanned_at,
                 "source_identity_kind": "streaming_feature_source_v1",
@@ -1367,6 +1408,10 @@ def increment_partitioned_shortterm_feature_tape(
         profile = dict(selected_profile)
         if not str(profile.get("profile_id") or ""):
             raise ValueError("partitioned feature-tape selected profile is invalid")
+        if set(used_operator_confirmations) != set(operator_confirmed_price_scales):
+            raise ValueError(
+                "partitioned feature-tape price-scale confirmation was not used"
+            )
         receipt: dict[str, Any] = {
             "schema_version": INCREMENTAL_RECEIPT_SCHEMA_VERSION,
             "authority_contract": "research_only_runtime_disconnected",
@@ -1392,6 +1437,10 @@ def increment_partitioned_shortterm_feature_tape(
             "daily_cache_as_of": new_session,
             "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
             "daily_prefix_drift_audits": prefix_drift_audits,
+            "operator_confirmed_price_scales": {
+                code: operator_confirmed_price_scales[code]
+                for code in sorted(operator_confirmed_price_scales)
+            },
             "set_id": set_manifest["set_id"],
             "set_manifest_sha256": _sha256((staging / "manifest.json").read_bytes()),
             "child_tape_ids": [manifest["tape_id"] for manifest in child_manifests],

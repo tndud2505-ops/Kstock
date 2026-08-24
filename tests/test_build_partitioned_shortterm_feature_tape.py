@@ -18,6 +18,7 @@ from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
     read_feature_tape_set_manifest,
 )
+from domains.recommendation.shortterm_feature_tape import read_feature_tape_manifest
 from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
 from domains.universe.active_universe import (
@@ -344,6 +345,18 @@ def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
 def test_incremental_catchup_is_bounded_and_requires_identical_calendars(
     tmp_path: Path,
 ) -> None:
+    assert live_tape_module._parse_price_scale_confirmation_args(
+        ["210120=2.1408602150537632"]
+    ) == {"210120": 2.1408602150537632}
+    for invalid in (
+        ["210120"],
+        ["210120=2", "210120=2.1"],
+        ["ABC120=2.1"],
+        ["210120=nan"],
+    ):
+        with pytest.raises(ValueError):
+            live_tape_module._parse_price_scale_confirmation_args(invalid)
+
     daily_root = tmp_path / "daily"
     daily_root.mkdir()
     pd.DataFrame(
@@ -1009,11 +1022,12 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
         ):
             assert after[field] == before[field]
 
-    # A uniform but unknown scale still fails closed until it is explicitly
-    # added to the reviewed corporate-action contract.
+    # A uniform but noncanonical consolidation scale still fails closed unless
+    # the operator confirms that exact code/factor for this incremental repair.
+    confirmed_factor = 2.1408602150537632
     scaled_frame = pd.read_pickle(scaled_path)
     for field in ("open", "high", "low", "close"):
-        scaled_frame[field] = scaled_frame[field].astype(float) * 3.0
+        scaled_frame[field] = scaled_frame[field].astype(float) * confirmed_factor
     scaled_frame.to_pickle(scaled_path)
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260812")
@@ -1025,6 +1039,95 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
             public_data_root=root / "public",
             descriptor_path=descriptor_path,
             partition_limit=2,
+        )
+    with pytest.raises(ValueError, match="confirmation does not match"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=root / "releases",
+            public_data_root=root / "public",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            confirmed_price_scales={scaled_code: 2.0},
+        )
+    confirmed = prepare_live_partitioned_feature_tape(
+        active_universe_path=active_root / "current.json",
+        daily_cache_root=daily_root,
+        release_root=root / "releases",
+        public_data_root=root / "public",
+        descriptor_path=descriptor_path,
+        partition_limit=2,
+        confirmed_price_scales={scaled_code: confirmed_factor},
+    )
+    confirmed_receipt = json.loads(
+        (Path(confirmed["tape_root"]) / RECEIPT_FILENAME).read_text(encoding="utf-8")
+    )
+    assert confirmed_receipt["operator_confirmed_price_scales"] == {
+        scaled_code: confirmed_factor
+    }
+    confirmed_audit = next(
+        item
+        for item in confirmed_receipt["daily_prefix_drift_audits"]
+        if scaled_code in item["corporate_action_price_scales"]
+    )
+    assert confirmed_audit["operator_confirmed_price_scales"] == {
+        scaled_code: confirmed_factor
+    }
+    assert confirmed_audit["corporate_action_price_scales"][scaled_code] == pytest.approx(
+        confirmed_factor,
+        rel=1e-6,
+    )
+    partition_index = int(confirmed_audit["partition_index"])
+    previous_set_manifest = read_feature_tape_set_manifest(
+        Path(rebased["tape_root"]) / "manifest.json"
+    )
+    confirmed_set_manifest = read_feature_tape_set_manifest(
+        Path(confirmed["tape_root"]) / "manifest.json"
+    )
+    previous_partition = next(
+        partition
+        for partition in previous_set_manifest["partitions"]
+        if scaled_code
+        in read_feature_tape_manifest(
+            Path(rebased["tape_root"]) / partition["path"]
+        )["codes"]
+    )
+    confirmed_partition = next(
+        partition
+        for partition in confirmed_set_manifest["partitions"]
+        if scaled_code
+        in read_feature_tape_manifest(
+            Path(confirmed["tape_root"]) / partition["path"]
+        )["codes"]
+    )
+    confirmed_child = read_feature_tape_manifest(
+        Path(confirmed["tape_root"]) / confirmed_partition["path"]
+    )
+    expected_source_identity = _canonical_hash(
+        {
+            "contract": "partitioned-feature-incremental-source-v1",
+            "previous_tape_id": previous_partition["tape_id"],
+            "previous_session": confirmed_receipt["previous_session"],
+            "new_session": confirmed_receipt["daily_cache_as_of"],
+            "daily_prefix_fingerprint": confirmed_receipt[
+                "daily_partition_prefix_fingerprints"
+            ][partition_index],
+            "prefix_drift_audit": confirmed_audit,
+        }
+    )
+    assert (
+        confirmed_child["base_identity"]["source_identity_sha256"]
+        == expected_source_identity
+    )
+    with pytest.raises(ValueError, match="confirmation was not used"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=root / "releases",
+            public_data_root=root / "public",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+            confirmed_price_scales={scaled_code: confirmed_factor},
         )
 
 

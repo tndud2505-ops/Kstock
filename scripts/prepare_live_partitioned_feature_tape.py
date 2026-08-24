@@ -4,13 +4,14 @@ import argparse
 from datetime import date, datetime
 import hashlib
 import json
+import math
 import os
 import shutil
 import stat
 import sys
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import pandas as pd
 
@@ -63,6 +64,40 @@ BUILD_POLICIES = (
     BUILD_POLICY_REBASE,
 )
 MAX_INCREMENTAL_CATCHUP_SESSIONS = 5
+
+
+def _normalize_price_scale_confirmations(
+    values: Mapping[str, Any] | None,
+) -> dict[str, float]:
+    normalized: dict[str, float] = {}
+    for raw_code, raw_factor in dict(values or {}).items():
+        code = str(raw_code).strip()
+        try:
+            factor = float(raw_factor)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("live feature-tape price-scale confirmation is invalid") from exc
+        if (
+            len(code) != 6
+            or not code.isdigit()
+            or not math.isfinite(factor)
+            or factor <= 0.0
+            or math.isclose(factor, 1.0)
+        ):
+            raise ValueError("live feature-tape price-scale confirmation is invalid")
+        normalized[code] = factor
+    return normalized
+
+
+def _parse_price_scale_confirmation_args(values: list[str]) -> dict[str, float]:
+    parsed: dict[str, Any] = {}
+    for value in values:
+        code, separator, factor = str(value or "").strip().partition("=")
+        if not separator or code in parsed:
+            raise ValueError(
+                "--confirm-price-scale must use a unique six-digit CODE=FACTOR"
+            )
+        parsed[code] = factor
+    return _normalize_price_scale_confirmations(parsed)
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -399,6 +434,7 @@ def prepare_live_partitioned_feature_tape(
     confirmed_active_universe_artifact_id: str | None = None,
     confirmed_expensive_full_build: bool = False,
     confirmed_unsealed_previous_set_id: str | None = None,
+    confirmed_price_scales: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     active = load_active_universe(active_universe_path)
     source_shadow_path = resolve_active_source_shadow_path(
@@ -426,6 +462,13 @@ def prepare_live_partitioned_feature_tape(
     safe_policy = str(build_policy or "").strip()
     if safe_policy not in BUILD_POLICIES:
         raise ValueError("live feature-tape build policy is invalid")
+    price_scale_confirmations = _normalize_price_scale_confirmations(
+        confirmed_price_scales
+    )
+    if price_scale_confirmations and safe_policy != BUILD_POLICY_INCREMENTAL:
+        raise ValueError(
+            "price-scale confirmation is allowed only for incremental preparation"
+        )
     incremented = False
     incremented_sessions: list[str] = []
     source_seal_adopted = False
@@ -515,6 +558,8 @@ def prepare_live_partitioned_feature_tape(
             expected_session=expected_session,
         )
         if tape_root is not None:
+            if price_scale_confirmations:
+                raise ValueError("live feature-tape price-scale confirmation was not used")
             built = False
         elif safe_policy == BUILD_POLICY_REUSE_ONLY:
             raise ValueError(
@@ -548,9 +593,10 @@ def prepare_live_partitioned_feature_tape(
                 load_premarket_parameter_config()
             )
             current_tape_root = previous_tape_root
+            pending_price_scale_confirmations = dict(price_scale_confirmations)
             for session in incremented_sessions:
                 tape_root = release / f"g-{session}"
-                increment_partitioned_shortterm_feature_tape(
+                increment_receipt = increment_partitioned_shortterm_feature_tape(
                     shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
                     metadata_references=[active["rows"]],
                     daily_cache_root=Path(daily_cache_root).resolve(),
@@ -560,9 +606,19 @@ def prepare_live_partitioned_feature_tape(
                     new_session=session,
                     snapshot_scanned_at=snapshot_scanned_at,
                     confirmed_unsealed_previous_set_id=confirmed_unsealed_previous_set_id,
+                    confirmed_price_scales=pending_price_scale_confirmations,
                     allow_later_cache_sessions=session != expected_session,
                     partition_limit=partition_limit,
                 )
+                if pending_price_scale_confirmations:
+                    observed_confirmations = dict(
+                        increment_receipt.get("operator_confirmed_price_scales") or {}
+                    )
+                    if observed_confirmations != pending_price_scale_confirmations:
+                        raise ValueError(
+                            "live feature-tape price-scale confirmation receipt mismatch"
+                        )
+                    pending_price_scale_confirmations = {}
                 current_tape_root = tape_root
             built = False
             incremented = True
@@ -631,6 +687,7 @@ def prepare_live_partitioned_feature_tape(
         "incremented": incremented,
         "incremented_sessions": incremented_sessions,
         "rebased": rebased,
+        "operator_confirmed_price_scales": price_scale_confirmations,
         "source_seal_adopted": source_seal_adopted,
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
@@ -659,10 +716,17 @@ def main() -> int:
     parser.add_argument("--confirm-active-universe-artifact-id")
     parser.add_argument("--confirm-expensive-full-build", action="store_true")
     parser.add_argument("--confirm-unsealed-previous-set-id")
+    parser.add_argument("--confirm-price-scale", action="append", default=[])
     parser.add_argument("--status", type=Path, default=DEFAULT_STATUS)
     args = parser.parse_args()
     if not 1 <= args.partition_limit <= 1000:
         parser.error("--partition-limit must be between 1 and 1000")
+    try:
+        confirmed_price_scales = _parse_price_scale_confirmation_args(
+            args.confirm_price_scale
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     result = prepare_live_partitioned_feature_tape(
         active_universe_path=args.active_universe.resolve(),
         daily_cache_root=args.daily_cache_root.resolve(),
@@ -674,6 +738,7 @@ def main() -> int:
         confirmed_active_universe_artifact_id=args.confirm_active_universe_artifact_id,
         confirmed_expensive_full_build=args.confirm_expensive_full_build,
         confirmed_unsealed_previous_set_id=args.confirm_unsealed_previous_set_id,
+        confirmed_price_scales=confirmed_price_scales,
     )
     write_json_atomic(args.status.resolve(), result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
