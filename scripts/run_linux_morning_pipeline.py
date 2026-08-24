@@ -1290,7 +1290,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
             else collection_stage_names + ["public_source_quality", "public_release_receipt_write"]
         ) + [
             "public_web_build",
-            "public_bundle_quality",
             "public_release_receipt_dist_verify",
         ]
         if not skip_deploy:
@@ -1595,37 +1594,6 @@ def run_pipeline(args: argparse.Namespace) -> int:
         "public_web_build",
         ["npm", "run", "build"],
         cwd=frontend_root,
-        environment=build_environment,
-        status=status,
-        status_path=status_path,
-        timeout_seconds=stage_timeout_seconds,
-        log_path=log_path,
-    )
-    status.pop("current_stage", None)
-    status.pop("current_stage_started_at", None)
-    _write_status(status_path, status)
-
-    status["current_stage"] = "public_bundle_quality"
-    status["current_stage_started_at"] = datetime.now(KST).isoformat()
-    _write_status(status_path, status)
-    _run_stage(
-        "public_bundle_quality",
-        [
-            python,
-            "-m",
-            "scripts.verify_public_data_quality",
-            "--data-root",
-            str(frontend_root / "dist" / "data"),
-            "--expected-count",
-            str(expected_scan_count),
-            "--min-scan-rows",
-            str(minimum_scan_rows),
-            "--chart-period",
-            "120",
-            "--expected-longterm-count",
-            str(expected_longterm_count),
-        ],
-        cwd=project_root,
         environment=build_environment,
         status=status,
         status_path=status_path,

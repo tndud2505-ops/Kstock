@@ -747,7 +747,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "public_source_quality",
                     "public_release_receipt_write",
                     "public_web_build",
-                    "public_bundle_quality",
                     "public_release_receipt_dist_verify",
                 ],
             )
@@ -849,7 +848,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "public_simulation_replay_packaging",
                     "public_source_quality",
                     "public_web_build",
-                    "public_bundle_quality",
                     "public_release_receipt_dist_verify",
                 ],
             )
@@ -914,7 +912,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "public_simulation_replay_packaging",
                     "public_source_quality",
                     "public_web_build",
-                    "public_bundle_quality",
                     "public_release_receipt_dist_verify",
                 ],
             )
@@ -1030,7 +1027,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 call.args[0]: call.args[1]
                 for call in run_stage.call_args_list
             }
-            for stage_name in ("public_static_export", "public_bundle_quality"):
+            for stage_name in ("public_static_export", "public_source_quality"):
                 command = commands_by_stage[stage_name]
                 minimum_index = command.index("--min-scan-rows")
                 self.assertEqual(command[minimum_index + 1], "937")
@@ -1184,7 +1181,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 "longterm_research",
                 "public_static_export",
                 "public_source_quality",
-                "public_bundle_quality",
             ):
                 command = commands[stage]
                 count_flag = "--expected-stock-count" if stage == "public_static_export" else "--expected-count"

@@ -15,6 +15,7 @@ services:
       - ./cache:/app/cache
       - ./tmp:/app/tmp
       - ./public-web/public/data:/app/public-web/public/data
+      - ./public-web/dist:/app/public-web/dist
       - ./.git:/app/.git:ro
       - ./public_pipeline.env:/app/public_pipeline.env:ro
       - ./.gitignore:/app/.gitignore:ro

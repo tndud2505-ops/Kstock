@@ -161,6 +161,7 @@ services:
       - ./cache:/app/cache
       - ./tmp:/app/tmp
       - ./public-web/public/data:/app/public-web/public/data
+      - ./public-web/dist:/app/public-web/dist
       # Production Pages guard must inspect the host checkout branch and
       # worktree. Keep Git metadata read-only and never expose it to public-api.
       - ./.git:/app/.git:ro

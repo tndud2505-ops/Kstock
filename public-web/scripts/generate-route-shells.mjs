@@ -314,7 +314,7 @@ async function main() {
   ];
   await writeFile(join(distDir, "sitemap.xml"), sitemapXml(sitemapRoutes), "utf8");
   await writeFile(
-    join(distDir, "data", "route-shell-release-report.json"),
+    join(distDir, "route-shell-release-report.json"),
     `${JSON.stringify({
       policy: "partial-stock-release-v1",
       status: rejectedStocks.length ? "partial" : "complete",
