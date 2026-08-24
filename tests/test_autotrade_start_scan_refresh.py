@@ -1770,6 +1770,64 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(start_calls, ["real"])
         self.assertEqual(payload["last_cycle_status"], "STARTING")
 
+    def test_guarded_real_start_with_open_positions_defers_scan_inside_buy_window(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "STOPPED",
+                "mode": "real",
+                "new_buys_paused": True,
+            }
+        )
+        service.client = type("Client", (), {"external_session_gateway": True})()
+        start_calls: list[str] = []
+        service.execution_service = type(
+            "Execution", (), {"start": lambda _self, mode: start_calls.append(mode)}
+        )()
+        service.position_service = type(
+            "PositionService",
+            (),
+            {"list_positions": lambda _self: [{"code": "217270", "qty": 1}]},
+        )()
+        service.order_store = type(
+            "OrderStore", (), {"list_pending": lambda _self, limit=200: []}
+        )()
+        service._save_state_patch = lambda **updates: service.state_store.save(
+            {**service.state_store.load(), **updates}
+        )
+        service.get_gateway_status = lambda: {
+            "connected": True,
+            "capabilities": {"order_submit": True},
+        }
+        service.prepare_account_session = lambda: {"auth_status": "ready"}
+        service.get_account_auth_status = lambda: {"auth_status": "ready"}
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "scanned_at": (
+                web_shell_service._now_kst()
+                - web_shell_service.timedelta(minutes=181)
+            ).isoformat(timespec="seconds")
+        }
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        service._auto_optimize_candidate_weights_before_start = lambda: self.fail(
+            "guarded position monitoring must not optimize BUY candidates"
+        )
+        service._refresh_scan_before_real_start_if_needed = lambda: self.fail(
+            "guarded position monitoring must not launch a candidate scan"
+        )
+        service._build_autotrade_readiness = lambda **kwargs: {
+            "live_ready": False,
+            "live_blockers": ["Candidate scan is older than 180 minutes."],
+        }
+        service._buy_window_status = lambda: (True, "")
+        service.get_autotrade_state = lambda: service.state_store.load()
+
+        payload = web_shell_service.WebShellService._start_autotrade_locked(
+            service, mode="real", confirm_live=True
+        )
+
+        self.assertEqual(start_calls, ["real"])
+        self.assertEqual(payload["last_cycle_status"], "STARTING")
+
     def test_real_start_allows_reference_snapshot_before_buy_window_without_open_positions(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.state_store = _MemoryStateStore({"engine_state": "STOPPED", "mode": "real"})
@@ -2417,7 +2475,9 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
         service.execution_service = _Execution()
         service.order_store = _Orders()
-        service.get_autotrade_state = lambda: service.state_store.load()
+        service.get_autotrade_state = lambda: self.fail(
+            "stop receipt must not build the heavyweight full autotrade state"
+        )
 
         result = web_shell_service.WebShellService.stop_autotrade(
             service,
@@ -2430,6 +2490,8 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["stop_requested_source"], "discord_autotrade_ops")
         self.assertEqual(result["stop_requested_reason"], "discord_stop_command")
         self.assertIsNotNone(result["stop_requested_at"])
+        self.assertFalse(result["is_engine_active"])
+        self.assertEqual(result["pending_orders_count"], 0)
 
     def test_start_autotrade_rejects_concurrent_start_request(self) -> None:
         class _Execution:

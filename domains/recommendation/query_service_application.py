@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,9 @@ from domains.recommendation.scoring_logic_domain import compute_total_score
 from shared.config.presets import WEIGHT_PRESETS
 from shared.models import RecommendationRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
+
+
+_SNAPSHOT_META_CACHE_LOCK = threading.Lock()
 
 
 def get_top_recommendations(
@@ -119,13 +123,23 @@ def get_stock_detail(code: str, *, path: str | Path = DEFAULT_SNAPSHOT_PATH) -> 
     return copy.deepcopy(row) if row is not None else None
 
 
-def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any]:
-    snap = load_snapshot_json(path)
+@lru_cache(maxsize=4)
+def _load_snapshot_meta_cached(
+    path_text: str,
+    device: int,
+    inode: int,
+    size: int,
+    modified_ns: int,
+) -> dict[str, Any]:
+    del device, inode, size, modified_ns
+    snap = load_snapshot_json(path_text)
     if snap is None:
         return {
             "scanned_at": None,
             "total_items": 0,
             "signal_counts": {},
+            "universe_codes": [],
+            "rows_match_scanned_at": False,
             "universe_fingerprint": None,
             "scan_fingerprint": None,
         }
@@ -147,6 +161,15 @@ def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any
         "scanned_at": snap.scanned_at,
         "total_items": len(snap.items),
         "signal_counts": counts,
+        "universe_codes": codes,
+        "rows_match_scanned_at": bool(
+            snap.items
+            and snap.scanned_at
+            and all(
+                str(getattr(row, "scanned_at", "") or "") == str(snap.scanned_at)
+                for row in snap.items
+            )
+        ),
         "universe_fingerprint": universe_fingerprint,
         "scan_fingerprint": hashlib.sha256(
             json.dumps(
@@ -156,3 +179,29 @@ def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any
             ).encode("utf-8")
         ).hexdigest(),
     }
+
+
+def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any]:
+    snapshot_path = Path(path).resolve()
+    try:
+        stat = snapshot_path.stat()
+    except OSError:
+        return {
+            "scanned_at": None,
+            "total_items": 0,
+            "signal_counts": {},
+            "universe_codes": [],
+            "rows_match_scanned_at": False,
+            "universe_fingerprint": None,
+            "scan_fingerprint": None,
+        }
+    with _SNAPSHOT_META_CACHE_LOCK:
+        return copy.deepcopy(
+            _load_snapshot_meta_cached(
+                str(snapshot_path),
+                int(stat.st_dev),
+                int(stat.st_ino),
+                int(stat.st_size),
+                int(stat.st_mtime_ns),
+            )
+        )

@@ -151,6 +151,40 @@ def buy_budget_usage_for_recent_sessions(
     }
 
 
+def _recycled_sell_notional_for_recent_sessions(
+    rows: Iterable[dict[str, Any]],
+    *,
+    sessions: int,
+    now: datetime,
+    strategy_scope: str | None = None,
+) -> float:
+    """Return completed SELL proceeds reusable after their KST session closes."""
+
+    session_dates = _recent_business_session_dates(now=now, sessions=sessions)
+    current_session = now.astimezone(KST).date().isoformat()
+    normalized_scope = str(strategy_scope or "").strip().lower()
+    recycled_total = 0.0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        order_date = _order_date(row)
+        if order_date not in session_dates or order_date >= current_session:
+            continue
+        if normalized_scope and _strategy_scope(row) != normalized_scope:
+            continue
+        if str(row.get("action") or row.get("side") or "").strip().upper() != "SELL":
+            continue
+
+        status = str(row.get("status") or row.get("normalized_status") or "").strip().upper()
+        filled_qty = _quantity(row.get("filled_qty") or row.get("filled_qty_total"))
+        if filled_qty <= 0 and status == "FILLED":
+            filled_qty = _quantity(row.get("qty") or row.get("order_qty"))
+        fill_price = _price(row, "fill_price", "price", "submitted_price")
+        recycled_total += float(filled_qty) * fill_price
+
+    return round(max(0.0, recycled_total), 4)
+
+
 def daily_buy_budget_usage_today(
     rows: Iterable[dict[str, Any]],
     *,
@@ -188,9 +222,12 @@ def shared_buy_budget_limits(
     strategy_scope: str | None = None,
     strategy_share_ratio: float | None = None,
 ) -> dict[str, Any]:
-    """Evaluate total-account and optional strategy-lane BUY hard caps."""
+    """Evaluate gross daily BUY and next-session recyclable rolling caps."""
 
     order_rows = [row for row in rows if isinstance(row, dict)]
+    current = now or datetime.now(KST)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=KST)
     normalized_scope = str(strategy_scope or "").strip().lower()
     parsed_share = _number(strategy_share_ratio)
     lane_enabled = bool(
@@ -214,32 +251,49 @@ def shared_buy_budget_limits(
             continue
         parsed_cap = _number(raw_cap)
         total_cap = max(0.0, float(parsed_cap or 0.0))
-        total_usage = buy_budget_usage_for_recent_sessions(
+        total_gross_usage = buy_budget_usage_for_recent_sessions(
             order_rows,
             sessions=sessions,
-            now=now,
+            now=current,
         )["committed_krw"]
+        total_recycled = _recycled_sell_notional_for_recent_sessions(
+            order_rows,
+            sessions=sessions,
+            now=current,
+        )
+        total_usage = max(0.0, total_gross_usage - total_recycled)
         total_remaining = max(0.0, total_cap - total_usage)
         period_remaining = total_remaining
         period: dict[str, Any] = {
             "sessions": sessions,
             "total_cap_krw": round(total_cap, 4),
+            "total_gross_buy_committed_krw": round(total_gross_usage, 4),
+            "total_recycled_sell_krw": round(total_recycled, 4),
             "total_committed_krw": round(total_usage, 4),
             "total_remaining_krw": round(total_remaining, 4),
         }
         if lane_enabled and lane_share is not None:
             lane_cap = total_cap * lane_share
-            lane_usage = buy_budget_usage_for_recent_sessions(
+            lane_gross_usage = buy_budget_usage_for_recent_sessions(
                 order_rows,
                 sessions=sessions,
-                now=now,
+                now=current,
                 strategy_scope=normalized_scope,
             )["committed_krw"]
+            lane_recycled = _recycled_sell_notional_for_recent_sessions(
+                order_rows,
+                sessions=sessions,
+                now=current,
+                strategy_scope=normalized_scope,
+            )
+            lane_usage = max(0.0, lane_gross_usage - lane_recycled)
             lane_remaining = max(0.0, lane_cap - lane_usage)
             period_remaining = min(period_remaining, lane_remaining)
             period.update(
                 {
                     "lane_cap_krw": round(lane_cap, 4),
+                    "lane_gross_buy_committed_krw": round(lane_gross_usage, 4),
+                    "lane_recycled_sell_krw": round(lane_recycled, 4),
                     "lane_committed_krw": round(lane_usage, 4),
                     "lane_remaining_krw": round(lane_remaining, 4),
                 }
@@ -253,7 +307,7 @@ def shared_buy_budget_limits(
         )
 
     return {
-        "policy_version": "shared-buy-budget-v2",
+        "policy_version": "shared-buy-turnover-budget-v3",
         "strategy_scope": normalized_scope or "all",
         "strategy_share_ratio": lane_share,
         "periods": periods,

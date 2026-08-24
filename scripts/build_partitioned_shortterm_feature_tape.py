@@ -146,6 +146,10 @@ def _missing_history_validation_codes(
     return sorted(code for code, count in row_counts.items() if count <= 0)
 
 
+class IncrementalTapeLineageIncompatibleError(ValueError):
+    """The sealed public tape cannot safely retain a revised source prefix."""
+
+
 def _is_allowed_volume_pattern_drift(changed_fields: set[str]) -> bool:
     return (
         changed_fields.difference(_POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS)
@@ -472,7 +476,10 @@ def _read_daily_frame(
         values = pd.to_numeric(frame[field], errors="coerce")
         if values.isna().any() or (values <= 0).any():
             raise ValueError(f"partitioned feature-tape daily cache prices are invalid: {code}")
-    return frame.copy()
+    selected = frame.loc[dates <= as_of].copy()
+    if len(selected) < MINIMUM_DAILY_ROWS or str(selected["date"].iloc[-1]) != as_of:
+        raise ValueError(f"partitioned feature-tape daily cache coverage is invalid: {code}")
+    return selected
 
 
 def _attach_shadow_meta(
@@ -1144,7 +1151,7 @@ def increment_partitioned_shortterm_feature_tape(
                     set(previous_anchor_by_code) != set(expected_partition_codes[index])
                     or set(computed_anchor_by_code) != set(expected_partition_codes[index])
                 ):
-                    raise ValueError(
+                    raise IncrementalTapeLineageIncompatibleError(
                         "partitioned feature-tape incremental boundary anchor is incomplete"
                     )
                 for code in expected_partition_codes[index]:
@@ -1176,7 +1183,7 @@ def increment_partitioned_shortterm_feature_tape(
                         elif allowed_rs_rounding_drift:
                             continue
                         elif disallowed:
-                            raise ValueError(
+                            raise IncrementalTapeLineageIncompatibleError(
                                 "partitioned feature-tape incremental boundary changed"
                             )
                         continue
@@ -1185,7 +1192,7 @@ def increment_partitioned_shortterm_feature_tape(
                         previous_value = float(previous_anchor.get(field) or 0.0)
                         computed_value = float(computed_anchor.get(field) or 0.0)
                         if previous_value <= 0.0 or computed_value <= 0.0:
-                            raise ValueError(
+                            raise IncrementalTapeLineageIncompatibleError(
                                 "partitioned feature-tape incremental price scale is invalid"
                             )
                         ratios.append(computed_value / previous_value)
@@ -1199,11 +1206,11 @@ def increment_partitioned_shortterm_feature_tape(
                         )
                         for value in ratios
                     ):
-                        raise ValueError(
+                        raise IncrementalTapeLineageIncompatibleError(
                             "partitioned feature-tape incremental price scale is not uniform"
                         )
                     if factor <= 0.0 or math.isclose(factor, 1.0):
-                        raise ValueError(
+                        raise IncrementalTapeLineageIncompatibleError(
                             "partitioned feature-tape incremental price scale is invalid"
                         )
                     canonical_factor = next(
@@ -1222,7 +1229,7 @@ def increment_partitioned_shortterm_feature_tape(
                     if canonical_factor is None:
                         confirmed_factor = operator_confirmed_price_scales.get(code)
                         if confirmed_factor is None:
-                            raise ValueError(
+                            raise IncrementalTapeLineageIncompatibleError(
                                 "partitioned feature-tape incremental price scale is not allowed: "
                                 f"code={code} factor={factor:.8f}"
                             )
@@ -1239,7 +1246,7 @@ def increment_partitioned_shortterm_feature_tape(
                             )
                         used_operator_confirmations[code] = confirmed_factor
                     if not _is_allowed_corporate_action_boundary_drift(changed_fields):
-                        raise ValueError(
+                        raise IncrementalTapeLineageIncompatibleError(
                             "partitioned feature-tape incremental scaled boundary changed: "
                             + ",".join(sorted(changed_fields))
                         )
@@ -1276,7 +1283,7 @@ def increment_partitioned_shortterm_feature_tape(
                             str(previous_row["session"])
                         )
                         if source_row is None:
-                            raise ValueError(
+                            raise IncrementalTapeLineageIncompatibleError(
                                 "partitioned feature-tape incremental price scale history is incomplete"
                             )
                         for field in _OHLC_FIELDS:
@@ -1286,7 +1293,7 @@ def increment_partitioned_shortterm_feature_tape(
                                 expected_value,
                                 observed_value,
                             ):
-                                raise ValueError(
+                                raise IncrementalTapeLineageIncompatibleError(
                                     "partitioned feature-tape incremental price scale history changed"
                                 )
                         validated_history_row_counts[code] += 1
@@ -1294,9 +1301,19 @@ def increment_partitioned_shortterm_feature_tape(
                         validated_history_row_counts
                     )
                     if missing_history_codes:
-                        raise ValueError(
+                        raise IncrementalTapeLineageIncompatibleError(
                             "partitioned feature-tape incremental history coverage is missing: "
                             + ",".join(missing_history_codes)
+                        )
+                    incomplete_history_codes = sorted(
+                        code
+                        for code, count in validated_history_row_counts.items()
+                        if count != len(retained_sessions)
+                    )
+                    if incomplete_history_codes:
+                        raise IncrementalTapeLineageIncompatibleError(
+                            "partitioned feature-tape incremental history coverage is incomplete: "
+                            + ",".join(incomplete_history_codes)
                         )
                 prefix_drift_audits.append(
                     {

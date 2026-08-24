@@ -8829,6 +8829,11 @@ def autotrade_state():
     return _ok(payload)
 
 
+@app.get("/api/autotrade/control-state", summary="Get lightweight autotrade control state")
+def autotrade_control_state():
+    return _ok(_get_web_shell_service().get_autotrade_control_state())
+
+
 @app.get("/api/strategy/health", summary="Strategy engine health")
 def strategy_health():
     return _ok(_get_web_shell_service().get_strategy_health())

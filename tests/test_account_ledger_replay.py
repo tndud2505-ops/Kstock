@@ -174,6 +174,75 @@ def test_initial_pending_buy_reserves_cash_and_cancel_does_not_restore_committed
     assert result["events"][-1]["reason"] == "rolling_5_session_committed_buy_cap"
 
 
+def test_completed_sell_recycles_rolling_cap_on_the_next_replay_session() -> None:
+    sessions = [
+        {
+            "date": "2026-07-02",
+            "bars": [_bar("000001", 100, 130, 99, 130)],
+            "buy_orders": [
+                _buy(
+                    "B-1",
+                    "000002",
+                    5,
+                    100,
+                    status="filled",
+                    fill_price=100,
+                )
+            ],
+        },
+        {
+            "date": "2026-07-03",
+            "bars": [],
+            "buy_orders": [
+                _buy(
+                    "C-1",
+                    "000003",
+                    5,
+                    100,
+                    status="filled",
+                    fill_price=100,
+                )
+            ],
+        },
+    ]
+
+    result = replay_account_ledger(
+        initial_cash=0,
+        sessions=sessions,
+        policy=_policy(
+            daily_committed_buy_cap=500,
+            rolling_5_session_committed_buy_cap=500,
+            rolling_20_session_committed_buy_cap=500,
+            buy_cost_bps=0,
+            sell_cost_bps=0,
+        ),
+        initial_positions=[_position("000001", quantity=5)],
+        prior_committed_buys=[{"date": "2026-07-01", "amount": 500}],
+    )
+
+    assert result["completeness"] is True
+    blocked = [event for event in result["events"] if event["event"] == "buy_blocked"]
+    assert blocked == [
+        {
+            "date": "2026-07-02",
+            "event": "buy_blocked",
+            "order_id": "B-1",
+            "code": "000002",
+            "committed_notional": 500.0,
+            "reason": "rolling_5_session_committed_buy_cap",
+        }
+    ]
+    assert any(
+        event["event"] == "buy_fill" and event["order_id"] == "C-1"
+        for event in result["events"]
+    )
+    assert result["recycled_sell_by_session"] == [
+        {"date": "2026-07-01", "amount": 0.0},
+        {"date": "2026-07-02", "amount": 500.0},
+        {"date": "2026-07-03", "amount": 0.0},
+    ]
+
+
 def test_ratio_caps_follow_prior_ending_equity_sequentially() -> None:
     sessions = [
         {

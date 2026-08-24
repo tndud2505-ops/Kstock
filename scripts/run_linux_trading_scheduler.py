@@ -1087,8 +1087,9 @@ class LinuxTradingScheduler:
         policy = {
             "max_positions": int(short_profile.get("maximum_positions") or 0),
             "daily_committed_buy_cap": _number(
-                allocation.get("effective_ramp_daily_buy_cap_krw")
-                or allocation.get("daily_new_buy_hard_krw")
+                allocation.get("daily_new_buy_hard_krw")
+                if "daily_new_buy_hard_krw" in allocation
+                else allocation.get("effective_ramp_daily_buy_cap_krw")
             ),
             "rolling_5_session_committed_buy_cap": _number(
                 allocation.get("rolling_5_session_buy_cap_krw")

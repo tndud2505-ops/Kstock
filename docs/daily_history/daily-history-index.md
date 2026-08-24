@@ -14,6 +14,12 @@ Use this index before reading individual daily files.
   core manifest, private-field, integrity, and zero-output failures still block.
   No broker, order, risk, or live runtime authority changed.
 
+- [2026-08-19](2026-08-19.md): Prepared a local-only integration candidate
+  that preserves the latest public UI and Kakao AdFit source while merging the
+  verified engine recovery lineage through `bcfd5a19`. Engine/AWS/scheduler
+  contracts, public UI contracts, and TypeScript typecheck passed. No runtime,
+  broker, deployment, or external service was touched.
+
 - [2026-08-17](2026-08-17.md): Removed the duplicate scanner score tab and
   explanatory panel while preserving score calculations, sorting, and global
   settings. Added the supplied Kakao AdFit 160×600 unit as a right rail at
@@ -512,3 +518,5 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-08-12.md`
 - `docs/daily_history/2026-08-13.md`
 - `docs/daily_history/2026-08-14.md`
+- `docs/daily_history/2026-08-19.md`
+- `docs/daily_history/2026-08-21.md`

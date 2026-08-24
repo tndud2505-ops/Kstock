@@ -401,8 +401,20 @@ class KiwoomRestTransport:
         *,
         cont_yn: str | None = None,
         next_key: str | None = None,
+        timeout_seconds: float | None = None,
+        max_retries: int | None = None,
     ) -> KiwoomRestResponse:
         self._assert_read_only_target(api_id, path)
+        effective_timeout = (
+            float(self.config.timeout_seconds)
+            if timeout_seconds is None
+            else max(0.1, float(timeout_seconds))
+        )
+        effective_max_retries = (
+            int(self.config.max_retries)
+            if max_retries is None
+            else max(0, int(max_retries))
+        )
         auth_retried = False
         force_token_refresh = False
         retry_count = 0
@@ -426,11 +438,11 @@ class KiwoomRestTransport:
                     url=f"{self.config.base_url}{path}",
                     headers=headers,
                     json=dict(body),
-                    timeout=self.config.timeout_seconds,
+                    timeout=effective_timeout,
                     allow_redirects=False,
                 )
             except KiwoomRestNetworkError:
-                if retry_count >= self.config.max_retries:
+                if retry_count >= effective_max_retries:
                     raise
                 self._record_retry(api_id)
                 self._sleeper(self._retry_delay({}, retry_count))
@@ -444,7 +456,7 @@ class KiwoomRestTransport:
                 self._record_retry(api_id)
                 continue
             retryable = response.status_code == 429 or response.status_code >= 500 or return_code in RATE_LIMIT_RETURN_CODES
-            if retryable and retry_count < self.config.max_retries:
+            if retryable and retry_count < effective_max_retries:
                 self._record_retry(api_id)
                 self._sleeper(self._retry_delay(response.headers, retry_count))
                 retry_count += 1
@@ -627,10 +639,18 @@ class KiwoomRestMarketDataClient:
 
     def get_current_price(self, code: str) -> float | None:
         normalized_code = self._normalize_code(code)
+        request_limits: dict[str, Any] = {}
+        transport_config = getattr(self.transport, "config", None)
+        if isinstance(transport_config, KiwoomRestConfig):
+            request_limits = {
+                "timeout_seconds": min(float(transport_config.timeout_seconds), 5.0),
+                "max_retries": 0,
+            }
         response = self.transport.request(
             "ka10001",
             "/api/dostk/stkinfo",
             {"stk_cd": normalized_code},
+            **request_limits,
         )
         price = _numeric(response.body.get("cur_prc"), absolute=True)
         if price is None or price <= 0:

@@ -78,13 +78,20 @@ class PrecloseCurrentPriceRerankContractTests(unittest.TestCase):
         self.assertEqual([row["code"] for row in decision["candidates"]], ["000002", "000001", "000003"])
         self.assertEqual([row["preclose_rank"] for row in decision["candidates"]], [1, 2, 3])
 
-    def test_more_than_quote_cap_blocks_all_live_buys(self) -> None:
-        decision = self._build([_candidate(f"{index:06d}") for index in range(49)], max_quote_universe=48)
+    def test_more_than_quote_batch_size_is_allowed_when_all_quotes_are_live(self) -> None:
+        decision = self._build(
+            [
+                _candidate(f"{index:06d}", group_key=f"G{index}")
+                for index in range(49)
+            ],
+            quote_batch_size=48,
+        )
 
-        self.assertEqual(decision["status"], "blocked")
-        self.assertIn("eligible_universe_exceeds_live_quote_cap", decision["blockers"])
-        self.assertEqual(decision["selected_count"], 0)
-        self.assertFalse(decision["orders_allowed"])
+        self.assertEqual(decision["status"], "ready")
+        self.assertNotIn("eligible_universe_exceeds_live_quote_cap", decision["blockers"])
+        self.assertEqual(decision["selected_count"], 2)
+        self.assertTrue(decision["orders_allowed"])
+        self.assertEqual(decision["quote_batch_size"], 48)
 
     def test_missing_or_non_live_quote_blocks_all_live_buys(self) -> None:
         decision = self._build([_candidate("000001"), _candidate("000002", live=False)])
@@ -92,6 +99,24 @@ class PrecloseCurrentPriceRerankContractTests(unittest.TestCase):
         self.assertEqual(decision["price_coverage_pct"], 50.0)
         self.assertIn("live_price_coverage_incomplete", decision["blockers"])
         self.assertEqual(decision["selected_count"], 0)
+
+    def test_first_batch_quote_cannot_borrow_last_batch_freshness(self) -> None:
+        candidate = _candidate("000001")
+        candidate["preclose_price_at"] = "2026-07-23T14:38:59+09:00"
+
+        decision = self._build([candidate])
+
+        self.assertEqual(decision["status"], "blocked")
+        self.assertIn("live_price_quote_stale", decision["blockers"])
+        self.assertEqual(decision["selected_count"], 0)
+
+    def test_disabled_quote_batch_size_blocks_all_live_buys(self) -> None:
+        decision = self._build([_candidate("000001")], quote_batch_size=0)
+
+        self.assertEqual(decision["status"], "blocked")
+        self.assertIn("live_quote_cap_disabled", decision["blockers"])
+        self.assertEqual(decision["selected_count"], 0)
+        self.assertFalse(decision["orders_allowed"])
 
     def test_live_pullbacks_are_selected_but_other_setups_remain_shadow_only(self) -> None:
         decision = self._build(

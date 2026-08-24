@@ -37,7 +37,8 @@ from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import BrokerClient
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.preclose_rerank_contract import (
-    DEFAULT_MAX_QUOTE_UNIVERSE,
+    DEFAULT_MAX_SELECTED,
+    DEFAULT_QUOTE_BATCH_SIZE,
     build_preclose_rerank_decision,
     save_preclose_rerank_decision,
 )
@@ -977,9 +978,11 @@ def _overlay_conservative_allocation_gap(
             "ceiling_remaining_ratio": round(ceiling_remaining / equity, 6) if equity else 0.0,
             "daily_new_buy_soft_krw": round(soft, 4),
             "daily_new_buy_hard_krw": round(hard, 4),
+            "daily_turnover_buy_cap_krw": round(hard, 4),
             "daily_new_buy_soft_ratio": round(soft / equity, 6) if equity else 0.0,
             "daily_new_buy_hard_ratio": round(hard / equity, 6) if equity else 0.0,
             "daily_hard_buy_ratio": round(hard / equity, 6) if equity else 0.0,
+            "daily_turnover_buy_cap_ratio": round(hard / equity, 6) if equity else 0.0,
         }
     )
     return result
@@ -2108,7 +2111,138 @@ def _select_preclose_rerank_universe_codes(provisional_recs: list[Any]) -> list[
             _normalize_symbol_code(_row_value(row, "code")),
         )
     )
-    return [_normalize_symbol_code(_row_value(row, "code")) for row in eligible]
+    return list(
+        dict.fromkeys(
+            _normalize_symbol_code(_row_value(row, "code")) for row in eligible
+        )
+    )
+
+
+def _preclose_quote_batch_size() -> int:
+    configured = max(
+        0,
+        int(
+            _env_int(
+                "KIWOM_PRECLOSE_INTRADAY_PRICE_LIMIT",
+                DEFAULT_QUOTE_BATCH_SIZE,
+            )
+        ),
+    )
+    return min(configured, DEFAULT_QUOTE_BATCH_SIZE)
+
+
+def _code_membership_fingerprint(codes: list[str]) -> str:
+    normalized = sorted(
+        {
+            _normalize_symbol_code(code)
+            for code in codes
+            if _normalize_symbol_code(code)
+        }
+    )
+    return hashlib.sha256("\n".join(normalized).encode("ascii")).hexdigest()
+
+
+def _preclose_order_trace(
+    payload: dict[str, Any] | None,
+    *,
+    now: datetime,
+) -> dict[str, Any]:
+    source = dict(payload or {})
+    source_session = str(
+        source.get("session_date") or source.get("started_at") or ""
+    )[:10]
+    if source_session != now.date().isoformat():
+        return {
+            "order_attempt_codes": [],
+            "order_attempt_groups": [],
+            "order_attempt_count": 0,
+            "order_accepted_count": 0,
+            "order_ids": [],
+        }
+    attempt_codes = list(
+        dict.fromkeys(
+            str(code or "").strip().upper()
+            for code in list(source.get("order_attempt_codes") or [])
+            if str(code or "").strip()
+        )
+    )
+    return {
+        "order_attempt_codes": attempt_codes,
+        "order_attempt_groups": list(
+            dict.fromkeys(
+                str(group or "").strip()
+                for group in list(source.get("order_attempt_groups") or [])
+                if str(group or "").strip()
+            )
+        ),
+        "order_attempt_count": len(attempt_codes),
+        "order_accepted_count": int(source.get("order_accepted_count") or 0),
+        "order_ids": list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in list(source.get("order_ids") or [])
+                if str(value or "").strip()
+            )
+        ),
+    }
+
+
+def _preserve_preclose_order_trace(
+    payload: dict[str, Any],
+    *,
+    previous: dict[str, Any] | None,
+    now: datetime,
+) -> dict[str, Any]:
+    result = dict(payload)
+    previous_trace = _preclose_order_trace(previous, now=now)
+    current_trace = _preclose_order_trace(result, now=now)
+    attempt_codes = list(
+        dict.fromkeys(
+            list(previous_trace["order_attempt_codes"])
+            + list(current_trace["order_attempt_codes"])
+        )
+    )
+    attempt_groups = list(
+        dict.fromkeys(
+            list(previous_trace["order_attempt_groups"])
+            + list(current_trace["order_attempt_groups"])
+        )
+    )
+    result.update(
+        {
+            "session_date": now.date().isoformat(),
+            "order_attempt_codes": attempt_codes,
+            "order_attempt_groups": attempt_groups,
+            "order_attempt_count": len(attempt_codes),
+            "order_accepted_count": max(
+                int(previous_trace["order_accepted_count"]),
+                int(current_trace["order_accepted_count"]),
+            ),
+            "order_ids": list(
+                dict.fromkeys(
+                    list(previous_trace["order_ids"])
+                    + list(current_trace["order_ids"])
+                )
+            ),
+        }
+    )
+    return result
+
+
+def _preclose_attempt_identity(item: dict[str, Any]) -> tuple[str, str]:
+    code = str(item.get("code") or "").strip().upper()
+    group = str(item.get("group_key") or "").strip() or code
+    return code, group
+
+
+def _preclose_candidate_not_attempted(
+    item: dict[str, Any],
+    *,
+    attempted_codes: set[str],
+    attempted_groups: set[str],
+) -> bool:
+    code, group = _preclose_attempt_identity(item)
+    return code not in attempted_codes and group not in attempted_groups
 
 
 def _position_label(row: dict[str, Any]) -> str:
@@ -2767,6 +2901,7 @@ class WebShellService:
         self._autotrade_summary_cache_limit: int | None = None
         self._autotrade_summary_cache_expires_at: float = 0.0
         self._start_scan_refresh_lock = threading.Lock()
+        self._candidate_snapshot_lock = threading.Lock()
         self._engine_start_lock = threading.Lock()
         self._runtime_profile_lock = threading.Lock()
         # Runtime risk/execution settings live in memory and must be restored
@@ -3722,6 +3857,11 @@ class WebShellService:
         allow_live_prices: bool = True,
         live_price_codes: list[str] | None = None,
     ) -> tuple[dict[str, float], dict[str, str], list[dict[str, Any]]]:
+        self._last_live_quote_batch_metadata = {
+            "quoted_at_by_code": {},
+            "batch_count": 0,
+            "completed_batch_count": 0,
+        }
         price_map = self._price_seed_from_positions()
         source_by_code = {code: "position_cache" for code in price_map}
         candidate_by_code = {str(item.get("code") or "").upper(): item for item in candidates}
@@ -3739,7 +3879,11 @@ class WebShellService:
 
         if effective_allow_live_prices and mode == "real" and self.client.is_connected():
             tracked_codes = list(dict.fromkeys([str(code or "").upper().strip() for code in (live_price_codes or []) if str(code or "").strip()]))
-            live_price_map, live_errors = self._get_live_price_map(tracked_codes)
+            live_price_map, live_errors, batch_metadata = self._get_live_price_map_in_batches(
+                tracked_codes,
+                batch_size=_preclose_quote_batch_size(),
+            )
+            self._last_live_quote_batch_metadata = dict(batch_metadata)
             errors.extend(live_errors)
             for code, live_price in live_price_map.items():
                 if live_price is None:
@@ -3771,6 +3915,20 @@ class WebShellService:
         if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
             try:
                 payload = self.get_gateway_quotes(codes=normalized_codes, mode="live", require_live=True)
+                for gateway_error in list(payload.get("errors") or []):
+                    if isinstance(gateway_error, dict):
+                        errors.append(
+                            {
+                                "code": str(gateway_error.get("code") or "*").strip().upper()[-6:] or "*",
+                                "error": str(
+                                    gateway_error.get("error")
+                                    or gateway_error.get("message")
+                                    or "gateway_quote_error"
+                                ),
+                            }
+                        )
+                    elif str(gateway_error or "").strip():
+                        errors.append({"code": "*", "error": str(gateway_error).strip()})
                 for row in list(payload.get("quotes") or []):
                     if not isinstance(row, dict):
                         continue
@@ -3814,6 +3972,72 @@ class WebShellService:
                 continue
             price_map[code] = live_price
         return price_map, errors
+
+    def _get_live_price_map_in_batches(
+        self,
+        codes: list[str],
+        *,
+        batch_size: int,
+        deadline_at: datetime | None = None,
+    ) -> tuple[dict[str, float | None], list[dict[str, Any]], dict[str, Any]]:
+        normalized_codes = list(
+            dict.fromkeys(
+                [
+                    str(code or "").strip().upper()[-6:]
+                    for code in codes
+                    if str(code or "").strip()
+                ]
+            )
+        )
+        safe_batch_size = max(0, int(batch_size or 0))
+        batch_count = (
+            (len(normalized_codes) + safe_batch_size - 1) // safe_batch_size
+            if safe_batch_size > 0
+            else 0
+        )
+        metadata = {
+            "batch_size": safe_batch_size,
+            "batch_count": batch_count,
+            "completed_batch_count": 0,
+            "deadline_reached": False,
+            "quoted_at_by_code": {},
+        }
+        if not normalized_codes:
+            return {}, [], metadata
+        if safe_batch_size <= 0:
+            return (
+                {},
+                [{"code": "*", "error": "live_quote_cap_disabled"}],
+                metadata,
+            )
+
+        price_map: dict[str, float | None] = {}
+        errors: list[dict[str, Any]] = []
+        normalized_deadline = deadline_at
+        if normalized_deadline is not None:
+            if normalized_deadline.tzinfo is None:
+                normalized_deadline = normalized_deadline.replace(tzinfo=_KST)
+            else:
+                normalized_deadline = normalized_deadline.astimezone(_KST)
+        for offset in range(0, len(normalized_codes), safe_batch_size):
+            current = _now_kst()
+            if normalized_deadline is not None and current >= normalized_deadline:
+                metadata["deadline_reached"] = True
+                errors.append({"code": "*", "error": "preclose_quote_deadline_reached"})
+                break
+            batch = normalized_codes[offset : offset + safe_batch_size]
+            batch_prices, batch_errors = self._get_live_price_map(batch)
+            price_map.update(batch_prices)
+            errors.extend(batch_errors)
+            batch_started_at = current.isoformat(timespec="seconds")
+            for code in batch_prices:
+                metadata["quoted_at_by_code"][code] = batch_started_at
+            metadata["completed_batch_count"] += 1
+            if normalized_deadline is not None and _now_kst() >= normalized_deadline:
+                metadata["deadline_reached"] = True
+                errors.append({"code": "*", "error": "preclose_quote_deadline_reached"})
+                break
+        return price_map, errors, metadata
 
     def _refresh_account_for_loop(self, *, force: bool = False) -> dict[str, Any] | None:
         cached = self._cached_account_payload()
@@ -3903,6 +4127,14 @@ class WebShellService:
         return _PRECLOSE_SNAPSHOT_PATH if preclose_mode else DEFAULT_SNAPSHOT_PATH
 
     def _load_candidate_snapshot(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
+        candidate_snapshot_lock = getattr(self, "_candidate_snapshot_lock", None)
+        if candidate_snapshot_lock is None:
+            candidate_snapshot_lock = threading.Lock()
+            self._candidate_snapshot_lock = candidate_snapshot_lock
+        with candidate_snapshot_lock:
+            return self._load_candidate_snapshot_unlocked(limit=limit, force=force)
+
+    def _load_candidate_snapshot_unlocked(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
         state = self.state_store.load()
         runtime_context = self._runtime_context_for_consumers(state)
         shortterm_profile = runtime_context["shortterm_profile"]
@@ -3923,12 +4155,20 @@ class WebShellService:
         scanned_at = meta.get("scanned_at")
         signal_counts = meta.get("signal_counts") if isinstance(meta.get("signal_counts"), dict) else {}
         bullish_available = max(0, int(signal_counts.get("BULLISH_CANDIDATE", 0) or 0))
-        source_snapshot = load_snapshot_json(snapshot_path)
-        source_rows = list(getattr(source_snapshot, "items", []) or [])
-        source_universe_codes = [
-            _normalize_symbol_code(getattr(row, "code", ""))
-            for row in source_rows
-        ]
+        meta_universe_codes = meta.get("universe_codes")
+        legacy_source_rows: list[Any] = []
+        if isinstance(meta_universe_codes, list):
+            source_universe_codes = [
+                _normalize_symbol_code(code)
+                for code in meta_universe_codes
+            ]
+        else:
+            source_snapshot = load_snapshot_json(snapshot_path)
+            legacy_source_rows = list(getattr(source_snapshot, "items", []) or [])
+            source_universe_codes = [
+                _normalize_symbol_code(getattr(row, "code", ""))
+                for row in legacy_source_rows
+            ]
         try:
             active_universe_codes = sorted(
                 {_normalize_symbol_code(code) for code in load_tradable_core_codes()}
@@ -3948,14 +4188,20 @@ class WebShellService:
             if sorted_source_universe_codes
             else None
         )
-        source_rows_match_scan_time = bool(
-            source_rows
-            and scanned_at
-            and all(str(getattr(row, "scanned_at", "") or "") == str(scanned_at) for row in source_rows)
+        source_rows_match_scan_time = (
+            bool(meta.get("rows_match_scanned_at"))
+            if "rows_match_scanned_at" in meta
+            else bool(
+                legacy_source_rows
+                and scanned_at
+                and all(
+                    str(getattr(row, "scanned_at", "") or "") == str(scanned_at)
+                    for row in legacy_source_rows
+                )
+            )
         )
         source_scan_complete = bool(
-            source_snapshot is not None
-            and source_codes_valid
+            source_codes_valid
             and active_universe_codes
             and sorted_source_universe_codes == active_universe_codes
             and int(meta.get("total_items") or 0) == len(sorted_source_universe_codes)
@@ -4208,6 +4454,7 @@ class WebShellService:
         scan_limit: int = 0,
         scan_codes: list[str] | None = None,
         preclose_mode: bool = False,
+        preclose_quote_deadline: datetime | None = None,
     ) -> dict[str, Any]:
         if not bool(self.client.is_connected()):
             raise RuntimeError("Existing Kiwoom session is not connected. Run account prepare before scanning.")
@@ -4272,8 +4519,8 @@ class WebShellService:
             anomaly_risk_weights=anomaly_risk_weights,
         )
         skipped_non_universe_codes: list[str] = []
+        requested_codes: list[str] = []
         if scan_codes:
-            requested_codes: list[str] = []
             for code in scan_codes:
                 normalized = _normalize_symbol_code(code)
                 if normalized and normalized not in requested_codes:
@@ -4534,6 +4781,14 @@ class WebShellService:
         preclose_universe_codes: list[str] = []
         preclose_quote_blockers: list[str] = []
         preclose_quote_errors: list[dict[str, Any]] = []
+        preclose_price_at_by_code: dict[str, str] = {}
+        preclose_quote_batch_metadata: dict[str, Any] = {
+            "batch_size": 0,
+            "batch_count": 0,
+            "completed_batch_count": 0,
+            "deadline_reached": False,
+            "quoted_at_by_code": {},
+        }
         preclose_price_at: str | None = None
         provisional_recs = recommendation_service.build_recommendations(
             all_main_rows,
@@ -4594,19 +4849,38 @@ class WebShellService:
                     anomaly_risk_by_code=anomaly_risk_by_code,
                 )
         if preclose_mode:
-            intraday_price_limit = max(0, int(_env_int("KIWOM_PRECLOSE_INTRADAY_PRICE_LIMIT", _PRECLOSE_INTRADAY_PRICE_LIMIT)))
+            intraday_price_limit = _preclose_quote_batch_size()
             preclose_universe_codes = _select_preclose_rerank_universe_codes(list(provisional_recs))
+            if requested_codes:
+                resolved_codes = [
+                    _normalize_symbol_code(getattr(meta, "code", ""))
+                    for meta in universe
+                ]
+                if set(resolved_codes) != set(requested_codes):
+                    preclose_quote_blockers.append("preclose_quote_universe_mismatch")
+                preclose_universe_codes = list(requested_codes)
             intraday_target_count = len(preclose_universe_codes)
-            if len(preclose_universe_codes) > intraday_price_limit:
-                preclose_quote_blockers.append("eligible_universe_exceeds_live_quote_cap")
             if intraday_price_limit <= 0 and preclose_universe_codes:
                 preclose_quote_blockers.append("live_quote_cap_disabled")
             if intraday_price_limit > 0:
-                intraday_codes = preclose_universe_codes[:intraday_price_limit]
-                live_price_map, preclose_quote_errors = self._get_live_price_map(
-                    intraday_codes
+                (
+                    live_price_map,
+                    preclose_quote_errors,
+                    preclose_quote_batch_metadata,
+                ) = self._get_live_price_map_in_batches(
+                    preclose_universe_codes,
+                    batch_size=intraday_price_limit,
+                    deadline_at=preclose_quote_deadline,
                 )
-                preclose_price_at = _now_iso()
+                if preclose_quote_batch_metadata.get("deadline_reached"):
+                    preclose_quote_blockers.append("preclose_quote_deadline_reached")
+                preclose_price_at_by_code = dict(
+                    preclose_quote_batch_metadata.get("quoted_at_by_code") or {}
+                )
+                preclose_price_at = max(
+                    preclose_price_at_by_code.values(),
+                    default=None,
+                )
                 for code, live_price in live_price_map.items():
                     try:
                         normalized_price = float(live_price)
@@ -4647,7 +4921,11 @@ class WebShellService:
                 code = _normalize_symbol_code(getattr(row, "code", ""))
                 setattr(row, "preclose_rank", preclose_rank)
                 setattr(row, "preclose_price", intraday_price_by_code.get(code))
-                setattr(row, "preclose_price_at", preclose_price_at)
+                setattr(
+                    row,
+                    "preclose_price_at",
+                    preclose_price_at_by_code.get(code),
+                )
                 setattr(
                     row,
                     "preclose_price_source",
@@ -4711,6 +4989,29 @@ class WebShellService:
             "preclose_quote_error_codes": preclose_quote_error_summary[
                 "codes"
             ],
+            "preclose_quote_batch_size": preclose_quote_batch_metadata[
+                "batch_size"
+            ],
+            "preclose_quote_batch_count": preclose_quote_batch_metadata[
+                "batch_count"
+            ],
+            "preclose_quote_completed_batch_count": preclose_quote_batch_metadata[
+                "completed_batch_count"
+            ],
+            "preclose_quote_deadline_reached": preclose_quote_batch_metadata[
+                "deadline_reached"
+            ],
+            "preclose_expected_universe_count": len(requested_codes),
+            "preclose_expected_universe_fingerprint": _code_membership_fingerprint(
+                requested_codes
+            ),
+            "preclose_resolved_universe_count": len(universe),
+            "preclose_resolved_universe_fingerprint": _code_membership_fingerprint(
+                [
+                    _normalize_symbol_code(getattr(meta, "code", ""))
+                    for meta in universe
+                ]
+            ),
             "preclose_price_at": preclose_price_at,
             "targeted_daily_refresh": targeted_daily_refresh,
             "items": len(snapshot.items),
@@ -5153,6 +5454,12 @@ class WebShellService:
 
     def prepare_preclose_current_price_rerank(self) -> dict[str, Any]:
         now = _now_kst()
+        state = self.state_store.load()
+        previous_preclose = (
+            dict(state.get("preclose_rerank"))
+            if isinstance(state.get("preclose_rerank"), dict)
+            else {}
+        )
         minute_of_day = now.hour * 60 + now.minute
         if not (13 * 60 + 50 <= minute_of_day < 14 * 60 + 40):
             result = {
@@ -5162,6 +5469,9 @@ class WebShellService:
                 "reason": "outside_preclose_prepare_window",
                 "at": now.isoformat(timespec="seconds"),
             }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
         if not bool(self.client.is_connected()):
@@ -5172,6 +5482,9 @@ class WebShellService:
                 "reason": "primary_session_disconnected",
                 "at": now.isoformat(timespec="seconds"),
             }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
         if not self._start_scan_refresh_lock.acquire(blocking=False):
@@ -5182,18 +5495,24 @@ class WebShellService:
                 "reason": "scan_refresh_in_progress",
                 "at": now.isoformat(timespec="seconds"),
             }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
         started_at = now.isoformat(timespec="seconds")
-        self._save_state_patch(
-            preclose_rerank={
+        running_result = _preserve_preclose_order_trace(
+            {
                 "strategy_id": "shortterm_preclose_current_price_rerank",
                 "phase": "prepare",
                 "status": "running",
                 "started_at": started_at,
                 "orders_allowed": False,
-            }
+            },
+            previous=previous_preclose,
+            now=now,
         )
+        self._save_state_patch(preclose_rerank=running_result)
         try:
             scan_result = self._run_real_scan_with_existing_session(scan_limit=0, preclose_mode=False)
             result = {
@@ -5223,11 +5542,33 @@ class WebShellService:
             }
         finally:
             self._start_scan_refresh_lock.release()
+        result = _preserve_preclose_order_trace(
+            result,
+            previous=previous_preclose,
+            now=now,
+        )
         self._save_state_patch(preclose_rerank=result)
         return result
 
     def run_preclose_current_price_rerank(self) -> dict[str, Any]:
         now = _now_kst()
+        state = self.state_store.load()
+        previous_preclose = (
+            dict(state.get("preclose_rerank"))
+            if isinstance(state.get("preclose_rerank"), dict)
+            else {}
+        )
+        carried_order_trace = _preclose_order_trace(previous_preclose, now=now)
+        carried_order_attempt_codes = list(
+            carried_order_trace["order_attempt_codes"]
+        )
+        carried_order_attempt_groups = list(
+            carried_order_trace["order_attempt_groups"]
+        )
+        carried_order_ids = list(carried_order_trace["order_ids"])
+        carried_order_accepted_count = int(
+            carried_order_trace["order_accepted_count"]
+        )
         minute_of_day = now.hour * 60 + now.minute
         if not (14 * 60 + 40 <= minute_of_day < 15 * 60 + 15):
             result = {
@@ -5238,9 +5579,13 @@ class WebShellService:
                 "at": now.isoformat(timespec="seconds"),
                 "orders_allowed": False,
             }
+            result = _preserve_preclose_order_trace(
+                result,
+                previous=previous_preclose,
+                now=now,
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
-        state = self.state_store.load()
         if not self._is_engine_active_state(str(state.get("engine_state") or "")):
             result = {
                 "ok": False,
@@ -5250,6 +5595,9 @@ class WebShellService:
                 "at": now.isoformat(timespec="seconds"),
                 "orders_allowed": False,
             }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
         if not bool(self.client.is_connected()):
@@ -5261,16 +5609,28 @@ class WebShellService:
                 "at": now.isoformat(timespec="seconds"),
                 "orders_allowed": False,
             }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
         candidate_snapshot = self._load_candidate_snapshot(limit=500, force=True)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
-        eligible_codes = _select_preclose_rerank_universe_codes(raw_candidates)
-        quote_cap = max(
-            0,
-            int(_env_int("KIWOM_PRECLOSE_INTRADAY_PRICE_LIMIT", DEFAULT_MAX_QUOTE_UNIVERSE)),
+        candidate_universe_codes = _select_preclose_rerank_universe_codes(raw_candidates)
+        quote_batch_size = _preclose_quote_batch_size()
+        quote_universe_codes = list(candidate_universe_codes)
+        candidate_code_set = set(candidate_universe_codes)
+        live_setup_count = sum(
+            1
+            for row in raw_candidates
+            if _normalize_symbol_code(_row_value(row, "code")) in candidate_code_set
+            and _row_trade_setup(row) == "pullback"
         )
-        if len(eligible_codes) > quote_cap:
+        shadow_universe_count = max(
+            0,
+            len(candidate_universe_codes) - live_setup_count,
+        )
+        if candidate_universe_codes and quote_batch_size <= 0:
             decision = build_preclose_rerank_decision(
                 candidates=raw_candidates,
                 snapshot_scanned_at=candidate_snapshot.get("scanned_at"),
@@ -5278,13 +5638,23 @@ class WebShellService:
                 weights=_candidate_score_weights_from_state(state),
                 scoring_version=SCORING_VERSION,
                 runtime_commit=strategy_code_version(),
-                max_quote_universe=quote_cap,
+                quote_batch_size=quote_batch_size,
             )
-            save_preclose_rerank_decision(decision)
-            result = {**decision, "ok": False, "reason": "eligible_universe_exceeds_live_quote_cap"}
+            result = {
+                **decision,
+                "ok": False,
+                "reason": "live_quote_cap_disabled",
+                "candidate_universe_count": len(candidate_universe_codes),
+                "quote_universe_count": len(quote_universe_codes),
+                "shadow_universe_count": shadow_universe_count,
+            }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
+            save_preclose_rerank_decision(result)
             self._save_state_patch(preclose_rerank=result)
             return result
-        if not eligible_codes:
+        if not candidate_universe_codes:
             decision = build_preclose_rerank_decision(
                 candidates=[],
                 snapshot_scanned_at=candidate_snapshot.get("scanned_at"),
@@ -5292,10 +5662,13 @@ class WebShellService:
                 weights=_candidate_score_weights_from_state(state),
                 scoring_version=SCORING_VERSION,
                 runtime_commit=strategy_code_version(),
-                max_quote_universe=quote_cap,
+                quote_batch_size=quote_batch_size,
             )
-            save_preclose_rerank_decision(decision)
             result = {**decision, "ok": True, "reason": "no_eligible_candidates"}
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
+            save_preclose_rerank_decision(result)
             self._save_state_patch(preclose_rerank=result)
             return result
         if not self._start_scan_refresh_lock.acquire(blocking=False):
@@ -5307,6 +5680,9 @@ class WebShellService:
                 "at": now.isoformat(timespec="seconds"),
                 "orders_allowed": False,
             }
+            result = _preserve_preclose_order_trace(
+                result, previous=previous_preclose, now=now
+            )
             self._save_state_patch(preclose_rerank=result)
             return result
         started_at = now.isoformat(timespec="seconds")
@@ -5316,17 +5692,43 @@ class WebShellService:
                 "phase": "rerank",
                 "status": "running",
                 "started_at": started_at,
-                "universe_count": len(eligible_codes),
+                "candidate_universe_count": len(candidate_universe_codes),
+                "quote_universe_count": len(quote_universe_codes),
+                "shadow_universe_count": shadow_universe_count,
+                "order_attempt_codes": carried_order_attempt_codes,
+                "order_attempt_groups": carried_order_attempt_groups,
+                "order_attempt_count": len(carried_order_attempt_codes),
+                "order_accepted_count": carried_order_accepted_count,
+                "order_ids": carried_order_ids,
+                "quote_batch_size": quote_batch_size,
                 "orders_allowed": False,
             }
         )
         try:
             scan_result = self._run_real_scan_with_existing_session(
-                scan_codes=eligible_codes,
+                scan_codes=quote_universe_codes,
                 preclose_mode=True,
+                preclose_quote_deadline=now.replace(
+                    hour=15,
+                    minute=15,
+                    second=0,
+                    microsecond=0,
+                ),
             )
             blockers = list(scan_result.get("preclose_quote_blockers") or [])
             coverage_pct = float(scan_result.get("preclose_price_coverage_pct") or 0.0)
+            expected_fingerprint = _code_membership_fingerprint(quote_universe_codes)
+            actual_fingerprint = str(
+                scan_result.get("preclose_resolved_universe_fingerprint") or ""
+            )
+            actual_count = int(
+                scan_result.get("preclose_resolved_universe_count") or 0
+            )
+            if (
+                actual_count != len(quote_universe_codes)
+                or actual_fingerprint != expected_fingerprint
+            ):
+                blockers.append("preclose_quote_universe_mismatch")
             if coverage_pct < 100.0:
                 blockers.append("live_price_coverage_incomplete")
             result = {
@@ -5338,9 +5740,32 @@ class WebShellService:
                 "finished_at": _now_iso(),
                 "snapshot_path": scan_result.get("path"),
                 "snapshot_scanned_at": scan_result.get("scanned_at"),
-                "universe_count": len(eligible_codes),
+                "universe_count": len(quote_universe_codes),
+                "candidate_universe_count": len(candidate_universe_codes),
+                "quote_universe_count": len(quote_universe_codes),
+                "shadow_universe_count": shadow_universe_count,
                 "live_price_count": scan_result.get("intraday_price_count"),
                 "price_coverage_pct": coverage_pct,
+                "quote_batch_size": scan_result.get(
+                    "preclose_quote_batch_size"
+                ),
+                "quote_batch_count": scan_result.get(
+                    "preclose_quote_batch_count"
+                ),
+                "quote_completed_batch_count": scan_result.get(
+                    "preclose_quote_completed_batch_count"
+                ),
+                "quote_deadline_reached": scan_result.get(
+                    "preclose_quote_deadline_reached"
+                ),
+                "expected_universe_fingerprint": expected_fingerprint,
+                "resolved_universe_count": actual_count,
+                "resolved_universe_fingerprint": actual_fingerprint,
+                "order_attempt_codes": carried_order_attempt_codes,
+                "order_attempt_groups": carried_order_attempt_groups,
+                "order_attempt_count": len(carried_order_attempt_codes),
+                "order_accepted_count": carried_order_accepted_count,
+                "order_ids": carried_order_ids,
                 "quote_error_count": scan_result.get(
                     "preclose_quote_error_count"
                 ),
@@ -5368,6 +5793,11 @@ class WebShellService:
             }
         finally:
             self._start_scan_refresh_lock.release()
+        result = _preserve_preclose_order_trace(
+            result,
+            previous=previous_preclose,
+            now=now,
+        )
         self._save_state_patch(preclose_rerank=result)
         return result
 
@@ -10441,6 +10871,13 @@ class WebShellService:
         gateway_max_order_qty = execution_limits.get("max_buy_qty")
         gateway_max_order_value = execution_limits.get("max_buy_notional")
         state_new_buys_paused, state_new_buy_block_reason = self._new_buys_paused_context(state)
+        guarded_deploy_monitoring_only = bool(
+            mode == "real"
+            and state_new_buys_paused
+            and str(state.get("new_buys_paused_updated_by") or "")
+            == "aws_deploy_harness"
+            and str(state_new_buy_block_reason or "").startswith("aws_")
+        )
         runtime_consumers_ready = (
             self._runtime_parameter_consumers_current(state)
         )
@@ -10485,6 +10922,7 @@ class WebShellService:
         self._set_engine_state("BUILDING_SNAPSHOT")
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
+        runtime_candidates = [] if guarded_deploy_monitoring_only else raw_candidates
         snapshot_built_at = candidate_snapshot.get("built_at")
         snapshot_scanned_at = candidate_snapshot.get("scanned_at")
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
@@ -10493,13 +10931,17 @@ class WebShellService:
         strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
         if strategy_restore.get("updated"):
             positions_before_cycle = self.position_service.list_positions()
+        context_candidates = runtime_candidates
         context_watch_set = self._build_context_live_watch_set(
-            candidates=raw_candidates,
+            candidates=context_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
         )
         live_price_codes = list(context_watch_set.get("codes") or [])
-        if str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday":
+        if (
+            not guarded_deploy_monitoring_only
+            and str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday"
+        ):
             for code in _select_preclose_rerank_universe_codes(raw_candidates):
                 if code not in live_price_codes:
                     live_price_codes.append(code)
@@ -10510,7 +10952,7 @@ class WebShellService:
         self._set_engine_state("PRICE_WARMUP")
         price_map, price_sources, price_errors = self._collect_current_prices(
             mode=mode,
-            candidates=raw_candidates,
+            candidates=runtime_candidates,
             allow_live_prices=bool(live_price_codes),
             live_price_codes=live_price_codes,
         )
@@ -10525,7 +10967,7 @@ class WebShellService:
             allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
         )
         live_group_context = self._build_live_group_context(
-            candidates=raw_candidates,
+            candidates=context_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
             watch_set=context_watch_set,
@@ -10590,7 +11032,13 @@ class WebShellService:
                 if not bool(sync_resolution["ok_for_trading"]):
                     live_sync_ok_for_trading = False
 
-        if mode == "real" and (buy_window_open or preopen_scan_refresh_due) and live_sync_ok_for_trading and not stop_requested_before_orders:
+        if (
+            mode == "real"
+            and not guarded_deploy_monitoring_only
+            and (buy_window_open or preopen_scan_refresh_due)
+            and live_sync_ok_for_trading
+            and not stop_requested_before_orders
+        ):
             cycle_scan_refresh = self._refresh_scan_during_real_cycle_if_needed(
                 candidate_snapshot=candidate_snapshot,
                 mode=mode,
@@ -10600,6 +11048,9 @@ class WebShellService:
                 self._set_engine_state("BUILDING_SNAPSHOT")
                 candidate_snapshot = self._load_candidate_snapshot(limit=100, force=True)
                 raw_candidates = list(candidate_snapshot.get("candidates") or [])
+                runtime_candidates = (
+                    [] if guarded_deploy_monitoring_only else raw_candidates
+                )
                 snapshot_built_at = candidate_snapshot.get("built_at")
                 snapshot_scanned_at = candidate_snapshot.get("scanned_at")
                 snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
@@ -10608,13 +11059,17 @@ class WebShellService:
                 strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
                 if strategy_restore.get("updated"):
                     positions_before_cycle = self.position_service.list_positions()
+                context_candidates = runtime_candidates
                 context_watch_set = self._build_context_live_watch_set(
-                    candidates=raw_candidates,
+                    candidates=context_candidates,
                     positions=positions_before_cycle,
                     pending_orders=pending_orders_for_cycle,
                 )
                 live_price_codes = list(context_watch_set.get("codes") or [])
-                if str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday":
+                if (
+                    not guarded_deploy_monitoring_only
+                    and str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday"
+                ):
                     for code in _select_preclose_rerank_universe_codes(raw_candidates):
                         if code not in live_price_codes:
                             live_price_codes.append(code)
@@ -10625,7 +11080,7 @@ class WebShellService:
                 self._set_engine_state("PRICE_WARMUP")
                 price_map, price_sources, price_errors = self._collect_current_prices(
                     mode=mode,
-                    candidates=raw_candidates,
+                    candidates=runtime_candidates,
                     allow_live_prices=bool(live_price_codes),
                     live_price_codes=live_price_codes,
                 )
@@ -10640,16 +11095,21 @@ class WebShellService:
                     allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
                 )
                 live_group_context = self._build_live_group_context(
-                    candidates=raw_candidates,
+                    candidates=context_candidates,
                     positions=positions_before_cycle,
                     pending_orders=pending_orders_for_cycle,
                     watch_set=context_watch_set,
                     price_sources=price_sources,
                 )
 
+        preclose_snapshot_active = (
+            str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday"
+        )
         preclose_snapshot_buy_block_reason = self._preclose_snapshot_buy_block_reason(
             candidate_snapshot,
         )
+        if preclose_snapshot_active and mode == "real" and price_errors:
+            preclose_snapshot_buy_block_reason = "preclose_live_quote_error"
         if preclose_snapshot_buy_block_reason:
             cycle_new_buys_paused = True
             if not new_buy_block_reason:
@@ -10678,16 +11138,20 @@ class WebShellService:
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional_krw=minimum_order_notional_krw,
             )
-            for item in raw_candidates
+            for item in runtime_candidates
         ]
         preclose_decision: dict[str, Any] | None = None
-        preclose_snapshot_active = str(candidate_snapshot.get("source_kind") or "") == "preclose_intraday"
         if preclose_snapshot_active:
-            quote_at = _now_iso()
+            quote_at_by_code = dict(
+                (
+                    getattr(self, "_last_live_quote_batch_metadata", {}) or {}
+                ).get("quoted_at_by_code")
+                or {}
+            )
             for item in candidates:
                 code = str(item.get("code") or "").strip().upper()
                 item["preclose_price"] = price_map.get(code)
-                item["preclose_price_at"] = quote_at
+                item["preclose_price_at"] = quote_at_by_code.get(code)
                 item["preclose_price_source"] = price_sources.get(code)
             latest_state = self.state_store.load()
             current_preclose = (
@@ -10713,11 +11177,51 @@ class WebShellService:
                     weights=_candidate_score_weights_from_state(latest_state),
                     scoring_version=SCORING_VERSION,
                     runtime_commit=strategy_code_version(),
-                    max_quote_universe=max(
-                        0,
-                        int(_env_int("KIWOM_PRECLOSE_INTRADAY_PRICE_LIMIT", DEFAULT_MAX_QUOTE_UNIVERSE)),
-                    ),
+                    quote_batch_size=_preclose_quote_batch_size(),
                 )
+                preclose_decision["quote_evidence"] = {
+                    key: current_preclose.get(key)
+                    for key in (
+                        "candidate_universe_count",
+                        "quote_universe_count",
+                        "quote_batch_size",
+                        "quote_batch_count",
+                        "quote_completed_batch_count",
+                        "quote_deadline_reached",
+                        "expected_universe_fingerprint",
+                        "resolved_universe_count",
+                        "resolved_universe_fingerprint",
+                    )
+                }
+                carried_attempt_codes = list(
+                    dict.fromkeys(
+                        str(code or "").strip().upper()
+                        for code in list(current_preclose.get("order_attempt_codes") or [])
+                        if str(code or "").strip()
+                    )
+                )
+                carried_attempt_groups = list(
+                    dict.fromkeys(
+                        str(group or "").strip()
+                        for group in list(
+                            current_preclose.get("order_attempt_groups") or []
+                        )
+                        if str(group or "").strip()
+                    )
+                )
+                preclose_decision.update(
+                    {
+                        "order_attempt_codes": carried_attempt_codes,
+                        "order_attempt_groups": carried_attempt_groups,
+                        "order_attempt_count": len(carried_attempt_codes),
+                        "order_accepted_count": int(
+                            current_preclose.get("order_accepted_count") or 0
+                        ),
+                        "order_ids": list(current_preclose.get("order_ids") or []),
+                    }
+                )
+                if len(carried_attempt_codes) >= DEFAULT_MAX_SELECTED:
+                    preclose_decision["orders_allowed"] = False
                 save_preclose_rerank_decision(preclose_decision)
                 self._save_state_patch(preclose_rerank=preclose_decision)
             if preclose_decision is not None:
@@ -10756,6 +11260,8 @@ class WebShellService:
         ]
         if preclose_snapshot_buy_block_reason:
             actionable = []
+        attempted_preclose_codes: set[str] = set()
+        attempted_preclose_groups: set[str] = set()
         if preclose_snapshot_active:
             preclose_now = _now_kst()
             preclose_submit_minute = preclose_now.hour * 60 + preclose_now.minute
@@ -10765,13 +11271,24 @@ class WebShellService:
                 for code in list((preclose_decision or {}).get("order_attempt_codes") or [])
                 if str(code or "").strip()
             }
+            attempted_preclose_groups = {
+                str(group or "").strip()
+                for group in list(
+                    (preclose_decision or {}).get("order_attempt_groups") or []
+                )
+                if str(group or "").strip()
+            }
             actionable = [
                 item
                 for item in actionable
                 if preclose_submit_window_open
                 and bool((preclose_decision or {}).get("orders_allowed"))
                 and bool(item.get("preclose_selected"))
-                and str(item.get("code") or "").strip().upper() not in attempted_preclose_codes
+                and _preclose_candidate_not_attempted(
+                    item,
+                    attempted_codes=attempted_preclose_codes,
+                    attempted_groups=attempted_preclose_groups,
+                )
             ]
         if stop_requested_before_orders:
             actionable = []
@@ -10829,6 +11346,16 @@ class WebShellService:
             capital_profile_name=capital_profile.name,
             preclose_snapshot_active=preclose_snapshot_active,
         )
+        preclose_remaining_attempts = DEFAULT_MAX_SELECTED
+        if preclose_snapshot_active:
+            preclose_remaining_attempts = max(
+                0,
+                DEFAULT_MAX_SELECTED - len(attempted_preclose_codes),
+            )
+            cycle_buy_cap = min(
+                cycle_buy_cap,
+                preclose_remaining_attempts,
+            )
         deployed_capital_for_trace = 0.0
         for pos in list(positions_before_cycle or []):
             qty = _safe_int(pos.get("qty"), 0)
@@ -10850,6 +11377,7 @@ class WebShellService:
             current_investment_ratio=investment_ratio_for_trace,
         )
         preclose_order_attempt_codes: list[str] = []
+        preclose_order_attempt_groups: list[str] = []
         for item in actionable:
             if cycle_new_buys_paused:
                 skipped_buys.append(
@@ -10894,7 +11422,37 @@ class WebShellService:
             current_group_count = sum(1 for pos in positions if str(pos.get("group_key") or "") == item_group)
             current_group_count += self._pending_buy_group_count(group_key=item_group)
             if preclose_snapshot_active:
+                if len(preclose_order_attempt_codes) >= preclose_remaining_attempts:
+                    break
                 preclose_order_attempt_codes.append(code)
+                _, attempt_group = _preclose_attempt_identity(item)
+                preclose_order_attempt_groups.append(attempt_group)
+                if preclose_decision is not None:
+                    durable_attempt_codes = list(
+                        dict.fromkeys(
+                            list(attempted_preclose_codes)
+                            + list(preclose_order_attempt_codes)
+                        )
+                    )
+                    durable_attempt_groups = list(
+                        dict.fromkeys(
+                            list(attempted_preclose_groups)
+                            + list(preclose_order_attempt_groups)
+                        )
+                    )
+                    preclose_decision = {
+                        **preclose_decision,
+                        "order_attempt_codes": durable_attempt_codes,
+                        "order_attempt_groups": durable_attempt_groups,
+                        "order_attempt_count": len(durable_attempt_codes),
+                        "orders_allowed": bool(
+                            preclose_decision.get("orders_allowed")
+                            and len(durable_attempt_codes) < DEFAULT_MAX_SELECTED
+                        ),
+                        "last_order_attempt_at": _now_iso(),
+                    }
+                    save_preclose_rerank_decision(preclose_decision)
+                    self._save_state_patch(preclose_rerank=preclose_decision)
             result = self.execution_service.evaluate_and_buy(
                 candidate=self._candidate_namespace(item),
                 available_cash=float(cash_balance),
@@ -11488,12 +12046,13 @@ class WebShellService:
     ) -> dict[str, Any]:
         reason_text = str(reason or ("operator_risk_exit" if enabled else "operator_resume")).strip()[:160]
         source_text = str(source or "api").strip()[:80] or "api"
+        updated_at = _now_iso()
         self._save_state_patch(
             new_buys_paused=bool(enabled),
             sell_only=bool(enabled),
             new_buys_paused_reason=reason_text,
             sell_only_reason=reason_text,
-            new_buys_paused_updated_at=_now_iso(),
+            new_buys_paused_updated_at=updated_at,
             new_buys_paused_updated_by=source_text,
         )
         append_jsonl_debug(
@@ -11505,7 +12064,16 @@ class WebShellService:
                 "source": source_text,
             },
         )
-        return self.get_autotrade_state()
+        # This is a safety control acknowledgement, not a dashboard read.  A
+        # full autotrade state build can parse the complete candidate universe
+        # and delay an emergency/deploy brake long enough to time out.
+        return {
+            "new_buys_paused": bool(enabled),
+            "sell_only": bool(enabled),
+            "new_buys_paused_reason": reason_text,
+            "new_buys_paused_updated_at": updated_at,
+            "new_buys_paused_updated_by": source_text,
+        }
 
     def start_autotrade(self, *, mode: str | None = None, confirm_live: bool = False) -> dict[str, Any]:
         start_lock = getattr(self, "_engine_start_lock", None)
@@ -11576,16 +12144,23 @@ class WebShellService:
             if requested_mode == "real"
             else self.get_account_auth_status()
         )
-        defer_scan_refresh_until_buy_window = False
+        defer_scan_refresh_for_position_management = False
         if requested_mode == "real":
             positions = self.position_service.list_positions()
             pending_orders = self.order_store.list_pending(200)
             has_active_work = bool(positions or pending_orders)
-            defer_scan_refresh_until_buy_window = (not buy_window_open) and has_active_work
-            # Outside the buy window, an engine restart with existing exposure
-            # is for position/order management only. Candidate optimization
-            # triggers a scan refresh and must not delay that recovery path.
-            if not defer_scan_refresh_until_buy_window:
+            defer_scan_refresh_for_position_management = bool(
+                has_active_work
+                and (
+                    (not buy_window_open)
+                    or bool(current_state.get("new_buys_paused"))
+                )
+            )
+            # Outside the buy window, or while the explicit new-BUY pause is
+            # engaged, a restart with existing exposure is for position/order
+            # management only. Candidate optimization can launch a full scan
+            # and must not delay protective monitoring behind the BUY fences.
+            if not defer_scan_refresh_for_position_management:
                 optimization_state = self.state_store.load()
                 optimization_ready_today = _candidate_weight_state_is_ready_for_current_session(
                     optimization_state
@@ -11610,7 +12185,7 @@ class WebShellService:
                             )
                         )
                 current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
-            if not defer_scan_refresh_until_buy_window and not ((not buy_window_open) and premarket_start_window_ready):
+            if not defer_scan_refresh_for_position_management and not ((not buy_window_open) and premarket_start_window_ready):
                 scan_refresh = self._refresh_scan_before_real_start_if_needed()
                 if not scan_refresh.get("ok"):
                     reason = str(scan_refresh.get("error") or scan_refresh.get("scan_blocker") or scan_refresh.get("reason") or "Start scan refresh failed.")
@@ -11627,7 +12202,7 @@ class WebShellService:
             scan_only_blockers = bool(live_blockers) and all(_is_scan_freshness_blocker(item) for item in live_blockers)
             start_autofixable = _only_start_autofixable_blockers(live_blockers)
             if not (
-                (defer_scan_refresh_until_buy_window and scan_only_blockers)
+                (defer_scan_refresh_for_position_management and scan_only_blockers)
                 or ((not buy_window_open) and premarket_start_window_ready and start_autofixable)
             ):
                 raise RuntimeError("; ".join(live_blockers))
@@ -11659,6 +12234,22 @@ class WebShellService:
     def stop_autotrade(self, *, source: str = "api", reason: str = "manual_stop") -> dict[str, Any]:
         source = str(source or "api").strip()[:80] or "api"
         reason = str(reason or "manual_stop").strip()[:160] or "manual_stop"
+
+        def stop_receipt(payload: dict[str, Any]) -> dict[str, Any]:
+            engine_state = str(payload.get("engine_state") or "STOPPED").upper()
+            return {
+                "ok": True,
+                "message": "Autotrade stop requested.",
+                "engine_state": engine_state,
+                "is_engine_active": self._is_engine_active_state(engine_state),
+                "mode": self._normalize_autotrade_mode(payload.get("mode", "paper")),
+                "stop_requested_at": payload.get("stop_requested_at"),
+                "stop_requested_source": payload.get("stop_requested_source"),
+                "stop_requested_reason": payload.get("stop_requested_reason"),
+                "stop_warning": payload.get("stop_warning"),
+                "pending_orders_count": int(payload.get("pending_orders_count", 0) or 0),
+            }
+
         state = self.state_store.load()
         current_engine_state = str(state.get("engine_state", "STOPPED")).upper()
         if not self._is_engine_active_state(current_engine_state):
@@ -11671,7 +12262,7 @@ class WebShellService:
                     "engine_state": current_engine_state,
                 },
             )
-            return self.get_autotrade_state()
+            return stop_receipt(state)
 
         pending_orders = self.order_store.list_pending(200)
         live_pending_orders = [
@@ -11711,7 +12302,7 @@ class WebShellService:
                 "live_pending_orders_count": len(live_pending_orders),
             },
         )
-        return self.get_autotrade_state()
+        return stop_receipt(self.state_store.load())
 
     def cancel_live_working_orders(
         self,
@@ -12157,6 +12748,32 @@ class WebShellService:
                 "orders_authorized": False,
                 "orders_submitted": 0,
             },
+        }
+
+    def get_autotrade_control_state(self) -> dict[str, Any]:
+        """Return persisted engine-control state without broker or candidate reads."""
+        state = self.state_store.load()
+        engine_state = str(state.get("engine_state") or "STOPPED").upper()
+        paused, pause_reason = self._new_buys_paused_context(state)
+        stall = _autotrade_cycle_stall_context(state)
+        return {
+            "generated_at": _now_iso(),
+            "engine_state": engine_state,
+            "is_engine_active": self._is_engine_active_state(engine_state),
+            "mode": self._normalize_autotrade_mode(state.get("mode", "paper")),
+            "context_brake_enabled": self._context_brake_enabled_from_state(state),
+            "context_feed_status": state.get("context_feed_status"),
+            "last_cycle_status": state.get("last_cycle_status"),
+            "last_cycle_at": state.get("last_cycle_at"),
+            "cycle_stalled": bool(stall.get("stalled")),
+            "cycle_stalled_reason": stall.get("reason"),
+            "new_buys_paused": paused,
+            "sell_only": paused,
+            "new_buys_paused_reason": pause_reason or None,
+            "live_positions_count": int(state.get("live_positions_count", 0) or 0),
+            "positions_open": int(state.get("live_positions_count", 0) or 0),
+            "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),
+            "working_live_orders_count": int(state.get("live_open_orders_count", 0) or 0),
         }
 
     def get_autotrade_state(self) -> dict[str, Any]:

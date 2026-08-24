@@ -134,6 +134,10 @@ def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None
     assert {row.scanned_at for row in merged.items} == {second.scanned_at}
     assert result["partition_summaries_combined"] is False
     assert result["global_ranking_recomputed"] is True
+    pointer = tmp_path / "cache" / "public_scan_snapshot.release.json"
+    assert pointer.is_file()
+    pointer_payload = partitioned_scan.json.loads(pointer.read_text(encoding="utf-8"))
+    assert pointer_payload["release_id"] == result["public_scan_release_id"]
 
     mismatched = RecommendationSnapshot(
         scanned_at=second.scanned_at,
@@ -148,3 +152,42 @@ def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None
             output_path=tmp_path / "rejected.json",
             cache_root=cache,
         )
+
+
+def test_partitioned_scan_seals_release_before_mutable_output_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scanned_at = "2026-08-19T10:04:58+09:00"
+    weights = RecommendationWeights(rs=45, pattern=40, quality=15)
+    child = RecommendationSnapshot(
+        scanned_at=scanned_at,
+        weights=weights,
+        items=[_row("000001", 50, "a")],
+    )
+    child_path = tmp_path / "part-0.json"
+    save_snapshot_json(child, child_path)
+    cache = tmp_path / "daily"
+    cache.mkdir()
+    (cache / "000001.pkl").write_bytes(b"sealed-test-cache")
+    output = tmp_path / "latest_scan.json"
+    output.write_text('{"old": true}\n', encoding="utf-8")
+    pointer = tmp_path / "cache" / "public_scan_snapshot.release.json"
+    real_replace = partitioned_scan.os.replace
+    observed_pointer_before_publish = False
+
+    def observed_replace(source: Path | str, target: Path | str) -> None:
+        nonlocal observed_pointer_before_publish
+        if Path(target) == output:
+            observed_pointer_before_publish = pointer.is_file()
+        real_replace(source, target)
+
+    monkeypatch.setattr(partitioned_scan.os, "replace", observed_replace)
+    result = merge_partition_snapshots(
+        [child_path],
+        expected_codes=["000001"],
+        output_path=output,
+        cache_root=cache,
+    )
+
+    assert observed_pointer_before_publish is True
+    assert result["public_scan_release_id"]

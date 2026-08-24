@@ -1877,6 +1877,43 @@ def test_cli_retries_once_when_scan_snapshot_changes_during_export(monkeypatch, 
     assert '"reason": "scan_snapshot_changed_during_export"' in output
 
 
+def test_production_harness_export_fails_closed_without_verified_scan_release(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    spec = importlib.util.spec_from_file_location("public_static_export_sealed_scan_test", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def fake_fetch(_api_base, path, _timeout):
+        if path == "/health":
+            return {"ok": True}
+        if path == "/api/scan/snapshot":
+            return {
+                "snapshot": {"public_release_verified": False},
+                "rows": [{"code": "000001"}],
+            }
+        raise AssertionError(path)
+
+    monkeypatch.setattr(module, "_fetch_json", fake_fetch)
+    with pytest.raises(RuntimeError, match="verified public scan release is required"):
+        module.export_bundle(
+            project_root=tmp_path,
+            api_base="http://127.0.0.1:8100",
+            deployment_mode="production",
+            stock_detail_limit=1,
+            chart_period=120,
+            min_scan_rows=1,
+            expected_stock_count=1,
+            timeout=10,
+            max_workers=1,
+            progress_every=1,
+            allow_in_place_fallback=False,
+            require_sealed_scan_release=True,
+        )
+
+
 def test_validator_accepts_complete_fresh_contract_and_normal_double_hyphen(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)

@@ -31,9 +31,18 @@ from scripts.build_partitioned_shortterm_feature_tape import (  # noqa: E402
     partition_symbol_metadata_by_group,
 )
 from scripts.refresh_public_scan_via_rest import validate_snapshot  # noqa: E402
+from scripts.public_scan_snapshot_release import (  # noqa: E402
+    public_scan_snapshot_paths,
+    seal_public_scan_snapshot_release,
+)
 
 
 DEFAULT_PARTITION_LIMIT = 1_000
+
+
+def _project_root_for_scan_output(output_path: Path) -> Path:
+    output_parent = Path(output_path).resolve().parent
+    return output_parent.parent if output_parent.name == "cache" else output_parent
 
 
 def partition_live_universe_rows(
@@ -99,6 +108,7 @@ def merge_partition_snapshots(
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.parent / f".{output.name}.partitioned.tmp"
     backup = temporary.with_name(f"{temporary.stem}.bak{temporary.suffix}")
+    scan_release: dict[str, Any] | None = None
     try:
         save_snapshot_json(merged, temporary)
         payload = validate_snapshot(
@@ -110,6 +120,15 @@ def merge_partition_snapshots(
         temporary.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
+        )
+        release_root, pointer_path = public_scan_snapshot_paths(
+            _project_root_for_scan_output(output)
+        )
+        scan_release = seal_public_scan_snapshot_release(
+            source_path=temporary,
+            release_root=release_root,
+            pointer_path=pointer_path,
+            expected_codes=expected,
         )
         os.replace(temporary, output)
     finally:
@@ -123,6 +142,9 @@ def merge_partition_snapshots(
         "partition_count": len(partition_paths),
         "partition_summaries_combined": False,
         "global_ranking_recomputed": True,
+        "public_scan_release_id": scan_release["release_id"] if scan_release else None,
+        "public_scan_snapshot_sha256": scan_release["snapshot_sha256"] if scan_release else None,
+        "public_scan_snapshot_scanned_at": scan_release["snapshot_scanned_at"] if scan_release else None,
         "output": str(output),
     }
 

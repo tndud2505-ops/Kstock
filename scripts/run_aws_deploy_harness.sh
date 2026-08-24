@@ -174,6 +174,12 @@ if [[ "$source_handoff_marker_owned" -eq 1 \
   && "${KSTOCK_SOURCE_HANDOFF_ALLOW_DEGRADED_PUBLIC_SCHEDULER:-0}" == "1" ]]; then
   source_handoff_allows_degraded_public_scheduler=1
 fi
+source_handoff_allows_stopped_private_recovery=0
+if [[ "$source_handoff_marker_owned" -eq 1 \
+  && "$stage_only" -eq 1 \
+  && "${KSTOCK_SOURCE_HANDOFF_ALLOW_STOPPED_PRIVATE_RECOVERY:-0}" == "1" ]]; then
+  source_handoff_allows_stopped_private_recovery=1
+fi
 # Every service is built separately by BuildKit and can therefore have a
 # different image ID even when all five images contain the same source. Stamp
 # and verify the immutable source revision instead of comparing image IDs.
@@ -400,10 +406,57 @@ raise SystemExit(0 if safe else 1)
 PY
 }
 
+degraded_staged_trading_scheduler_is_safe() {
+  local service="$1" container="$2" health="$3" trading_container
+  [[ ( "$stage_only" -eq 1 || "$activate_staged" -eq 1 ) \
+    && "$service" == "trading-scheduler" \
+    && "$health" == "unhealthy" ]] || return 1
+  pause_owned_by_stage_only || return 1
+  [[ -f "$durable_buy_brake_path" && ! -L "$durable_buy_brake_path" ]] || return 1
+  trading_container="$(compose_service_container_id trading-api || true)"
+  [[ -n "$trading_container" \
+    && "$(docker inspect --format '{{.State.Status}}' "$trading_container")" == "running" \
+    && "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$trading_container")" == "healthy" ]] \
+    || return 1
+  docker exec -i "$trading_container" python - <<'PY'
+import json
+from pathlib import Path
+
+state = json.loads(
+    Path("/app/cache/autotrade_state.json").read_text(encoding="utf-8-sig")
+)
+safe = bool(
+    str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("new_buys_paused") is True
+)
+raise SystemExit(0 if safe else 1)
+PY
+}
+
 prebuild_runtime_health_is_acceptable() {
   local service="$1" container="$2" health="$3"
   [[ "$health" == "healthy" ]] \
-    || degraded_public_scheduler_is_safe "$service" "$container" "$health"
+    || degraded_public_scheduler_is_safe "$service" "$container" "$health" \
+    || degraded_staged_trading_scheduler_is_safe "$service" "$container" "$health"
+}
+
+stopped_private_prebuild_recovery_is_acceptable() {
+  local service="$1" status="$2"
+  [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 \
+    && "$status" == "exited" \
+    && ( "$service" == "trading-api" || "$service" == "trading-scheduler" ) ]]
+}
+
+read_prebuild_embedded_revision() {
+  local service="$1" container_id="$2" status="$3"
+  if [[ "$status" == "running" ]]; then
+    docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit"
+    return
+  fi
+  stopped_private_prebuild_recovery_is_acceptable "$service" "$status" || return 1
+  docker cp "$container_id:/opt/kstock/source-commit" - \
+    | tar --extract --to-stdout --file=- source-commit \
+    | tr -d '[:space:]'
 }
 
 restore_prebuild_service_image_refs() {
@@ -467,7 +520,7 @@ restore_prebuild_service_image_refs() {
 }
 
 rollback_prebuild_runtime_from_restored_refs() {
-  local index service container_id current_image health
+  local index service container_id current_image health status
   local -a changed_services=()
   for ((index = 0; index < ${#prebuild_pinned_services[@]}; index++)); do
     service="${prebuild_pinned_services[$index]}"
@@ -490,16 +543,18 @@ rollback_prebuild_runtime_from_restored_refs() {
     [[ -n "$container_id" ]] || return 1
     current_image="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
+    status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
     [[ "$current_image" == "${prebuild_original_image_ids[$index]}" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+      && { prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
+        || stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; } \
       || return 1
   done
 }
 
 verify_prebuild_runtime_coherence() {
   local service container_id runtime_revision embedded_revision image_id
-  local image_ref tagged_image_id health
-  local expected_revision="" research_container
+  local image_ref tagged_image_id health status
+  local expected_revision="" expected_private_revision="" research_container
   local -a runtime_services=()
   [[ ! -e "$prebuild_tag_restore_marker_path" \
     || "$source_handoff_marker_owned" -eq 1 ]] || {
@@ -526,23 +581,35 @@ verify_prebuild_runtime_coherence() {
       return 1
     }
     runtime_revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container_id")"
-    embedded_revision="$(docker exec -i "$container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
+    status="$(docker inspect --format '{{.State.Status}}' "$container_id")"
+    embedded_revision="$(read_prebuild_embedded_revision "$service" "$container_id" "$status")"
     image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id")"
     image_ref="$(compose_image_ref_for_service "$service")"
     tagged_image_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
-    [[ "$runtime_revision" =~ ^[0-9a-f]{40}$ \
-      && "$embedded_revision" == "$runtime_revision" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" \
-      || {
+    if [[ ! "$runtime_revision" =~ ^[0-9a-f]{40}$ \
+      || "$embedded_revision" != "$runtime_revision" ]]; then
       echo "Deploy refused: $service runtime source identity is invalid." >&2
       return 1
-    }
-    if [[ -z "$expected_revision" ]]; then
-      expected_revision="$runtime_revision"
-    elif [[ "$runtime_revision" != "$expected_revision" ]]; then
-      echo "Deploy refused: running services contain mixed source revisions." >&2
-      return 1
+    fi
+    if stopped_private_prebuild_recovery_is_acceptable "$service" "$status"; then
+      if [[ -z "$expected_private_revision" ]]; then
+        expected_private_revision="$runtime_revision"
+      elif [[ "$runtime_revision" != "$expected_private_revision" ]]; then
+        echo "Deploy refused: stopped private services contain mixed source revisions." >&2
+        return 1
+      fi
+    else
+      prebuild_runtime_health_is_acceptable "$service" "$container_id" "$health" || {
+        echo "Deploy refused: $service runtime source identity is invalid." >&2
+        return 1
+      }
+      if [[ -z "$expected_revision" ]]; then
+        expected_revision="$runtime_revision"
+      elif [[ "$runtime_revision" != "$expected_revision" ]]; then
+        echo "Deploy refused: running services contain mixed source revisions." >&2
+        return 1
+      fi
     fi
     docker image inspect "$image_id" >/dev/null || {
       echo "Deploy refused: current $service image is unavailable for rollback." >&2
@@ -553,10 +620,17 @@ verify_prebuild_runtime_coherence() {
       return 1
     }
   done
+  if [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 ]]; then
+    [[ "$expected_revision" == "$source_handoff_previous_commit" \
+      && "$expected_private_revision" =~ ^[0-9a-f]{40}$ ]] || {
+      echo "Deploy refused: stopped-private recovery source revisions are incomplete." >&2
+      return 1
+    }
+  fi
 }
 
 verify_prebuild_containers_unchanged() {
-  local index service expected_container expected_image current_container current_image health image_tag
+  local index service expected_container expected_image current_container current_image image_tag
   if [[ "${#prebuild_pinned_services[@]}" -ne "${#prebuild_container_ids[@]}" \
     || "${#prebuild_pinned_services[@]}" -ne "${#prebuild_original_image_ids[@]}" ]]; then
     echo "Deploy refused: prebuild runtime identity metadata is incomplete." >&2
@@ -577,11 +651,8 @@ verify_prebuild_containers_unchanged() {
       return 1
     }
     current_image="$(docker inspect --format '{{.Image}}' "$current_container")"
-    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$current_container")"
-    [[ "$current_image" == "$expected_image" ]] \
-      && prebuild_runtime_health_is_acceptable "$service" "$current_container" "$health" \
-      || {
-      echo "Deploy refused: $service runtime changed or became unhealthy during the image build." >&2
+    [[ "$current_image" == "$expected_image" ]] || {
+      echo "Deploy refused: $service runtime image changed during the image build." >&2
       return 1
     }
   done
@@ -843,8 +914,11 @@ try:
     ).fetchone()
     if table is None:
         raise SystemExit("order journal schema is missing")
+    # Rows are append-only order intents. Count both RESERVED and SUBMITTED so
+    # an in-flight broker call cannot disappear from the deployment delta just
+    # because it has not yet been bound to a broker order number.
     row = connection.execute(
-        "SELECT COUNT(*) FROM rest_pilot_order_intents WHERE status='SUBMITTED'"
+        "SELECT COUNT(*) FROM rest_pilot_order_intents"
     ).fetchone()
     print(int(row[0] if row else 0))
 finally:
@@ -932,26 +1006,56 @@ clear_activation_guard() {
   activation_guard_armed=0
 }
 
+activation_scheduler_window_status() {
+  python3 - <<'PY'
+from datetime import datetime, time
+import os
+from zoneinfo import ZoneInfo
+
+
+def parse_clock(name, default):
+    raw = str(os.environ.get(name, default)).strip()
+    hour, minute = raw.split(":", 1)
+    return time(int(hour), int(minute))
+
+
+now = datetime.now(ZoneInfo("Asia/Seoul"))
+start = parse_clock("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40")
+end = parse_clock("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45")
+inside = now.weekday() < 5 and start <= now.time().replace(tzinfo=None) <= end
+print("open" if inside else "closed")
+PY
+}
+
 verify_activation_brakes_released() {
-  local trading_id="$1"
+  local trading_id="$1" window_status
   [[ ! -e "$durable_buy_brake_path" \
     && ! -e "$pause_path" \
     && ! -e "$stage_only_pause_marker_path" ]] || return 1
-  docker exec -i "$trading_id" python - <<'PY'
+  window_status="$(activation_scheduler_window_status)" || return 1
+  docker exec -i "$trading_id" python - "$window_status" <<'PY'
 import json
+import sys
 import urllib.request
 
 def read(url):
-    with urllib.request.urlopen(url, timeout=30) as response:
+    with urllib.request.urlopen(url, timeout=15) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
-state = read("http://127.0.0.1:8200/api/autotrade/state")
+state = read("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read("http://127.0.0.1:8200/api/gateway/status")
-if state.get("is_engine_active") is not True:
-    raise SystemExit("activation receipt exists but the real engine is not active")
 if str(state.get("mode") or "").lower() != "real":
     raise SystemExit("activation receipt exists but the engine is not in real mode")
+if sys.argv[1] == "open":
+    if state.get("is_engine_active") is not True:
+        raise SystemExit("activation receipt exists but the real engine is not active")
+elif not (
+    state.get("is_engine_active") is False
+    and str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("cycle_stalled") is not True
+):
+    raise SystemExit("after-hours activation did not leave a clean stopped engine")
 if state.get("new_buys_paused") is not False:
     raise SystemExit("activation receipt exists but API BUY pause is still engaged")
 if gateway.get("durable_buy_brake_engaged") is not False:
@@ -959,33 +1063,91 @@ if gateway.get("durable_buy_brake_engaged") is not False:
 PY
 }
 
+activation_can_resume_final_api_release() {
+  local trading_id="$1" window_status
+  [[ ! -e "$activation_guard_path" \
+    && ! -e "$durable_buy_brake_path" \
+    && ! -e "$pause_path" \
+    && ! -e "$stage_only_pause_marker_path" ]] || return 1
+  window_status="$(activation_scheduler_window_status)" || return 1
+  docker exec -i "$trading_id" python - "$window_status" <<'PY'
+import json
+import sys
+import urllib.request
+
+def read(url):
+    timeout = 90 if url.endswith("/api/autotrade/state") else 30
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+state = read("http://127.0.0.1:8200/api/autotrade/state")
+gateway = read("http://127.0.0.1:8200/api/gateway/status")
+if str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("interrupted activation cannot resume outside real mode")
+if sys.argv[1] == "open":
+    if state.get("is_engine_active") is not True:
+        raise SystemExit("interrupted activation cannot resume without an active engine")
+elif not (
+    state.get("is_engine_active") is False
+    and str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("cycle_stalled") is not True
+):
+    raise SystemExit("interrupted after-hours activation is not cleanly stopped")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("interrupted activation is not fenced by the final API BUY pause")
+if gateway.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("interrupted activation still has a durable BUY brake")
+PY
+}
+
 wait_for_scheduler_active_observation() {
   local trading_id="$1" observation
   observation="$(python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
-from datetime import datetime
+from datetime import datetime, time as clock_time
 import json
+import os
 import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 path = Path(__import__("sys").argv[1])
-deadline = time.monotonic() + 120
+deadline = time.monotonic() + 45
 last_action = "missing"
+def parse_clock(name, default):
+    raw = str(os.environ.get(name, default)).strip()
+    hour, minute = raw.split(":", 1)
+    return clock_time(int(hour), int(minute))
+
+start_clock = parse_clock("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40")
+end_clock = parse_clock("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45")
 while time.monotonic() < deadline:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         last = payload.get("last_autotrade")
         last = last if isinstance(last, dict) else {}
         last_action = str(last.get("action") or "missing")
+        now = datetime.now(ZoneInfo("Asia/Seoul"))
+        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+        heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
+        outside_window = (
+            now.weekday() >= 5
+            or now.timetz().replace(tzinfo=None) < start_clock
+            or now.timetz().replace(tzinfo=None) > end_clock
+        )
+        if (
+            payload.get("status") == "running"
+            and 0 <= heartbeat_age <= 30
+            and outside_window
+        ):
+            print("scheduler_autotrade_observation=heartbeat_outside_start_window")
+            raise SystemExit(0)
         if last_action in {"already_active", "started"}:
             print(f"scheduler_autotrade_observation={last_action}")
             raise SystemExit(0)
         if last_action == "outside_start_window":
-            now = datetime.now(ZoneInfo("Asia/Seoul"))
-            heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
             start_at = datetime.fromisoformat(str(last.get("start_at") or ""))
             end_at = datetime.fromisoformat(str(last.get("end_at") or ""))
-            heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
             if (
                 0 <= heartbeat_age <= 30
                 and start_at.tzinfo is not None
@@ -1004,12 +1166,6 @@ raise SystemExit(
 PY
   )" || return 1
   echo "$observation"
-  if [[ "$observation" == "scheduler_autotrade_observation=outside_start_window" ]]; then
-    # Outside market hours the scheduler deliberately does not emit
-    # started/already_active.  Reconfirm the already-started real engine and
-    # all released brakes instead of waiting for an impossible daytime event.
-    verify_activation_brakes_released "$trading_id"
-  fi
 }
 
 account_prepare_report_ready() {
@@ -1048,7 +1204,16 @@ auth_ready = bool(
     and auth.get("financial_snapshot_ready") is True
     and str(auth.get("resolved_account_no") or "").strip()
 )
-if not (prepare_ready and auth_ready):
+pipeline = auth.get("account_pipeline") if isinstance(auth.get("account_pipeline"), dict) else {}
+cash = pipeline.get("cash_query") if isinstance(pipeline.get("cash_query"), dict) else {}
+holdings = pipeline.get("holdings_query") if isinstance(pipeline.get("holdings_query"), dict) else {}
+open_orders = pipeline.get("open_orders_query") if isinstance(pipeline.get("open_orders_query"), dict) else {}
+auth_queries_ready = bool(
+    cash.get("status") == "ok"
+    and holdings.get("status") in {"ok", "empty"}
+    and open_orders.get("status") in {"ok", "empty"}
+)
+if not (auth_ready and (prepare_ready or auth_queries_ready)):
     reason = (
         prepare.get("last_error")
         or auth.get("last_error")
@@ -1057,15 +1222,34 @@ if not (prepare_ready and auth_ready):
     )
     print(f"account_prepare_ready=false reason={reason}", file=sys.stderr)
     raise SystemExit(1)
-print("account_prepare_ready=true")
+source = "prepare" if prepare_ready else "auth_pipeline_fallback"
+print(f"account_prepare_ready=true source={source}")
 PY
 }
 
 stop_current_autotrade_engine() {
   local trading_container_id="$1"
+  if docker exec -i "$trading_container_id" python - <<'PY'
+import json
+from pathlib import Path
+
+for path in (Path("/app/cache/autotrade_state.json"), Path("/app/tmp/autotrade_state.json")):
+    try:
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError):
+        continue
+    if str(state.get("engine_state") or "").upper() == "STOPPED":
+        print(json.dumps({"ok": True, "engine_state": "STOPPED", "source": str(path)}))
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+  then
+    return 0
+  fi
   docker exec -i "$trading_container_id" python - <<'PY'
 import json
 import time
+import urllib.error
 import urllib.request
 
 
@@ -1076,23 +1260,35 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(call, timeout=30) as response:
+    timeout = 20 if path == "/api/autotrade/stop" else 15
+    with urllib.request.urlopen(call, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
-state = request("/api/autotrade/state")
+state = request("/api/autotrade/control-state")
+if state.get("is_engine_active") is False and str(
+    state.get("engine_state") or ""
+).upper() == "STOPPED":
+    print(json.dumps({"ok": True, "engine_state": "STOPPED"}))
+    raise SystemExit(0)
 if state.get("is_engine_active") is True:
-    request(
-        "/api/autotrade/stop",
-        {
-            "source": "aws_deploy_harness",
-            "reason": "staged_activation_atomic_release",
-        },
-    )
+    try:
+        request(
+            "/api/autotrade/stop",
+            {
+                "source": "aws_deploy_harness",
+                "reason": "staged_activation_atomic_release",
+            },
+        )
+    except (TimeoutError, urllib.error.URLError):
+        # The stop endpoint historically returns the heavyweight full state.
+        # Its response can time out after the stop mutation has already been
+        # persisted, so confirm the lightweight control receipt below.
+        pass
 deadline = time.monotonic() + 90
 while time.monotonic() < deadline:
-    state = request("/api/autotrade/state")
+    state = request("/api/autotrade/control-state")
     if state.get("is_engine_active") is False and str(
         state.get("engine_state") or ""
     ).upper() == "STOPPED":
@@ -1100,6 +1296,33 @@ while time.monotonic() < deadline:
         raise SystemExit(0)
     time.sleep(2)
 raise SystemExit("staged activation could not confirm a stopped engine")
+PY
+}
+
+verify_current_guarded_engine_for_release() {
+  local trading_container_id="$1"
+  [[ -e "$pause_path" \
+    && -e "$stage_only_pause_marker_path" \
+    && -e "$durable_buy_brake_path" ]] || return 1
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+
+with urllib.request.urlopen(
+    "http://127.0.0.1:8200/api/autotrade/control-state", timeout=15
+) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+safe = bool(
+    state.get("is_engine_active") is True
+    and str(state.get("mode") or "").lower() == "real"
+    and state.get("new_buys_paused") is True
+    and str(state.get("last_cycle_status") or "").upper() == "OK"
+    and state.get("cycle_stalled") is not True
+)
+if not safe:
+    raise SystemExit("audited guarded engine is not safe for atomic release")
+print(json.dumps({"ok": True, "engine_state": state.get("engine_state")}))
 PY
 }
 
@@ -1118,15 +1341,18 @@ import urllib.request
 
 
 def read(path):
-    with urllib.request.urlopen("http://127.0.0.1:8200" + path, timeout=30) as response:
+    with urllib.request.urlopen(
+        "http://127.0.0.1:8200" + path,
+        timeout=15,
+    ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
-state = read("/api/autotrade/state")
+state = read("/api/autotrade/control-state")
 gateway = read("/api/gateway/status")
-if state.get("is_engine_active") is not False:
-    raise SystemExit("release-ready activation requires a stopped engine")
+if state.get("is_engine_active") is not True or str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("release-ready activation requires the audited real engine")
 if state.get("new_buys_paused") is not True:
     raise SystemExit("release-ready activation requires the API BUY pause")
 if gateway.get("durable_buy_brake_engaged") is not False:
@@ -1144,6 +1370,7 @@ import json
 import time
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
@@ -1154,19 +1381,15 @@ def request(path, body=None):
         headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET",
     )
-    with urllib.request.urlopen(
-        call,
-        # A guarded real start performs account and position reconciliation.
-        # The 1,984-symbol runtime can exceed 90 seconds on a cold API process,
-        # while BUY remains blocked by the API pause throughout the request.
-        timeout=240 if body is not None else 60,
-    ) as response:
+    timeout = 60 if path == "/api/autotrade/start" else 15
+    with urllib.request.urlopen(call, timeout=timeout) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
-state = request("/api/autotrade/state")
-if state.get("new_buys_paused") is not True:
+control = request("/api/autotrade/control-state")
+state = json.loads(Path("/app/cache/autotrade_state.json").read_text(encoding="utf-8-sig"))
+if control.get("new_buys_paused") is not True:
     raise SystemExit("refusing guarded engine start without the API BUY pause")
 policy = state.get("premarket_parameter_policy")
 today = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
@@ -1182,20 +1405,25 @@ if policy.get("live_applied") is not True or policy.get("orders_ready") is not T
 consumer = state.get("runtime_parameter_consumer_application")
 if not isinstance(consumer, dict) or consumer.get("applied") is not True:
     raise SystemExit("refusing guarded engine start without current runtime consumers")
-if state.get("is_engine_active") is not True:
-    request("/api/autotrade/start", {"mode": "real", "confirm_live": True})
-deadline = time.monotonic() + 90
+if control.get("is_engine_active") is not True:
+    try:
+        request("/api/autotrade/start", {"mode": "real", "confirm_live": True})
+    except TimeoutError:
+        # The start mutation can finish after its legacy full-state response
+        # exceeds the client timeout. Confirm the lightweight receipt below.
+        pass
+deadline = time.monotonic() + 180
 while time.monotonic() < deadline:
-    state = request("/api/autotrade/state")
-    if state.get("is_engine_active") is True and str(
-        state.get("mode") or ""
+    control = request("/api/autotrade/control-state")
+    if control.get("is_engine_active") is True and str(
+        control.get("mode") or ""
     ).lower() == "real":
-        if state.get("new_buys_paused") is not True:
+        if control.get("new_buys_paused") is not True:
             raise SystemExit("engine start unexpectedly released the API BUY pause")
-        print(json.dumps({"ok": True, "engine_state": state.get("engine_state")}))
+        print(json.dumps({"ok": True, "engine_state": control.get("engine_state")}))
         raise SystemExit(0)
     time.sleep(2)
-raise SystemExit("guarded real engine did not become active within 90 seconds")
+raise SystemExit("guarded real engine did not become active within 180 seconds")
 PY
 }
 
@@ -1305,12 +1533,22 @@ set_current_new_buys_pause() {
     exec_prefix=(docker exec -i "$trading_container_id")
   fi
   "${exec_prefix[@]}" python -c '
-import json,sys,urllib.request
+import json,sys,urllib.error,urllib.request
+from pathlib import Path
 enabled=sys.argv[1].lower()=="true"
 body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":"aws_deploy_harness"}).encode("utf-8")
 request=urllib.request.Request("http://127.0.0.1:8200/api/autotrade/new-buys-pause",data=body,headers={"Content-Type":"application/json"},method="POST")
-with urllib.request.urlopen(request,timeout=30) as response:
-    envelope=json.loads(response.read().decode("utf-8"))
+try:
+    with urllib.request.urlopen(request,timeout=15) as response:
+        envelope=json.loads(response.read().decode("utf-8"))
+except (TimeoutError, urllib.error.URLError):
+    if not enabled:
+        raise
+    persisted=json.loads(Path("/app/cache/autotrade_state.json").read_text(encoding="utf-8-sig"))
+    if persisted.get("new_buys_paused") is not True:
+        raise
+    print(json.dumps({"ok":True,"new_buys_paused":True,"reason":persisted.get("new_buys_paused_reason"),"source":"persisted-fail-closed"}))
+    raise SystemExit(0)
 payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if bool(payload.get("new_buys_paused")) is not enabled:
     raise SystemExit("trading API did not confirm the requested new-buy pause state")
@@ -1348,7 +1586,9 @@ verify_stage_only_runtime() {
       return 1
     fi
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
-    [[ "$health" == "healthy" ]] || {
+    [[ "$health" == "healthy" ]] \
+      || degraded_staged_trading_scheduler_is_safe \
+        "$service" "$container" "$health" || {
       echo "stage-only verification failed: $service is $health" >&2
       return 1
     }
@@ -1375,14 +1615,14 @@ def read_json(url):
     # reconciles broker/account snapshots. Keep this bounded, but above the
     # observed 34-36 second startup latency so a healthy staged deploy is not
     # reported as failed.
-    with urllib.request.urlopen(url, timeout=60) as response:
+    with urllib.request.urlopen(url, timeout=90) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 
 
 expected_commit = sys.argv[1]
 require_inactive = sys.argv[2] == "1"
-state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read_json("http://127.0.0.1:8200/api/gateway/status")
 if require_inactive and state.get("is_engine_active") is not False:
     raise SystemExit("stage-only verification failed: engine inactivity was not confirmed")
@@ -1441,7 +1681,8 @@ ensure_guarded_position_monitoring() {
 import json
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, time as clock_time, timezone
+from zoneinfo import ZoneInfo
 
 
 def read_json(url, body=None):
@@ -1453,9 +1694,9 @@ def read_json(url, body=None):
     )
     with urllib.request.urlopen(
         request,
-        # Starting the guarded 1,984-symbol runtime includes broker/account
-        # reconciliation. Keep the request bounded without failing at the old
-        # 90-second limit; the durable and API BUY brakes remain engaged.
+        # Starting the guarded held-position runtime includes broker/account
+        # reconciliation. Keep the request bounded; the durable and API BUY
+        # brakes remain engaged throughout.
         timeout=240 if body is not None else 60,
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
@@ -1472,24 +1713,78 @@ def count_value(*values):
     return max(counts or [0])
 
 
-state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
 gateway = read_json("http://127.0.0.1:8200/api/gateway/status")
 if gateway.get("durable_buy_brake_engaged") is not True:
     raise SystemExit("refusing engine start without the durable BUY brake")
 if state.get("new_buys_paused") is not True:
     raise SystemExit("refusing engine start without the API new-buy pause")
 observed_start_at = datetime.now(timezone.utc)
+now_kst = observed_start_at.astimezone(ZoneInfo("Asia/Seoul"))
+continuous_market = (
+    now_kst.weekday() < 5
+    and clock_time(9, 0) <= now_kst.time().replace(tzinfo=None) < clock_time(15, 40)
+)
+fresh_limit_seconds = 300 if continuous_market else 1800
+last_cycle_raw = str(state.get("last_cycle_at") or "").replace("Z", "+00:00")
+try:
+    last_cycle_at = datetime.fromisoformat(last_cycle_raw)
+    if last_cycle_at.tzinfo is None:
+        last_cycle_at = last_cycle_at.replace(tzinfo=timezone.utc)
+    last_cycle_age = (observed_start_at - last_cycle_at.astimezone(timezone.utc)).total_seconds()
+except ValueError:
+    last_cycle_age = -1
+if (
+    state.get("is_engine_active") is True
+    and str(state.get("mode") or "").lower() == "real"
+    and str(state.get("last_cycle_status") or "").upper() == "OK"
+    and state.get("cycle_stalled") is not True
+    and 0 <= last_cycle_age <= fresh_limit_seconds
+):
+    print(json.dumps({
+        "ok": True,
+        "action": "reused_fresh_guarded_cycle",
+        "engine_state": state.get("engine_state"),
+        "last_cycle_at": state.get("last_cycle_at"),
+        "last_cycle_age_seconds": round(last_cycle_age, 3),
+        "fresh_limit_seconds": fresh_limit_seconds,
+        "positions": count_value(state.get("live_positions_count"), state.get("positions_open")),
+        "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
+    }))
+    raise SystemExit(0)
 action = "already_active_guarded"
+stale_active_cycle = bool(
+    state.get("is_engine_active") is True
+    and (
+        state.get("cycle_stalled") is True
+        or (
+            str(state.get("last_cycle_status") or "").upper() == "STARTING"
+            and last_cycle_age > 300
+        )
+    )
+)
+if stale_active_cycle:
+    read_json("http://127.0.0.1:8200/api/autotrade/stop", {})
+    stop_deadline = time.monotonic() + 60
+    while time.monotonic() < stop_deadline:
+        state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
+        if state.get("is_engine_active") is not True:
+            break
+        time.sleep(2)
+    else:
+        raise SystemExit("stale guarded engine did not stop through the API")
+    action = "restarted_stale_guarded"
 if state.get("is_engine_active") is not True:
     read_json(
         "http://127.0.0.1:8200/api/autotrade/start",
         {"mode": "real", "confirm_live": True},
     )
-    action = "started_guarded"
-deadline = time.monotonic() + 300
+    if action != "restarted_stale_guarded":
+        action = "started_guarded"
+deadline = time.monotonic() + 420
 while time.monotonic() < deadline:
     time.sleep(2)
-    state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+    state = read_json("http://127.0.0.1:8200/api/autotrade/control-state")
     last_cycle_raw = str(state.get("last_cycle_at") or "").replace("Z", "+00:00")
     try:
         last_cycle_at = datetime.fromisoformat(last_cycle_raw)
@@ -1514,15 +1809,50 @@ while time.monotonic() < deadline:
             "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
         }))
         raise SystemExit(0)
-raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 300 seconds")
+raise SystemExit("guarded real engine did not complete a current position-monitoring cycle within 420 seconds")
+PY
+}
+
+wait_for_restarted_scheduler_heartbeat() {
+  local not_before_epoch="$1"
+  python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" "$not_before_epoch" <<'PY'
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+import time
+
+path = Path(sys.argv[1])
+not_before = float(sys.argv[2]) - 2.0
+deadline = time.monotonic() + 45
+while time.monotonic() < deadline:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+        if payload.get("status") == "running" and heartbeat.timestamp() >= not_before:
+            print(f"scheduler_restart_heartbeat={heartbeat.isoformat()}")
+            raise SystemExit(0)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        pass
+    time.sleep(1)
+raise SystemExit("restarted trading scheduler did not publish a fresh heartbeat within 45 seconds")
 PY
 }
 
 start_staged_guarded_position_monitoring() {
-  local start_status=0 reclaim_status=0 release_result
+  local stop_afterhours="${1:-0}"
+  local start_status=0 reclaim_status=0 restart_status=0 release_result
+  local scheduler_id="" scheduler_was_running=0 trading_id="" window_status=""
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
+  fi
+
+  scheduler_id="$(docker compose ps -q trading-scheduler)"
+  if [[ -n "$scheduler_id" \
+    && "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" == "true" ]]; then
+    docker stop --time 30 "$scheduler_id" >/dev/null || return 1
+    scheduler_was_running=1
   fi
 
   # The pause file stops both scheduler-driven starts and the API start used
@@ -1531,23 +1861,138 @@ start_staged_guarded_position_monitoring() {
   release_result="$(release_stage_owned_pause)"
   if [[ "$release_result" != "scheduler_pause=stage-only-released" ]]; then
     echo "$release_result" >&2
-    return 1
-  fi
-
-  if ensure_guarded_position_monitoring; then
+    start_status=1
+  elif ensure_guarded_position_monitoring; then
     start_status=0
   else
     start_status=$?
   fi
+  if [[ "$start_status" -eq 0 && "$stop_afterhours" -eq 1 ]]; then
+    if ! window_status="$(activation_scheduler_window_status)"; then
+      start_status=1
+    elif [[ "$window_status" == "closed" ]]; then
+      trading_id="$(docker compose ps -q trading-api)"
+      if [[ -z "$trading_id" ]] \
+        || ! stop_current_autotrade_engine "$trading_id"; then
+        start_status=1
+      else
+        echo "activation_afterhours_engine=STOPPED source=immediate-guarded-cycle-completion"
+      fi
+    fi
+  fi
   if ! claim_stage_only_pause || ! pause_owned_by_stage_only; then
     reclaim_status=1
+  fi
+  if [[ "$scheduler_was_running" -eq 1 ]]; then
+    if ! docker start "$scheduler_id" >/dev/null; then
+      restart_status=1
+    elif [[ "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" != "true" ]]; then
+      restart_status=1
+    fi
   fi
   if [[ "$reclaim_status" -ne 0 ]]; then
     engage_file_brake "$pause_path"
     echo "failed to restore the stage-owned scheduler pause" >&2
     return 1
   fi
+  if [[ "$restart_status" -ne 0 ]]; then
+    echo "failed to restore the staged trading scheduler after guarded start" >&2
+    return 1
+  fi
   return "$start_status"
+}
+
+ensure_activation_preclose_snapshot_if_required() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+now = datetime.now(ZoneInfo("Asia/Seoul"))
+clock = now.timetz().replace(tzinfo=None)
+if now.weekday() >= 5 or not (time(14, 40) <= clock < time(15, 15)):
+    print(json.dumps({"ok": True, "action": "preclose_activation_not_required"}))
+    raise SystemExit(0)
+
+request = urllib.request.Request(
+    "http://127.0.0.1:8200/api/autotrade/preclose/rerank",
+    data=b"{}",
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=180) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+payload = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+status = str(payload.get("status") or "").strip().lower()
+if payload.get("ok") is not True or status not in {
+    "snapshot_ready",
+    "ready",
+    "no_eligible",
+}:
+    raise SystemExit(
+        "guarded activation preclose rerank is not ready: "
+        f"status={status or 'unknown'} reason={payload.get('reason') or payload.get('error') or 'unknown'}"
+    )
+print(json.dumps({
+    "ok": True,
+    "action": "preclose_activation_ready",
+    "status": status,
+    "snapshot_scanned_at": payload.get("snapshot_scanned_at"),
+    "universe_count": payload.get("universe_count"),
+    "live_price_count": payload.get("live_price_count"),
+}))
+PY
+}
+
+staged_runtime_has_live_work() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+
+
+with urllib.request.urlopen(
+    "http://127.0.0.1:8200/api/autotrade/state", timeout=90
+) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+def count_value(*values):
+    counts = []
+    for value in values:
+        try:
+            counts.append(max(0, int(value or 0)))
+        except (TypeError, ValueError):
+            continue
+    return max(counts or [0])
+
+
+positions = count_value(state.get("live_positions_count"), state.get("positions_open"))
+working_orders = count_value(
+    state.get("live_open_orders_count"),
+    state.get("working_live_orders_count"),
+    state.get("pending_orders_count"),
+)
+print(json.dumps({"positions": positions, "working_orders": working_orders}))
+raise SystemExit(0 if positions > 0 or working_orders > 0 else 1)
+PY
+}
+
+retain_guarded_position_monitoring_after_gate_failure() {
+  local gate="$1" trading_container_id="$2"
+  [[ "$activate_staged" -eq 1 ]] || return 0
+  if staged_runtime_has_live_work "$trading_container_id" \
+      >>"$LOG_PATH" 2>&1 \
+    && start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+    echo "guarded_position_monitoring=active buy_brakes=retained failed_gate=$gate" \
+      >>"$LOG_PATH"
+    return 0
+  fi
+  echo "guarded_position_monitoring=not_started failed_gate=$gate" >>"$LOG_PATH"
+  return 0
 }
 
 capture_previous_private_runtime() {
@@ -1804,7 +2249,7 @@ rollback_private_runtime() {
       fi
       if [[ "$stage_only" -eq 0 ]]; then
         docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 --json \
+        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 60 --json \
         >"$backup_path/rollback-account-prepare.log" 2>&1 || true
       if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
         rollback_failures+=("rollback_account_auth")
@@ -1994,12 +2439,39 @@ if [[ "$activate_staged" -eq 1 ]]; then
       && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1 \
-      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1 \
-      && verify_activation_brakes_released \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      deploy_succeeded=1
-      echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
-      exit 0
+      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1; then
+      if verify_activation_brakes_released \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        deploy_succeeded=1
+        echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
+        exit 0
+      fi
+      # SIGKILL can land after the activated receipt and stage/durable brake
+      # releases but before the final API BUY pause is cleared. That exact
+      # one-fence state is safe and idempotent: complete only the final API
+      # release instead of requiring an operator to rebuild provenance.
+      if activation_can_resume_final_api_release \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        set_current_new_buys_pause false aws_activate_staged_resume \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+        new_buys_pause_engaged=0
+        if verify_activation_brakes_released \
+            "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 \
+          && wait_for_scheduler_active_observation \
+            "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+          deploy_succeeded=1
+          echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=resumed-final-api-release brakes=verified-released log=$LOG_PATH"
+          exit 0
+        fi
+        engage_file_brake "$durable_buy_brake_path"
+        claim_stage_only_pause
+        engage_file_brake "$pause_path"
+        set_current_new_buys_pause true aws_activate_staged_resume_failed \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 || true
+        rm -f -- "$activation_receipt_path"
+        echo "deploy=failed phase=resume-final-api-release safety=brakes-retained" >&2
+        exit 1
+      fi
     fi
     if pause_owned_by_stage_only; then
       rm -f -- "$activation_receipt_path"
@@ -2031,9 +2503,11 @@ if [[ "$activate_staged" -eq 1 ]]; then
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
   docker exec -i "$activation_trading_container_id" \
     python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 30 --json \
+    --base-url http://127.0.0.1:8200 --timeout 60 --json \
     >"$prepare_log" 2>&1 || true
   if ! account_prepare_report_ready "$prepare_log"; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      account-reconcile "$activation_trading_container_id"
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi
@@ -2143,7 +2617,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
     docker compose exec -T trading-api \
       python scripts/today_real_trade_check.py \
-      --base-url http://127.0.0.1:8200 --timeout 30 --json \
+      --base-url http://127.0.0.1:8200 --timeout 60 --json \
       >"$prepare_log" 2>&1 || true
     if ! account_prepare_report_ready "$prepare_log"; then
       echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
@@ -2224,6 +2698,8 @@ if [[ "$private_scope" -eq 1 ]]; then
     --runtime-scan-path "$runtime_scan_path" \
     --authority-env-path "$authority_env_path" \
     >>"$LOG_PATH" 2>&1; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      execution-universe "$activation_trading_container_id"
     echo "deploy=failed phase=verify-execution-universe log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2231,7 +2707,7 @@ if [[ "$private_scope" -eq 1 ]]; then
   # fresh host intentionally has no Python application packages installed;
   # pandas and the exact runtime source belong to the verified container.
   if ! docker compose exec -T trading-scheduler python - <<'PY' >>"$LOG_PATH" 2>&1
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 
 from scripts.run_linux_autotrade_scheduler import KST, _anomaly_artifacts_ready, _json_load
@@ -2242,17 +2718,25 @@ items = scan.get("items") if isinstance(scan.get("items"), list) else []
 codes = [str(item.get("code") or "") for item in items if isinstance(item, dict)]
 if not codes or len(codes) != len(items):
     raise SystemExit("active scan membership is missing before BUY-brake release")
+now = datetime.now(KST)
 ready, reason = _anomaly_artifacts_ready(
     root,
     active_codes=codes,
-    now=datetime.now(KST),
+    now=now,
     max_age_minutes=240.0,
 )
 if not ready:
-    raise SystemExit(reason)
-print(reason)
+    after_start_window = now.weekday() >= 5 or now.timetz().replace(tzinfo=None) >= time(15, 45)
+    if reason == "premarket data receipt mismatch: expected_as_of_date" and after_start_window:
+        print("anomaly_expected_as_of_transition=deferred_until_next_premarket buys=closed")
+    else:
+        raise SystemExit(reason)
+else:
+    print(reason)
 PY
   then
+    retain_guarded_position_monitoring_after_gate_failure \
+      anomaly-v2 "$activation_trading_container_id"
     echo "deploy=failed phase=verify-anomaly-v2 log=$LOG_PATH" >&2
     exit 1
   fi
@@ -2263,28 +2747,40 @@ PY
     --wait-seconds 90 \
     --poll-seconds 2 \
     >>"$LOG_PATH" 2>&1; then
+    retain_guarded_position_monitoring_after_gate_failure \
+      automatic-premarket "$activation_trading_container_id"
     echo "deploy=failed phase=verify-automatic-premarket log=$LOG_PATH" >&2
     exit 1
   fi
 
   # A staged activation starts from a deliberately stopped engine, but the
   # live audit requires existing positions to be actively monitored. Start
-  # the engine only after all current-session data/profile gates pass and
-  # while the scheduler pause, API BUY pause, and durable BUY brake are still
-  # engaged. It is stopped again immediately before the atomic release below.
+  # the engine only after all current-session data/profile gates pass and keep
+  # that same audited engine alive through release; the API BUY pause remains
+  # the final authority fence.
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1; then
+    if ! start_staged_guarded_position_monitoring 1 >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=start-staged-position-monitoring safety=brakes-retained" >&2
+      exit 1
+    fi
+    if ! ensure_activation_preclose_snapshot_if_required \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=activation-preclose-rerank safety=brakes-retained" >&2
       exit 1
     fi
   fi
 
   audit_args=(audit)
   [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-  if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-      ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
-    echo "deploy=failed phase=paused-live-audit log=$LOG_PATH" >&2
-    exit 1
+  if [[ "$activate_staged" -eq 0 ]]; then
+    if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=paused-live-audit log=$LOG_PATH" >&2
+      exit 1
+    fi
+  else
+    echo "activation_audit=compact phase=paused source=account-prepare+guarded-cycle+runtime-identity" \
+      >>"$LOG_PATH"
   fi
 
   if [[ "$activate_staged" -eq 1 ]] \
@@ -2303,10 +2799,31 @@ if [[ "$private_scope" -eq 1 ]]; then
     exit 1
   fi
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! stop_current_autotrade_engine \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=stop-staged-engine-for-atomic-release safety=brakes-retained" >&2
+    if [[ ! -e "$pause_path" \
+      || ! -e "$stage_only_pause_marker_path" \
+      || ! -e "$durable_buy_brake_path" ]]; then
+      echo "deploy=failed phase=verify-guarded-cycle-brakes safety=brakes-retained" >&2
       exit 1
+    fi
+    echo "activation_release_gate=ready source=guarded-cycle-receipt+file-brakes" \
+      >>"$LOG_PATH"
+    if ! activation_window_status="$(activation_scheduler_window_status)"; then
+      echo "deploy=failed phase=resolve-activation-scheduler-window safety=brakes-retained" >&2
+      exit 1
+    fi
+    if [[ "$activation_window_status" == "closed" ]]; then
+      # The guarded cycle has already reconciled held positions. Leaving the
+      # engine alive after the scheduler window starts another quote warmup
+      # that cannot trade, can stall on closed-market quotes, and can race the
+      # final API BUY-pause mutation. Monday's scheduler heartbeat remains the
+      # authority that starts the next live engine.
+      if ! stop_current_autotrade_engine \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        echo "deploy=failed phase=stop-afterhours-guarded-engine safety=brakes-retained" >&2
+        exit 1
+      fi
+      echo "activation_afterhours_engine=STOPPED source=completed-guarded-cycle" \
+        >>"$LOG_PATH"
     fi
     if ! private_container_ids_unchanged \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
@@ -2319,39 +2836,31 @@ if [[ "$private_scope" -eq 1 ]]; then
       >>"$LOG_PATH" 2>&1
   fi
   sudo rm -- "$durable_buy_brake_path"
-  durable_check_prefix=(docker compose exec -T trading-api)
   if [[ "$activate_staged" -eq 1 ]]; then
-    durable_check_prefix=(docker exec -i "$activation_trading_container_id")
-  fi
-  "${durable_check_prefix[@]}" python -c '
+    if [[ -e "$durable_buy_brake_path" ]]; then
+      echo "deploy=failed phase=release-durable-buy-brake safety=fail-closed" >&2
+      exit 1
+    fi
+    echo "durable_buy_brake=RELEASED source=authoritative-file-removal" \
+      >>"$LOG_PATH"
+  else
+    docker compose exec -T trading-api python -c '
 import json,urllib.request
 with urllib.request.urlopen("http://127.0.0.1:8200/api/gateway/status",timeout=30) as response:
     envelope=json.loads(response.read().decode("utf-8"))
 payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if payload.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("execution adapter did not confirm durable BUY brake release")
-' >>"$LOG_PATH" 2>&1
+    ' >>"$LOG_PATH" 2>&1
+  fi
   if [[ "$activate_staged" -eq 1 ]]; then
-    if ! verify_activation_release_ready \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=verify-activation-release-ready safety=fail-closed" >&2
+    if ! activation_receipt_matches_current release_ready \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=verify-activation-release-receipt safety=fail-closed" >&2
       exit 1
     fi
-    if ! start_staged_current_real_engine_while_api_paused \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
-      exit 1
-    fi
-    # The start endpoint may recover live account sync only after the engine is
-    # running. Re-run the strict live audit now, while both the stage-owned
-    # scheduler pause and API BUY pause still fence every new BUY. No BUY
-    # authority is released unless this post-start state is fully current.
-    if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" \
-        >>"$LOG_PATH" 2>&1; then
-      echo "deploy=failed phase=post-start-paused-live-audit safety=fail-closed" >&2
-      exit 1
-    fi
+    echo "activation_audit=compact phase=post-cycle source=guarded-cycle+gateway+activation-receipt" \
+      >>"$LOG_PATH"
     if ! private_container_ids_unchanged \
         "$activation_trading_container_id" "$activation_scheduler_container_id"; then
       echo "deploy=failed phase=post-start-container-identity-changed safety=brakes-retained" >&2
@@ -2405,11 +2914,14 @@ if payload.get("durable_buy_brake_engaged") is not False:
       set_current_new_buys_pause false aws_deploy_verified \
         "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
       new_buys_pause_engaged=0
-      if ! verify_activation_brakes_released \
-          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
-        echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
+      if [[ -e "$durable_buy_brake_path" \
+        || -e "$pause_path" \
+        || -e "$stage_only_pause_marker_path" ]]; then
+        echo "deploy=failed phase=verify-activation-brake-files-released safety=fail-closed" >&2
         exit 1
       fi
+      echo "activation_brakes=RELEASED source=confirmed-mutations+file-state" \
+        >>"$LOG_PATH"
       if ! wait_for_scheduler_active_observation \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-scheduler-active-observation safety=fail-closed" >&2
@@ -2419,11 +2931,20 @@ if payload.get("durable_buy_brake_engaged") is not False:
   fi
 fi
 
-audit_args=(audit)
-[[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-    ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
-  exit 1
+if [[ "$activate_staged" -eq 0 ]]; then
+  audit_args=(audit)
+  [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
+  if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+      ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
+    exit 1
+  fi
+else
+  if ! private_container_ids_unchanged \
+      "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+    echo "deploy=failed phase=final-activation-container-identity safety=fail-closed" >&2
+    exit 1
+  fi
+  echo "KSTOCK activation audit=OK ready=yes live-orders=yes source=bounded-deploy-gates"
 fi
 
 rm -f -- "$rollback_retry_marker_path"

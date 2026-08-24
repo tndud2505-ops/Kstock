@@ -50,8 +50,14 @@ from domains.universe.tradable_core import (
     tradable_core_membership_identity,
 )
 from domains.anomaly.premarket_readiness import (
+    ANOMALY_MAX_PROVIDER_SESSION_LAG,
     validate_anomaly_premarket_data,
     write_anomaly_premarket_receipt,
+)
+from scripts.public_scan_snapshot_release import (
+    public_scan_snapshot_paths,
+    seal_public_scan_snapshot_release,
+    verify_public_scan_snapshot_release,
 )
 from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
 KST = ZoneInfo("Asia/Seoul")
@@ -130,8 +136,9 @@ def _partitioned_feature_tape_command(
     project_root: Path,
     active_universe_path: Path,
     public_data_root: Path,
+    scan_snapshot_path: Path | None = None,
 ) -> list[str]:
-    return [
+    command = [
         python,
         str(project_root / "scripts" / "prepare_live_partitioned_feature_tape.py"),
         "--active-universe",
@@ -145,6 +152,9 @@ def _partitioned_feature_tape_command(
         "--build-policy",
         PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY,
     ]
+    if scan_snapshot_path is not None:
+        command.extend(["--scan-snapshot", str(scan_snapshot_path)])
+    return command
 
 
 def _truthy(value: str | None) -> bool:
@@ -895,7 +905,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
     resume_after_collection = bool(getattr(args, "resume_after_collection", False))
-    anomaly_max_session_lag = 1 if pipeline_event == "post_close" else 0
+    anomaly_max_session_lag = ANOMALY_MAX_PROVIDER_SESSION_LAG
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
     pipeline_env_path = args.pipeline_env_file.resolve()
@@ -1210,14 +1220,22 @@ def run_pipeline(args: argparse.Namespace) -> int:
             stage = previous_stages.get(stage_name)
             if not isinstance(stage, dict) or int(stage.get("exit_code", -1)) != 0:
                 raise RuntimeError(f"collection resume prerequisite is not successful: {stage_name}")
-        active_codes = filter_public_codes(
-            _load_latest_scan_codes(project_root / "cache" / "latest_scan.json")
-        )
         reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
+        public_scan_release_root, public_scan_pointer_path = public_scan_snapshot_paths(project_root)
+        public_scan_release = verify_public_scan_snapshot_release(
+            release_root=public_scan_release_root,
+            pointer_path=public_scan_pointer_path,
+        )
+        active_codes = filter_public_codes(public_scan_release["codes"])
         active_identity = require_exact_tradable_core_membership(
             active_codes,
             reference_codes,
             actual_label="collection resume scan",
+        )
+        public_scan_release = verify_public_scan_snapshot_release(
+            release_root=public_scan_release_root,
+            pointer_path=public_scan_pointer_path,
+            expected_codes=active_identity["codes"],
         )
         expected_scan_count = int(active_identity["count"])
         expected_longterm_count = expected_scan_count
@@ -1243,6 +1261,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "universe_fingerprint": active_identity["fingerprint"],
             "anomaly_snapshot_id": anomaly_reuse["snapshot_id"],
             "longterm_evidence_fingerprint": longterm_reuse["fingerprint"],
+            "public_scan_snapshot_sha256": public_scan_release["snapshot_sha256"],
+            "public_scan_snapshot_scanned_at": public_scan_release["snapshot_scanned_at"],
         }
         status["stages"] = {name: previous_stages[name] for name in required}
         commands = [
@@ -1253,6 +1273,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     project_root=project_root,
                     active_universe_path=active_universe_path,
                     public_data_root=public_data_root,
+                    scan_snapshot_path=Path(public_scan_release["snapshot_path"]),
                 ),
             ),
             (
@@ -1277,6 +1298,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     "--progress-every",
                     "100",
                     "--allow-in-place-fallback",
+                    "--require-sealed-scan-release",
                 ],
             ),
             ("public_source_quality", quality_command(public_data_root, expected_scan_count)),
@@ -1335,6 +1357,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 now=datetime.now(KST),
                 require_receipt=True,
                 closed_dates=closed_dates,
+                max_as_of_session_lag=anomaly_max_session_lag,
             )
         except RuntimeError as exc:
             status["anomaly_reuse"] = {"ready": False, "reason": str(exc)[:500]}
@@ -1457,6 +1480,25 @@ def run_pipeline(args: argparse.Namespace) -> int:
             expected_scan_count = int(active_identity["count"])
             expected_longterm_count = expected_scan_count
             minimum_scan_rows = expected_scan_count
+            public_scan_release_root, public_scan_pointer_path = public_scan_snapshot_paths(project_root)
+            if source_scan_count > 1000:
+                public_scan_release = verify_public_scan_snapshot_release(
+                    release_root=public_scan_release_root,
+                    pointer_path=public_scan_pointer_path,
+                    expected_codes=active_codes,
+                )
+            else:
+                public_scan_release = seal_public_scan_snapshot_release(
+                    source_path=project_root / "cache" / "latest_scan.json",
+                    release_root=public_scan_release_root,
+                    pointer_path=public_scan_pointer_path,
+                    expected_codes=active_codes,
+                )
+            status["public_scan_snapshot_release"] = {
+                **public_scan_release,
+                "release_root": str(public_scan_release_root),
+                "pointer_path": str(public_scan_pointer_path),
+            }
             status["active_common_universe"] = {
                 "path": str(active_universe_path),
                 "count": expected_scan_count,
@@ -1471,6 +1513,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     now=datetime.now(KST),
                     require_receipt=True,
                     closed_dates=closed_dates,
+                    max_as_of_session_lag=anomaly_max_session_lag,
                 )
             except RuntimeError as exc:
                 anomaly_reuse = None
@@ -1515,6 +1558,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                                 project_root=project_root,
                                 active_universe_path=active_universe_path,
                                 public_data_root=public_data_root,
+                                scan_snapshot_path=Path(public_scan_release["snapshot_path"]),
                             )
                             if expected_scan_count > 1_000
                             else [
@@ -1548,6 +1592,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             "--progress-every",
                             "100",
                             "--allow-in-place-fallback",
+                            "--require-sealed-scan-release",
                         ],
                     ),
                     ("public_source_quality", quality_command(public_data_root, expected_scan_count)),

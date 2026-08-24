@@ -35,6 +35,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.anomaly.premarket_readiness import (  # noqa: E402
+    ANOMALY_MAX_PROVIDER_SESSION_LAG,
     DEFAULT_MAX_WALL_AGE_MINUTES as ANOMALY_MAX_WALL_AGE_MINUTES,
     validate_anomaly_premarket_data,
 )
@@ -244,13 +245,17 @@ def _anomaly_artifacts_ready(
             # collected after Friday close and reused before Monday open.
             max_wall_age_minutes=max(float(max_age_minutes), ANOMALY_MAX_WALL_AGE_MINUTES),
             require_receipt=True,
+            # Kiwoom's short-sale/lending publication can trail the latest
+            # completed KRX session by one session. Keep exact membership,
+            # receipt identity, schema, hash and wall-age checks fail-closed.
+            max_as_of_session_lag=ANOMALY_MAX_PROVIDER_SESSION_LAG,
         )
     except RuntimeError as exc:
         return False, str(exc)[:500]
     return (
         True,
         "matching v2 anomaly receipt is ready for completed KRX session "
-        f"{ready['as_of_date']}",
+        f"{ready['as_of_date']} with bounded provider lag={ready['session_lag']}",
     )
 
 
@@ -1656,15 +1661,22 @@ class LinuxAutotradeScheduler:
                 "end_at": end_at.isoformat(timespec="seconds"),
             }
             return
+        if now > end_at:
+            # Position and order reconciliation already runs in the scheduled
+            # post-close pipeline. Do not restart the live engine or assemble
+            # heavyweight private state after the execution window closes.
+            self.runtime_status["last_autotrade"] = {
+                "action": "outside_start_window",
+                "at": now.isoformat(timespec="seconds"),
+                "start_at": start_at.isoformat(timespec="seconds"),
+                "end_at": end_at.isoformat(timespec="seconds"),
+                "reason": "live engine waits for the next scheduled execution window",
+            }
+            return
         pipeline_events = [
             ("morning", self._event_status_path("morning")),
             ("startup", self._event_status_path("startup")),
         ]
-        if now > end_at:
-            # After the buy window, a successful post-close collection is also
-            # sufficient for position monitoring and engine recovery. It is
-            # never used to authorize a new morning buy window.
-            pipeline_events.append(("post_close", self._event_status_path("post_close")))
         ready, reason, pipeline_status = _trading_data_success_from_events(
             tuple(pipeline_events),
             self.root / "cache" / "latest_scan.json",
@@ -1774,28 +1786,6 @@ class LinuxAutotradeScheduler:
                     "account_refresh_action": account_refresh_action,
                 }
                 return
-            if now > end_at:
-                positions = state.get("positions") if isinstance(state.get("positions"), list) else []
-                pending_orders = state.get("pending_orders") if isinstance(state.get("pending_orders"), list) else []
-                position_count = max(
-                    len(positions),
-                    int(state.get("live_positions_count") or 0),
-                    int(state.get("positions_open") or 0),
-                )
-                pending_count = max(
-                    len(pending_orders),
-                    int(state.get("pending_orders_count") or 0),
-                    int(state.get("working_live_orders_count") or 0),
-                )
-                if position_count <= 0 and pending_count <= 0:
-                    self.runtime_status["last_autotrade"] = {
-                        "action": "outside_start_window",
-                        "at": now.isoformat(timespec="seconds"),
-                        "start_at": start_at.isoformat(timespec="seconds"),
-                        "end_at": end_at.isoformat(timespec="seconds"),
-                        "reason": "no active positions or working orders require after-hours recovery",
-                    }
-                    return
             capabilities = gateway.get("capabilities") if isinstance(gateway.get("capabilities"), dict) else {}
             live_orders_enabled = bool(gateway.get("live_orders_enabled") or state.get("live_orders_enabled"))
             buy_submit = bool(capabilities.get("buy_submit") or capabilities.get("order_submit"))

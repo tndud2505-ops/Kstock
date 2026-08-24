@@ -126,6 +126,11 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         (root / "cache" / "autotrade_state.json").write_text(
             json.dumps(
                 {
+                    "engine_state": "READY",
+                    "mode": "real",
+                    "last_cycle_at": "2026-07-22T10:59:00+09:00",
+                    "last_cycle_status": "OK",
+                    "context_feed_status": "LIVE",
                     "candidate_score_weights_applied_at": "2026-07-22T08:39:00+09:00",
                     "last_candidate_weight_optimization_status": "ok",
                     "last_live_sync_status": "ok",
@@ -166,8 +171,10 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         def fetch(url: str, timeout: int):
             del timeout
             fetched_urls.append(url)
-            if url in {"http://public/health", "http://trading/health"}:
+            if url == "http://public/health":
                 return {"ok": True}
+            if url == "http://trading/health":
+                raise OSError("trading health timed out")
             if url.endswith("/api/gateway/status"):
                 return {
                     "ok": True,
@@ -186,25 +193,9 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                     },
                 }
             if url.endswith("/api/strategy/health"):
-                return {
-                    "ok": True,
-                    "data": {
-                        "engine_state": "RUNNING",
-                        "mode": "real",
-                        "is_engine_active": True,
-                        "readiness": {
-                            "source": "strategy_state_only",
-                            "live_ready_not_evaluated": True,
-                        },
-                        "last_cycle_at": "2026-07-22T10:59:00+09:00",
-                        "context_brake_enabled": True,
-                        "context_feed_status": "LIVE",
-                        "candidate_snapshot": {
-                            "scanned_at": "2026-07-22T10:55:00+09:00",
-                            "source_kind": "default",
-                        },
-                    },
-                }
+                raise OSError("strategy health timed out")
+            if url.endswith("/api/autotrade/control-state"):
+                raise OSError("control state timed out")
             if url.endswith("/api/longterm/state"):
                 return {
                     "ok": True,
@@ -253,11 +244,13 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(report["verdict"], "ok")
         self.assertEqual(report["pipeline"]["latest"]["completed_stages"], ["public_deploy"])
-        self.assertEqual(report["autotrade"]["engine_state"], "RUNNING")
+        self.assertEqual(report["autotrade"]["engine_state"], "READY")
         self.assertEqual(report["public_site"]["row_count"], 1)
         self.assertTrue(report["safety"]["audit_is_read_only"])
         self.assertTrue(report["readiness"]["ready"])
         self.assertTrue(report["readiness"]["live_order_ready"])
+        self.assertTrue(report["services"]["trading_api"]["fallback_contract_ok"])
+        self.assertFalse(report["services"]["trading_api"]["direct_health_ok"])
         self.assertTrue(
             report["scheduler"]["public_pipeline_scheduler"]["heartbeat_fresh"]
         )
@@ -271,8 +264,17 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             "live_retry_not_fenced_during_failure",
             report["critical_failures"],
         )
-        self.assertTrue(
-            report["autotrade"]["strategy_health_contract"]["live_ready_not_evaluated"]
+        self.assertEqual(
+            report["services"]["autotrade_state"]["source"],
+            "fresh_persisted_autotrade_state",
+        )
+        self.assertEqual(
+            report["services"]["autotrade_state"]["strategy_health_error"],
+            "strategy health timed out",
+        )
+        self.assertEqual(
+            report["services"]["autotrade_state"]["control_state_error"],
+            "control state timed out",
         )
         self.assertFalse(report["trade_evidence"]["broker_fill_proven"])
         self.assertTrue(report["trade_evidence"]["order_submission_proven"])
@@ -282,6 +284,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                 "http://public/health",
                 "http://trading/health",
                 "http://trading/api/strategy/health",
+                "http://trading/api/autotrade/control-state",
                 "http://trading/api/gateway/status",
                 "https://site/data/scan-snapshot.json",
             ],

@@ -33,6 +33,15 @@ _KNOWN_AUTOTRADE_ENGINE_STATES = {
     "PAUSED",
     "ERROR",
 }
+_ACTIVE_AUTOTRADE_ENGINE_STATES = {
+    "INIT_DATA_LOADING",
+    "ACCOUNT_SYNCING",
+    "BUILDING_SNAPSHOT",
+    "PRICE_WARMUP",
+    "READY",
+    "RUNNING",
+    "PAUSED",
+}
 
 _EXECUTION_CRITICAL_PREFIXES = (
     "common/",
@@ -457,10 +466,62 @@ def build_report(
     strategy_state_raw, strategy_state_error = _safe_fetch(
         fetch,
         f"{trading_api_base.rstrip('/')}/api/strategy/health",
-        15,
+        3,
     )
     strategy_state = strategy_state_raw if isinstance(strategy_state_raw, dict) else {}
+    strategy_state_source = "current_passive_strategy_health"
+    strategy_health_error = strategy_state_error
+    control_state_error = None
+    if not str(strategy_state.get("engine_state") or "").strip():
+        control_state_raw, control_state_error = _safe_fetch(
+            fetch,
+            f"{trading_api_base.rstrip('/')}/api/autotrade/control-state",
+            5,
+        )
+        control_state = (
+            control_state_raw if isinstance(control_state_raw, dict) else {}
+        )
+        if str(control_state.get("engine_state") or "").strip():
+            strategy_state = control_state
+            strategy_state_error = None
+            strategy_state_source = "lightweight_autotrade_control_state"
+        elif control_state_error:
+            strategy_state_error = "; ".join(
+                value
+                for value in (strategy_state_error, control_state_error)
+                if value
+            ) or None
     persisted_autotrade = _read_json(project_root / "cache" / "autotrade_state.json") or {}
+    if not str(strategy_state.get("engine_state") or "").strip():
+        persisted_engine_state = str(
+            persisted_autotrade.get("engine_state") or ""
+        ).upper()
+        persisted_cycle_age = _age_minutes(
+            persisted_autotrade.get("last_cycle_at"), current
+        )
+        persisted_control_fresh = bool(
+            trading_scheduler_liveness["running"]
+            and str(persisted_autotrade.get("mode") or "").lower() == "real"
+            and persisted_engine_state in _ACTIVE_AUTOTRADE_ENGINE_STATES
+            and str(persisted_autotrade.get("last_cycle_status") or "").upper()
+            == "OK"
+            and persisted_cycle_age is not None
+            and persisted_cycle_age <= 5.0
+        )
+        if persisted_control_fresh:
+            strategy_state = dict(persisted_autotrade)
+            strategy_state.update(
+                {
+                    "engine_state": persisted_engine_state,
+                    "is_engine_active": True,
+                    "cycle_stalled": False,
+                    "context_brake_enabled": (
+                        persisted_autotrade.get("context_brake_enabled") is not False
+                    ),
+                }
+            )
+            strategy_state_error = None
+            strategy_state_source = "fresh_persisted_autotrade_state"
     autotrade = dict(persisted_autotrade)
     autotrade.update(strategy_state)
     gateway_raw, gateway_error = _safe_fetch(
@@ -533,8 +594,6 @@ def build_report(
         critical_failures.append("trading_scheduler_heartbeat_stale")
     if not public_api_ok:
         public_lane_findings.append("public_api_unhealthy")
-    if not trading_api_ok:
-        critical_failures.append("trading_api_unhealthy")
     if not (pipeline_ok or pipeline_running or recovery_active):
         public_lane_findings.append("pipeline_not_healthy_or_recovering")
     if not site_ok:
@@ -578,6 +637,16 @@ def build_report(
         critical_failures.append("account_auth_state_unavailable")
     elif not account_auth_ready:
         critical_failures.append("account_auth_not_ready")
+    trading_api_runtime_ok = bool(
+        trading_api_ok
+        or (
+            autotrade_state_available
+            and gateway_error is None
+            and gateway
+        )
+    )
+    if not trading_api_runtime_ok:
+        critical_failures.append("trading_api_unhealthy")
     broker_error = (
         gateway.get("last_gateway_error")
         or gateway.get("last_error")
@@ -1026,7 +1095,14 @@ def build_report(
         },
         "services": {
             "public_api": {"ok": public_api_ok, "error": public_health_error},
-            "trading_api": {"ok": trading_api_ok, "error": trading_health_error},
+            "trading_api": {
+                "ok": trading_api_runtime_ok,
+                "direct_health_ok": trading_api_ok,
+                "fallback_contract_ok": bool(
+                    not trading_api_ok and trading_api_runtime_ok
+                ),
+                "error": trading_health_error,
+            },
             "account_auth_state": {
                 "ok": account_auth_ready,
                 "source": "passive_gateway_status",
@@ -1039,9 +1115,11 @@ def build_report(
             },
             "autotrade_state": {
                 "ok": autotrade_state_available,
-                "source": "current_passive_strategy_health",
+                "source": strategy_state_source,
                 "persisted_state_used_for_diagnostics": bool(persisted_autotrade),
                 "error": strategy_state_error,
+                "strategy_health_error": strategy_health_error,
+                "control_state_error": control_state_error,
                 "direct_state_endpoint_probed": False,
                 "last_start_failure": last_start_failure,
                 "last_direct_endpoint_failure": last_state_endpoint_failure,

@@ -273,6 +273,30 @@ def _write_ready_pipeline(
 
 
 class LinuxAutotradeSchedulerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Contract tests must never inherit production scheduler controls.
+        # In particular, a production pause path would let a test write its
+        # synthetic maintenance marker into the live runtime directory.
+        keys = (
+            "KIWOM_LINUX_AUTOTRADE_PAUSE_FILE",
+            "KIWOM_LINUX_PIPELINE_RUN_ON_START",
+            "KIWOM_LINUX_AUTOTRADE_RUN_ON_START",
+            "KIWOM_LINUX_SCHEDULER_CATCH_UP",
+            "KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED",
+            "KIWOM_LINUX_AUTOTRADE_ENABLED",
+            "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE",
+        )
+        original = {key: os.environ.get(key) for key in keys if key in os.environ}
+        for key in keys:
+            os.environ.pop(key, None)
+
+        def restore_scheduler_env() -> None:
+            for key in keys:
+                os.environ.pop(key, None)
+            os.environ.update(original)
+
+        self.addCleanup(restore_scheduler_env)
+
     def test_partitioned_research_runs_once_in_sunday_window(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1259,6 +1283,73 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     max_as_of_session_lag=1,
                 )
 
+    def test_post_close_receipt_rejects_future_session_even_with_lag_allowance(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-10"
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "later than the latest completed KRX session"):
+                write_anomaly_premarket_receipt(
+                    root,
+                    active_codes=codes,
+                    now=now,
+                    max_as_of_session_lag=1,
+                )
+
+    def test_trading_anomaly_gate_accepts_one_provider_session_lag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-06"
+            )
+            write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+                max_as_of_session_lag=1,
+            )
+
+            ready, reason = scheduler_module._anomaly_artifacts_ready(
+                root,
+                active_codes=codes,
+                now=now,
+                max_age_minutes=240.0,
+            )
+
+            self.assertTrue(ready, reason)
+            self.assertIn("bounded provider lag=1", reason)
+
+    def test_trading_anomaly_gate_rejects_two_provider_sessions_lag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 7, 18, 0, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root, codes=codes, now=now, as_of_date="2026-08-05"
+            )
+            write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+                max_as_of_session_lag=2,
+            )
+
+            ready, reason = scheduler_module._anomaly_artifacts_ready(
+                root,
+                active_codes=codes,
+                now=now,
+                max_age_minutes=240.0,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("session_lag=2 allowed=1", reason)
+
     def test_one_session_lag_skips_weekend_and_configured_closure(self) -> None:
         cases = (
             (
@@ -1291,6 +1382,28 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 self.assertEqual(receipt["expected_as_of_date"], expected)
                 self.assertEqual(receipt["session_lag"], 1)
                 self.assertFalse(receipt["trading_session_ready"])
+
+    def test_substitute_holiday_keeps_friday_anomaly_trading_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 8, 18, 8, 40, tzinfo=KST)
+            codes = ["000001"]
+            _write_anomaly_pair(
+                root,
+                codes=codes,
+                now=now,
+                as_of_date="2026-08-14",
+            )
+
+            receipt = write_anomaly_premarket_receipt(
+                root,
+                active_codes=codes,
+                now=now,
+            )
+
+            self.assertEqual(receipt["expected_as_of_date"], "2026-08-14")
+            self.assertEqual(receipt["session_lag"], 0)
+            self.assertTrue(receipt["trading_session_ready"])
 
     def test_receipt_rejects_as_of_date_on_configured_market_closure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1582,8 +1695,8 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
     def test_pipeline_gate_reuses_friday_anomaly_receipt_before_monday_open(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            friday = datetime(2026, 7, 17, 18, 0, tzinfo=KST)
-            monday = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            friday = datetime(2026, 7, 10, 18, 0, tzinfo=KST)
+            monday = datetime(2026, 7, 13, 8, 40, tzinfo=KST)
             _write_ready_pipeline(root, friday)
             status_path = root / "tmp" / "linux_pipeline_morning.last.json"
             status = json.loads(status_path.read_text(encoding="utf-8"))
@@ -1605,7 +1718,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             receipt = json.loads(
                 (root / "cache" / "premarket_data_ready.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(receipt["as_of_date"], "2026-07-17")
+            self.assertEqual(receipt["as_of_date"], "2026-07-10")
 
     def test_pipeline_gate_rejects_tampered_anomaly_after_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -2145,15 +2258,17 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "paused")
             self.assertFalse(any(url.endswith("/api/autotrade/state") for url in calls))
 
-    def test_after_hours_restart_recovers_engine_when_positions_need_monitoring(self) -> None:
+    def test_after_hours_waits_for_next_window_even_with_positions(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             now = datetime(2026, 7, 20, 16, 0, tzinfo=KST)
             _write_ready_pipeline(root, now)
             args = _args(root)
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            calls: list[str] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append(url)
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/gateway/status"):
@@ -2188,16 +2303,22 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
                 scheduler._autotrade_tick(now)
 
-            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"]["action"],
+                "outside_start_window",
+            )
+            self.assertEqual(calls, [])
 
-    def test_after_hours_restart_uses_private_position_count_when_rows_are_omitted(self) -> None:
+    def test_after_hours_waits_without_private_state_request(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             now = datetime(2026, 7, 20, 16, 0, tzinfo=KST)
             _write_ready_pipeline(root, now, event="post_close")
             scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append(url)
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/gateway/status"):
@@ -2232,7 +2353,11 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
                 scheduler._autotrade_tick(now)
 
-            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                scheduler.runtime_status["last_autotrade"]["action"],
+                "outside_start_window",
+            )
+            self.assertEqual(calls, [])
 
     def test_scheduler_does_not_catch_up_on_first_boot_without_flag(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
