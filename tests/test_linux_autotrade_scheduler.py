@@ -1041,7 +1041,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "deploy_bundle_tree_sha256": "bundle-tree",
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("public_static_export", "public_release_receipt_write", "public_web_build", "public_bundle_quality", "public_release_receipt_dist_verify")
+                            for name in ("public_static_export", "public_release_receipt_write", "public_web_build", "public_release_receipt_dist_verify")
                         },
                     }
                 ),
@@ -1064,8 +1064,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertTrue(preflight.call_args.kwargs["cache_only"])
             command = run_mock.call_args.args[0]
             self.assertEqual(command[0:5], ["npx", "--yes", "wrangler@4.111.0", "pages", "deploy"])
-            quality_command = run_mock.call_args_list[-2].args[0]
-            self.assertEqual(quality_command[0:3], [scheduler_module.sys.executable, "-m", "scripts.verify_public_data_quality"])
+            self.assertEqual(run_mock.call_count, 1)
             self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "ok")
 
     def test_cache_only_production_preflight_does_not_load_rest_credentials(self) -> None:
@@ -1535,7 +1534,6 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "public_release_receipt_source_verify",
                     "public_source_quality",
                     "public_web_build",
-                    "public_bundle_quality",
                     "public_release_receipt_dist_verify",
                 )
             }

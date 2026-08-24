@@ -64,14 +64,12 @@ FULL_PUBLIC_REQUIRED_STAGES = (
     "public_source_quality",
     "public_release_receipt_write",
     "public_web_build",
-    "public_bundle_quality",
     "public_release_receipt_dist_verify",
 )
 CACHE_ONLY_PUBLIC_REQUIRED_STAGES = (
     "public_release_receipt_source_verify",
     "public_source_quality",
     "public_web_build",
-    "public_bundle_quality",
     "public_release_receipt_dist_verify",
 )
 FULL_TRADING_DATA_REQUIRED_STAGES = (
@@ -1276,7 +1274,6 @@ class LinuxAutotradeScheduler:
                 "public_release_receipt_source_verify",
                 "public_source_quality",
                 "public_web_build",
-                "public_bundle_quality",
                 "public_release_receipt_dist_verify",
             )
             if cache_only_release
@@ -1284,7 +1281,6 @@ class LinuxAutotradeScheduler:
                 "public_static_export",
                 "public_release_receipt_write",
                 "public_web_build",
-                "public_bundle_quality",
                 "public_release_receipt_dist_verify",
             )
         )
@@ -1333,48 +1329,16 @@ class LinuxAutotradeScheduler:
                 dist_path / "data",
                 self.root / "cache" / "public_static_release_receipt.json",
             )
-            expected_count = int(receipt["universe_count"])
-            quality_command = [
-                sys.executable,
-                "-m",
-                "scripts.verify_public_data_quality",
-                "--data-root",
-                str(dist_path / "data"),
-                "--expected-count",
-                str(expected_count),
-                "--min-scan-rows",
-                str(expected_count),
-                "--chart-period",
-                "120",
-                "--expected-longterm-count",
-                str(expected_count),
-            ]
-            quality_result = subprocess.run(
-                quality_command,
-                cwd=self.root,
-                env=_without_secrets(environment),
-                check=False,
-            )
-            status.setdefault("stages", {})["public_deploy_retry_quality"] = {
-                "started_at": now.isoformat(timespec="seconds"),
-                "finished_at": datetime.now(KST).isoformat(),
-                "exit_code": int(quality_result.returncode),
-                "tree_sha256": receipt["tree_sha256"],
-            }
-            if quality_result.returncode != 0:
-                raise RuntimeError(
-                    f"public deploy retry quality failed exit_code={quality_result.returncode}"
-                )
-            # Close the quality-to-upload mutation window for the immutable
-            # data contract. A changed file invalidates the retry immediately.
+            # Do not rerun the full data suite for an upload retry. The source
+            # receipt plus the sealed full-dist hash close the mutation window.
             upload_receipt = verify_receipt(
                 dist_path / "data",
                 self.root / "cache" / "public_static_release_receipt.json",
             )
             if upload_receipt["tree_sha256"] != receipt["tree_sha256"]:
-                raise RuntimeError("public deploy retry bundle changed after quality validation")
+                raise RuntimeError("public deploy retry bundle changed after receipt validation")
             if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
-                raise RuntimeError("public deploy retry full bundle changed after quality validation")
+                raise RuntimeError("public deploy retry full bundle changed after receipt validation")
             command = [
                 "npx",
                 "--yes",

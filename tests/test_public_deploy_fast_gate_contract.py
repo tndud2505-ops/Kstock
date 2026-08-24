@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from urllib.request import urlopen
 
 from scripts.resolve_public_release_validation_profile import _is_sensitive, _sha256_tree, resolve_profile
 from scripts.quarantine_public_pages_dist import quarantine_dist
@@ -467,6 +468,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             index_bytes = b"<html><title>K Stock</title><div id='root'></div></html>"
             asset_bytes = b"console.log('sealed')"
             (dist / "index.html").write_bytes(index_bytes)
+            (dist / "anomaly.html").write_bytes(b"<html><title>Anomaly route shell</title></html>")
             (assets / "main.js").write_bytes(asset_bytes)
             descriptors = [
                 {
@@ -510,6 +512,8 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             observed: dict[str, object] = {}
 
             def browser_runner(*, base_url, data_root, profile, environment):
+                with urlopen(f"{base_url}/anomaly", timeout=2) as response:
+                    observed["route_shell"] = response.read().decode("utf-8")
                 observed.update(
                     base_url=base_url,
                     data_root=data_root,
@@ -536,6 +540,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
 
             environment = observed["environment"]
             self.assertEqual(environment, {"SAFE_VALUE": "kept"})
+            self.assertIn("Anomaly route shell", str(observed["route_shell"]))
             self.assertTrue(result["used_sealed_dist"])
             self.assertEqual(result["release_dist_sha256"], receipt["dist_sha256"])
             self.assertEqual(json.loads(smoke_receipt_path.read_text(encoding="utf-8")), result)

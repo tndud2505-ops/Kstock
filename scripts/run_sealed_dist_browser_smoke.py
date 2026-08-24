@@ -12,6 +12,7 @@ import subprocess
 import sys
 from threading import Thread
 from typing import Any, Callable, Mapping
+from urllib.parse import unquote, urlsplit, urlunsplit
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,25 @@ SECRET_ENV_NAMES = {
 
 
 class _QuietStaticHandler(SimpleHTTPRequestHandler):
+    def send_head(self):  # type: ignore[no-untyped-def]
+        """Serve generated ``route.html`` shells at their public ``/route`` URLs."""
+        parsed = urlsplit(self.path)
+        requested_path = parsed.path
+        if (
+            requested_path != "/"
+            and not requested_path.endswith("/")
+            and not Path(unquote(requested_path)).suffix
+        ):
+            route_shell_path = f"{requested_path}.html"
+            if Path(self.translate_path(route_shell_path)).is_file():
+                original_path = self.path
+                self.path = urlunsplit(("", "", route_shell_path, parsed.query, ""))
+                try:
+                    return super().send_head()
+                finally:
+                    self.path = original_path
+        return super().send_head()
+
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
