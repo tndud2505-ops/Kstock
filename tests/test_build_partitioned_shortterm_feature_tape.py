@@ -13,7 +13,6 @@ import pytest
 import domains.universe.active_universe as active_universe_module
 import scripts.build_partitioned_shortterm_feature_tape as partitioned_builder_module
 import scripts.prepare_live_partitioned_feature_tape as live_tape_module
-
 from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
     read_feature_tape_set_manifest,
@@ -44,6 +43,16 @@ from scripts.prepare_live_partitioned_feature_tape import (
     prepare_live_partitioned_feature_tape,
 )
 from scripts.verify_public_data_quality import _validate_simulation_feature_tape_set
+
+
+def test_corporate_action_history_rounding_is_proportional_and_hard_capped() -> None:
+    matches = partitioned_builder_module._is_scaled_history_price_match
+
+    assert matches(100.0, 100.9)
+    assert not matches(100.0, 101.1)
+    assert matches(20_000.0, 20_004.9)
+    assert not matches(20_000.0, 20_005.1)
+    assert not matches(100_000.0, 100_005.1)
 
 
 def _canonical_hash(value: object) -> str:
@@ -917,6 +926,12 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     scaled_frame = pd.read_pickle(scaled_path)
     for field in ("open", "high", "low", "close"):
         scaled_frame[field] = scaled_frame[field].astype(float) * 2.0
+    rounded_history_index = scaled_frame.index[
+        scaled_frame["date"].astype(str) == "20260807"
+    ][0]
+    scaled_frame.loc[rounded_history_index, "high"] = (
+        float(scaled_frame.loc[rounded_history_index, "high"]) + 1.1
+    )
     scaled_frame.to_pickle(scaled_path)
     rights_frame = pd.read_pickle(rights_path)
     for field in ("open", "high", "low", "close"):
@@ -924,6 +939,21 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     rights_frame.to_pickle(rights_path)
     for code in shadow["codes"]:
         _append_daily_session(daily_root, code, "20260811")
+
+    with pytest.raises(ValueError, match="price scale history changed"):
+        prepare_live_partitioned_feature_tape(
+            active_universe_path=active_root / "current.json",
+            daily_cache_root=daily_root,
+            release_root=root / "releases",
+            public_data_root=root / "public",
+            descriptor_path=descriptor_path,
+            partition_limit=2,
+        )
+    scaled_frame = pd.read_pickle(scaled_path)
+    scaled_frame.loc[rounded_history_index, "high"] = (
+        float(scaled_frame.loc[rounded_history_index, "high"]) - 0.2
+    )
+    scaled_frame.to_pickle(scaled_path)
 
     rebased = prepare_live_partitioned_feature_tape(
         active_universe_path=active_root / "current.json",
@@ -1026,6 +1056,9 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
     # the operator confirms that exact code/factor for this incremental repair.
     confirmed_factor = 2.1408602150537632
     scaled_frame = pd.read_pickle(scaled_path)
+    scaled_frame.loc[rounded_history_index, "high"] = (
+        float(scaled_frame.loc[rounded_history_index, "high"]) - 0.9
+    )
     for field in ("open", "high", "low", "close"):
         scaled_frame[field] = scaled_frame[field].astype(float) * confirmed_factor
     scaled_frame.to_pickle(scaled_path)

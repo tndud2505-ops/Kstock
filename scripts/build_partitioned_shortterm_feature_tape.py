@@ -114,7 +114,11 @@ _ALLOWED_CORPORATE_ACTION_PRICE_SCALES = (
 # KRX-adjusted history can round each OHLC value independently to whole won.
 _CORPORATE_ACTION_SCALE_MATCH_REL_TOL = 5e-4
 _CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL = 1.5e-4
-_CORPORATE_ACTION_ROUNDED_PRICE_ABS_TOL = 1.0
+# Data-provider corporate-action rebases can round historical prices by a few
+# won. Keep that allowance proportional at low prices and hard-capped at 5 won.
+_CORPORATE_ACTION_HISTORY_REL_TOL = 3e-4
+_CORPORATE_ACTION_ROUNDED_PRICE_BASE_ABS_TOL = 1.0
+_CORPORATE_ACTION_ROUNDED_PRICE_MAX_ABS_TOL = 5.0
 _OPERATOR_CONFIRMED_SCALE_MATCH_REL_TOL = 1e-6
 _ANOMALY_FIELDS = (
     "short_trade_ratio",
@@ -122,6 +126,17 @@ _ANOMALY_FIELDS = (
     "short_trade_ratio_20d",
     "loan_change_5d_pct",
 )
+
+
+def _is_scaled_history_price_match(expected: float, observed: float) -> bool:
+    allowed_delta = min(
+        _CORPORATE_ACTION_ROUNDED_PRICE_MAX_ABS_TOL,
+        max(
+            _CORPORATE_ACTION_ROUNDED_PRICE_BASE_ABS_TOL,
+            abs(expected) * _CORPORATE_ACTION_HISTORY_REL_TOL,
+        ),
+    )
+    return abs(observed - expected) <= allowed_delta
 
 
 def _is_allowed_volume_pattern_drift(changed_fields: set[str]) -> bool:
@@ -1258,11 +1273,9 @@ def increment_partitioned_shortterm_feature_tape(
                         for field in _OHLC_FIELDS:
                             expected_value = float(previous_row[field]) * factor
                             observed_value = float(getattr(source_row, field))
-                            if not math.isclose(
+                            if not _is_scaled_history_price_match(
                                 expected_value,
                                 observed_value,
-                                rel_tol=_CORPORATE_ACTION_SCALE_UNIFORM_REL_TOL,
-                                abs_tol=_CORPORATE_ACTION_ROUNDED_PRICE_ABS_TOL,
                             ):
                                 raise ValueError(
                                     "partitioned feature-tape incremental price scale history changed"
