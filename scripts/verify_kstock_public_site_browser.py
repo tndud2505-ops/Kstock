@@ -828,6 +828,7 @@ def verify_site(
 
             requests.clear()
             page.goto(urljoin(base_url.rstrip("/") + "/", "simulation"), wait_until="domcontentloaded")
+            title_meta = page.locator(".simulation-v2-title-meta.workspace-context-stamp")
             page.get_by_role("heading", name="종목검색 시뮬레이션", exact=True).wait_for(
                 state="visible"
             )

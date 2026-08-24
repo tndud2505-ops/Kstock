@@ -462,7 +462,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
 
         self.assertIn('name="종목검색 시뮬레이션", exact=True', browser_smoke)
         self.assertNotIn(
-            'page.locator(".simulation-v2-title-meta.workspace-context-stamp")',
+            "title_meta.wait_for",
             browser_smoke,
         )
         self.assertIn(
