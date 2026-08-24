@@ -546,7 +546,8 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             self.assertEqual(json.loads(smoke_receipt_path.read_text(encoding="utf-8")), result)
             port = int(str(observed["base_url"]).rsplit(":", 1)[1])
             with socket.socket() as probe:
-                probe.bind(("127.0.0.1", port))
+                probe.settimeout(1)
+                self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
 
 
 if __name__ == "__main__":
