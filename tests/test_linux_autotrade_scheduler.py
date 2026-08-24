@@ -1154,7 +1154,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "ok": False,
                         "status": "failed",
                         "event": "post_close",
-                        "failed_stage": "public_partitioned_feature_tape",
+                        "failed_stage": "public_smoke",
                         "stages": {
                             name: {"exit_code": 0}
                             for name in (
@@ -1193,7 +1193,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertTrue(resume.is_file())
             self.assertEqual(
                 json.loads(resume.read_text(encoding="utf-8"))["failed_stage"],
-                "public_partitioned_feature_tape",
+                "public_smoke",
             )
 
     def test_pipeline_retry_does_not_resume_with_incomplete_collection(self) -> None:
@@ -1538,6 +1538,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "public_web_build",
                 "public_bundle_quality",
                 "public_release_receipt_dist_verify",
+                "public_smoke",
                 "public_deploy",
             ):
                 with self.subTest(failed_stage=failed_stage):

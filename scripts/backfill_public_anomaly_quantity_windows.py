@@ -7,8 +7,11 @@ rewrite the immutable point-in-time archive.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +33,35 @@ def _read_object(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError(f"anomaly payload must be an object: {path}")
     return payload
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        temporary.write_bytes(content.encode("utf-8"))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _update_public_manifest(data_root: Path, summary_path: Path) -> bool:
+    manifest_path = data_root / "manifest.json"
+    if not manifest_path.is_file():
+        return False
+    manifest = _read_object(manifest_path)
+    artifact_hashes = manifest.get("artifact_hashes")
+    if not isinstance(artifact_hashes, dict):
+        raise ValueError("public manifest artifact hashes are invalid")
+    content = summary_path.read_bytes()
+    artifact_hashes["data/anomaly-summary.json"] = {
+        "path": "data/anomaly-summary.json",
+        "bytes": len(content),
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+    _write_json_atomic(manifest_path, manifest)
+    return True
 
 
 def _window_sum(history: list[dict[str, Any]], index: int, window: int) -> int | None:
@@ -115,8 +147,15 @@ def main(argv: list[str] | None = None) -> int:
     result = backfill_quantity_windows(scoring, summary)
     write_anomaly_scoring_snapshot_atomic(scoring_path, scoring)
     write_anomaly_summary_atomic(summary_path, summary)
-    write_anomaly_summary_atomic(public_path, summary)
-    print(json.dumps({"ok": True, **result}, ensure_ascii=False, sort_keys=True))
+    _write_json_atomic(public_path, summary)
+    manifest_updated = _update_public_manifest(public_path.parent, public_path)
+    print(
+        json.dumps(
+            {"ok": True, "manifest_updated": manifest_updated, **result},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+    )
     return 0
 
 

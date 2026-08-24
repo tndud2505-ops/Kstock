@@ -5,7 +5,7 @@
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3:short:default",
-    "effective_profile_id": "6af96ec98c27d4c95d598dbedeb7482227b6b00b04f7e7cd3c6e58f2c6d2bfaf",
+    "effective_profile_id": "323e0ba4ce0640526eaaefd1fd5c86560238c187912e2c7300fff8d058d0161b",
     "shortterm_profile_fingerprint": "788f0c2882a01034a2709d370fbd0a5debcb75f3ea53b37efb55ceb5ea30c427",
     "evidence_fingerprint": null,
     "weekly_search_date": "",
@@ -107,7 +107,7 @@
       "target_exposure_ratio": 0.15,
       "share_ratio": 0.35,
       "ramp_sessions": 60,
-      "daily_hard_buy_ratio": 0.0025,
+      "daily_hard_buy_ratio": 0.01,
       "rolling_20_buy_ratio": 0.04
     }
   },

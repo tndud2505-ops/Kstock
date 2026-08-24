@@ -338,6 +338,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 )
 
     def test_collection_resume_rebinds_all_downstream_universe_counts(self) -> None:
+        self.assertIn("public_smoke", pipeline.COLLECTION_RESUME_FAILURE_STAGES)
         source = Path(pipeline.__file__).read_text(encoding="utf-8")
         resume_block = source.split("    if resume_after_collection:\n", 1)[1].split(
             "    if args.dry_run:\n",

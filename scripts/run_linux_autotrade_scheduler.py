@@ -91,6 +91,7 @@ PUBLIC_SITE_FAILURE_STAGES = frozenset(
         "public_web_build",
         "public_bundle_quality",
         "public_release_receipt_dist_verify",
+        "public_smoke",
         "public_deploy",
     }
 )
@@ -532,6 +533,7 @@ def _run_pipeline(
         "public_web_build",
         "public_bundle_quality",
         "public_release_receipt_dist_verify",
+        "public_smoke",
         "public_deploy",
     }
     required_collection_stages = (
