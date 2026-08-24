@@ -213,6 +213,22 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             content,
         )
 
+    def test_trading_scheduler_timeout_false_negative_requires_authenticated_health(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('service" == "trading-scheduler"', content)
+        self.assertIn('health" == "unhealthy"', content)
+        self.assertIn("timeout 25s docker exec -i", content)
+        self.assertIn("python scripts/check_linux_pipeline_health.py", content)
+        self.assertIn("--trading-api-base http://trading-api:8200", content)
+        self.assertIn("--durable-buy-brake-path /app/tmp/live_new_buys.paused", content)
+        self.assertIn(
+            'authenticated_trading_scheduler_health_is_safe "$service" "$container" "$health"',
+            content,
+        )
+
     def test_stage_only_handoff_uses_stage_owned_pause_provenance(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
