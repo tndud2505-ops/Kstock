@@ -75,10 +75,17 @@ fingerprint, policy ID, and source commit must all match. Generated public
 snapshots cannot change live entry authority after startup, and
 `KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=1` remains forbidden. The quantity,
 notional, and per-cycle buy caps must match the risk approval for the account.
+The approved general-mode quantity headroom is `10000` shares and the
+independent BUY notional ceiling remains `1000000` KRW. This removes the
+accidental 10-share bottleneck without increasing the account-value ceiling.
+Rollback is `KIWOOM_REST_TRADING_MAX_ORDER_QTY=10`, applied only after live
+orders are disabled and the private runtime is recreated through the harness.
 
-Domestic BUY supports either a positive whole-won limit price (`hoga=00`) or
-an explicit market order (`hoga=03`, price `0`). The same account, symbol,
-freshness, cash, idempotency, and order-cap gates apply to both.
+General-mode domestic BUY supports only a positive whole-won limit price
+(`hoga=00`). A market BUY (`hoga=03`, price `0`) is rejected before any broker
+network call because its notional cannot be proven against the 1,000,000 KRW
+pre-submit ceiling. The one-share pilot BUY and risk-reducing SELL contracts are
+unchanged.
 
 ## Static-only Pages release while Linux is stopped
 

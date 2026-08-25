@@ -8,6 +8,7 @@ from common.json_store_utils import load_json_dict, save_json_dict
 
 _KST = timezone(timedelta(hours=9))
 _WORKING_STATUSES = {"SUBMITTED", "PARTIAL", "ACCEPTED"}
+_TERMINAL_STATUSES = {"FILLED", "REJECTED", "FAILED", "ERROR", "CANCELLED", "CANCELED", "EXPIRED"}
 _PRE_SUBMISSION_STATUSES = {
     "PREVIEW_BLOCKED",
     "LIVE_SUBMIT_BLOCKED",
@@ -97,6 +98,53 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
+def _strict_broker_quantity(
+    value: Any,
+    *,
+    missing_value: int | None,
+) -> tuple[bool, int | None]:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return True, missing_value
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False, None
+    if number < 0 or not number.is_integer():
+        return False, None
+    return True, int(number)
+
+
+def _canonical_status_hint(value: Any) -> str:
+    raw = str(value or "").strip().upper()
+    compact = raw.replace(" ", "").replace("_", "").replace("-", "")
+    aliases = {
+        "접수": "SUBMITTED",
+        "주문접수": "SUBMITTED",
+        "SUBMITTED": "SUBMITTED",
+        "ACCEPTED": "ACCEPTED",
+        "부분체결": "PARTIAL",
+        "PARTIAL": "PARTIAL",
+        "체결": "FILLED",
+        "완전체결": "FILLED",
+        "FILLED": "FILLED",
+        "취소": "CANCELLED",
+        "취소완료": "CANCELLED",
+        "취소확인": "CANCELLED",
+        "CANCELLED": "CANCELLED",
+        "CANCELED": "CANCELED",
+        "거부": "REJECTED",
+        "주문거부": "REJECTED",
+        "REJECTED": "REJECTED",
+        "만료": "EXPIRED",
+        "기간만료": "EXPIRED",
+        "EXPIRED": "EXPIRED",
+        "실패": "FAILED",
+        "FAILED": "FAILED",
+        "ERROR": "ERROR",
+    }
+    return aliases.get(compact, raw)
+
+
 class OrderStore:
     _PRE_SUBMISSION_COMPACT_STATUSES = frozenset(_PRE_SUBMISSION_STATUSES)
 
@@ -170,17 +218,23 @@ class OrderStore:
         filled_qty_total: int,
         remaining_qty: int | None,
         status_hint: str | None = None,
+        existing_status: str | None = None,
         original_order_no: str | None = None,
         rejected: bool = False,
     ) -> str:
         if rejected:
             return "REJECTED"
-        hint = str(status_hint or "").strip().upper()
+        hint = _canonical_status_hint(status_hint)
+        existing = _canonical_status_hint(existing_status)
         original = str(original_order_no or "").strip()
         if original and original != "0000000" and hint in {"확인", "CONFIRMED", "CANCEL_CONFIRMED"}:
             return "CANCELLED"
-        if hint in {"REJECTED", "CANCELLED", "CANCELED"}:
+        if hint in {"REJECTED", "FAILED", "ERROR", "CANCELLED", "CANCELED", "EXPIRED"}:
             return hint
+        if hint == "FILLED":
+            if remaining_qty is not None and remaining_qty > 0:
+                return "PARTIAL" if filled_qty_total > 0 else "SUBMITTED"
+            return "FILLED"
         if remaining_qty is not None:
             if remaining_qty <= 0 and filled_qty_total > 0:
                 return "FILLED"
@@ -192,6 +246,10 @@ class OrderStore:
             return "FILLED"
         if filled_qty_total > 0:
             return "PARTIAL"
+        if hint in _WORKING_STATUSES:
+            return hint
+        if existing in _WORKING_STATUSES:
+            return existing
         if hint:
             return hint
         return "SUBMITTED"
@@ -222,6 +280,55 @@ class OrderStore:
             if self._working(row):
                 return index
         return None
+
+    def _session_date(self, row: dict[str, Any]) -> str:
+        value = str(
+            row.get("order_date")
+            or row.get("ts")
+            or ""
+        ).strip()
+        compact = value.replace("-", "")
+        if len(compact) >= 8 and compact[:8].isdigit():
+            return f"{compact[:4]}-{compact[4:6]}-{compact[6:8]}"
+        return ""
+
+    def _find_live_upsert_index(
+        self,
+        rows: list[dict[str, Any]],
+        payload: dict[str, Any],
+    ) -> int | None:
+        def sealed_identity(row: dict[str, Any]) -> tuple[str, str, str, str, int] | None:
+            account_no = str(row.get("account_no") or "").strip()
+            session_date = self._session_date(row)
+            code = self._normalize_code(row.get("code"))
+            action = self._normalize_action(row.get("action"))
+            try:
+                order_qty = int(abs(float(row.get("order_qty") or row.get("qty") or 0)))
+            except (TypeError, ValueError):
+                order_qty = 0
+            if not account_no or not session_date or not code or not action or order_qty <= 0:
+                return None
+            return account_no, session_date, code, action, order_qty
+
+        incoming_identity = sealed_identity(payload)
+        if incoming_identity is None:
+            return None
+
+        order_no = str(payload.get("order_no") or "").strip()
+        if order_no:
+            for index in range(len(rows) - 1, -1, -1):
+                row = rows[index]
+                if str(row.get("order_no") or "").strip() != order_no:
+                    continue
+                return index if sealed_identity(row) == incoming_identity else None
+
+        matches: list[int] = []
+        for index, row in enumerate(rows):
+            if str(row.get("order_no") or "").strip():
+                continue
+            if sealed_identity(row) == incoming_identity:
+                matches.append(index)
+        return matches[0] if len(matches) == 1 else None
 
     def add(self, payload: dict[str, Any]) -> None:
         db = self._load()
@@ -384,27 +491,126 @@ class OrderStore:
                 total += float(row.get("realized_pnl", 0.0) or 0.0)
         return total
 
-    def upsert_live_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def upsert_live_order(
+        self,
+        payload: dict[str, Any],
+        *,
+        strict_broker_identity: bool = False,
+        terminal_transition_authorized: bool = True,
+        terminal_evidence_source: str = "",
+    ) -> dict[str, Any]:
         db = self._load()
         rows = db.setdefault("orders", [])
         code = self._normalize_code(payload.get("code"))
         action = self._normalize_action(payload.get("action"))
         order_no = str(payload.get("order_no") or "").strip()
-        index = self._find_matching_index(rows, order_no=order_no, code=code, action=action)
+        index = (
+            self._find_live_upsert_index(rows, payload)
+            if strict_broker_identity
+            else self._find_matching_index(rows, order_no=order_no, code=code, action=action)
+        )
+        if strict_broker_identity and index is None:
+            return {
+                "reconciliation_ignored": True,
+                "reconciliation_reason": "missing_or_ambiguous_broker_order_identity",
+                "source": str(payload.get("source") or ""),
+            }
+        if strict_broker_identity:
+            order_qty_valid, strict_order_qty = _strict_broker_quantity(
+                payload.get("order_qty"),
+                missing_value=None,
+            )
+            filled_qty_valid, strict_filled_qty = _strict_broker_quantity(
+                payload.get("filled_qty_total"),
+                missing_value=0,
+            )
+            remaining_qty_valid, strict_remaining_qty = _strict_broker_quantity(
+                payload.get("remaining_qty"),
+                missing_value=None,
+            )
+            existing_filled_qty_valid, strict_existing_filled_qty = (
+                _strict_broker_quantity(
+                    rows[index].get("filled_qty"),
+                    missing_value=0,
+                )
+            )
+            effective_filled_qty = max(
+                strict_existing_filled_qty or 0,
+                strict_filled_qty or 0,
+            )
+            quantities_valid = bool(
+                order_qty_valid
+                and filled_qty_valid
+                and remaining_qty_valid
+                and existing_filled_qty_valid
+                and strict_order_qty is not None
+                and strict_order_qty > 0
+                and strict_filled_qty is not None
+                and effective_filled_qty <= strict_order_qty
+                and (
+                    strict_remaining_qty is None
+                    or (
+                        strict_remaining_qty <= strict_order_qty
+                        and effective_filled_qty + strict_remaining_qty
+                        <= strict_order_qty
+                    )
+                )
+            )
+            if not quantities_valid:
+                return {
+                    "reconciliation_ignored": True,
+                    "reconciliation_reason": "impossible_broker_order_quantities",
+                    "source": str(payload.get("source") or ""),
+                }
         row = dict(rows[index]) if index is not None else {}
 
         requested_qty = int(abs(float(payload.get("order_qty") or row.get("qty") or row.get("order_qty") or 0)))
-        filled_qty_total = int(abs(float(payload.get("filled_qty_total") or row.get("filled_qty") or 0)))
+        existing_filled_qty = int(abs(float(row.get("filled_qty") or 0)))
+        incoming_filled_qty = int(abs(float(payload.get("filled_qty_total") or 0)))
+        filled_qty_total = max(existing_filled_qty, incoming_filled_qty)
         remaining_qty_raw = payload.get("remaining_qty")
         remaining_qty = None if remaining_qty_raw in (None, "") else int(abs(float(remaining_qty_raw or 0)))
         status = self._status_from_quantities(
             requested_qty=requested_qty,
             filled_qty_total=filled_qty_total,
             remaining_qty=remaining_qty,
-            status_hint=str(payload.get("order_status") or row.get("status") or ""),
+            status_hint=str(payload.get("order_status") or ""),
+            existing_status=str(row.get("normalized_status") or row.get("status") or ""),
             original_order_no=str(payload.get("original_order_no") or row.get("original_order_no") or ""),
         )
+        existing_status = _canonical_status_hint(row.get("normalized_status") or row.get("status"))
+        if existing_status in _TERMINAL_STATUSES:
+            return dict(row)
+        if status in _TERMINAL_STATUSES and not terminal_transition_authorized:
+            if row:
+                return dict(row)
+            return {
+                "reconciliation_ignored": True,
+                "reconciliation_reason": "terminal_status_from_nonterminal_source",
+                "source": str(payload.get("source") or ""),
+            }
         raw_order_status = payload.get("order_status", row.get("order_status_text"))
+
+        incoming_fill_price = payload.get("fill_price")
+        fill_price = (
+            row.get("fill_price")
+            if incoming_fill_price is None
+            or (
+                isinstance(incoming_fill_price, str)
+                and not incoming_fill_price.strip()
+            )
+            else incoming_fill_price
+        )
+        incoming_last_fill_qty = payload.get("last_fill_qty")
+        last_fill_qty = (
+            row.get("last_fill_qty")
+            if incoming_last_fill_qty is None
+            or (
+                isinstance(incoming_last_fill_qty, str)
+                and not incoming_last_fill_qty.strip()
+            )
+            else incoming_last_fill_qty
+        )
 
         row.update(
             {
@@ -421,8 +627,8 @@ class OrderStore:
                 "filled_qty": filled_qty_total,
                 "remaining_qty": remaining_qty,
                 "submitted_price": payload.get("submitted_price", row.get("submitted_price")),
-                "fill_price": payload.get("fill_price", row.get("fill_price")),
-                "last_fill_qty": payload.get("last_fill_qty", row.get("last_fill_qty")),
+                "fill_price": fill_price,
+                "last_fill_qty": last_fill_qty,
                 "order_no": order_no or row.get("order_no"),
                 "original_order_no": payload.get("original_order_no", row.get("original_order_no")),
                 "account_no": payload.get("account_no", row.get("account_no")),
@@ -441,6 +647,12 @@ class OrderStore:
             row["sync_metadata"] = payload.get("metadata")
         if row["status"] == "FILLED":
             row["filled_at"] = row.get("filled_at") or _now_iso()
+        normalized_terminal_evidence_source = str(terminal_evidence_source or "").strip()
+        if status in _TERMINAL_STATUSES and normalized_terminal_evidence_source:
+            row["terminal_reconciled_at"] = row.get("terminal_reconciled_at") or _now_iso()
+            row["terminal_reconciled_reason"] = row.get("terminal_reconciled_reason") or (
+                f"{normalized_terminal_evidence_source}_terminal_evidence"
+            )
         if self._normalize_action(row.get("action")) == "SELL":
             cost_basis = _to_float(row.get("cost_basis_price"))
             if cost_basis is None:
@@ -481,16 +693,43 @@ class OrderStore:
                         "last_fill_qty": event.get("unit_fill_qty") or event.get("fill_qty"),
                         "order_time": event.get("order_time"),
                         "metadata": {"event_at": event.get("event_at"), "raw_fids": event.get("raw_fids", {})},
-                    }
+                        "order_date": event.get("event_at"),
+                    },
+                    strict_broker_identity=True,
+                    terminal_transition_authorized=True,
+                    terminal_evidence_source="chejan",
                 )
             )
         return updated
 
     def apply_open_orders(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [self.upsert_live_order(row) for row in rows]
+        updated: list[dict[str, Any]] = []
+        for raw in rows:
+            payload = dict(raw)
+            updated.append(
+                self.upsert_live_order(
+                    payload,
+                    strict_broker_identity=True,
+                    terminal_transition_authorized=False,
+                )
+            )
+        return updated
 
     def apply_order_history(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [self.upsert_live_order(row) for row in rows]
+        updated: list[dict[str, Any]] = []
+        for raw in rows:
+            payload = dict(raw)
+            evidence_source = str(payload.get("source") or "order_history").strip()
+            payload.setdefault("source", evidence_source)
+            updated.append(
+                self.upsert_live_order(
+                    payload,
+                    strict_broker_identity=True,
+                    terminal_transition_authorized=True,
+                    terminal_evidence_source=evidence_source,
+                )
+            )
+        return updated
 
     def mark_submitted_filled(
         self,

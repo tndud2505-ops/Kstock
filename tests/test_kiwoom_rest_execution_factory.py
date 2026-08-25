@@ -34,6 +34,19 @@ COMMIT = "abc123"
 NOW = datetime(2026, 7, 16, 10, 0, tzinfo=KST)
 
 
+def test_general_execution_example_restores_quantity_headroom_without_raising_notional_cap() -> None:
+    example_path = Path(__file__).resolve().parents[1] / "kiwoom.rest.execution.env.example"
+    example = dict(
+        line.split("=", 1)
+        for line in example_path.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#") and "=" in line
+    )
+
+    assert example["KIWOOM_REST_TRADING_MODE"] == "general"
+    assert example["KIWOOM_REST_TRADING_MAX_ORDER_QTY"] == "10000"
+    assert example["KIWOOM_REST_TRADING_MAX_BUY_NOTIONAL"] == "1000000"
+
+
 def test_worktree_clean_check_uses_content_and_explicit_untracked_files(
     tmp_path: Path,
 ) -> None:
@@ -168,7 +181,7 @@ def _general_env(tmp_path: Path, *, live: bool) -> dict[str, str]:
         {
             "KIWOOM_REST_TRADING_MODE": "general",
             "KIWOOM_REST_TRADING_MAX_BUY_NOTIONAL": "1000000",
-            "KIWOOM_REST_TRADING_MAX_ORDER_QTY": "10",
+            "KIWOOM_REST_TRADING_MAX_ORDER_QTY": "10000",
             "KIWOOM_REST_TRADING_MAX_NEW_BUYS_PER_CYCLE": "4",
             "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST": SYMBOL,
             "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_ID": "test_immutable_core",
@@ -371,7 +384,7 @@ def test_general_builder_keeps_live_orders_off_but_exposes_multi_symbol_limits(t
     assert isinstance(client, KiwoomRestLiveGeneralClient)
     status = client.backend_status()
     assert status["execution_mode"] == "general"
-    assert status["max_buy_qty"] == 10
+    assert status["max_buy_qty"] == 10_000
     assert status["max_buy_notional"] == 1_000_000
     assert status["max_new_buys_per_cycle"] == 4
     assert status["live_orders_enabled"] is False

@@ -2285,52 +2285,41 @@ class LinuxTradingScheduler:
                         "premarket_safe_fallback",
                         "same_session_safe_fallback",
                     }
-                    or self._reusable_weekly_report(
-                        now=now,
-                        scheduler_inputs=scheduler_inputs,
-                    )
-                    is not None
                 ):
                     return None
-                return self._profile_preparation_summary(
-                    report={
-                        "status": "needs_evidence",
-                        "scheduler_simulation_status": (
-                            "skipped_no_reusable_weekly_cache"
-                        ),
-                        "scheduler_inputs": scheduler_inputs,
-                    },
-                    profile=profile,
-                    reused=True,
-                    refresh_mode=str(profile["parameter_refresh_mode"]),
-                )
-            resolved_source_report = Path(source_report).resolve()
-            if resolved_source_report == self.harness_report_path.resolve():
-                if not (
-                    self.harness_report_path.is_file()
-                    and self.promotion_artifact_path.is_file()
-                ):
-                    return None
-                report = self._read_object(self.harness_report_path)
-                promotion = self._read_object(self.promotion_artifact_path)
-                report_inputs = report.get("scheduler_inputs")
-                if (
-                    report.get("promotion_artifact") != promotion
-                    or not isinstance(report_inputs, dict)
-                    or str(
-                        scheduler_inputs.get("evidence_fingerprint") or ""
-                    )
-                    != str(
-                        report_inputs.get("evidence_fingerprint") or ""
-                    )
-                ):
-                    return None
-            elif resolved_source_report == self.last_promoted_envelope_path.resolve():
-                report = self._last_promoted_weekly_report(now=now)
-                if report is None:
-                    return None
+                fallback_reasons = {
+                    str(reason)
+                    for reason in list(profile.get("fallback_reasons") or [])
+                }
+                report = {
+                    "status": "needs_evidence",
+                    "scheduler_simulation_status": (
+                        "skipped_missed_window"
+                        if "premarket_event_missed_safe_fallback"
+                        in fallback_reasons
+                        else "skipped_no_reusable_weekly_cache"
+                    ),
+                    "scheduler_inputs": scheduler_inputs,
+                }
             else:
-                return None
+                resolved_source_report = Path(source_report).resolve()
+                allowed_sources = {
+                    self.harness_report_path.resolve(),
+                    self.last_promoted_envelope_path.resolve(),
+                    self.internal_canary_report_path.resolve(),
+                }
+                if resolved_source_report not in allowed_sources:
+                    return None
+                # The active profile is a self-validating, session-dated seal.
+                # Once prepared, later weekly artifacts are research evidence
+                # for a future session and must not replace today's identity.
+                report = {
+                    "status": str(profile.get("status") or "sealed"),
+                    "scheduler_simulation_status": (
+                        "sealed_current_session_profile"
+                    ),
+                    "scheduler_inputs": scheduler_inputs,
+                }
         except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
             return None
         return self._profile_preparation_summary(
@@ -2979,6 +2968,17 @@ class LinuxTradingScheduler:
     ) -> dict[str, Any]:
         """Retain the last promoted profile without delaying a late start."""
 
+        # A scheduler restart after 08:20 must not replace the exact profile
+        # already prepared for this session. Reuse it before consulting older
+        # retained evidence or constructing a new checked-in fallback.
+        scheduler_inputs = self._current_scheduler_inputs()
+        existing = self._existing_premarket_profile(
+            now,
+            scheduler_inputs=scheduler_inputs,
+        )
+        if existing is not None:
+            return existing
+
         last_promoted = self._last_promoted_weekly_report(now=now)
         if last_promoted is not None:
             refresh_mode = "same_session_last_promoted_retained"
@@ -3033,6 +3033,47 @@ class LinuxTradingScheduler:
             reused=False,
             refresh_mode=refresh_mode,
         )
+
+    def _premarket_apply_timeout_seconds(self, now: datetime) -> float:
+        """Bound profile application so one hung call cannot cross start gates."""
+
+        configured = max(0.0, float(self.args.weights_timeout_seconds))
+        current = now.astimezone(base.KST)
+        start_hour, start_minute = base._parse_clock(self.args.autotrade_start_at)
+        start_at = current.replace(
+            hour=start_hour,
+            minute=start_minute,
+            second=0,
+            microsecond=0,
+        )
+        buy_open_at = current.replace(
+            hour=9,
+            minute=15,
+            second=0,
+            microsecond=0,
+        )
+        boundary = (
+            start_at
+            if current < start_at
+            else buy_open_at if current < buy_open_at else None
+        )
+        if boundary is not None:
+            # Reserve transport/exception-handling time. When less than this
+            # remains, skip the call instead of rounding up across a gate.
+            safe_budget = (boundary - current).total_seconds() - 0.25
+            if safe_budget <= 0.0:
+                return 0.0
+            return min(configured, safe_budget)
+        if configured <= 0.0:
+            return 0.0
+        remaining = max(
+            0.001,
+            min(
+                float(self.args.retry_seconds),
+                float(self.args.poll_seconds),
+            ),
+        )
+        return min(configured, remaining)
 
     @staticmethod
     def _weekly_parameter_worker_environment() -> dict[str, str]:
@@ -3727,28 +3768,45 @@ class LinuxTradingScheduler:
                 if current_minute >= autotrade_start_minute
                 else self._prepare_premarket_runtime_profile(now)
             )
+            prepared_fingerprint = str(
+                profile_preparation["profile_fingerprint"]
+            )
+            # Account preparation and profile loading may have consumed most
+            # of the original tick budget. Re-read the clock at the transport
+            # boundary; the stale run_once timestamp is not a safe timeout.
+            apply_timeout_seconds = self._premarket_apply_timeout_seconds(
+                self.now().astimezone(base.KST)
+            )
+            if apply_timeout_seconds <= 0.0:
+                raise RuntimeError(
+                    "no safe premarket profile apply budget before the next "
+                    "trading gate"
+                )
             payload = base._response_data(
                 base._http_json(
                     "POST",
                     self._api_url("api/autotrade/premarket/weights"),
-                    payload={},
-                    timeout_seconds=float(self.args.weights_timeout_seconds),
+                    payload={
+                        "prepared_profile_fingerprint": prepared_fingerprint,
+                    },
+                    timeout_seconds=apply_timeout_seconds,
                 )
             )
             api_status = str(payload.get("status") or "")
             ok = bool(payload.get("ok")) and api_status == "ready"
-            prepared_fingerprint = str(
-                profile_preparation["profile_fingerprint"]
+            active_fingerprint = str(
+                payload.get("runtime_parameter_profile_fingerprint") or ""
             )
             consumer_fingerprint = str(
-                payload.get("runtime_parameter_profile_fingerprint")
-                or payload.get("profile_fingerprint")
-                or ""
+                payload.get("consumer_profile_fingerprint") or ""
             )
-            if ok and consumer_fingerprint != prepared_fingerprint:
+            if ok and (
+                active_fingerprint != prepared_fingerprint
+                or consumer_fingerprint != prepared_fingerprint
+            ):
                 raise RuntimeError(
-                    "trading API consumer profile fingerprint does not match "
-                    "the prepared runtime profile"
+                    "trading API active and consumer profile fingerprints do "
+                    "not both match the prepared runtime profile"
                 )
             result = {
                 "ok": ok,
@@ -3762,6 +3820,9 @@ class LinuxTradingScheduler:
                 "profile_fingerprint": profile_preparation[
                     "profile_fingerprint"
                 ],
+                "runtime_parameter_profile_fingerprint": (
+                    active_fingerprint or None
+                ),
                 "consumer_profile_fingerprint": (
                     consumer_fingerprint or None
                 ),
@@ -3789,6 +3850,40 @@ class LinuxTradingScheduler:
                 "status": "failed",
                 "reason": str(exc)[:500],
             }
+
+    def _premarket_buy_gate_status(self, now: datetime) -> dict[str, Any]:
+        enabled = base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED"))
+        current_minute = _minutes_now(now)
+        gate_active = bool(
+            enabled
+            and current_minute >= _clock_minutes(self.args.premarket_weights_at)
+        )
+        marker = self._marker("premarket_weights", now)
+        ready = bool(
+            gate_active
+            and marker.is_file()
+            and self._premarket_marker_matches_runtime(now)
+        )
+        result = self.runtime_status.get("last_premarket_weights")
+        result_value = result if isinstance(result, dict) else {}
+        return {
+            "active": gate_active,
+            "ready": ready,
+            "new_buys_fail_closed": bool(gate_active and not ready),
+            "monitoring_and_sells_allowed": True,
+            "reason": (
+                None
+                if ready or not gate_active
+                else str(
+                    result_value.get("reason")
+                    or "current_session_runtime_profile_consumer_not_ready"
+                )[:500]
+            ),
+            "profile_fingerprint": result_value.get("profile_fingerprint"),
+            "consumer_profile_fingerprint": result_value.get(
+                "consumer_profile_fingerprint"
+            ),
+        }
 
     def _premarket_marker_matches_runtime(self, now: datetime) -> bool:
         """Only trust a daily marker for the exact active config/profile."""
@@ -3819,9 +3914,10 @@ class LinuxTradingScheduler:
             return False
         profile_fingerprint = str(profile.get("profile_fingerprint") or "")
         consumer_fingerprint = str(
-            response.get("runtime_parameter_profile_fingerprint")
-            or response.get("profile_fingerprint")
-            or ""
+            response.get("consumer_profile_fingerprint") or ""
+        )
+        active_fingerprint = str(
+            response.get("runtime_parameter_profile_fingerprint") or ""
         )
         return bool(
             result.get("ok") is True
@@ -3831,6 +3927,11 @@ class LinuxTradingScheduler:
             == profile_fingerprint
             and str(result.get("consumer_profile_fingerprint") or "")
             == profile_fingerprint
+            and str(
+                result.get("runtime_parameter_profile_fingerprint") or ""
+            )
+            == profile_fingerprint
+            and active_fingerprint == profile_fingerprint
             and consumer_fingerprint == profile_fingerprint
             and response.get("selected_weights") == expected_weights
         )
@@ -4096,6 +4197,7 @@ class LinuxTradingScheduler:
                 "last_account_refresh"
             ),
             "last_preclose": self.delegate.runtime_status.get("last_preclose"),
+            "premarket_buy_gate": self._premarket_buy_gate_status(current),
             "pause_path": str(self.delegate.pause_path),
             "autotrade_enabled": base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")),
             "live_confirmation_enabled": base._truthy(
@@ -4148,6 +4250,7 @@ class LinuxTradingScheduler:
         self._weekly_parameter_cache_tick(current)
         self._weekly_parameter_catchup_tick(current)
         self._weekly_internal_canary_tick(current)
+        autotrade_ticked = False
         if current.weekday() < 5:
             if (
                 _clock_minutes(self.args.research_journal_premarket_at)
@@ -4155,6 +4258,24 @@ class LinuxTradingScheduler:
                 < _clock_minutes(self.args.premarket_weights_at)
             ):
                 self._research_journal_tick(phase="premarket", now=current)
+            current_minute = _minutes_now(current)
+            if _clock_minutes(self.args.autotrade_start_at) <= current_minute:
+                # Seal today's exact profile on disk before the engine observes
+                # it, but always give protective monitoring/SELL scheduling
+                # priority over the potentially blocking apply HTTP request.
+                # BUY authority remains owned by WebShell's consumer fingerprint
+                # contract and the existing 09:15 risk window.
+                try:
+                    self._prepare_safe_same_session_catchup_profile(current)
+                except Exception as exc:
+                    self.runtime_status["last_premarket_weights"] = {
+                        "ok": False,
+                        "at": current.isoformat(timespec="seconds"),
+                        "status": "failed",
+                        "reason": str(exc)[:500],
+                    }
+                self.delegate._autotrade_tick(current)
+                autotrade_ticked = True
             self._premarket_weights_tick(current)
             self._longterm_open_tick(current)
             if (
@@ -4178,7 +4299,8 @@ class LinuxTradingScheduler:
                 self._research_journal_tick(phase="close", now=current)
             self._preclose_outcome_tick(current)
             self._execution_cost_learning_tick(current)
-        self.delegate._autotrade_tick(current)
+        if not autotrade_ticked:
+            self.delegate._autotrade_tick(current)
         payload = self._status_payload(current)
         return self._write_status(payload)
 

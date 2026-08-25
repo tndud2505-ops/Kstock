@@ -34,13 +34,14 @@ def _row(code: str, score: float, group: str) -> RecommendationRowData:
     )
 
 
-def test_live_scan_partitions_keep_groups_intact() -> None:
+def test_live_scan_partitions_keep_official_rs_industries_intact() -> None:
     rows = [
-        {"code": "000001", "name": "1", "group_key": "a"},
-        {"code": "000002", "name": "2", "group_key": "a"},
-        {"code": "000003", "name": "3", "group_key": "b"},
-        {"code": "000004", "name": "4", "group_key": "c"},
-        {"code": "000005", "name": "5", "group_key": "c"},
+        {"code": "000006", "name": "6", "group_key": "z", "industry": None, "marker": 6},
+        {"code": "000002", "name": "2", "group_key": "b", "industry": "소프트웨어 개발업"},
+        {"code": "000001", "name": "1", "group_key": "a", "industry": "소프트웨어  개발업", "marker": 1},
+        {"code": "000003", "name": "3", "group_key": "a", "industry": "전자부품 제조업"},
+        {"code": "000005", "name": "5", "group_key": "c", "industry": None},
+        {"code": "000004", "name": "4", "group_key": "c", "industry": "전자부품 제조업"},
     ]
 
     partitions = partition_live_universe_rows(rows, partition_limit=3)
@@ -50,9 +51,119 @@ def test_live_scan_partitions_keep_groups_intact() -> None:
         for row in partition
     }
 
-    assert [len(partition) for partition in partitions] == [3, 2]
+    assert [len(partition) for partition in partitions] == [3, 3]
     assert by_code["000001"] == by_code["000002"]
-    assert by_code["000004"] == by_code["000005"]
+    assert by_code["000003"] == by_code["000004"]
+    flattened = {
+        str(row["code"]): row for partition in partitions for row in partition
+    }
+    assert flattened == {str(row["code"]): row for row in rows}
+
+
+def test_live_scan_partitions_isolate_each_missing_industry_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [
+        {"code": "000002", "name": "2", "group_key": "legacy-a", "industry": None},
+        {"code": "000001", "name": "1", "group_key": "legacy-b", "industry": ""},
+    ]
+    captured: list[dict[str, object]] = []
+
+    def capture_planning_rows(
+        symbol_meta: list[dict[str, object]], *, partition_limit: int
+    ) -> list[list[dict[str, object]]]:
+        assert partition_limit == 3
+        captured.extend(symbol_meta)
+        return [symbol_meta]
+
+    monkeypatch.setattr(
+        partitioned_scan,
+        "partition_symbol_metadata_by_group",
+        capture_planning_rows,
+    )
+
+    partitions = partition_live_universe_rows(rows, partition_limit=3)
+
+    assert [row["code"] for row in captured] == ["000001", "000002"]
+    assert [row["group_key"] for row in captured] == [
+        "unclassified_000001",
+        "unclassified_000002",
+    ]
+    assert {str(row["code"]): row for row in partitions[0]} == {
+        str(row["code"]): row for row in rows
+    }
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [
+            {"code": "000001", "name": "1", "group_key": "a"},
+            {"code": "000001", "name": "duplicate", "group_key": "b"},
+        ],
+        [{"code": "invalid", "name": "1", "group_key": "a"}],
+    ],
+)
+def test_live_scan_partitions_reject_invalid_membership(
+    rows: list[dict[str, object]],
+) -> None:
+    with pytest.raises(ValueError):
+        partition_live_universe_rows(rows, partition_limit=3)
+
+
+@pytest.mark.parametrize("partition_limit", [0, 1_001])
+def test_live_scan_partitions_reject_invalid_limits(partition_limit: int) -> None:
+    with pytest.raises(ValueError):
+        partition_live_universe_rows(
+            [{"code": "000001", "name": "1", "group_key": "a"}],
+            partition_limit=partition_limit,
+        )
+
+
+def test_live_scan_partitions_reject_an_official_industry_over_one_partition() -> None:
+    rows = [
+        {
+            "code": f"{index:06d}",
+            "name": str(index),
+            "group_key": f"legacy-{index % 11}",
+            "industry": "동일 업종",
+        }
+        for index in range(1, 627)
+    ]
+
+    with pytest.raises(ValueError, match="group exceeds one partition"):
+        partition_live_universe_rows(rows, partition_limit=625)
+
+
+def test_live_scan_partitions_exact_1984_geometry_without_splitting_industries() -> None:
+    rows: list[dict[str, object]] = []
+    for index in range(1_984, 0, -1):
+        industry = f"industry-{index % 150:03d}" if index > 84 else None
+        rows.append(
+            {
+                "code": f"{index:06d}",
+                "name": str(index),
+                "group_key": f"legacy-{index % 29}",
+                "industry": industry,
+                "marker": index,
+            }
+        )
+
+    partitions = partition_live_universe_rows(rows, partition_limit=625)
+    flattened = [row for partition in partitions for row in partition]
+    by_industry: dict[str, set[int]] = {}
+    for partition_index, partition in enumerate(partitions):
+        for row in partition:
+            industry = str(row.get("industry") or "").strip()
+            if industry:
+                by_industry.setdefault(industry, set()).add(partition_index)
+
+    assert [len(partition) for partition in partitions] == [496, 496, 496, 496]
+    assert len({str(row["code"]) for row in flattened}) == 1_984
+    assert all(len(partition_indexes) == 1 for partition_indexes in by_industry.values())
+    assert {str(row["code"]): row for row in flattened} == {
+        str(row["code"]): row for row in rows
+    }
 
 
 def test_partitioned_scan_creates_daily_report_parent_before_children(

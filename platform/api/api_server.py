@@ -7800,6 +7800,10 @@ class _AutotradeRefreshScanBody(BaseModel):
     source: str = "api"
 
 
+class _AutotradePremarketWeightsBody(BaseModel):
+    prepared_profile_fingerprint: str | None = None
+
+
 class _AutotradeStopBody(BaseModel):
     source: str = "api"
     reason: str = "manual_stop"
@@ -8894,8 +8898,22 @@ def autotrade_preclose_prepare():
 
 
 @app.post("/api/autotrade/premarket/weights", summary="Optimize and apply premarket candidate weights")
-def autotrade_premarket_weights():
-    return _ok(_get_web_shell_service().optimize_candidate_weights_before_market())
+def autotrade_premarket_weights(
+    body: _AutotradePremarketWeightsBody | None = None,
+):
+    try:
+        payload = _get_web_shell_service().optimize_candidate_weights_before_market(
+            expected_profile_fingerprint=(
+                body.prepared_profile_fingerprint if body is not None else None
+            ),
+        )
+    except ValueError as exc:
+        raise _err(
+            400,
+            "INVALID_PREMARKET_PROFILE_FINGERPRINT",
+            str(exc),
+        )
+    return _ok(payload)
 
 
 @app.post("/api/autotrade/preclose/rerank", summary="Build preclose current-price rerank decision")

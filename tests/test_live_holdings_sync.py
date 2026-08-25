@@ -448,6 +448,8 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                 return [
                     {
                         "source": "opt10075",
+                        "account_no": "0000009999",
+                        "order_date": order_date,
                         "code": "032640",
                         "name": "LG유플러스",
                         "action": "BUY",
@@ -471,11 +473,13 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                     "action": "BUY",
                     "code": "032640",
                     "qty": 47,
+                    "order_qty": 47,
                     "price": 15710.0,
                     "submitted_price": 15710.0,
                     "reason": "rule_engine_buy",
                     "status": "SUBMITTED",
                     "broker_mode": "real",
+                    "account_no": "0000009999",
                     "fill_pending": True,
                     "name": "LG유플러스",
                 }
@@ -532,6 +536,8 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                 return [
                     {
                         "source": "opt10075",
+                        "account_no": "0000009999",
+                        "order_date": order_date,
                         "code": "032640",
                         "name": "LG유플러스",
                         "action": "BUY",
@@ -555,11 +561,13 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                     "action": "BUY",
                     "code": "032640",
                     "qty": 47,
+                    "order_qty": 47,
                     "price": 15710.0,
                     "submitted_price": 15710.0,
                     "reason": "rule_engine_buy",
                     "status": "SUBMITTED",
                     "broker_mode": "real",
+                    "account_no": "0000009999",
                     "fill_pending": True,
                     "name": "LG유플러스",
                 }

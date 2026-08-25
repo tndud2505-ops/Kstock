@@ -48,18 +48,45 @@ def _project_root_for_scan_output(output_path: Path) -> Path:
 def partition_live_universe_rows(
     rows: Sequence[Mapping[str, Any]], *, partition_limit: int
 ) -> list[list[dict[str, Any]]]:
-    normalized = [dict(row) for row in rows]
+    normalized = sorted(
+        (dict(row) for row in rows),
+        key=lambda row: str(row.get("code") or "").strip(),
+    )
     if (
         not normalized
         or len(normalized) > MAXIMUM_LIVE_UNIVERSE_COUNT
         or any(not str(row.get("group_key") or "").strip() for row in normalized)
     ):
         raise ValueError("partitioned live scan universe metadata is invalid")
-    partitions = partition_symbol_metadata_by_group(
-        normalized,
+    codes = [str(row.get("code") or "").strip() for row in normalized]
+    if len(set(codes)) != len(codes):
+        raise ValueError("partitioned live scan universe membership is invalid")
+    rows_by_code = dict(zip(codes, normalized, strict=True))
+    # RS peers are defined by the official industry, not by the legacy
+    # product-facing group_key.  The child scan computes one leader per
+    # partition, so splitting an official industry across children produces
+    # two different leaders for one public RS group.  Use a temporary grouping
+    # key only for partition planning and preserve every original row passed to
+    # the child scanner.
+    partition_inputs: list[dict[str, Any]] = []
+    for row in normalized:
+        code = str(row["code"]).strip()
+        industry = " ".join(str(row.get("industry") or "").split())
+        rs_group_key = (
+            f"industry:{industry}"
+            if industry
+            else f"unclassified_{code}"
+        )
+        partition_inputs.append({**row, "code": code, "group_key": rs_group_key})
+    planned_partitions = partition_symbol_metadata_by_group(
+        partition_inputs,
         partition_limit=partition_limit,
     )
-    expected = sorted(str(row.get("code") or "") for row in normalized)
+    partitions = [
+        [dict(rows_by_code[str(row["code"]).strip()]) for row in partition]
+        for partition in planned_partitions
+    ]
+    expected = sorted(codes)
     observed = sorted(
         str(row.get("code") or "") for partition in partitions for row in partition
     )

@@ -467,6 +467,38 @@ def _load_current_runtime_parameter_profile(
     )
 
 
+def _current_session_sealed_runtime_profile_fingerprint(
+    *,
+    now: datetime | None = None,
+) -> str | None:
+    """Return only a valid current-session fingerprint from the sealed file.
+
+    Unlike ``load_runtime_profile``, this deliberately has no checked-in
+    fallback.  A missing, unreadable, invalid, or stale seal cannot authorize
+    live BUY consumers.
+    """
+
+    current = (now or _now_kst()).astimezone(_KST)
+    try:
+        raw = json.loads(
+            _ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH.read_text(
+                encoding="utf-8-sig"
+            )
+        )
+        validated = validate_runtime_profile(
+            raw,
+            expected_session_date=current.date(),
+        )
+    except (OSError, TypeError, ValueError):
+        return None
+    fingerprint = str(validated.get("profile_fingerprint") or "").strip()
+    return (
+        fingerprint
+        if re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+        else None
+    )
+
+
 def _bounded_runtime_shortterm_profile(
     profile: dict[str, Any],
 ) -> dict[str, Any]:
@@ -5870,8 +5902,32 @@ class WebShellService:
         policy_status = str(
             current_state.get("premarket_parameter_policy_status") or ""
         )
+        profile_fingerprint = str(
+            current_state.get("runtime_parameter_profile_fingerprint") or ""
+        )
+        consumer_profile_fingerprint = str(
+            current_state.get(
+                "runtime_parameter_consumer_profile_fingerprint"
+            )
+            or ""
+        )
+        expected_profile_fingerprint = (
+            self._current_expected_premarket_profile_fingerprint(current_state)
+        )
+        sealed_profile_fingerprint = (
+            _current_session_sealed_runtime_profile_fingerprint()
+        )
         return bool(
             policy_id
+            and sealed_profile_fingerprint
+            and re.fullmatch(r"[0-9a-f]{64}", profile_fingerprint)
+            and consumer_profile_fingerprint == profile_fingerprint
+            and consumer_profile_fingerprint == sealed_profile_fingerprint
+            and (
+                not expected_profile_fingerprint
+                or consumer_profile_fingerprint
+                == expected_profile_fingerprint
+            )
             and str(policy.get("session_date") or "")
             == _now_kst().date().isoformat()
             and policy_status in {"ready", "fallback_ready"}
@@ -5885,6 +5941,70 @@ class WebShellService:
             )
             == policy_id
         )
+
+    @staticmethod
+    def _current_expected_premarket_profile_fingerprint(
+        state: dict[str, Any],
+    ) -> str | None:
+        expected = str(
+            state.get("premarket_expected_runtime_profile_fingerprint") or ""
+        ).strip()
+        expected_session = str(
+            state.get("premarket_expected_runtime_profile_session_date") or ""
+        ).strip()
+        if (
+            expected_session == _now_kst().date().isoformat()
+            and re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            return expected
+        return None
+
+    def _block_premarket_profile_fingerprint_contract(
+        self,
+        *,
+        expected_profile_fingerprint: str,
+        observed_profile_fingerprint: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        generated_at = _now_iso()
+        reason = (
+            "prepared runtime profile fingerprint does not match the "
+            "trading API runtime profile"
+        )
+        self._runtime_parameter_consumer_policy_id = None
+        self._save_state_patch(
+            premarket_expected_runtime_profile_fingerprint=(
+                expected_profile_fingerprint
+            ),
+            premarket_expected_runtime_profile_session_date=(
+                _now_kst().date().isoformat()
+            ),
+            premarket_parameter_policy=None,
+            premarket_parameter_policy_status="profile_fingerprint_mismatch",
+            premarket_parameter_policy_error=reason,
+            premarket_parameter_policy_generated_at=generated_at,
+            runtime_parameter_consumer_profile_fingerprint=None,
+            runtime_parameter_consumer_application=None,
+            runtime_parameter_consumer_error=reason,
+        )
+        return {
+            **dict(payload or {}),
+            "ok": False,
+            "status": "blocked",
+            "apply_status": "profile_fingerprint_mismatch",
+            "expected_profile_fingerprint": expected_profile_fingerprint,
+            "runtime_parameter_profile_fingerprint": (
+                observed_profile_fingerprint or None
+            ),
+            "consumer_profile_fingerprint": None,
+            "premarket_parameter_policy": None,
+            "premarket_parameter_policy_status": (
+                "profile_fingerprint_mismatch"
+            ),
+            "premarket_parameter_policy_error": reason,
+            "runtime_parameter_consumer_application": None,
+            "runtime_parameter_consumer_error": reason,
+        }
 
     def _activate_runtime_parameter_profile(
         self,
@@ -6363,6 +6483,26 @@ class WebShellService:
         state: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
+        expected_profile_fingerprint = (
+            self._current_expected_premarket_profile_fingerprint(current_state)
+        )
+        active_profile_fingerprint = str(
+            current_state.get("runtime_parameter_profile_fingerprint") or ""
+        )
+        if (
+            expected_profile_fingerprint
+            and active_profile_fingerprint != expected_profile_fingerprint
+        ):
+            blocked = self._block_premarket_profile_fingerprint_contract(
+                expected_profile_fingerprint=expected_profile_fingerprint,
+                observed_profile_fingerprint=active_profile_fingerprint,
+            )
+            return self.state_store.load(), {
+                "remediated": False,
+                "reason": "runtime_profile_fingerprint_contract_mismatch",
+                "apply_status": blocked["apply_status"],
+                "error": blocked["premarket_parameter_policy_error"],
+            }
         source = str(current_state.get("candidate_score_source") or "").strip()
         if _candidate_weight_state_is_live_eligible(current_state):
             if self._runtime_parameter_consumers_current(current_state):
@@ -6540,6 +6680,21 @@ class WebShellService:
         runtime_context = _runtime_parameter_context(
             effective_runtime_profile
         )
+        expected_profile_fingerprint = (
+            self._current_expected_premarket_profile_fingerprint(state)
+        )
+        if (
+            expected_profile_fingerprint
+            and runtime_context["profile_fingerprint"]
+            != expected_profile_fingerprint
+        ):
+            return self._block_premarket_profile_fingerprint_contract(
+                expected_profile_fingerprint=expected_profile_fingerprint,
+                observed_profile_fingerprint=runtime_context[
+                    "profile_fingerprint"
+                ],
+                payload=payload,
+            )
         selected_weights = runtime_context["candidate_score_weights"]
         candidate_score_source = runtime_context[
             "candidate_score_source"
@@ -6875,6 +7030,7 @@ class WebShellService:
                 ),
                 runtime_parameter_consumer_application=consumer_result,
                 runtime_parameter_consumer_error=consumer_error,
+                runtime_parameter_consumer_profile_fingerprint=None,
             )
         elif requested_status != "staged":
             self._save_state_patch(
@@ -6888,6 +7044,9 @@ class WebShellService:
                 ),
                 runtime_parameter_consumer_application=consumer_result,
                 runtime_parameter_consumer_error=None,
+                runtime_parameter_consumer_profile_fingerprint=runtime_context[
+                    "profile_fingerprint"
+                ],
             )
         return {
             **payload,
@@ -6942,9 +7101,19 @@ class WebShellService:
             ],
             "runtime_parameter_consumer_application": consumer_result,
             "runtime_parameter_consumer_error": consumer_error,
+            "expected_profile_fingerprint": expected_profile_fingerprint,
+            "consumer_profile_fingerprint": (
+                runtime_context["profile_fingerprint"]
+                if requested_status != "staged" and not application_blocked
+                else None
+            ),
         }
 
-    def optimize_candidate_weights_before_market(self) -> dict[str, Any]:
+    def optimize_candidate_weights_before_market(
+        self,
+        *,
+        expected_profile_fingerprint: str | None = None,
+    ) -> dict[str, Any]:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
         runtime_profile = _load_current_runtime_parameter_profile()
@@ -6953,6 +7122,38 @@ class WebShellService:
             state.get("runtime_parameter_profile_fingerprint") or ""
         )
         requested_fingerprint = runtime_context["profile_fingerprint"]
+        explicit_expected_fingerprint = str(
+            expected_profile_fingerprint or ""
+        ).strip()
+        if explicit_expected_fingerprint and not re.fullmatch(
+            r"[0-9a-f]{64}",
+            explicit_expected_fingerprint,
+        ):
+            raise ValueError(
+                "expected_profile_fingerprint must be a lowercase SHA-256"
+            )
+        sealed_expected_fingerprint = (
+            explicit_expected_fingerprint
+            or self._current_expected_premarket_profile_fingerprint(state)
+        )
+        if explicit_expected_fingerprint:
+            self._save_state_patch(
+                premarket_expected_runtime_profile_fingerprint=(
+                    explicit_expected_fingerprint
+                ),
+                premarket_expected_runtime_profile_session_date=(
+                    _now_kst().date().isoformat()
+                ),
+            )
+            state = self.state_store.load()
+        if (
+            sealed_expected_fingerprint
+            and requested_fingerprint != sealed_expected_fingerprint
+        ):
+            return self._block_premarket_profile_fingerprint_contract(
+                expected_profile_fingerprint=sealed_expected_fingerprint,
+                observed_profile_fingerprint=requested_fingerprint,
+            )
         if self._is_engine_active_state(engine_state):
             if (
                 active_fingerprint == requested_fingerprint

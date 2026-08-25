@@ -135,6 +135,15 @@ rejected by config fingerprint and cannot become the active profile.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
+The Linux scheduler now seals the exact current-session `profile_fingerprint`
+that it prepared and sends that identity to WebShell. WebShell permits a new
+BUY only after the prepared, active, and applied-consumer fingerprints are all
+identical. A missing or mismatched identity clears consumer readiness and
+blocks new BUYs, while existing-position monitoring and ordinary SELL handling
+continue. A scheduler restart after 08:20 reuses the already sealed session
+profile instead of generating a second fallback identity. Profile-application
+timeouts are bounded by the 08:40 engine clock and kept short after that clock
+so one stalled request cannot occupy the scheduler through the 09:15 BUY open.
 For the active recent-window rule, a short outer-weight candidate is applied
 only when its objective is strictly greater than the exact checked-in
 45/40/15 profile on the same latest 63 sessions. The checked-in fallback fingerprint and
@@ -783,6 +792,14 @@ Important safety behavior:
 
 - If BUY is not filled and only `fill_pending=true`, the order is recorded but a local position is not created yet.
 - A local position is created only on actual fill.
+- An empty broker open-order list does not clear a same-session local pending
+  order by itself. Same-session terminal reconciliation requires exact broker
+  evidence with matching account, session date, symbol, side, quantity, and
+  order number. A legacy local row without an order number may adopt one only
+  when that complete sealed identity matches exactly one row.
+- Missing, conflicting, ambiguous, or unmatched broker evidence is ignored
+  without creating a synthetic order row. Once a local row is terminal, later
+  working or terminal evidence cannot reopen or downgrade it.
 
 This avoids fake local holdings after a timeout or broker-ack delay.
 

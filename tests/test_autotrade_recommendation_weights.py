@@ -252,23 +252,197 @@ def test_persisted_current_profile_reapplies_consumers_after_restart(
         profile_path,
     ):
         first = service.optimize_candidate_weights_before_market()
+        assert first["ok"] is True
+        assert service._runtime_parameter_consumers_current() is True
+        calls_before_restart = len(service.execution_service.calls)
 
-    assert first["ok"] is True
-    assert service._runtime_parameter_consumers_current() is True
-    calls_before_restart = len(service.execution_service.calls)
+        # The state store survives a process restart, but RiskService and
+        # ExecutionService settings do not. An empty in-memory marker models that
+        # new process and must force a parameter-only restore before trading.
+        service._runtime_parameter_consumer_policy_id = None
+        assert service._runtime_parameter_consumers_current() is False
 
-    # The state store survives a process restart, but RiskService and
-    # ExecutionService settings do not. An empty in-memory marker models that
-    # new process and must force a parameter-only restore before trading.
-    service._runtime_parameter_consumer_policy_id = None
+        state, result = service._sanitize_candidate_weight_state()
+
+        assert result["remediated"] is True
+        assert result["reason"] == "runtime_consumers_restored"
+        assert len(service.execution_service.calls) == calls_before_restart + 1
+        assert service._runtime_parameter_consumers_current(state) is True
+
+
+def test_expected_profile_fingerprint_is_sealed_into_applied_consumer(
+    tmp_path: Path,
+) -> None:
+    service = _service()
+    profile = _runtime_profile()
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(profile, path=profile_path)
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        result = service.optimize_candidate_weights_before_market(
+            expected_profile_fingerprint=profile["profile_fingerprint"],
+        )
+
+    state = service.state_store.load()
+    assert result["ok"] is True
+    assert result["consumer_profile_fingerprint"] == profile["profile_fingerprint"]
+    assert state["premarket_expected_runtime_profile_fingerprint"] == (
+        profile["profile_fingerprint"]
+    )
+    assert state["runtime_parameter_consumer_profile_fingerprint"] == (
+        profile["profile_fingerprint"]
+    )
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        assert service._runtime_parameter_consumers_current(state) is True
+
+
+def test_runtime_consumer_match_does_not_override_expected_active_mismatch() -> None:
+    expected_fingerprint = "a" * 64
+    other_fingerprint = "b" * 64
+    service = _service(
+        {
+            "premarket_parameter_policy": {
+                "policy_id": "sealed-policy",
+                "session_date": web_shell_service._now_kst().date().isoformat(),
+            },
+            "premarket_parameter_policy_status": "ready",
+            "premarket_expected_runtime_profile_fingerprint": expected_fingerprint,
+            "premarket_expected_runtime_profile_session_date": (
+                web_shell_service._now_kst().date().isoformat()
+            ),
+            "runtime_parameter_profile_fingerprint": other_fingerprint,
+            "runtime_parameter_consumer_profile_fingerprint": other_fingerprint,
+        }
+    )
+    service._runtime_parameter_consumer_policy_id = "sealed-policy"
+
     assert service._runtime_parameter_consumers_current() is False
 
-    state, result = service._sanitize_candidate_weight_state()
 
-    assert result["remediated"] is True
-    assert result["reason"] == "runtime_consumers_restored"
-    assert len(service.execution_service.calls) == calls_before_restart + 1
-    assert service._runtime_parameter_consumers_current(state) is True
+def test_runtime_consumer_requires_current_session_disk_seal_without_expected(
+    tmp_path: Path,
+) -> None:
+    sealed_profile = _runtime_profile()
+    sealed_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(sealed_profile, path=sealed_path)
+    other_fingerprint = "b" * 64
+    service = _service(
+        {
+            "premarket_parameter_policy": {
+                "policy_id": "sealed-policy",
+                "session_date": web_shell_service._now_kst().date().isoformat(),
+            },
+            "premarket_parameter_policy_status": "ready",
+            "runtime_parameter_profile_fingerprint": other_fingerprint,
+            "runtime_parameter_consumer_profile_fingerprint": other_fingerprint,
+        }
+    )
+    service._runtime_parameter_consumer_policy_id = "sealed-policy"
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        sealed_path,
+    ):
+        current = service._runtime_parameter_consumers_current()
+
+    assert sealed_profile["profile_fingerprint"] != other_fingerprint
+    assert current is False
+
+
+@pytest.mark.parametrize("case", ("missing", "invalid", "wrong_session"))
+def test_runtime_consumer_fails_closed_without_valid_current_session_disk_seal(
+    tmp_path: Path,
+    case: str,
+) -> None:
+    profile = _runtime_profile()
+    profile_path = tmp_path / f"{case}.json"
+    if case == "invalid":
+        profile_path.write_text("{invalid-json", encoding="utf-8")
+    elif case == "wrong_session":
+        write_runtime_profile_atomic(
+            _runtime_profile(
+                session_date=(
+                    web_shell_service._now_kst().date() - timedelta(days=1)
+                ).isoformat()
+            ),
+            path=profile_path,
+        )
+    service = _service(
+        {
+            "premarket_parameter_policy": {
+                "policy_id": "sealed-policy",
+                "session_date": web_shell_service._now_kst().date().isoformat(),
+            },
+            "premarket_parameter_policy_status": "ready",
+            "runtime_parameter_profile_fingerprint": profile[
+                "profile_fingerprint"
+            ],
+            "runtime_parameter_consumer_profile_fingerprint": profile[
+                "profile_fingerprint"
+            ],
+        }
+    )
+    service._runtime_parameter_consumer_policy_id = "sealed-policy"
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        current = service._runtime_parameter_consumers_current()
+
+    assert current is False
+
+
+def test_expected_profile_fingerprint_mismatch_stays_fail_closed_on_cycle_restore(
+    tmp_path: Path,
+) -> None:
+    service = _service()
+    profile = _runtime_profile()
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(profile, path=profile_path)
+    expected_fingerprint = "f" * 64
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        result = service.optimize_candidate_weights_before_market(
+            expected_profile_fingerprint=expected_fingerprint,
+        )
+        state_after_block = service.state_store.load()
+        restored_state, remediation = service._sanitize_candidate_weight_state(
+            state_after_block
+        )
+
+    assert result["ok"] is False
+    assert result["status"] == "blocked"
+    assert result["apply_status"] == "profile_fingerprint_mismatch"
+    assert result["expected_profile_fingerprint"] == expected_fingerprint
+    assert result["runtime_parameter_profile_fingerprint"] == (
+        profile["profile_fingerprint"]
+    )
+    assert result["consumer_profile_fingerprint"] is None
+    assert state_after_block["premarket_parameter_policy"] is None
+    assert state_after_block["premarket_parameter_policy_status"] == (
+        "profile_fingerprint_mismatch"
+    )
+    assert state_after_block["runtime_parameter_consumer_profile_fingerprint"] is None
+    assert service._runtime_parameter_consumers_current(state_after_block) is False
+    assert remediation["remediated"] is False
+    assert remediation["reason"] == "runtime_profile_fingerprint_contract_mismatch"
+    assert restored_state["runtime_parameter_consumer_profile_fingerprint"] is None
+    assert service.execution_service.calls == []
 
 
 @pytest.mark.parametrize("case", ("stale", "corrupt"))

@@ -1,8 +1,10 @@
-import sys
 import json
+import os
+import sys
 import tempfile
 import unittest
 import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "platform"))
 
 from api import web_shell_service
+from scripts import run_linux_trading_scheduler as trading_scheduler
 
 
 class _MemoryStateStore:
@@ -2283,6 +2286,241 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             0.0,
         )
         self.assertEqual(summary["market_regime"]["context_weakening_score"], 0.0)
+
+    def test_run_once_0841_disk_profile_mismatch_monitors_before_apply_without_buying(
+        self,
+    ) -> None:
+        events: list[str] = []
+
+        class _Orders:
+            def list_pending(self, limit: int) -> list[dict]:
+                return []
+
+            def realized_pnl_today(self) -> float:
+                return 0.0
+
+        class _Positions:
+            def list_positions(self) -> list[dict]:
+                return []
+
+        class _ExecutionConfig:
+            max_new_buys_per_cycle = 2
+
+        class _Execution:
+            config = _ExecutionConfig()
+
+            def __init__(self) -> None:
+                self.buy_calls = 0
+                self.monitor_calls = 0
+
+            def monitor_and_sell(self, **kwargs) -> list[dict]:
+                self.monitor_calls += 1
+                events.append("monitor_and_sell")
+                return []
+
+            def evaluate_and_buy(self, **kwargs) -> dict:
+                self.buy_calls += 1
+                return {
+                    "ok": True,
+                    "code": "005930",
+                    "cash_delta": -100000.0,
+                }
+
+            def _consecutive_stop_loss_count(self) -> int:
+                return 0
+
+            def stop(self) -> None:
+                return None
+
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        root = Path(temp_dir.name)
+        scheduler = trading_scheduler.LinuxTradingScheduler(
+            trading_scheduler.parse_args(
+                [
+                    "--project-root",
+                    str(root),
+                    "--status-path",
+                    str(root / "tmp" / "scheduler.json"),
+                ]
+            )
+        )
+        now = datetime(2026, 7, 20, 8, 41, tzinfo=timezone(timedelta(hours=9)))
+        active_fingerprint = "b" * 64
+        session_date = now.date().isoformat()
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "RUNNING",
+                "mode": "real",
+                "premarket_parameter_policy": {
+                    "policy_id": "sealed-policy",
+                    "session_date": session_date,
+                },
+                "premarket_parameter_policy_status": "ready",
+                "runtime_parameter_profile_fingerprint": active_fingerprint,
+                "runtime_parameter_consumer_profile_fingerprint": (
+                    active_fingerprint
+                ),
+            }
+        )
+        service._runtime_parameter_consumer_policy_id = "sealed-policy"
+        service.order_store = _Orders()
+        service.position_service = _Positions()
+        service.execution_service = _Execution()
+        service.risk_service = web_shell_service.RiskService()
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: service.state_store.save(
+            {**service.state_store.load(), **updates}
+        )
+        service._apply_pending_candidate_weights_at_cycle_boundary = (
+            lambda state: (
+                state,
+                {"applied": False, "reason": "no_pending_weights"},
+            )
+        )
+        service._sanitize_candidate_weight_state = lambda state=None: (
+            dict(state or service.state_store.load()),
+            {"remediated": False, "reason": "already_current"},
+        )
+        service._buy_window_status = lambda: (True, None)
+        service._cached_account_payload = lambda: {"auth_status": "ready"}
+        service._refresh_account_for_loop = lambda force=False: {
+            "auth_status": "ready",
+            "orderable_cash": 1000000.0,
+        }
+        service._maybe_sync_positions_from_live_account = lambda force=False: {
+            "ok": True
+        }
+        service._stop_requested_since = lambda cycle_started_at: False
+        service._finish_stopped_cycle = lambda **kwargs: self.fail(
+            "cycle should not stop"
+        )
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": "2026-06-04T10:00:00+09:00",
+            "scanned_at": web_shell_service._now_iso(),
+            "candidate_count": 1,
+            "candidates": [
+                {
+                    "code": "005930",
+                    "name": "Samsung",
+                    "group_key": "semiconductor",
+                    "runtime_execution_status": "now",
+                    "preflight_ready": True,
+                    "runtime_total_score": 70.0,
+                    "price_source": "live",
+                }
+            ],
+        }
+        service._restore_cached_position_strategy_context = lambda snapshot: {
+            "updated": False
+        }
+        service._build_context_live_watch_set = lambda **kwargs: {
+            "codes": ["005930"],
+            "count": 1,
+            "categories": {},
+        }
+        service._collect_current_prices = lambda **kwargs: (
+            {"005930": 70000.0},
+            {"005930": "live"},
+            [],
+        )
+        service._record_context_live_prices = lambda **kwargs: {
+            "tracked_codes": 1
+        }
+        service._context_feed_status = lambda **kwargs: {
+            "status": "LIVE",
+            "reason": "",
+            "code_count": 1,
+            "live_count": 1,
+            "covered_count": 1,
+        }
+        service._build_live_group_context = lambda **kwargs: {}
+        service._paper_cash_balance = lambda: 0.0
+        service._available_cash_from_account = lambda snapshot: 1000000.0
+        service._account_equity = (
+            lambda snapshot, cash_balance=0.0: 1000000.0
+        )
+        service._decorate_candidate_for_runtime = lambda item, **kwargs: dict(item)
+        service._refresh_scan_during_real_cycle_if_needed = lambda **kwargs: {
+            "ok": True,
+            "attempted": False,
+            "refreshed": False,
+            "reason": "scan_already_fresh",
+        }
+        service._pending_buy_group_count = lambda group_key: 0
+
+        cycle_summary: dict = {}
+
+        def autotrade_tick(_now) -> None:
+            cycle_summary.update(
+                web_shell_service.WebShellService.run_autotrade_cycle(service)
+            )
+
+        def fake_http(_method: str, url: str, **_kwargs):
+            if url.endswith("/health"):
+                return {"ok": True}
+            if url.endswith("/api/account/prepare"):
+                return {
+                    "data": {
+                        "connected": True,
+                        "server_mode": "real",
+                        "auth_status": "ready",
+                        "financial_snapshot_ready": True,
+                        "resolved_account_no": "1234567890",
+                        "account_queries_complete": True,
+                        "prepare_completed": True,
+                    }
+                }
+            self.assertTrue(url.endswith("/api/autotrade/premarket/weights"))
+            events.append("profile_apply_attempt")
+            return {
+                "data": {
+                    "ok": True,
+                    "status": "ready",
+                    "runtime_parameter_profile_fingerprint": active_fingerprint,
+                    "consumer_profile_fingerprint": active_fingerprint,
+                }
+            }
+
+        scheduler.now = lambda: now
+        scheduler.delegate._autotrade_tick = autotrade_tick
+        with patch.dict(
+            os.environ,
+            {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+            clear=False,
+        ), patch.object(
+            trading_scheduler.base,
+            "_http_json",
+            side_effect=fake_http,
+        ), patch.object(
+            web_shell_service,
+            "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+            scheduler.active_profile_path,
+        ), patch.object(
+            web_shell_service,
+            "_now_kst",
+            return_value=now,
+        ):
+            scheduler_result = scheduler.run_once(now)
+
+        self.assertEqual(service.execution_service.monitor_calls, 1)
+        self.assertEqual(service.execution_service.buy_calls, 0)
+        self.assertEqual(events, ["monitor_and_sell", "profile_apply_attempt"])
+        self.assertEqual(cycle_summary["buy_actions"], [])
+        self.assertTrue(cycle_summary["new_buys_paused"])
+        self.assertEqual(
+            cycle_summary["new_buy_block_reason"],
+            "runtime_parameter_consumers_not_ready",
+        )
+        prepared_profile = json.loads(
+            scheduler.active_profile_path.read_text(encoding="utf-8")
+        )
+        self.assertNotEqual(
+            prepared_profile["profile_fingerprint"],
+            active_fingerprint,
+        )
+        self.assertFalse(scheduler_result["last_premarket_weights"]["ok"])
 
     def test_run_autotrade_cycle_blocks_buys_but_keeps_monitoring_when_preclose_snapshot_is_missing(self) -> None:
         class _Orders:

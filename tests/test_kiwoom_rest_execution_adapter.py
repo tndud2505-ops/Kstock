@@ -455,11 +455,74 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertEqual(rows[0]["action"], "sell")
         self.assertEqual(rows[0]["fill_price"], 158_200.0)
         self.assertEqual(rows[0]["filled_qty_total"], 1)
+        self.assertEqual(rows[0]["order_date"], "20260716")
         self.assertEqual(session.calls[1]["headers"]["api-id"], "ka10076")
         self.assertEqual(
             session.calls[1]["json"],
             {"stk_cd": "", "qry_tp": "0", "sell_tp": "0", "ord_no": "", "stex_tp": "1"},
         )
+
+    def test_cancelled_partial_fill_uses_broker_fill_quantity_not_zero_remaining(self) -> None:
+        adapter, _ = _adapter(
+            [
+                _token_response(),
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "cntr": [
+                            {
+                                "ord_no": "0000037",
+                                "stk_cd": "005930",
+                                "sell_tp": "2",
+                                "ord_qty": "10",
+                                "cntr_qty": "3",
+                                "oso_qty": "0",
+                                "ord_stt": "CANCELLED",
+                            }
+                        ],
+                    }
+                ),
+            ]
+        )
+
+        rows = adapter.get_recent_order_history(
+            account_no="1234567890",
+            order_date="20260716",
+        )
+
+        self.assertEqual(rows[0]["remaining_qty"], 0)
+        self.assertEqual(rows[0]["filled_qty_total"], 3)
+
+    def test_recent_history_rejects_impossible_fill_quantities(self) -> None:
+        for fill_qty in ("11", "-1"):
+            with self.subTest(fill_qty=fill_qty):
+                adapter, _ = _adapter(
+                    [
+                        _token_response(),
+                        _FakeResponse(
+                            {
+                                "return_code": 0,
+                                "cntr": [
+                                    {
+                                        "ord_no": "0000037",
+                                        "stk_cd": "005930",
+                                        "sell_tp": "2",
+                                        "ord_qty": "10",
+                                        "cntr_qty": fill_qty,
+                                        "oso_qty": "0",
+                                        "ord_stt": "CANCELLED",
+                                    }
+                                ],
+                            }
+                        ),
+                    ]
+                )
+
+                with self.assertRaisesRegex(Exception, "fill quantity"):
+                    adapter.get_recent_order_history(
+                        account_no="1234567890",
+                        order_date="20260716",
+                    )
 
     def test_execution_lists_fail_closed_when_required_list_field_is_missing(self) -> None:
         adapter, _ = _adapter([_token_response(), _FakeResponse({"return_code": 0})])
@@ -527,6 +590,93 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
 
 
 class KiwoomRestExecutionOrderTest(unittest.TestCase):
+    def test_general_market_buy_cannot_bypass_notional_cap(self) -> None:
+        session = _FakeSession([])
+        adapter = KiwoomRestExecutionAdapter(
+            KiwoomRestExecutionConfig(
+                app_key="trading-app-key",
+                app_secret="trading-app-secret",
+                live_orders_enabled=True,
+                execution_mode="general",
+                max_order_qty=10_000,
+                max_buy_notional=1_000_000,
+            ),
+            session=session,
+            idempotency_guard=lambda _key, _record: True,
+            order_authorizer=_authorize,
+            order_result_recorder=lambda _intent, _result: None,
+            pre_submit_guard=lambda _intent: True,
+            now=lambda: datetime(2026, 7, 16, 9, 0, tzinfo=KST),
+        )
+
+        result = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="005930",
+            side="buy",
+            qty=10_000,
+            price=0,
+            hoga="03",
+            rqname="general-market-buy",
+        )
+
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertIn("limit orders", result["reason"])
+        self.assertEqual(session.calls, [])
+
+    def test_general_quantity_headroom_does_not_bypass_buy_notional_cap(self) -> None:
+        session = _FakeSession(
+            [
+                _token_response(),
+                _account_response(),
+                _FakeResponse({"return_code": 0, "ord_no": "0001000"}),
+            ]
+        )
+        adapter = KiwoomRestExecutionAdapter(
+            KiwoomRestExecutionConfig(
+                app_key="trading-app-key",
+                app_secret="trading-app-secret",
+                live_orders_enabled=True,
+                execution_mode="general",
+                max_order_qty=10_000,
+                max_buy_notional=1_000_000,
+            ),
+            session=session,
+            idempotency_guard=lambda _key, _record: True,
+            order_authorizer=_authorize,
+            order_result_recorder=lambda _intent, _result: None,
+            pre_submit_guard=lambda _intent: True,
+            now=lambda: datetime(2026, 7, 16, 9, 0, tzinfo=KST),
+        )
+
+        over_cap = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="005930",
+            side="buy",
+            qty=501,
+            price=2_000,
+            rqname="buy-over-notional-cap",
+        )
+        at_cap = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="005930",
+            side="buy",
+            qty=500,
+            price=2_000,
+            rqname="buy-at-notional-cap",
+        )
+
+        self.assertEqual(over_cap["status"], "REJECTED")
+        self.assertIn("1000000 KRW cap", over_cap["reason"])
+        self.assertTrue(at_cap["accepted"])
+        self.assertEqual(at_cap["status"], "SUBMITTED")
+        order_calls = [
+            call
+            for call in session.calls
+            if call.get("headers", {}).get("api-id") == "kt10000"
+        ]
+        self.assertEqual(len(order_calls), 1)
+        self.assertEqual(order_calls[0]["json"]["ord_qty"], "500")
+
     def test_live_order_requires_final_pre_submit_guard(self) -> None:
         adapter, session = _adapter(
             [],

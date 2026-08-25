@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import sys
@@ -28,6 +29,117 @@ def _load_module(module_name: str, path: Path):
 
 
 class OperatorApiBoundaryContractTest(unittest.TestCase):
+    def test_premarket_weights_endpoint_forwards_optional_prepared_fingerprint(
+        self,
+    ) -> None:
+        module = _load_module(
+            "kiwom_operator_api_premarket_fingerprint_contract",
+            API_SERVER_PATH,
+        )
+        calls: list[str | None] = []
+
+        class Service:
+            def optimize_candidate_weights_before_market(
+                self,
+                *,
+                expected_profile_fingerprint: str | None = None,
+            ) -> dict:
+                calls.append(expected_profile_fingerprint)
+                return {
+                    "ok": True,
+                    "expected_profile_fingerprint": expected_profile_fingerprint,
+                }
+
+        fingerprint = "a" * 64
+        body = module._AutotradePremarketWeightsBody(
+            prepared_profile_fingerprint=fingerprint,
+        )
+        with mock.patch.object(
+            module,
+            "_get_web_shell_service",
+            return_value=Service(),
+        ):
+            sealed = module.autotrade_premarket_weights(body)
+            legacy = module.autotrade_premarket_weights(None)
+
+        self.assertEqual(calls, [fingerprint, None])
+        self.assertEqual(
+            sealed["data"]["expected_profile_fingerprint"],
+            fingerprint,
+        )
+        self.assertIsNone(legacy["data"]["expected_profile_fingerprint"])
+
+    def test_premarket_weights_actual_http_keeps_legacy_no_body_compatible(
+        self,
+    ) -> None:
+        module = _load_module(
+            "kiwom_operator_api_premarket_no_body_contract",
+            API_SERVER_PATH,
+        )
+        calls: list[str | None] = []
+
+        class Service:
+            def optimize_candidate_weights_before_market(
+                self,
+                *,
+                expected_profile_fingerprint: str | None = None,
+            ) -> dict:
+                calls.append(expected_profile_fingerprint)
+                return {"ok": True, "status": "ready"}
+
+        messages: list[dict] = []
+        request_sent = False
+
+        async def receive() -> dict:
+            nonlocal request_sent
+            if not request_sent:
+                request_sent = True
+                return {
+                    "type": "http.request",
+                    "body": b"",
+                    "more_body": False,
+                }
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            messages.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/autotrade/premarket/weights",
+            "raw_path": b"/api/autotrade/premarket/weights",
+            "query_string": b"",
+            "headers": [(b"host", b"testserver")],
+            "client": ("127.0.0.1", 50000),
+            "server": ("testserver", 80),
+            "root_path": "",
+        }
+
+        with mock.patch.object(
+            module,
+            "_get_web_shell_service",
+            return_value=Service(),
+        ):
+            asyncio.run(module.app(scope, receive, send))
+
+        response_start = next(
+            message
+            for message in messages
+            if message["type"] == "http.response.start"
+        )
+        response_body = b"".join(
+            message.get("body", b"")
+            for message in messages
+            if message["type"] == "http.response.body"
+        )
+        self.assertEqual(response_start["status"], 200)
+        self.assertEqual(calls, [None])
+        self.assertTrue(json.loads(response_body)["data"]["ok"])
+
     def test_operator_api_keeps_operator_only_routes(self) -> None:
         module = _load_module("kiwom_operator_api_contract", API_SERVER_PATH)
         routes = {getattr(route, "path", "") for route in module.app.routes}

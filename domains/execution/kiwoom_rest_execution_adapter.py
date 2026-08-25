@@ -562,6 +562,9 @@ class KiwoomRestExecutionAdapter:
         order_date: str | None = None,
     ) -> list[dict[str, Any]]:
         account = _normalize_account_no(account_no)
+        requested_order_date = _text(order_date)
+        if requested_order_date and (len(requested_order_date) != 8 or not requested_order_date.isdigit()):
+            raise KiwoomRestExecutionError("order_date must be YYYYMMDD")
         raw_rows = self._collect_list(
             "ka10076",
             ACCOUNT_PATH,
@@ -571,7 +574,14 @@ class KiwoomRestExecutionAdapter:
         return [
             row
             for raw in raw_rows
-            if (row := self._normalize_order_row(raw, account, source="ka10076"))
+            if (
+                row := self._normalize_order_row(
+                    raw,
+                    account,
+                    source="ka10076",
+                    order_date=requested_order_date or None,
+                )
+            )
         ]
 
     def get_current_price(self, code: str) -> float | None:
@@ -649,6 +659,11 @@ class KiwoomRestExecutionAdapter:
                 return self._blocked_order(
                     "REJECTED",
                     f"BUY quantity exceeds {self.config.max_order_qty} shares.",
+                )
+            if self.config.execution_mode == "general" and normalized_hoga != "00":
+                return self._blocked_order(
+                    "REJECTED",
+                    "General REST BUY supports limit orders only (hoga=00).",
                 )
             if normalized_hoga not in {"00", "03"}:
                 return self._blocked_order("REJECTED", "BUY hoga must be 00 (limit) or 03 (market).")
@@ -1166,6 +1181,7 @@ class KiwoomRestExecutionAdapter:
         account_no: str,
         *,
         source: str,
+        order_date: str | None = None,
     ) -> dict[str, Any] | None:
         try:
             code = _normalize_code(raw.get("stk_cd"))
@@ -1193,12 +1209,20 @@ class KiwoomRestExecutionAdapter:
             fill_qty = _strict_nonnegative_int(fill_qty_raw)
             if fill_qty is None:
                 raise KiwoomRestExecutionError(f"{source} returned an invalid fill quantity")
+        if fill_qty > order_qty:
+            raise KiwoomRestExecutionError(
+                f"{source} fill quantity exceeds the order quantity"
+            )
         action = _normalize_action(raw.get("io_tp_nm"), raw.get("sell_tp"))
         if action not in {"buy", "sell"}:
             raise KiwoomRestExecutionError(f"{source} returned an unknown order side")
-        filled_qty_total = max(fill_qty, order_qty - remaining_qty, 0)
+        filled_qty_total = (
+            fill_qty
+            if source == "ka10076"
+            else max(order_qty - remaining_qty, 0)
+        )
         status = _text(raw.get("ord_stt") or raw.get("status"))
-        return {
+        row = {
             "source": source,
             "account_no": _text(raw.get("acnt_no")) or account_no,
             "order_no": order_no,
@@ -1216,6 +1240,9 @@ class KiwoomRestExecutionAdapter:
             "last_fill_qty": fill_qty,
             "order_time": _text(raw.get("ord_tm") or raw.get("tm")),
         }
+        if order_date:
+            row["order_date"] = order_date
+        return row
 
     def _regular_order_body(
         self,
