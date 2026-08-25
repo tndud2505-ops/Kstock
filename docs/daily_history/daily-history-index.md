@@ -6,7 +6,10 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-08-25](2026-08-25.md): Added selected-symbol support to the production
+- [2026-08-25](2026-08-25.md): Added KSTOCK sitemap discovery, WebSite
+  structured data, unique route/industry metadata, Open Graph synchronization,
+  and data-derived sitemap dates; confirmed the supported Kakao AdFit SDK host.
+  Added selected-symbol support to the production
   partitioned simulation stream, kept TOP 5 fixed, and verified the sealed
   1,984-symbol browser Worker without a public Simulation API call. Reused the
   completed post-close data instead of scanning again; no broker, order, risk,

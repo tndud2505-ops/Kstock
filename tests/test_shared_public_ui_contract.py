@@ -346,7 +346,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("<IndustryStateVisual label={activeTrendFilter}", shared_industry_component)
 
         self.assertIn("LongTermStockWorkspace", public_longterm_page)
-        self.assertIn("산업군 분석", public_longterm_page)
+        self.assertIn("국내 주식 업종 분석", public_longterm_page)
+        self.assertIn("formatPublicIndustryLabel", public_longterm_page)
         self.assertIn("selectedIndustry={requestedIndustry || null}", public_longterm_page)
         self.assertIn("fetchScannerSnapshot", public_longterm_page)
         self.assertNotIn("LongTermIndustryDetailPage", public_longterm_page)
