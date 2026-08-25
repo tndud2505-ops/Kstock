@@ -28,6 +28,7 @@ def _row() -> RecommendationRowData:
         code="042700",
         name="Hanmi Semiconductor",
         group_key="semiconductor",
+        rs_group_key="industry:반도체 제조업",
         pattern_name="pullback",
         pattern_score=68.0,
         rs_score=72.0,
@@ -65,6 +66,7 @@ class ContextFieldContractsTests(unittest.TestCase):
         restored = dict_to_snapshot(payload).items[0]
 
         self.assertEqual(payload["items"][0]["context_weakening_score"], 72.0)
+        self.assertEqual(payload["items"][0]["rs_group_key"], "industry:반도체 제조업")
         self.assertEqual(payload["items"][0]["group_leader_weakness_score"], 86.0)
         self.assertEqual(payload["items"][0]["group_breadth_weakness_score"], 64.0)
         self.assertEqual(payload["items"][0]["market_risk_off_score"], 51.0)
@@ -81,6 +83,7 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(payload["items"][0]["foreign_avg_20"], 119500.0)
         self.assertEqual(payload["items"][0]["foreign_avg_40"], 121000.0)
         self.assertEqual(restored.context_weakening_score, 72.0)
+        self.assertEqual(restored.rs_group_key, "industry:반도체 제조업")
         self.assertEqual(restored.group_leader_weakness_score, 86.0)
         self.assertEqual(restored.group_breadth_weakness_score, 64.0)
         self.assertEqual(restored.market_risk_off_score, 51.0)
@@ -101,6 +104,7 @@ class ContextFieldContractsTests(unittest.TestCase):
         payload = _api_row_to_dict(_row())
 
         self.assertEqual(payload["context_weakening_score"], 72.0)
+        self.assertEqual(payload["rs_group_key"], "industry:반도체 제조업")
         self.assertEqual(payload["group_leader_weakness_score"], 86.0)
         self.assertEqual(payload["group_breadth_weakness_score"], 64.0)
         self.assertEqual(payload["market_risk_off_score"], 51.0)

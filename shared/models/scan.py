@@ -69,6 +69,7 @@ class MainRowData:
     ma_status: str
     pattern_name: str
     pattern_score: float
+    rs_group_key: str | None = None
     primary_chart_state: str = "NONE"
     chart_conditions: list[str] = field(default_factory=list)
     bullish_score: float = 0.0

@@ -151,8 +151,8 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         beta = _price_history([100.0 + index * 0.25 + (index % 5) * 0.1 for index in range(100)])
         frames = {"SIM001": alpha, "SIM002": beta}
         metas = {
-            "SIM001": _SymbolMeta("SIM001", "Alpha", "semiconductor", 99.0),
-            "SIM002": _SymbolMeta("SIM002", "Beta", "semiconductor", 1.0),
+            "SIM001": _SymbolMeta("SIM001", "Alpha", "semiconductor", 99.0, "industry:반도체 제조업"),
+            "SIM002": _SymbolMeta("SIM002", "Beta", "semiconductor", 1.0, "industry:반도체 제조업"),
         }
         target_date = str(alpha.iloc[-1]["date"])
 
@@ -160,7 +160,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         production = compute_rs_groups(
             price_map=frames,
             meta_map={
-                code: SymbolMeta(code=code, name=meta.name, group_key=meta.group_key)
+                code: SymbolMeta(code=code, name=meta.name, industry="반도체 제조업", group_key=meta.group_key)
                 for code, meta in metas.items()
             },
         )

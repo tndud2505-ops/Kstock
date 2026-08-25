@@ -109,8 +109,8 @@ def _base() -> dict:
         "anomaly_history": anomaly,
         "meta": {
             "base_id": base_id,
-            "simulation_logic_version": "shortterm-pit-next-open-v1",
-            "rs_scoring_version": "group-laggard-follow-pit-v1",
+            "simulation_logic_version": "shortterm-pit-next-open-v2",
+            "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
             "universe_id": "public_scan_common_equity_v1",
             "universe_count": len(codes),
             "membership_fingerprint": hashlib.sha256(

@@ -38,6 +38,7 @@ class ContextualWeakeningFilterTests(unittest.TestCase):
             code="005930",
             name="Samsung Electronics",
             group_key="semiconductor",
+            rs_group_key="industry:반도체 제조업",
             signal_state="BREAKDOWN",
             ma_status="MIXED",
             pattern_name="UP_CHANNEL",
@@ -53,6 +54,7 @@ class ContextualWeakeningFilterTests(unittest.TestCase):
             code="000660",
             name="SK Hynix",
             group_key="semiconductor",
+            rs_group_key="industry:반도체 제조업",
             signal_state="BEARISH_WATCH",
             ma_status="MIXED",
             pattern_name="UP_CHANNEL",
@@ -68,6 +70,7 @@ class ContextualWeakeningFilterTests(unittest.TestCase):
             code="042700",
             name="Hanmi Semiconductor",
             group_key="semiconductor",
+            rs_group_key="industry:반도체 제조업",
             signal_state="BULLISH_CANDIDATE",
             ma_status="BULLISH",
             pattern_name="UP_CHANNEL",
@@ -83,6 +86,7 @@ class ContextualWeakeningFilterTests(unittest.TestCase):
             code="035420",
             name="NAVER",
             group_key="internet",
+            rs_group_key="industry:소프트웨어 개발 및 공급업",
             signal_state="BEARISH_WATCH",
             ma_status="MIXED",
             pattern_name="UP_CHANNEL",
@@ -102,6 +106,26 @@ class ContextualWeakeningFilterTests(unittest.TestCase):
         self.assertGreaterEqual(target.group_leader_weakness_score, 70.0)
         self.assertGreaterEqual(target.group_breadth_weakness_score, 50.0)
         self.assertGreater(target.market_risk_off_score, 0.0)
+
+    def test_context_peers_do_not_mix_same_display_group_across_official_industries(self) -> None:
+        rows = [
+            MainRowData(
+                code="011200", name="HMM", group_key="auto",
+                rs_group_key="industry:해상 운송업", signal_state="BREAKDOWN",
+                ma_status="MIXED", pattern_name="NONE", pattern_score=0.0,
+                bearish_score=80.0, breakdown_score=70.0,
+            ),
+            MainRowData(
+                code="001450", name="현대해상", group_key="auto",
+                rs_group_key="industry:보험업", signal_state="BULLISH_CANDIDATE",
+                ma_status="BULLISH", pattern_name="UP_CHANNEL", pattern_score=60.0,
+                bullish_score=70.0,
+            ),
+        ]
+
+        apply_contextual_weakening_scores(rows)
+
+        self.assertEqual([row.group_peer_count for row in rows], [1, 1])
 
     def test_preclose_entry_is_disabled_when_context_weakening_is_high(self) -> None:
         row = MainRowData(

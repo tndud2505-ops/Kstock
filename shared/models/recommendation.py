@@ -47,6 +47,7 @@ class RecommendationRowData:
     rs_score: float
     quality_score: float
     reason: str
+    rs_group_key: str | None = None
     primary_chart_state: str = "NONE"
     chart_conditions: list[str] = field(default_factory=list)
     is_watchlist: bool = False

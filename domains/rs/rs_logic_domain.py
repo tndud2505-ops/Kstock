@@ -7,6 +7,7 @@ import pandas as pd
 
 from shared.analysis.signal_helpers import safe_float
 from shared.models import RSGroupResult, RSItem, SymbolMeta
+from domains.rs.grouping import resolve_rs_group_key
 
 
 @dataclass
@@ -134,11 +135,7 @@ def _rs_slope(series: np.ndarray, window: int) -> float:
 
 
 def _resolve_group_key(meta: SymbolMeta) -> str:
-    if meta.group_key:
-        return meta.group_key
-    if meta.industry:
-        return meta.industry
-    return "UNGROUPED"
+    return resolve_rs_group_key(meta)
 
 
 def _score_rs_group(

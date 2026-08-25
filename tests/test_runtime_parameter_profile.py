@@ -202,7 +202,7 @@ def test_both_validated_lanes_apply_atomically() -> None:
     )
 
 
-def test_recent_63_session_selection_is_rejected_as_shadow_only(
+def test_recent_63_session_selection_applies_when_complete_and_better_than_baseline(
     monkeypatch,
 ) -> None:
     report = _recent_harness_report(monkeypatch)
@@ -213,13 +213,15 @@ def test_recent_63_session_selection_is_rejected_as_shadow_only(
         generated_at="2026-07-31T08:20:00+09:00",
     )
 
-    assert payload["status"] == "fallback_applied"
-    assert payload["fallback_used"] is True
-    assert "recent_window_selection_shadow_only" in payload[
-        "fallback_reasons"
-    ]
-    assert payload["lanes"]["shortterm"]["source"] == "checked_in_default"
-    assert payload["lanes"]["longterm"]["source"] == "checked_in_default"
+    assert payload["status"] == "recent_window_best_applied"
+    assert payload["fallback_used"] is False
+    assert payload["fallback_reasons"] == []
+    assert payload["lanes"]["shortterm"]["source"] == (
+        "automatic_recent_63_session_best"
+    )
+    assert payload["lanes"]["longterm"]["source"] == (
+        "automatic_recent_63_session_best"
+    )
     validate_runtime_profile(
         payload,
         expected_session_date="2026-07-31",

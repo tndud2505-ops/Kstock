@@ -390,8 +390,8 @@ def _candidate_weight_result_is_live_eligible(result: Any | None) -> bool:
         and str(result.get("selection_mode") or "") == "date_local_full_universe"
         and str(result.get("signal_price_cutoff") or "") == "close"
         and str(result.get("price_basis") or "") == "next_session_open"
-        and str(result.get("simulation_logic_version") or "") == "shortterm-pit-next-open-v1"
-        and str(result.get("rs_scoring_version") or "") == "group-laggard-follow-pit-v1"
+        and str(result.get("simulation_logic_version") or "") == "shortterm-pit-next-open-v2"
+        and str(result.get("rs_scoring_version") or "") == "official-industry-laggard-follow-pit-v2"
         and str(result.get("anomaly_history_mode") or "") == "point_in_time_scored"
     )
 

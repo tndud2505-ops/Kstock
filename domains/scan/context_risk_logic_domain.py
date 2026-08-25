@@ -87,10 +87,10 @@ def apply_contextual_weakening_scores(rows: Iterable[MainRowData]) -> list[MainR
 
     grouped: dict[str, list[MainRowData]] = defaultdict(list)
     for row in items:
-        grouped[str(row.group_key or "UNSET")].append(row)
+        grouped[str(row.rs_group_key or row.group_key or "UNSET")].append(row)
 
     for row in items:
-        group_rows = grouped.get(str(row.group_key or "UNSET"), [])
+        group_rows = grouped.get(str(row.rs_group_key or row.group_key or "UNSET"), [])
         row.group_peer_count = len(group_rows)
         row.market_risk_off_score = market_score
 

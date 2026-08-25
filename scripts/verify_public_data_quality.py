@@ -404,7 +404,10 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
             raise QualityError(f"scan row timestamp diverges from snapshot: code={row['code']}")
     rows_by_group: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
-        rows_by_group.setdefault(str(row.get("group_key") or ""), []).append(row)
+        rs_group_key = str(
+            row.get("rs_group_key") or row.get("group_key") or ""
+        )
+        rows_by_group.setdefault(rs_group_key, []).append(row)
     for group_key, group_rows in rows_by_group.items():
         leader_triplets = {
             (
@@ -782,8 +785,8 @@ def _validate_simulation(
         "anomaly_history_mode": anomaly_history_mode,
         "anomaly_scoring_version": anomaly_scoring_version,
         "anomaly_history_row_count": anomaly_history_row_count,
-        "simulation_logic_version": "shortterm-pit-next-open-v1",
-        "rs_scoring_version": "group-laggard-follow-pit-v1",
+        "simulation_logic_version": "shortterm-pit-next-open-v2",
+        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
     }
     advisory_version_fields = {"anomaly_scoring_version", "simulation_logic_version", "rs_scoring_version"}
     for field, expected in expected_meta.items():

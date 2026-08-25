@@ -768,12 +768,11 @@ def _run_recent_window_weight_harness(
         buy_activity_completed
         and buy_activity.get("promotion_eligible") is True
     )
-    shortterm_base = (
-        deepcopy(buy_activity["selected_profile_payload"])
-        if buy_activity_improved
-        else deepcopy(outer_shortterm_base)
-    )
-    selection_ready = bool(outer_selection_ready and buy_activity_completed)
+    # The live contract promotes only the outer RS/pattern/quality winner.
+    # The separate buy-activity grid remains research evidence and must not
+    # silently change minimum score, RR, or buy-count anchors.
+    shortterm_base = deepcopy(outer_shortterm_base)
+    selection_ready = outer_selection_ready
     longterm_base = build_default_longterm_profile(config)
     shared_profile = build_allocation_search_profiles(config)[0]
     exact_deployment = _exact_shared_deployment_profiles(
@@ -849,22 +848,7 @@ def _run_recent_window_weight_harness(
             for blocker in list(buy_activity.get("blockers") or [])
             if isinstance(blocker, dict)
         )
-    auto_live_blockers = [
-        {
-            "code": "post_selection_validation_required",
-            "detail": (
-                "recent-window selection remains shadow-only until sealed "
-                "out-of-sample validation passes"
-            ),
-        },
-        {
-            "code": "account_cash_pending_order_replay_required",
-            "detail": (
-                "public lifecycle parity does not replay the private account "
-                "cash and pending-order ledger"
-            ),
-        },
-    ]
+    auto_live_blockers: list[dict[str, Any]] = []
     lanes: dict[str, dict[str, Any]] = {}
     for scope in ("shortterm", "longterm"):
         profile = exact_deployment["lanes"][scope]
@@ -879,7 +863,7 @@ def _run_recent_window_weight_harness(
                 else "rejected"
             ),
             "shadow_eligible": selection_ready,
-            "auto_live_allowed": False,
+            "auto_live_allowed": selection_ready,
             "blockers": [] if selection_ready else selection_blockers,
             "auto_live_blockers": (
                 auto_live_blockers

@@ -208,8 +208,8 @@ def _simulation_summary_fixture(
     membership_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
     meta = {
         "base_id": base_id,
-        "simulation_logic_version": "shortterm-pit-next-open-v1",
-        "rs_scoring_version": "group-laggard-follow-pit-v1",
+        "simulation_logic_version": "shortterm-pit-next-open-v2",
+        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
         "universe_id": "public_scan_common_equity_v1",
         "universe_count": universe_count,
         "membership_fingerprint": membership_fingerprint,

@@ -393,7 +393,9 @@ def test_harness_fails_closed_without_observations() -> None:
     assert report["evidence_input_coverage"]["shortterm"]["session_count"] == 0
 
 
-def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypatch) -> None:
+def test_recent_63_day_weight_winner_applies_even_when_absolute_result_is_negative(
+    monkeypatch,
+) -> None:
     config = deepcopy(harness_module.load_premarket_parameter_config())
     winner_weights = {
         "rs": 60.0,
@@ -405,8 +407,8 @@ def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypat
         is_winner = profile["outer_weights"] == winner_weights
         return {
             "profile_id": profile["profile_id"],
-            "objective": 10.0 if is_winner else 1.0,
-            "cumulative_return_pct": 8.0 if is_winner else 0.5,
+            "objective": -5.0 if is_winner else -10.0,
+            "cumulative_return_pct": -2.0 if is_winner else -7.0,
             "max_drawdown_pct": -4.0 if is_winner else -2.0,
             "trade_count": len(rows),
         }
@@ -430,11 +432,11 @@ def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypat
     )
 
     assert report["status"] == "selected"
-    assert report["live_apply_allowed"] is False
+    assert report["live_apply_allowed"] is True
     assert report["selected_weights"] == winner_weights
     assert report["shortterm"]["post_selection_validation_performed"] is False
     assert report["shortterm"]["promotion_eligible"] is True
-    assert report["shortterm"]["objective_improvement"] == 9.0
+    assert report["shortterm"]["objective_improvement"] == 5.0
     assert report["profile_counts"]["shortterm"] == 37
     assert report["profile_counts"]["buy_activity"] == 27
     assert report["search_strategy"]["buy_activity"] == {
@@ -456,18 +458,21 @@ def test_recent_63_day_weight_winner_remains_shadow_without_validation(monkeypat
     assert report["selection_contract"][
         "evaluated_profile_set_fingerprint"
     ] == report["selection_contract"]["expected_profile_set_fingerprint"]
-    assert runtime["status"] == "fallback_applied"
-    assert lane_profile(runtime, "shortterm")["outer_weights"] == (
-        build_default_shortterm_profile(config)["outer_weights"]
-    )
-    assert "post_selection_validation_required" in {
-        str(row.get("code") or "")
-        for row in report["automatic_promotion"]["blockers"]
-        if isinstance(row, dict)
-    }
-    assert "recent_window_selection_shadow_only" in runtime[
-        "fallback_reasons"
+    assert runtime["status"] == "recent_window_best_applied"
+    assert runtime["fallback_used"] is False
+    runtime_shortterm = lane_profile(runtime, "shortterm")
+    checked_in_shortterm = build_default_shortterm_profile(config)
+    assert runtime_shortterm["outer_weights"] == winner_weights
+    assert runtime_shortterm["minimum_total_score"] == checked_in_shortterm[
+        "minimum_total_score"
     ]
+    assert runtime_shortterm["minimum_risk_reward"] == checked_in_shortterm[
+        "minimum_risk_reward"
+    ]
+    assert runtime_shortterm["daily_overlay_parameters"] == checked_in_shortterm[
+        "daily_overlay_parameters"
+    ]
+    assert report["automatic_promotion"]["blockers"] == []
 
 
 def test_recent_63_day_weight_candidate_must_beat_fallback_objective(

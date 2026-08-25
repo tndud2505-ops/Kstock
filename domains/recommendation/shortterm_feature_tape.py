@@ -468,6 +468,7 @@ def _symbol_dictionary(
                 "code": code,
                 "name": name,
                 "group_key": group_key,
+                "rs_group_key": str(raw.get("rs_group_key") or group_key).strip(),
                 "rs_score": rs_score,
             }
         )

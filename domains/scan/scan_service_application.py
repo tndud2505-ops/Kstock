@@ -306,6 +306,7 @@ class ScanService:
             ma_status=ma_status,
             pattern_name=pattern_name,
             pattern_score=pattern_score,
+            rs_group_key=getattr(rs_item, "group_key", None),
             primary_chart_state=primary_chart_state,
             chart_conditions=chart_conditions,
             bullish_score=bull,

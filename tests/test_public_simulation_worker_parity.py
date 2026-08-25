@@ -78,8 +78,8 @@ def _base_fixture() -> dict[str, object]:
         "anomaly_history": anomaly_history,
         "meta": {
             "base_id": "a" * 64,
-            "simulation_logic_version": "shortterm-pit-next-open-v1",
-            "rs_scoring_version": "group-laggard-follow-pit-v1",
+            "simulation_logic_version": "shortterm-pit-next-open-v2",
+            "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
             "universe_id": "public_scan_common_equity_v1",
             "universe_count": 2,
             "membership_fingerprint": membership_fingerprint,

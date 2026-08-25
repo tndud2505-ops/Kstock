@@ -106,6 +106,63 @@ class PublicAnomalyContractTest(unittest.TestCase):
                     strict_freshness=False,
                 )
 
+    def test_display_group_can_merge_distinct_rs_scoring_groups(self) -> None:
+        now = datetime.now(timezone(timedelta(hours=9))).isoformat()
+        shared = {
+            "group_key": "other",
+            "signal_state": "BEARISH_WATCH",
+            "pattern_name": "WEAK_MIXED",
+            "primary_chart_state": "WEAK_MIXED",
+            "scanned_at": now,
+            "total_score": 20.0,
+            "rs_score": 0.0,
+            "quality_score": 30.0,
+            "pattern_score": 30.0,
+            "signal_reasons": ["fixture"],
+            "rs_gap": 0.0,
+            "similarity": 0.0,
+        }
+        rows = [
+            {
+                **shared,
+                "code": "000001",
+                "name": "기존 기타 리더",
+                "rs_group_key": "other",
+                "rs_value": 4.0,
+                "leader_code": "000001",
+                "leader_name": "기존 기타 리더",
+                "leader_rs_value": 4.0,
+            },
+            {
+                **shared,
+                "code": "000002",
+                "name": "미분류 종목",
+                "rs_group_key": "unclassified_000002",
+                "rs_value": 0.0,
+                "leader_code": None,
+                "leader_name": None,
+                "leader_rs_value": None,
+            },
+        ]
+
+        codes, _ = _validate_scan(
+            {"snapshot": {"scanned_at": now, "total_scanned": 2}, "rows": rows},
+            expected_count=2,
+            min_rows=2,
+            strict_freshness=False,
+        )
+
+        self.assertEqual(codes, ["000001", "000002"])
+
+        rows[1]["rs_group_key"] = "other"
+        with self.assertRaisesRegex(QualityError, "leader metadata diverges"):
+            _validate_scan(
+                {"snapshot": {"scanned_at": now, "total_scanned": 2}, "rows": rows},
+                expected_count=2,
+                min_rows=2,
+                strict_freshness=False,
+            )
+
     def test_quality_gate_separates_v2_production_from_legacy_audit(self) -> None:
         legacy = _valid_anomaly_payload()
 

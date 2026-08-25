@@ -1,8 +1,8 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-08-08 KST
+Last updated: 2026-08-25 KST
 
-status: `strict_recent_63_cache_ready_aws_stage_only`
+status: `strict_recent_63_relative_winner_live_contract`
 
 ## Operating Meaning
 
@@ -40,11 +40,12 @@ completed sessions. A candidate may replace the exact checked-in 45/40/15
 profile only when its objective is strictly greater on the same sessions and
 the checked-in fallback fingerprint matches. Long-term, allocation, risk, and
 order settings retain their checked-in defaults. Parameter application reports
-`orders_authorized=false` and does not grant broker authority. The strict
-comparison contract is staged on AWS. The 2026-08-08 40/45/15 cache belongs to
-the former 50/35/15 config fingerprint and is invalid after the 2026-08-10
-fallback amendment. The equal fallback remains effective until a new exact
-37-profile result passes every readiness and identity check.
+`orders_authorized=false` and does not grant broker authority. A sealed result
+may be negative in absolute terms: promotion depends only on strict objective
+improvement over the exact baseline on the same 63 sessions. Ties, worse
+results, incomplete ledgers, and identity drift use the complete fallback. The
+2026-08-08 40/45/15 cache belongs to the former 50/35/15 config fingerprint and
+is invalid after the 2026-08-10 fallback amendment.
 
 ## Current Automatic Authority And Remaining Evidence Gap
 
@@ -138,7 +139,7 @@ market strength does not refit score weights or anomaly coefficients.
 | 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
 | 2. Candidate generation | The checked-in equal fallback plus all 36 configured grid combinations are evaluated, for 37 exact profiles total | Score internals, thresholds, allocation, long-term, risk, and order settings are not optimized |
 | 3. Recent window | Exactly the latest 63 completed trading sessions are used | No following validation or test period is reserved |
-| 4. Selection | The highest short objective is the research winner. The internal canary can package a negative result only when its net return and objective are both strictly higher than the exact checked-in baseline and its drawdown is not worse on the same sealed evidence | Ties, any failed comparison, or missing/substituted fallback identity apply the complete fallback; the absolute 20% drawdown ceiling remains |
+| 4. Selection | The highest short objective is the winner. Its absolute value and return may both be negative; the candidate is eligible when its objective is strictly greater than the exact checked-in baseline on the same sealed evidence | Ties, worse objectives, incomplete results, or missing/substituted fallback identity apply the complete fallback |
 | 5. Runtime packaging | The winner's exact weights are packaged with checked-in long-term/shared defaults | A weight mismatch or profile-fingerprint mismatch is rejected before deployment verification succeeds |
 | 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
 

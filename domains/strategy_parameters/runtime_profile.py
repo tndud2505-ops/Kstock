@@ -909,14 +909,6 @@ def build_runtime_profile_from_harness(
                 fallback_reasons=["recent_window_report_evidence_invalid"],
                 source_report=source_report,
             )
-    if recent_window_selection:
-        return build_checked_in_runtime_profile(
-            config=resolved,
-            session_date=session_date,
-            generated_at=generated_at,
-            fallback_reasons=["recent_window_selection_shadow_only"],
-            source_report=source_report,
-        )
     lane_source = (
         RECENT_WINDOW_PROFILE_SOURCE
         if recent_window_selection
@@ -1460,9 +1452,20 @@ def validate_runtime_profile(
         expected_atomic_status = "applied"
         expected_selection_contract = None
     elif recent_window_sources == set(lane_order):
-        raise ValueError(
-            "runtime parameter recent-window profiles are shadow-only."
-        )
+        recent_contract = payload.get("selection_contract")
+        if not recent_window_selection_contract_valid(
+            recent_contract,
+            config=resolved,
+        ):
+            raise ValueError(
+                "runtime parameter recent-window selection contract is invalid."
+            )
+        expected_status = RECENT_WINDOW_PROFILE_STATUS
+        expected_fallback_used = False
+        expected_applied_lanes = lane_order
+        expected_fallback_lanes = []
+        expected_atomic_status = "applied"
+        expected_selection_contract = recent_contract
     elif fallback_sources == set(lane_order):
         expected_status = "fallback_applied"
         expected_fallback_used = True

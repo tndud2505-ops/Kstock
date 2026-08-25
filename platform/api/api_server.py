@@ -969,6 +969,7 @@ def _row_to_dict(row) -> dict:
         "name": row.name,
         "group_key": row.group_key,
         "group": row.group_key,  # ??瑜곷쭊?筌뤿굞???alias
+        "rs_group_key": getattr(row, "rs_group_key", None),
         "signal_state": row.signal_state,
         "pattern_name": row.pattern_name,
         "primary_chart_state": getattr(row, "primary_chart_state", None) or row.pattern_name,
@@ -1292,6 +1293,7 @@ def _snapshot_row_to_main_row(snapshot_row, *, use_daily_cache: bool = False) ->
         code=snapshot_row.code,
         name=snapshot_row.name,
         group_key=getattr(snapshot_row, "group_key", "") or "",
+        rs_group_key=getattr(snapshot_row, "rs_group_key", None),
         signal_state=getattr(snapshot_row, "signal_state", "NEUTRAL") or "NEUTRAL",
         ma_status=ma_status,
         pattern_name=pattern_name,

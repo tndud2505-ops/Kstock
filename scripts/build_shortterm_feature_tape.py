@@ -142,6 +142,10 @@ def _extract_source(
         raise ValueError("public base anomaly section is invalid")
 
     symbols = [dict(row) for row in raw_symbols if isinstance(row, Mapping)]
+    for symbol in symbols:
+        symbol["rs_group_key"] = str(
+            symbol.get("rs_group_key") or symbol.get("group_key") or "other"
+        ).strip()
     codes = [str(row.get("code") or "") for row in symbols]
     if len(symbols) != len(raw_symbols) or codes != sorted(set(codes)):
         raise ValueError("public base symbols must retain canonical code order")

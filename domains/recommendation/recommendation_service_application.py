@@ -119,6 +119,7 @@ class RecommendationService:
                 rs_score=float(r.rs_score or 0),
                 quality_score=quality,
                 reason="",
+                rs_group_key=getattr(r, "rs_group_key", None),
                 is_watchlist=(r.code in watchlist_codes),
                 bullish_score=r.bullish_score,
                 bearish_score=r.bearish_score,

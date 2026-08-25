@@ -67,8 +67,8 @@ class RsRecommendationAlignmentTest(unittest.TestCase):
             "BBB": pd.DataFrame({"date": dates, "close": follower_prices}),
         }
         meta_map = {
-            "AAA": SymbolMeta(code="AAA", name="Leader", group_key="steel"),
-            "BBB": SymbolMeta(code="BBB", name="Follower", group_key="steel"),
+            "AAA": SymbolMeta(code="AAA", name="Leader", industry="1차 철강 제조업", group_key="steel"),
+            "BBB": SymbolMeta(code="BBB", name="Follower", industry="1차 철강 제조업", group_key="steel"),
         }
 
         [group] = compute_rs_groups(price_map, meta_map)
@@ -104,7 +104,7 @@ class RsRecommendationAlignmentTest(unittest.TestCase):
             "200000": pd.DataFrame({"date": dates, "close": closes}),
         }
         meta_map = {
-            code: SymbolMeta(code=code, name=code, group_key="tie")
+            code: SymbolMeta(code=code, name=code, industry="동일 업종", group_key="tie")
             for code in price_map
         }
 
@@ -123,7 +123,7 @@ class RsRecommendationAlignmentTest(unittest.TestCase):
             "BBB": pd.DataFrame({"date": dates, "close": [90.0 + index * 0.7 for index in range(100)]}),
         }
         meta_map = {
-            code: SymbolMeta(code=code, name=code, group_key="window")
+            code: SymbolMeta(code=code, name=code, industry="동일 업종", group_key="window")
             for code in price_map
         }
         observed_finite_pairs: list[int] = []
@@ -136,6 +136,27 @@ class RsRecommendationAlignmentTest(unittest.TestCase):
             compute_rs_groups(price_map, meta_map, config=LaggardConfig())
 
         self.assertEqual(observed_finite_pairs, [64])
+
+    def test_rs_peers_follow_official_industry_not_legacy_display_group(self) -> None:
+        import pandas as pd
+
+        dates = pd.bdate_range("2026-01-01", periods=80)
+        price_map = {
+            "AUTO": pd.DataFrame({"date": dates, "close": [100.0 + i for i in range(80)]}),
+            "INSURE": pd.DataFrame({"date": dates, "close": [80.0 + i * 0.2 for i in range(80)]}),
+        }
+        meta_map = {
+            "AUTO": SymbolMeta(code="AUTO", name="Auto", industry="자동차 신품 부품 제조업", group_key="auto"),
+            "INSURE": SymbolMeta(code="INSURE", name="Insurance", industry="보험업", group_key="auto"),
+        }
+
+        groups = compute_rs_groups(price_map, meta_map)
+
+        self.assertEqual(
+            {group.group_key for group in groups},
+            {"industry:자동차 신품 부품 제조업", "industry:보험업"},
+        )
+        self.assertTrue(all(len(group.items) == 1 for group in groups))
 
 
 if __name__ == "__main__":

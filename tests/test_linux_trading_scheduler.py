@@ -597,7 +597,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 "recent_unsealed_report_retained_fallback",
             )
 
-    def test_shadow_learning_cannot_create_last_promoted_profile(self) -> None:
+    def test_complete_relative_winner_can_create_last_promoted_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             scheduler = _scheduler(root)
@@ -609,15 +609,15 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             promoted = _exact_recent_report()
             promoted["scheduler_weekly_search_date"] = sunday.date().isoformat()
             promoted["scheduler_inputs"] = scheduler_inputs
-            self.assertFalse(
+            self.assertTrue(
                 scheduler._persist_last_promoted_report(
                     report=promoted,
                     now=sunday,
                 )
             )
-            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+            self.assertTrue(scheduler.last_promoted_envelope_path.exists())
 
-    def test_weekly_harness_never_promotes_shadow_selection(
+    def test_weekly_harness_persists_complete_relative_winner(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -650,8 +650,8 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                     force=True,
                 )
 
-            self.assertFalse(first["last_promoted_saved"])
-            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+            self.assertTrue(first["last_promoted_saved"])
+            self.assertTrue(scheduler.last_promoted_envelope_path.exists())
             rejected = scheduler._rejected_harness_report(
                 now=sunday + timedelta(days=7),
                 reason="next_learning_failed",
@@ -673,9 +673,9 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 )
 
             self.assertFalse(second["last_promoted_saved"])
-            self.assertFalse(scheduler.last_promoted_envelope_path.exists())
+            self.assertTrue(scheduler.last_promoted_envelope_path.exists())
 
-    def test_shadow_selection_does_not_attempt_last_promoted_write(
+    def test_relative_winner_write_failure_remains_fail_closed(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -696,7 +696,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 )
 
             self.assertFalse(replaced)
-            writer.assert_not_called()
+            writer.assert_called_once()
             self.assertFalse(scheduler.last_promoted_envelope_path.exists())
 
     def test_sunday_weekly_tick_allows_recent_cache_reuse(self) -> None:

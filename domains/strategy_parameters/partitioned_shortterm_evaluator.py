@@ -584,6 +584,7 @@ def evaluate_partitioned_shortterm_profile_batch(
             name=str(row.get("name") or row["code"]),
             group_key=str(row.get("group_key") or "other"),
             rs_score=float(row.get("rs_score") or 0.0),
+            rs_group_key=str(row.get("rs_group_key") or row.get("group_key") or "other"),
         )
         for row in manifest["global_symbol_meta"]
     }

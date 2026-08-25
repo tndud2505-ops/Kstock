@@ -63,8 +63,8 @@ _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
 _BASE_SCHEMA_VERSION = 5
-_SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v1"
-_RS_SCORING_VERSION = "group-laggard-follow-pit-v1"
+_SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v2"
+_RS_SCORING_VERSION = "official-industry-laggard-follow-pit-v2"
 SHORTTERM_SIMULATION_LOGIC_VERSION = _SIMULATION_LOGIC_VERSION
 SHORTTERM_RS_SCORING_VERSION = _RS_SCORING_VERSION
 _UNIVERSE_ID = "public_scan_common_equity_v1"
@@ -77,6 +77,7 @@ class _SymbolMeta:
     name: str
     group_key: str
     rs_score: float
+    rs_group_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -280,6 +281,7 @@ def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _Symbol
             name=str(raw.get("name") or code),
             group_key=str(raw.get("group_key") or "other"),
             rs_score=float(raw.get("rs_score") or 60.0),
+            rs_group_key=str(raw.get("rs_group_key") or raw.get("group_key") or "other"),
         )
     return by_code
 
@@ -314,7 +316,7 @@ def _point_in_time_rs_components(
         meta = symbol_meta.get(code)
         if meta is None:
             continue
-        groups.setdefault(meta.group_key or "other", []).append(code)
+        groups.setdefault(meta.rs_group_key or meta.group_key or "other", []).append(code)
 
     components_by_code: dict[str, dict[str, dict[str, float | None]]] = {code: {} for code in daily_frames}
     for codes in groups.values():
@@ -1352,6 +1354,7 @@ def build_shortterm_simulation_base(
                 "code": meta.code,
                 "name": meta.name,
                 "group_key": meta.group_key,
+                "rs_group_key": meta.rs_group_key or meta.group_key,
                 "rs_score": round(float(meta.rs_score), 4),
             }
             for meta in sorted(symbol_meta.values(), key=lambda item: item.code)
@@ -1414,6 +1417,7 @@ def _load_replays_from_base(
             name=str(raw.get("name") or code),
             group_key=str(raw.get("group_key") or "other"),
             rs_score=float(raw.get("rs_score") or 60.0),
+            rs_group_key=str(raw.get("rs_group_key") or raw.get("group_key") or "other"),
         )
 
     replays: dict[str, ReplayResult] = {}

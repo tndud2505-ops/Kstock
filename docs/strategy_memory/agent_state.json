@@ -1,18 +1,19 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-08-13",
-  "last_run_status": "sealed_1984_runtime_with_bounded_internal_sample",
-  "review_run_count": 36,
+  "last_completed_review_date": "2026-08-25",
+  "last_run_status": "relative_winner_contract_recovery_in_progress",
+  "review_run_count": 37,
   "current_contract": {
     "universe": "The current sealed AWS calculation and execution membership contains 1,984 symbols. The Sunday partitioned lane evaluates that dynamic membership, but its report cannot itself promote, connect to runtime, or authorize orders. The separately activated execution allowlist and normal broker/risk gates own live authority. PIT membership and physical low-memory Android evidence still limit historical and browser claims.",
-    "premarket": "The Sunday 07:00 outer-weight harness remains shadow-only. The Sunday 12:30 partitioned lane remains research-only. The separate Sunday 21:00 internal canary uses one sealed sample of at most 1,000 symbols; the current sample contains 946 and evaluates the 36 positive 10-point outer combinations plus the exact baseline, RS internals, and quality internals. The operator-approved checked-in fallback is outer 45/40/15, RS 70/30, quality 25/25/30/20, with maximum positions 4 and maximum new BUYs 1 per day/cycle. The current 1,984-symbol runtime may consume that profile only through the existing promotion, account, risk, allowlist, and activation gates. Parameter application grants no broker or order authority.",
+    "premarket": "The active latest-63-session lane evaluates exactly 37 short outer-weight profiles: all 36 positive 10-point combinations plus the exact checked-in 45/40/15 baseline. A complete candidate is live-eligible when its objective is strictly greater than the baseline objective on the same sealed sessions, even if both absolute objectives and returns are negative. Ties, worse or incomplete results, and identity mismatch use the complete fallback. Buy-activity research cannot change minimum score, minimum RR, allocation, risk, or order settings. Parameter application grants no broker or order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "Shared allocation parameters remain at checked-in defaults under the active outer-weight-only search. A fingerprinted daily overlay tightens immediately in worsening markets and relaxes only in bounded steps. Equity-proportional BUY capacity subtracts holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Wrapped Kiwoom 8005 responses invalidate and retry read calls once; order and cancel submissions are never replayed. A failed public pipeline remains a hard stop before engine start or any new BUY. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, waits for the existing scheduler to observe the active engine, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Monitor the operator-approved 45/40/15 fallback on the sealed 1,984-symbol runtime and the next bounded internal-canary run. Keep the partitioned research report non-authoritative, verify preclose quote-error telemetry, keep public pipelines outside live trading windows, and keep Ubuntu package upgrades outside the market session.",
+  "active_review_task": "Complete the 2026-08-25 recovery behind all BUY brakes: regenerate official-industry RS evidence and the v2 simulation tape, apply only a complete strict relative winner or exact 45/40/15 fallback, reconcile the existing working order, and release brakes only after account, profile, pipeline, and consumer identity all pass.",
   "completed_review_tasks": [
+    "Changed the active latest-63-session contract so a negative absolute objective is not an error: the complete 37-profile winner applies only when its objective strictly beats exact 45/40/15 on the same sessions. Buy-activity research remains non-authoritative. Separated product-facing industry labels from statistical peers; RS and contextual group risk now use official industry metadata, with missing industries isolated per symbol instead of mixing unrelated companies.",
     "Replaced the stale 946-only active-classification gate with a versioned dynamic seal derived from the same active source, removed the unsupported 1,900 lower bound while preserving explicit exact-count and membership approval plus the 2,000 capacity ceiling, and bound every reusable internal canary to one development lock, one sealed OOS base identity, and the current simulation-base file fingerprint.",
     "Prevented an aged morning scan from starting another full public pipeline after the existing 08:40 autotrade clock. The observed 14:17 overlap produced 49 Kiwoom 8005 quote errors and blocked the 14:54 preclose rerank at 0/48 live prices; no order was submitted, and the next ordinary public refresh remains the existing 16:20 post-close event.",
     "Separated the current sealed 1,984-symbol runtime from the bounded internal-learning sample, which remains at 946 under the existing <=1000 harness. Established avoidance of over-fitted management points as the first operating rule: derive changing counts and identities from the active seal instead of hard-coding one observed run as another policy value.",
@@ -162,14 +163,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-08-13.md",
-    "last_entry": "Dynamic counts now come from the active seal instead of duplicated fixed policy values. Canary promotion and reuse additionally require exact development-lock, sealed-OOS, and current simulation-base identity linkage."
+    "path": "docs/daily_history/2026-08-25.md",
+    "last_entry": "Negative absolute objectives are accepted only as strict relative winners over exact 45/40/15; RS and group-risk peers now use official industry identity, while BUY brakes remain until deployment and account reconciliation complete."
   },
   "critic_verification": {
     "last_task_answered": "Change the live canary to accept only strict relative winners and widen the outer grid without increasing candidate count.",
     "last_critique": "The v2 rule is safer than the prior exception because a baseline-losing candidate cannot be packaged. It still permits an absolute loss and therefore remains a bounded evidence-collection canary, not profitability proof."
   },
   "last_review_path": "docs/strategy_reviews/2026-08-11-relative-winner-grid-review.md",
-  "last_memory_update_date": "2026-08-13",
+  "last_memory_update_date": "2026-08-25",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

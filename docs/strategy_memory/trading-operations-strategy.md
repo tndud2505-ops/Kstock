@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-07-31
+Last updated: 2026-08-25
 
 ## Meaning
 
@@ -49,10 +49,10 @@ The runtime audit separates current obligation from the next scheduled event.
   calls the execution applicator, which forwards the same short-term/allocation
   values to RiskService. Parameter application grants no order authority and
   submits no order.
-- The new research harness uses explicit costs, activity constraints,
-  drawdown, target tracking, and unseen test folds. The current public replay
-  can provide next-tradable outcomes but lacks raw pattern and point-in-time
-  anomaly inputs, so it cannot validate every internal parameter.
+- The active harness compares exactly 37 outer-weight profiles on the latest
+  63 completed sessions: all 36 positive 10-point combinations plus the exact
+  checked-in 45/40/15 baseline. There is no later fold, validation window, or
+  holdout gate in this active rule.
 - The 2026-07-31 decision retires the manual 3-month parameter approval lane.
   The scheduler applies an automatically validated all-lane profile or the
   complete checked-in fallback. This removes the parameter switch, not broker,
@@ -62,12 +62,11 @@ The runtime audit separates current obligation from the next scheduled event.
   reconciliation.
 - Preclose freshness is required only during 14:40-15:20. The immutable
   decision deadline remains 15:15.
-- Current blocker: the canonical harness rejects non-default promotion. It has
-  only 71-symbol-derived short evidence, incomplete raw score/anomaly inputs,
-  three usable short folds with negative consensus OOS performance, and zero
-  long observations. The final artifact is therefore `fallback_applied`.
-  Readiness failure zeroes all short/long BUY caps; stored candidate state is not
-  live-application evidence.
+- A complete winner is applied only when its objective is strictly greater
+  than the exact baseline objective. The winner and baseline may both be
+  negative. Ties, worse objectives, incomplete evidence, or identity mismatch
+  use the complete fallback. This is relative historical fit, not proof of
+  future profit.
 - The 16:20 public refresh is always reported separately and never satisfies a
   trading-clock requirement.
 - Long-term scheduling and long-term live-order authority are separate fields.
@@ -80,11 +79,12 @@ The runtime audit separates current obligation from the next scheduled event.
   `runtime_profile:*`, validates search-domain values and cross-field
   constraints, applies both promoted lanes atomically, or falls back both lanes
   atomically. No parameter application grants order authority or may force SELL.
-- Weekly research searches short/long score internals, outer weights, anomaly
-  internals, and entry/portfolio thresholds. Allocation and ramp remain a
-  separate fixed policy pending account-ledger replay.
-- Validation selects a profile; unseen test folds determine whether it is
-  eligible for promotion. A past maximum alone is insufficient.
+- Weekly live selection searches only short-term RS/pattern/quality outer
+  weights. Score internals, minimum score, minimum RR, activity caps, anomaly,
+  long-term, allocation, risk, and order settings remain checked-in defaults.
+- The complete 37-profile ledger and exact baseline identity determine
+  eligibility. The best candidate must beat the baseline objective strictly;
+  absolute negativity does not itself reject it.
 - The daily 08:20 event selects a validated profile, derives market strength
   from market/breadth/context risk, scales targets from account net equity, and
   stores one atomic snapshot.

@@ -436,6 +436,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "vol_ratio",
     "ma_status",
     "group_key",
+    "rs_group_key",
     "reason",
     "signal_reasons",
     "scanned_at",
@@ -488,6 +489,16 @@ def _normalize_public_group_key(value: Any) -> str:
     if re.fullmatch(r"unclassified_\d{6}", normalized):
         return "other"
     return normalized
+
+
+def _public_rs_group_key(item: dict[str, Any]) -> str:
+    """Preserve the scoring-group identity before display-group bridging."""
+    return str(
+        item.get("rs_group_key")
+        or item.get("group_key")
+        or item.get("group")
+        or "other"
+    ).strip()
 
 
 def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None = None) -> str:
@@ -644,6 +655,7 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         row["name"] = name
         if not _is_public_simulation_common_equity(row):
             continue
+        row["rs_group_key"] = _public_rs_group_key(row)
         row["group_key"] = _bridge_public_group_key(row, board)
         rows.append(row)
     rows.sort(
@@ -1920,8 +1932,8 @@ def _public_shortterm_weight_grid_payload(
             and shared_meta.get("universe_id") == "public_scan_common_equity_v1"
             and int(shared_meta.get("universe_count") or 0) > 0
             and bool(re.fullmatch(r"[0-9a-f]{64}", str(shared_meta.get("membership_fingerprint") or "")))
-            and shared_meta.get("simulation_logic_version") == "shortterm-pit-next-open-v1"
-            and shared_meta.get("rs_scoring_version") == "group-laggard-follow-pit-v1"
+            and shared_meta.get("simulation_logic_version") == "shortterm-pit-next-open-v2"
+            and shared_meta.get("rs_scoring_version") == "official-industry-laggard-follow-pit-v2"
             and shared_meta.get("anomaly_history_mode") == "point_in_time_scored"
         ),
     }

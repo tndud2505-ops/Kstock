@@ -2046,6 +2046,12 @@ class PublicApiContractTest(unittest.TestCase):
             module._public_longterm_group_key({"group_key": "unclassified_038530"}),
             "other",
         )
+        self.assertEqual(
+            module._public_rs_group_key(
+                {"code": "038530", "group_key": "unclassified_038530"}
+            ),
+            "unclassified_038530",
+        )
 
     def test_public_stock_detail_preserves_event_payload_fields(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_stock_event_payload", PUBLIC_API_PATH)

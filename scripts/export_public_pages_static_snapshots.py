@@ -845,8 +845,8 @@ def _assert_simulation_contract(
         "anomaly_history_mode": expected_anomaly_history_mode,
         "anomaly_scoring_version": expected_anomaly_scoring_version,
         "anomaly_history_row_count": expected_anomaly_history_row_count,
-        "simulation_logic_version": "shortterm-pit-next-open-v1",
-        "rs_scoring_version": "group-laggard-follow-pit-v1",
+        "simulation_logic_version": "shortterm-pit-next-open-v2",
+        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
     }
     for field, expected in expected_meta.items():
         if meta.get(field) != expected:
@@ -923,8 +923,8 @@ def _build_candidate_weight_policy(
         "membership_mode": "current_core_replayed",
         "selection_mode": "date_local_full_universe",
         "signal_price_cutoff": "close",
-        "simulation_logic_version": "shortterm-pit-next-open-v1",
-        "rs_scoring_version": "group-laggard-follow-pit-v1",
+        "simulation_logic_version": "shortterm-pit-next-open-v2",
+        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
         "anomaly_history_mode": anomaly_history_mode,
         "anomaly_scoring_version": anomaly_scoring_version,
         "anomaly_history_row_count": anomaly_history_row_count,
