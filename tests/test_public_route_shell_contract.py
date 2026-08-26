@@ -207,6 +207,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertIn('<meta name="robots" content="index,follow"', root_shell)
             self.assertEqual(root_shell.count('rel="canonical"'), 1)
             self.assertEqual(root_shell.count('name="robots"'), 1)
+            self.assertIn("한국 주식 종목 검색·비교 | K Stock", root_shell)
+            self.assertIn('property="og:title"', root_shell)
             self.assertNotIn("stale.example", root_shell)
 
             anomaly_shell = (dist / "anomaly.html").read_text(encoding="utf-8")
@@ -216,6 +218,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
             industry_shell = (dist / "longterm" / "steel.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/longterm/steel"', industry_shell)
             self.assertIn('content="index,follow"', industry_shell)
+            self.assertIn("철강 업종 주식 분석 | K Stock", industry_shell)
+            self.assertIn("철강 업종의 흐름과 종목별 공개 데이터", industry_shell)
 
             stock_shell = (dist / "stocks" / "005930.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/stocks/005930"', stock_shell)
@@ -224,11 +228,14 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertIn("Samsung(005930)의 차트, 비교점수, RS, 품질, 패턴 정보", stock_shell)
             self.assertEqual(stock_shell.count("<title"), 1)
             self.assertEqual(stock_shell.count('name="description"'), 1)
+            self.assertEqual(stock_shell.count('property="og:title"'), 1)
+            self.assertEqual(stock_shell.count('property="og:description"'), 1)
 
             sitemap = (dist / "sitemap.xml").read_text(encoding="utf-8")
             self.assertIn("<loc>https://kstockclock.com/stocks/005930</loc>", sitemap)
             self.assertIn("<loc>https://kstockclock.com/stocks/000660</loc>", sitemap)
             self.assertEqual(sitemap.count("<loc>"), 15)
+            self.assertEqual(sitemap.count("<lastmod>"), 15)
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
 
     def test_sitemap_includes_the_public_anomaly_route(self) -> None:

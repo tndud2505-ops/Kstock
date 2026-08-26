@@ -137,6 +137,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         index_html = (PUBLIC_WEB / "index.html").read_text(encoding="utf-8")
         self.assertIn("<title>한국 주식 종목검색 | K Stock</title>", index_html)
+        self.assertIn('"@type":"WebSite"', index_html)
+        self.assertIn('"alternateName":"KSTOCK"', index_html)
+
+        robots_txt = (PUBLIC_WEB / "public" / "robots.txt").read_text(encoding="utf-8")
+        self.assertIn("Sitemap: https://kstockclock.com/sitemap.xml", robots_txt)
 
         headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
         self.assertIn("/assets/*", headers)
@@ -172,6 +177,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "useLocation",
             'link[rel="canonical"]',
             'meta[name="robots"]',
+            'meta[property="og:title"]',
+            'meta[property="og:description"]',
             "node.remove()",
             "https://kstockclock.com",
         ):

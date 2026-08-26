@@ -4,12 +4,14 @@ import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
+import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 // autoSelectFirst={false}
 
 export function LongTermPage() {
   const params = useParams();
   const [searchParams] = useSearchParams();
   const requestedIndustry = String(params.industry || searchParams.get("industry") || "").trim();
+  const industryLabel = requestedIndustry ? formatPublicIndustryLabel(requestedIndustry) : "";
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
   const scannerQuery = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot });
@@ -18,8 +20,11 @@ export function LongTermPage() {
   return (
     <div className="page-grid">
       <PageMeta
-        title="산업군 분석 | K Stock"
-        description="산업군 흐름을 고르고 같은 화면에서 개별 종목을 비교합니다."
+        title={industryLabel ? `${industryLabel} 업종 주식 분석 | K Stock` : "국내 주식 업종 분석 | K Stock"}
+        description={industryLabel
+          ? `${industryLabel} 업종의 흐름과 종목별 공개 데이터를 비교합니다.`
+          : "국내 주식 업종별 흐름과 같은 업종의 종목을 비교합니다."}
+        canonicalPath={requestedIndustry ? `/longterm/${requestedIndustry}` : "/longterm"}
       />
       <h1 className="longterm-mobile-page-title">산업군</h1>
       <section className="longterm-route-shell">
