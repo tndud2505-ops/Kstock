@@ -1186,6 +1186,19 @@ exit 137
         self.assertNotIn("activation-preclose-rerank", content)
         self.assertNotIn("/api/autotrade/preclose/rerank", content)
 
+    def test_afterhours_provider_date_transition_does_not_block_source_activation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'reason.startswith("anomaly as_of_date does not match the latest completed KRX session:")',
+            content,
+        )
+        self.assertIn(
+            "anomaly_provider_date_transition=deferred_until_next_premarket buys=closed",
+            content,
+        )
+
     def test_sigkill_never_leaves_live_buy_release_behind_unfinished_guard(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

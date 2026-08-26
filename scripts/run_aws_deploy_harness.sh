@@ -3454,8 +3454,12 @@ ready, reason = _anomaly_artifacts_ready(
 )
 if not ready:
     after_start_window = now.weekday() >= 5 or now.timetz().replace(tzinfo=None) >= time(15, 45)
-    if reason == "premarket data receipt mismatch: expected_as_of_date" and after_start_window:
-        print("anomaly_expected_as_of_transition=deferred_until_next_premarket buys=closed")
+    provider_date_transition = (
+        reason == "premarket data receipt mismatch: expected_as_of_date"
+        or reason.startswith("anomaly as_of_date does not match the latest completed KRX session:")
+    )
+    if provider_date_transition and after_start_window:
+        print("anomaly_provider_date_transition=deferred_until_next_premarket buys=closed")
     else:
         raise SystemExit(reason)
 else:
