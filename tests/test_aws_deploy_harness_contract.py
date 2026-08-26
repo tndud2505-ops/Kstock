@@ -48,6 +48,25 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_source_handoff_bootstrap_keeps_afterhours_proof_fail_closed(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        start = content.index(
+            "authenticated_source_handoff_trading_scheduler_is_safe() {"
+        )
+        end = content.index("\ndegraded_staged_trading_scheduler_is_safe() {", start)
+        function_text = content[start:end]
+        self.assertIn('time(8, 20) <= now.time().replace(tzinfo=None) <= time(15, 45)', function_text)
+        self.assertIn('fetch("/api/strategy/health")', function_text)
+        self.assertIn('fetch("/api/gateway/status")', function_text)
+        self.assertIn('fetch("/api/autotrade/control-state")', function_text)
+        self.assertIn('type(live_open) is int', function_text)
+        self.assertIn('type(pending) is int', function_text)
+        self.assertIn('type(working) is int', function_text)
+        self.assertIn('strategy.get("is_engine_active") is False', function_text)
+        self.assertIn('control.get("is_engine_active") is False', function_text)
+
     def test_sealed_build_context_excludes_runtime_state(self) -> None:
         harness = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

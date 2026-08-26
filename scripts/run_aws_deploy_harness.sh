@@ -439,7 +439,56 @@ authenticated_source_handoff_trading_scheduler_is_safe() {
       return 0
     fi
   done
-  return 1
+  timeout --kill-after=5s 30s docker exec -i "$container" python - <<'PY'
+import json
+from datetime import datetime, time, timedelta, timezone
+from urllib.request import Request, urlopen
+
+KST = timezone(timedelta(hours=9))
+now = datetime.now(KST)
+if now.weekday() < 5 and time(8, 20) <= now.time().replace(tzinfo=None) <= time(15, 45):
+    raise SystemExit(1)
+
+
+def fetch(path):
+    request = Request(
+        f"http://trading-api:8200{path}",
+        headers={"Accept": "application/json", "User-Agent": "kstock-deploy-harness/1"},
+    )
+    with urlopen(request, timeout=10) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    payload = envelope.get("data") if envelope.get("ok") is True else None
+    if not isinstance(payload, dict):
+        raise SystemExit(1)
+    return payload
+
+
+strategy = fetch("/api/strategy/health")
+gateway = fetch("/api/gateway/status")
+control = fetch("/api/autotrade/control-state")
+live_open = gateway.get("live_open_orders_count")
+pending = control.get("pending_orders_count")
+working = control.get("working_live_orders_count")
+safe = bool(
+    gateway.get("connected") is True
+    and (
+        gateway.get("account_resolved") is True
+        or str(gateway.get("resolved_account_no") or "").strip()
+    )
+    and gateway.get("financial_snapshot_ready") is True
+    and type(live_open) is int
+    and live_open == 0
+    and str(strategy.get("engine_state") or "").upper() == "STOPPED"
+    and strategy.get("is_engine_active") is False
+    and str(control.get("engine_state") or "").upper() == "STOPPED"
+    and control.get("is_engine_active") is False
+    and type(pending) is int
+    and pending == 0
+    and type(working) is int
+    and working == 0
+)
+raise SystemExit(0 if safe else 1)
+PY
 }
 
 degraded_staged_trading_scheduler_is_safe() {
