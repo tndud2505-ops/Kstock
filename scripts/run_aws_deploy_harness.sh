@@ -1152,7 +1152,9 @@ PY
 
 wait_for_scheduler_active_observation() {
   local trading_id="$1" observation
-  observation="$(python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
+  observation="$(python3 - \
+    "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" \
+    "$PROJECT_ROOT/tmp/linux_autotrade.paused" <<'PY'
 from datetime import datetime, time as clock_time
 import json
 import os
@@ -1161,6 +1163,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 path = Path(__import__("sys").argv[1])
+pause_path = Path(__import__("sys").argv[2])
 deadline = time.monotonic() + 45
 last_action = "missing"
 def parse_clock(name, default):
@@ -1194,6 +1197,15 @@ while time.monotonic() < deadline:
         if last_action in {"already_active", "started"}:
             print(f"scheduler_autotrade_observation={last_action}")
             raise SystemExit(0)
+        if (
+            payload.get("status") == "running"
+            and 0 <= heartbeat_age <= 30
+            and last_action == "paused"
+            and "pause file exists" in str(last.get("reason") or "")
+            and not pause_path.exists()
+        ):
+            print("scheduler_autotrade_observation=fresh_heartbeat_after_pause_release")
+            raise SystemExit(0)
         if last_action == "outside_start_window":
             start_at = datetime.fromisoformat(str(last.get("start_at") or ""))
             end_at = datetime.fromisoformat(str(last.get("end_at") or ""))
@@ -1214,6 +1226,31 @@ raise SystemExit(
 )
 PY
   )" || return 1
+  if [[ "$observation" == \
+      "scheduler_autotrade_observation=fresh_heartbeat_after_pause_release" ]]; then
+    docker exec -i "$trading_id" python - <<'PY' || return 1
+import json
+import urllib.request
+
+def read(path):
+    with urllib.request.urlopen("http://127.0.0.1:8200" + path, timeout=90) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+state = read("/api/autotrade/state")
+gateway = read("/api/gateway/status")
+if str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("scheduler heartbeat fallback requires real mode")
+if state.get("is_engine_active") is not True:
+    raise SystemExit("scheduler heartbeat fallback requires an active engine")
+if state.get("cycle_stalled") is True:
+    raise SystemExit("scheduler heartbeat fallback rejects a stalled engine")
+if state.get("new_buys_paused") is not False:
+    raise SystemExit("scheduler heartbeat fallback requires the API BUY pause released")
+if gateway.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("scheduler heartbeat fallback requires the durable BUY brake released")
+PY
+  fi
   echo "$observation"
 }
 
