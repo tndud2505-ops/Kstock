@@ -305,6 +305,69 @@ def test_transfer_package_adopts_atomically_with_exact_contract(
     assert repeated["reused"] is True
 
 
+def test_transfer_adoption_accepts_later_same_kst_session_scan_refresh(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = _fixture(tmp_path, monkeypatch)
+    package = build_transfer_package(
+        tape_root=fixture["tape_root"],
+        output_dir=tmp_path / "package",
+        source_commit=TARGET_COMMIT,
+        input_id="b" * 64,
+        active_universe_path=fixture["active_path"],
+    )
+    latest_scan = fixture["cache_root"] / "latest_scan.json"
+    scan_payload = json.loads(latest_scan.read_text(encoding="utf-8"))
+    scan_payload["scanned_at"] = "2026-08-18T17:05:00+09:00"
+    latest_scan.write_text(json.dumps(scan_payload), encoding="utf-8")
+
+    result = adopt_transfer_package(
+        receipt_path=tmp_path / "package" / "transfer-receipt.json",
+        archive_path=tmp_path / "package" / "feature-tape.tar",
+        expected_source_commit=TARGET_COMMIT,
+        active_universe_path=fixture["active_path"],
+        daily_cache_root=fixture["daily_root"],
+        release_root=tmp_path / "releases",
+        selected_profile=_profile(),
+        partition_limit=2,
+        heavy_operation_lock_path=tmp_path / "adopt.lock",
+    )
+
+    assert result["adopted"] is True
+
+
+def test_transfer_adoption_rejects_cross_session_scan_timestamp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = _fixture(tmp_path, monkeypatch)
+    package = build_transfer_package(
+        tape_root=fixture["tape_root"],
+        output_dir=tmp_path / "package",
+        source_commit=TARGET_COMMIT,
+        input_id="b" * 64,
+        active_universe_path=fixture["active_path"],
+    )
+    latest_scan = fixture["cache_root"] / "latest_scan.json"
+    scan_payload = json.loads(latest_scan.read_text(encoding="utf-8"))
+    scan_payload["scanned_at"] = "2026-08-19T09:05:00+09:00"
+    latest_scan.write_text(json.dumps(scan_payload), encoding="utf-8")
+
+    with pytest.raises(TransferPackageRejected, match="scan timestamp mismatch"):
+        adopt_transfer_package(
+            receipt_path=tmp_path / "package" / "transfer-receipt.json",
+            archive_path=tmp_path / "package" / "feature-tape.tar",
+            expected_source_commit=TARGET_COMMIT,
+            active_universe_path=fixture["active_path"],
+            daily_cache_root=fixture["daily_root"],
+            release_root=tmp_path / "releases",
+            selected_profile=_profile(),
+            partition_limit=2,
+            heavy_operation_lock_path=tmp_path / "adopt.lock",
+        )
+
+
 def test_live_preparation_consumes_inbox_without_changing_stage_contract(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -364,7 +427,7 @@ def test_live_preparation_rejects_inbox_and_keeps_server_compute_fallback(
     monkeypatch.setattr(prepare_module, "_find_reusable_tape_root", reusable)
     monkeypatch.setattr(
         prepare_module,
-        "_missing_increment_sessions",
+        "_incremental_catchup_sessions",
         lambda *args, **kwargs: ["20260818"],
     )
     monkeypatch.setattr(

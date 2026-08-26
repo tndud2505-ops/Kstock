@@ -20,6 +20,7 @@ import sys
 import tarfile
 import tempfile
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -73,10 +74,27 @@ MAX_INPUT_FILES = 2_504
 MAX_TRANSFER_FILES = 128
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
+KST = timezone(timedelta(hours=9))
 
 
 class TransferPackageRejected(ValueError):
     """The optional public transfer cannot be trusted or adopted."""
+
+
+def _compatible_scan_timestamp(receipt_value: Any, expected_value: Any) -> bool:
+    """Accept a sealed daily tape across later same-session scan refreshes."""
+
+    try:
+        receipt_at = datetime.fromisoformat(str(receipt_value).replace("Z", "+00:00"))
+        expected_at = datetime.fromisoformat(str(expected_value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if receipt_at.tzinfo is None or expected_at.tzinfo is None:
+        return False
+    return (
+        receipt_at <= expected_at
+        and receipt_at.astimezone(KST).date() == expected_at.astimezone(KST).date()
+    )
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -757,7 +775,9 @@ def _validate_adoption_contents(
         or identity.get("simulation_logic_version")
         != SHORTTERM_SIMULATION_LOGIC_VERSION
         or identity.get("rs_scoring_version") != SHORTTERM_RS_SCORING_VERSION
-        or identity.get("snapshot_scanned_at") != expected_scan_timestamp
+        or not _compatible_scan_timestamp(
+            identity.get("snapshot_scanned_at"), expected_scan_timestamp
+        )
         or observed_symbol_meta != expected_symbol_meta
         or int(manifest.get("universe_count") or 0) != active["universe_count"]
         or manifest.get("ordered_codes_sha256") != active["membership_fingerprint"]
@@ -825,7 +845,9 @@ def adopt_transfer_package(
         raise TransferPackageRejected("feature-tape universe count mismatch")
     if receipt.get("daily_cache_as_of") != expected_session:
         raise TransferPackageRejected("feature-tape session mismatch")
-    if receipt.get("snapshot_scanned_at") != expected_scan_timestamp:
+    if not _compatible_scan_timestamp(
+        receipt.get("snapshot_scanned_at"), expected_scan_timestamp
+    ):
         raise TransferPackageRejected("feature-tape scan timestamp mismatch")
     if receipt.get("selected_profile_sha256") != _sha256_value(dict(selected_profile)):
         raise TransferPackageRejected("feature-tape profile mismatch")
