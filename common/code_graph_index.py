@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -110,14 +111,19 @@ def _discover_source_files(project_root: Path, candidate_paths: list[str] | None
         return sorted(dict.fromkeys(paths))
 
     results: list[str] = []
-    for path in project_root.rglob("*"):
-        if not path.is_file():
-            continue
-        if path.suffix.lower() not in _ALLOWED_CODE_EXTENSIONS:
-            continue
-        if any(part in _SKIP_DIR_NAMES for part in path.parts):
-            continue
-        results.append(path.relative_to(project_root).as_posix())
+    for current_root, dir_names, file_names in os.walk(
+        project_root,
+        topdown=True,
+        onerror=lambda _error: None,
+        followlinks=False,
+    ):
+        dir_names[:] = sorted(name for name in dir_names if name not in _SKIP_DIR_NAMES)
+        root_path = Path(current_root)
+        for file_name in file_names:
+            path = root_path / file_name
+            if path.suffix.lower() not in _ALLOWED_CODE_EXTENSIONS:
+                continue
+            results.append(path.relative_to(project_root).as_posix())
     return sorted(results)
 
 

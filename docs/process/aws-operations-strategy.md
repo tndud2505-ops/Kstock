@@ -389,37 +389,61 @@ the tape or a later publication stage, the scheduler seals those four stage
 receipts and resumes at the tape stage. A missing, stale, cross-event, or
 membership-mismatched receipt fails closed and permits no partial resume.
 
-1. Create `tmp/linux_autotrade.paused`.
-2. Set short-term and long-term live flags off.
-3. Run the external credential verifier and back up owner-only environment
+1. Acquire the deploy and runtime-recreation locks, verify rollback images, and
+   build sealed replacement images while the old runtime remains unchanged.
+2. Create the deploy-owned
+   scheduler pause, engage the durable BUY brake, and confirm the API BUY pause.
+3. Capture whether monitoring was active, quiesce the engine to `STOPPED`, and
+   require the lightweight control-state to show a terminal receipt for any
+   cycle that was already in flight. BUY pauses do not change SELL strategy
+   meaning; the bounded runtime replacement is the only monitoring interruption.
+4. Reconcile the current real account under the old runtime from the fresh
+   `account_prepare` holdings/open-orders/order-history bundle. Apply terminal
+   broker history through `OrderStore` before reading local pending state, then persist an
+   owner-only receipt containing the account fingerprint, current KST session,
+   exact holdings, broker working-order identities (number, original number,
+   code, side, order quantity, remaining quantity, price, and type), exact local pending identities, and
+   order-journal watermark. Missing, malformed, ambiguous, reused, or
+   cross-session identity fails closed.
+5. Set short-term and long-term live flags off.
+6. Run the external credential verifier and back up owner-only environment
    files without copying secrets into logs or Git.
-4. Confirm the intended branch, commit, clean execution-critical paths, and
+7. Confirm the intended branch, commit, clean execution-critical paths, and
    rollback commit.
-5. Build and start the services with the new code.
-6. Run the passive runtime audit against the already-running services.
-7. Verify exact dynamic universe membership across public/static/cache/anomaly/
+8. Start the services with the new code.
+9. Reconcile the same account under the new runtime before starting the trading
+   scheduler. The pre/post receipts must match exactly; a broker transition
+   during replacement is safe but requires a new transaction after fresh
+   reconciliation.
+10. Run the passive runtime audit against the already-running services.
+11. Verify exact dynamic universe membership across public/static/cache/anomaly/
    allowlist and exact parameter-profile fingerprint across the active artifact,
    scheduler result, API consumer, and deploy verifier.
-8. Verify public health, private health, scheduler heartbeat, token recovery,
+12. Verify public health, private health, scheduler heartbeat, token recovery,
    account reconciliation, live position count, working orders, and journal
    continuity using read-only requests.
    A passive gateway health read may use a cached financial snapshot only when
    the broker is currently connected and the cached account exactly matches the
    currently resolved account. It must not probe, reconnect, or refresh merely
    to make a container healthcheck pass.
-9. Remove the pause only after the audit is clean. Enable short-term and
+13. If the prior engine was active or holdings/working-order obligations exist,
+   restore guarded monitoring while every BUY fence remains engaged.
+14. Remove the durable and deploy-owned scheduler brakes only after the audit is
+   clean, then remove the API BUY pause last. Enable short-term and
    long-term authority independently; long-term remains off until its own
    evidence gate passes.
-10. Re-run the audit with live-order requirements only when live authority is
+15. Re-run the audit with live-order requirements only when live authority is
    intentionally enabled.
 
-Rollback is the reverse: restore the pause first, disable live flags, restore
+Rollback is the reverse: restore every BUY fence first, disable live flags, restore
 the prior execution, allowlist, scheduler, and host runtime environment backups,
 recreate only affected services from the tagged prior images, retain every
 new-BUY brake, and write `tmp/private_runtime_rollback.required` with the prior
 commit/override identity. A later ordinary rebuild must not be treated as
 reactivation: source/commit alignment and read-only reconciliation are required
-before that marker or any BUY brake is removed.
+before that marker or any BUY brake is removed. Rollback must reproduce the
+same exact private handoff receipt; only then, and only with no earlier rollback
+failure, may prior guarded monitoring be restored behind the retained fences.
 
 The rollback environment is reconstructed with the commit captured from the
 prior trading container. It must not combine an old image with the new deploy's
@@ -577,6 +601,9 @@ scope: trading API/scheduler, account, journal, source commit, and brakes remain
 hard gates, while a separate public collection or Pages failure is a warning
 and cannot prevent the already staged trading runtime from being activated.
 The normal/full audit keeps those public findings critical.
+Private full/quick admission is independent of the wall clock. Both use the
+same BUY-fence, engine-quiesce, pre/post exact reconciliation, rollback, guarded
+monitoring, and API-BUY-pause-last transaction.
 
 Every path that can recreate a service shares
 `tmp/aws_runtime_recreation.lock`. Build and source transitions additionally

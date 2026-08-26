@@ -181,12 +181,19 @@ Use the deployment harness instead of assembling Compose commands manually:
 ./scripts/run_aws_deploy_harness.sh quick private --require-live-orders
 ```
 
-Full mode runs the bounded AWS regression set, rebuilds all four services,
+Full mode runs the bounded AWS regression set, rebuilds all services,
 refreshes the systemd unit, reconciles the account, and performs the final
 audit. Quick mode rebuilds only the public or private pair. Private quick mode
 still creates the pause marker before activation, validates the exact execution
 commit, performs read-only account reconciliation, and retains the pause if
-anything fails.
+anything fails. Private deployment admission does not depend on market hours:
+the harness first confirms all BUY fences, quiesces the engine, records an exact
+terminal receipt for any in-flight cycle, applies the fresh `account_prepare`
+order history to local state, records exact holdings plus current-session
+broker/local pending identities with the lightweight control-state, compares
+that receipt after recreation and on rollback, and
+restores prior monitoring obligations behind the fences. Any missing or
+ambiguous identity keeps the deployment and rollback fail-closed.
 
 If the external key file is lost, restore the newest verified file from
 `$HOME/.config/kstock/backups/`, keep mode `600`, and run the verifier before

@@ -90,12 +90,21 @@ _ROUTE_ALIASES = {
         "order",
         "live",
         "cancel",
+        "aws",
+        "intraday",
+        "deploy",
+        "deployment",
+        "pending order",
         "\uc790\ub3d9\ub9e4\ub9e4",
         "\uc8fc\ubb38",
         "\ub9ac\uc2a4\ud06c",
         "\ube0c\ub85c\ucee4",
         "\uac8c\uc774\ud2b8\uc6e8\uc774",
         "\uc2e4\ud589",
+        "\uc7a5\uc911",
+        "\ubc30\ud3ec",
+        "\ubbf8\uccb4\uacb0",
+        "\uc0ac\uc774\ud2b8 \ub370\uc774\ud130",
     ),
     "automation-readiness-long-term-engine": (
         "longterm engine",
@@ -444,6 +453,8 @@ class WikiSeededCodeGraphRAG:
             score += 0.5 if route.key != "web-ui" else 0.0
         if rel_path.startswith("scripts/"):
             score += 0.8 if route.key == "automation-readiness-long-term-engine" else 0.0
+        if rel_path in route.likely_code_entries:
+            score += 1.0
         return score
 
     def _imports_for(self, rel_path: str) -> set[str]:
@@ -486,6 +497,13 @@ class WikiSeededCodeGraphRAG:
         anchor_paths: Iterable[str],
         top_k: int,
     ) -> tuple[str, ...]:
+        candidate_paths = tuple(candidate_paths)
+        candidate_path_set = set(candidate_paths)
+        seeded_support_files = tuple(
+            path
+            for path in self._route_files(route)
+            if path in candidate_path_set and not path.endswith("test_wiki_seeded_code_graph_rag.py")
+        )
         query_tokens = _keyword_tokens(query)
         anchor_tokens = set()
         anchor_stem_token_sets: list[set[str]] = []
@@ -526,7 +544,8 @@ class WikiSeededCodeGraphRAG:
             if score > 0:
                 scored.append((rel_path, score))
         scored.sort(key=lambda item: (-item[1], item[0]))
-        return tuple(path for path, _ in scored[:top_k])
+        ranked_paths = tuple(path for path, _ in scored)
+        return tuple(dict.fromkeys([*seeded_support_files, *ranked_paths]).keys())[:top_k]
 
 
 def _parse_project_map(path: Path) -> dict[str, RouteSpec]:

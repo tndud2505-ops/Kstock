@@ -34,6 +34,23 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
         self.assertIn("shared/models/recommendation.py", result.primary_code_files)
         self.assertIn("tests/test_trade_plan_logic.py", result.related_tests)
 
+    def test_strategy_contract_test_stays_seeded_for_preclose_and_breakout_queries(self) -> None:
+        for query in ("preclose entry rule adjustment", "breakout recommendation score adjustment"):
+            with self.subTest(query=query):
+                result = self.retriever.retrieve(query, top_k=8)
+
+                self.assertEqual(result.route_key, "recommendation-trade-plan-preclose-entry")
+                self.assertIn("tests/test_trade_plan_logic.py", result.related_tests)
+
+    def test_intraday_aws_deployment_query_routes_to_autotrade_operations(self) -> None:
+        result = self.retriever.retrieve(
+            "AWS 장중 최신 main 배포 엔진 미체결 사이트 데이터",
+            top_k=8,
+        )
+
+        self.assertEqual(result.route_key, "autotrade-execution-broker-risk")
+        self.assertIn("docs/strategy_memory/shortterm-autotrade-runtime-guide.md", result.docs_to_read)
+
     def test_public_longterm_ui_query_routes_to_shared_public_code(self) -> None:
         result = self.retriever.retrieve("public longterm industry explorer ui update", top_k=10)
 

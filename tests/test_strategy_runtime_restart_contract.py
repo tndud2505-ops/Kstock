@@ -176,9 +176,20 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
 
     def test_restart_verification_script_exists_and_supports_mock_gateway(self) -> None:
         script = ROOT / "scripts" / "verify_gateway_restart_preserves_session.ps1"
+        content = script.read_text(encoding="utf-8")
 
         self.assertTrue(script.exists())
-        self.assertIn("MockGateway", script.read_text(encoding="utf-8"))
+        self.assertIn("MockGateway", content)
+        self.assertIn("Assert-TransactionalRestartState", content)
+        self.assertIn("api_restart_requires_quiesced_engine", content)
+        self.assertIn("api_restart_requires_new_buy_pause", content)
+        self.assertIn("api_restart_requires_reconciled_pending_orders", content)
+        self.assertIn("api_restart_malformed_count", content)
+        self.assertIn("api_restart_requires_durable_buy_brake", content)
+        self.assertIn("api_restart_requires_ready_real_account", content)
+        self.assertNotIn('Name "live_open_orders_count"', content)
+        self.assertIn("[int]::TryParse", content)
+        self.assertNotIn("safe maintenance window", content)
 
     def test_session_guard_has_api_and_gateway_restart_modes(self) -> None:
         script = ROOT / "scripts" / "session_guard.ps1"

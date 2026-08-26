@@ -337,8 +337,8 @@ Keep gateway facts separate from strategy facts.
   `platform/api/kiwoom_session_gateway.py`,
   `domains/execution/kiwoom_gateway_client.py`, and gateway start/ensure
   scripts. It is code/test verified with fake clients and disconnected runtime
-  smoke-tested. Logged-in Gateway verification still requires an
-  operator-approved maintenance window.
+  smoke-tested. Logged-in Gateway verification requires an explicitly armed,
+  quiesced transactional handoff with reconciled pending/working orders.
 - Promote the useful parts of `account_bundle_cli.py` into a persistent
   `kiwoom_session_gateway.py` process. Initial scaffold is present; future work
   can harden login/connect/account-window actions.
@@ -361,8 +361,8 @@ Keep gateway facts separate from strategy facts.
   hidden behind stale cached `connected=true`. Disconnected runtime smoke
   testing confirmed API-only restart preserves the external Gateway process and
   session id; multi-review hardening blocks external read-only real start
-  before legacy account prepare/login fallback. Logged-in preservation is still
-  a manual maintenance-window gate.
+  before legacy account prepare/login fallback. Logged-in preservation remains
+  an explicit state-based transaction gate.
 - Replace direct live account/quote/auth probes in the API runtime with gateway
   calls.
 - API startup must become session-neutral: starting FastAPI must not open login
@@ -531,10 +531,16 @@ Recently added and verified:
 - Autonomous scheduled work must not run `prepare`, `safe-start`,
   `restart-server`, real scan, login/connect, live order, or live cancel unless
   the operator explicitly arms that phase.
-- Preferred restart/migration windows are after market close around 16:10-18:00
-  KST, or premarket maintenance around 07:30-08:20 KST.
-- Avoid 08:30-15:45 KST for restart/session work unless the operator confirms
-  no live session risk, no working orders, and rollback is ready.
+- Restart/migration admission is state-based, not time-of-day based. The
+  transaction must pause new BUYs, quiesce the strategy engine, reconcile the
+  current account from fresh prepare data, apply terminal broker history,
+  require a terminal receipt for any in-flight cycle, compare exact holdings
+  plus broker/local pending and working-order identities,
+  preserve rollback evidence, verify the restarted session, and resume only
+  the prior monitoring obligation.
+- Missing current-session identity, malformed quantities, ambiguous pending
+  intent, failed quiescence, or incomplete rollback evidence blocks the
+  transaction at every time of day.
 
 ## REST Operator Full Liquidation
 

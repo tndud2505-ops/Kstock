@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +13,28 @@ BUILD_SCRIPT = ROOT / "scripts" / "build_wiki_code_graph_index.py"
 
 
 class CodeGraphIndexTest(unittest.TestCase):
+    def test_build_code_graph_index_prunes_skipped_directories_before_inspection(self) -> None:
+        from common.code_graph_index import build_code_graph_index
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            project_root = Path(tmp_dir)
+            (project_root / "pkg").mkdir()
+            (project_root / "pkg" / "ok.py").write_text("VALUE = 1\n", encoding="utf-8")
+            (project_root / "node_modules").mkdir()
+            (project_root / "node_modules" / "broken.py").write_text("VALUE = 2\n", encoding="utf-8")
+            original_is_file = Path.is_file
+
+            def guarded_is_file(path: Path) -> bool:
+                if "node_modules" in path.parts:
+                    raise FileNotFoundError("simulated broken pnpm link")
+                return original_is_file(path)
+
+            with patch.object(Path, "is_file", guarded_is_file):
+                index = build_code_graph_index(project_root)
+
+            self.assertIn("pkg/ok.py", index["nodes"])
+            self.assertNotIn("node_modules/broken.py", index["nodes"])
+
     def test_build_code_graph_index_tracks_imports_and_calls(self) -> None:
         from common.code_graph_index import build_code_graph_index
 

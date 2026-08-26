@@ -1010,6 +1010,165 @@ class MorningPendingOrderReconcileContractTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "SUBMITTED")
         self.assertTrue(result[0]["reconciliation_ignored"])
 
+    def test_legacy_rest_submission_backfills_sealed_fields_from_exact_terminal_fill(self) -> None:
+        today_iso = _WEB_SHELL_SERVICE_MODULE._now_iso()[:10]
+        today_compact = today_iso.replace("-", "")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            order_store = OrderStore(Path(temp_dir) / "orders.json")
+            order_store.add(
+                {
+                    "action": "buy",
+                    "code": "A015890",
+                    "qty": 104,
+                    "status": "SUBMITTED",
+                    "broker_mode": "real",
+                    "fill_pending": True,
+                    "order_id": "0229344",
+                    "order_no": None,
+                    "account_no": None,
+                    "order_qty": None,
+                    "ts": f"{today_iso}T09:37:40+09:00",
+                    "reason": "rule_engine_buy",
+                }
+            )
+
+            result = order_store.apply_order_history(
+                [
+                    {
+                        "source": "ka10076",
+                        "account_no": "0000000000",
+                        "order_no": "229344",
+                        "code": "015890",
+                        "action": "BUY",
+                        "order_status": "FILLED",
+                        "order_qty": 104,
+                        "filled_qty_total": 104,
+                        "remaining_qty": 0,
+                        "order_date": today_compact,
+                    }
+                ]
+            )
+            stored = order_store.list_all()[0]
+            pending = order_store.list_pending(10)
+
+        self.assertNotIn("reconciliation_ignored", result[0])
+        self.assertEqual(pending, [])
+        self.assertEqual(stored["status"], "FILLED")
+        self.assertEqual(stored["normalized_status"], "FILLED")
+        self.assertFalse(stored["fill_pending"])
+        self.assertEqual(stored["account_no"], "0000000000")
+        self.assertEqual(stored["order_qty"], 104)
+        self.assertEqual(stored["order_id"], "0229344")
+        self.assertEqual(stored["order_no"], "229344")
+        self.assertEqual(stored["filled_qty"], 104)
+        self.assertEqual(stored["remaining_qty"], 0)
+        self.assertEqual(stored["reason"], "rule_engine_buy")
+        self.assertEqual(stored["terminal_reconciled_reason"], "ka10076_terminal_evidence")
+
+    def test_legacy_rest_submission_repair_requires_complete_exact_fill_identity(self) -> None:
+        today_iso = _WEB_SHELL_SERVICE_MODULE._now_iso()[:10]
+        today_compact = today_iso.replace("-", "")
+        valid_evidence = {
+            "source": "ka10076",
+            "account_no": "0000000000",
+            "order_no": "0229344",
+            "code": "015890",
+            "action": "BUY",
+            "order_status": "FILLED",
+            "order_qty": 104,
+            "filled_qty_total": 104,
+            "remaining_qty": 0,
+            "order_date": today_compact,
+        }
+        cases = (
+            ("missing_account", {}, {"account_no": ""}),
+            ("wrong_session", {}, {"order_date": "19990101"}),
+            ("wrong_code", {}, {"code": "005930"}),
+            ("wrong_side", {}, {"action": "SELL"}),
+            ("wrong_quantity", {}, {"order_qty": 105, "filled_qty_total": 105}),
+            ("partial_fill", {}, {"filled_qty_total": 103, "remaining_qty": 1}),
+            ("non_fill_terminal", {}, {"order_status": "REJECTED", "filled_qty_total": 0}),
+            ("wrong_order_number", {}, {"order_no": "9999999"}),
+            ("nonnumeric_local_order_id", {"order_id": "request-0229344"}, {}),
+            (
+                "conflicting_local_order_identifiers",
+                {"order_no": "0229344", "order_id": "9999999"},
+                {},
+            ),
+            ("conflicting_local_account", {"account_no": "1111111111"}, {}),
+            ("conflicting_local_order_qty", {"order_qty": 103}, {}),
+        )
+        for label, local_patch, evidence_patch in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temp_dir:
+                order_store = OrderStore(Path(temp_dir) / "orders.json")
+                local = {
+                    "action": "BUY",
+                    "code": "015890",
+                    "qty": 104,
+                    "status": "SUBMITTED",
+                    "broker_mode": "real",
+                    "fill_pending": True,
+                    "order_id": "0229344",
+                    "order_no": None,
+                    "account_no": None,
+                    "order_qty": None,
+                    "ts": f"{today_iso}T09:37:40+09:00",
+                }
+                local.update(local_patch)
+                order_store.add(local)
+                before = order_store.list_all()
+                evidence = dict(valid_evidence, **evidence_patch)
+
+                result = order_store.apply_order_history([evidence])
+
+                self.assertEqual(order_store.list_all(), before)
+                self.assertEqual(len(order_store.list_pending(10)), 1)
+                self.assertTrue(result[0]["reconciliation_ignored"])
+
+    def test_legacy_rest_submission_repair_rejects_ambiguous_local_order_claim(self) -> None:
+        today_iso = _WEB_SHELL_SERVICE_MODULE._now_iso()[:10]
+        today_compact = today_iso.replace("-", "")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            order_store = OrderStore(Path(temp_dir) / "orders.json")
+            for second in (40, 41):
+                order_store.add(
+                    {
+                        "action": "BUY",
+                        "code": "015890",
+                        "qty": 104,
+                        "status": "SUBMITTED",
+                        "broker_mode": "real",
+                        "fill_pending": True,
+                        "order_id": "0229344",
+                        "order_no": None,
+                        "account_no": None,
+                        "order_qty": None,
+                        "ts": f"{today_iso}T09:37:{second}+09:00",
+                    }
+                )
+            before = order_store.list_all()
+
+            result = order_store.apply_order_history(
+                [
+                    {
+                        "source": "ka10076",
+                        "account_no": "0000000000",
+                        "order_no": "0229344",
+                        "code": "015890",
+                        "action": "BUY",
+                        "order_status": "FILLED",
+                        "order_qty": 104,
+                        "filled_qty_total": 104,
+                        "remaining_qty": 0,
+                        "order_date": today_compact,
+                    }
+                ]
+            )
+
+            self.assertEqual(order_store.list_all(), before)
+            self.assertEqual(len(order_store.list_pending(10)), 2)
+            self.assertTrue(result[0]["reconciliation_ignored"])
+
     def test_filled_chejan_quantity_survives_late_terminal_event(self) -> None:
         event_at = _WEB_SHELL_SERVICE_MODULE._now_iso()
         with tempfile.TemporaryDirectory() as temp_dir:

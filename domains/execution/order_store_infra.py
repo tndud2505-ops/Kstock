@@ -408,6 +408,179 @@ class OrderStore:
                 matches.append(index)
         return matches[0] if len(matches) == 1 else None
 
+    def _backfill_legacy_terminal_fill_identity(
+        self,
+        payload: dict[str, Any],
+    ) -> bool:
+        """Seal one legacy pending row from exact current-session fill evidence.
+
+        Older REST submission rows stored the broker order number in ``order_id``
+        but omitted ``account_no`` and ``order_qty``.  Those omissions prevent the
+        normal strict reconciliation path from matching the row.  Recover only
+        those two fields, and only when one current-session broker-history row
+        proves a complete fill and exactly one local order-number claim exists.
+        The existing strict ``upsert_live_order`` path still owns the terminal
+        transition after this compatibility repair.
+        """
+
+        status = _canonical_status_hint(
+            payload.get("order_status")
+            or payload.get("normalized_status")
+            or payload.get("status")
+        )
+        if status != "FILLED":
+            return False
+
+        order_qty_valid, order_qty = _strict_broker_quantity(
+            payload.get("order_qty"),
+            missing_value=None,
+        )
+        filled_qty_valid, filled_qty = _strict_broker_quantity(
+            payload.get("filled_qty_total"),
+            missing_value=None,
+        )
+        remaining_qty_valid, remaining_qty = _strict_broker_quantity(
+            payload.get("remaining_qty"),
+            missing_value=None,
+        )
+        if not (
+            order_qty_valid
+            and filled_qty_valid
+            and remaining_qty_valid
+            and order_qty is not None
+            and order_qty > 0
+            and filled_qty == order_qty
+            and remaining_qty == 0
+        ):
+            return False
+
+        account_no = str(payload.get("account_no") or "").strip()
+        session_date = self._session_date(payload)
+        code = self._normalize_code(payload.get("code"))
+        action = self._normalize_action(payload.get("action"))
+        order_no_text = str(payload.get("order_no") or "").strip()
+        if not (
+            account_no
+            and session_date == datetime.now(_KST).date().isoformat()
+            and code
+            and action in {"BUY", "SELL"}
+            and order_no_text.isdigit()
+            and int(order_no_text) > 0
+        ):
+            return False
+        order_no = int(order_no_text)
+
+        db = self._load()
+        rows = db.setdefault("orders", [])
+
+        def numeric_identifier_claims(row: dict[str, Any]) -> tuple[int, ...]:
+            values = [
+                str(row.get(key) or "").strip()
+                for key in ("order_no", "order_id")
+                if str(row.get(key) or "").strip()
+            ]
+            return tuple(
+                int(value)
+                for value in values
+                if value.isdigit() and int(value) > 0
+            )
+
+        def sealed_numeric_identifier(row: dict[str, Any]) -> int | None:
+            values = [
+                str(row.get(key) or "").strip()
+                for key in ("order_no", "order_id")
+                if str(row.get(key) or "").strip()
+            ]
+            claims = numeric_identifier_claims(row)
+            if not values or len(claims) != len(values) or len(set(claims)) != 1:
+                return None
+            return claims[0]
+
+        identifier_claims = [
+            index
+            for index, row in enumerate(rows)
+            if isinstance(row, dict)
+            and self._session_date(row) == session_date
+            and order_no in numeric_identifier_claims(row)
+        ]
+        if len(identifier_claims) != 1:
+            return False
+
+        index = identifier_claims[0]
+        row = rows[index]
+        local_status = _canonical_status_hint(
+            row.get("normalized_status") or row.get("status")
+        )
+        local_account_no = str(row.get("account_no") or "").strip()
+        if not (
+            str(row.get("broker_mode") or "").strip().lower() == "real"
+            and local_status == "SUBMITTED"
+            and bool(row.get("fill_pending"))
+            and sealed_numeric_identifier(row) == order_no
+            and self._normalize_code(row.get("code")) == code
+            and self._normalize_action(row.get("action")) == action
+            and (not local_account_no or local_account_no == account_no)
+        ):
+            return False
+
+        local_quantities: list[int] = []
+        for key in ("qty", "order_qty"):
+            raw_value = row.get(key)
+            if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
+                continue
+            valid, value = _strict_broker_quantity(raw_value, missing_value=None)
+            if not valid or value is None or value <= 0:
+                return False
+            local_quantities.append(value)
+        if not local_quantities or any(value != order_qty for value in local_quantities):
+            return False
+
+        existing_filled_valid, existing_filled = _strict_broker_quantity(
+            row.get("filled_qty"),
+            missing_value=0,
+        )
+        existing_remaining_valid, existing_remaining = _strict_broker_quantity(
+            row.get("remaining_qty"),
+            missing_value=None,
+        )
+        if not (
+            existing_filled_valid
+            and existing_remaining_valid
+            and existing_filled is not None
+            and existing_filled <= order_qty
+            and (
+                existing_remaining is None
+                or (
+                    existing_remaining <= order_qty
+                    and existing_filled + existing_remaining <= order_qty
+                )
+            )
+        ):
+            return False
+
+        account_missing = not local_account_no
+        order_qty_missing = row.get("order_qty") is None or (
+            isinstance(row.get("order_qty"), str)
+            and not str(row.get("order_qty") or "").strip()
+        )
+        if not account_missing and not order_qty_missing:
+            return False
+
+        patched = dict(row)
+        if account_missing:
+            patched["account_no"] = account_no
+        if order_qty_missing:
+            patched["order_qty"] = order_qty
+
+        simulated_rows = list(rows)
+        simulated_rows[index] = patched
+        if self._find_live_upsert_index(simulated_rows, payload) != index:
+            return False
+
+        rows[index] = patched
+        self._save(db)
+        return True
+
     def add(self, payload: dict[str, Any]) -> None:
         db = self._load()
         item = dict(payload)
@@ -804,6 +977,7 @@ class OrderStore:
             payload = dict(raw)
             evidence_source = str(payload.get("source") or "order_history").strip()
             payload.setdefault("source", evidence_source)
+            self._backfill_legacy_terminal_fill_identity(payload)
             updated.append(
                 self.upsert_live_order(
                     payload,

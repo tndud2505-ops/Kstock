@@ -313,6 +313,13 @@ rollback_succeeded=0
 activation_trading_container_id=""
 activation_scheduler_container_id=""
 activation_guard_armed=0
+handoff_engine_state_path=""
+handoff_pre_control_path=""
+handoff_post_control_path=""
+handoff_pre_receipt_path=""
+handoff_post_receipt_path=""
+handoff_rollback_control_path=""
+handoff_rollback_receipt_path=""
 sealed_build_root=""
 sealed_build_context=""
 sealed_archive_path=""
@@ -1340,6 +1347,583 @@ raise SystemExit("staged activation could not confirm a stopped engine")
 PY
 }
 
+capture_private_handoff_control_state() {
+  local trading_container_id="$1" output_path="$2" temporary_path
+  temporary_path="${output_path}.tmp.$$"
+  if ! docker exec -i "$trading_container_id" python - <<'PY' >"$temporary_path"
+import json
+import urllib.request
+
+with urllib.request.urlopen(
+    "http://127.0.0.1:8200/api/autotrade/control-state", timeout=15
+) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+state = envelope.get("data", envelope) if isinstance(envelope, dict) else None
+if not isinstance(state, dict):
+    raise SystemExit("autotrade control-state is malformed")
+print(json.dumps(state, ensure_ascii=True, sort_keys=True))
+PY
+  then
+    rm -f -- "$temporary_path"
+    return 1
+  fi
+  chmod 600 "$temporary_path" || { rm -f -- "$temporary_path"; return 1; }
+  mv -f -- "$temporary_path" "$output_path"
+}
+
+quiesce_private_runtime_for_handoff() {
+  local trading_container_id="$1"
+  [[ -e "$durable_buy_brake_path" && -e "$pause_path" ]] || return 1
+  capture_private_handoff_control_state "$trading_container_id" "$handoff_pre_control_path"
+  python3 - "$handoff_pre_control_path" "$handoff_engine_state_path" <<'PY'
+import json
+import math
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+
+def strict_count(value, label):
+    if isinstance(value, bool):
+        raise SystemExit(f"{label} is malformed")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{label} is malformed")
+    if not math.isfinite(number) or number < 0 or not number.is_integer():
+        raise SystemExit(f"{label} is malformed")
+    return int(number)
+
+
+state = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("transactional handoff requires the API BUY pause")
+engine_state = str(state.get("engine_state") or "").upper()
+in_progress_states = {
+    "INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY"
+}
+payload = {
+    "was_active": state.get("is_engine_active") is True,
+    "mode": str(state.get("mode") or "").lower(),
+    "engine_state": engine_state,
+    "cycle_in_flight": engine_state in in_progress_states,
+    "baseline_last_cycle_at": str(state.get("last_cycle_at") or "").strip(),
+    "positions": strict_count(state.get("live_positions_count"), "live positions count"),
+    "pending_orders": strict_count(state.get("pending_orders_count"), "pending orders count"),
+    "working_orders": strict_count(state.get("working_live_orders_count"), "working orders count"),
+}
+path = Path(sys.argv[2])
+descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+temporary = Path(temporary_name)
+try:
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(payload, handle, ensure_ascii=True, sort_keys=True)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+finally:
+    temporary.unlink(missing_ok=True)
+PY
+  stop_current_autotrade_engine "$trading_container_id"
+  docker exec -i "$trading_container_id" python - \
+    "$(python3 -c 'import json,sys; print("1" if json.load(open(sys.argv[1], encoding="utf-8"))["cycle_in_flight"] else "0")' "$handoff_engine_state_path")" \
+    "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["baseline_last_cycle_at"])' "$handoff_engine_state_path")" <<'PY'
+from datetime import datetime
+import json
+import sys
+import time
+import urllib.request
+
+cycle_in_flight = sys.argv[1] == "1"
+baseline_raw = sys.argv[2].strip()
+baseline_last_cycle_at = (
+    datetime.fromisoformat(baseline_raw.replace("Z", "+00:00")) if baseline_raw else None
+)
+deadline = time.monotonic() + 180
+while time.monotonic() < deadline:
+    with urllib.request.urlopen(
+        "http://127.0.0.1:8200/api/autotrade/control-state", timeout=15
+    ) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+    if state.get("new_buys_paused") is not True:
+        raise SystemExit("transactional handoff lost the API BUY pause while quiescing")
+    stopped = (
+        state.get("is_engine_active") is False
+        and str(state.get("engine_state") or "").upper() == "STOPPED"
+        and state.get("cycle_stalled") is not True
+    )
+    drained = not cycle_in_flight
+    if cycle_in_flight:
+        raw_last_cycle = str(state.get("last_cycle_at") or "").strip()
+        if raw_last_cycle:
+            last_cycle_at = datetime.fromisoformat(raw_last_cycle.replace("Z", "+00:00"))
+            drained = (
+                (baseline_last_cycle_at is None or last_cycle_at > baseline_last_cycle_at)
+                and str(state.get("last_cycle_status") or "").upper() in {"STOPPED", "OK"}
+            )
+    if stopped and drained:
+        print(json.dumps({"engine_state": "STOPPED", "cycle_drained": True}))
+        raise SystemExit(0)
+    time.sleep(2)
+raise SystemExit("transactional handoff did not reach STOPPED with a terminal cycle receipt")
+PY
+  capture_private_handoff_control_state "$trading_container_id" "$handoff_pre_control_path"
+}
+
+reconcile_private_handoff_order_store() {
+  local report_path="$1"
+  python3 - "$report_path" "$PROJECT_ROOT/cache/orders.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from domains.execution.order_store_infra import OrderStore
+
+report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+checks = {
+    str(row.get("name") or ""): row
+    for row in report.get("endpoint_checks", [])
+    if isinstance(row, dict)
+}
+prepare_check = checks.get("account_prepare") or {}
+prepare = prepare_check.get("data") if isinstance(prepare_check.get("data"), dict) else {}
+history = prepare.get("order_history")
+if prepare_check.get("ok") is not True or not isinstance(history, list):
+    raise SystemExit("order-store reconcile requires fresh account_prepare order history")
+OrderStore(sys.argv[2]).apply_order_history(history)
+print(f"private_handoff_order_history_applied={len(history)}")
+PY
+}
+
+capture_private_handoff_receipt() {
+  local phase="$1" report_path="$2" control_path="$3" output_path="$4"
+  [[ -e "$durable_buy_brake_path" && -e "$pause_path" ]] || return 1
+  python3 - "$phase" "$report_path" "$control_path" "$PROJECT_ROOT/cache/orders.json" \
+    "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" \
+    "$PROJECT_ROOT/kiwoom.rest.execution.env" "$output_path" <<'PY'
+import hashlib
+import json
+import math
+import os
+import sqlite3
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from domains.execution.order_store_infra import OrderStore
+
+phase, report_name, control_name, orders_name, journal_name, env_name, output_name = sys.argv[1:]
+KST = timezone(timedelta(hours=9))
+session_date = datetime.now(KST).date().isoformat()
+
+
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def strict_count(value, label):
+    if isinstance(value, bool):
+        raise SystemExit(f"{label} is malformed")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{label} is malformed")
+    if not math.isfinite(number) or number < 0 or not number.is_integer():
+        raise SystemExit(f"{label} is malformed")
+    return int(number)
+
+
+def canonical_order_no(value):
+    text = str(value or "").strip()
+    if not text or not text.isdigit() or int(text) <= 0:
+        return ""
+    return str(int(text))
+
+
+def optional_order_no(value):
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    normalized = canonical_order_no(text)
+    if not normalized:
+        raise SystemExit("original broker order number is malformed")
+    return normalized
+
+
+def row_date(row):
+    for key in ("ts", "created_at", "submitted_at", "updated_at"):
+        raw = str(row.get(key) or "").strip()
+        if len(raw) >= 10:
+            return raw[:10]
+    return ""
+
+
+def normalize_code(value):
+    text = str(value or "").strip().upper()
+    if text.startswith("A"):
+        text = text[1:]
+    return text[-6:] if len(text) >= 6 else text
+
+
+def normalize_side(value):
+    text = str(value or "").strip().upper()
+    if "BUY" in text or "매수" in text:
+        return "BUY"
+    if "SELL" in text or "매도" in text:
+        return "SELL"
+    return text
+
+
+report = load_json(report_name)
+checks = {
+    str(row.get("name") or ""): row
+    for row in report.get("endpoint_checks", [])
+    if isinstance(row, dict)
+}
+auth_check = checks.get("account_auth_status") or {}
+prepare_check = checks.get("account_prepare") or {}
+auth = auth_check.get("data") if isinstance(auth_check.get("data"), dict) else {}
+prepare = prepare_check.get("data") if isinstance(prepare_check.get("data"), dict) else {}
+state = load_json(control_name)
+if auth_check.get("ok") is not True or prepare_check.get("ok") is not True:
+    raise SystemExit("handoff receipt requires fresh account_prepare and account auth")
+if not (
+    auth.get("connected") is True
+    and str(auth.get("server_mode") or "").lower() == "real"
+    and str(auth.get("auth_status") or "").lower() == "ready"
+):
+    raise SystemExit("handoff receipt requires a ready real account session")
+if not str(auth.get("resolved_account_no") or "").strip():
+    raise SystemExit("handoff receipt is missing the resolved account identity")
+if not (
+    state.get("is_engine_active") is False
+    and str(state.get("engine_state") or "").upper() == "STOPPED"
+    and state.get("cycle_stalled") is not True
+    and state.get("new_buys_paused") is True
+):
+    raise SystemExit("handoff receipt requires a quiesced engine behind the API BUY pause")
+
+configured_account = ""
+for raw_line in Path(env_name).read_text(encoding="utf-8").splitlines():
+    key, separator, value = raw_line.partition("=")
+    if separator and key.strip() == "KIWOOM_REST_TRADING_ACCOUNT_NO":
+        configured_account = value.strip().strip('"').strip("'")
+        break
+if not configured_account:
+    raise SystemExit("handoff receipt is missing the configured account identity")
+resolved_account = str(auth.get("resolved_account_no") or "").strip()
+resolved_digits = "".join(character for character in resolved_account if character.isdigit())
+if resolved_account.isdigit() and resolved_account != configured_account:
+    raise SystemExit("resolved account differs from the configured account identity")
+if "*" in resolved_account and (
+    not resolved_digits or not configured_account.endswith(resolved_digits)
+):
+    raise SystemExit("masked resolved account differs from the configured account identity")
+if not resolved_account.isdigit() and "*" not in resolved_account:
+    raise SystemExit("resolved account identity is malformed")
+account_fingerprint = hashlib.sha256(configured_account.encode("utf-8")).hexdigest()
+
+broker_rows = prepare.get("open_orders")
+order_history = prepare.get("order_history")
+holdings_rows = prepare.get("holdings")
+if not isinstance(broker_rows, list):
+    raise SystemExit("fresh account_prepare broker open-order snapshot is missing")
+if not isinstance(order_history, list):
+    raise SystemExit("fresh account_prepare broker order history is missing")
+if not isinstance(holdings_rows, list):
+    raise SystemExit("fresh account_prepare holdings snapshot is missing")
+
+# The broker history is current-session terminal evidence. Apply it with the
+# canonical OrderStore transition rules before inspecting local pending rows so
+# a filled order cannot survive the handoff only because its old cache row was
+# still SUBMITTED/fill_pending.
+order_store = OrderStore(orders_name)
+order_store.apply_order_history(order_history)
+orders_payload = load_json(orders_name) if Path(orders_name).is_file() else {"orders": []}
+rows = orders_payload.get("orders")
+if not isinstance(rows, list):
+    raise SystemExit("local order store is malformed")
+working_statuses = {"SUBMITTED", "PARTIAL", "ACCEPTED"}
+ambiguous_statuses = {"RESERVED", "SUBMITTING", "RECONCILIATION_REQUIRED"}
+working = []
+for row in rows:
+    if not isinstance(row, dict):
+        raise SystemExit("local order row is malformed")
+    if str(row.get("broker_mode") or row.get("mode") or "").lower() != "real":
+        continue
+    status = str(row.get("normalized_status") or row.get("status") or "").upper()
+    if status in ambiguous_statuses:
+        raise SystemExit(f"ambiguous local pending order blocks handoff: {status}")
+    if status not in working_statuses and row.get("fill_pending") is not True:
+        continue
+    if row_date(row) != session_date:
+        raise SystemExit("working order is not from the current KST session")
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    order_no = canonical_order_no(
+        row.get("order_no")
+        or row.get("broker_order_no")
+        or row.get("order_id")
+        or metadata.get("order_id")
+    )
+    if not order_no:
+        raise SystemExit("working order is missing an exact broker order number")
+    remaining = strict_count(row.get("remaining_qty"), "working order remaining quantity")
+    if remaining <= 0:
+        raise SystemExit("working order has malformed remaining quantity")
+    code = normalize_code(row.get("code"))
+    side = normalize_side(row.get("action") or row.get("side"))
+    if len(code) != 6 or not code.isdigit() or side not in {"BUY", "SELL"}:
+        raise SystemExit("working order identity is incomplete")
+    order_qty = strict_count(row.get("order_qty", row.get("qty")), "working order quantity")
+    if order_qty <= 0 or remaining > order_qty:
+        raise SystemExit("working order quantity is malformed")
+    submitted_price = strict_count(
+        row.get("submitted_price", row.get("order_price", row.get("price"))),
+        "working order submitted price",
+    )
+    order_type = "MARKET" if submitted_price == 0 else "LIMIT"
+    working.append(
+        {
+            "order_no": order_no,
+            "original_order_no": optional_order_no(row.get("original_order_no")),
+            "code": code,
+            "side": side,
+            "order_qty": order_qty,
+            "remaining_qty": remaining,
+            "submitted_price": submitted_price,
+            "order_type": order_type,
+        }
+    )
+working.sort(key=lambda row: (row["order_no"], row["code"], row["side"]))
+if len({row["order_no"] for row in working}) != len(working):
+    raise SystemExit("working broker order number is reused in the current session")
+
+broker_working = []
+for row in broker_rows:
+    if not isinstance(row, dict):
+        raise SystemExit("broker open-order row is malformed")
+    raw_remaining = next(
+        (
+            row.get(key)
+            for key in ("remaining_qty", "unfilled_qty", "qty_remaining")
+            if row.get(key) is not None and str(row.get(key)).strip()
+        ),
+        None,
+    )
+    remaining = strict_count(raw_remaining, "broker working order remaining quantity")
+    if remaining == 0:
+        continue
+    order_no = canonical_order_no(row.get("order_no") or row.get("broker_order_no"))
+    if not order_no:
+        raise SystemExit("broker working order is missing an exact order number")
+    code = normalize_code(row.get("code"))
+    side = normalize_side(row.get("action") or row.get("side"))
+    if len(code) != 6 or not code.isdigit() or side not in {"BUY", "SELL"}:
+        raise SystemExit("broker working order identity is incomplete")
+    order_qty = strict_count(row.get("order_qty"), "broker working order quantity")
+    if order_qty <= 0 or remaining > order_qty:
+        raise SystemExit("broker working order quantity is malformed")
+    submitted_price = strict_count(
+        row.get("submitted_price", row.get("order_price", row.get("price"))),
+        "broker working order submitted price",
+    )
+    order_type = "MARKET" if submitted_price == 0 else "LIMIT"
+    broker_working.append(
+        {
+            "order_no": order_no,
+            "original_order_no": optional_order_no(
+                row.get("original_order_no") or row.get("orig_order_no")
+            ),
+            "code": code,
+            "side": side,
+            "order_qty": order_qty,
+            "remaining_qty": remaining,
+            "submitted_price": submitted_price,
+            "order_type": order_type,
+        }
+    )
+broker_working.sort(key=lambda row: (row["order_no"], row["code"], row["side"]))
+if broker_working != working:
+    raise SystemExit("broker working orders differ from exact local pending identities")
+
+journal_path = Path(journal_name)
+if not journal_path.is_file():
+    raise SystemExit("REST order journal is missing")
+connection = sqlite3.connect(f"{journal_path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+connection.row_factory = sqlite3.Row
+try:
+    reserved = connection.execute(
+        "SELECT idempotency_key FROM rest_pilot_order_intents WHERE status = 'RESERVED' LIMIT 1"
+    ).fetchone()
+    if reserved is not None:
+        raise SystemExit("unresolved REST order reservation blocks handoff")
+    submitted_rows = connection.execute(
+        """
+        SELECT broker_order_no, original_order_no, code, side, created_at
+        FROM rest_pilot_order_intents
+        WHERE status = 'SUBMITTED' AND side IN ('buy', 'sell')
+        """
+    ).fetchall()
+    journal_count, journal_updated_at = connection.execute(
+        "SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM rest_pilot_order_intents"
+    ).fetchone()
+finally:
+    connection.close()
+submitted = {}
+for row in submitted_rows:
+    if str(row["created_at"] or "")[:10] != session_date:
+        continue
+    order_no = canonical_order_no(row["broker_order_no"])
+    identity = (
+        normalize_code(row["code"]),
+        normalize_side(row["side"]),
+        optional_order_no(row["original_order_no"]),
+    )
+    if not order_no or identity[1] not in {"BUY", "SELL"}:
+        raise SystemExit("submitted REST order identity is malformed")
+    if order_no in submitted and submitted[order_no] != identity:
+        raise SystemExit("broker order number is reused by conflicting journal identities")
+    submitted[order_no] = identity
+for row in working:
+    if submitted.get(row["order_no"]) != (
+        row["code"],
+        row["side"],
+        row["original_order_no"],
+    ):
+        raise SystemExit("working order has no exact current-session REST journal identity")
+
+working_count = strict_count(
+    state.get("working_live_orders_count"), "broker-synced working-order count"
+)
+pending_count = strict_count(state.get("pending_orders_count"), "local pending-order count")
+if working_count != len(broker_working):
+    raise SystemExit("working-order count disagrees with broker-synced state")
+if pending_count != len(working):
+    raise SystemExit("local pending-order count disagrees with exact working identities")
+holdings = []
+for row in holdings_rows:
+    if not isinstance(row, dict):
+        raise SystemExit("broker holding row is malformed")
+    code = normalize_code(row.get("code"))
+    qty = strict_count(row.get("qty"), "broker holding quantity")
+    sellable_qty = strict_count(row.get("sellable_qty"), "broker holding sellable quantity")
+    if len(code) != 6 or not code.isdigit() or qty <= 0 or sellable_qty > qty:
+        raise SystemExit("broker holding identity is malformed")
+    holdings.append({"code": code, "qty": qty, "sellable_qty": sellable_qty})
+holdings.sort(key=lambda row: row["code"])
+if len({row["code"] for row in holdings}) != len(holdings):
+    raise SystemExit("broker holdings contain duplicate code identities")
+holdings_count = strict_count(state.get("live_positions_count"), "live holdings count")
+if holdings_count != len(holdings):
+    raise SystemExit("live holding count disagrees with account_prepare holdings")
+receipt = {
+    "schema": "kstock.private-handoff.v1",
+    "phase": phase,
+    "session_date": session_date,
+    "account_fingerprint": account_fingerprint,
+    "holdings_count": holdings_count,
+    "holdings": holdings,
+    "working_orders": broker_working,
+    "local_pending": working,
+    "journal_count": int(journal_count),
+    "journal_updated_at": str(journal_updated_at or ""),
+}
+output = Path(output_name)
+descriptor, temporary_name = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
+temporary = Path(temporary_name)
+try:
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(receipt, handle, ensure_ascii=True, sort_keys=True)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, output)
+finally:
+    temporary.unlink(missing_ok=True)
+PY
+}
+
+compare_private_handoff_receipts() {
+  local before_path="${1:-$handoff_pre_receipt_path}"
+  local after_path="${2:-$handoff_post_receipt_path}"
+  python3 - "$before_path" "$after_path" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+before = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+after = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+for field in (
+    "account_fingerprint",
+    "session_date",
+    "holdings_count",
+    "holdings",
+    "working_orders",
+    "local_pending",
+    "journal_count",
+    "journal_updated_at",
+):
+    if before.get(field) != after.get(field):
+        raise SystemExit(f"private handoff receipt mismatch: {field}")
+print("private_handoff_receipts=matched")
+PY
+}
+
+private_handoff_requires_monitoring() {
+  python3 - "$handoff_engine_state_path" "$handoff_post_receipt_path" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+engine = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+receipt_path = Path(sys.argv[2])
+receipt = json.loads(receipt_path.read_text(encoding="utf-8")) if receipt_path.is_file() else {}
+required = bool(
+    engine.get("was_active") is True
+    or int(engine.get("positions") or 0) > 0
+    or int(engine.get("working_orders") or 0) > 0
+    or int(engine.get("pending_orders") or 0) > 0
+    or int(receipt.get("holdings_count") or 0) > 0
+    or len(receipt.get("working_orders") or []) > 0
+)
+print("required" if required else "not_required")
+PY
+}
+
+restore_guarded_monitoring_after_handoff_failure() {
+  local scheduler_id="" scheduler_was_running=0 release_result start_status=0 requirement=""
+  requirement="$(private_handoff_requires_monitoring)" || return 1
+  [[ "$requirement" == "required" ]] || {
+    [[ "$requirement" == "not_required" ]] || return 1
+    return 0
+  }
+  [[ -e "$durable_buy_brake_path" ]] || return 1
+  scheduler_id="$(docker compose ps -q trading-scheduler)"
+  if [[ -n "$scheduler_id" \
+    && "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" == "true" ]]; then
+    docker stop --time 30 "$scheduler_id" >/dev/null || return 1
+    scheduler_was_running=1
+  fi
+  release_result="$(release_transient_deploy_pause)"
+  if [[ "$release_result" != "scheduler_pause=deploy-released" ]]; then
+    [[ "$scheduler_was_running" -eq 0 ]] || docker start "$scheduler_id" >/dev/null || true
+    return 1
+  fi
+  if ! ensure_guarded_position_monitoring; then
+    start_status=1
+  fi
+  claim_transient_deploy_pause || start_status=1
+  transient_pause_owned_by_deploy || start_status=1
+  if [[ "$scheduler_was_running" -eq 1 ]]; then
+    docker start "$scheduler_id" >/dev/null || start_status=1
+  fi
+  return "$start_status"
+}
+
 verify_current_guarded_engine_for_release() {
   local trading_container_id="$1"
   [[ -e "$pause_path" \
@@ -2317,6 +2901,27 @@ rollback_private_runtime() {
       rollback_failures+=("verify_image_mismatch:$service")
     fi
   done
+  if [[ "$stage_only" -eq 0 && -f "$handoff_engine_state_path" ]]; then
+    rollback_trading_container_id="$(compose_service_container_id trading-api 2>/dev/null || true)"
+    if [[ -z "$rollback_trading_container_id" ]]; then
+      rollback_failures+=("rollback_exact_reconcile_container")
+    elif ! reconcile_private_handoff_order_store \
+        "$backup_path/rollback-account-prepare.log" >>"$LOG_PATH" 2>&1 \
+      || ! capture_private_handoff_control_state "$rollback_trading_container_id" \
+        "$handoff_rollback_control_path" >>"$LOG_PATH" 2>&1 \
+      || ! capture_private_handoff_receipt rollback \
+        "$backup_path/rollback-account-prepare.log" \
+        "$handoff_rollback_control_path" "$handoff_rollback_receipt_path" \
+        >>"$LOG_PATH" 2>&1 \
+      || ! compare_private_handoff_receipts "$handoff_pre_receipt_path" \
+        "$handoff_rollback_receipt_path" >>"$LOG_PATH" 2>&1; then
+      rollback_failures+=("rollback_exact_reconcile")
+    fi
+    if [[ "${#rollback_failures[@]}" -eq 0 ]] \
+      && ! restore_guarded_monitoring_after_handoff_failure; then
+      rollback_failures+=("restore_guarded_monitoring")
+    fi
+  fi
   failed_steps="$(IFS=,; echo "${rollback_failures[*]}")"
   if [[ "${#rollback_failures[@]}" -ne 0 ]]; then
     if ! persist_rollback_retry_marker \
@@ -2560,6 +3165,13 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   prune_old_deploy_backups "$backup_root" >>"$LOG_PATH" 2>&1
   backup_path="$backup_root/deploy-${STAMP}"
   install -d -m 700 "$backup_path"
+  handoff_engine_state_path="$backup_path/private-handoff-engine.json"
+  handoff_pre_control_path="$backup_path/private-handoff-pre-control.json"
+  handoff_post_control_path="$backup_path/private-handoff-post-control.json"
+  handoff_pre_receipt_path="$backup_path/private-handoff-pre.json"
+  handoff_post_receipt_path="$backup_path/private-handoff-post.json"
+  handoff_rollback_control_path="$backup_path/private-handoff-rollback-control.json"
+  handoff_rollback_receipt_path="$backup_path/private-handoff-rollback.json"
   git bundle create "$backup_path/source.bundle" HEAD >>"$LOG_PATH" 2>&1
   install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$backup_path/kiwoom.rest.execution.env"
   for config_path in "$authority_env_path" "$PROJECT_ROOT/linux_autotrade.env"; do
@@ -2612,6 +3224,24 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     engage_file_brake "$durable_buy_brake_path"
     set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=1
+    handoff_trading_container_id="$(compose_service_container_id trading-api)"
+    quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
+      >>"$LOG_PATH" 2>&1
+    pre_handoff_prepare_log="$backup_path/private-handoff-pre-prepare.json"
+    docker exec -i "$handoff_trading_container_id" \
+      python scripts/today_real_trade_check.py \
+      --base-url http://127.0.0.1:8200 --timeout 60 --json \
+      >"$pre_handoff_prepare_log" 2>&1 || true
+    if ! account_prepare_report_ready "$pre_handoff_prepare_log"; then
+      echo "deploy=failed phase=pre-handoff-account-reconcile log=$pre_handoff_prepare_log" >&2
+      exit 1
+    fi
+    reconcile_private_handoff_order_store "$pre_handoff_prepare_log" \
+      >>"$LOG_PATH" 2>&1
+    capture_private_handoff_control_state "$handoff_trading_container_id" \
+      "$handoff_pre_control_path"
+    capture_private_handoff_receipt pre "$pre_handoff_prepare_log" \
+      "$handoff_pre_control_path" "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1
   fi
 
   if [[ -f "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" ]]; then
@@ -2654,6 +3284,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     echo "deploy=failed phase=activate-trading-api log=$LOG_PATH" >&2
     exit 1
   fi
+  activation_trading_container_id="$(compose_service_container_id trading-api)"
   set_current_new_buys_pause true aws_deploy_postactivate \
     >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=1
@@ -2667,15 +3298,19 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
       exit 1
     fi
+    reconcile_private_handoff_order_store "$prepare_log" >>"$LOG_PATH" 2>&1
+    capture_private_handoff_control_state "$activation_trading_container_id" \
+      "$handoff_post_control_path"
+    capture_private_handoff_receipt post "$prepare_log" \
+      "$handoff_post_control_path" "$handoff_post_receipt_path" >>"$LOG_PATH" 2>&1
+    compare_private_handoff_receipts >>"$LOG_PATH" 2>&1
   fi
 
   if ! docker compose up -d --no-build --force-recreate --wait trading-scheduler >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate-trading-scheduler log=$LOG_PATH" >&2
     exit 1
   fi
-  if [[ "$stage_only" -eq 0 && "$pause_was_present" -eq 0 ]]; then
-    release_transient_deploy_pause >>"$LOG_PATH" 2>&1
-  fi
+  activation_scheduler_container_id="$(compose_service_container_id trading-scheduler)"
   if [[ "$stage_only" -eq 1 ]]; then
     if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
@@ -2729,6 +3364,20 @@ if [[ "$private_scope" -eq 1 ]]; then
   if [[ "$activate_staged" -eq 0 ]]; then
     if [[ "$stage_owned_pause_at_start" -eq 1 ]]; then
       start_staged_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+    elif [[ "$stage_only" -eq 0 && "$pause_was_present" -eq 0 ]]; then
+      handoff_monitoring_requirement="$(private_handoff_requires_monitoring)" || {
+        echo "deploy=failed phase=handoff-monitoring-requirement" >&2
+        exit 1
+      }
+      if [[ "$handoff_monitoring_requirement" == "required" ]]; then
+        restore_guarded_monitoring_after_handoff_failure >>"$LOG_PATH" 2>&1
+      elif [[ "$handoff_monitoring_requirement" == "not_required" ]]; then
+        echo "guarded_position_monitoring=not_required source=predeploy-intent+live-obligations" \
+          >>"$LOG_PATH"
+      else
+        echo "deploy=failed phase=handoff-monitoring-requirement-malformed" >&2
+        exit 1
+      fi
     else
       ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
     fi
@@ -2912,6 +3561,13 @@ if payload.get("durable_buy_brake_engaged") is not False:
     fi
   fi
   if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]; then
+    if [[ "$pause_was_present" -eq 0 ]]; then
+      release_transient_deploy_pause >>"$LOG_PATH" 2>&1
+      if [[ -e "$pause_path" || -e "$transient_pause_marker_path" ]]; then
+        echo "deploy=failed phase=release-deploy-owned-pause safety=brakes-retained" >&2
+        exit 1
+      fi
+    fi
     set_current_new_buys_pause false aws_deploy_verified \
       >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=0

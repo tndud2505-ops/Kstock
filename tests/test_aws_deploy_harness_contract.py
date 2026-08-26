@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import os
+import json
+import sqlite3
 import subprocess
+import sys
 import tarfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -1892,6 +1896,462 @@ exit 137
             content.index("paused-live-audit"),
             content.index("aws_deploy_verified"),
         )
+
+    def test_private_deploy_quiesces_and_reconciles_before_runtime_recreation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        fences = content.index(
+            "set_current_new_buys_pause true aws_deploy_prebuild"
+        )
+        quiesce = content.index("quiesce_private_runtime_for_handoff", fences)
+        pre_receipt = content.index("capture_private_handoff_receipt pre", quiesce)
+        recreate = content.index(
+            "docker compose up -d --no-build --force-recreate --wait", pre_receipt
+        )
+        post_receipt = content.index("capture_private_handoff_receipt post", recreate)
+        compare_receipts = content.index("compare_private_handoff_receipts", post_receipt)
+        scheduler_recreate = content.index(
+            "docker compose up -d --no-build --force-recreate --wait trading-scheduler",
+            compare_receipts,
+        )
+
+        self.assertLess(fences, quiesce)
+        self.assertLess(quiesce, pre_receipt)
+        self.assertLess(pre_receipt, recreate)
+        self.assertLess(recreate, post_receipt)
+        self.assertLess(post_receipt, compare_receipts)
+        self.assertLess(compare_receipts, scheduler_recreate)
+
+        quiesce_body = content.split(
+            "quiesce_private_runtime_for_handoff() {", 1
+        )[1].split("\n}\n\ncapture_private_handoff_receipt()", 1)[0]
+        self.assertIn("stop_current_autotrade_engine", quiesce_body)
+        self.assertIn('state.get("is_engine_active") is False', quiesce_body)
+        self.assertIn('state.get("cycle_stalled") is not True', quiesce_body)
+        self.assertIn("last_cycle_at > baseline_last_cycle_at", quiesce_body)
+        self.assertIn("terminal cycle receipt", quiesce_body)
+
+    def test_private_handoff_receipt_fails_closed_on_ambiguous_identity(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        helper = content.split("capture_private_handoff_receipt() {", 1)[1].split(
+            "\n}\n\ncompare_private_handoff_receipts()", 1
+        )[0]
+
+        self.assertIn("status = 'RESERVED'", helper)
+        self.assertIn("unresolved REST order reservation", helper)
+        self.assertIn("working order is missing an exact broker order number", helper)
+        self.assertIn("working order has malformed remaining quantity", helper)
+        self.assertIn("working order is not from the current KST session", helper)
+        self.assertIn("original_order_no", helper)
+        self.assertIn("working-order count disagrees with broker-synced state", helper)
+        self.assertIn("hashlib.sha256", helper)
+        self.assertIn('broker_rows = prepare.get("open_orders")', helper)
+        self.assertIn('order_history = prepare.get("order_history")', helper)
+        self.assertNotIn('checks.get("autotrade_state")', helper)
+        self.assertIn('"holdings": holdings', helper)
+        self.assertIn('"order_type": order_type', helper)
+        self.assertNotIn('state.get("live_open_orders_count")', helper)
+        self.assertNotIn("08:30", helper)
+        self.assertNotIn("15:45", helper)
+
+        compare = content.split("compare_private_handoff_receipts() {", 1)[1].split(
+            "\n}\n\n", 1
+        )[0]
+        self.assertIn("account_fingerprint", compare)
+        self.assertIn("session_date", compare)
+        self.assertIn("working_orders", compare)
+        self.assertIn("local_pending", compare)
+        self.assertIn('"holdings"', compare)
+
+        today_check = (ROOT / "scripts" / "today_real_trade_check.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("data = _unwrap_data(payload)", today_check)
+        self.assertIn('"endpoint_checks": [check.__dict__', today_check)
+
+    def test_private_handoff_receipt_executes_for_empty_reconciled_state(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        helper = content.split("capture_private_handoff_receipt() {", 1)[1].split(
+            "\n}\n\ncompare_private_handoff_receipts()", 1
+        )[0]
+        python_source = helper.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            report = root / "report.json"
+            control = root / "control.json"
+            orders = root / "orders.json"
+            journal = root / "orders.sqlite3"
+            env = root / "execution.env"
+            receipt = root / "receipt.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "endpoint_checks": [
+                            {
+                                "name": "account_prepare",
+                                "ok": True,
+                                "data": {
+                                    "open_orders": [],
+                                    "order_history": [],
+                                    "holdings": [],
+                                },
+                            },
+                            {
+                                "name": "account_auth_status",
+                                "ok": True,
+                                "data": {
+                                    "connected": True,
+                                    "server_mode": "real",
+                                    "auth_status": "ready",
+                                    "resolved_account_no": "1234567890",
+                                    "open_orders": [],
+                                },
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            control_payload = {
+                "generated_at": "2026-08-26T13:00:00+09:00",
+                "engine_state": "STOPPED",
+                "is_engine_active": False,
+                "mode": "real",
+                "context_brake_enabled": False,
+                "context_feed_status": None,
+                "last_cycle_status": "STOPPED",
+                "last_cycle_at": "2026-08-26T12:59:00+09:00",
+                "cycle_stalled": False,
+                "cycle_stalled_reason": None,
+                "new_buys_paused": True,
+                "sell_only": True,
+                "new_buys_paused_reason": "aws_deploy",
+                "live_positions_count": 0,
+                "positions_open": 0,
+                "pending_orders_count": 0,
+                "working_live_orders_count": 0,
+            }
+            self.assertEqual(
+                set(control_payload),
+                {
+                    "generated_at", "engine_state", "is_engine_active", "mode",
+                    "context_brake_enabled", "context_feed_status", "last_cycle_status",
+                    "last_cycle_at", "cycle_stalled", "cycle_stalled_reason",
+                    "new_buys_paused", "sell_only", "new_buys_paused_reason",
+                    "live_positions_count", "positions_open", "pending_orders_count",
+                    "working_live_orders_count",
+                },
+            )
+            control.write_text(json.dumps(control_payload), encoding="utf-8")
+            orders.write_text(json.dumps({"orders": []}), encoding="utf-8")
+            env.write_text("KIWOOM_REST_TRADING_ACCOUNT_NO=1234567890\n", encoding="utf-8")
+            connection = sqlite3.connect(journal)
+            try:
+                connection.execute(
+                    """
+                    CREATE TABLE rest_pilot_order_intents (
+                        idempotency_key TEXT, code TEXT, side TEXT, status TEXT,
+                        broker_order_no TEXT, original_order_no TEXT,
+                        created_at TEXT, updated_at TEXT
+                    )
+                    """
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    python_source,
+                    "pre",
+                    str(report),
+                    str(control),
+                    str(orders),
+                    str(journal),
+                    str(env),
+                    str(receipt),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(payload["working_orders"], [])
+            self.assertEqual(payload["local_pending"], [])
+            session_date = payload["session_date"]
+            receipt_source = python_source
+
+            working_order = {
+                "account_no": "1234567890",
+                "order_no": "0330001",
+                "original_order_no": "",
+                "code": "035420",
+                "action": "BUY",
+                "qty": 2,
+                "order_qty": 2,
+                "remaining_qty": 1,
+                "submitted_price": 200000,
+                "status": "PARTIAL",
+                "normalized_status": "PARTIAL",
+                "broker_mode": "real",
+                "fill_pending": True,
+                "ts": f"{session_date}T11:00:00+09:00",
+            }
+            orders.write_text(json.dumps({"orders": [working_order]}), encoding="utf-8")
+            report_payload = json.loads(report.read_text(encoding="utf-8"))
+            prepare_data = report_payload["endpoint_checks"][0]["data"]
+            prepare_data["order_history"] = []
+            prepare_data["holdings"] = [
+                {"code": "005930", "qty": 3, "sellable_qty": 2}
+            ]
+            prepare_data["open_orders"] = [dict(working_order)]
+            report.write_text(json.dumps(report_payload), encoding="utf-8")
+            control.write_text(
+                json.dumps(
+                    {
+                        "engine_state": "STOPPED",
+                        "is_engine_active": False,
+                        "cycle_stalled": False,
+                        "new_buys_paused": True,
+                        "working_live_orders_count": 1,
+                        "pending_orders_count": 1,
+                        "live_positions_count": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            connection = sqlite3.connect(journal)
+            try:
+                connection.execute(
+                    "INSERT INTO rest_pilot_order_intents VALUES ('intent-working', '035420', 'buy', 'SUBMITTED', '0330001', '', ?, ?)",
+                    (session_date, session_date),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            exact = subprocess.run(
+                [
+                    sys.executable, "-c", receipt_source, "pre", str(report),
+                    str(control), str(orders), str(journal), str(env), str(receipt),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(exact.returncode, 0, exact.stderr)
+            exact_payload = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(
+                exact_payload["holdings"],
+                [{"code": "005930", "qty": 3, "sellable_qty": 2}],
+            )
+            self.assertEqual(exact_payload["working_orders"][0]["order_type"], "LIMIT")
+            report_payload["endpoint_checks"][0]["data"]["open_orders"][0][
+                "submitted_price"
+            ] = 199000
+            report.write_text(json.dumps(report_payload), encoding="utf-8")
+            conflict = subprocess.run(
+                [
+                    sys.executable, "-c", receipt_source, "pre", str(report),
+                    str(control), str(orders), str(journal), str(env), str(receipt),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertNotEqual(conflict.returncode, 0)
+            self.assertIn("exact local pending identities", conflict.stderr)
+            self.assertEqual(payload["session_date"], payload["session_date"][:10])
+            self.assertNotIn("1234567890", receipt.read_text(encoding="utf-8"))
+
+    def test_private_handoff_reconciles_terminal_broker_history_before_receipt(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        reconcile_helper = content.split(
+            "reconcile_private_handoff_order_store() {", 1
+        )[1].split("\n}\n\ncapture_private_handoff_receipt()", 1)[0]
+        reconcile_source = reconcile_helper.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        receipt_helper = content.split("capture_private_handoff_receipt() {", 1)[1].split(
+            "\n}\n\ncompare_private_handoff_receipts()", 1
+        )[0]
+        receipt_source = receipt_helper.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            session_date = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
+            report = root / "report.json"
+            control = root / "control.json"
+            orders = root / "orders.json"
+            journal = root / "orders.sqlite3"
+            env = root / "execution.env"
+            receipt = root / "receipt.json"
+            history = []
+            local_orders = []
+            for order_no, code in (("0229344", "005930"), ("0230006", "000660")):
+                history.append(
+                    {
+                        "source": "ka10076",
+                        "account_no": "1234567890",
+                        "order_no": order_no,
+                        "original_order_no": "",
+                        "code": code,
+                        "action": "buy",
+                        "status": "FILLED",
+                        "order_qty": 1,
+                        "remaining_qty": 0,
+                        "filled_qty_total": 1,
+                        "submitted_price": 70000,
+                        "order_date": session_date,
+                    }
+                )
+                local_orders.append(
+                    {
+                        "account_no": "1234567890",
+                        "order_id": order_no,
+                        "code": code,
+                        "action": "BUY",
+                        "qty": 1,
+                        "order_qty": 1,
+                        "status": "SUBMITTED",
+                        "normalized_status": "SUBMITTED",
+                        "broker_mode": "real",
+                        "fill_pending": True,
+                        "ts": f"{session_date}T10:00:00+09:00",
+                    }
+                )
+            report.write_text(
+                json.dumps(
+                    {
+                        "endpoint_checks": [
+                            {
+                                "name": "account_prepare",
+                                "ok": True,
+                                "data": {
+                                    "open_orders": [],
+                                    "order_history": history,
+                                    "holdings": [],
+                                },
+                            },
+                            {
+                                "name": "account_auth_status",
+                                "ok": True,
+                                "data": {
+                                    "connected": True,
+                                    "server_mode": "real",
+                                    "auth_status": "ready",
+                                    "resolved_account_no": "1234567890",
+                                },
+                            },
+                            {"name": "autotrade_state", "ok": False, "error": "timeout"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            control.write_text(
+                json.dumps(
+                    {
+                        "engine_state": "STOPPED",
+                        "is_engine_active": False,
+                        "cycle_stalled": False,
+                        "new_buys_paused": True,
+                        "working_live_orders_count": 0,
+                        "pending_orders_count": 0,
+                        "live_positions_count": 0,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            orders.write_text(json.dumps({"orders": local_orders}), encoding="utf-8")
+            env.write_text("KIWOOM_REST_TRADING_ACCOUNT_NO=1234567890\n", encoding="utf-8")
+            connection = sqlite3.connect(journal)
+            try:
+                connection.execute(
+                    """
+                    CREATE TABLE rest_pilot_order_intents (
+                        idempotency_key TEXT, code TEXT, side TEXT, status TEXT,
+                        broker_order_no TEXT, original_order_no TEXT,
+                        created_at TEXT, updated_at TEXT
+                    )
+                    """
+                )
+                for order_no, code in (("0229344", "005930"), ("0230006", "000660")):
+                    connection.execute(
+                        "INSERT INTO rest_pilot_order_intents VALUES (?, ?, 'buy', 'SUBMITTED', ?, '', ?, ?)",
+                        (f"intent-{order_no}", code, order_no, session_date, session_date),
+                    )
+                connection.commit()
+            finally:
+                connection.close()
+
+            reconcile = subprocess.run(
+                [sys.executable, "-c", reconcile_source, str(report), str(orders)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(reconcile.returncode, 0, reconcile.stderr)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    receipt_source,
+                    "pre",
+                    str(report),
+                    str(control),
+                    str(orders),
+                    str(journal),
+                    str(env),
+                    str(receipt),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(payload["working_orders"], [])
+            self.assertEqual(payload["local_pending"], [])
+
+    def test_private_handoff_rollback_restores_guarded_monitoring_behind_fences(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        rollback = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+
+        reconcile = rollback.index("rollback-account-prepare.log")
+        guarded_restore = rollback.index(
+            "restore_guarded_monitoring_after_handoff_failure", reconcile
+        )
+        self.assertGreater(guarded_restore, reconcile)
+        self.assertIn("rollback_exact_reconcile", rollback)
+        self.assertIn(
+            'compare_private_handoff_receipts "$handoff_pre_receipt_path"',
+            rollback,
+        )
+        self.assertIn('[[ "${#rollback_failures[@]}" -eq 0 ]]', rollback)
+        self.assertIn('engage_file_brake "$durable_buy_brake_path"', rollback)
+        self.assertIn('engage_file_brake "$pause_path"', rollback)
 
     def test_default_output_is_compact_and_detailed_output_goes_to_logs(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

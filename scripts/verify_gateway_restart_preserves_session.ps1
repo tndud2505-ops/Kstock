@@ -30,6 +30,50 @@ function Assert-SameGatewaySession {
     return $true
 }
 
+function Assert-TransactionalRestartState {
+    param([string]$BaseUrl, $GatewayStatus)
+    function Get-RequiredNonNegativeInt {
+        param($Object, [string]$Name)
+        $property = $Object.PSObject.Properties[$Name]
+        if ($null -eq $property -or $null -eq $property.Value -or $property.Value -is [bool]) {
+            throw ("api_restart_malformed_count field={0}" -f $Name)
+        }
+        $text = [string]$property.Value
+        [int]$parsed = 0
+        if (-not [int]::TryParse($text, [ref]$parsed) -or $parsed -lt 0) {
+            throw ("api_restart_malformed_count field={0}" -f $Name)
+        }
+        return $parsed
+    }
+    $url = $BaseUrl.TrimEnd("/") + "/api/autotrade/control-state"
+    $response = Invoke-RestMethod -Method Get -Uri $url -TimeoutSec 5
+    $state = if ($null -ne $response.data) { $response.data } else { $response }
+    if ([string]$state.engine_state -ne "STOPPED" -or [bool]$state.is_engine_active) {
+        throw "api_restart_requires_quiesced_engine"
+    }
+    if (-not [bool]$state.new_buys_paused) {
+        throw "api_restart_requires_new_buy_pause"
+    }
+    $pendingCount = Get-RequiredNonNegativeInt -Object $state -Name "pending_orders_count"
+    $workingCount = Get-RequiredNonNegativeInt -Object $state -Name "working_live_orders_count"
+    if ($pendingCount -gt 0 -or $workingCount -gt 0) {
+        throw "api_restart_requires_reconciled_pending_orders"
+    }
+    $gateway = if ($null -ne $GatewayStatus.data) { $GatewayStatus.data } else { $GatewayStatus }
+    if ($gateway.durable_buy_brake_engaged -ne $true) {
+        throw "api_restart_requires_durable_buy_brake"
+    }
+    $authUrl = $BaseUrl.TrimEnd("/") + "/api/account/auth-status"
+    $authResponse = Invoke-RestMethod -Method Get -Uri $authUrl -TimeoutSec 5
+    $auth = if ($null -ne $authResponse.data) { $authResponse.data } else { $authResponse }
+    if ($auth.connected -ne $true -or [string]$auth.server_mode -ne "real" -or
+        [string]$auth.auth_status -ne "ready" -or
+        [string]::IsNullOrWhiteSpace([string]$auth.resolved_account_no)) {
+        throw "api_restart_requires_ready_real_account"
+    }
+    return $true
+}
+
 if ($MockGateway) {
     $before = @{
         data = @{
@@ -57,7 +101,7 @@ if ($MockGateway) {
 }
 
 if (-not $AllowApiRestart) {
-    Write-Error "real restart verification requires explicit -AllowApiRestart and a safe maintenance window"
+    Write-Error "real restart verification requires explicit -AllowApiRestart and a quiesced transactional handoff"
     exit 2
 }
 
@@ -67,6 +111,12 @@ if ([string]::IsNullOrWhiteSpace($RestartCommand)) {
 }
 
 $beforeStatus = Get-GatewayStatusFromApi -BaseUrl $ApiUrl
+try {
+    Assert-TransactionalRestartState -BaseUrl $ApiUrl -GatewayStatus $beforeStatus | Out-Null
+} catch {
+    Write-Error $_.Exception.Message
+    exit 4
+}
 
 Invoke-Expression $RestartCommand
 if ($LASTEXITCODE -ne 0) {
@@ -79,6 +129,7 @@ $afterStatus = Get-GatewayStatusFromApi -BaseUrl $ApiUrl
 
 try {
     Assert-SameGatewaySession -Before $beforeStatus -After $afterStatus | Out-Null
+    Assert-TransactionalRestartState -BaseUrl $ApiUrl -GatewayStatus $afterStatus | Out-Null
 } catch {
     Write-Error $_.Exception.Message
     exit 5
