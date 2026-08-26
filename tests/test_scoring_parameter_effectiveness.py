@@ -158,8 +158,18 @@ def test_laggard_config_score_max_is_consumed_by_group_scoring() -> None:
         ),
     }
     meta_map = {
-        "AAA": SymbolMeta(code="AAA", name="Leader", group_key="steel"),
-        "BBB": SymbolMeta(code="BBB", name="Follower", group_key="steel"),
+        "AAA": SymbolMeta(
+            code="AAA",
+            name="Leader",
+            industry="1차 철강 제조업",
+            group_key="steel",
+        ),
+        "BBB": SymbolMeta(
+            code="BBB",
+            name="Follower",
+            industry="1차 철강 제조업",
+            group_key="steel",
+        ),
     }
 
     [group] = compute_rs_groups(

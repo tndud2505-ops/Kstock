@@ -172,6 +172,13 @@ def _is_close(existing: Any, computed: float) -> bool:
     return math.isfinite(value) and math.isclose(value, computed, rel_tol=1e-9, abs_tol=5.1e-5)
 
 
+def _canonical_rs_group_key(row: dict[str, Any]) -> str:
+    return (
+        str(row.get("rs_group_key") or row.get("group_key") or "UNGROUPED").strip()
+        or "UNGROUPED"
+    )
+
+
 def enrich_snapshot_payload(
     snapshot: dict[str, Any],
     load_chart: Callable[[str], dict[str, Any] | None],
@@ -182,8 +189,7 @@ def enrich_snapshot_payload(
 
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        group_key = str(row.get("group_key") or "UNGROUPED").strip() or "UNGROUPED"
-        groups[group_key].append(row)
+        groups[_canonical_rs_group_key(row)].append(row)
 
     changed_rows = 0
     applicable_rows = 0
@@ -301,7 +307,8 @@ def _repair_derived_rs(
         meta_map[code] = SymbolMeta(
             code=code,
             name=str(row.get("name") or code),
-            group_key=str(row.get("group_key") or "UNGROUPED"),
+            industry=str(row.get("industry") or "").strip() or None,
+            group_key=_canonical_rs_group_key(row),
         )
 
     computed = {

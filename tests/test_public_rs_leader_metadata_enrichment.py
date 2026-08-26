@@ -131,6 +131,7 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
                 {
                     "code": "000001",
                     "name": "Fast",
+                    "industry": "same industry",
                     "group_key": "same",
                     "signal_state": "BULLISH_CANDIDATE",
                     "pattern_name": "EARLY_TURN",
@@ -152,6 +153,7 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
                 {
                     "code": "000002",
                     "name": "Slow",
+                    "industry": "same industry",
                     "group_key": "same",
                     "signal_state": "BULLISH_CANDIDATE",
                     "pattern_name": "EARLY_TURN",
@@ -273,6 +275,63 @@ class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
 
         self.assertEqual({row["leader_code"] for row in enriched["rows"]}, {"200000"})
         self.assertEqual({row["leader_name"] for row in enriched["rows"]}, {"Higher code"})
+
+    def test_distinct_rs_group_keys_do_not_merge_through_display_group(self) -> None:
+        snapshot = {
+            "rows": [
+                {
+                    "code": "100000",
+                    "name": "First singleton",
+                    "group_key": "other",
+                    "rs_group_key": "industry:first",
+                },
+                {
+                    "code": "200000",
+                    "name": "Second singleton",
+                    "group_key": "other",
+                    "rs_group_key": "industry:second",
+                },
+            ]
+        }
+        charts = {
+            "100000": _chart([100.0] * 21 + [120.0]),
+            "200000": _chart([100.0] * 21 + [110.0]),
+        }
+
+        enriched, report = enrich_snapshot_payload(snapshot, charts.get)
+
+        self.assertEqual(report.total_groups, 2)
+        self.assertEqual(report.inapplicable_groups, 2)
+        self.assertEqual(report.applicable_rows, 0)
+        self.assertTrue(all(row["leader_code"] is None for row in enriched["rows"]))
+
+    def test_same_rs_group_key_forms_leader_pair_across_display_groups(self) -> None:
+        snapshot = {
+            "rows": [
+                {
+                    "code": "100000",
+                    "name": "Leader",
+                    "group_key": "display-one",
+                    "rs_group_key": "industry:shared",
+                },
+                {
+                    "code": "200000",
+                    "name": "Follower",
+                    "group_key": "display-two",
+                    "rs_group_key": "industry:shared",
+                },
+            ]
+        }
+        charts = {
+            "100000": _chart([100.0] * 21 + [120.0]),
+            "200000": _chart([100.0] * 21 + [110.0]),
+        }
+
+        enriched, report = enrich_snapshot_payload(snapshot, charts.get)
+
+        self.assertEqual(report.total_groups, 1)
+        self.assertEqual(report.applicable_rows, 2)
+        self.assertEqual({row["leader_code"] for row in enriched["rows"]}, {"100000"})
 
     def test_inapplicable_group_still_gets_explicit_null_contract(self) -> None:
         snapshot = {
