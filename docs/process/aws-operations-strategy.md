@@ -601,7 +601,8 @@ scope: trading API/scheduler, account, journal, source commit, and brakes remain
 hard gates, while a separate public collection or Pages failure is a warning
 and cannot prevent the already staged trading runtime from being activated.
 The normal/full audit keeps those public findings critical.
-Private full/quick admission is independent of the wall clock. Both use the
+Private full/quick and source-handoff `stage-only` admission are independent of
+the wall clock. All use the
 same BUY-fence, engine-quiesce, pre/post exact reconciliation, rollback, guarded
 monitoring, and API-BUY-pause-last transaction.
 

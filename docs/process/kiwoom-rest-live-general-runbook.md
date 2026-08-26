@@ -194,6 +194,10 @@ broker/local pending identities with the lightweight control-state, compares
 that receipt after recreation and on rollback, and
 restores prior monitoring obligations behind the fences. Any missing or
 ambiguous identity keeps the deployment and rollback fail-closed.
+The five-service source handoff `stage-only` path performs the same pre/post
+receipt comparison before it recreates or continues the scheduler, then retains
+the stage-owned scheduler pause, durable BUY brake, API BUY pause, and stopped
+engine for the later activation transaction.
 
 If the external key file is lost, restore the newest verified file from
 `$HOME/.config/kstock/backups/`, keep mode `600`, and run the verifier before

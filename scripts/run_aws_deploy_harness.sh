@@ -320,6 +320,7 @@ handoff_pre_receipt_path=""
 handoff_post_receipt_path=""
 handoff_rollback_control_path=""
 handoff_rollback_receipt_path=""
+handoff_recovered_stopped_api=0
 sealed_build_root=""
 sealed_build_context=""
 sealed_archive_path=""
@@ -1369,6 +1370,33 @@ PY
   fi
   chmod 600 "$temporary_path" || { rm -f -- "$temporary_path"; return 1; }
   mv -f -- "$temporary_path" "$output_path"
+}
+
+recover_stopped_trading_api_for_private_handoff() {
+  local trading_container_id="" attempt status health
+  [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 \
+    && "$stage_only" -eq 1 \
+    && -e "$durable_buy_brake_path" \
+    && -e "$pause_path" ]] || return 1
+  pause_owned_by_stage_only || return 1
+  trading_container_id="$(compose_service_container_id trading-api 2>/dev/null || true)"
+  [[ -n "$trading_container_id" ]] || return 1
+  status="$(docker inspect --format '{{.State.Status}}' "$trading_container_id")"
+  [[ "$status" == "exited" ]] || return 1
+  docker start "$trading_container_id" >/dev/null || return 1
+  for attempt in $(seq 1 60); do
+    status="$(docker inspect --format '{{.State.Status}}' "$trading_container_id")"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$trading_container_id")"
+    if [[ "$status" == "running" && "$health" == "healthy" ]]; then
+      echo "private_handoff_recovery=old-trading-api-started container=$trading_container_id"
+      handoff_recovered_stopped_api=1
+      return 0
+    fi
+    [[ "$status" == "running" ]] || return 1
+    sleep 2
+  done
+  docker stop --time 30 "$trading_container_id" >/dev/null 2>&1 || true
+  return 1
 }
 
 quiesce_private_runtime_for_handoff() {
@@ -2872,13 +2900,11 @@ rollback_private_runtime() {
       if ! set_current_new_buys_pause true aws_deploy_rollback; then
         rollback_failures+=("restore_api_buy_pause")
       fi
-      if [[ "$stage_only" -eq 0 ]]; then
-        docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
+      docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
         python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 60 --json \
         >"$backup_path/rollback-account-prepare.log" 2>&1 || true
       if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
         rollback_failures+=("rollback_account_auth")
-      fi
       fi
     fi
     failed_steps="$(IFS=,; echo "${rollback_failures[*]}")"
@@ -2901,7 +2927,7 @@ rollback_private_runtime() {
       rollback_failures+=("verify_image_mismatch:$service")
     fi
   done
-  if [[ "$stage_only" -eq 0 && -f "$handoff_engine_state_path" ]]; then
+  if [[ -f "$handoff_engine_state_path" ]]; then
     rollback_trading_container_id="$(compose_service_container_id trading-api 2>/dev/null || true)"
     if [[ -z "$rollback_trading_container_id" ]]; then
       rollback_failures+=("rollback_exact_reconcile_container")
@@ -2917,7 +2943,7 @@ rollback_private_runtime() {
         "$handoff_rollback_receipt_path" >>"$LOG_PATH" 2>&1; then
       rollback_failures+=("rollback_exact_reconcile")
     fi
-    if [[ "${#rollback_failures[@]}" -eq 0 ]] \
+    if [[ "$stage_only" -eq 0 && "${#rollback_failures[@]}" -eq 0 ]] \
       && ! restore_guarded_monitoring_after_handoff_failure; then
       rollback_failures+=("restore_guarded_monitoring")
     fi
@@ -2995,6 +3021,10 @@ cleanup() {
     elif [[ "$rollback_needed" -eq 1 ]]; then
       echo "runtime_rollback=deferred reason=runtime_recreation_lock_unavailable marker=$prebuild_tag_restore_marker_path" \
         >>"$LOG_PATH"
+    fi
+    if [[ "$handoff_recovered_stopped_api" -eq 1 ]]; then
+      docker compose stop trading-scheduler trading-api >>"$LOG_PATH" 2>&1 || true
+      handoff_recovered_stopped_api=0
     fi
     set -e
     echo "deploy=failed safety=entry-brakes-retained rollback=$rollback_succeeded backup=$backup_path log=$LOG_PATH" >&2
@@ -3203,10 +3233,19 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       exit 1
     fi
     if set_current_new_buys_pause true aws_deploy_stage_only \
-        >>"$LOG_PATH" 2>&1; then
+        >>"$LOG_PATH" 2>&1 \
+      || { recover_stopped_trading_api_for_private_handoff >>"$LOG_PATH" 2>&1 \
+        && set_current_new_buys_pause true aws_deploy_stage_only_recovered \
+          >>"$LOG_PATH" 2>&1; }; then
       new_buys_pause_engaged=1
     else
-      echo "api_new_buy_pause=deferred_until_new_trading_api" >>"$LOG_PATH"
+      if [[ "$handoff_recovered_stopped_api" -eq 1 ]]; then
+        docker stop --time 30 "$(compose_service_container_id trading-api)" \
+          >/dev/null 2>&1 || true
+        handoff_recovered_stopped_api=0
+      fi
+      echo "deploy=failed phase=stage-only-current-api-buy-pause safety=brakes-retained" >&2
+      exit 1
     fi
     rm -f -- "$activation_receipt_path"
   fi
@@ -3224,25 +3263,25 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     engage_file_brake "$durable_buy_brake_path"
     set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=1
-    handoff_trading_container_id="$(compose_service_container_id trading-api)"
-    quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
-      >>"$LOG_PATH" 2>&1
-    pre_handoff_prepare_log="$backup_path/private-handoff-pre-prepare.json"
-    docker exec -i "$handoff_trading_container_id" \
-      python scripts/today_real_trade_check.py \
-      --base-url http://127.0.0.1:8200 --timeout 60 --json \
-      >"$pre_handoff_prepare_log" 2>&1 || true
-    if ! account_prepare_report_ready "$pre_handoff_prepare_log"; then
-      echo "deploy=failed phase=pre-handoff-account-reconcile log=$pre_handoff_prepare_log" >&2
-      exit 1
-    fi
-    reconcile_private_handoff_order_store "$pre_handoff_prepare_log" \
-      >>"$LOG_PATH" 2>&1
-    capture_private_handoff_control_state "$handoff_trading_container_id" \
-      "$handoff_pre_control_path"
-    capture_private_handoff_receipt pre "$pre_handoff_prepare_log" \
-      "$handoff_pre_control_path" "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1
   fi
+  handoff_trading_container_id="$(compose_service_container_id trading-api)"
+  quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
+    >>"$LOG_PATH" 2>&1
+  pre_handoff_prepare_log="$backup_path/private-handoff-pre-prepare.json"
+  docker exec -i "$handoff_trading_container_id" \
+    python scripts/today_real_trade_check.py \
+    --base-url http://127.0.0.1:8200 --timeout 60 --json \
+    >"$pre_handoff_prepare_log" 2>&1 || true
+  if ! account_prepare_report_ready "$pre_handoff_prepare_log"; then
+    echo "deploy=failed phase=pre-handoff-account-reconcile log=$pre_handoff_prepare_log" >&2
+    exit 1
+  fi
+  reconcile_private_handoff_order_store "$pre_handoff_prepare_log" \
+    >>"$LOG_PATH" 2>&1
+  capture_private_handoff_control_state "$handoff_trading_container_id" \
+    "$handoff_pre_control_path"
+  capture_private_handoff_receipt pre "$pre_handoff_prepare_log" \
+    "$handoff_pre_control_path" "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1
 
   if [[ -f "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" ]]; then
     python3 - "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" "$backup_path/rest_live_orders.forensic.sqlite3" <<'PY'
@@ -3288,23 +3327,21 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   set_current_new_buys_pause true aws_deploy_postactivate \
     >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=1
-  if [[ "$stage_only" -eq 0 ]]; then
-    prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
-    docker compose exec -T trading-api \
-      python scripts/today_real_trade_check.py \
-      --base-url http://127.0.0.1:8200 --timeout 60 --json \
-      >"$prepare_log" 2>&1 || true
-    if ! account_prepare_report_ready "$prepare_log"; then
-      echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
-      exit 1
-    fi
-    reconcile_private_handoff_order_store "$prepare_log" >>"$LOG_PATH" 2>&1
-    capture_private_handoff_control_state "$activation_trading_container_id" \
-      "$handoff_post_control_path"
-    capture_private_handoff_receipt post "$prepare_log" \
-      "$handoff_post_control_path" "$handoff_post_receipt_path" >>"$LOG_PATH" 2>&1
-    compare_private_handoff_receipts >>"$LOG_PATH" 2>&1
+  prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
+  docker compose exec -T trading-api \
+    python scripts/today_real_trade_check.py \
+    --base-url http://127.0.0.1:8200 --timeout 60 --json \
+    >"$prepare_log" 2>&1 || true
+  if ! account_prepare_report_ready "$prepare_log"; then
+    echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
+    exit 1
   fi
+  reconcile_private_handoff_order_store "$prepare_log" >>"$LOG_PATH" 2>&1
+  capture_private_handoff_control_state "$activation_trading_container_id" \
+    "$handoff_post_control_path"
+  capture_private_handoff_receipt post "$prepare_log" \
+    "$handoff_post_control_path" "$handoff_post_receipt_path" >>"$LOG_PATH" 2>&1
+  compare_private_handoff_receipts >>"$LOG_PATH" 2>&1
 
   if ! docker compose up -d --no-build --force-recreate --wait trading-scheduler >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate-trading-scheduler log=$LOG_PATH" >&2

@@ -713,7 +713,7 @@ exit 137
             content.index("set_current_new_buys_pause false", stage_success),
         )
 
-    def test_stage_recovery_defers_unavailable_old_api_only_behind_owned_file_brakes(self) -> None:
+    def test_stage_recovery_restarts_old_api_only_behind_owned_file_brakes(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
@@ -733,10 +733,19 @@ exit 137
             stage_body.index("if ! pause_owned_by_stage_only"),
             stage_body.index("if set_current_new_buys_pause true aws_deploy_stage_only"),
         )
-        self.assertIn(
-            "api_new_buy_pause=deferred_until_new_trading_api",
-            stage_body,
-        )
+        self.assertIn("recover_stopped_trading_api_for_private_handoff", stage_body)
+        recovery = content.split(
+            "recover_stopped_trading_api_for_private_handoff() {", 1
+        )[1].split("\n}\n\nquiesce_private_runtime_for_handoff()", 1)[0]
+        self.assertIn('"$source_handoff_allows_stopped_private_recovery" -eq 1', recovery)
+        self.assertIn("pause_owned_by_stage_only", recovery)
+        self.assertIn('docker start "$trading_container_id"', recovery)
+        self.assertIn('"$health" == "healthy"', recovery)
+        self.assertIn("handoff_recovered_stopped_api=1", recovery)
+        cleanup = content.split("cleanup() {", 1)[1].split(
+            "\n}\ntrap cleanup EXIT", 1
+        )[0]
+        self.assertIn('docker compose stop trading-scheduler trading-api', cleanup)
         post_activate = content.index(
             "set_current_new_buys_pause true aws_deploy_postactivate"
         )
@@ -1465,7 +1474,7 @@ exit 137
         )
         self.assertIn("systemctl stop kstock-staged-activation.service", content)
 
-    def test_activation_failure_retains_all_brakes_and_stage_rollback_skips_account(self) -> None:
+    def test_activation_failure_retains_all_brakes_and_stage_rollback_reconciles_account(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
@@ -1479,10 +1488,10 @@ exit 137
         rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
             "\n}\n\ncleanup()", 1
         )[0]
-        self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', rollback_body)
         self.assertIn("today_real_trade_check.py", rollback_body)
         self.assertIn('>"$backup_path/rollback-account-prepare.log" 2>&1 || true', rollback_body)
         self.assertNotIn('rollback_failures+=("rollback_account_prepare")', rollback_body)
+        self.assertIn("rollback_exact_reconcile", rollback_body)
         self.assertIn("local rollback_commit", rollback_body)
         self.assertIn('"$backup_path/trading-api.commit"', rollback_body)
         self.assertIn('[[ "$rollback_commit" =~ ^[0-9a-f]{40}$ ]]', rollback_body)
@@ -1933,6 +1942,66 @@ exit 137
         self.assertIn("last_cycle_at > baseline_last_cycle_at", quiesce_body)
         self.assertIn("terminal cycle receipt", quiesce_body)
 
+    def test_stage_only_uses_exact_private_handoff_before_service_continuation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        backup_index = content.index('backup_root="${KSTOCK_DEPLOY_BACKUP_ROOT')
+        private_main = content.rfind(
+            'if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then',
+            0,
+            backup_index,
+        )
+        stage_brakes = content.index(
+            'if [[ "$stage_only" -eq 1 ]]; then', private_main
+        )
+        api_pause = content.index(
+            "set_current_new_buys_pause true aws_deploy_stage_only", stage_brakes
+        )
+        quiesce = content.index("quiesce_private_runtime_for_handoff", api_pause)
+        prepare_pre = content.index("private-handoff-pre-prepare.json", quiesce)
+        pre_receipt = content.index("capture_private_handoff_receipt pre", prepare_pre)
+        recreate = content.index(
+            "docker compose up -d --no-build --force-recreate --wait", pre_receipt
+        )
+        post_receipt = content.index("capture_private_handoff_receipt post", recreate)
+        compare = content.index("compare_private_handoff_receipts", post_receipt)
+        scheduler = content.index(
+            "docker compose up -d --no-build --force-recreate --wait trading-scheduler",
+            compare,
+        )
+        staged_result = content.index("result=staged", scheduler)
+
+        self.assertLess(stage_brakes, api_pause)
+        self.assertLess(api_pause, quiesce)
+        self.assertLess(quiesce, prepare_pre)
+        self.assertLess(prepare_pre, pre_receipt)
+        self.assertLess(pre_receipt, recreate)
+        self.assertLess(recreate, post_receipt)
+        self.assertLess(post_receipt, compare)
+        self.assertLess(compare, scheduler)
+        self.assertLess(scheduler, staged_result)
+        stage_success = content[scheduler:staged_result]
+        self.assertIn("verify_stage_only_runtime", stage_success)
+        self.assertNotIn("release_transient_deploy_pause", stage_success)
+        self.assertNotIn("release_stage_only_pause", stage_success)
+        self.assertIn("brakes=retained", content[staged_result : staged_result + 250])
+
+        engage = content.split("engage_file_brake() {", 1)[1].split(
+            "\n}\n\npause_owned_by_stage_only()", 1
+        )[0]
+        self.assertIn('[[ -e "$target" ]] ||', engage)
+        claim = content.split("claim_stage_only_pause() {", 1)[1].split(
+            "\n}\n\nrelease_stage_owned_pause()", 1
+        )[0]
+        self.assertIn("if pause_owned_by_stage_only; then", claim)
+
+        source = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('cmp -s "$durable_brake" "$durable_adoption_marker"', source)
+        self.assertIn('cmp -s "$pause_path" "$stage_pause_marker"', source)
+
     def test_private_handoff_receipt_fails_closed_on_ambiguous_identity(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
@@ -2349,7 +2418,7 @@ exit 137
             'compare_private_handoff_receipts "$handoff_pre_receipt_path"',
             rollback,
         )
-        self.assertIn('[[ "${#rollback_failures[@]}" -eq 0 ]]', rollback)
+        self.assertIn('"${#rollback_failures[@]}" -eq 0', rollback)
         self.assertIn('engage_file_brake "$durable_buy_brake_path"', rollback)
         self.assertIn('engage_file_brake "$pause_path"', rollback)
 
