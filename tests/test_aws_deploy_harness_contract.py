@@ -2340,7 +2340,7 @@ exit 137
                         "cycle_stalled": False,
                         "new_buys_paused": True,
                         "working_live_orders_count": 0,
-                        "pending_orders_count": 0,
+                        "pending_orders_count": 2,
                         "live_positions_count": 0,
                     }
                 ),

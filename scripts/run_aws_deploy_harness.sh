@@ -1830,11 +1830,12 @@ for row in working:
 working_count = strict_count(
     state.get("working_live_orders_count"), "broker-synced working-order count"
 )
-pending_count = strict_count(state.get("pending_orders_count"), "local pending-order count")
+# A stopped engine can retain the summary from the cycle immediately before
+# OrderStore.apply_order_history. Validate that cached value's shape, but use
+# the freshly reloaded owner-only order store above as the pending authority.
+strict_count(state.get("pending_orders_count"), "cached local pending-order count")
 if working_count != len(broker_working):
     raise SystemExit("working-order count disagrees with broker-synced state")
-if pending_count != len(working):
-    raise SystemExit("local pending-order count disagrees with exact working identities")
 holdings = []
 for row in holdings_rows:
     if not isinstance(row, dict):
