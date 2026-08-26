@@ -599,7 +599,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return _ready_account_refresh()
@@ -1885,7 +1885,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     }
                 if url.endswith("/api/account/refresh"):
                     return _ready_account_refresh()
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/autotrade/start"):
                     return {"data": {"engine_state": "STARTING"}}
@@ -1919,7 +1919,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     [
                         "GET health",
                         "GET api/gateway/status",
-                        "GET api/autotrade/state",
+                        "GET api/autotrade/control-state",
                         "POST api/account/refresh",
                     ],
                 )
@@ -1937,7 +1937,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 [
                     "GET health",
                     "GET api/gateway/status",
-                    "GET api/autotrade/state",
+                    "GET api/autotrade/control-state",
                     "POST api/autotrade/start",
                 ],
             )
@@ -1962,13 +1962,15 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {
                         "data": {
                             "is_engine_active": True,
                             "engine_state": "RUNNING",
                         }
                     }
+                if url.endswith("/api/autotrade/state"):
+                    raise TimeoutError("full autotrade state is too expensive")
                 raise AssertionError(url)
 
             with mock.patch.dict(
@@ -1995,7 +1997,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 [
                     "GET health",
                     "GET api/gateway/status",
-                    "GET api/autotrade/state",
+                    "GET api/autotrade/control-state",
                 ],
             )
 
@@ -2036,7 +2038,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return _ready_account_refresh()
@@ -2101,7 +2103,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return _ready_account_refresh()
@@ -2120,7 +2122,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
             self.assertEqual([item[0] for item in calls], ["GET", "GET", "GET", "POST", "POST"])
             self.assertTrue(calls[1][1].endswith("/api/gateway/status"))
-            self.assertTrue(calls[2][1].endswith("/api/autotrade/state"))
+            self.assertTrue(calls[2][1].endswith("/api/autotrade/control-state"))
             self.assertTrue(calls[3][1].endswith("/api/account/refresh"))
             self.assertTrue(calls[-1][2]["confirm_live"])
             self.assertEqual(calls[-1][3], scheduler_module.DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS)
@@ -2145,7 +2147,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return _ready_account_refresh()
@@ -2181,7 +2183,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 calls.append((method, url))
                 if url.endswith("/health"):
                     return {"ok": True}
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/gateway/status"):
                     gateway_checks += 1
@@ -2218,7 +2220,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "api/gateway/status",
                     "api/account/connect",
                     "api/gateway/status",
-                    "api/autotrade/state",
+                    "api/autotrade/control-state",
                     "api/account/refresh",
                     "api/autotrade/start",
                 ],
@@ -2242,7 +2244,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     scheduler.pause_path.parent.mkdir(parents=True, exist_ok=True)
                     scheduler.pause_path.write_text("maintenance\n", encoding="utf-8")
                     return {"data": {"connected": True}}
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     raise AssertionError("state must not be read after maintenance pause")
                 raise AssertionError(url)
 
@@ -2257,7 +2259,9 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 scheduler._autotrade_tick(now)
 
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "paused")
-            self.assertFalse(any(url.endswith("/api/autotrade/state") for url in calls))
+            self.assertFalse(
+                any(url.endswith("/api/autotrade/control-state") for url in calls)
+            )
 
     def test_after_hours_waits_for_next_window_even_with_positions(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -2280,7 +2284,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {
                         "data": {
                             "is_engine_active": False,
@@ -2330,7 +2334,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {
                         "data": {
                             "is_engine_active": False,

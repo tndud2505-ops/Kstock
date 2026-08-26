@@ -1743,7 +1743,7 @@ class LinuxAutotradeScheduler:
             state: dict[str, Any] | None = _response_data(
                 _http_json(
                     "GET",
-                    self._trading_api_url("api/autotrade/state"),
+                    self._trading_api_url("api/autotrade/control-state"),
                     timeout_seconds=30,
                 )
             )
