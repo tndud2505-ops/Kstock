@@ -31,6 +31,11 @@ useful code and document set.
   their useful content is preserved in core files.
 - Never change live order, broker, risk, or position behavior without explicit
   user approval and a rollback path.
+- Deployment admission is state-based, never wall-clock-based. Do not block a
+  private deployment merely because the Korean market is open. Mid-session
+  activation must instead use BUY fences, engine quiescence, exact
+  broker/local pending reconciliation, and pre/post runtime receipts. Keep the
+  engine's normal trading schedule separate from deployment admission.
 - Update durable memory when a conversation or implementation changes project
   direction.
 - When a change materially alters strategy meaning, operator workflow, trust

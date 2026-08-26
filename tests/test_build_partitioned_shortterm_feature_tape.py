@@ -12,7 +12,11 @@ import pandas as pd
 import pytest
 import domains.universe.active_universe as active_universe_module
 import scripts.build_partitioned_shortterm_feature_tape as partitioned_builder_module
+import scripts.package_public_feature_tape_set as public_tape_packager_module
 import scripts.prepare_live_partitioned_feature_tape as live_tape_module
+from domains.recommendation.simulation_service import (
+    validate_shortterm_simulation_base_identity,
+)
 from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
     read_feature_tape_set_manifest,
@@ -35,7 +39,10 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     build_partitioned_shortterm_feature_tape,
     partition_symbol_metadata_by_group,
 )
-from scripts.package_public_feature_tape_set import package_public_feature_tape_set
+from scripts.package_public_feature_tape_set import (
+    materialize_public_shortterm_simulation_base,
+    package_public_feature_tape_set,
+)
 from scripts.export_public_pages_static_snapshots import (
     _summarize_partitioned_feature_tape,
 )
@@ -237,6 +244,47 @@ def test_partitioned_builder_preserves_groups_and_verifies_global_rows(tmp_path:
         row["code"]: row for row in manifest["global_symbol_meta"]
     } == child_symbol_meta
     assert (destination / RECEIPT_FILENAME).is_file()
+
+    legacy_base_path = tmp_path / "public_shortterm_simulation_base.json"
+    materialized = materialize_public_shortterm_simulation_base(
+        source_root=destination,
+        destination_path=legacy_base_path,
+    )
+    legacy_base = json.loads(legacy_base_path.read_text(encoding="utf-8"))
+    legacy_identity = validate_shortterm_simulation_base_identity(legacy_base)
+    assert materialized["materialized"] is True
+    assert legacy_identity["base_id"] == manifest["global_base_identity"]["base_id"]
+    assert legacy_identity["canonical_payload_sha256"] == materialized[
+        "canonical_payload_sha256"
+    ]
+    assert sum(len(row["rows"]) for row in legacy_base["replays"]) == manifest[
+        "row_count"
+    ]
+    original_bytes = legacy_base_path.read_bytes()
+
+    repeated = materialize_public_shortterm_simulation_base(
+        source_root=destination,
+        destination_path=legacy_base_path,
+    )
+    assert repeated["materialized"] is False
+    assert legacy_base_path.read_bytes() == original_bytes
+
+    def fail_rows(*_args, **_kwargs):
+        raise ValueError("synthetic tape decode failure")
+        yield {}
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            public_tape_packager_module,
+            "iter_feature_tape_set_rows",
+            fail_rows,
+        )
+        with pytest.raises(ValueError, match="synthetic tape decode failure"):
+            materialize_public_shortterm_simulation_base(
+                source_root=destination,
+                destination_path=legacy_base_path,
+            )
+    assert legacy_base_path.read_bytes() == original_bytes
 
 
 def test_partitioned_builder_is_create_only_and_requires_exact_daily_inventory(
@@ -595,6 +643,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         confirmed_expensive_full_build=True,
     )
     descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    legacy_base_path = descriptor_path.parent / "public_shortterm_simulation_base.json"
 
     assert result["universe_count"] == 4
     assert result["partition_count"] == 2
@@ -612,6 +661,13 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert descriptor["orders_authorized"] is False
     assert len(descriptor["objects"]) > 2
     assert result["build_policy"] == "bootstrap"
+    assert legacy_base_path.is_file()
+    initial_legacy_base = json.loads(legacy_base_path.read_text(encoding="utf-8"))
+    assert validate_shortterm_simulation_base_identity(initial_legacy_base)[
+        "base_id"
+    ] == read_feature_tape_set_manifest(
+        Path(result["tape_root"]) / "manifest.json"
+    )["global_base_identity"]["base_id"]
     first_public_path = Path(descriptor["objects"][0]["path"])
     assert first_public_path.parts[0] == "data"
     assert (tmp_path / "p" / Path(*first_public_path.parts[1:])).is_file()
@@ -642,6 +698,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     # part of the sealed active membership and must be ignored; every active
     # symbol remains mandatory.
     _write_daily(daily_root, "999999")
+    legacy_base_path.unlink()
     reused = prepare_live_partitioned_feature_tape(
         active_universe_path=active_root / "current.json",
         daily_cache_root=daily_root,
@@ -653,6 +710,10 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     assert reused["built"] is False
     assert reused["build_policy"] == "incremental"
     assert reused["incremented"] is False
+    assert legacy_base_path.is_file()
+    assert validate_shortterm_simulation_base_identity(
+        json.loads(legacy_base_path.read_text(encoding="utf-8"))
+    )["base_id"] == initial_legacy_base["base_id"]
     missing_path = daily_root / f"{shadow['codes'][0]}.pkl"
     missing_backup = daily_root / f"{shadow['codes'][0]}.missing"
     missing_path.rename(missing_backup)

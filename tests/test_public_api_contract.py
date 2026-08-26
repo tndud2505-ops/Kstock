@@ -745,7 +745,7 @@ class PublicApiContractTest(unittest.TestCase):
                 "2026-08-26T12:18:41+09:00",
                 source_meta={
                     "included_row_count": 1,
-                    "included_bullish_count": 1,
+                    "included_bullish_count": 0,
                     "raw_row_count": 1,
                 },
                 membership_identity=membership,
@@ -754,6 +754,20 @@ class PublicApiContractTest(unittest.TestCase):
             )
 
             self.assertIsNotNone(loaded)
+
+            rejected = module._load_static_public_shortterm_simulation_base(
+                "2026-08-26T00:16:45+09:00",
+                source_meta={
+                    "included_row_count": 1,
+                    "included_bullish_count": 0,
+                    "raw_row_count": 1,
+                },
+                membership_identity=membership,
+                anomaly_source=anomaly_source,
+                required_window="1m",
+            )
+
+            self.assertIsNone(rejected)
 
     def test_public_simulation_base_rejects_cross_session_scan(self) -> None:
         spec = spec_from_file_location(

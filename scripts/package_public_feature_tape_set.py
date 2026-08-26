@@ -21,6 +21,9 @@ from domains.recommendation.shortterm_feature_tape_set import (
     iter_feature_tape_set_rows,
     read_feature_tape_set_manifest,
 )
+from domains.recommendation.simulation_service import (
+    validate_shortterm_simulation_base_identity,
+)
 from domains.strategy_parameters.promotion_policy import write_json_atomic
 from domains.universe.active_universe import load_active_universe
 from scripts.build_partitioned_shortterm_feature_tape import (
@@ -32,8 +35,34 @@ from scripts.build_partitioned_shortterm_feature_tape import (
 SCHEMA_VERSION = "public-shortterm-feature-tape-set-v1"
 DELIVERY = "pages-feature-tape-set-v1"
 DEFAULT_DESCRIPTOR = ROOT / "cache" / "public_feature_tape_set_descriptor.json"
+DEFAULT_LEGACY_BASE = ROOT / "cache" / "public_shortterm_simulation_base.json"
 MAX_OBJECT_BYTES = 64 * 1024 * 1024
 MAX_OBJECT_COUNT = 128
+
+_REPLAY_FLOAT_FIELDS = (
+    "open",
+    "high",
+    "low",
+    "close",
+    "total_score",
+    "pattern_score",
+    "rs_score",
+    "rs_gap",
+    "similarity",
+    "quality_score",
+    "gap20",
+    "gap60",
+    "atr",
+    "vol_ratio",
+    "stop_loss",
+    "target_1",
+)
+_ANOMALY_FLOAT_FIELDS = (
+    "short_trade_ratio",
+    "short_trade_ratio_5d",
+    "short_trade_ratio_20d",
+    "loan_change_5d_pct",
+)
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -95,6 +124,117 @@ def _load_json(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("public feature-tape JSON must be an object")
     return payload
+
+
+def _materialized_simulation_base_payload(
+    *,
+    source_root: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    manifest_path = Path(source_root).resolve() / "manifest.json"
+    manifest = read_feature_tape_set_manifest(manifest_path)
+    identity = dict(manifest["global_base_identity"])
+    meta = dict(manifest["global_simulation_meta"])
+    symbol_meta = [dict(row) for row in manifest["global_symbol_meta"]]
+    codes = [str(row["code"]) for row in symbol_meta]
+    names = {str(row["code"]): str(row.get("name") or "") for row in symbol_meta}
+    replay_rows: dict[str, list[dict[str, Any]]] = {code: [] for code in codes}
+    anomaly_rows: dict[str, list[dict[str, Any]]] = {code: [] for code in codes}
+    decoded_count = 0
+    decoded_anomaly_count = 0
+    for raw in iter_feature_tape_set_rows(
+        manifest_path,
+        expected_set_id=str(manifest["set_id"]),
+    ):
+        code = str(raw.get("code") or "")
+        if code not in replay_rows:
+            raise ValueError("public feature-tape row membership is invalid")
+        replay_rows[code].append(
+            {
+                "date": str(raw["session"]),
+                **{field: raw.get(field) for field in _REPLAY_FLOAT_FIELDS},
+                "trade_setup": str(raw.get("trade_setup") or "none"),
+                "trade_side": str(raw.get("trade_side") or ""),
+            }
+        )
+        decoded_count += 1
+        anomaly_status = str(raw.get("anomaly_availability_status") or "")
+        if anomaly_status != "unavailable":
+            anomaly_rows[code].append(
+                {
+                    "date": str(raw["session"]),
+                    **{field: raw.get(field) for field in _ANOMALY_FLOAT_FIELDS},
+                    "net_short_as_of_date": None,
+                    "net_short_balance_ratio": None,
+                    "net_short_balance_change_5d_pct": None,
+                    "availability_status": anomaly_status,
+                }
+            )
+            decoded_anomaly_count += 1
+    expected_rows = int(manifest["row_count"])
+    if (
+        decoded_count != expected_rows
+        or decoded_count != int(meta.get("replay_row_count") or -1)
+        or any(not replay_rows[code] for code in codes)
+    ):
+        raise ValueError("materialized simulation replay coverage mismatch")
+    if decoded_anomaly_count != int(meta.get("anomaly_history_row_count") or 0):
+        raise ValueError("materialized simulation anomaly coverage mismatch")
+    payload = {
+        "schema_version": int(identity["schema_version"]),
+        "base_id": str(identity["base_id"]),
+        "max_window": "1y",
+        "symbol_meta": symbol_meta,
+        "replays": [
+            {"code": code, "name": names[code], "rows": replay_rows[code]}
+            for code in codes
+        ],
+        "anomaly_history": [
+            {"code": code, "rows": anomaly_rows[code]}
+            for code in codes
+            if anomaly_rows[code]
+        ],
+        "meta": meta,
+    }
+    sealed = validate_shortterm_simulation_base_identity(payload)
+    for field in (
+        "base_id",
+        "schema_version",
+        "simulation_logic_version",
+        "rs_scoring_version",
+        "universe_id",
+        "universe_count",
+        "membership_fingerprint",
+        "snapshot_scanned_at",
+    ):
+        if sealed.get(field) != identity.get(field):
+            raise ValueError("materialized simulation base identity mismatch")
+    return payload, sealed
+
+
+def materialize_public_shortterm_simulation_base(
+    *,
+    source_root: Path,
+    destination_path: Path,
+) -> dict[str, Any]:
+    payload, sealed = _materialized_simulation_base_payload(source_root=source_root)
+    destination = Path(destination_path)
+    if destination.is_file():
+        try:
+            current = _load_json(destination)
+            current_seal = validate_shortterm_simulation_base_identity(current)
+        except ValueError:
+            current_seal = {}
+        if (
+            current_seal.get("canonical_payload_sha256")
+            == sealed["canonical_payload_sha256"]
+        ):
+            return {**sealed, "path": str(destination), "materialized": False}
+    write_json_atomic(destination, payload)
+    verified = _load_json(destination)
+    verified_seal = validate_shortterm_simulation_base_identity(verified)
+    if verified != payload or verified_seal != sealed:
+        raise ValueError("materialized simulation base post-write verification failed")
+    return {**sealed, "path": str(destination), "materialized": True}
 
 
 def _expected_inventory(source_root: Path, manifest: Mapping[str, Any]) -> list[str]:
@@ -179,6 +319,7 @@ def package_public_feature_tape_set(
     public_data_root: Path,
     active_universe_path: Path,
     descriptor_path: Path,
+    legacy_base_path: Path | None = None,
 ) -> dict[str, Any]:
     source = Path(source_root).resolve()
     if not source.is_dir() or _is_link_or_reparse(source):
@@ -210,9 +351,17 @@ def package_public_feature_tape_set(
     ):
         raise ValueError("public feature-tape build receipt is invalid")
     inventory = _expected_inventory(source, manifest)
-    row_count = sum(1 for _ in iter_feature_tape_set_rows(source / "manifest.json"))
-    if row_count != int(manifest.get("row_count") or -1):
-        raise ValueError("public feature-tape decoded row count mismatch")
+    if legacy_base_path is None:
+        row_count = sum(1 for _ in iter_feature_tape_set_rows(source / "manifest.json"))
+        if row_count != int(manifest.get("row_count") or -1):
+            raise ValueError("public feature-tape decoded row count mismatch")
+    else:
+        # Materialization fully decodes and seals every row.  Reuse that pass so
+        # large adopted sets are not decoded twice during packaging.
+        materialize_public_shortterm_simulation_base(
+            source_root=source,
+            destination_path=legacy_base_path,
+        )
 
     set_id = str(manifest["set_id"])
     relative_prefix = f"simulation/feature-tape-sets/{set_id}"
@@ -275,12 +424,14 @@ def main() -> int:
     parser.add_argument("--public-data-root", type=Path, required=True)
     parser.add_argument("--active-universe", type=Path, required=True)
     parser.add_argument("--descriptor", type=Path, default=DEFAULT_DESCRIPTOR)
+    parser.add_argument("--legacy-base", type=Path, default=DEFAULT_LEGACY_BASE)
     args = parser.parse_args()
     descriptor = package_public_feature_tape_set(
         source_root=args.source_root,
         public_data_root=args.public_data_root,
         active_universe_path=args.active_universe,
         descriptor_path=args.descriptor,
+        legacy_base_path=args.legacy_base,
     )
     print(json.dumps(descriptor, ensure_ascii=False, sort_keys=True))
     return 0

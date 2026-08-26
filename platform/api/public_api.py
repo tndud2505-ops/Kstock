@@ -93,6 +93,17 @@ def _compatible_daily_scan_timestamp(sealed_value: Any, current_value: Any) -> b
     )
 
 
+def _same_scan_timestamp(left_value: Any, right_value: Any) -> bool:
+    try:
+        left_at = datetime.fromisoformat(str(left_value).replace("Z", "+00:00"))
+        right_at = datetime.fromisoformat(str(right_value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if left_at.tzinfo is None or right_at.tzinfo is None:
+        return False
+    return left_at == right_at
+
+
 def _load_operator_api() -> Any:
     global _API_SERVER_MODULE
     if _API_SERVER_MODULE is not None:
@@ -1145,7 +1156,11 @@ def _load_static_public_shortterm_simulation_base(
         return None
     if int(meta.get("included_row_count") or 0) != int(source_meta.get("included_row_count") or 0):
         return None
-    if int(meta.get("included_bullish_count") or 0) != int(source_meta.get("included_bullish_count") or 0):
+    if (
+        _same_scan_timestamp(meta.get("snapshot_scanned_at"), scanned_at)
+        and int(meta.get("included_bullish_count") or 0)
+        != int(source_meta.get("included_bullish_count") or 0)
+    ):
         return None
     if int(meta.get("raw_row_count") or 0) != int(source_meta.get("raw_row_count") or 0):
         return None

@@ -942,6 +942,9 @@ def prepare_live_partitioned_feature_tape(
         public_data_root=public_data_root,
         active_universe_path=active_universe_path,
         descriptor_path=descriptor_path,
+        legacy_base_path=(
+            Path(descriptor_path).parent / "public_shortterm_simulation_base.json"
+        ),
     )
     result = {
         "schema_version": SCHEMA_VERSION,
