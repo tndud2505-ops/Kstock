@@ -1,8 +1,10 @@
+import os
 import sys
 import unittest
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -22,6 +24,13 @@ _autotrade_candidate_to_dict = _WEB_SHELL_SERVICE_MODULE._autotrade_candidate_to
 _operator_runtime_warning = _WEB_SHELL_SERVICE_MODULE._operator_runtime_warning
 _summarize_autotrade_candidate_blockers = _WEB_SHELL_SERVICE_MODULE._summarize_autotrade_candidate_blockers
 _capital_deployment_trace = _WEB_SHELL_SERVICE_MODULE._capital_deployment_trace
+_reserve_strategy_capital_for_cycle = (
+    _WEB_SHELL_SERVICE_MODULE._reserve_strategy_capital_for_cycle
+)
+_strategy_capital_policy_trace = (
+    _WEB_SHELL_SERVICE_MODULE._strategy_capital_policy_trace
+)
+_mask_order_account_numbers = _WEB_SHELL_SERVICE_MODULE._mask_order_account_numbers
 
 
 class _DummyWatchlistStore:
@@ -63,6 +72,44 @@ class _DummyOrderStore:
         return 0.0
 
 
+class _SequentialGatewayOrderStore:
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+
+    def list_pending(self, _limit: int) -> list[dict]:
+        return [dict(row) for row in self.rows if bool(row.get("fill_pending"))]
+
+    def list_recent(self, _limit: int) -> list[dict]:
+        return [dict(row) for row in self.rows]
+
+    def add(self, payload: dict) -> None:
+        self.rows.append(dict(payload))
+
+
+class _FailingGatewayOrderStore(_SequentialGatewayOrderStore):
+    def add(self, payload: dict) -> None:
+        raise RuntimeError("reservation store unavailable")
+
+
+class _SequentialGatewayClient:
+    external_session_gateway = True
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+
+    def request(self, payload: dict) -> dict:
+        self.requests.append(dict(payload))
+        return {
+            "accepted": True,
+            "submitted": True,
+            "status": "SUBMITTED",
+            "account_no": payload["account_no"],
+            "order_qty": payload["qty"],
+            "order_no": "0000123",
+            "request_id": f"request-{len(self.requests)}",
+        }
+
+
 class _DummyExecutionConfig:
     max_new_buys_per_cycle = 2
     max_buys_per_symbol_per_day = 1
@@ -98,6 +145,740 @@ class _BlockingRiskService:
 
 
 class AutoTradeContextContractTests(unittest.TestCase):
+    def test_longterm_buy_submit_uses_account_wide_fixed_capital_gate(self) -> None:
+        service = object.__new__(WebShellService)
+        service.current_strategy_capital_policy = lambda **_: {
+            "new_buys_allowed": True,
+            "executable_cash_krw": 100_000.0,
+            "strategy_planning_capital_krw": 50_000_000.0,
+            "strategy_deployed_capital_krw": 49_400_000.0,
+            "working_buy_reservations_krw": 200_000.0,
+        }
+        service.client = SimpleNamespace(external_session_gateway=True)
+
+        result = service.submit_gateway_order(
+            side="BUY",
+            code="005930",
+            qty=2,
+            price_type="limit",
+            limit_price=60_000.0,
+            idempotency_key="longterm-test-buy",
+            strategy_ref="longterm:test",
+            confirm_live=True,
+        )
+
+        self.assertFalse(result["accepted"])
+        self.assertFalse(result["submitted"])
+        self.assertIn("strategy_or_broker_executable_cash_exceeded", result["blockers"])
+
+    def test_sell_submit_does_not_use_fixed_capital_buy_gate(self) -> None:
+        service = object.__new__(WebShellService)
+        service.current_strategy_capital_policy = lambda **_: (_ for _ in ()).throw(
+            AssertionError("SELL must not evaluate the BUY capital policy")
+        )
+        service.client = SimpleNamespace(
+            external_session_gateway=True,
+            request=lambda payload: {
+                "accepted": True,
+                "submitted": True,
+                "status": "ACCEPTED",
+                "request": payload,
+            },
+        )
+
+        result = service.submit_gateway_order(
+            side="SELL",
+            code="005930",
+            qty=1,
+            price_type="market",
+            idempotency_key="longterm-test-sell",
+            strategy_ref="longterm:test",
+            confirm_live=True,
+        )
+
+        self.assertTrue(result["accepted"])
+        self.assertTrue(result["submitted"])
+
+    def test_order_api_projection_masks_nested_account_numbers(self) -> None:
+        raw = {
+            "account_no": "0000000000",
+            "metadata": {
+                "account_no": "0000000000",
+                "gateway_payload": {
+                    "resolved_account_no": "0000000000",
+                    "safe": "keep",
+                },
+            },
+        }
+
+        masked = _mask_order_account_numbers(raw)
+
+        self.assertEqual(masked["account_no"], "******0210")
+        self.assertEqual(masked["metadata"]["account_no"], "******0210")
+        self.assertEqual(
+            masked["metadata"]["gateway_payload"]["resolved_account_no"],
+            "******0210",
+        )
+        self.assertEqual(masked["metadata"]["gateway_payload"]["safe"], "keep")
+        self.assertEqual(raw["account_no"], "0000000000")
+
+    def test_order_api_projection_masks_readiness_account_lists_hints_and_options(self) -> None:
+        raw = {
+            "readiness": {
+                "account": {
+                    "accounts": ["0000000000", "1111222233"],
+                    "account_hint": "0000000000",
+                    "account_options": [
+                        {
+                            "value": "0000000000",
+                            "label": "주계좌 0000-000010",
+                            "masked": "5364****0210",
+                            "rank": 7,
+                        }
+                    ],
+                    "orderable_cash": 12_345_678,
+                }
+            },
+            "qty": 123456789,
+            "masked": "keep-this-non-account-field",
+        }
+
+        masked = _mask_order_account_numbers(raw)
+        account = masked["readiness"]["account"]
+
+        self.assertEqual(account["accounts"], ["******0210", "******2233"])
+        self.assertEqual(account["account_hint"], "******0210")
+        self.assertEqual(account["account_options"][0]["value"], "******0210")
+        self.assertEqual(account["account_options"][0]["label"], "주계좌 ******0210")
+        self.assertEqual(account["account_options"][0]["masked"], "****0210")
+        self.assertEqual(account["account_options"][0]["rank"], 7)
+        self.assertEqual(account["orderable_cash"], 12_345_678)
+        self.assertEqual(masked["qty"], 123456789)
+        self.assertEqual(masked["masked"], "keep-this-non-account-field")
+
+    def test_sequential_gateway_buys_reserve_locally_and_dedupe_fresh_broker_rows(self) -> None:
+        account_no = "0000000000"
+        client = _SequentialGatewayClient()
+        order_store = _SequentialGatewayOrderStore()
+        local_holding = {
+            "account_no": account_no,
+            "code": "005930",
+            "qty": 494,
+            "avg_price": 100_000,
+        }
+        service = object.__new__(WebShellService)
+        service.client = client
+        service.order_store = order_store
+        service.position_service = SimpleNamespace(
+            list_positions=lambda: [dict(local_holding)]
+        )
+        service._gateway_buy_reservation_error = None
+
+        def refreshed_account(*, force: bool = False) -> dict:
+            open_orders = []
+            if client.requests:
+                open_orders = [
+                    {
+                        "account_no": account_no,
+                        "code": "000660",
+                        "side": "BUY",
+                        "status": "SUBMITTED",
+                        "order_no": "123",
+                        "remaining_qty": 1,
+                        "order_price": 100_000,
+                    }
+                ]
+            return {
+                "resolved_account_no": account_no,
+                "orderable_cash": 1_000_000,
+                "holdings": [dict(local_holding)],
+                "open_orders": open_orders,
+            }
+
+        service._refresh_account_for_loop = refreshed_account
+
+        first = service.submit_gateway_order(
+            side="BUY",
+            code="000660",
+            qty=1,
+            price_type="limit",
+            limit_price=100_000,
+            idempotency_key="sequential-buy-1",
+            strategy_ref="longterm:test",
+            confirm_live=True,
+            account_no=account_no,
+        )
+        after_first = service.current_strategy_capital_policy(
+            force_account_refresh=True
+        )
+        second = service.submit_gateway_order(
+            side="BUY",
+            code="035420",
+            qty=1,
+            price_type="limit",
+            limit_price=100_000,
+            idempotency_key="sequential-buy-2",
+            strategy_ref="longterm:test",
+            confirm_live=True,
+            account_no=account_no,
+        )
+
+        self.assertTrue(first["accepted"])
+        self.assertTrue(first["local_reservation_persisted"])
+        self.assertEqual(len(order_store.rows), 1)
+        self.assertTrue(order_store.rows[0]["fill_pending"])
+        self.assertEqual(order_store.rows[0]["filled_qty"], 0)
+        self.assertEqual(after_first["strategy_holdings_cost_krw"], 49_400_000.0)
+        self.assertEqual(after_first["working_buy_reservations_krw"], 100_000.0)
+        self.assertEqual(after_first["working_buy_count"], 1)
+        self.assertFalse(second["accepted"])
+        self.assertEqual(second["status"], "PREVIEW_BLOCKED")
+        self.assertIn(
+            "strategy_remaining_capital_at_or_below_stop_floor",
+            second["blockers"],
+        )
+        self.assertEqual(len(client.requests), 1)
+
+    def test_broker_local_capital_snapshot_conflict_fails_closed(self) -> None:
+        account_no = "0000000000"
+        service = object.__new__(WebShellService)
+        service._gateway_buy_reservation_error = None
+        service._refresh_account_for_loop = lambda force=False: {
+            "resolved_account_no": account_no,
+            "orderable_cash": 10_000_000,
+            "holdings": [
+                {
+                    "account_no": account_no,
+                    "code": "005930",
+                    "qty": 10,
+                    "avg_price": 70_000,
+                }
+            ],
+            "open_orders": [],
+        }
+        service.position_service = SimpleNamespace(
+            list_positions=lambda: [
+                {
+                    "account_no": account_no,
+                    "code": "005930",
+                    "qty": 9,
+                    "avg_price": 70_000,
+                }
+            ]
+        )
+        service.order_store = _SequentialGatewayOrderStore()
+
+        trace = service.current_strategy_capital_policy(force_account_refresh=True)
+
+        self.assertFalse(trace["ready"])
+        self.assertFalse(trace["new_buys_allowed"])
+        self.assertEqual(trace["executable_cash_krw"], 0.0)
+        self.assertTrue(
+            any("position identity conflicts" in error for error in trace["errors"])
+        )
+
+    def test_gateway_buy_reservation_store_failure_blocks_followup_buy(self) -> None:
+        account_no = "0000000000"
+        client = _SequentialGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+        service.order_store = _FailingGatewayOrderStore()
+        service.position_service = SimpleNamespace(list_positions=lambda: [])
+        service._gateway_buy_reservation_error = None
+        service._refresh_account_for_loop = lambda force=False: {
+            "resolved_account_no": account_no,
+            "orderable_cash": 1_000_000,
+            "holdings": [],
+            "open_orders": [],
+        }
+
+        first = service.submit_gateway_order(
+            side="BUY",
+            code="000660",
+            qty=1,
+            price_type="limit",
+            limit_price=100_000,
+            idempotency_key="store-failure-1",
+            confirm_live=True,
+            account_no=account_no,
+        )
+        second = service.submit_gateway_order(
+            side="BUY",
+            code="035420",
+            qty=1,
+            price_type="limit",
+            limit_price=100_000,
+            idempotency_key="store-failure-2",
+            confirm_live=True,
+            account_no=account_no,
+        )
+
+        self.assertFalse(first["accepted"])
+        self.assertTrue(first["submitted"])
+        self.assertEqual(first["status"], "RECONCILIATION_REQUIRED")
+        self.assertIn("local reservation failed", first["reason"])
+        self.assertFalse(second["accepted"])
+        self.assertEqual(second["status"], "PREVIEW_BLOCKED")
+        self.assertEqual(len(client.requests), 1)
+
+    def test_gateway_buy_broker_identity_conflict_is_reserved_and_fails_closed(self) -> None:
+        account_no = "0000000000"
+        order_store = _SequentialGatewayOrderStore()
+        client = _SequentialGatewayClient()
+
+        def conflicting_request(payload: dict) -> dict:
+            client.requests.append(dict(payload))
+            return {
+                "accepted": True,
+                "submitted": True,
+                "status": "SUBMITTED",
+                "account_no": "1111222233",
+                "order_qty": payload["qty"],
+                "order_no": "0000123",
+            }
+
+        client.request = conflicting_request
+        service = object.__new__(WebShellService)
+        service.client = client
+        service.order_store = order_store
+        service.position_service = SimpleNamespace(list_positions=lambda: [])
+        service._gateway_buy_reservation_error = None
+        service._refresh_account_for_loop = lambda force=False: {
+            "resolved_account_no": account_no,
+            "orderable_cash": 1_000_000,
+            "holdings": [],
+            "open_orders": [],
+        }
+
+        result = service.submit_gateway_order(
+            side="BUY",
+            code="000660",
+            qty=1,
+            price_type="limit",
+            limit_price=100_000,
+            idempotency_key="identity-conflict-1",
+            confirm_live=True,
+            account_no=account_no,
+        )
+
+        self.assertFalse(result["accepted"])
+        self.assertTrue(result["submitted"])
+        self.assertEqual(result["status"], "RECONCILIATION_REQUIRED")
+        self.assertEqual(len(order_store.rows), 1)
+        self.assertEqual(order_store.rows[0]["account_no"], account_no)
+        self.assertEqual(order_store.rows[0]["remaining_qty"], 1)
+        self.assertTrue(order_store.rows[0]["fill_pending"])
+
+    def test_gateway_buy_exact_idempotent_replay_succeeds_without_duplicate_reservation(self) -> None:
+        account_no = "0000000000"
+        order_store = _SequentialGatewayOrderStore()
+        service = object.__new__(WebShellService)
+        service.order_store = order_store
+        service._gateway_buy_reservation_error = None
+        response = {
+            "accepted": True,
+            "submitted": True,
+            "status": "SUBMITTED",
+            "account_no": account_no,
+            "order_qty": 1,
+            "order_no": "0000123",
+        }
+
+        first = service._persist_gateway_buy_reservation(
+            payload=response,
+            account_no=account_no,
+            code="000660",
+            qty=1,
+            limit_price=100_000,
+            idempotency_key="exact-replay-1",
+            strategy_ref="longterm:test",
+        )
+        replay = service._persist_gateway_buy_reservation(
+            payload={**response, "order_no": "123"},
+            account_no=account_no,
+            code="000660",
+            qty=1,
+            limit_price=100_000,
+            idempotency_key="exact-replay-1",
+            strategy_ref="longterm:test",
+        )
+
+        self.assertTrue(first["accepted"])
+        self.assertTrue(replay["accepted"])
+        self.assertTrue(replay["local_reservation_persisted"])
+        self.assertEqual(len(order_store.rows), 1)
+        self.assertIsNone(service._gateway_buy_reservation_error)
+
+    def test_gateway_buy_conflicting_idempotent_replay_is_sticky_reconciliation_required(self) -> None:
+        account_no = "0000000000"
+        cases = (
+            ("broker_account", {"account_no": "1111222233"}, {}),
+            ("broker_qty", {"order_qty": 2}, {}),
+            ("broker_order_no", {"order_no": "124"}, {}),
+            ("local_qty", {}, {"qty": 2}),
+        )
+        for label, response_patch, call_patch in cases:
+            with self.subTest(label=label):
+                order_store = _SequentialGatewayOrderStore()
+                service = object.__new__(WebShellService)
+                service.order_store = order_store
+                service._gateway_buy_reservation_error = None
+                response = {
+                    "accepted": True,
+                    "submitted": True,
+                    "status": "SUBMITTED",
+                    "account_no": account_no,
+                    "order_qty": 1,
+                    "order_no": "0000123",
+                }
+                service._persist_gateway_buy_reservation(
+                    payload=response,
+                    account_no=account_no,
+                    code="000660",
+                    qty=1,
+                    limit_price=100_000,
+                    idempotency_key="conflicting-replay-1",
+                    strategy_ref="longterm:test",
+                )
+
+                replay = service._persist_gateway_buy_reservation(
+                    payload={**response, **response_patch},
+                    account_no=account_no,
+                    code="000660",
+                    qty=int(call_patch.get("qty", 1)),
+                    limit_price=100_000,
+                    idempotency_key="conflicting-replay-1",
+                    strategy_ref="longterm:test",
+                )
+
+                self.assertFalse(replay["accepted"])
+                self.assertTrue(replay["submitted"])
+                self.assertEqual(replay["status"], "RECONCILIATION_REQUIRED")
+                self.assertTrue(service._gateway_buy_reservation_error)
+                self.assertEqual(len(order_store.rows), 1)
+
+    def test_malformed_broker_holdings_rows_fail_closed_for_buy_capital(self) -> None:
+        account_no = "0000000000"
+        cases = (
+            ("bad_qty", [{"code": "005930", "qty": "bad", "avg_price": 70_000}]),
+            ("non_dict", ["malformed-holding-row"]),
+            ("missing_cost", [{"code": "005930", "qty": 1}]),
+            ("mixed", [{"code": "005930", "qty": 0}, {"code": "000660", "qty": "bad"}]),
+        )
+        for label, holdings in cases:
+            with self.subTest(label=label):
+                service = object.__new__(WebShellService)
+                service._gateway_buy_reservation_error = None
+                service._refresh_account_for_loop = lambda force=False, rows=holdings: {
+                    "resolved_account_no": account_no,
+                    "orderable_cash": 10_000_000,
+                    "holdings": rows,
+                    "open_orders": [],
+                }
+                service.position_service = SimpleNamespace(list_positions=lambda: [])
+                service.order_store = _SequentialGatewayOrderStore()
+
+                trace = service.current_strategy_capital_policy(
+                    force_account_refresh=True
+                )
+
+                self.assertFalse(trace["ready"])
+                self.assertFalse(trace["new_buys_allowed"])
+                self.assertEqual(trace["executable_cash_krw"], 0.0)
+
+    def test_explicit_zero_broker_holding_row_is_valid(self) -> None:
+        account_no = "0000000000"
+        service = object.__new__(WebShellService)
+        service._gateway_buy_reservation_error = None
+        service._refresh_account_for_loop = lambda force=False: {
+            "resolved_account_no": account_no,
+            "orderable_cash": 10_000_000,
+            "holdings": [{"account_no": account_no, "code": "005930", "qty": 0}],
+            "open_orders": [],
+        }
+        service.position_service = SimpleNamespace(list_positions=lambda: [])
+        service.order_store = _SequentialGatewayOrderStore()
+
+        trace = service.current_strategy_capital_policy(force_account_refresh=True)
+
+        self.assertTrue(trace["ready"])
+        self.assertTrue(trace["new_buys_allowed"])
+        self.assertEqual(trace["strategy_holdings_cost_krw"], 0.0)
+
+    def test_malformed_working_broker_order_quantity_fails_closed_for_buy(self) -> None:
+        account_no = "0000000000"
+        cases = (
+            (
+                "missing",
+                {
+                    "account_no": account_no,
+                    "code": "000660",
+                    "action": "BUY",
+                    "status": "SUBMITTED",
+                    "order_qty": 1,
+                    "submitted_price": 100_000,
+                },
+            ),
+            (
+                "bad_remaining",
+                {
+                    "account_no": account_no,
+                    "code": "000660",
+                    "action": "BUY",
+                    "status": "SUBMITTED",
+                    "order_qty": 1,
+                    "remaining_qty": "bad",
+                    "submitted_price": 100_000,
+                },
+            ),
+            (
+                "bad_order_qty",
+                {
+                    "account_no": account_no,
+                    "code": "000660",
+                    "action": "BUY",
+                    "status": "SUBMITTED",
+                    "order_qty": "bad",
+                    "submitted_price": 100_000,
+                },
+            ),
+        )
+        for label, broker_order in cases:
+            with self.subTest(label=label):
+                service = object.__new__(WebShellService)
+                service._gateway_buy_reservation_error = None
+                service._refresh_account_for_loop = (
+                    lambda force=False, row=broker_order: {
+                        "resolved_account_no": account_no,
+                        "orderable_cash": 10_000_000,
+                        "holdings": [],
+                        "open_orders": [row],
+                    }
+                )
+                service.position_service = SimpleNamespace(list_positions=lambda: [])
+                service.order_store = _SequentialGatewayOrderStore()
+
+                trace = service.current_strategy_capital_policy(
+                    force_account_refresh=True
+                )
+
+                self.assertFalse(trace["ready"])
+                self.assertFalse(trace["new_buys_allowed"])
+                self.assertEqual(trace["executable_cash_krw"], 0.0)
+                self.assertTrue(
+                    any(
+                        "broker working-order row 0 has invalid quantity" in error
+                        for error in trace["errors"]
+                    )
+                )
+
+    def test_terminal_zero_broker_order_is_safely_excluded_from_buy_reservations(self) -> None:
+        account_no = "0000000000"
+        service = object.__new__(WebShellService)
+        service._gateway_buy_reservation_error = None
+        service._refresh_account_for_loop = lambda force=False: {
+            "resolved_account_no": account_no,
+            "orderable_cash": 10_000_000,
+            "holdings": [],
+            "open_orders": [
+                {
+                    "account_no": account_no,
+                    "code": "000660",
+                    "action": "BUY",
+                    "status": "FILLED",
+                    "order_qty": 1,
+                    "remaining_qty": 0,
+                    "submitted_price": 100_000,
+                }
+            ],
+        }
+        service.position_service = SimpleNamespace(list_positions=lambda: [])
+        service.order_store = _SequentialGatewayOrderStore()
+
+        trace = service.current_strategy_capital_policy(force_account_refresh=True)
+
+        self.assertTrue(trace["ready"])
+        self.assertTrue(trace["new_buys_allowed"])
+        self.assertEqual(trace["working_buy_reservations_krw"], 0.0)
+        self.assertEqual(trace["working_buy_count"], 0)
+
+    def test_fixed_strategy_capital_combines_short_and_long_holdings_and_buy_reservations(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW": "50000000",
+                "KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW": "500000",
+            },
+        ):
+            trace = _strategy_capital_policy_trace(
+                mode="real",
+                positions=[
+                    {
+                        "code": "005930",
+                        "qty": 20,
+                        "avg_price": 1_000_000,
+                        "strategy_scope": "shortterm",
+                    },
+                    {
+                        "code": "000660",
+                        "qty": 29,
+                        "avg_price": 1_000_000,
+                        "strategy_scope": "longterm",
+                    },
+                ],
+                pending_orders=[
+                    {
+                        "code": "035420",
+                        "action": "BUY",
+                        "status": "PARTIAL",
+                        "remaining_qty": 2,
+                        "submitted_price": 100_000,
+                        "strategy_scope": "shortterm",
+                    },
+                    {
+                        "code": "035720",
+                        "action": "BUY",
+                        "status": "SUBMITTED",
+                        "remaining_qty": 2,
+                        "submitted_price": 100_000,
+                        "strategy_scope": "longterm",
+                    },
+                ],
+                broker_orderable_cash_krw=5_000_000,
+            )
+
+        self.assertTrue(trace["ready"])
+        self.assertEqual(trace["strategy_planning_capital_krw"], 50_000_000.0)
+        self.assertEqual(trace["strategy_holdings_cost_krw"], 49_000_000.0)
+        self.assertEqual(trace["working_buy_reservations_krw"], 400_000.0)
+        self.assertEqual(trace["strategy_remaining_capital_krw"], 600_000.0)
+        self.assertEqual(trace["executable_cash_krw"], 600_000.0)
+        self.assertTrue(trace["new_buys_allowed"])
+
+    def test_fixed_strategy_capital_stops_only_at_or_below_500k(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW": "50000000",
+                "KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW": "500000",
+            },
+        ):
+            trace = _strategy_capital_policy_trace(
+                mode="real",
+                positions=[{"code": "005930", "qty": 99, "avg_price": 500_000}],
+                pending_orders=[],
+                broker_orderable_cash_krw=20_000_000,
+            )
+
+        self.assertEqual(trace["strategy_remaining_capital_krw"], 500_000.0)
+        self.assertEqual(trace["executable_cash_krw"], 500_000.0)
+        self.assertFalse(trace["new_buys_allowed"])
+        self.assertEqual(
+            trace["block_reason"],
+            "strategy_remaining_capital_at_or_below_stop_floor",
+        )
+
+    def test_fixed_strategy_capital_keeps_broker_cash_as_hard_ceiling(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW": "50000000",
+                "KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW": "500000",
+            },
+        ):
+            trace = _strategy_capital_policy_trace(
+                mode="real",
+                positions=[{"code": "005930", "qty": 10, "avg_price": 1_000_000}],
+                pending_orders=[],
+                broker_orderable_cash_krw=300_000,
+            )
+
+        self.assertEqual(trace["strategy_remaining_capital_krw"], 40_000_000.0)
+        self.assertEqual(trace["executable_cash_krw"], 300_000.0)
+
+    def test_invalid_fixed_strategy_capital_env_fails_closed(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW": "not-a-number",
+                "KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW": "500000",
+            },
+        ):
+            trace = _strategy_capital_policy_trace(
+                mode="real",
+                positions=[],
+                pending_orders=[],
+                broker_orderable_cash_krw=10_000_000,
+            )
+
+        self.assertFalse(trace["ready"])
+        self.assertFalse(trace["new_buys_allowed"])
+        self.assertEqual(trace["executable_cash_krw"], 0.0)
+        self.assertEqual(trace["block_reason"], "strategy_capital_policy_invalid")
+
+    def test_working_buy_without_exact_limit_price_fails_closed(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW": "50000000",
+                "KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW": "500000",
+            },
+        ):
+            trace = _strategy_capital_policy_trace(
+                mode="real",
+                positions=[],
+                pending_orders=[
+                    {
+                        "code": "000660",
+                        "action": "BUY",
+                        "status": "SUBMITTED",
+                        "remaining_qty": 3,
+                    }
+                ],
+                broker_orderable_cash_krw=10_000_000,
+            )
+
+        self.assertFalse(trace["ready"])
+        self.assertEqual(trace["executable_cash_krw"], 0.0)
+        self.assertTrue(
+            any("no exact remaining quantity and limit price" in error for error in trace["errors"])
+        )
+
+    def test_cycle_reservation_decreases_strategy_and_broker_executable_cash(self) -> None:
+        trace = {
+            "enabled": True,
+            "ready": True,
+            "strategy_planning_capital_krw": 50_000_000.0,
+            "strategy_deployed_capital_krw": 49_400_000.0,
+            "strategy_remaining_capital_krw": 600_000.0,
+            "stop_new_buys_at_or_below_krw": 500_000.0,
+            "broker_orderable_cash_krw": 5_000_000.0,
+            "executable_cash_krw": 600_000.0,
+        }
+
+        updated = _reserve_strategy_capital_for_cycle(
+            trace,
+            reserved_notional_krw=200_000.0,
+        )
+
+        self.assertEqual(updated["strategy_remaining_capital_krw"], 400_000.0)
+        self.assertEqual(updated["broker_orderable_cash_krw"], 4_800_000.0)
+        self.assertEqual(updated["executable_cash_krw"], 400_000.0)
+        self.assertFalse(updated["new_buys_allowed"])
+
+    def test_paper_capital_behavior_is_not_rebased_to_fixed_strategy_capital(self) -> None:
+        trace = _strategy_capital_policy_trace(
+            mode="paper",
+            positions=[],
+            pending_orders=[],
+            broker_orderable_cash_krw=1_234_567.0,
+        )
+
+        self.assertFalse(trace["enabled"])
+        self.assertTrue(trace["new_buys_allowed"])
+        self.assertEqual(trace["executable_cash_krw"], 1_234_567.0)
+        self.assertIsNone(trace["strategy_planning_capital_krw"])
+
     def test_fast_overlay_trace_marks_seed_30m_applied(self) -> None:
         trace = _capital_deployment_trace(
             capital_profile=SimpleNamespace(
@@ -533,13 +1314,17 @@ class AutoTradeContextContractTests(unittest.TestCase):
             state["premarket_parameter_policy"]["active_regime_parameters"][
                 "target_exposure_krw"
             ],
-            3_000_000.0,
+            7_500_000.0,
+        )
+        self.assertEqual(
+            state["strategy_capital_policy"]["strategy_planning_capital_krw"],
+            50_000_000.0,
         )
         self.assertEqual(
             state["premarket_parameter_policy"]["regimes"]["good"][
                 "exposure_floor_krw"
             ],
-            14_000_000.0,
+            35_000_000.0,
         )
         self.assertEqual(
             state["premarket_parameter_policy_status"],

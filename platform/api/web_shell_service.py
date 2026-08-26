@@ -34,7 +34,12 @@ from domains.anomaly.scoring_policy import (
 from domains.execution.account_service_application import AccountService, AccountSnapshot
 from domains.execution.order_logic_domain import compute_stop_width_pct
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
-from domains.execution.broker_client_infra import BrokerClient
+from domains.execution.broker_client_infra import (
+    BrokerClient,
+    broker_payload_identity_conflicts,
+    broker_payload_order_no,
+    exact_live_order_identity,
+)
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.preclose_rerank_contract import (
     DEFAULT_MAX_SELECTED,
@@ -81,6 +86,10 @@ from domains.strategy_parameters.profile_search import build_default_shortterm_p
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from kiwoom_client import KiwoomClient
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
+from shared.api_privacy import (
+    mask_account_number as _mask_account_number,
+    mask_order_account_numbers as _mask_order_account_numbers,
+)
 from shared.models import RecommendationWeights, RSComputedData, RSItem
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, SCORING_VERSION, load_snapshot_json, merge_snapshots
 
@@ -119,8 +128,14 @@ _START_SCAN_REFRESH_TIMEOUT_SEC = 900.0
 _PUBLIC_WEB_REFRESH_COOLDOWN_SEC = 300.0
 _CAPITAL_DEPLOYMENT_PROFILE_DEFAULT = "seed_15m_fast"
 _MINIMUM_ORDER_NOTIONAL_DEFAULT_KRW = 300_000.0
+_STRATEGY_PLANNING_CAPITAL_DEFAULT_KRW = 50_000_000.0
+_STRATEGY_REMAINING_CAPITAL_STOP_DEFAULT_KRW = 500_000.0
+_STRATEGY_PLANNING_CAPITAL_ENV = "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW"
+_STRATEGY_REMAINING_CAPITAL_STOP_ENV = (
+    "KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW"
+)
 _FAST_SEED_CAPITAL_PROFILES = frozenset(
-    {"small_seed_10m", "seed_15m", "seed_30m"}
+    {"small_seed_10m", "seed_15m", "seed_30m", "seed_50m"}
 )
 _SIMULATION_SERVER_MESSAGE = (
     "Kiwoom is connected to the simulation server. Close the current Kiwoom/OpenAPI "
@@ -867,6 +882,99 @@ def _is_working_open_order(row: Any) -> bool:
     return not normalized_status
 
 
+def _open_order_status_kind(row: dict[str, Any]) -> str:
+    terminal_statuses = {
+        "FILLED",
+        "CANCELLED",
+        "CANCELED",
+        "REJECTED",
+        "EXPIRED",
+        "DONE",
+        "COMPLETED",
+    }
+    working_statuses = {
+        "SUBMITTED",
+        "ACCEPTED",
+        "PARTIAL",
+        "PARTIALLY_FILLED",
+        "PENDING",
+        "WORKING",
+        "OPEN",
+        "NEW",
+        "RECEIVED",
+    }
+    kinds: set[str] = set()
+    for field in ("status", "order_status", "order_status_text", "state"):
+        status = str(row.get(field) or "").strip()
+        if not status:
+            continue
+        normalized = status.upper().replace(" ", "_").replace("-", "_")
+        if normalized in terminal_statuses or status in {
+            "체결",
+            "취소",
+            "취소완료",
+            "거부",
+            "만료",
+        }:
+            kinds.add("terminal")
+        elif normalized in working_statuses or status in {
+            "접수",
+            "주문접수",
+            "부분체결",
+            "미체결",
+        }:
+            kinds.add("working")
+        else:
+            kinds.add("unknown")
+    if "working" in kinds:
+        return "working"
+    if kinds == {"terminal"}:
+        return "terminal"
+    return "unknown"
+
+
+def _strict_open_order_remaining_qty(row: dict[str, Any]) -> tuple[int | None, str | None]:
+    def parse_quantity(value: Any, field: str) -> tuple[int | None, str | None]:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None, f"{field} is missing"
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None, f"{field} is invalid"
+        if not math.isfinite(number) or number < 0.0 or not number.is_integer():
+            return None, f"{field} is invalid"
+        return int(number), None
+
+    order_qty: int | None = None
+    if "order_qty" in row or "qty" in row:
+        order_field = "order_qty" if "order_qty" in row else "qty"
+        order_qty, order_error = parse_quantity(row.get(order_field), order_field)
+        if order_error:
+            return None, order_error
+
+    remaining_field = next(
+        (
+            field
+            for field in ("remaining_qty", "unfilled_qty", "qty_remaining")
+            if field in row
+        ),
+        "",
+    )
+    if remaining_field:
+        remaining_qty, remaining_error = parse_quantity(
+            row.get(remaining_field),
+            remaining_field,
+        )
+        if remaining_error:
+            return None, remaining_error
+    else:
+        return None, "remaining_qty is missing"
+
+    if order_qty is not None and remaining_qty is not None and remaining_qty > order_qty:
+        return None, "remaining_qty exceeds order_qty"
+    return remaining_qty, None
+
+
 def _count_working_open_orders(rows: Any) -> int | None:
     if not isinstance(rows, list):
         return None
@@ -969,6 +1077,496 @@ def _conservative_pending_buy_notional_krw(
     if unknown_working_buy:
         total += max(0.0, float(unknown_order_fallback_krw))
     return round(total, 4)
+
+
+def _strict_strategy_capital_env_value(
+    name: str,
+    default: float,
+    *,
+    allow_zero: bool,
+) -> tuple[float | None, str | None]:
+    raw = os.getenv(name)
+    source = str(default) if raw is None else str(raw).strip()
+    try:
+        value = float(source)
+    except (TypeError, ValueError):
+        return None, f"{name} must be a finite KRW number."
+    if not math.isfinite(value):
+        return None, f"{name} must be a finite KRW number."
+    if value < 0.0 or (not allow_zero and value <= 0.0):
+        comparator = "non-negative" if allow_zero else "positive"
+        return None, f"{name} must be {comparator}."
+    return value, None
+
+
+def _exact_strategy_capital_commitments(
+    *,
+    positions: Any,
+    pending_orders: Any,
+) -> dict[str, Any]:
+    errors: list[str] = []
+    holdings_cost = 0.0
+    working_buy_reservations = 0.0
+    holding_count = 0
+    working_buy_count = 0
+
+    if not isinstance(positions, list):
+        errors.append("strategy positions snapshot is unavailable")
+    else:
+        for index, row in enumerate(positions):
+            if not isinstance(row, dict):
+                errors.append(f"strategy position row {index} is invalid")
+                continue
+            qty = max(0, _safe_int(row.get("qty"), 0))
+            if qty <= 0:
+                continue
+            avg_price = _safe_number(row.get("avg_price"), 4)
+            if avg_price is None or not math.isfinite(float(avg_price)) or float(avg_price) <= 0.0:
+                code = _normalize_symbol_code(row.get("code")) or str(index)
+                errors.append(f"strategy position {code} has no exact average price")
+                continue
+            holding_count += 1
+            holdings_cost += float(qty) * float(avg_price)
+
+    if not isinstance(pending_orders, list):
+        errors.append("working-order snapshot is unavailable")
+    else:
+        for index, row in enumerate(pending_orders):
+            if not isinstance(row, dict):
+                errors.append(f"working-order row {index} is invalid")
+                continue
+            if not _is_working_open_order(row):
+                continue
+            side = str(row.get("action") or row.get("side") or "").strip().upper()
+            if side in {"SELL", "매도"}:
+                continue
+            if side not in {"BUY", "매수"}:
+                errors.append(f"working-order row {index} has no exact side")
+                continue
+            remaining_qty = max(
+                0,
+                _safe_int(
+                    row.get(
+                        "remaining_qty",
+                        row.get(
+                            "unfilled_qty",
+                            row.get(
+                                "qty_remaining",
+                                row.get("order_qty", row.get("qty")),
+                            ),
+                        ),
+                    ),
+                    0,
+                ),
+            )
+            submitted_price = next(
+                (
+                    float(value)
+                    for value in (
+                        _safe_number(row.get("submitted_price"), 4),
+                        _safe_number(row.get("limit_price"), 4),
+                        _safe_number(row.get("price"), 4),
+                    )
+                    if value is not None
+                    and math.isfinite(float(value))
+                    and float(value) > 0.0
+                ),
+                0.0,
+            )
+            if remaining_qty <= 0 or submitted_price <= 0.0:
+                code = _normalize_symbol_code(row.get("code")) or str(index)
+                errors.append(
+                    f"working BUY {code} has no exact remaining quantity and limit price"
+                )
+                continue
+            working_buy_count += 1
+            working_buy_reservations += float(remaining_qty) * submitted_price
+
+    return {
+        "ready": not errors,
+        "holdings_cost_krw": round(holdings_cost, 4),
+        "working_buy_reservations_krw": round(working_buy_reservations, 4),
+        "deployed_capital_krw": round(
+            holdings_cost + working_buy_reservations,
+            4,
+        ),
+        "holding_count": holding_count,
+        "working_buy_count": working_buy_count,
+        "errors": errors,
+    }
+
+
+def _account_snapshot_list(payload: Any, key: str) -> list[Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    value = payload.get(key)
+    if isinstance(value, list):
+        return list(value)
+    snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+    value = snapshot.get(key)
+    if isinstance(value, list):
+        return list(value)
+    return None
+
+
+def _capital_account_no(payload: Any) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+    return str(
+        payload.get("resolved_account_no")
+        or payload.get("account_no")
+        or snapshot.get("resolved_account_no")
+        or snapshot.get("account_no")
+        or ""
+    ).strip()
+
+
+def _merge_strategy_capital_snapshots(
+    *,
+    account_payload: Any,
+    local_positions: Any,
+    local_pending_orders: Any,
+) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None, list[str]]:
+    """Merge fresh broker and local commitments once, failing closed on conflicts."""
+    errors: list[str] = []
+    account_no = _capital_account_no(account_payload)
+    broker_holdings = _account_snapshot_list(account_payload, "holdings")
+    broker_open_orders = _account_snapshot_list(account_payload, "open_orders")
+    if not account_no:
+        errors.append("force-refreshed broker account identity is unavailable")
+    if broker_holdings is None:
+        errors.append("force-refreshed broker holdings snapshot is unavailable")
+    if broker_open_orders is None:
+        errors.append("force-refreshed broker open-orders snapshot is unavailable")
+    if not isinstance(local_positions, list):
+        errors.append("local strategy positions snapshot is unavailable")
+    if not isinstance(local_pending_orders, list):
+        errors.append("local working-order snapshot is unavailable")
+    if errors:
+        return None, None, errors
+
+    merged_positions: dict[str, dict[str, Any]] = {}
+    assert broker_holdings is not None
+    assert broker_open_orders is not None
+    assert isinstance(local_positions, list)
+    assert isinstance(local_pending_orders, list)
+    for source, rows in (("broker", broker_holdings), ("local", local_positions)):
+        for index, raw in enumerate(rows):
+            if not isinstance(raw, dict):
+                errors.append(f"{source} position row {index} is invalid")
+                continue
+            row = dict(raw)
+            code = _normalize_symbol_code(row.get("code") or row.get("stock_code"))
+            raw_qty = row.get("qty", row.get("holding_qty"))
+            try:
+                qty_number = float(raw_qty)
+                quantity_valid = bool(
+                    math.isfinite(qty_number)
+                    and qty_number >= 0.0
+                    and qty_number.is_integer()
+                )
+            except (TypeError, ValueError):
+                qty_number = 0.0
+                quantity_valid = False
+            if source == "broker" and not quantity_valid:
+                errors.append(f"broker position row {index} has invalid quantity")
+                continue
+            qty = max(0, int(qty_number)) if quantity_valid else max(
+                0,
+                _safe_int(raw_qty, 0),
+            )
+            avg_price = next(
+                (
+                    float(value)
+                    for value in (
+                        _safe_number(row.get("avg_price"), 4),
+                        _safe_number(row.get("average_price"), 4),
+                        _safe_number(row.get("purchase_price"), 4),
+                    )
+                    if value is not None and float(value) > 0.0
+                ),
+                0.0,
+            )
+            if qty == 0:
+                if source == "broker" and not code:
+                    errors.append(
+                        f"broker zero-holding row {index} has no exact symbol identity"
+                    )
+                continue
+            if not code or avg_price <= 0.0:
+                errors.append(f"{source} position row {index} has no exact identity/cost")
+                continue
+            normalized = {
+                **row,
+                "code": code,
+                "qty": qty,
+                "avg_price": avg_price,
+                "account_no": str(row.get("account_no") or account_no).strip(),
+            }
+            if normalized["account_no"] != account_no:
+                errors.append(f"{source} position account conflicts for {code}")
+                continue
+            existing = merged_positions.get(code)
+            if existing is None:
+                merged_positions[code] = normalized
+                continue
+            if (
+                int(existing.get("qty") or 0) != qty
+                or float(existing.get("avg_price") or 0.0) != avg_price
+                or str(existing.get("account_no") or "") != normalized["account_no"]
+            ):
+                errors.append(f"broker/local position identity conflicts for {code}")
+
+    merged_orders: dict[tuple[Any, ...], dict[str, Any]] = {}
+    unique_sequence = 0
+    for source, rows in (("broker", broker_open_orders), ("local", local_pending_orders)):
+        for index, raw in enumerate(rows):
+            if not isinstance(raw, dict):
+                errors.append(f"{source} working-order row {index} is invalid")
+                continue
+            broker_remaining_qty: int | None = None
+            if source == "broker":
+                status_kind = _open_order_status_kind(raw)
+                if status_kind == "terminal":
+                    continue
+                broker_remaining_qty, quantity_error = _strict_open_order_remaining_qty(raw)
+                if quantity_error:
+                    errors.append(
+                        f"broker working-order row {index} has invalid quantity: {quantity_error}"
+                    )
+                    continue
+                if broker_remaining_qty == 0:
+                    continue
+            elif not _is_working_open_order(raw):
+                continue
+            row = dict(raw)
+            side = str(row.get("action") or row.get("side") or "").strip().upper()
+            if side in {"매수"}:
+                side = "BUY"
+            elif side in {"매도"}:
+                side = "SELL"
+            code = _normalize_symbol_code(row.get("code") or row.get("stock_code"))
+            remaining_qty = (
+                int(broker_remaining_qty)
+                if broker_remaining_qty is not None
+                else max(
+                    0,
+                    _safe_int(
+                        row.get(
+                            "remaining_qty",
+                            row.get("unfilled_qty", row.get("order_qty", row.get("qty"))),
+                        ),
+                        0,
+                    ),
+                )
+            )
+            submitted_price = next(
+                (
+                    float(value)
+                    for value in (
+                        _safe_number(row.get("submitted_price"), 4),
+                        _safe_number(row.get("limit_price"), 4),
+                        _safe_number(row.get("order_price"), 4),
+                        _safe_number(row.get("price"), 4),
+                    )
+                    if value is not None and float(value) > 0.0
+                ),
+                0.0,
+            )
+            row_account = str(row.get("account_no") or account_no).strip()
+            if row_account != account_no:
+                errors.append(f"{source} working-order account conflicts at row {index}")
+                continue
+            raw_order_no = str(row.get("order_no") or row.get("ord_no") or "").strip()
+            order_number = int(raw_order_no) if raw_order_no.isdigit() and int(raw_order_no) > 0 else None
+            raw_date = str(row.get("order_date") or row.get("ts") or _now_iso()).replace("-", "")
+            order_date = raw_date[:8] if len(raw_date) >= 8 and raw_date[:8].isdigit() else ""
+            metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+            idempotency = str(row.get("idempotency_key") or metadata.get("idempotency_key") or "").strip()
+            if order_number is not None:
+                identity: tuple[Any, ...] = ("order", row_account, order_date, order_number)
+            elif idempotency:
+                identity = ("intent", row_account, idempotency)
+            else:
+                unique_sequence += 1
+                identity = (source, index, unique_sequence)
+            normalized = {
+                **row,
+                "account_no": row_account,
+                "code": code,
+                "action": side,
+                "remaining_qty": remaining_qty,
+                "submitted_price": submitted_price,
+                "order_no": raw_order_no,
+                "order_date": order_date,
+            }
+            existing = merged_orders.get(identity)
+            if existing is None:
+                merged_orders[identity] = normalized
+                continue
+            exact_fields = ("account_no", "code", "action", "remaining_qty", "submitted_price")
+            if any(existing.get(key) != normalized.get(key) for key in exact_fields):
+                errors.append(
+                    f"broker/local working-order identity conflicts for {raw_order_no or idempotency}"
+                )
+                continue
+            if len(raw_order_no) > len(str(existing.get("order_no") or "")):
+                existing["order_no"] = raw_order_no
+
+    return list(merged_positions.values()), list(merged_orders.values()), errors
+
+
+def _strategy_capital_policy_trace(
+    *,
+    mode: str,
+    positions: Any,
+    pending_orders: Any,
+    broker_orderable_cash_krw: float,
+) -> dict[str, Any]:
+    normalized_mode = str(mode or "paper").strip().lower()
+    broker_cash = max(0.0, float(broker_orderable_cash_krw or 0.0))
+    if normalized_mode != "real":
+        return {
+            "policy_version": "fixed-strategy-capital-v1",
+            "enabled": False,
+            "ready": True,
+            "mode": normalized_mode,
+            "strategy_planning_capital_krw": None,
+            "strategy_holdings_cost_krw": None,
+            "working_buy_reservations_krw": None,
+            "strategy_deployed_capital_krw": None,
+            "strategy_remaining_capital_krw": None,
+            "stop_new_buys_at_or_below_krw": None,
+            "broker_orderable_cash_krw": round(broker_cash, 4),
+            "executable_cash_krw": round(broker_cash, 4),
+            "new_buys_allowed": True,
+            "block_reason": None,
+            "errors": [],
+        }
+
+    planning_capital, planning_error = _strict_strategy_capital_env_value(
+        _STRATEGY_PLANNING_CAPITAL_ENV,
+        _STRATEGY_PLANNING_CAPITAL_DEFAULT_KRW,
+        allow_zero=False,
+    )
+    stop_floor, stop_error = _strict_strategy_capital_env_value(
+        _STRATEGY_REMAINING_CAPITAL_STOP_ENV,
+        _STRATEGY_REMAINING_CAPITAL_STOP_DEFAULT_KRW,
+        allow_zero=True,
+    )
+    errors = [error for error in (planning_error, stop_error) if error]
+    if (
+        planning_capital is not None
+        and stop_floor is not None
+        and stop_floor >= planning_capital
+    ):
+        errors.append(
+            f"{_STRATEGY_REMAINING_CAPITAL_STOP_ENV} must be below "
+            f"{_STRATEGY_PLANNING_CAPITAL_ENV}."
+        )
+
+    commitments = _exact_strategy_capital_commitments(
+        positions=positions,
+        pending_orders=pending_orders,
+    )
+    errors.extend(str(error) for error in commitments.get("errors") or [])
+    ready = bool(not errors and planning_capital is not None and stop_floor is not None)
+    deployed = float(commitments.get("deployed_capital_krw") or 0.0)
+    remaining = (
+        max(0.0, float(planning_capital) - deployed)
+        if ready and planning_capital is not None
+        else 0.0
+    )
+    executable_cash = min(broker_cash, remaining) if ready else 0.0
+    if not ready:
+        block_reason = "strategy_capital_policy_invalid"
+    elif remaining <= float(stop_floor or 0.0):
+        block_reason = "strategy_remaining_capital_at_or_below_stop_floor"
+    elif broker_cash <= 0.0:
+        block_reason = "broker_orderable_cash_exhausted"
+    else:
+        block_reason = None
+    return {
+        "policy_version": "fixed-strategy-capital-v1",
+        "enabled": True,
+        "ready": ready,
+        "mode": normalized_mode,
+        "strategy_planning_capital_krw": (
+            round(float(planning_capital), 4)
+            if planning_capital is not None
+            else None
+        ),
+        "strategy_holdings_cost_krw": commitments.get("holdings_cost_krw"),
+        "working_buy_reservations_krw": commitments.get(
+            "working_buy_reservations_krw"
+        ),
+        "strategy_deployed_capital_krw": round(deployed, 4),
+        "strategy_remaining_capital_krw": round(remaining, 4),
+        "stop_new_buys_at_or_below_krw": (
+            round(float(stop_floor), 4) if stop_floor is not None else None
+        ),
+        "broker_orderable_cash_krw": round(broker_cash, 4),
+        "executable_cash_krw": round(executable_cash, 4),
+        "holding_count": int(commitments.get("holding_count") or 0),
+        "working_buy_count": int(commitments.get("working_buy_count") or 0),
+        "new_buys_allowed": block_reason is None,
+        "block_reason": block_reason,
+        "errors": errors,
+    }
+
+
+def _reserve_strategy_capital_for_cycle(
+    trace: dict[str, Any],
+    *,
+    reserved_notional_krw: float,
+) -> dict[str, Any]:
+    result = dict(trace)
+    if not bool(result.get("enabled")) or not bool(result.get("ready")):
+        return result
+    reservation = max(0.0, float(reserved_notional_krw or 0.0))
+    deployed = max(
+        0.0,
+        float(result.get("strategy_deployed_capital_krw") or 0.0)
+        + reservation,
+    )
+    planning_capital = max(
+        0.0,
+        float(result.get("strategy_planning_capital_krw") or 0.0),
+    )
+    remaining = max(0.0, planning_capital - deployed)
+    broker_cash = max(
+        0.0,
+        float(result.get("broker_orderable_cash_krw") or 0.0) - reservation,
+    )
+    stop_floor = max(
+        0.0,
+        float(result.get("stop_new_buys_at_or_below_krw") or 0.0),
+    )
+    result.update(
+        {
+            "strategy_deployed_capital_krw": round(deployed, 4),
+            "strategy_remaining_capital_krw": round(remaining, 4),
+            "broker_orderable_cash_krw": round(broker_cash, 4),
+            "executable_cash_krw": round(min(broker_cash, remaining), 4),
+            "new_buys_allowed": bool(remaining > stop_floor and broker_cash > 0.0),
+            "block_reason": (
+                "strategy_remaining_capital_at_or_below_stop_floor"
+                if remaining <= stop_floor
+                else (
+                    "broker_orderable_cash_exhausted"
+                    if broker_cash <= 0.0
+                    else None
+                )
+            ),
+            "cycle_reserved_notional_krw": round(
+                float(result.get("cycle_reserved_notional_krw") or 0.0)
+                + reservation,
+                4,
+            ),
+        }
+    )
+    return result
 
 
 def _overlay_conservative_allocation_gap(
@@ -1585,7 +2183,7 @@ def _capital_deployment_trace(
     fast_overlay_blocked_reason = None
     if fast_overlay_requested and not fast_overlay_applied:
         fast_overlay_blocked_reason = (
-            "seed_15m_fast only applies to seed capital profiles through seed_30m; "
+            "seed_15m_fast only applies to seed capital profiles through seed_50m; "
             f"current capital_profile.name={profile_name or 'unknown'}"
         )
     return {
@@ -2935,6 +3533,8 @@ class WebShellService:
         self._start_scan_refresh_lock = threading.Lock()
         self._candidate_snapshot_lock = threading.Lock()
         self._engine_start_lock = threading.Lock()
+        self._gateway_buy_submit_lock = threading.Lock()
+        self._gateway_buy_reservation_error: str | None = None
         self._runtime_profile_lock = threading.Lock()
         # Runtime risk/execution settings live in memory and must be restored
         # after every process restart even when today's profile is persisted.
@@ -6787,18 +7387,36 @@ class WebShellService:
                 )
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
             pending_orders = None
-        current_invested_notional = _conservative_invested_notional_krw(
-            positions,
-            unknown_position_fallback_krw=account_equity,
+        strategy_capital = _strategy_capital_policy_trace(
+            mode=mode,
+            positions=positions if position_snapshot_ready else None,
+            pending_orders=pending_orders,
+            broker_orderable_cash_krw=cash_balance,
         )
-        pending_buy_notional = _conservative_pending_buy_notional_krw(
-            pending_orders,
-            unknown_order_fallback_krw=account_equity,
-        )
+        if mode == "real":
+            account_equity = float(
+                strategy_capital.get("strategy_planning_capital_krw") or 0.0
+            )
+            current_invested_notional = float(
+                strategy_capital.get("strategy_holdings_cost_krw") or 0.0
+            )
+            pending_buy_notional = float(
+                strategy_capital.get("working_buy_reservations_krw") or 0.0
+            )
+        else:
+            current_invested_notional = _conservative_invested_notional_krw(
+                positions,
+                unknown_position_fallback_krw=account_equity,
+            )
+            pending_buy_notional = _conservative_pending_buy_notional_krw(
+                pending_orders,
+                unknown_order_fallback_krw=account_equity,
+            )
         account_equity_ready = bool(account_equity > 0.0)
         if mode == "real":
             account_equity_ready = bool(
                 account_equity_ready
+                and strategy_capital.get("ready") is True
                 and _financial_snapshot_ready(account_payload)
                 and not self._background_account_refresh_due(
                     account_payload
@@ -7031,6 +7649,7 @@ class WebShellService:
                 runtime_parameter_consumer_application=consumer_result,
                 runtime_parameter_consumer_error=consumer_error,
                 runtime_parameter_consumer_profile_fingerprint=None,
+                strategy_capital_policy=strategy_capital,
             )
         elif requested_status != "staged":
             self._save_state_patch(
@@ -7047,6 +7666,7 @@ class WebShellService:
                 runtime_parameter_consumer_profile_fingerprint=runtime_context[
                     "profile_fingerprint"
                 ],
+                strategy_capital_policy=strategy_capital,
             )
         return {
             **payload,
@@ -7077,6 +7697,7 @@ class WebShellService:
                 else policy_status
             ),
             "premarket_parameter_policy_error": blocked_error,
+            "strategy_capital_policy": strategy_capital,
             "premarket_parameter_policy_readiness_blockers": (
                 readiness_blockers
             ),
@@ -7332,12 +7953,15 @@ class WebShellService:
         capital_deployment_profile: str = _CAPITAL_DEPLOYMENT_PROFILE_DEFAULT,
         minimum_order_notional_krw: float = _MINIMUM_ORDER_NOTIONAL_DEFAULT_KRW,
         runtime_context: dict[str, Any] | None = None,
+        strategy_capital_policy: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         item = dict(payload)
         code = str(item.get("code") or "").upper()
         capital_deployment_profile = _normalize_capital_deployment_profile(capital_deployment_profile)
         item["capital_deployment_profile"] = capital_deployment_profile
         item["minimum_order_notional_krw"] = round(float(minimum_order_notional_krw or 0.0), 4)
+        if isinstance(strategy_capital_policy, dict):
+            item["strategy_capital_policy"] = dict(strategy_capital_policy)
         item["context_brake_enabled"] = bool(context_brake_enabled)
         raw_context_weakening = _safe_number(item.get("context_weakening_score"), 2) or 0.0
         item["effective_context_weakening_score"] = raw_context_weakening if context_brake_enabled else 0.0
@@ -7509,6 +8133,17 @@ class WebShellService:
         item["loss_reassessment"] = preflight.get("loss_reassessment")
         item["stop_loss_summary"] = stop_loss_summary
         blockers = list(preflight.get("blockers") or [])
+        if (
+            mode == "real"
+            and isinstance(strategy_capital_policy, dict)
+            and not bool(strategy_capital_policy.get("new_buys_allowed"))
+        ):
+            blockers.append(
+                str(
+                    strategy_capital_policy.get("block_reason")
+                    or "strategy_capital_policy_invalid"
+                )
+            )
         if mode == "real":
             scan_fresh, scan_reason, scan_age = _scan_freshness_reason(snapshot_scanned_at or item.get("snapshot_scanned_at"))
             item["real_scan_fresh"] = scan_fresh
@@ -9642,7 +10277,7 @@ class WebShellService:
                 sync_errors.append(str(raw.get("error")))
             if isinstance(raw.get("errors"), dict):
                 sync_errors.extend(str(error) for error in raw["errors"].values() if error)
-            return {
+            return _mask_order_account_numbers({
                 "generated_at": raw.get("generated_at") or _now_iso(),
                 "session_id": raw.get("session_id"),
                 "resolved_account_no": raw.get("resolved_account_no"),
@@ -9656,7 +10291,7 @@ class WebShellService:
                 "order_history_count": len(order_history or []) if isinstance(order_history, list) else 0,
                 "order_history": list(order_history or []) if isinstance(order_history, list) else None,
                 "source": "external_session_gateway",
-            }
+            })
         bundle = self._load_live_account_bundle(
             include_snapshot=False,
             include_holdings=False,
@@ -9670,7 +10305,7 @@ class WebShellService:
             sync_errors.append(str(bundle.get("error")))
         if isinstance(bundle.get("errors"), dict):
             sync_errors.extend(str(error) for error in bundle["errors"].values() if error)
-        return {
+        return _mask_order_account_numbers({
             "generated_at": bundle.get("generated_at") or _now_iso(),
             "resolved_account_no": bundle.get("resolved_account_no"),
             "order_date": normalized_order_date,
@@ -9680,7 +10315,7 @@ class WebShellService:
             "order_history_count": len(order_history or []) if isinstance(order_history, list) else 0,
             "order_history": list(order_history or []) if isinstance(order_history, list) else None,
             "source": str(bundle.get("source") or "primary_session"),
-        }
+        })
 
     def get_gateway_chejan_events(self, *, limit: int = 200) -> dict[str, Any]:
         safe_limit = max(1, int(limit or 200))
@@ -9711,7 +10346,7 @@ class WebShellService:
                 "events": None,
                 "source": source,
             }
-        return {
+        return _mask_order_account_numbers({
             "generated_at": _now_iso(),
             "stale": False,
             "sync_errors": [],
@@ -9719,7 +10354,7 @@ class WebShellService:
             "events_count": len(events),
             "events": events,
             "source": source,
-        }
+        })
 
     def _external_gateway_refresh_snapshot_payload(self, auth_payload: dict[str, Any]) -> dict[str, Any]:
         snapshot = dict(auth_payload) if isinstance(auth_payload, dict) else {}
@@ -9851,7 +10486,7 @@ class WebShellService:
             payload.setdefault("generated_at", _now_iso())
             payload.setdefault("submitted", False)
             payload.setdefault("source", "external_session_gateway")
-            return payload
+            return _mask_order_account_numbers(payload)
         normalized_side = str(side or "").strip().upper()
         normalized_code = str(code or "").strip().upper()
         if normalized_code.startswith("A") and len(normalized_code) >= 7:
@@ -9884,11 +10519,251 @@ class WebShellService:
             "limit_price": limit_price,
             "strategy_ref": strategy_ref,
             "idempotency_key": idempotency_key,
-            "account_no": str(account_no or "").strip(),
+            "account_no": _mask_account_number(account_no),
             "gateway_session_id": str(gateway_session_id or "").strip(),
             "blockers": blockers,
             "submitted": False,
         }
+
+    def current_strategy_capital_policy(
+        self,
+        *,
+        force_account_refresh: bool = False,
+    ) -> dict[str, Any]:
+        try:
+            account_payload = (
+                self._refresh_account_for_loop(force=True)
+                if force_account_refresh
+                else self._cached_account_payload()
+            )
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            account_payload = None
+        broker_cash = (
+            self._available_cash_from_account(account_payload)
+            if isinstance(account_payload, dict)
+            else 0.0
+        )
+        try:
+            positions: Any = self.position_service.list_positions()
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            positions = None
+        try:
+            pending_orders: Any = self.order_store.list_pending(1000)
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            pending_orders = None
+        merged_positions, merged_pending_orders, merge_errors = (
+            _merge_strategy_capital_snapshots(
+                account_payload=account_payload,
+                local_positions=positions,
+                local_pending_orders=pending_orders,
+            )
+        )
+        trace = _strategy_capital_policy_trace(
+            mode="real",
+            positions=merged_positions,
+            pending_orders=merged_pending_orders,
+            broker_orderable_cash_krw=broker_cash,
+        )
+        if merge_errors:
+            trace["ready"] = False
+            trace["new_buys_allowed"] = False
+            trace["block_reason"] = "strategy_capital_policy_invalid"
+            trace["executable_cash_krw"] = 0.0
+            trace["errors"] = list(
+                dict.fromkeys([*list(trace.get("errors") or []), *merge_errors])
+            )
+        reservation_error = str(
+            getattr(self, "_gateway_buy_reservation_error", None) or ""
+        ).strip()
+        if reservation_error:
+            trace["ready"] = False
+            trace["new_buys_allowed"] = False
+            trace["block_reason"] = "strategy_capital_policy_invalid"
+            trace["executable_cash_krw"] = 0.0
+            trace["errors"] = list(
+                dict.fromkeys(
+                    [*list(trace.get("errors") or []), reservation_error]
+                )
+            )
+        trace["capital_snapshot_sources"] = {
+            "broker_holdings": len(_account_snapshot_list(account_payload, "holdings") or []),
+            "broker_open_orders": len(_account_snapshot_list(account_payload, "open_orders") or []),
+            "local_positions": len(positions) if isinstance(positions, list) else None,
+            "local_pending_orders": len(pending_orders) if isinstance(pending_orders, list) else None,
+        }
+        return trace
+
+    def _persist_gateway_buy_reservation(
+        self,
+        *,
+        payload: dict[str, Any],
+        account_no: str,
+        code: str,
+        qty: int,
+        limit_price: float,
+        idempotency_key: str,
+        strategy_ref: str,
+    ) -> dict[str, Any]:
+        result = dict(payload)
+        status = str(result.get("status") or "").strip().upper()
+        acknowledged = bool(result.get("accepted") or result.get("submitted")) or status in {
+            "ACCEPTED",
+            "SUBMITTED",
+            "SUBMITTING",
+            "RECONCILIATION_REQUIRED",
+        }
+        if not acknowledged:
+            return result
+        normalized_code = _normalize_symbol_code(code)
+        exact_account = str(account_no or "").strip()
+        identity_errors = broker_payload_identity_conflicts(
+            result,
+            expected_account_no=exact_account,
+            expected_order_qty=qty,
+        )
+        try:
+            order_no = broker_payload_order_no(result)
+            if not order_no:
+                identity_errors.append("broker response has no exact order number")
+            exact_identity = exact_live_order_identity(
+                account_no=exact_account,
+                order_qty=qty,
+                order_no=order_no,
+            )
+        except ValueError as exc:
+            exact_identity = {}
+            identity_errors.append(str(exc))
+        sticky_error = str(
+            getattr(self, "_gateway_buy_reservation_error", None) or ""
+        ).strip()
+        if sticky_error:
+            identity_errors.append(sticky_error)
+
+        existing_rows: list[dict[str, Any]] = []
+        try:
+            existing_rows = list(self.order_store.list_recent(1000) or [])
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            try:
+                existing_rows = list(self.order_store.list_pending(1000) or [])
+            except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                existing_rows = []
+        for existing in existing_rows:
+            if not isinstance(existing, dict):
+                continue
+            metadata = existing.get("metadata") if isinstance(existing.get("metadata"), dict) else {}
+            existing_key = str(
+                existing.get("idempotency_key") or metadata.get("idempotency_key") or ""
+            ).strip()
+            if existing_key != idempotency_key:
+                continue
+            local_identity_errors: list[str] = []
+            if str(existing.get("account_no") or "").strip() != exact_account:
+                local_identity_errors.append("local replay account conflicts with submitted BUY")
+            if _normalize_symbol_code(existing.get("code")) != normalized_code:
+                local_identity_errors.append("local replay symbol conflicts with submitted BUY")
+            if str(existing.get("action") or "").strip().upper() != "BUY":
+                local_identity_errors.append("local replay side conflicts with submitted BUY")
+            try:
+                existing_qty = int(existing.get("order_qty") or existing.get("qty") or 0)
+            except (TypeError, ValueError):
+                existing_qty = 0
+            if existing_qty != qty:
+                local_identity_errors.append("local replay quantity conflicts with submitted BUY")
+            try:
+                existing_price = float(
+                    existing.get("submitted_price") or existing.get("price") or 0.0
+                )
+            except (TypeError, ValueError):
+                existing_price = 0.0
+            if existing_price != float(limit_price):
+                local_identity_errors.append("local replay price conflicts with submitted BUY")
+            existing_order_no = str(existing.get("order_no") or "").strip()
+            order_numbers_match = bool(
+                existing_order_no.isdigit()
+                and order_no.isdigit()
+                and int(existing_order_no) > 0
+                and int(existing_order_no) == int(order_no)
+            )
+            if not order_numbers_match:
+                local_identity_errors.append(
+                    "local replay order number conflicts with broker response"
+                )
+            replay_errors = list(
+                dict.fromkeys([*identity_errors, *local_identity_errors])
+            )
+            if not replay_errors:
+                result["local_reservation_persisted"] = True
+                return result
+            conflict = "; ".join(replay_errors)
+            self._gateway_buy_reservation_error = conflict
+            result["accepted"] = False
+            result["status"] = "RECONCILIATION_REQUIRED"
+            result["reason"] = conflict
+            result["broker_identity_conflicts"] = [conflict]
+            return result
+
+        if identity_errors:
+            self._gateway_buy_reservation_error = "; ".join(
+                dict.fromkeys(identity_errors)
+            )
+            result["accepted"] = False
+            result["status"] = "RECONCILIATION_REQUIRED"
+            result["reason"] = "; ".join(dict.fromkeys(identity_errors))
+            result["broker_identity_conflicts"] = list(dict.fromkeys(identity_errors))
+        if not exact_identity:
+            self._gateway_buy_reservation_error = (
+                "submitted gateway BUY could not be reserved with exact broker identity"
+            )
+            return result
+        reservation = {
+            "action": "BUY",
+            "code": normalized_code,
+            "name": normalized_code,
+            "qty": qty,
+            "order_qty": qty,
+            "filled_qty": 0,
+            "remaining_qty": qty,
+            "submitted_price": float(limit_price),
+            "price": float(limit_price),
+            "status": str(result.get("status") or "SUBMITTED").strip().upper(),
+            "normalized_status": str(result.get("status") or "SUBMITTED").strip().upper(),
+            "broker_mode": "real",
+            "fill_pending": True,
+            "order_id": str(
+                result.get("order_no")
+                or result.get("ord_no")
+                or result.get("request_id")
+                or ""
+            ),
+            **exact_identity,
+            "reason": "gateway_buy_submit_reservation",
+            "strategy_ref": str(strategy_ref or "").strip(),
+            "strategy_scope": (
+                "longterm"
+                if str(strategy_ref or "").strip().lower().startswith("longterm:")
+                else "shortterm"
+            ),
+            "idempotency_key": idempotency_key,
+            "metadata": {
+                "idempotency_key": idempotency_key,
+                "gateway_payload": dict(result),
+                "local_reservation_only": True,
+            },
+        }
+        try:
+            self.order_store.add(reservation)
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            self._gateway_buy_reservation_error = (
+                f"submitted gateway BUY local reservation failed: {exc}"
+            )
+            result["accepted"] = False
+            result["status"] = "RECONCILIATION_REQUIRED"
+            result["reason"] = self._gateway_buy_reservation_error
+            return result
+        if not identity_errors:
+            self._gateway_buy_reservation_error = None
+        result["local_reservation_persisted"] = True
+        return result
 
     def submit_gateway_order(
         self,
@@ -9905,6 +10780,64 @@ class WebShellService:
         gateway_session_id: str | None = None,
         **_: Any,
     ) -> dict[str, Any]:
+        normalized_boundary_side = str(side or "").strip().upper()
+        if normalized_boundary_side == "BUY" and not bool(_.get("_capital_gate_locked")):
+            submit_lock = getattr(self, "_gateway_buy_submit_lock", None)
+            if submit_lock is None:
+                submit_lock = threading.Lock()
+                self._gateway_buy_submit_lock = submit_lock
+            with submit_lock:
+                return self.submit_gateway_order(
+                    side=side,
+                    code=code,
+                    qty=qty,
+                    price_type=price_type,
+                    limit_price=limit_price,
+                    idempotency_key=idempotency_key,
+                    strategy_ref=strategy_ref,
+                    confirm_live=confirm_live,
+                    account_no=account_no,
+                    gateway_session_id=gateway_session_id,
+                    _capital_gate_locked=True,
+                )
+        if normalized_boundary_side == "BUY":
+            strategy_capital_policy = self.current_strategy_capital_policy(
+                force_account_refresh=True,
+            )
+            requested_price = float(limit_price or 0.0)
+            requested_qty = max(0, int(qty or 0))
+            requested_notional = requested_price * requested_qty
+            capital_blockers: list[str] = []
+            if not bool(strategy_capital_policy.get("new_buys_allowed")):
+                capital_blockers.append(
+                    str(
+                        strategy_capital_policy.get("block_reason")
+                        or "strategy_capital_policy_invalid"
+                    )
+                )
+            if requested_price <= 0.0 or requested_qty <= 0:
+                capital_blockers.append("exact BUY notional is required at submit boundary")
+            elif requested_notional > float(
+                strategy_capital_policy.get("executable_cash_krw") or 0.0
+            ) + 1.0:
+                capital_blockers.append("strategy_or_broker_executable_cash_exceeded")
+            if capital_blockers:
+                return {
+                    "generated_at": _now_iso(),
+                    "accepted": False,
+                    "submitted": False,
+                    "status": "PREVIEW_BLOCKED",
+                    "side": "BUY",
+                    "code": str(code or "").strip().upper(),
+                    "qty": requested_qty,
+                    "price_type": str(price_type or "limit"),
+                    "limit_price": limit_price,
+                    "strategy_ref": str(strategy_ref or "").strip(),
+                    "idempotency_key": str(idempotency_key or "").strip(),
+                    "blockers": list(dict.fromkeys(capital_blockers)),
+                    "strategy_capital_policy": strategy_capital_policy,
+                    "source": "fixed_strategy_capital_submit_gate",
+                }
         if bool(getattr(getattr(self, "client", None), "kiwoom_rest_execution_adapter", False)):
             normalized_side = str(side or "").strip().upper()
             normalized_code = str(code or "").strip().upper()
@@ -9993,6 +10926,19 @@ class WebShellService:
             )
             submitted = bool(order.fill_pending or (order.ok and status == "SUBMITTED"))
             if order.ok or order.fill_pending:
+                order_metadata = dict(order.metadata or {})
+                exact_identity: dict[str, Any] = {}
+                try:
+                    exact_identity = exact_live_order_identity(
+                        account_no=order_metadata.get("account_no"),
+                        order_qty=normalized_qty,
+                        order_no=broker_payload_order_no(
+                            order_metadata,
+                            fallback=order.order_id,
+                        ),
+                    )
+                except ValueError:
+                    status = "RECONCILIATION_REQUIRED"
                 self.order_store.add(
                     {
                         "action": "SELL",
@@ -10007,10 +10953,11 @@ class WebShellService:
                         "status": status,
                         "broker_mode": "real",
                         "order_id": str(order.order_id or ""),
+                        **exact_identity,
                         "fill_pending": bool(order.fill_pending),
                         "submitted_price": 0.0,
                         "broker_response_code": order.broker_response_code,
-                        "metadata": dict(order.metadata or {}),
+                        "metadata": order_metadata,
                         "strategy_ref": "operator-liquidation",
                         "idempotency_key": normalized_idempotency_key,
                     }
@@ -10033,11 +10980,31 @@ class WebShellService:
                 "source": "kiwoom_rest_operator_liquidation",
             }
         if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)) and hasattr(self.client, "request"):
+            exact_boundary_account = str(account_no or "").strip()
+            if normalized_boundary_side == "BUY" and not exact_boundary_account:
+                try:
+                    exact_boundary_account = str(
+                        self._resolve_runtime_account_no() or ""
+                    ).strip()
+                except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                    exact_boundary_account = ""
+                if not exact_boundary_account:
+                    return {
+                        "generated_at": _now_iso(),
+                        "accepted": False,
+                        "submitted": False,
+                        "status": "PREVIEW_BLOCKED",
+                        "side": "BUY",
+                        "code": _normalize_symbol_code(code),
+                        "qty": int(qty or 0),
+                        "blockers": ["exact BUY account identity is required at submit boundary"],
+                        "source": "fixed_strategy_capital_submit_gate",
+                    }
             payload = dict(
                 self.client.request(
                     {
                         "action": "order_submit",
-                        "account_no": account_no or "",
+                        "account_no": exact_boundary_account or account_no or "",
                         "gateway_session_id": gateway_session_id or "",
                         "side": side,
                         "code": code,
@@ -10055,6 +11022,16 @@ class WebShellService:
             payload.setdefault("accepted", False)
             payload.setdefault("submitted", False)
             payload.setdefault("source", "external_session_gateway")
+            if normalized_boundary_side == "BUY":
+                payload = self._persist_gateway_buy_reservation(
+                    payload=payload,
+                    account_no=exact_boundary_account,
+                    code=code,
+                    qty=int(qty or 0),
+                    limit_price=float(limit_price or 0.0),
+                    idempotency_key=str(idempotency_key or "").strip(),
+                    strategy_ref=str(strategy_ref or "").strip(),
+                )
             return payload
         return {
             "generated_at": _now_iso(),
@@ -11316,7 +12293,32 @@ class WebShellService:
             if not new_buy_block_reason:
                 new_buy_block_reason = preclose_snapshot_buy_block_reason
 
-        account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
+        broker_orderable_cash = float(cash_balance)
+        strategy_capital_policy = _strategy_capital_policy_trace(
+            mode=mode,
+            positions=positions_before_cycle,
+            pending_orders=pending_orders_for_cycle,
+            broker_orderable_cash_krw=broker_orderable_cash,
+        )
+        if mode == "real":
+            account_equity = float(
+                strategy_capital_policy.get("strategy_planning_capital_krw")
+                or 0.0
+            )
+            cash_balance = float(
+                strategy_capital_policy.get("executable_cash_krw") or 0.0
+            )
+            if not bool(strategy_capital_policy.get("new_buys_allowed")):
+                cycle_new_buys_paused = True
+                new_buy_block_reason = str(
+                    strategy_capital_policy.get("block_reason")
+                    or "strategy_capital_policy_invalid"
+                )
+        else:
+            account_equity = self._account_equity(
+                account_snapshot,
+                cash_balance=float(cash_balance),
+            )
         if self._stop_requested_since(cycle_started_at):
             return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
         self._set_engine_state("READY")
@@ -11338,6 +12340,7 @@ class WebShellService:
                 context_brake_enabled=context_brake_enabled,
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional_krw=minimum_order_notional_krw,
+                strategy_capital_policy=strategy_capital_policy,
             )
             for item in runtime_candidates
         ]
@@ -11557,12 +12560,18 @@ class WebShellService:
                 cycle_buy_cap,
                 preclose_remaining_attempts,
             )
-        deployed_capital_for_trace = 0.0
-        for pos in list(positions_before_cycle or []):
-            qty = _safe_int(pos.get("qty"), 0)
-            avg_price = _safe_number(pos.get("avg_price"), 4) or 0.0
-            if qty > 0 and avg_price > 0:
-                deployed_capital_for_trace += float(qty) * float(avg_price)
+        deployed_capital_for_trace = (
+            float(
+                strategy_capital_policy.get("strategy_deployed_capital_krw")
+                or 0.0
+            )
+            if mode == "real"
+            else sum(
+                float(max(0, _safe_int(pos.get("qty"), 0)))
+                * float(_safe_number(pos.get("avg_price"), 4) or 0.0)
+                for pos in list(positions_before_cycle or [])
+            )
+        )
         investment_ratio_for_trace = (
             deployed_capital_for_trace / float(account_equity)
             if float(account_equity or 0.0) > 0
@@ -11675,10 +12684,65 @@ class WebShellService:
                     and item.get("actionable")
                     and str(item.get("runtime_execution_status") or "") == "now"
                 ),
+                strategy_planning_capital=(
+                    strategy_capital_policy.get(
+                        "strategy_planning_capital_krw"
+                    )
+                    if mode == "real"
+                    else None
+                ),
+                strategy_deployed_capital=(
+                    strategy_capital_policy.get(
+                        "strategy_deployed_capital_krw"
+                    )
+                    if mode == "real"
+                    else None
+                ),
+                strategy_remaining_capital=(
+                    strategy_capital_policy.get(
+                        "strategy_remaining_capital_krw"
+                    )
+                    if mode == "real"
+                    else None
+                ),
+                strategy_remaining_stop_floor=(
+                    strategy_capital_policy.get(
+                        "stop_new_buys_at_or_below_krw"
+                    )
+                    if mode == "real"
+                    else None
+                ),
             )
+            reservation_notional = 0.0
+            if bool(result.get("ok")) or bool(result.get("fill_pending")):
+                reservation_notional = max(
+                    0.0,
+                    float(result.get("qty") or 0.0)
+                    * float(result.get("price") or current_price),
+                )
+            if mode == "real" and reservation_notional > 0.0:
+                before_capital = dict(strategy_capital_policy)
+                strategy_capital_policy = _reserve_strategy_capital_for_cycle(
+                    strategy_capital_policy,
+                    reserved_notional_krw=reservation_notional,
+                )
+                cash_balance = float(
+                    strategy_capital_policy.get("executable_cash_krw") or 0.0
+                )
+                result["strategy_capital_before"] = before_capital
+                result["strategy_capital_after"] = dict(
+                    strategy_capital_policy
+                )
+                if not bool(strategy_capital_policy.get("new_buys_allowed")):
+                    cycle_new_buys_paused = True
+                    new_buy_block_reason = str(
+                        strategy_capital_policy.get("block_reason")
+                        or "strategy_capital_policy_invalid"
+                    )
             if result.get("ok"):
                 buy_actions.append(result)
-                cash_balance += float(result.get("cash_delta") or 0.0)
+                if mode != "real":
+                    cash_balance += float(result.get("cash_delta") or 0.0)
                 if len(buy_actions) >= cycle_buy_cap:
                     break
             else:
@@ -11762,6 +12826,22 @@ class WebShellService:
             self._save_state_patch(paper_cash_balance=round(float(cash_balance), 4))
 
         current_positions = self.position_service.list_positions()
+        if mode == "real":
+            final_broker_orderable_cash = (
+                self._available_cash_from_account(account_snapshot)
+                if isinstance(account_snapshot, dict)
+                and account_snapshot.get("orderable_cash") is not None
+                else float(
+                    strategy_capital_policy.get("broker_orderable_cash_krw")
+                    or 0.0
+                )
+            )
+            strategy_capital_policy = _strategy_capital_policy_trace(
+                mode=mode,
+                positions=current_positions,
+                pending_orders=pending_orders,
+                broker_orderable_cash_krw=final_broker_orderable_cash,
+            )
         today_prefix = _now_kst().date().isoformat()
         orders_today = _safe_list_orders_for_date(self.order_store, today_prefix)
         regime_name = str(market_regime.name or "defensive")
@@ -11896,6 +12976,7 @@ class WebShellService:
             },
             "daily_buy_budget": daily_buy_budget,
             "capital_deployment_trace": capital_deployment_trace,
+            "strategy_capital_policy": strategy_capital_policy,
             "cycle_buy_cap": cycle_buy_cap,
             "preclose_rerank": (
                 {
@@ -11928,6 +13009,7 @@ class WebShellService:
             pending_orders_count=len(pending_orders),
             positions_open=len(current_positions),
             account_snapshot=account_snapshot if isinstance(account_snapshot, dict) else state.get("account_snapshot"),
+            strategy_capital_policy=strategy_capital_policy,
             last_live_sync_status=sync_status,
             last_live_sync_error=sync_error,
             last_snapshot_refresh_due=summary["snapshot_refresh_due"],
@@ -12546,7 +13628,7 @@ class WebShellService:
             pending_orders_count=len(pending_orders),
             working_live_orders_count=len(live_pending_orders),
         )
-        return payload
+        return _mask_order_account_numbers(payload)
 
     def get_dashboard(self, *, user_id: str = "default", preview: int = 5) -> dict[str, Any]:
         snapshot_meta = get_snapshot_meta()
@@ -12608,11 +13690,29 @@ class WebShellService:
         if mode == "real":
             account_snapshot = self.get_account_auth_status()
             available_cash = self._available_cash_from_account(account_snapshot)
-        account_equity = self._account_equity(account_snapshot, cash_balance=float(available_cash))
 
         buy_window_open, buy_gate_reason = self._buy_window_status()
         positions = self.position_service.list_positions()
         pending_orders = self.order_store.list_pending(100)
+        strategy_capital_policy = _strategy_capital_policy_trace(
+            mode=mode,
+            positions=positions,
+            pending_orders=pending_orders,
+            broker_orderable_cash_krw=available_cash,
+        )
+        if mode == "real":
+            account_equity = float(
+                strategy_capital_policy.get("strategy_planning_capital_krw")
+                or 0.0
+            )
+            available_cash = float(
+                strategy_capital_policy.get("executable_cash_krw") or 0.0
+            )
+        else:
+            account_equity = self._account_equity(
+                account_snapshot,
+                cash_balance=float(available_cash),
+            )
         state_watch_set = self._build_context_live_watch_set(
             candidates=raw_candidates,
             positions=positions,
@@ -12744,6 +13844,7 @@ class WebShellService:
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional_krw=minimum_order_notional_krw,
                 runtime_context=runtime_context,
+                strategy_capital_policy=strategy_capital_policy,
             )
             for item in raw_candidates
         ]
@@ -13117,25 +14218,49 @@ class WebShellService:
             if preview_market_inputs_ready
             else None
         )
-        preview_account_equity = max(
-            float(_safe_number(overview.get("total_eval_amount"), 4) or 0.0),
-            float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0)
-            + sum(
-                max(0, _safe_int(pos.get("qty"), 0))
-                * float(_safe_number(pos.get("avg_price"), 4) or 0.0)
-                for pos in positions
+        strategy_capital_policy = _strategy_capital_policy_trace(
+            mode=mode,
+            positions=positions,
+            pending_orders=pending_orders,
+            broker_orderable_cash_krw=(
+                float(_safe_number(overview.get("orderable_cash"), 4) or 0.0)
+                if mode == "real"
+                else float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0)
             ),
         )
-        preview_invested_notional = _conservative_invested_notional_krw(
-            positions,
-            unknown_position_fallback_krw=preview_account_equity,
-        )
-        preview_pending_buy_notional = (
-            _conservative_pending_buy_notional_krw(
-                pending_orders,
-                unknown_order_fallback_krw=preview_account_equity,
+        if mode == "real":
+            preview_account_equity = float(
+                strategy_capital_policy.get("strategy_planning_capital_krw")
+                or 0.0
             )
-        )
+            preview_invested_notional = float(
+                strategy_capital_policy.get("strategy_holdings_cost_krw")
+                or 0.0
+            )
+            preview_pending_buy_notional = float(
+                strategy_capital_policy.get("working_buy_reservations_krw")
+                or 0.0
+            )
+        else:
+            preview_account_equity = max(
+                float(_safe_number(overview.get("total_eval_amount"), 4) or 0.0),
+                float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0)
+                + sum(
+                    max(0, _safe_int(pos.get("qty"), 0))
+                    * float(_safe_number(pos.get("avg_price"), 4) or 0.0)
+                    for pos in positions
+                ),
+            )
+            preview_invested_notional = _conservative_invested_notional_krw(
+                positions,
+                unknown_position_fallback_krw=preview_account_equity,
+            )
+            preview_pending_buy_notional = (
+                _conservative_pending_buy_notional_krw(
+                    pending_orders,
+                    unknown_order_fallback_krw=preview_account_equity,
+                )
+            )
         stored_premarket_policy = (
             state.get("premarket_parameter_policy")
             if isinstance(state.get("premarket_parameter_policy"), dict)
@@ -13232,6 +14357,10 @@ class WebShellService:
                         ),
                         "account_equity_ready": (
                             preview_account_equity > 0.0
+                            and (
+                                mode != "real"
+                                or strategy_capital_policy.get("ready") is True
+                            )
                         ),
                         "position_snapshot_ready": isinstance(
                             positions,
@@ -13362,12 +14491,18 @@ class WebShellService:
             "target_is_mandatory": False,
             "reason": daily_budget_reason,
         }
-        equity_base_for_metrics = max(
-            float(_safe_number(overview.get("total_eval_amount"), 4) or 0.0),
-            float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0) + sum(
-                max(0, _safe_int(pos.get("qty"), 0)) * float(_safe_number(pos.get("avg_price"), 4) or 0.0)
-                for pos in positions
-            ),
+        equity_base_for_metrics = (
+            preview_account_equity
+            if mode == "real"
+            else max(
+                float(_safe_number(overview.get("total_eval_amount"), 4) or 0.0),
+                float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0)
+                + sum(
+                    max(0, _safe_int(pos.get("qty"), 0))
+                    * float(_safe_number(pos.get("avg_price"), 4) or 0.0)
+                    for pos in positions
+                ),
+            )
         )
         position_management_metrics = _position_management_metrics(
             positions=positions,
@@ -13464,6 +14599,7 @@ class WebShellService:
                 "minimum_order_notional_krw": round(float(minimum_order_notional_krw), 4),
                 "rollback_profile": "current_safe",
             },
+            "strategy_capital_policy": strategy_capital_policy,
             "daily_buy_budget": daily_buy_budget,
             "regime_deployment_policy_preview": regime_deployment_policy_preview,
             "premarket_parameter_policy": premarket_parameter_policy,
@@ -13665,7 +14801,11 @@ class WebShellService:
         return self._annotate_runtime_rows_with_universe_flags(self.position_service.list_positions(), row_flag="non_universe_position")
 
     def list_orders(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        return self._annotate_runtime_rows_with_universe_flags(self.order_store.list_recent(limit), row_flag="non_universe_order")
+        rows = self._annotate_runtime_rows_with_universe_flags(
+            self.order_store.list_recent(limit),
+            row_flag="non_universe_order",
+        )
+        return [_mask_order_account_numbers(row) for row in rows]
 
     def _default_universe_meta_by_code(self) -> dict[str, Any]:
         collector = MarketDataCollector(self.client)

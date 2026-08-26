@@ -78,16 +78,14 @@ FULL_TRADING_DATA_REQUIRED_STAGES = (
     "rest_scan_core",
     "rest_anomaly_core",
     "longterm_research",
-    "public_static_export",
-    "public_source_quality",
-    "public_release_receipt_write",
 )
-CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES = (
-    "public_release_receipt_source_verify",
-    "public_source_quality",
-)
+CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES: tuple[str, ...] = ()
 PUBLIC_SITE_FAILURE_STAGES = frozenset(
     {
+        "public_static_export",
+        "public_source_quality",
+        "public_release_receipt_source_verify",
+        "public_release_receipt_write",
         "public_web_build",
         "public_bundle_quality",
         "public_release_receipt_dist_verify",

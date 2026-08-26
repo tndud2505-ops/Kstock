@@ -29,6 +29,91 @@ def _load_module(module_name: str, path: Path):
 
 
 class OperatorApiBoundaryContractTest(unittest.TestCase):
+    def test_autotrade_state_derived_endpoints_recursively_mask_accounts(self) -> None:
+        module = _load_module(
+            "kiwom_operator_api_autotrade_privacy_contract",
+            API_SERVER_PATH,
+        )
+        account_no = "0000000000"
+
+        def state_payload() -> dict:
+            return {
+                "mode": "real",
+                "readiness": {
+                    "account": {
+                        "account_no": account_no,
+                        "accounts": [account_no],
+                        "account_options": [
+                            {
+                                "value": account_no,
+                                "label": f"Primary {account_no}",
+                                "masked": "5364****0210",
+                            }
+                        ],
+                    }
+                },
+            }
+
+        class Service:
+            def get_autotrade_state(self) -> dict:
+                return state_payload()
+
+            def set_autotrade_mode(self, *, mode: str) -> dict:
+                return state_payload()
+
+            def start_autotrade(
+                self,
+                *,
+                mode: str | None,
+                confirm_live: bool,
+            ) -> dict:
+                return state_payload()
+
+            def get_autotrade_summary(self, *, limit: int) -> dict:
+                return {"state": state_payload(), "limit": limit}
+
+            def set_context_brake_enabled(self, **_kwargs) -> dict:
+                return state_payload()
+
+        class LongTermService:
+            def get_state(self) -> dict:
+                return {"engine_state": "STOPPED"}
+
+        with (
+            mock.patch.object(
+                module,
+                "_get_web_shell_service",
+                return_value=Service(),
+            ),
+            mock.patch.object(
+                module,
+                "_get_longterm_engine_service",
+                return_value=LongTermService(),
+            ),
+        ):
+            responses = (
+                module.autotrade_state(),
+                module.autotrade_mode(module._AutotradeModeBody(mode="real")),
+                module.autotrade_start(
+                    module._AutotradeStartBody(mode="real", confirm_live=True)
+                ),
+                module.autotrade_summary(limit=10),
+                module.autotrade_context_brake(
+                    module._AutotradeContextBrakeBody(enabled=True)
+                ),
+                module.strategy_context_brake(
+                    module._AutotradeContextBrakeBody(enabled=True)
+                ),
+            )
+
+        for response in responses:
+            with self.subTest(response=response):
+                serialized = json.dumps(response, ensure_ascii=False)
+                self.assertNotIn(account_no, serialized)
+                self.assertNotIn("5364****0210", serialized)
+                self.assertIn("******0210", serialized)
+                self.assertIn("****0210", serialized)
+
     def test_premarket_weights_endpoint_forwards_optional_prepared_fingerprint(
         self,
     ) -> None:

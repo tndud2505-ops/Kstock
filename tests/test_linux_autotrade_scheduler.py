@@ -1535,6 +1535,9 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             baseline_status = json.loads(status_path.read_text(encoding="utf-8"))
 
             for failed_stage in (
+                "public_static_export",
+                "public_source_quality",
+                "public_release_receipt_write",
                 "public_web_build",
                 "public_bundle_quality",
                 "public_release_receipt_dist_verify",
@@ -1575,7 +1578,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     )
                     self.assertFalse(public_ready)
 
-    def test_trading_data_gate_rejects_site_failure_when_source_receipt_is_incomplete(
+    def test_trading_data_gate_accepts_site_failure_without_source_receipt(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1596,15 +1599,16 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             status["stages"].pop("public_release_receipt_write")
             status_path.write_text(json.dumps(status), encoding="utf-8")
 
-            ready, reason, _ = scheduler_module._trading_data_success(
+            ready, reason, selected = scheduler_module._trading_data_success(
                 status_path,
                 root / "cache" / "latest_scan.json",
                 now=now,
                 max_age_minutes=240,
             )
 
-            self.assertFalse(ready)
-            self.assertIn("required pipeline stage", reason)
+            self.assertTrue(ready, reason)
+            self.assertIn("public site stage failed", reason)
+            self.assertEqual(selected["failed_stage"], "public_web_build")
 
     def test_trading_data_gate_rejects_data_pipeline_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1675,6 +1679,126 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             )
 
             self.assertTrue(ready, reason)
+
+    def test_cache_only_trading_data_gate_accepts_public_site_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            codes = ["000001", "000002"]
+            _write_ready_pipeline(root, now, active_codes=codes)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            baseline = json.loads(status_path.read_text(encoding="utf-8"))
+            baseline["cache_only_contract"] = {
+                "external_market_data_calls": 0,
+                "collection_stages_skipped": [
+                    "rest_daily_core",
+                    "rest_scan_core",
+                    "rest_anomaly_core",
+                    "longterm_research",
+                    "public_static_export",
+                ],
+                "universe_count": len(codes),
+                "universe_fingerprint": hashlib.sha256(
+                    "\n".join(sorted(codes)).encode("ascii")
+                ).hexdigest(),
+            }
+
+            for failed_stage in (
+                "public_static_export",
+                "public_source_quality",
+                "public_release_receipt_source_verify",
+                "public_release_receipt_write",
+                "public_web_build",
+                "public_bundle_quality",
+                "public_release_receipt_dist_verify",
+                "public_smoke",
+                "public_deploy",
+            ):
+                with self.subTest(failed_stage=failed_stage):
+                    status = json.loads(json.dumps(baseline))
+                    status.update(
+                        {
+                            "ok": False,
+                            "status": "failed",
+                            "failed_stage": failed_stage,
+                            "error": f"stage failed: {failed_stage} exit_code=1",
+                        }
+                    )
+                    status["stages"][failed_stage] = {"exit_code": 1}
+                    status_path.write_text(json.dumps(status), encoding="utf-8")
+
+                    ready, reason, selected = (
+                        scheduler_module._trading_data_success(
+                            status_path,
+                            root / "cache" / "latest_scan.json",
+                            now=now,
+                            max_age_minutes=240,
+                        )
+                    )
+
+                    self.assertTrue(ready, reason)
+                    self.assertIn("public site stage failed", reason)
+                    self.assertEqual(selected["failed_stage"], failed_stage)
+
+                    public_ready, _, _ = scheduler_module._pipeline_success(
+                        status_path,
+                        root / "cache" / "latest_scan.json",
+                        now=now,
+                        max_age_minutes=240,
+                    )
+                    self.assertFalse(public_ready)
+
+    def test_cache_only_trading_data_gate_rejects_collection_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            codes = ["000001", "000002"]
+            _write_ready_pipeline(root, now, active_codes=codes)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            baseline = json.loads(status_path.read_text(encoding="utf-8"))
+            baseline["cache_only_contract"] = {
+                "external_market_data_calls": 0,
+                "collection_stages_skipped": [
+                    "rest_daily_core",
+                    "rest_scan_core",
+                    "rest_anomaly_core",
+                    "longterm_research",
+                    "public_static_export",
+                ],
+                "universe_count": len(codes),
+                "universe_fingerprint": hashlib.sha256(
+                    "\n".join(sorted(codes)).encode("ascii")
+                ).hexdigest(),
+            }
+
+            for failed_stage in (
+                "rest_daily_core",
+                "rest_scan_core",
+                "rest_anomaly_core",
+                "longterm_research",
+            ):
+                with self.subTest(failed_stage=failed_stage):
+                    status = json.loads(json.dumps(baseline))
+                    status.update(
+                        {
+                            "ok": False,
+                            "status": "failed",
+                            "failed_stage": failed_stage,
+                            "error": f"stage failed: {failed_stage} exit_code=1",
+                        }
+                    )
+                    status["stages"][failed_stage] = {"exit_code": 1}
+                    status_path.write_text(json.dumps(status), encoding="utf-8")
+
+                    ready, reason, _ = scheduler_module._trading_data_success(
+                        status_path,
+                        root / "cache" / "latest_scan.json",
+                        now=now,
+                        max_age_minutes=240,
+                    )
+
+                    self.assertFalse(ready)
+                    self.assertIn("did not reach the trading-data checkpoint", reason)
 
     def test_pipeline_gate_requires_matching_v2_anomaly_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

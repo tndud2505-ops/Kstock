@@ -273,7 +273,7 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                             "capabilities": {"buy_submit": True},
                         }
                     }
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/autotrade/control-state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return _ready_account_refresh()
@@ -297,7 +297,7 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                 [
                     "http://trading-api:8200/health",
                     "http://trading-api:8200/api/gateway/status",
-                    "http://trading-api:8200/api/autotrade/state",
+                    "http://trading-api:8200/api/autotrade/control-state",
                     "http://trading-api:8200/api/account/refresh",
                     "http://trading-api:8200/api/autotrade/start",
                 ],

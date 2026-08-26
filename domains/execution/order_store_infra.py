@@ -18,6 +18,26 @@ _PRE_SUBMISSION_STATUSES = {
 }
 
 
+def _broker_order_numbers_equal(left: Any, right: Any) -> bool:
+    left_text = str(left or "").strip()
+    right_text = str(right or "").strip()
+    if not left_text or not right_text:
+        return False
+    if left_text == right_text:
+        return not left_text.isdigit() or int(left_text) > 0
+    if not left_text.isdigit() or not right_text.isdigit():
+        return False
+    return int(left_text) > 0 and int(left_text) == int(right_text)
+
+
+def _preserve_broker_order_no(existing: Any, incoming: Any) -> str:
+    existing_text = str(existing or "").strip()
+    incoming_text = str(incoming or "").strip()
+    if _broker_order_numbers_equal(existing_text, incoming_text):
+        return max((existing_text, incoming_text), key=len)
+    return incoming_text or existing_text
+
+
 def is_broker_order_record(row: dict[str, Any]) -> bool:
     """Return true only for a broker-facing order, not a blocked intent row."""
     status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
@@ -302,13 +322,29 @@ class OrderStore:
             session_date = self._session_date(row)
             code = self._normalize_code(row.get("code"))
             action = self._normalize_action(row.get("action"))
-            try:
-                order_qty = int(abs(float(row.get("order_qty") or row.get("qty") or 0)))
-            except (TypeError, ValueError):
-                order_qty = 0
-            if not account_no or not session_date or not code or not action or order_qty <= 0:
+            quantity_valid, order_qty = _strict_broker_quantity(
+                row.get("order_qty") if row.get("order_qty") is not None else row.get("qty"),
+                missing_value=None,
+            )
+            if (
+                not account_no
+                or not session_date
+                or not code
+                or action not in {"BUY", "SELL"}
+                or not quantity_valid
+                or order_qty is None
+                or order_qty <= 0
+            ):
                 return None
             return account_no, session_date, code, action, order_qty
+
+        def is_real_working_unbound(row: dict[str, Any]) -> bool:
+            status = _canonical_status_hint(row.get("normalized_status") or row.get("status"))
+            return bool(
+                str(row.get("broker_mode") or "").strip().lower() == "real"
+                and status in _WORKING_STATUSES
+                and not str(row.get("order_no") or "").strip()
+            )
 
         incoming_identity = sealed_identity(payload)
         if incoming_identity is None:
@@ -316,15 +352,57 @@ class OrderStore:
 
         order_no = str(payload.get("order_no") or "").strip()
         if order_no:
-            for index in range(len(rows) - 1, -1, -1):
-                row = rows[index]
-                if str(row.get("order_no") or "").strip() != order_no:
-                    continue
-                return index if sealed_identity(row) == incoming_identity else None
+            incoming_account, incoming_session, _, _, _ = incoming_identity
+            canonical_matches = [
+                index
+                for index, row in enumerate(rows)
+                if _broker_order_numbers_equal(row.get("order_no"), order_no)
+                and sealed_identity(row) == incoming_identity
+            ]
+            if canonical_matches:
+                if len(canonical_matches) != 1:
+                    return None
+                return canonical_matches[0]
+
+            canonical_same_session_claims = [
+                row
+                for row in rows
+                if _broker_order_numbers_equal(row.get("order_no"), order_no)
+                and str(row.get("account_no") or "").strip() == incoming_account
+                and self._session_date(row) == incoming_session
+            ]
+            if canonical_same_session_claims:
+                return None
+
+            order_id_claims = [
+                index
+                for index, row in enumerate(rows)
+                if _broker_order_numbers_equal(row.get("order_id"), order_no)
+                and order_no.isdigit()
+                and int(order_no) > 0
+                and is_real_working_unbound(row)
+                and sealed_identity(row) == incoming_identity
+            ]
+            if order_id_claims:
+                if len(order_id_claims) != 1:
+                    return None
+                return order_id_claims[0]
+
+            order_id_same_session_claims = [
+                row
+                for row in rows
+                if _broker_order_numbers_equal(row.get("order_id"), order_no)
+                and str(row.get("account_no") or "").strip() == incoming_account
+                and self._session_date(row) == incoming_session
+            ]
+            if order_id_same_session_claims:
+                return None
 
         matches: list[int] = []
         for index, row in enumerate(rows):
-            if str(row.get("order_no") or "").strip():
+            if not is_real_working_unbound(row):
+                continue
+            if str(row.get("order_id") or "").strip():
                 continue
             if sealed_identity(row) == incoming_identity:
                 matches.append(index)
@@ -629,7 +707,11 @@ class OrderStore:
                 "submitted_price": payload.get("submitted_price", row.get("submitted_price")),
                 "fill_price": fill_price,
                 "last_fill_qty": last_fill_qty,
-                "order_no": order_no or row.get("order_no"),
+                "order_no": (
+                    _preserve_broker_order_no(row.get("order_no"), order_no)
+                    if strict_broker_identity
+                    else order_no or row.get("order_no")
+                ),
                 "original_order_no": payload.get("original_order_no", row.get("original_order_no")),
                 "account_no": payload.get("account_no", row.get("account_no")),
                 "order_status_text": raw_order_status,
@@ -706,6 +788,7 @@ class OrderStore:
         updated: list[dict[str, Any]] = []
         for raw in rows:
             payload = dict(raw)
+            payload.setdefault("order_date", _now_iso())
             updated.append(
                 self.upsert_live_order(
                     payload,

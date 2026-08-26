@@ -6,7 +6,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
-from domains.execution.broker_client_infra import BrokerClient, OrderResult
+from domains.execution.broker_client_infra import (
+    BrokerClient,
+    OrderResult,
+    broker_payload_order_no,
+    exact_live_order_identity,
+)
 from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
 from domains.execution.order_logic_domain import build_order_plan, in_entry_range
 from domains.execution.order_store_infra import OrderStore
@@ -654,6 +659,54 @@ class ExecutionService:
             payload["broker_response_code"] = order.broker_response_code
         if order.metadata is not None:
             payload["metadata"] = order.metadata
+        metadata = order.metadata if isinstance(order.metadata, dict) else {}
+        broker_account_no = str(metadata.get("account_no") or "").strip()
+        raw_order_qty = metadata.get("order_qty")
+        identity_errors: list[str] = []
+        try:
+            broker_order_qty_number = float(raw_order_qty)
+        except (TypeError, ValueError):
+            broker_order_qty_number = 0.0
+        identity_fields_valid = (
+            math.isfinite(broker_order_qty_number)
+            and broker_order_qty_number > 0.0
+            and broker_order_qty_number.is_integer()
+            and int(broker_order_qty_number) == int(qty)
+            and broker_account_no.isdigit()
+            and len(broker_account_no) >= 8
+        )
+        requires_exact_identity = (
+            str(self.broker.mode or "").strip().lower() == "real"
+            and (
+                bool(order.fill_pending)
+                or str(order.status or "").strip().upper()
+                in {"ACCEPTED", "SUBMITTED", "SUBMITTING", "RECONCILIATION_REQUIRED"}
+            )
+        )
+        if identity_fields_valid:
+            try:
+                payload.update(
+                    exact_live_order_identity(
+                        account_no=broker_account_no,
+                        order_qty=int(broker_order_qty_number),
+                        order_no=broker_payload_order_no(
+                            metadata,
+                            fallback=order.order_id,
+                        ),
+                    )
+                )
+            except ValueError as exc:
+                identity_errors.append(str(exc))
+        elif requires_exact_identity:
+            identity_errors.append(
+                "submitted real order is missing exact account/quantity identity"
+            )
+        if requires_exact_identity and identity_errors:
+            payload["status"] = "RECONCILIATION_REQUIRED"
+            payload["fill_pending"] = True
+            identity_metadata = dict(metadata)
+            identity_metadata["identity_error"] = "; ".join(identity_errors)
+            payload["metadata"] = identity_metadata
         if strategy_context:
             for key in (
                 "group_key",
@@ -956,10 +1009,76 @@ class ExecutionService:
         pilot_arm_nonce: str | None = None,
         ctx_enabled: bool | None = None,
         ctx_entry_allowed: bool | None = None,
+        strategy_planning_capital: float | None = None,
+        strategy_deployed_capital: float | None = None,
+        strategy_remaining_capital: float | None = None,
+        strategy_remaining_stop_floor: float | None = None,
     ) -> dict[str, Any]:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
+        strategy_capital_values = (
+            strategy_planning_capital,
+            strategy_deployed_capital,
+            strategy_remaining_capital,
+            strategy_remaining_stop_floor,
+        )
+        strategy_capital_policy: dict[str, Any] | None = None
+        if any(value is not None for value in strategy_capital_values):
+            errors: list[str] = []
+            try:
+                planning_capital = float(strategy_planning_capital)
+                deployed_capital = float(strategy_deployed_capital)
+                remaining_capital = float(strategy_remaining_capital)
+                stop_floor = float(strategy_remaining_stop_floor)
+            except (TypeError, ValueError):
+                planning_capital = deployed_capital = remaining_capital = stop_floor = 0.0
+                errors.append("fixed strategy capital values must all be numeric")
+            if not all(
+                math.isfinite(value)
+                for value in (
+                    planning_capital,
+                    deployed_capital,
+                    remaining_capital,
+                    stop_floor,
+                )
+            ):
+                errors.append("fixed strategy capital values must all be finite")
+            if planning_capital <= 0.0:
+                errors.append("strategy planning capital must be positive")
+            if deployed_capital < 0.0 or remaining_capital < 0.0 or stop_floor < 0.0:
+                errors.append("strategy deployed, remaining, and stop-floor values must be non-negative")
+            if stop_floor >= planning_capital:
+                errors.append("strategy remaining stop floor must be below planning capital")
+            expected_remaining = max(0.0, planning_capital - deployed_capital)
+            if abs(expected_remaining - remaining_capital) > 1.0:
+                errors.append("strategy remaining capital does not match planning minus deployed capital")
+            if account_equity is None or abs(float(account_equity) - planning_capital) > 1.0:
+                errors.append("strategy equity must match fixed planning capital")
+            strategy_capital_policy = {
+                "policy_version": "fixed-strategy-capital-v1",
+                "strategy_planning_capital_krw": round(planning_capital, 4),
+                "strategy_deployed_capital_krw": round(deployed_capital, 4),
+                "strategy_remaining_capital_krw": round(remaining_capital, 4),
+                "stop_new_buys_at_or_below_krw": round(stop_floor, 4),
+                "errors": errors,
+            }
+            if errors:
+                return {
+                    "ok": False,
+                    "reason": "Fixed strategy capital policy is invalid.",
+                    "blockers": list(errors),
+                    "strategy_capital_policy": strategy_capital_policy,
+                }
+            if remaining_capital <= stop_floor:
+                return {
+                    "ok": False,
+                    "reason": "Strategy remaining capital is at or below the new-BUY stop floor.",
+                    "blockers": ["strategy_remaining_capital_at_or_below_stop_floor"],
+                    "strategy_capital_policy": strategy_capital_policy,
+                }
+            available_cash = min(float(available_cash), remaining_capital)
+            account_equity = planning_capital
         existing_position = self.position_service.get_position(candidate.code)
         top_up_context = self._existing_position_top_up_context(
             position=existing_position,
@@ -988,10 +1107,22 @@ class ExecutionService:
         preflight_open_positions = max(0, current_open_positions - 1) if existing_top_up_allowed else current_open_positions
         preflight_group_count = max(0, int(current_group_count) - 1) if existing_top_up_allowed else int(current_group_count)
         equity_base = max(float(account_equity or available_cash), float(available_cash), float(current_price))
-        current_investment_ratio = 0.0 if equity_base <= 0 else max(
-            0.0,
-            min(1.0, (equity_base - float(available_cash)) / equity_base),
-        )
+        if strategy_capital_policy is not None:
+            current_investment_ratio = max(
+                0.0,
+                min(
+                    1.0,
+                    float(
+                        strategy_capital_policy["strategy_deployed_capital_krw"]
+                    )
+                    / equity_base,
+                ),
+            )
+        else:
+            current_investment_ratio = 0.0 if equity_base <= 0 else max(
+                0.0,
+                min(1.0, (equity_base - float(available_cash)) / equity_base),
+            )
         consecutive_stop_losses = self._consecutive_stop_loss_count()
         stop_loss_summary = self._stop_loss_summary_today(now=now)
         capital_profile = self.risk_service.build_capital_profile(
@@ -1032,6 +1163,8 @@ class ExecutionService:
             now=now,
             capital_deployment_profile=capital_deployment_profile,
         )
+        if strategy_capital_policy is not None:
+            preflight["strategy_capital_policy"] = strategy_capital_policy
         if not preflight.get("ok"):
             blockers = list(preflight.get("blockers") or [])
             return {
@@ -1154,6 +1287,7 @@ class ExecutionService:
             "daily_buy_budget": daily_buy_budget,
             "configured_minimum_order_notional": round(configured_minimum_notional, 4),
             "effective_minimum_order_notional": round(effective_minimum_order_notional, 4),
+            "strategy_capital_policy": strategy_capital_policy,
         }
         if (
             str(order_plan.get("capped_by") or "") == "minimum_notional_uplift"

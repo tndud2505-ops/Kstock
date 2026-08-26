@@ -1,10 +1,103 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import time
 from typing import Any, Callable
 
 from domains.execution.kiwoom_session_port import KiwoomSessionPort
+
+
+_KST = timezone(timedelta(hours=9))
+
+
+def exact_live_order_identity(
+    *,
+    account_no: Any,
+    order_qty: Any,
+    order_no: Any = "",
+    order_date: Any = None,
+) -> dict[str, Any]:
+    """Build the strict top-level identity shared by every real-order writer."""
+    account = str(account_no or "").strip()
+    if not account.isdigit() or len(account) < 8:
+        raise ValueError("exact live order account number is invalid")
+    try:
+        quantity_number = float(order_qty)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("exact live order quantity is invalid") from exc
+    if quantity_number <= 0 or not quantity_number.is_integer():
+        raise ValueError("exact live order quantity is invalid")
+    canonical_order_no = str(order_no or "").strip()
+    if canonical_order_no and (
+        not canonical_order_no.isdigit() or int(canonical_order_no) <= 0
+    ):
+        canonical_order_no = ""
+    raw_date = str(order_date or "").strip().replace("-", "")
+    if len(raw_date) < 8 or not raw_date[:8].isdigit():
+        session_date = datetime.now(_KST).date().isoformat()
+    else:
+        session_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
+    return {
+        "account_no": account,
+        "order_qty": int(quantity_number),
+        "order_date": session_date,
+        "order_no": canonical_order_no,
+    }
+
+
+def broker_payload_order_no(payload: Any, *, fallback: Any = "") -> str:
+    source = payload if isinstance(payload, dict) else {}
+    nested = source.get("broker_response") if isinstance(source.get("broker_response"), dict) else {}
+    candidates = (
+        source.get("ord_no"),
+        source.get("order_no"),
+        source.get("broker_order_no"),
+        nested.get("ord_no"),
+        nested.get("order_no"),
+        nested.get("broker_order_no"),
+        fallback,
+    )
+    canonical_candidates = [
+        str(value).strip()
+        for value in candidates
+        if str(value or "").strip().isdigit() and int(str(value).strip()) > 0
+    ]
+    numeric_order_numbers = {int(value) for value in canonical_candidates}
+    if len(numeric_order_numbers) > 1:
+        raise ValueError("conflicting broker order numbers")
+    if not canonical_candidates:
+        return ""
+    # Equivalent broker values such as ``0000123`` and ``123`` identify the
+    # same order. Preserve the most explicit zero-padded representation.
+    return max(canonical_candidates, key=len)
+
+
+def broker_payload_identity_conflicts(
+    payload: Any,
+    *,
+    expected_account_no: str,
+    expected_order_qty: int,
+) -> list[str]:
+    source = payload if isinstance(payload, dict) else {}
+    nested = source.get("broker_response") if isinstance(source.get("broker_response"), dict) else {}
+    conflicts: list[str] = []
+    for reported in (source.get("account_no"), nested.get("account_no")):
+        value = str(reported or "").strip()
+        if value and value != str(expected_account_no or "").strip():
+            conflicts.append("broker response account number conflicts with submitted account")
+            break
+    for reported in (source.get("order_qty"), nested.get("order_qty")):
+        if reported in (None, ""):
+            continue
+        try:
+            matches = float(reported) == float(expected_order_qty)
+        except (TypeError, ValueError):
+            matches = False
+        if not matches:
+            conflicts.append("broker response quantity conflicts with submitted quantity")
+            break
+    return conflicts
 
 
 def _safe_int_or_none(value: Any) -> int | None:
@@ -236,8 +329,45 @@ class BrokerClient:
             result = self.client.submit_stock_order(
                 **submit_kwargs,
             )
+            result = dict(result)
+            # Persist the exact account/quantity identity used at the broker
+            # boundary.  The order store needs these fields to bind a later
+            # ka10075/ka10076 row to this one submitted intent without falling
+            # back to symbol-only matching.
+            identity_conflicts: list[str] = []
+            reported_account = str(result.get("account_no") or "").strip()
+            if reported_account and reported_account != account_no:
+                identity_conflicts.append("broker response account number conflicts with submitted account")
+                result["broker_reported_account_no"] = reported_account
+            reported_qty = result.get("order_qty")
+            if reported_qty not in (None, ""):
+                try:
+                    if float(reported_qty) != float(qty):
+                        identity_conflicts.append("broker response quantity conflicts with submitted quantity")
+                        result["broker_reported_order_qty"] = reported_qty
+                except (TypeError, ValueError):
+                    identity_conflicts.append("broker response quantity is invalid")
+                    result["broker_reported_order_qty"] = reported_qty
+            result["account_no"] = account_no
+            result["order_qty"] = int(qty)
+            if identity_conflicts:
+                result["broker_identity_conflicts"] = identity_conflicts
         except Exception as exc:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason=str(exc), status="REJECTED")
+
+        if result.get("broker_identity_conflicts"):
+            return OrderResult(
+                ok=False,
+                order_id=str(result.get("ord_no") or result.get("order_no") or result.get("request_name") or result.get("request_id") or ""),
+                fill_price=0.0,
+                filled_qty=0,
+                reason="; ".join(result["broker_identity_conflicts"]),
+                status="RECONCILIATION_REQUIRED",
+                submitted_price=price,
+                fill_pending=True,
+                broker_response_code=_safe_int_or_none(result.get("ret_code")),
+                metadata=result,
+            )
 
         if not bool(result.get("accepted")):
             status = str(result.get("status") or "").strip().upper() or "REJECTED"

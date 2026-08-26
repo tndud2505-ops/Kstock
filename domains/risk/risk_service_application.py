@@ -26,7 +26,7 @@ _HARD_MAX_NEW_BUYS_PER_CYCLE = 4
 _FALLBACK_MINIMUM_RISK_REWARD = 1.5
 _MINIMUM_SEARCH_RISK_REWARD = 1.3
 _FAST_SEED_CAPITAL_PROFILES = frozenset(
-    {"small_seed_10m", "seed_15m", "seed_30m"}
+    {"small_seed_10m", "seed_15m", "seed_30m", "seed_50m"}
 )
 
 

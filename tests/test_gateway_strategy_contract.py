@@ -119,7 +119,14 @@ class _RecordingBrokerClient:
             submitted_price=0.0,
             fill_pending=True,
             broker_response_code=0,
-            metadata={"accepted": True, "submitted": True, "status": "SUBMITTED"},
+            metadata={
+                "accepted": True,
+                "submitted": True,
+                "status": "SUBMITTED",
+                "account_no": "0000009999",
+                "order_qty": 27,
+                "ord_no": "1234567",
+            },
         )
 
     def place_sell(self, **payload):
@@ -335,6 +342,8 @@ class _ExternalGatewayClient:
                 "accepted": False,
                 "submitted": False,
                 "status": "PREVIEW_BLOCKED",
+                "account_no": "0000009999",
+                "metadata": {"requested_account_no": "0000009999"},
                 "blockers": ["working order already exists"],
                 "capabilities": {"order_preview_hard_blockers": True, "order_submit": False},
             }
@@ -357,9 +366,17 @@ class _LiveSubmitExternalGatewayClient(_ExternalGatewayClient):
                 "accepted": True,
                 "submitted": True,
                 "status": "ACCEPTED",
+                "account_no": "0000009999",
+                "order_qty": payload["qty"],
+                "order_no": "0000123",
                 "request_id": "request-1",
                 "idempotency_key": payload["idempotency_key"],
-                "broker_response": {"ret_code": 0, "accepted": True},
+                "broker_response": {
+                    "ret_code": 0,
+                    "accepted": True,
+                    "account_no": "0000009999",
+                    "broker_reported_account_no": "0000009999",
+                },
             }
         return super().request(payload)
 
@@ -538,6 +555,8 @@ class _OrderHistoryRecordingExternalGatewayClient(_ExternalGatewayClient):
                 "order_no": "history-1",
                 "code": "005930",
                 "order_date": payload.get("order_date") or "20260527",
+                "account_no": "0000009999",
+                "metadata": {"broker_reported_account_no": "0000009999"},
             }
         ]
         snapshot["errors"] = {}
@@ -594,7 +613,15 @@ class _ChejanEventsRecordingExternalGatewayClient(_ExternalGatewayClient):
 
     def drain_chejan_events(self, *, limit: int = 200):
         self.chejan_limits.append(int(limit))
-        return [{"event_type": "order", "order_no": "chejan-1", "limit": int(limit)}]
+        return [
+            {
+                "event_type": "order",
+                "order_no": "chejan-1",
+                "limit": int(limit),
+                "account_no": "0000009999",
+                "metadata": {"resolved_account_no": "0000009999"},
+            }
+        ]
 
 
 class _ChejanEventsFailureExternalGatewayClient(_ExternalGatewayClient):
@@ -787,14 +814,28 @@ class _FakeService:
     def get_gateway_order_history(self, **payload):
         self.api_calls.append("get_gateway_order_history")
         return {
-            "order_history": [{"order_no": "history-1", "order_date": payload.get("order_date") or "20260527"}],
+            "resolved_account_no": "0000009999",
+            "order_history": [
+                {
+                    "order_no": "history-1",
+                    "order_date": payload.get("order_date") or "20260527",
+                    "account_no": "0000009999",
+                }
+            ],
             "order_history_count": 1,
         }
 
     def get_gateway_chejan_events(self, **payload):
         self.api_calls.append("get_gateway_chejan_events")
         return {
-            "events": [{"event_type": "order", "order_no": "chejan-1", "limit": payload.get("limit") or 200}],
+            "events": [
+                {
+                    "event_type": "order",
+                    "order_no": "chejan-1",
+                    "limit": payload.get("limit") or 200,
+                    "metadata": {"requested_account_no": "0000009999"},
+                }
+            ],
             "events_count": 1,
         }
 
@@ -1277,6 +1318,12 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertTrue(payload["order_history_available"])
         self.assertEqual(payload["order_history_count"], 1)
         self.assertEqual(payload["order_history"][0]["order_no"], "history-1")
+        self.assertEqual(payload["resolved_account_no"], "******9999")
+        self.assertEqual(payload["order_history"][0]["account_no"], "******9999")
+        self.assertEqual(
+            payload["order_history"][0]["metadata"]["broker_reported_account_no"],
+            "******9999",
+        )
         self.assertEqual(payload["order_date"], "20260527")
         self.assertEqual(payload["sync_errors"], [])
 
@@ -1363,6 +1410,8 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["events_count"], 1)
         self.assertEqual(payload["events"][0]["order_no"], "chejan-1")
         self.assertEqual(payload["events"][0]["limit"], 37)
+        self.assertEqual(payload["events"][0]["account_no"], "******9999")
+        self.assertEqual(payload["events"][0]["metadata"]["resolved_account_no"], "******9999")
         self.assertEqual(payload["sync_errors"], [])
         self.assertEqual(payload["source"], "external_session_gateway")
 
@@ -1387,15 +1436,17 @@ class GatewayStrategyContractTests(unittest.TestCase):
         try:
             self.assertTrue(_API_SERVER_MODULE.gateway_status()["data"]["connected"])
             self.assertTrue(_API_SERVER_MODULE.gateway_account_snapshot()["data"]["snapshot"]["financial_snapshot_ready"])
+            history = _API_SERVER_MODULE.gateway_order_history(order_date="20260527")["data"]
+            self.assertEqual(history["order_history"][0]["order_no"], "history-1")
+            self.assertEqual(history["resolved_account_no"], "******9999")
+            self.assertEqual(history["order_history"][0]["account_no"], "******9999")
+            chejan = _API_SERVER_MODULE.gateway_chejan_events(
+                _API_SERVER_MODULE._GatewayChejanEventsBody(limit=37)
+            )["data"]
+            self.assertEqual(chejan["events"][0]["order_no"], "chejan-1")
             self.assertEqual(
-                _API_SERVER_MODULE.gateway_order_history(order_date="20260527")["data"]["order_history"][0]["order_no"],
-                "history-1",
-            )
-            self.assertEqual(
-                _API_SERVER_MODULE.gateway_chejan_events(
-                    _API_SERVER_MODULE._GatewayChejanEventsBody(limit=37)
-                )["data"]["events"][0]["order_no"],
-                "chejan-1",
+                chejan["events"][0]["metadata"]["requested_account_no"],
+                "******9999",
             )
             self.assertEqual(
                 _API_SERVER_MODULE.gateway_quotes(_API_SERVER_MODULE._GatewayQuotesBody(codes=["005930"]))["data"]["quotes"][0]["code"],
@@ -2275,6 +2326,8 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(client.actions, ["order_preview"])
         self.assertEqual(client.last_request["account_no"], "0000009999")
         self.assertEqual(client.last_request["gateway_session_id"], "gateway-session-1")
+        self.assertEqual(payload["account_no"], "******9999")
+        self.assertEqual(payload["metadata"]["requested_account_no"], "******9999")
 
     def test_external_gateway_order_preview_preserves_sellable_quantity_blocker(self):
         client = _SellableQuantityBlockedExternalGatewayClient()
@@ -2309,6 +2362,11 @@ class GatewayStrategyContractTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         service.state_store = _StateStore({})
         service.client = client
+        service.order_store = _RecordingOperatorOrderStore()
+        service.current_strategy_capital_policy = lambda **_: {
+            "new_buys_allowed": True,
+            "executable_cash_krw": 1_000_000.0,
+        }
 
         payload = WebShellService.submit_gateway_order(
             service,
@@ -2329,6 +2387,59 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(client.actions, ["order_submit"])
         self.assertTrue(client.last_request["confirm_live"])
         self.assertEqual(client.last_request["gateway_session_id"], "gateway-session-1")
+        self.assertEqual(client.last_request["account_no"], "0000009999")
+        self.assertEqual(payload["account_no"], "0000009999")
+        self.assertEqual(payload["broker_response"]["account_no"], "0000009999")
+        self.assertEqual(payload["broker_response"]["broker_reported_account_no"], "0000009999")
+
+    def test_longterm_submit_keeps_exact_identity_in_store_without_exposing_it_in_result(self):
+        order_store = _RecordingOperatorOrderStore()
+
+        class _LongtermWebShell:
+            def __init__(self):
+                self.order_store = order_store
+
+            @staticmethod
+            def _resolve_runtime_account_no():
+                return "0000009999"
+
+            @staticmethod
+            def submit_gateway_order(**payload):
+                return {
+                    "accepted": True,
+                    "submitted": True,
+                    "status": "ACCEPTED",
+                    "account_no": payload["account_no"],
+                    "order_qty": payload["qty"],
+                    "order_no": "0000123",
+                    "metadata": {"requested_account_no": payload["account_no"]},
+                }
+
+        original = _API_SERVER_MODULE._get_web_shell_service
+        _API_SERVER_MODULE._get_web_shell_service = lambda: _LongtermWebShell()
+        try:
+            result = _API_SERVER_MODULE._submit_longterm_engine_order(
+                {
+                    "action": "BUY",
+                    "code": "005930",
+                    "qty": 2,
+                    "current_price": 71_000,
+                    "scenario_id": "privacy-test",
+                    "action_id": "longterm-privacy-test",
+                }
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(result["ok"])
+        self.assertNotIn("account_no", result)
+        self.assertEqual(order_store.added[0]["account_no"], "0000009999")
+        self.assertEqual(order_store.added[0]["order_qty"], 2)
+        self.assertEqual(order_store.added[0]["order_no"], "0000123")
+        self.assertEqual(
+            order_store.added[0]["metadata"]["gateway_payload"]["account_no"],
+            "0000009999",
+        )
 
     def test_rest_operator_liquidation_submits_exact_full_position_market_sell(self):
         service = object.__new__(WebShellService)
@@ -2609,6 +2720,10 @@ class GatewayStrategyContractTests(unittest.TestCase):
             "reason": "broker response timed out after submit",
             "idempotency_key": payload["idempotency_key"],
             "request_id": "request-timeout-1",
+            "account_no": payload["account_no"],
+            "metadata": {
+                "broker_reported_account_no": payload["account_no"],
+            },
         }
         _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
         try:
@@ -2632,6 +2747,11 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertTrue(response["data"]["submitted"])
         self.assertEqual(response["data"]["reason"], "broker response timed out after submit")
         self.assertEqual(response["data"]["idempotency_key"], "key-timeout-1")
+        self.assertEqual(response["data"]["account_no"], "******9999")
+        self.assertEqual(
+            response["data"]["metadata"]["broker_reported_account_no"],
+            "******9999",
+        )
 
     def test_api_gateway_order_preview_preserves_sellable_quantity_blocker_payload(self):
         original = _API_SERVER_MODULE._get_web_shell_service
@@ -2665,7 +2785,7 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertFalse(response["data"]["accepted"])
         self.assertEqual(response["data"]["status"], "PREVIEW_BLOCKED")
         self.assertIn("sell quantity exceeds broker sellable quantity", response["data"]["blockers"])
-        self.assertEqual(response["data"]["account_no"], "0000009999")
+        self.assertEqual(response["data"]["account_no"], "******9999")
         self.assertEqual(response["data"]["gateway_session_id"], "gateway-session-1")
 
     def test_api_gateway_order_submit_accepts_terminal_cancel_reconciliation_payload(self):

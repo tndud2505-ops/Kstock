@@ -1,6 +1,10 @@
 import unittest
 
-from domains.execution.broker_client_infra import BrokerClient
+from domains.execution.broker_client_infra import (
+    BrokerClient,
+    broker_payload_identity_conflicts,
+    broker_payload_order_no,
+)
 
 
 class _GatewayOrderResultClient:
@@ -28,6 +32,55 @@ def _ready_context(**_: object) -> dict:
 
 
 class GatewayOrderResultMappingTests(unittest.TestCase):
+    def test_equivalent_zero_padded_order_numbers_preserve_padded_canonical(self) -> None:
+        order_no = broker_payload_order_no(
+            {
+                "order_no": "123",
+                "broker_response": {"ord_no": "0000123"},
+            }
+        )
+
+        self.assertEqual(order_no, "0000123")
+
+    def test_nested_gateway_identity_conflict_is_detected_for_longterm_writer(self) -> None:
+        conflicts = broker_payload_identity_conflicts(
+            {
+                "broker_response": {
+                    "account_no": "1111111111",
+                    "order_qty": 3,
+                }
+            },
+            expected_account_no="0000009999",
+            expected_order_qty=1,
+        )
+
+        self.assertEqual(len(conflicts), 2)
+
+    def test_conflicting_broker_identity_becomes_reconciliation_pending(self) -> None:
+        broker = BrokerClient(
+            mode="real",
+            client=_GatewayOrderResultClient(
+                {
+                    "accepted": True,
+                    "submitted": True,
+                    "status": "SUBMITTED",
+                    "ord_no": "0000123",
+                    "account_no": "1111111111",
+                    "order_qty": 9,
+                }
+            ),
+            account_context_provider=_ready_context,
+        )
+
+        result = broker.place_buy(code="005930", qty=1, price=71_000)
+
+        self.assertFalse(result.ok)
+        self.assertTrue(result.fill_pending)
+        self.assertEqual(result.status, "RECONCILIATION_REQUIRED")
+        self.assertEqual(result.metadata["account_no"], "0000009999")
+        self.assertEqual(result.metadata["order_qty"], 1)
+        self.assertEqual(len(result.metadata["broker_identity_conflicts"]), 2)
+
     def test_rest_order_receives_explicit_idempotency_and_pilot_context(self) -> None:
         client = _RestOrderResultClient(
             {
@@ -52,6 +105,8 @@ class GatewayOrderResultMappingTests(unittest.TestCase):
 
         self.assertTrue(result.ok)
         self.assertEqual(result.order_id, "0000123")
+        self.assertEqual(result.metadata["account_no"], "0000009999")
+        self.assertEqual(result.metadata["order_qty"], 1)
         self.assertEqual(client.request["rqname"], "rest-pilot-buy-nonce-1")
         self.assertIs(client.request["pilot_context"], context)
 

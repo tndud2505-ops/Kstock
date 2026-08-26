@@ -66,6 +66,8 @@ services:
       KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB: "0"
       KIWOM_EXECUTION_PROVIDER: "kiwoom_rest_live_general"
       KIWOM_AUTOSTART_PAUSE_PATH: "/app/tmp/linux_autotrade.paused"
+      KIWOM_STRATEGY_PLANNING_CAPITAL_KRW: "50000000"
+      KIWOM_STRATEGY_REMAINING_CAPITAL_STOP_KRW: "500000"
       TZ: Asia/Seoul
     volumes:
       - ./cache:/app/cache

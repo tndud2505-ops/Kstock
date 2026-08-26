@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,6 +35,31 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
             self.buy_calls.append({"code": code, "qty": qty, "price": price})
             return OrderResult(ok=True, order_id=f"BUY-{code}", fill_price=price, filled_qty=qty)
+
+    @staticmethod
+    def _fixed_capital_candidate() -> AutoTradeCandidateView:
+        return AutoTradeCandidateView(
+            code="003650",
+            name="Michang Oil",
+            group_key="energy",
+            signal_state="BULLISH_CANDIDATE",
+            pattern_name="UP_CHANNEL",
+            total_score=69.5,
+            rs_score=68.0,
+            quality_score=67.0,
+            trade_setup="pullback",
+            execution_status="now",
+            entry_min=99_000.0,
+            entry_max=101_000.0,
+            stop_loss=96_000.0,
+            target_1=108_000.0,
+            target_2=112_000.0,
+            risk_reward_1=2.0,
+            warning_text="",
+            suggested_position_pct=12.0,
+            atr=2.0,
+            vol_ratio=1.0,
+        )
 
     def test_market_regime_turns_good_when_candidates_are_strong(self) -> None:
         service = RiskService()
@@ -270,6 +296,54 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(regime.name, "defensive")
         self.assertEqual(regime.target_investment_ratio, 0.30)
         self.assertEqual(regime.target_position_count, 6)
+
+    def test_seed_15m_fast_preserves_defensive_six_position_target_at_fixed_50m(self) -> None:
+        service = RiskService()
+        profile = service.build_capital_profile(
+            account_equity=50_000_000.0,
+            available_cash=20_000_000.0,
+            current_price=100_000.0,
+        )
+
+        regime = service.assess_market_regime(
+            actionable_candidates_count=1,
+            top_candidate_score=57.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+            daily_loss_limit=profile.daily_loss_limit,
+            capital_deployment_profile="seed_15m_fast",
+            capital_profile_name=profile.name,
+        )
+
+        self.assertEqual(profile.name, "seed_50m")
+        self.assertEqual(regime.name, "defensive")
+        self.assertEqual(regime.target_investment_ratio, 0.30)
+        self.assertEqual(regime.target_position_count, 6)
+        self.assertEqual(regime.max_new_buys_per_cycle, 1)
+
+    def test_seed_15m_fast_does_not_bypass_non_seed_profile_limits(self) -> None:
+        service = RiskService()
+        profile = service.build_capital_profile(
+            account_equity=80_000_000.0,
+            available_cash=20_000_000.0,
+            current_price=100_000.0,
+        )
+
+        regime = service.assess_market_regime(
+            actionable_candidates_count=1,
+            top_candidate_score=57.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+            daily_loss_limit=profile.daily_loss_limit,
+            capital_deployment_profile="seed_15m_fast",
+            capital_profile_name=profile.name,
+        )
+
+        self.assertEqual(profile.name, "default")
+        self.assertEqual(regime.name, "defensive")
+        self.assertEqual(regime.target_investment_ratio, 0.18)
+        self.assertEqual(regime.target_position_count, 3)
+        self.assertEqual(regime.max_new_buys_per_cycle, 1)
 
     def test_fast_seed_uses_hard_position_capacity_after_runtime_profile_sets_four(self) -> None:
         service = RiskService()
@@ -1040,7 +1114,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 max_order_value=1_500_000.0,
             )
 
-        self.assertTrue(result["ok"])
+        self.assertTrue(result["ok"], result)
         self.assertEqual(result["qty"], 3)
         self.assertEqual(result["order_plan"]["capped_by"], "gateway_max_value")
         self.assertLessEqual(result["order_plan"]["notional"], 500_000.0)
@@ -1550,6 +1624,225 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(result["loss_reassessment"]["state"], "watch")
         self.assertEqual(result["stop_loss_summary"]["daily_stop_loss_count"], 2)
         self.assertIn("negative_position_ratio", result)
+
+    def test_fixed_strategy_capital_floor_blocks_new_buy_before_broker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("real")
+
+            result = execution.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=5_000_000.0,
+                account_equity=50_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                snapshot_age_minutes=1.0,
+                now=datetime(2026, 8, 26, 10, 0, tzinfo=_KST),
+                strategy_planning_capital=50_000_000.0,
+                strategy_deployed_capital=49_500_000.0,
+                strategy_remaining_capital=500_000.0,
+                strategy_remaining_stop_floor=500_000.0,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            result["blockers"],
+            ["strategy_remaining_capital_at_or_below_stop_floor"],
+        )
+        self.assertEqual(broker.buy_calls, [])
+
+    def test_fixed_strategy_capital_keeps_actual_broker_cash_as_order_ceiling(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("real")
+
+            result = execution.evaluate_and_buy(
+                candidate=replace(
+                    self._fixed_capital_candidate(),
+                    entry_min=9_900.0,
+                    entry_max=10_100.0,
+                    stop_loss=9_600.0,
+                    target_1=10_800.0,
+                    target_2=11_200.0,
+                ),
+                available_cash=250_000.0,
+                account_equity=50_000_000.0,
+                current_price=10_000.0,
+                current_group_count=0,
+                actionable_candidates_count=5,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=datetime(2026, 8, 26, 10, 0, tzinfo=_KST),
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=0.0,
+                strategy_planning_capital=50_000_000.0,
+                strategy_deployed_capital=10_000_000.0,
+                strategy_remaining_capital=40_000_000.0,
+                strategy_remaining_stop_floor=500_000.0,
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertLessEqual(result["order_plan"]["notional"], 250_000.0)
+        self.assertEqual(result["order_plan"]["cash_qty"], 24)
+        self.assertEqual(result["order_plan"]["target_floor_budget"], 242_500.0)
+        self.assertEqual(len(broker.buy_calls), 1)
+        self.assertLessEqual(
+            float(broker.buy_calls[0]["qty"])
+            * float(broker.buy_calls[0]["price"]),
+            250_000.0,
+        )
+        self.assertEqual(
+            result["order_plan"]["strategy_capital_policy"][
+                "strategy_planning_capital_krw"
+            ],
+            50_000_000.0,
+        )
+
+    def test_invalid_fixed_strategy_capital_identity_blocks_before_broker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("real")
+
+            result = execution.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=2_000_000.0,
+                account_equity=49_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                strategy_planning_capital=50_000_000.0,
+                strategy_deployed_capital=10_000_000.0,
+                strategy_remaining_capital=40_000_000.0,
+                strategy_remaining_stop_floor=500_000.0,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "Fixed strategy capital policy is invalid.")
+        self.assertIn("strategy equity must match fixed planning capital", result["blockers"])
+        self.assertEqual(broker.buy_calls, [])
+
+    def test_record_order_lifts_exact_broker_identity_for_same_session_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("real")
+            execution._record_order(
+                action="BUY",
+                code="025530",
+                name="SJM Holdings",
+                qty=10,
+                price=4_500.0,
+                reason="rule_engine_buy",
+                realized_pnl=0.0,
+                order=OrderResult(
+                    ok=True,
+                    order_id="0162599",
+                    fill_price=0.0,
+                    filled_qty=0,
+                    status="SUBMITTED",
+                    submitted_price=4_500.0,
+                    fill_pending=True,
+                    metadata={
+                        "account_no": "0000000000",
+                        "order_qty": 10,
+                    },
+                ),
+            )
+            stored = order_store.list_all()[0]
+            session_date = str(stored["ts"])[:10].replace("-", "")
+
+            updated = order_store.apply_order_history(
+                [
+                    {
+                        "source": "ka10076",
+                        "account_no": "0000000000",
+                        "order_no": "0162599",
+                        "code": "025530",
+                        "action": "BUY",
+                        "order_status": "FILLED",
+                        "order_qty": 10,
+                        "filled_qty_total": 10,
+                        "remaining_qty": 0,
+                        "order_date": session_date,
+                    }
+                ]
+            )
+
+        self.assertEqual(stored["account_no"], "0000000000")
+        self.assertEqual(stored["order_qty"], 10)
+        self.assertEqual(stored["order_no"], "0162599")
+        self.assertEqual(stored["order_date"], str(stored["ts"])[:10])
+        self.assertEqual(updated[0]["normalized_status"], "FILLED")
+        self.assertFalse(updated[0]["fill_pending"])
+
+    def test_record_order_marks_invalid_submitted_broker_identity_for_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=self._RecordingBroker(),
+            )
+            execution.broker.set_mode("real")
+            execution._record_order(
+                action="BUY",
+                code="025530",
+                name=None,
+                qty=10,
+                price=4_500.0,
+                reason="rule_engine_buy",
+                realized_pnl=0.0,
+                order=OrderResult(
+                    ok=True,
+                    order_id="0162599",
+                    fill_price=0.0,
+                    filled_qty=0,
+                    status="SUBMITTED",
+                    fill_pending=True,
+                    metadata={"account_no": "bad-account", "order_qty": 11},
+                ),
+            )
+            stored = order_store.list_all()[0]
+
+        self.assertNotIn("account_no", stored)
+        self.assertNotIn("order_qty", stored)
+        self.assertEqual(stored["status"], "RECONCILIATION_REQUIRED")
+        self.assertTrue(stored["fill_pending"])
+        self.assertIn("exact account/quantity", stored["metadata"]["identity_error"])
 
 
 if __name__ == "__main__":

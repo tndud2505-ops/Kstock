@@ -370,7 +370,8 @@ than assuming these are the current cash limits:
 For `seed_15m_fast`, the target investment ratio is interpreted as combined
 account exposure, not short-term-only exposure:
 
-- It applies to `small_seed_10m`, `seed_15m`, and `seed_30m` capital profiles.
+- It applies to `small_seed_10m`, `seed_15m`, `seed_30m`, and the fixed-planning
+  `seed_50m` capital profile.
 - REST `general` execution preserves it; REST `pilot` deliberately forces
   `current_safe`.
 - `defensive`: `0.30`, target `6` positions, `1` new BUY per cycle
@@ -720,6 +721,30 @@ Inputs that can reduce size:
 - capital profile
 - regime daily cash cap and remaining shared BUY budget
 - regime target exposure / target position count
+
+### Fixed Strategy Planning Capital
+
+Real mode uses a fixed `50,000,000 KRW` strategy-planning base. This is a
+planning and risk denominator, not a claim that the broker account contains
+that cash and not permission to borrow or overdraw.
+
+- strategy deployed capital = holding quantity times average cost plus exact
+  working-BUY remaining quantity times submitted price
+- strategy remaining capital = `max(0, 50,000,000 - deployed capital)`
+- new BUYs stop when strategy remaining capital is at or below `500,000 KRW`
+- executable cash is the smaller of broker orderable cash and strategy
+  remaining capital
+- accepted BUYs reserve their notional immediately inside the same cycle
+- broker holdings/open orders and local state are merged by exact identity, so
+  one position or padded/unpadded broker order number is counted once
+- missing or invalid holding/order identity fails closed instead of assuming
+  unused capital
+- paper mode keeps its existing cash semantics
+
+The fixed planning base does not bypass score, risk/reward, stop, time,
+position, group, daily/rolling BUY, drawdown, broker quantity/notional, or
+order-authority gates. A BUY may therefore stop before the `500,000 KRW`
+capital floor for one of those independent reasons.
 
 ### Shared Daily BUY Budget
 

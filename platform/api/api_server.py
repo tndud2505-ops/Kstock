@@ -61,6 +61,11 @@ from domains.events.watchlist_event_service_application import (
 from domains.longterm.issue_collection_application import LongTermIssueCollector
 from domains.longterm.issue_classification_application import LongTermIssueClassifier
 from domains.longterm.engine_service_application import LongTermEngineService
+from domains.execution.broker_client_infra import (
+    broker_payload_identity_conflicts,
+    broker_payload_order_no,
+    exact_live_order_identity,
+)
 from domains.longterm.research_models import ResearchEvidence
 from domains.longterm.research_service_application import LongTermResearchService
 from domains.longterm.scoring_policy import (
@@ -97,6 +102,7 @@ from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
 from domains.scan.analysis_logic_domain import classify_chart_conditions, classify_pattern, score_pattern
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
+from shared.api_privacy import mask_order_account_numbers
 from shared.analysis.price_features import (
     ATR_DEFINITION,
     FOREIGN_AVG_METHOD,
@@ -366,19 +372,19 @@ def _get_web_shell_service():
 
 def _longterm_engine_account_context() -> dict[str, Any]:
     web_shell = _get_web_shell_service()
-    overview = web_shell.get_account_overview()
-    total_eval_amount = float(overview.get("total_eval_amount") or 0.0)
-    orderable_cash = float(overview.get("orderable_cash") or 0.0)
-    if total_eval_amount <= 0.0:
-        positions = web_shell.position_service.list_positions()
-        total_eval_amount = orderable_cash + sum(
-            max(0, int(float(item.get("qty") or 0))) * float(item.get("avg_price") or 0.0)
-            for item in positions
-            if isinstance(item, dict)
-        )
+    capital_policy = web_shell.current_strategy_capital_policy(
+        force_account_refresh=True,
+    )
     return {
-        "total_equity_krw": max(0.0, total_eval_amount),
-        "available_cash_krw": max(0.0, orderable_cash),
+        "total_equity_krw": max(
+            0.0,
+            float(capital_policy.get("strategy_planning_capital_krw") or 0.0),
+        ),
+        "available_cash_krw": max(
+            0.0,
+            float(capital_policy.get("executable_cash_krw") or 0.0),
+        ),
+        "strategy_capital_policy": capital_policy,
     }
 
 
@@ -416,6 +422,7 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
             "qty": qty,
             "strategy_scope": strategy_scope,
         }
+    resolved_account_no = str(web_shell._resolve_runtime_account_no() or "").strip()
     payload = web_shell.submit_gateway_order(
         side=normalized_action,
         code=code,
@@ -425,7 +432,32 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
         idempotency_key=idempotency_key,
         strategy_ref=strategy_ref,
         confirm_live=True,
+        account_no=resolved_account_no,
     )
+    exact_identity: dict[str, Any] = {}
+    identity_error: str | None = None
+    if bool(payload.get("submitted")) or bool(payload.get("accepted")):
+        try:
+            identity_conflicts = broker_payload_identity_conflicts(
+                payload,
+                expected_account_no=resolved_account_no,
+                expected_order_qty=qty,
+            )
+            if identity_conflicts:
+                raise ValueError("; ".join(identity_conflicts))
+            exact_identity = exact_live_order_identity(
+                account_no=resolved_account_no,
+                order_qty=qty,
+                order_no=broker_payload_order_no(payload),
+            )
+        except ValueError as exc:
+            identity_error = str(exc)
+            payload = {
+                **payload,
+                "accepted": False,
+                "status": "RECONCILIATION_REQUIRED",
+                "reason": str(exc),
+            }
     order_row = {
         "ts": datetime.now(_KST).isoformat(timespec="seconds"),
         "code": code,
@@ -438,6 +470,15 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
         "status": str(payload.get("status") or ("FILLED" if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else "REJECTED")).upper(),
         "reason": str(payload.get("reason") or f"longterm_{normalized_action.lower()}"),
         "broker_mode": "real",
+        **exact_identity,
+        "order_id": str(
+            payload.get("order_no")
+            or payload.get("ord_no")
+            or payload.get("request_id")
+            or ""
+        ),
+        "remaining_qty": qty if bool(payload.get("submitted")) else 0,
+        "fill_pending": bool(payload.get("submitted")),
         "group_key": action.get("sector") or "",
         "strategy_scope": strategy_scope,
         "engine_id": "longterm",
@@ -455,9 +496,11 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
             "reference_price": reference_price,
             "current_price": current_price or None,
             "max_buy_price": action.get("max_buy_price"),
+            "identity_error": identity_error,
         },
     }
-    web_shell.order_store.add(order_row)
+    if not bool(payload.get("local_reservation_persisted")):
+        web_shell.order_store.add(order_row)
     return {
         "ok": bool(payload.get("accepted")),
         "status": str(payload.get("status") or "").upper() or ("ACCEPTED" if bool(payload.get("accepted")) else "REJECTED"),
@@ -8713,13 +8756,21 @@ def gateway_account_snapshot():
 def gateway_order_history(
     order_date: Optional[str] = Query(None, description="?브퀗????낅슣?뽪룇??YYYYMMDD; ?リ옇???泥롨첋? ???노츓"),
 ):
-    return _ok(_get_web_shell_service().get_gateway_order_history(order_date=order_date))
+    return _ok(
+        mask_order_account_numbers(
+            _get_web_shell_service().get_gateway_order_history(order_date=order_date)
+        )
+    )
 
 
 @app.post("/api/gateway/chejan-events", summary="Kiwoom gateway chejan event drain")
 def gateway_chejan_events(body: _GatewayChejanEventsBody | None = None):
     payload = body or _GatewayChejanEventsBody()
-    return _ok(_get_web_shell_service().get_gateway_chejan_events(limit=payload.limit))
+    return _ok(
+        mask_order_account_numbers(
+            _get_web_shell_service().get_gateway_chejan_events(limit=payload.limit)
+        )
+    )
 
 
 @app.post("/api/gateway/account-snapshot/refresh", summary="Refresh Kiwoom gateway account snapshot")
@@ -8741,16 +8792,18 @@ def gateway_quotes(body: _GatewayQuotesBody):
 @app.post("/api/gateway/orders/preview", summary="Kiwoom gateway order preview")
 def gateway_order_preview(body: _GatewayOrderBody):
     return _ok(
-        _get_web_shell_service().preview_gateway_order(
-            side=body.side,
-            code=body.code,
-            qty=body.qty,
-            price_type=body.price_type,
-            limit_price=body.limit_price,
-            idempotency_key=body.idempotency_key,
-            strategy_ref=body.strategy_ref,
-            account_no=body.account_no or "",
-            gateway_session_id=body.gateway_session_id or "",
+        mask_order_account_numbers(
+            _get_web_shell_service().preview_gateway_order(
+                side=body.side,
+                code=body.code,
+                qty=body.qty,
+                price_type=body.price_type,
+                limit_price=body.limit_price,
+                idempotency_key=body.idempotency_key,
+                strategy_ref=body.strategy_ref,
+                account_no=body.account_no or "",
+                gateway_session_id=body.gateway_session_id or "",
+            )
         )
     )
 
@@ -8758,7 +8811,9 @@ def gateway_order_preview(body: _GatewayOrderBody):
 @app.post("/api/gateway/orders", summary="Kiwoom gateway live order submit")
 def gateway_order_submit(body: _GatewayOrderBody):
     body_payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
-    payload = _get_web_shell_service().submit_gateway_order(**body_payload)
+    payload = mask_order_account_numbers(
+        _get_web_shell_service().submit_gateway_order(**body_payload)
+    )
     status = str(payload.get("status") or "").upper()
     acknowledged_statuses = {"ACCEPTED", "SUBMITTING", "RECONCILIATION_REQUIRED"}
     terminal_reconciled_statuses = {"FILLED", "CANCELLED", "CANCELED", "EXPIRED"}
@@ -8832,7 +8887,7 @@ def account_prepare():
 def autotrade_state():
     payload = dict(_get_web_shell_service().get_autotrade_state())
     payload["longterm"] = _get_longterm_engine_service().get_state()
-    return _ok(payload)
+    return _ok(mask_order_account_numbers(payload))
 
 
 @app.get("/api/autotrade/control-state", summary="Get lightweight autotrade control state")
@@ -8858,7 +8913,7 @@ def autotrade_mode(body: _AutotradeModeBody):
         raise _err(400, "INVALID_AUTOTRADE_MODE", str(exc))
     except RuntimeError as exc:
         raise _err(409, "AUTOTRADE_MODE_CHANGE_BLOCKED", str(exc))
-    return _ok(payload)
+    return _ok(mask_order_account_numbers(payload))
 
 
 @app.post("/api/autotrade/start", summary="???吏쀧춯?뀀걞????戮곗굚")
@@ -8874,7 +8929,7 @@ def autotrade_start(body: _AutotradeStartBody):
         raise _err(409, "AUTOTRADE_CONFIRMATION_REQUIRED", str(exc))
     except RuntimeError as exc:
         raise _err(409, "AUTOTRADE_NOT_READY", str(exc))
-    return _ok(payload)
+    return _ok(mask_order_account_numbers(payload))
 
 
 @app.post("/api/autotrade/refresh-scan", summary="Refresh autotrade candidate scan")
@@ -8933,7 +8988,7 @@ def autotrade_context_brake(body: _AutotradeContextBrakeBody):
         raise _err(409, "AUTOTRADE_CONTEXT_BRAKE_CONFIRMATION_REQUIRED", str(exc))
     except RuntimeError as exc:
         raise _err(409, "AUTOTRADE_CONTEXT_BRAKE_CHANGE_BLOCKED", str(exc))
-    return _ok(payload)
+    return _ok(mask_order_account_numbers(payload))
 
 
 @app.patch("/api/strategy/config/context-brake", summary="Strategy CTX defensive brake toggle")
@@ -8948,7 +9003,7 @@ def strategy_context_brake(body: _AutotradeContextBrakeBody):
         raise _err(409, "STRATEGY_CONTEXT_BRAKE_CONFIRMATION_REQUIRED", str(exc))
     except RuntimeError as exc:
         raise _err(409, "STRATEGY_CONTEXT_BRAKE_CHANGE_BLOCKED", str(exc))
-    return _ok(payload)
+    return _ok(mask_order_account_numbers(payload))
 
 
 @app.post("/api/autotrade/new-buys-pause", summary="Pause or resume new autotrade buys")
@@ -8987,7 +9042,7 @@ def autotrade_cancel_live_orders(body: _AutotradeCancelLiveOrdersBody):
         raise _err(409, "AUTOTRADE_CANCEL_NOT_READY", str(exc))
     except ValueError as exc:
         raise _err(400, "INVALID_AUTOTRADE_CANCEL", str(exc))
-    return _ok(payload)
+    return _ok(mask_order_account_numbers(payload))
 
 
 @app.get("/api/autotrade/candidates", summary="List autotrade candidates")
@@ -9236,14 +9291,18 @@ def autotrade_orders(
     limit: int = Query(50, ge=1, le=200, description="Number of items to return"),
 ):
     rows = _get_web_shell_service().list_orders(limit=limit)
-    return _ok(rows, total=len(rows))
+    return _ok(mask_order_account_numbers(rows), total=len(rows))
 
 
 @app.get("/api/autotrade/summary", summary="Get autotrade summary")
 def autotrade_summary(
     limit: int = Query(10, ge=1, le=50, description="Number of candidate/order preview items"),
 ):
-    return _ok(_get_web_shell_service().get_autotrade_summary(limit=limit))
+    return _ok(
+        mask_order_account_numbers(
+            _get_web_shell_service().get_autotrade_summary(limit=limit)
+        )
+    )
 
 
 # ??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫
