@@ -3702,6 +3702,11 @@ if payload.get("durable_buy_brake_engaged") is not False:
         >>"$LOG_PATH"
       if ! wait_for_scheduler_active_observation \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        set_current_new_buys_pause true aws_activate_staged_observation_failed \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1 || true
+        new_buys_pause_engaged=1
+        engage_file_brake "$durable_buy_brake_path"
+        claim_stage_only_pause
         echo "deploy=failed phase=verify-scheduler-active-observation safety=fail-closed" >&2
         exit 1
       fi

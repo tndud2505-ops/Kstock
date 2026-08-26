@@ -49,6 +49,7 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
     "derived_unverified_scored",
 }
+_KST = timezone(timedelta(hours=9))
 _ANOMALY_HISTORY_SOURCE_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 _PUBLIC_SIMULATION_WINDOW_BARS = {
     "1m": 21,
@@ -74,6 +75,22 @@ class ApiError(Exception):
         self.error = error
         self.message = message
         super().__init__(message)
+
+
+def _compatible_daily_scan_timestamp(sealed_value: Any, current_value: Any) -> bool:
+    """Allow a sealed daily simulation base across later same-session scans."""
+
+    try:
+        sealed_at = datetime.fromisoformat(str(sealed_value).replace("Z", "+00:00"))
+        current_at = datetime.fromisoformat(str(current_value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if sealed_at.tzinfo is None or current_at.tzinfo is None:
+        return False
+    return (
+        sealed_at <= current_at
+        and sealed_at.astimezone(_KST).date() == current_at.astimezone(_KST).date()
+    )
 
 
 def _load_operator_api() -> Any:
@@ -1122,7 +1139,9 @@ def _load_static_public_shortterm_simulation_base(
         return None
     if int(meta.get("simulation_filter_version") or 0) != _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION:
         return None
-    if str(meta.get("snapshot_scanned_at") or "") != scanned_at:
+    if not _compatible_daily_scan_timestamp(
+        meta.get("snapshot_scanned_at"), scanned_at
+    ):
         return None
     if int(meta.get("included_row_count") or 0) != int(source_meta.get("included_row_count") or 0):
         return None

@@ -696,6 +696,80 @@ class PublicApiContractTest(unittest.TestCase):
 
             self.assertIsNone(loaded)
 
+    def test_public_simulation_base_accepts_later_same_kst_session_scan(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_same_session_simulation_base",
+            PUBLIC_API_PATH,
+        )
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        membership = module._public_simulation_membership_identity(
+            [{"code": "000001"}]
+        )
+        anomaly_source = {
+            "mode": "unavailable_not_scored",
+            "row_count": 0,
+            "scoring_version": "short-loan-composite-risk-v2",
+            "snapshot_id": "",
+            "universe_fingerprint": "",
+            "artifact_fingerprint": "",
+        }
+        payload = {
+            "schema_version": 5,
+            "max_window": "1y",
+            "symbol_meta": [{"code": "000001"}],
+            "replays": [{"code": "000001", "rows": [{"date": "20260825"}]}],
+            "meta": {
+                "universe_count": membership["count"],
+                "membership_fingerprint": membership["fingerprint"],
+                "simulation_filter_version": 5,
+                "snapshot_scanned_at": "2026-08-26T00:16:45+09:00",
+                "included_row_count": 1,
+                "included_bullish_count": 1,
+                "raw_row_count": 1,
+                "anomaly_history_mode": anomaly_source["mode"],
+                "anomaly_history_row_count": 0,
+                "anomaly_scoring_version": anomaly_source["scoring_version"],
+                "anomaly_snapshot_id": "",
+                "anomaly_snapshot_universe_fingerprint": "",
+                "anomaly_snapshot_artifact_fingerprint": "",
+            },
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_path = Path(temp_dir) / "simulation-base.json"
+            cache_path.write_text(json.dumps(payload), encoding="utf-8")
+            module._PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = cache_path
+
+            loaded = module._load_static_public_shortterm_simulation_base(
+                "2026-08-26T12:18:41+09:00",
+                source_meta={
+                    "included_row_count": 1,
+                    "included_bullish_count": 1,
+                    "raw_row_count": 1,
+                },
+                membership_identity=membership,
+                anomaly_source=anomaly_source,
+                required_window="1m",
+            )
+
+            self.assertIsNotNone(loaded)
+
+    def test_public_simulation_base_rejects_cross_session_scan(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_cross_session_simulation_base",
+            PUBLIC_API_PATH,
+        )
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertFalse(
+            module._compatible_daily_scan_timestamp(
+                "2026-08-25T23:59:59+09:00",
+                "2026-08-26T00:00:01+09:00",
+            )
+        )
+
     def test_public_simulation_base_rejects_changed_anomaly_snapshot_identity(self) -> None:
         spec = spec_from_file_location(
             "kiwom_public_api_contract_anomaly_cache_identity",

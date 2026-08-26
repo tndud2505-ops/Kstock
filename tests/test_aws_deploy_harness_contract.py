@@ -985,6 +985,10 @@ exit 137
             'scheduler heartbeat fallback requires the API BUY pause released',
             content,
         )
+        self.assertIn(
+            "set_current_new_buys_pause true aws_activate_staged_observation_failed",
+            content,
+        )
         self.assertIn('time.monotonic() + 45', content)
         self.assertIn('payload.get("status") == "running"', content)
         heartbeat_branch = content.split(
