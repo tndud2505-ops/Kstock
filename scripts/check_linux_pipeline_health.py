@@ -4,11 +4,64 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+KST = timezone(timedelta(hours=9))
+
+
+def _account_auth_required_now(now: datetime) -> bool:
+    """Require live broker auth while premarket/execution monitoring is active."""
+
+    current = now.astimezone(KST)
+    return bool(
+        current.weekday() < 5
+        and time(8, 20) <= current.time().replace(tzinfo=None) <= time(15, 45)
+    )
+
+
+def _afterhours_runtime_ready(
+    now: datetime,
+    private_runtime: dict[str, Any] | None,
+) -> bool:
+    if _account_auth_required_now(now) or not isinstance(private_runtime, dict):
+        return False
+    gateway_status = private_runtime.get("gateway_status")
+    strategy_state = private_runtime.get("strategy_state")
+    control_state = private_runtime.get("control_state")
+    if not all(
+        isinstance(item, dict)
+        for item in (gateway_status, strategy_state, control_state)
+    ):
+        return False
+    assert isinstance(gateway_status, dict)
+    assert isinstance(strategy_state, dict)
+    assert isinstance(control_state, dict)
+    live_open_orders_count = gateway_status.get("live_open_orders_count")
+    pending_orders_count = control_state.get("pending_orders_count")
+    working_live_orders_count = control_state.get("working_live_orders_count")
+    return bool(
+        gateway_status.get("connected") is True
+        and (
+            gateway_status.get("account_resolved") is True
+            or str(gateway_status.get("resolved_account_no") or "").strip()
+        )
+        and gateway_status.get("financial_snapshot_ready") is True
+        and type(live_open_orders_count) is int
+        and live_open_orders_count == 0
+        and str(strategy_state.get("engine_state") or "").upper() == "STOPPED"
+        and strategy_state.get("is_engine_active") is False
+        and str(control_state.get("engine_state") or "").upper() == "STOPPED"
+        and control_state.get("is_engine_active") is False
+        and type(pending_orders_count) is int
+        and pending_orders_count == 0
+        and type(working_live_orders_count) is int
+        and working_live_orders_count == 0
+    )
 
 
 def _fetch_json(url: str, *, timeout: int = 10) -> dict[str, Any]:
@@ -35,6 +88,7 @@ def probe_private_runtime(trading_api_base: str) -> dict[str, Any]:
     endpoints = {
         "strategy_state": "/api/strategy/health",
         "gateway_status": "/api/gateway/status",
+        "control_state": "/api/autotrade/control-state",
     }
     for name, path in endpoints.items():
         try:
@@ -105,6 +159,30 @@ def evaluate_health(
             checked["status"] = "paused_safe"
             checked["paused_safety"] = paused_safety
             checked["account_auth_required"] = False
+            return 0, checked
+        account_auth_required = _account_auth_required_now(current)
+        afterhours_runtime_ready = _afterhours_runtime_ready(
+            current,
+            private_runtime,
+        )
+        if afterhours_runtime_ready:
+            checked = dict(result)
+            checked["status"] = "afterhours_runtime_ready"
+            checked["account_auth_required"] = False
+            checked["authenticated_autotrade"] = {
+                "ok": True,
+                "source": "passive_afterhours_gateway_and_strategy_status",
+                "engine_state": strategy_state.get("engine_state"),
+                "mode": strategy_state.get("mode"),
+            }
+            broker_error = (
+                gateway_status.get("last_gateway_error")
+                or gateway_status.get("last_error")
+                or gateway_status.get("error")
+            )
+            checked["broker_warning"] = (
+                str(broker_error)[:500] if broker_error else None
+            )
             return 0, checked
         failures: list[str] = []
         last_autotrade = payload.get("last_autotrade")
@@ -183,6 +261,10 @@ def evaluate_health(
             "action": account_refresh.get("action"),
             "reason": account_refresh.get("reason") or "private account refresh has not succeeded",
         }
+    account_refresh_warning = None
+    if account_failure and _afterhours_runtime_ready(current, private_runtime):
+        account_refresh_warning = account_failure
+        account_failure = None
 
     if status == "running":
         try:
@@ -245,6 +327,7 @@ def evaluate_health(
                     "status": "pipeline_running",
                     "event": active_event,
                     "age_hours": round(age_hours, 2),
+                    "account_refresh_warning": account_refresh_warning,
                 }
             )
         if account_failure:
@@ -268,14 +351,21 @@ def evaluate_health(
                     "last_pipeline_failure": last_failure,
                 }
             )
-        if payload.get("ok") is False:
+        if payload.get("ok") is False and account_refresh_warning is None:
             return 1, {
                 "ok": False,
                 "status": "scheduler_failed",
                 "age_hours": round(age_hours, 2),
                 "error": payload.get("last_error") or "scheduler reported failure",
             }
-        return authenticated_result({"ok": True, "status": status, "age_hours": round(age_hours, 2)})
+        return authenticated_result(
+            {
+                "ok": True,
+                "status": status,
+                "age_hours": round(age_hours, 2),
+                "account_refresh_warning": account_refresh_warning,
+            }
+        )
 
     if last_failure:
         return 1, {

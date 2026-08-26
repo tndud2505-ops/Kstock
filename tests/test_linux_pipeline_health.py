@@ -3,7 +3,10 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone, timedelta
 
-from scripts.check_linux_pipeline_health import evaluate_health
+from scripts.check_linux_pipeline_health import (
+    _account_auth_required_now,
+    evaluate_health,
+)
 
 
 UTC = timezone.utc
@@ -12,6 +15,19 @@ UTC = timezone.utc
 class LinuxPipelineHealthTests(unittest.TestCase):
     def setUp(self) -> None:
         self.now = datetime(2026, 7, 21, 1, 0, tzinfo=UTC)
+
+    def test_account_auth_window_keeps_exact_boundaries_fail_closed(self) -> None:
+        self.assertTrue(
+            _account_auth_required_now(datetime(2026, 7, 20, 23, 20, tzinfo=UTC))
+        )
+        self.assertTrue(
+            _account_auth_required_now(datetime(2026, 7, 21, 6, 45, tzinfo=UTC))
+        )
+        self.assertFalse(
+            _account_auth_required_now(
+                datetime(2026, 7, 21, 6, 45, 1, tzinfo=UTC)
+            )
+        )
 
     def test_running_scheduler_without_failures_is_healthy(self) -> None:
         code, result = evaluate_health(
@@ -141,6 +157,209 @@ class LinuxPipelineHealthTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(result["status"], "running")
         self.assertTrue(result["authenticated_autotrade"]["ok"])
+
+    def test_afterhours_stopped_runtime_treats_transient_broker_error_as_warning(self) -> None:
+        afterhours = datetime(2026, 7, 21, 11, 15, tzinfo=UTC)
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": True,
+                "started_at": (afterhours - timedelta(minutes=5)).isoformat(),
+                "now": afterhours.isoformat(),
+                "autotrade_enabled": True,
+                "last_autotrade": {"action": "outside_start_window"},
+            },
+            max_age_hours=96,
+            now=afterhours,
+            private_runtime={
+                "gateway_status": {
+                    "connected": True,
+                    "account_resolved": True,
+                    "resolved_account_no": "masked-test-account",
+                    "financial_snapshot_ready": True,
+                    "live_open_orders_count": 0,
+                    "last_gateway_error": "Kiwoom REST network request failed: connection reset",
+                },
+                "gateway_status_error": None,
+                "strategy_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "mode": "real",
+                },
+                "strategy_state_error": None,
+                "control_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "pending_orders_count": 0,
+                    "working_live_orders_count": 0,
+                },
+                "control_state_error": None,
+            },
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "afterhours_runtime_ready")
+        self.assertFalse(result["account_auth_required"])
+        self.assertIn("connection reset", result["broker_warning"])
+
+    def test_live_window_keeps_transient_broker_error_fail_closed(self) -> None:
+        live_window = datetime(2026, 7, 21, 1, 0, tzinfo=UTC)
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": True,
+                "started_at": (live_window - timedelta(minutes=5)).isoformat(),
+                "now": live_window.isoformat(),
+                "autotrade_enabled": True,
+            },
+            max_age_hours=96,
+            now=live_window,
+            private_runtime={
+                "gateway_status": {
+                    "connected": True,
+                    "account_resolved": True,
+                    "financial_snapshot_ready": True,
+                    "live_open_orders_count": 0,
+                    "last_gateway_error": "connection reset",
+                },
+                "gateway_status_error": None,
+                "strategy_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "mode": "real",
+                },
+                "strategy_state_error": None,
+                "control_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "pending_orders_count": 0,
+                    "working_live_orders_count": 0,
+                },
+                "control_state_error": None,
+            },
+        )
+
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "authenticated_autotrade_failed")
+        self.assertIn("account_auth_not_ready", result["failures"])
+
+    def test_afterhours_stays_unhealthy_with_open_orders(self) -> None:
+        afterhours = datetime(2026, 7, 21, 11, 15, tzinfo=UTC)
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": True,
+                "started_at": (afterhours - timedelta(minutes=5)).isoformat(),
+                "now": afterhours.isoformat(),
+                "autotrade_enabled": True,
+            },
+            max_age_hours=96,
+            now=afterhours,
+            private_runtime={
+                "gateway_status": {
+                    "connected": True,
+                    "account_resolved": True,
+                    "financial_snapshot_ready": True,
+                    "live_open_orders_count": 1,
+                    "last_gateway_error": "connection reset",
+                },
+                "gateway_status_error": None,
+                "strategy_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "mode": "real",
+                },
+                "strategy_state_error": None,
+                "control_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "pending_orders_count": 0,
+                    "working_live_orders_count": 0,
+                },
+                "control_state_error": None,
+            },
+        )
+
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "authenticated_autotrade_failed")
+
+    def test_afterhours_failed_refresh_is_warning_when_runtime_is_quiescent(self) -> None:
+        afterhours = datetime(2026, 7, 21, 11, 15, tzinfo=UTC)
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": False,
+                "started_at": (afterhours - timedelta(minutes=5)).isoformat(),
+                "now": afterhours.isoformat(),
+                "autotrade_enabled": True,
+                "last_account_refresh": {
+                    "action": "failed",
+                    "reason": "connection reset",
+                },
+            },
+            max_age_hours=96,
+            now=afterhours,
+            private_runtime={
+                "gateway_status": {
+                    "connected": True,
+                    "account_resolved": True,
+                    "financial_snapshot_ready": True,
+                    "live_open_orders_count": 0,
+                    "last_gateway_error": "connection reset",
+                },
+                "strategy_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "mode": "real",
+                },
+                "control_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "pending_orders_count": 0,
+                    "working_live_orders_count": 0,
+                },
+            },
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "afterhours_runtime_ready")
+        self.assertEqual(result["account_refresh_warning"]["action"], "failed")
+
+    def test_afterhours_missing_pending_count_stays_unhealthy(self) -> None:
+        afterhours = datetime(2026, 7, 21, 11, 15, tzinfo=UTC)
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": True,
+                "started_at": (afterhours - timedelta(minutes=5)).isoformat(),
+                "now": afterhours.isoformat(),
+                "autotrade_enabled": True,
+            },
+            max_age_hours=96,
+            now=afterhours,
+            private_runtime={
+                "gateway_status": {
+                    "connected": True,
+                    "account_resolved": True,
+                    "financial_snapshot_ready": True,
+                    "live_open_orders_count": 0,
+                    "last_gateway_error": "connection reset",
+                },
+                "strategy_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "mode": "real",
+                },
+                "control_state": {
+                    "engine_state": "STOPPED",
+                    "is_engine_active": False,
+                    "working_live_orders_count": 0,
+                },
+            },
+        )
+
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "authenticated_autotrade_failed")
 
     def test_enabled_autotrade_requires_current_financial_snapshot(self) -> None:
         code, result = evaluate_health(
