@@ -1536,11 +1536,15 @@ def test_large_weight_grid_uses_partitioned_summary_instead_of_public_api(tmp_pa
         raise AssertionError("large weight grid must not call the public simulation API")
 
     def fake_partitioned(**kwargs):
-        partitioned_calls.append(kwargs["query"])
+        partitioned_calls.append(kwargs)
         return summary
 
     module._fetch_json = fake_fetch
     module._summarize_partitioned_feature_tape = fake_partitioned
+    module._compile_partitioned_summary_runtime = lambda **_kwargs: (
+        tmp_path / "loader.js",
+        tmp_path / "engine.js",
+    )
     result = module.refresh_weight_grid_cache(
         project_root=tmp_path,
         api_base="http://public-api.test",
@@ -1549,7 +1553,9 @@ def test_large_weight_grid_uses_partitioned_summary_instead_of_public_api(tmp_pa
 
     assert result["ok"] is True
     assert len(partitioned_calls) == len(_candidate_grid_weights())
-    assert all(call["window"] == "3m" for call in partitioned_calls)
+    assert all(call["query"]["window"] == "3m" for call in partitioned_calls)
+    compiled_modules = {call["compiled_modules"] for call in partitioned_calls}
+    assert len(compiled_modules) == 1
 
 
 def test_weight_grid_progress_resumes_after_a_failed_combination(tmp_path: Path) -> None:

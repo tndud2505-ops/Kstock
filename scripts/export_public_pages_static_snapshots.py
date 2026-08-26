@@ -203,6 +203,46 @@ def _remove_matching_stock_checkpoints(*, public_root: Path, fingerprint: str, k
             shutil.rmtree(candidate, ignore_errors=True)
 
 
+def _compile_partitioned_summary_runtime(
+    *,
+    project_root: Path,
+    output: Path,
+    timeout: int,
+) -> tuple[Path, Path]:
+    public_web = project_root / "public-web"
+    compiler = public_web / "node_modules" / "typescript" / "bin" / "tsc"
+    if not compiler.is_file():
+        raise RuntimeError("partitioned simulation runtime compiler is unavailable")
+    compiled = subprocess.run(
+        [
+            "node",
+            str(compiler),
+            "-p",
+            str(public_web / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=public_web,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=max(120, min(timeout, 600)),
+    )
+    if compiled.returncode != 0:
+        raise RuntimeError(
+            "partitioned simulation TypeScript compile failed: "
+            + (compiled.stderr or compiled.stdout)[-2_000:]
+        )
+    loader = next(output.rglob("staticFeatureTapeSet.js"), None)
+    engine = next(output.rglob("shorttermSimulationStreamingEngine.js"), None)
+    if loader is None or engine is None:
+        raise RuntimeError("partitioned simulation compiled modules are missing")
+    return loader, engine
+
+
 def _summarize_partitioned_feature_tape(
     *,
     project_root: Path,
@@ -210,72 +250,58 @@ def _summarize_partitioned_feature_tape(
     descriptor_path: Path,
     query: dict[str, Any],
     timeout: int,
+    compiled_modules: tuple[Path, Path] | None = None,
 ) -> dict[str, Any]:
-    public_web = project_root / "public-web"
-    compiler = public_web / "node_modules" / "typescript" / "bin" / "tsc"
     runner = project_root / "scripts" / "summarize_public_partitioned_feature_tape.mjs"
-    if not compiler.is_file() or not runner.is_file():
-        raise RuntimeError("partitioned simulation runtime compiler is unavailable")
-    temp_root = project_root / "tmp"
-    temp_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="partitioned-summary-", dir=temp_root) as raw:
-        output = Path(raw)
-        compiled = subprocess.run(
-            [
-                "node",
-                str(compiler),
-                "-p",
-                str(public_web / "tsconfig.json"),
-                "--noEmit",
-                "false",
-                "--outDir",
-                str(output),
-            ],
-            cwd=public_web,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=max(120, min(timeout, 600)),
-        )
-        if compiled.returncode != 0:
-            raise RuntimeError(
-                "partitioned simulation TypeScript compile failed: "
-                + (compiled.stderr or compiled.stdout)[-2_000:]
+    if not runner.is_file():
+        raise RuntimeError("partitioned simulation summary runner is unavailable")
+    if compiled_modules is None:
+        temp_root = project_root / "tmp"
+        temp_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="partitioned-summary-", dir=temp_root) as raw:
+            modules = _compile_partitioned_summary_runtime(
+                project_root=project_root,
+                output=Path(raw),
+                timeout=timeout,
             )
-        loader = next(output.rglob("staticFeatureTapeSet.js"), None)
-        engine = next(output.rglob("shorttermSimulationStreamingEngine.js"), None)
-        if loader is None or engine is None:
-            raise RuntimeError("partitioned simulation compiled modules are missing")
-        completed = subprocess.run(
-            [
-                "node",
-                str(runner),
-                loader.as_uri(),
-                engine.as_uri(),
-                str(staged_data_root),
-                str(descriptor_path),
-            ],
-            cwd=project_root,
-            input=json.dumps(query, ensure_ascii=False),
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=max(120, min(timeout, 1800)),
-        )
-        if completed.returncode != 0:
-            raise RuntimeError(
-                "partitioned simulation summary failed: "
-                + (completed.stderr or completed.stdout)[-2_000:]
+            return _summarize_partitioned_feature_tape(
+                project_root=project_root,
+                staged_data_root=staged_data_root,
+                descriptor_path=descriptor_path,
+                query=query,
+                timeout=timeout,
+                compiled_modules=modules,
             )
-        try:
-            summary = json.loads(completed.stdout)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError("partitioned simulation summary is invalid JSON") from exc
-        if not isinstance(summary, dict) or not isinstance(summary.get("models"), dict):
-            raise RuntimeError("partitioned simulation summary contract is invalid")
-        return summary
+    loader, engine = compiled_modules
+    completed = subprocess.run(
+        [
+            "node",
+            str(runner),
+            loader.as_uri(),
+            engine.as_uri(),
+            str(staged_data_root),
+            str(descriptor_path),
+        ],
+        cwd=project_root,
+        input=json.dumps(query, ensure_ascii=False),
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=max(120, min(timeout, 1800)),
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            "partitioned simulation summary failed: "
+            + (completed.stderr or completed.stdout)[-2_000:]
+        )
+    try:
+        summary = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("partitioned simulation summary is invalid JSON") from exc
+    if not isinstance(summary, dict) or not isinstance(summary.get("models"), dict):
+        raise RuntimeError("partitioned simulation summary contract is invalid")
+    return summary
 
 
 def _simulation_replay_cache_path(project_root: Path) -> Path:
@@ -563,7 +589,20 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
         _json_write(progress_path, payload)
         return payload
 
+    compiled_context: tempfile.TemporaryDirectory[str] | None = None
+    compiled_modules: tuple[Path, Path] | None = None
     try:
+        if use_partitioned_summary:
+            temp_root = project_root / "tmp"
+            temp_root.mkdir(parents=True, exist_ok=True)
+            compiled_context = tempfile.TemporaryDirectory(
+                prefix="partitioned-weight-grid-", dir=temp_root
+            )
+            compiled_modules = _compile_partitioned_summary_runtime(
+                project_root=project_root,
+                output=Path(compiled_context.name),
+                timeout=timeout,
+            )
         for combination_index, weights in enumerate(expected_grid, start=1):
             key = _weight_grid_key(weights)
             if key in completed_by_key:
@@ -610,6 +649,7 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
                         },
                     },
                     timeout=max(600, min(timeout, 1800)),
+                    compiled_modules=compiled_modules,
                 )
             else:
                 summary = _fetch_json(api_base, endpoint, max(600, min(timeout, 1800)))
@@ -634,6 +674,9 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
     except Exception as exc:
         persist_progress("failed", error=f"{type(exc).__name__}: {str(exc)[:1200]}")
         raise
+    finally:
+        if compiled_context is not None:
+            compiled_context.cleanup()
 
     ordered_results = [completed_by_key[_weight_grid_key(weights)] for weights in expected_grid]
     timing = _weight_grid_timing(
