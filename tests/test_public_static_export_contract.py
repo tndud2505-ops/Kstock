@@ -1513,6 +1513,45 @@ def test_weight_grid_cache_is_precomputed_per_combination_with_timing(tmp_path: 
     assert progress["timing"]["completed_count"] == len(_candidate_grid_weights())
 
 
+def test_large_weight_grid_uses_partitioned_summary_instead_of_public_api(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_partitioned_weight_grid_test", PYTHON_EXPORT_SCRIPT
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at = _iso_now()
+    codes = tuple(f"{index:06d}" for index in range(1, 1_002))
+    descriptor_path = tmp_path / "cache" / "public_feature_tape_set_descriptor.json"
+    descriptor_path.parent.mkdir(parents=True)
+    descriptor_path.write_text("{}", encoding="utf-8")
+    summary = _simulation_summary_fixture(scanned_at, codes)
+    summary["filters"]["window"] = "3m"
+    summary["filters"]["top_n"] = 5
+    partitioned_calls: list[dict[str, object]] = []
+
+    def fake_fetch(_base: str, endpoint: str, _timeout: int):
+        if endpoint == "/api/scan/snapshot":
+            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
+        raise AssertionError("large weight grid must not call the public simulation API")
+
+    def fake_partitioned(**kwargs):
+        partitioned_calls.append(kwargs["query"])
+        return summary
+
+    module._fetch_json = fake_fetch
+    module._summarize_partitioned_feature_tape = fake_partitioned
+    result = module.refresh_weight_grid_cache(
+        project_root=tmp_path,
+        api_base="http://public-api.test",
+        timeout=1,
+    )
+
+    assert result["ok"] is True
+    assert len(partitioned_calls) == len(_candidate_grid_weights())
+    assert all(call["window"] == "3m" for call in partitioned_calls)
+
+
 def test_weight_grid_progress_resumes_after_a_failed_combination(tmp_path: Path) -> None:
     spec = importlib.util.spec_from_file_location("public_static_weight_grid_resume_test", PYTHON_EXPORT_SCRIPT)
     assert spec is not None and spec.loader is not None

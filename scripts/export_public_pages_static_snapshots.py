@@ -501,6 +501,13 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
         raise RuntimeError("candidate weight grid validation scan codes are invalid")
 
     expected_grid = _expected_candidate_weight_grid()
+    partitioned_descriptor_path = (
+        project_root / "cache" / "public_feature_tape_set_descriptor.json"
+    )
+    use_partitioned_summary = (
+        len(expected_universe_codes) > 1_000
+        and partitioned_descriptor_path.is_file()
+    )
     membership_fingerprint = _membership_fingerprint(expected_universe_codes)
     scan_meta = (
         scan.get("snapshot")
@@ -585,7 +592,27 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
                 }
             )
             combination_started = time.perf_counter()
-            summary = _fetch_json(api_base, endpoint, max(600, min(timeout, 1800)))
+            if use_partitioned_summary:
+                summary = _summarize_partitioned_feature_tape(
+                    project_root=project_root,
+                    staged_data_root=project_root / "public-web" / "public" / "data",
+                    descriptor_path=partitioned_descriptor_path,
+                    query={
+                        "window": "3m",
+                        "industry": "all",
+                        "top_n": 5,
+                        "min_total_score": 55,
+                        "score_preset": "custom",
+                        "score_weights": {
+                            "rs": weights["rs"],
+                            "chart": weights["pattern"],
+                            "quality": weights["quality"],
+                        },
+                    },
+                    timeout=max(600, min(timeout, 1800)),
+                )
+            else:
+                summary = _fetch_json(api_base, endpoint, max(600, min(timeout, 1800)))
             if not isinstance(summary, dict):
                 raise RuntimeError(f"candidate weight combination {combination_index} returned an invalid payload")
             row, combination_meta = _weight_grid_row_from_summary(
