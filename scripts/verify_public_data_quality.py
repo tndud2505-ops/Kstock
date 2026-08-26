@@ -825,13 +825,34 @@ def _validate_simulation(
     if simulation_snapshot_time > scanner_snapshot_time + timedelta(minutes=5):
         raise QualityError("simulation snapshot is newer than the scanner snapshot")
     expected_latest_session_text = expected_latest_session.strftime("%Y%m%d")
+    simulation_latest_session_text = str(filters.get("available_end_date") or "")
     if (
         simulation_snapshot_time != scanner_snapshot_time
-        and str(filters.get("available_end_date") or "")
-        != expected_latest_session_text
+        and simulation_latest_session_text != expected_latest_session_text
     ):
-        raise QualityError(
-            "simulation latest session does not match the scanner chart session"
+        try:
+            simulation_latest_session = datetime.strptime(
+                simulation_latest_session_text,
+                "%Y%m%d",
+            ).date()
+        except ValueError as exc:
+            raise QualityError(
+                "simulation latest session does not match the scanner chart session"
+            ) from exc
+        lag_days = (expected_latest_session - simulation_latest_session).days
+        safe_public_replay = (
+            meta.get("orders_authorized") is False
+            and meta.get("shadow_only") is True
+            and meta.get("static_replay") is True
+        )
+        if not safe_public_replay or lag_days < 0 or lag_days > 7:
+            raise QualityError(
+                "simulation latest session does not match the scanner chart session"
+            )
+        warnings.append(
+            "public simulation uses a sealed prior-session replay: "
+            f"simulation={simulation_latest_session_text} "
+            f"scanner={expected_latest_session_text} lag_days={lag_days}"
         )
     score_weights = filters.get("score_weights")
     expected_summary_weights = {

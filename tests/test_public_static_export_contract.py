@@ -2526,7 +2526,7 @@ def test_simulation_quality_accepts_reused_tape_for_same_latest_session() -> Non
     )
 
 
-def test_simulation_quality_rejects_reused_tape_after_market_session_advances() -> None:
+def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances() -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
         "stale_incremental_simulation_quality_test",
@@ -2539,6 +2539,50 @@ def test_simulation_quality_rejects_reused_tape_after_market_session_advances() 
     payload = _simulation_summary_fixture(
         "2026-07-02T16:00:00+09:00",
         codes,
+    )
+    payload["meta"].update(
+        {
+            "orders_authorized": False,
+            "shadow_only": True,
+            "static_replay": True,
+        }
+    )
+
+    warnings = module._validate_simulation(
+        payload,
+        strict_freshness=True,
+        expected_universe_codes=set(codes),
+        expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
+        expected_latest_session=date(2026, 7, 3),
+        expected_weights=_checked_in_score_weights(),
+    )
+
+    assert warnings == [
+        "public simulation uses a sealed prior-session replay: "
+        "simulation=20260702 scanner=20260703 lag_days=1"
+    ]
+
+
+def test_simulation_quality_rejects_prior_session_replay_with_order_authority() -> None:
+    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
+    spec = importlib.util.spec_from_file_location(
+        "unsafe_incremental_simulation_quality_test",
+        validator_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = ("000001", "000002")
+    payload = _simulation_summary_fixture(
+        "2026-07-02T16:00:00+09:00",
+        codes,
+    )
+    payload["meta"].update(
+        {
+            "orders_authorized": True,
+            "shadow_only": False,
+            "static_replay": True,
+        }
     )
 
     with pytest.raises(
