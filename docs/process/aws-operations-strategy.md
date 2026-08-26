@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-13
+Last updated: 2026-08-27
 
 ## Purpose
 
@@ -9,6 +9,14 @@ rollback policy. Trading meaning and strategy clocks belong in
 `docs/strategy_memory/trading-operations-strategy.md`.
 
 ## Runtime Ownership
+
+The active production runtime host is the Ubuntu Lightsail instance at
+`13.125.31.116`. The former host at `3.38.107.221` is retained only as
+recoverable evidence: its KSTOCK timer and pipeline are disabled/inactive and
+Docker, its socket, and containerd are masked/inactive. Do not re-enable the
+former host without first engaging all BUY brakes on the active host and
+performing a reviewed rollback cutover; two runtime owners must never be live
+at the same time.
 
 | Owner | Responsibility | Must not do |
 |---|---|---|

@@ -25,6 +25,15 @@ Cloudflare Pages site and is disabled by default.
 - `KIWOM_LINUX_AUTOTRADE_RUN_ON_START=1` is a legacy startup-pipeline alias; it
   does not bypass the scheduled engine start time or the live execution gates.
 
+The execution transport sends `Accept: application/json` and the stable
+`KSTOCK-KiwoomREST/1.0` user agent. On the Ubuntu 4 cutover host, Python's
+default `urllib` identity was rejected by the Kiwoom token endpoint as HTTP
+400 `text/html`, while the same credentials and IP returned HTTP 200 JSON with
+the stable identity. Keep these headers on token, read, and order requests;
+they do not add retries or relax any order gate. Sanitized protocol errors may
+record only status, content type, and byte length, never the response body or
+credentials.
+
 ## Configuration
 
 Create the non-broker runtime files with
