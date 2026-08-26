@@ -29,8 +29,10 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
 
         self.assertTrue(live_phase["candidate_weights_required_now"])
         self.assertTrue(live_phase["ctx_feed_required_now"])
+        self.assertTrue(live_phase["execution_monitoring_required_now"])
         self.assertFalse(afterhours_phase["candidate_weights_required_now"])
         self.assertFalse(afterhours_phase["ctx_feed_required_now"])
+        self.assertFalse(afterhours_phase["execution_monitoring_required_now"])
 
     def _root(self) -> tuple[tempfile.TemporaryDirectory, Path]:
         temporary = tempfile.TemporaryDirectory()

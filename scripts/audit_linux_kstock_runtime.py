@@ -195,6 +195,9 @@ def _strategy_runtime_phase(now: datetime) -> dict[str, Any]:
     return {
         "market_day": market_day,
         "kst_time": clock.isoformat(timespec="seconds"),
+        "execution_monitoring_required_now": bool(
+            market_day and time(8, 40) <= clock <= time(15, 45)
+        ),
         "candidate_weights_required_now": bool(
             market_day and time(8, 20) <= clock <= time(15, 20)
         ),
@@ -803,7 +806,15 @@ def build_report(
     monitoring_required = bool(
         str(autotrade.get("mode") or "").lower() == "real"
         and scheduler_autotrade_enabled
-        and (engine_active or known_position_count > 0 or known_pending_order_count > 0 or require_live_orders)
+        and (
+            engine_active
+            or known_pending_order_count > 0
+            or require_live_orders
+            or (
+                known_position_count > 0
+                and strategy_runtime_phase["execution_monitoring_required_now"]
+            )
+        )
     )
     if monitoring_required and last_live_sync_age_minutes is None:
         critical_failures.append("live_sync_unproven")
@@ -812,7 +823,11 @@ def build_report(
             critical_failures.append("live_sync_stale")
         else:
             warnings.append("live_sync_stale")
-    if known_position_count > 0 and not engine_active:
+    if (
+        known_position_count > 0
+        and not engine_active
+        and strategy_runtime_phase["execution_monitoring_required_now"]
+    ):
         critical_failures.append("position_monitoring_not_active")
     if cycle_stalled:
         if require_live_orders or known_position_count > 0 or known_pending_order_count > 0:
