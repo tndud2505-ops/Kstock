@@ -2158,6 +2158,7 @@ exit 137
             payload = json.loads(receipt.read_text(encoding="utf-8"))
             self.assertEqual(payload["working_orders"], [])
             self.assertEqual(payload["local_pending"], [])
+
             session_date = payload["session_date"]
             receipt_source = python_source
 
@@ -2203,7 +2204,7 @@ exit 137
             connection = sqlite3.connect(journal)
             try:
                 connection.execute(
-                    "INSERT INTO rest_pilot_order_intents VALUES ('intent-working', '035420', 'buy', 'SUBMITTED', '0330001', '', ?, ?)",
+                    "INSERT INTO rest_pilot_order_intents VALUES ('intent-working', '035420', 'buy', 'SUBMITTED', '0330001', 'rest-general-buy-request-identity', ?, ?)",
                     (session_date, session_date),
                 )
                 connection.commit()
@@ -2360,7 +2361,7 @@ exit 137
                 )
                 for order_no, code in (("0229344", "005930"), ("0230006", "000660")):
                     connection.execute(
-                        "INSERT INTO rest_pilot_order_intents VALUES (?, ?, 'buy', 'SUBMITTED', ?, '0000000', ?, ?)",
+                        "INSERT INTO rest_pilot_order_intents VALUES (?, ?, 'buy', 'SUBMITTED', ?, 'rest-general-buy-request-identity', ?, ?)",
                         (f"intent-{order_no}", code, order_no, session_date, session_date),
                     )
                 connection.commit()

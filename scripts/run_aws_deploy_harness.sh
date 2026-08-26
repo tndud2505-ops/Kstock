@@ -1796,7 +1796,7 @@ try:
         raise SystemExit("unresolved REST order reservation blocks handoff")
     submitted_rows = connection.execute(
         """
-        SELECT broker_order_no, original_order_no, code, side, created_at
+        SELECT broker_order_no, code, side, created_at
         FROM rest_pilot_order_intents
         WHERE status = 'SUBMITTED' AND side IN ('buy', 'sell')
         """
@@ -1814,7 +1814,6 @@ for row in submitted_rows:
     identity = (
         normalize_code(row["code"]),
         normalize_side(row["side"]),
-        optional_order_no(row["original_order_no"]),
     )
     if not order_no or identity[1] not in {"BUY", "SELL"}:
         raise SystemExit("submitted REST order identity is malformed")
@@ -1825,7 +1824,6 @@ for row in working:
     if submitted.get(row["order_no"]) != (
         row["code"],
         row["side"],
-        row["original_order_no"],
     ):
         raise SystemExit("working order has no exact current-session REST journal identity")
 
