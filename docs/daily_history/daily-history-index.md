@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-25
+Last updated: 2026-08-26
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-26](2026-08-26.md): Changed the live scheduler's active-engine
+  observation from the expensive full autotrade state to the lightweight
+  control state, preventing false start timeouts while position monitoring is
+  already active. The order, score, RR, stop, and buy-window rules are
+  unchanged.
 
 - [2026-08-25](2026-08-25.md): Added KSTOCK sitemap discovery, WebSite
   structured data, unique route/industry metadata, Open Graph synchronization,
