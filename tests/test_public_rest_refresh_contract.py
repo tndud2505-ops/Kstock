@@ -703,6 +703,27 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
         )
         self.assertFalse(longterm_refresh._is_insufficient_history_error("HTTP 500 from Kiwoom REST"))
 
+    def test_tracked_public_chart_fallback_remains_in_scan_membership(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            report = Path(temp_dir) / "daily-refresh.json"
+            report.write_text(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "insufficient_history": [
+                            {"code": "269620", "public_chart_fallback": True},
+                            {"code": "999999", "public_chart_fallback": False},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                scan_refresh.load_runtime_unavailable_codes(report),
+                {"999999"},
+            )
+
     def test_insufficient_history_can_seed_a_tracked_public_chart_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
