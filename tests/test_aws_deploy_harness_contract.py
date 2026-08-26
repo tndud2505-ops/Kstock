@@ -2360,7 +2360,7 @@ exit 137
                 )
                 for order_no, code in (("0229344", "005930"), ("0230006", "000660")):
                     connection.execute(
-                        "INSERT INTO rest_pilot_order_intents VALUES (?, ?, 'buy', 'SUBMITTED', ?, '', ?, ?)",
+                        "INSERT INTO rest_pilot_order_intents VALUES (?, ?, 'buy', 'SUBMITTED', ?, '0000000', ?, ?)",
                         (f"intent-{order_no}", code, order_no, session_date, session_date),
                     )
                 connection.commit()

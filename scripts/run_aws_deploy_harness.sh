@@ -1576,6 +1576,11 @@ def optional_order_no(value):
     text = str(value or "").strip()
     if not text:
         return ""
+    # Kiwoom uses an all-zero original order number for an ordinary order that
+    # has no parent/cancel/replace relationship.  It is absence, not a malformed
+    # broker identity.
+    if text.isdigit() and int(text) == 0:
+        return ""
     normalized = canonical_order_no(text)
     if not normalized:
         raise SystemExit("original broker order number is malformed")
