@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -381,6 +382,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         self.assertNotIn("--confirm-expensive-full-build", command)
         self.assertNotIn("--confirm-active-universe-artifact-id", command)
         self.assertNotIn("--confirm-unsealed-previous-set-id", command)
+        self.assertIn("--attempt-status", command)
         self.assertEqual(
             pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME,
             "partitioned_heavy_work.lock",
@@ -389,6 +391,80 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME,
             "linux_morning_pipeline.lock",
         )
+
+    def test_post_close_can_reuse_only_a_recent_exact_public_simulation_tape(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "tmp").mkdir()
+            tape_root = root / "cache" / "live-feature-tape-sets" / "release"
+            tape_root.mkdir(parents=True)
+            active_path = root / "cache" / "active-universe" / "current.json"
+            active_path.parent.mkdir(parents=True)
+            active = {
+                "artifact_id": "artifact-1",
+                "universe_count": 2,
+                "membership_fingerprint": "membership-1",
+            }
+            active_path.write_text(json.dumps(active), encoding="utf-8")
+            descriptor = {
+                "schema_version": "public-shortterm-feature-tape-set-v1",
+                "delivery": "pages-feature-tape-set-v1",
+                "public_simulation_only": True,
+                "orders_authorized": False,
+                "set_id": "set-1",
+                "active_universe_artifact_id": "artifact-1",
+                "universe_count": 2,
+                "membership_fingerprint": "membership-1",
+                "objects": [{"path": "data/simulation/manifest.json"}],
+            }
+            descriptor["descriptor_id"] = hashlib.sha256(
+                json.dumps(
+                    descriptor,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ).encode("utf-8")
+            ).hexdigest()
+            (root / "cache" / "public_feature_tape_set_descriptor.json").write_text(
+                json.dumps(descriptor), encoding="utf-8"
+            )
+            status = {
+                "ok": True,
+                "public_simulation_only": True,
+                "orders_authorized": False,
+                "active_universe_artifact_id": "artifact-1",
+                "universe_count": 2,
+                "membership_fingerprint": "membership-1",
+                "set_id": "set-1",
+                "descriptor_id": descriptor["descriptor_id"],
+                "tape_as_of_session": "20260825",
+                "tape_root": str(tape_root),
+            }
+            (root / "tmp" / "live_partitioned_feature_tape.last.json").write_text(
+                json.dumps(status), encoding="utf-8"
+            )
+
+            reused = pipeline._reuse_last_good_partitioned_tape(
+                project_root=root,
+                active_universe_path=active_path,
+                now=datetime.fromisoformat("2026-08-26T18:00:00+09:00"),
+            )
+
+            self.assertEqual(reused["status"], "degraded_reused_last_known_good")
+            self.assertEqual(reused["age_days"], 1)
+            self.assertFalse(reused["orders_authorized"])
+
+            descriptor["orders_authorized"] = True
+            (root / "cache" / "public_feature_tape_set_descriptor.json").write_text(
+                json.dumps(descriptor), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
+                pipeline._reuse_last_good_partitioned_tape(
+                    project_root=root,
+                    active_universe_path=active_path,
+                    now=datetime.fromisoformat("2026-08-26T18:00:00+09:00"),
+                )
 
     def test_pipeline_and_partitioned_work_use_distinct_reentrant_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

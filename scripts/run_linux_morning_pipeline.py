@@ -67,6 +67,7 @@ REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_ACCESS_TOKEN", "KIWOM_REST_ACCESS_TOKEN"),
 )
 PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY = "incremental"
+PARTITIONED_TAPE_CALENDAR_MISMATCH_EXIT_CODE = 42
 PARTITIONED_HEAVY_WORK_LOCK_NAME = "partitioned_heavy_work.lock"
 LINUX_MORNING_PIPELINE_LOCK_NAME = "linux_morning_pipeline.lock"
 COLLECTION_STAGE_NAMES = frozenset(
@@ -95,6 +96,7 @@ FIXED_IP_CHECK_DEFAULT_RETRIES = 2
 FIXED_IP_CHECK_MAX_RETRIES = 4
 FIXED_IP_CHECK_TIMEOUT_SECONDS = 5
 FIXED_IP_CHECK_INITIAL_BACKOFF_SECONDS = 0.25
+PARTITIONED_TAPE_FALLBACK_MAX_AGE_DAYS = 7
 
 
 @contextmanager
@@ -152,6 +154,8 @@ def _partitioned_feature_tape_command(
         "625",
         "--build-policy",
         PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY,
+        "--attempt-status",
+        str(project_root / "tmp" / "live_partitioned_feature_tape.attempt.json"),
     ]
     if scan_snapshot_path is not None:
         command.extend(["--scan-snapshot", str(scan_snapshot_path)])
@@ -861,6 +865,106 @@ def _run_stage(
         _write_status(status_path, status)
 
 
+def _reuse_last_good_partitioned_tape(
+    *,
+    project_root: Path,
+    active_universe_path: Path,
+    now: datetime,
+) -> dict[str, object]:
+    """Allow a public-only tape to lag briefly without blocking current site data."""
+
+    status_path = project_root / "tmp" / "live_partitioned_feature_tape.last.json"
+    descriptor_path = project_root / "cache" / "public_feature_tape_set_descriptor.json"
+    try:
+        tape_status = json.loads(status_path.read_text(encoding="utf-8-sig"))
+        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8-sig"))
+        active = json.loads(active_universe_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("last-known-good public feature tape is unavailable") from exc
+    if not all(isinstance(payload, dict) for payload in (tape_status, descriptor, active)):
+        raise RuntimeError("last-known-good public feature tape contract is invalid")
+
+    active_artifact_id = str(active.get("artifact_id") or "")
+    active_count = int(active.get("universe_count") or 0)
+    active_fingerprint = str(active.get("membership_fingerprint") or "")
+    descriptor_body = dict(descriptor)
+    descriptor_id = str(descriptor_body.pop("descriptor_id", ""))
+    encoded_descriptor = json.dumps(
+        descriptor_body,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    expected_descriptor_id = hashlib.sha256(encoded_descriptor).hexdigest()
+    identity_ok = bool(
+        active_artifact_id
+        and active_count > 0
+        and active_fingerprint
+        and tape_status.get("ok") is True
+        and tape_status.get("public_simulation_only") is True
+        and tape_status.get("orders_authorized") is False
+        and str(tape_status.get("active_universe_artifact_id") or "")
+        == active_artifact_id
+        and int(tape_status.get("universe_count") or 0) == active_count
+        and str(tape_status.get("membership_fingerprint") or "")
+        == active_fingerprint
+        and str(tape_status.get("descriptor_id") or "") == descriptor_id
+        and descriptor_id == expected_descriptor_id
+        and descriptor_body.get("schema_version")
+        == "public-shortterm-feature-tape-set-v1"
+        and descriptor_body.get("delivery") == "pages-feature-tape-set-v1"
+        and descriptor_body.get("public_simulation_only") is True
+        and descriptor_body.get("orders_authorized") is False
+        and str(descriptor_body.get("set_id") or "")
+        == str(tape_status.get("set_id") or "")
+        and str(descriptor_body.get("active_universe_artifact_id") or "")
+        == active_artifact_id
+        and int(descriptor_body.get("universe_count") or 0) == active_count
+        and str(descriptor_body.get("membership_fingerprint") or "")
+        == active_fingerprint
+        and isinstance(descriptor_body.get("objects"), list)
+        and bool(descriptor_body.get("objects"))
+    )
+    if not identity_ok:
+        raise RuntimeError("last-known-good public feature tape identity mismatch")
+
+    raw_session = str(tape_status.get("tape_as_of_session") or "")
+    try:
+        tape_date = datetime.strptime(raw_session, "%Y%m%d").date()
+    except ValueError as exc:
+        raise RuntimeError("last-known-good public feature tape session is invalid") from exc
+    age_days = (now.astimezone(KST).date() - tape_date).days
+    if age_days < 0 or age_days > PARTITIONED_TAPE_FALLBACK_MAX_AGE_DAYS:
+        raise RuntimeError("last-known-good public feature tape is stale")
+
+    raw_tape_root = str(tape_status.get("tape_root") or "")
+    if raw_tape_root.startswith("/app/"):
+        tape_root = project_root / raw_tape_root.removeprefix("/app/")
+    else:
+        tape_root = Path(raw_tape_root)
+    resolved_cache = (project_root / "cache").resolve()
+    resolved_tape = tape_root.resolve()
+    if (
+        not resolved_tape.is_dir()
+        or resolved_tape == resolved_cache
+        or resolved_cache not in resolved_tape.parents
+    ):
+        raise RuntimeError("last-known-good public feature tape path is unsafe")
+
+    return {
+        "status": "degraded_reused_last_known_good",
+        "tape_as_of_session": raw_session,
+        "age_days": age_days,
+        "active_universe_artifact_id": active_artifact_id,
+        "universe_count": active_count,
+        "membership_fingerprint": active_fingerprint,
+        "descriptor_id": descriptor_id,
+        "public_simulation_only": True,
+        "orders_authorized": False,
+    }
+
+
 def _terminate_stage_process_tree(
     process: subprocess.Popen[str],
     *,
@@ -1429,11 +1533,23 @@ def run_pipeline(args: argparse.Namespace) -> int:
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
-        if name in COLLECTION_STAGE_NAMES:
-            with _exclusive_process_lock(
-                project_root / "tmp" / PARTITIONED_HEAVY_WORK_LOCK_NAME,
-                busy_error="partitioned heavy operation lock is already held",
-            ):
+        try:
+            if name in COLLECTION_STAGE_NAMES:
+                with _exclusive_process_lock(
+                    project_root / "tmp" / PARTITIONED_HEAVY_WORK_LOCK_NAME,
+                    busy_error="partitioned heavy operation lock is already held",
+                ):
+                    _run_stage(
+                        name,
+                        command,
+                        cwd=project_root,
+                        environment=stage_environment,
+                        status=status,
+                        status_path=status_path,
+                        timeout_seconds=stage_timeout_seconds,
+                        log_path=log_path,
+                    )
+            else:
                 _run_stage(
                     name,
                     command,
@@ -1444,17 +1560,55 @@ def run_pipeline(args: argparse.Namespace) -> int:
                     timeout_seconds=stage_timeout_seconds,
                     log_path=log_path,
                 )
-        else:
-            _run_stage(
-                name,
-                command,
-                cwd=project_root,
-                environment=stage_environment,
-                status=status,
-                status_path=status_path,
-                timeout_seconds=stage_timeout_seconds,
-                log_path=log_path,
+        except subprocess.CalledProcessError as exc:
+            attempt_path = project_root / "tmp" / "live_partitioned_feature_tape.attempt.json"
+            try:
+                attempt = json.loads(attempt_path.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                attempt = None
+            maximum_partial_lag = max(20, int(expected_scan_count * 0.01))
+            if not (
+                args.event == "post_close"
+                and name == "public_partitioned_feature_tape"
+                and exc.returncode == PARTITIONED_TAPE_CALENDAR_MISMATCH_EXIT_CODE
+                and isinstance(attempt, dict)
+                and attempt.get("error_code") == "daily_cache_calendar_mismatch"
+                and attempt.get("public_simulation_only") is True
+                and attempt.get("orders_authorized") is False
+                and 0 < int(attempt.get("mismatched_count") or 0) <= maximum_partial_lag
+                and int(attempt.get("modal_count") or 0)
+                + int(attempt.get("mismatched_count") or 0)
+                == expected_scan_count
+            ):
+                raise
+            fallback = _reuse_last_good_partitioned_tape(
+                project_root=project_root,
+                active_universe_path=active_universe_path,
+                now=datetime.now(KST),
             )
+            fallback["current_scan_session"] = str(attempt.get("modal_session") or "")
+            fallback["mismatched_count"] = int(attempt.get("mismatched_count") or 0)
+            fallback["mismatched_sample"] = list(attempt.get("mismatched_sample") or [])
+            stage_payload = status.setdefault("stages", {}).setdefault(name, {})
+            stage_payload["effective_status"] = "degraded"
+            stage_payload["attempt_exit_code"] = exc.returncode
+            stage_payload["exit_code"] = 0
+            stage_payload["fallback"] = fallback
+            status.setdefault("noncritical_failures", []).append(
+                {
+                    "stage": name,
+                    "reason": "daily_cache_calendar_partial_lag",
+                    "fallback": fallback,
+                }
+            )
+            status.pop("failed_stage", None)
+            status.pop("error", None)
+            _append_stage_log(
+                log_path,
+                "PARTIAL RELEASE public_partitioned_feature_tape="
+                "last-known-good current site export continues orders_authorized=false\n",
+            )
+            _write_status(status_path, status)
         if name == "rest_scan_core" and not args.reuse_current_cache:
             reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
             if source_scan_count > 1000:

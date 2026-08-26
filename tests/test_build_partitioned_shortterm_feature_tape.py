@@ -1120,7 +1120,10 @@ def test_live_preparation_rejects_inconsistent_source_calendars(
     for code in shadow["codes"][:-1]:
         _append_daily_session(daily_root, code, "20260810")
 
-    with pytest.raises(ValueError, match="daily cache calendars do not agree"):
+    with pytest.raises(
+        live_tape_module.DailyCacheCalendarMismatchError,
+        match="daily cache calendars do not agree",
+    ) as raised:
         prepare_live_partitioned_feature_tape(
             active_universe_path=active_root / "current.json",
             daily_cache_root=daily_root,
@@ -1129,6 +1132,10 @@ def test_live_preparation_rejects_inconsistent_source_calendars(
             descriptor_path=descriptor_path,
             partition_limit=2,
         )
+    assert raised.value.modal_session == "20260810"
+    assert raised.value.modal_count == len(shadow["codes"]) - 1
+    assert raised.value.mismatched_count == 1
+    assert raised.value.mismatched_sample == [shadow["codes"][-1]]
     assert not list(release_root.rglob("g-20260810"))
 
 

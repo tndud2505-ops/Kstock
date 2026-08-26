@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import date, datetime
 import hashlib
 import json
@@ -67,6 +68,24 @@ BUILD_POLICIES = (
     BUILD_POLICY_REBASE,
 )
 MAX_INCREMENTAL_CATCHUP_SESSIONS = 5
+DAILY_CACHE_CALENDAR_MISMATCH_EXIT_CODE = 42
+
+
+class DailyCacheCalendarMismatchError(ValueError):
+    def __init__(self, *, sessions_by_code: Mapping[str, str]) -> None:
+        counts = Counter(sessions_by_code.values())
+        modal_session, modal_count = max(
+            counts.items(), key=lambda item: (item[1], item[0])
+        )
+        mismatched = sorted(
+            code for code, session in sessions_by_code.items() if session != modal_session
+        )
+        self.modal_session = modal_session
+        self.modal_count = modal_count
+        self.mismatched_count = len(mismatched)
+        self.mismatched_sample = mismatched[:20]
+        self.session_counts = dict(sorted(counts.items()))
+        super().__init__("live feature-tape daily cache calendars do not agree")
 
 
 def _normalize_price_scale_confirmations(
@@ -220,16 +239,14 @@ def _latest_daily_cache_session(source_root: Path, *, codes: list[str]) -> str:
     observed = {path.stem for path in root.glob("*.pkl")}
     if not set(codes).issubset(observed):
         raise ValueError("live feature-tape daily cache inventory mismatch")
-    latest_session: str | None = None
-    for code in codes:
-        observed_latest = _daily_cache_latest_session(root, code=code)
-        if latest_session is None:
-            latest_session = observed_latest
-        elif observed_latest != latest_session:
-            raise ValueError("live feature-tape daily cache calendars do not agree")
-    if latest_session is None:
+    sessions_by_code = {
+        code: _daily_cache_latest_session(root, code=code) for code in codes
+    }
+    if not sessions_by_code:
         raise ValueError("live feature-tape daily cache is empty")
-    return latest_session
+    if len(set(sessions_by_code.values())) != 1:
+        raise DailyCacheCalendarMismatchError(sessions_by_code=sessions_by_code)
+    return next(iter(sessions_by_code.values()))
 
 
 def _missing_increment_sessions(
@@ -1003,6 +1020,11 @@ def main() -> int:
     parser.add_argument("--confirm-unsealed-previous-set-id")
     parser.add_argument("--confirm-price-scale", action="append", default=[])
     parser.add_argument("--status", type=Path, default=DEFAULT_STATUS)
+    parser.add_argument(
+        "--attempt-status",
+        type=Path,
+        default=DEFAULT_STATUS.with_name("live_partitioned_feature_tape.attempt.json"),
+    )
     parser.add_argument("--scan-snapshot", type=Path, default=None)
     args = parser.parse_args()
     if not 1 <= args.partition_limit <= 1000:
@@ -1013,21 +1035,40 @@ def main() -> int:
         )
     except ValueError as exc:
         parser.error(str(exc))
-    result = prepare_live_partitioned_feature_tape(
-        active_universe_path=args.active_universe.resolve(),
-        daily_cache_root=args.daily_cache_root.resolve(),
-        release_root=args.release_root.resolve(),
-        public_data_root=args.public_data_root.resolve(),
-        descriptor_path=args.descriptor.resolve(),
-        partition_limit=args.partition_limit,
-        build_policy=args.build_policy,
-        confirmed_active_universe_artifact_id=args.confirm_active_universe_artifact_id,
-        confirmed_expensive_full_build=args.confirm_expensive_full_build,
-        confirmed_unsealed_previous_set_id=args.confirm_unsealed_previous_set_id,
-        confirmed_price_scales=confirmed_price_scales,
-        scan_snapshot_path=(args.scan_snapshot.resolve() if args.scan_snapshot is not None else None),
-    )
+    try:
+        result = prepare_live_partitioned_feature_tape(
+            active_universe_path=args.active_universe.resolve(),
+            daily_cache_root=args.daily_cache_root.resolve(),
+            release_root=args.release_root.resolve(),
+            public_data_root=args.public_data_root.resolve(),
+            descriptor_path=args.descriptor.resolve(),
+            partition_limit=args.partition_limit,
+            build_policy=args.build_policy,
+            confirmed_active_universe_artifact_id=args.confirm_active_universe_artifact_id,
+            confirmed_expensive_full_build=args.confirm_expensive_full_build,
+            confirmed_unsealed_previous_set_id=args.confirm_unsealed_previous_set_id,
+            confirmed_price_scales=confirmed_price_scales,
+            scan_snapshot_path=(args.scan_snapshot.resolve() if args.scan_snapshot is not None else None),
+        )
+    except DailyCacheCalendarMismatchError as exc:
+        attempt = {
+            "ok": False,
+            "status": "failed",
+            "error_code": "daily_cache_calendar_mismatch",
+            "error": str(exc),
+            "modal_session": exc.modal_session,
+            "modal_count": exc.modal_count,
+            "mismatched_count": exc.mismatched_count,
+            "mismatched_sample": exc.mismatched_sample,
+            "session_counts": exc.session_counts,
+            "public_simulation_only": True,
+            "orders_authorized": False,
+        }
+        write_json_atomic(args.attempt_status.resolve(), attempt)
+        print(json.dumps(attempt, ensure_ascii=False, sort_keys=True))
+        return DAILY_CACHE_CALENDAR_MISMATCH_EXIT_CODE
     write_json_atomic(args.status.resolve(), result)
+    write_json_atomic(args.attempt_status.resolve(), result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 
