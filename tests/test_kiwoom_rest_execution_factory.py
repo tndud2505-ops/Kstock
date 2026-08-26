@@ -34,6 +34,37 @@ COMMIT = "abc123"
 NOW = datetime(2026, 7, 16, 10, 0, tzinfo=KST)
 
 
+def test_execution_transport_sends_kiwoom_compatible_identity_headers() -> None:
+    captured: dict[str, Any] = {}
+    sentinel = object()
+
+    class Delegate:
+        def post(self, url: str, **kwargs: Any) -> object:
+            captured["url"] = url
+            captured.update(kwargs)
+            return sentinel
+
+    session = execution_factory._NoRetryRateLimitedSession(
+        delegate=Delegate(),
+        sleeper=lambda _seconds: None,
+        monotonic=lambda: 1.0,
+    )
+
+    response = session.post(
+        "https://api.kiwoom.com/oauth2/token",
+        headers={"Content-Type": "application/json;charset=UTF-8"},
+        json={"grant_type": "client_credentials"},
+        timeout=15.0,
+    )
+
+    assert response is sentinel
+    assert captured["headers"] == {
+        "Accept": "application/json",
+        "User-Agent": "KSTOCK-KiwoomREST/1.0",
+        "Content-Type": "application/json;charset=UTF-8",
+    }
+
+
 def test_general_execution_example_restores_quantity_headroom_without_raising_notional_cap() -> None:
     example_path = Path(__file__).resolve().parents[1] / "kiwoom.rest.execution.env.example"
     example = dict(

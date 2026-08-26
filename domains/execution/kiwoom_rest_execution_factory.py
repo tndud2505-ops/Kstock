@@ -215,6 +215,11 @@ class _NoRetryRateLimitedSession:
     ) -> Any:
         if not _text(url).startswith("https://api.kiwoom.com/"):
             raise RuntimeError("Kiwoom REST execution transport refused a non-live origin")
+        transport_headers = {
+            "Accept": "application/json",
+            "User-Agent": "KSTOCK-KiwoomREST/1.0",
+            **dict(headers),
+        }
         with self._lock:
             now = self._monotonic()
             wait_seconds = max(0.0, self._last_request_at + self._interval - now)
@@ -225,14 +230,14 @@ class _NoRetryRateLimitedSession:
         if callable(getattr(self._delegate, "post", None)):
             return self._delegate.post(
                 url,
-                headers=dict(headers),
+                headers=transport_headers,
                 json=dict(json),
                 timeout=timeout,
             )
         return self._delegate.request(
             method="POST",
             url=url,
-            headers=dict(headers),
+            headers=transport_headers,
             json=dict(json),
             timeout=timeout,
         )
