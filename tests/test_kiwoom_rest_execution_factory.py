@@ -551,6 +551,140 @@ def test_general_journal_rejects_untrusted_local_terminal_claim(tmp_path: Path) 
     assert client._journal_unresolved() is True
 
 
+def _general_prior_session_unfilled_terminal_fixture(
+    tmp_path: Path,
+    *,
+    journal_created_at: str = "2026-07-15T14:17:07+09:00",
+    broker_overrides: dict[str, Any] | None = None,
+) -> KiwoomRestLiveGeneralClient:
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+    broker_order_no = "0162599"
+    idempotency_key = "prior-session-buy-025530"
+    connection = sqlite3.connect(client.order_journal.path)
+    try:
+        connection.execute(
+            """
+            INSERT INTO rest_pilot_order_intents (
+                idempotency_key, payload_hash, authorization_id,
+                authority_nonce, side, code, original_order_no,
+                status, broker_order_no, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 'buy', '025530', ?, 'SUBMITTED', ?, ?, ?)
+            """,
+            (
+                idempotency_key,
+                "payload-hash",
+                "authorization-id",
+                f"general:{HOST}:{ACCOUNT}",
+                idempotency_key,
+                broker_order_no,
+                journal_created_at,
+                journal_created_at,
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    broker_row: dict[str, Any] = {
+        "account_no": ACCOUNT,
+        "action": "BUY",
+        "broker_mode": "real",
+        "code": "025530",
+        "fill_pending": False,
+        "filled_qty": 0,
+        "metadata": {"idempotency_key": idempotency_key},
+        "normalized_status": "EXPIRED",
+        "order_id": broker_order_no,
+        "order_qty": 10,
+        "qty": 10,
+        "remaining_qty": 10,
+        "status": "EXPIRED",
+        "sync_source": "ka10075",
+        "ts": "2026-07-15T14:17:08+09:00",
+    }
+    broker_row.update(broker_overrides or {})
+    (tmp_path / "cache" / "orders.json").write_text(
+        json.dumps({"orders": [broker_row]}),
+        encoding="utf-8",
+    )
+    client.get_open_orders = lambda **_kwargs: []  # type: ignore[method-assign]
+    client.get_recent_order_history = lambda **_kwargs: []  # type: ignore[method-assign]
+    return client
+
+
+def test_general_journal_accepts_prior_session_ka10075_unfilled_terminal_order(
+    tmp_path: Path,
+) -> None:
+    client = _general_prior_session_unfilled_terminal_fixture(tmp_path)
+
+    assert client._journal_unresolved() is False
+
+
+@pytest.mark.parametrize(
+    ("journal_created_at", "broker_overrides"),
+    [
+        ("2026-07-16T09:17:07+09:00", {"ts": "2026-07-16T09:17:08+09:00"}),
+        (None, {"metadata": {"idempotency_key": "different-intent"}}),
+        (None, {"order_id": "different-order"}),
+        (None, {"order_no": "different-order"}),
+        (None, {"qty": 9}),
+        (None, {"order_qty": 9}),
+        (None, {"account_no": "87654321"}),
+        (None, {"code": OTHER_SYMBOL}),
+        (None, {"action": "SELL"}),
+        (None, {"normalized_status": "SUBMITTED", "status": "SUBMITTED"}),
+        (None, {"filled_qty": 1, "remaining_qty": 9}),
+    ],
+    ids=(
+        "current-day",
+        "idempotency-key",
+        "order-id",
+        "broker-order-number",
+        "quantity",
+        "order-quantity",
+        "account",
+        "code",
+        "action",
+        "nonterminal",
+        "filled",
+    ),
+)
+def test_general_journal_rejects_unsealed_ka10075_terminal_claims(
+    tmp_path: Path,
+    journal_created_at: str | None,
+    broker_overrides: dict[str, Any],
+) -> None:
+    kwargs = {"broker_overrides": broker_overrides}
+    if journal_created_at is not None:
+        kwargs["journal_created_at"] = journal_created_at
+    client = _general_prior_session_unfilled_terminal_fixture(tmp_path, **kwargs)
+
+    assert client._journal_unresolved() is True
+
+
+def test_submitted_trade_orders_include_reconciliation_identity_fields(tmp_path: Path) -> None:
+    client = _general_prior_session_unfilled_terminal_fixture(tmp_path)
+
+    assert client.order_journal.submitted_trade_orders(
+        authority_nonce=f"general:{HOST}:{ACCOUNT}"
+    ) == (
+        {
+            "idempotency_key": "prior-session-buy-025530",
+            "side": "buy",
+            "code": "025530",
+            "original_order_no": "prior-session-buy-025530",
+            "broker_order_no": "0162599",
+            "created_at": "2026-07-15T14:17:07+09:00",
+        },
+    )
+
+
 def test_general_live_builder_rejects_allowlist_fingerprint_mismatch(tmp_path: Path) -> None:
     env = _general_env(tmp_path, live=True)
     env["KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT"] = "0" * 64

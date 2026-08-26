@@ -515,7 +515,8 @@ class RestLivePilotOrderJournal:
         try:
             rows = connection.execute(
                 """
-                SELECT side, code, original_order_no, broker_order_no
+                SELECT idempotency_key, side, code, original_order_no,
+                       broker_order_no, created_at
                 FROM rest_pilot_order_intents
                 WHERE authority_nonce = ?
                   AND status = 'SUBMITTED'
@@ -526,10 +527,12 @@ class RestLivePilotOrderJournal:
             ).fetchall()
             return tuple(
                 {
+                    "idempotency_key": _text(row["idempotency_key"]),
                     "side": _text(row["side"]),
                     "code": _text(row["code"]),
                     "original_order_no": _text(row["original_order_no"]),
                     "broker_order_no": _text(row["broker_order_no"]),
+                    "created_at": _text(row["created_at"]),
                 }
                 for row in rows
             )
@@ -1328,11 +1331,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             return frozenset()
         reconciled: set[str] = set()
         for row in self._broker_order_store.list_all():
-            order_no = _text(row.get("order_no"))
+            sync_source = _text(row.get("sync_source")).lower()
+            if sync_source not in {"ka10075", "ka10076"}:
+                continue
+            order_no = _text(
+                row.get("order_id") if sync_source == "ka10075" else row.get("order_no")
+            )
             journal_row = submitted_by_order_no.get(order_no)
             if journal_row is None:
-                continue
-            if _text(row.get("sync_source")).lower() != "ka10076":
                 continue
             if _text(row.get("broker_mode")).lower() != "real":
                 continue
@@ -1363,10 +1369,70 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 filled_qty = int(float(str(filled_raw or 0).strip().replace(",", "")))
             except (TypeError, ValueError):
                 continue
-            if remaining_qty != 0 or (status == "FILLED" and filled_qty <= 0):
-                continue
+            if sync_source == "ka10076":
+                if remaining_qty != 0 or (status == "FILLED" and filled_qty <= 0):
+                    continue
+            else:
+                synced_order_no = _text(row.get("order_no"))
+                if synced_order_no and synced_order_no != order_no:
+                    continue
+                metadata = row.get("metadata")
+                if not isinstance(metadata, Mapping):
+                    continue
+                if _text(metadata.get("idempotency_key")) != _text(
+                    journal_row.get("idempotency_key")
+                ):
+                    continue
+                if _text(row.get("order_id")) != order_no:
+                    continue
+                try:
+                    qty = int(float(str(row.get("qty") or "").strip().replace(",", "")))
+                    order_qty = int(
+                        float(str(row.get("order_qty") or "").strip().replace(",", ""))
+                    )
+                except (TypeError, ValueError):
+                    continue
+                if (
+                    status not in {"CANCELLED", "CANCELED", "EXPIRED", "REJECTED"}
+                    or filled_raw is None
+                    or filled_raw == ""
+                    or filled_qty != 0
+                    or remaining_qty <= 0
+                    or remaining_qty != qty
+                    or remaining_qty != order_qty
+                ):
+                    continue
+                journal_date = self._kst_session_date(journal_row.get("created_at"))
+                broker_date = self._kst_session_date(row.get("ts"))
+                current = self._general_now()
+                if current.tzinfo is None:
+                    continue
+                if (
+                    journal_date is None
+                    or broker_date != journal_date
+                    or journal_date >= current.astimezone(KST).date()
+                ):
+                    continue
             reconciled.add(order_no)
         return frozenset(reconciled)
+
+    @staticmethod
+    def _kst_session_date(value: Any) -> date | None:
+        text = _text(value)
+        if not text:
+            return None
+        if len(text) == 8 and text.isdigit():
+            try:
+                return date(int(text[:4]), int(text[4:6]), int(text[6:8]))
+            except ValueError:
+                return None
+        try:
+            observed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if observed.tzinfo is None:
+            return None
+        return observed.astimezone(KST).date()
 
     def preflight_account(self) -> dict[str, Any]:
         try:
