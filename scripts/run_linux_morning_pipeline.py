@@ -1433,7 +1433,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     active_codes: list[str] = []
     active_universe_path = active_reference_path
-    if not args.reuse_current_cache and source_scan_count > 1000:
+    if (
+        not args.reuse_current_cache
+        and not resume_after_collection
+        and source_scan_count > 1000
+    ):
         active_codes = filter_public_codes(
             load_tradable_core_reference_codes(active_reference_path)
         )

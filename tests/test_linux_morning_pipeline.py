@@ -351,6 +351,13 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             "        minimum_scan_rows = expected_scan_count\n"
         )
         self.assertIn(expected, resume_block)
+        self.assertIn(
+            "        and not resume_after_collection\n",
+            source.split("    active_codes: list[str] = []\n", 1)[1].split(
+                "    if args.reuse_current_cache:\n",
+                1,
+            )[0],
+        )
 
     def test_collection_resume_uses_bounded_age_across_kst_midnight(self) -> None:
         previous = pipeline._validate_collection_resume_started_at(
