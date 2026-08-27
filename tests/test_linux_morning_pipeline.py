@@ -391,6 +391,10 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME,
             "linux_morning_pipeline.lock",
         )
+        self.assertEqual(
+            pipeline.PARTIAL_TAPE_REUSE_EVENTS,
+            frozenset({"morning", "post_close"}),
+        )
 
     def test_post_close_can_reuse_only_a_recent_exact_public_simulation_tape(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
