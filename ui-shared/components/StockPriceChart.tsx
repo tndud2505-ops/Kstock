@@ -132,22 +132,20 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const plotWidth = WIDTH - PADDING.left - PADDING.right;
   const step = plotWidth / Math.max(shownCandles.length, 1);
   const candleBodyWidth = Math.max(4, Math.min(13, step * 0.58));
-  const maKeys: MaKey[] = ["ma5", "ma20", "ma60", "ma120"];
-  const foreignAvgValues =
-    chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
-      ? Object.values(normalizeForeignAvgLevels(chart?.foreign_avg)).filter((value): value is number => value !== null)
-      : [];
-
   const priceValues = shownCandles.flatMap((candle) => {
     const high = numberOrNull(candle.high) ?? numberOrNull(candle.close);
     const low = numberOrNull(candle.low) ?? numberOrNull(candle.close);
-    const maValues = maKeys.map((key) => numberOrNull(candle[key])).filter((value): value is number => value !== null);
-    return [high, low, ...maValues].filter((value): value is number => value !== null);
+    return [high, low].filter((value): value is number => value !== null);
   });
   const boxUpper = numberOrNull(chart?.box_upper);
   const boxLower = numberOrNull(chart?.box_lower);
-  const maxPrice = Math.max(...priceValues, ...foreignAvgValues, boxUpper ?? Number.NEGATIVE_INFINITY);
-  const minPrice = Math.min(...priceValues, ...foreignAvgValues, boxLower ?? Number.POSITIVE_INFINITY);
+  const highPrice = Math.max(...priceValues);
+  const lowPrice = Math.min(...priceValues);
+  const pricePadding = highPrice === lowPrice
+    ? Math.max(Math.abs(highPrice) * 0.01, 1)
+    : Math.max((highPrice - lowPrice) * 0.04, 1);
+  const maxPrice = highPrice + pricePadding;
+  const minPrice = lowPrice - pricePadding;
   const priceRange = Math.max(maxPrice - minPrice, 1);
   const maxVolume = Math.max(...shownCandles.map((candle) => numberOrNull(candle.volume) ?? 0), 1);
 
@@ -186,7 +184,9 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
     candleBodyWidth,
     candleHitWidth: step,
     firstDate: shownCandles[0]?.date ?? "",
+    highPrice,
     lastDate: shownCandles[shownCandles.length - 1]?.date ?? "",
+    lowPrice,
     maxOffset,
     maxPrice,
     minPrice,
@@ -606,11 +606,11 @@ export function StockPriceChart({
         <div className="chart-stats chart-stats-wide">
           <div>
             <span>고가</span>
-            <strong>{formatNumber(chartView.maxPrice, 0)}</strong>
+            <strong>{formatNumber(chartView.highPrice, 0)}</strong>
           </div>
           <div>
             <span>저가</span>
-            <strong>{formatNumber(chartView.minPrice, 0)}</strong>
+            <strong>{formatNumber(chartView.lowPrice, 0)}</strong>
           </div>
           {numberOrNull(latestCandle?.volume) !== null ? (
             <div>

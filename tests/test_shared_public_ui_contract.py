@@ -1059,6 +1059,29 @@ class SharedPublicUiContractTest(unittest.TestCase):
         )
         self.assertIn("longterm-summary.json", static_fallback)
 
+    def test_public_chart_price_domain_uses_candles_not_overlay_values(self) -> None:
+        shared_price_chart = (UI_SHARED / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
+        public_styles = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        price_domain_block = shared_price_chart.split(
+            "const priceValues = shownCandles.flatMap", 1
+        )[1].split("const priceRange", 1)[0]
+        chart_svg_rule = public_styles.split(".chart-svg {", 1)[1].split("}", 1)[0]
+
+        self.assertIn("candle.high", price_domain_block)
+        self.assertIn("candle.low", price_domain_block)
+        self.assertNotIn("maKeys.map", price_domain_block)
+        self.assertNotIn("foreignAvgValues", price_domain_block)
+        self.assertNotIn("boxUpper ??", price_domain_block)
+        self.assertNotIn("boxLower ??", price_domain_block)
+        self.assertIn("const highPrice = Math.max(...priceValues);", price_domain_block)
+        self.assertIn("const lowPrice = Math.min(...priceValues);", price_domain_block)
+        self.assertIn("const pricePadding = highPrice === lowPrice", price_domain_block)
+        self.assertIn("const maxPrice = highPrice + pricePadding;", price_domain_block)
+        self.assertIn("const minPrice = lowPrice - pricePadding;", price_domain_block)
+        self.assertIn("formatNumber(chartView.highPrice, 0)", shared_price_chart)
+        self.assertIn("formatNumber(chartView.lowPrice, 0)", shared_price_chart)
+        self.assertIn("overflow: hidden", chart_svg_rule)
+
     def test_public_stock_detail_has_mobile_compact_contract(self) -> None:
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
