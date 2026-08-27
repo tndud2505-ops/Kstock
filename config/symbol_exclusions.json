@@ -7,6 +7,13 @@
       "public_data_excluded": false,
       "autotrade_blocked": true,
       "reason": "Repeated Kiwoom REST ka10081 insufficient-history result; durable manual entry block pending operator review."
+    },
+    {
+      "code": "269620",
+      "name": "시스웍",
+      "public_data_excluded": true,
+      "autotrade_blocked": true,
+      "reason": "KRX delisted 2025-10-02; Kiwoom REST no longer returns current daily bars, so the symbol is excluded from public research data and new autotrade entries."
     }
   ]
 }

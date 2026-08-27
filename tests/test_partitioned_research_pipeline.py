@@ -342,6 +342,23 @@ def test_partitioned_research_never_falls_back_to_full_build_without_confirmatio
             scan_path=scan,
             now=datetime(2026, 8, 16, 12, 30, tzinfo=KST),
         )
+    failure = json.loads((research / "last-failed.json").read_text(encoding="utf-8"))
+    assert failure["error_code"] == "sealed_live_tape_required"
+    assert failure["error_summary"] == "A sealed live feature tape is required."
+    assert "error" not in failure
+
+
+def test_partitioned_failure_fields_do_not_persist_uncontrolled_exception_text() -> None:
+    fields = pipeline._partitioned_research_failure_fields(
+        RuntimeError("credential=must-not-be-persisted")
+    )
+
+    assert fields == {
+        "error_type": "RuntimeError",
+        "error_code": "unclassified_research_failure",
+        "error_summary": "Partitioned research failed without a classified reason.",
+    }
+    assert "must-not-be-persisted" not in json.dumps(fields)
 
 
 def test_partitioned_run_rejects_checkout_output(tmp_path: Path) -> None:

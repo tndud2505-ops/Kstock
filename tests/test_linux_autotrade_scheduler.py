@@ -399,6 +399,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             payload = {
                 "schema_version": "maximum-safe-partitioned-research-run-v1",
                 "status": "complete",
+                "attempt_id": "a" * 64,
                 "research_only": True,
                 "live_apply_allowed": False,
                 "promotion_allowed": False,
@@ -422,6 +423,10 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "_available_memory_mib",
                 return_value=1024.0,
             ), mock.patch.object(
+                scheduler,
+                "_partitioned_research_attempt_id",
+                return_value="a" * 64,
+            ), mock.patch.object(
                 scheduler_module.subprocess,
                 "Popen",
                 return_value=process,
@@ -444,7 +449,158 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertNotIn("--allow-expensive-tape-build", command)
             environment = popen.call_args.kwargs["env"]
             self.assertEqual(environment["KIWOM_LINUX_AUTOTRADE_ENABLED"], "0")
+            self.assertEqual(
+                environment["KSTOCK_PARTITIONED_RESEARCH_ATTEMPT_ID"],
+                "a" * 64,
+            )
             self.assertFalse(scheduler._partitioned_research_lock().exists())
+
+    def test_partitioned_research_failure_preserves_bounded_structured_diagnostic(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.partitioned_research_enabled = True
+            args.partitioned_research_root = root / "research" / "automated"
+            args.partitioned_research_root.mkdir(parents=True)
+            failure_path = args.partitioned_research_root / "last-failed.json"
+            failure_path.write_text("{}", encoding="utf-8")
+            failure_payload = {
+                "schema_version": "maximum-safe-partitioned-research-run-v1",
+                "status": "failed",
+                "attempt_id": "a" * 64,
+                "error_type": "ValueError",
+                "error": "credential=must-not-propagate",
+                "error_code": "invalid_research_input",
+                "error_summary": "Research input did not pass sealed evidence validation.",
+                "research_only": True,
+                "live_apply_allowed": False,
+                "orders_authorized": False,
+            }
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            now = datetime(2026, 8, 16, 12, 30, tzinfo=KST)
+            process = mock.MagicMock()
+
+            def finish_failed_worker(*_args, **_kwargs):
+                failure_path.write_text(
+                    json.dumps(failure_payload),
+                    encoding="utf-8",
+                )
+                return "", "raw secret stderr"
+
+            process.communicate.side_effect = finish_failed_worker
+            process.returncode = 23
+
+            with mock.patch.object(
+                scheduler,
+                "_available_memory_mib",
+                return_value=1024.0,
+            ), mock.patch.object(
+                scheduler,
+                "_partitioned_research_attempt_id",
+                return_value="a" * 64,
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ):
+                scheduler._partitioned_research_tick(now)
+
+            status = json.loads(
+                scheduler._partitioned_research_status_path().read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(status["status"], "failed")
+            self.assertEqual(status["exit_code"], 23)
+            self.assertEqual(
+                status["failure_detail"],
+                {
+                    "error_type": "ValueError",
+                    "error_code": "invalid_research_input",
+                    "error_summary": "Research input did not pass sealed evidence validation.",
+                },
+            )
+            self.assertFalse(status["orders_authorized"])
+            self.assertNotIn("raw secret stderr", json.dumps(status))
+            self.assertNotIn("must-not-propagate", json.dumps(status))
+            self.assertFalse(scheduler._partitioned_research_marker(now).exists())
+
+    def test_partitioned_research_failure_does_not_attach_stale_diagnostic(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.partitioned_research_enabled = True
+            args.partitioned_research_root = root / "research" / "automated"
+            args.partitioned_research_root.mkdir(parents=True)
+            (args.partitioned_research_root / "last-failed.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": "maximum-safe-partitioned-research-run-v1",
+                        "status": "failed",
+                        "attempt_id": "b" * 64,
+                        "error_type": "ValueError",
+                        "error": "old failure from another run",
+                        "research_only": True,
+                        "live_apply_allowed": False,
+                        "orders_authorized": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            now = datetime(2026, 8, 16, 12, 30, tzinfo=KST)
+            process = mock.MagicMock()
+            process.communicate.return_value = ("", "raw secret stderr")
+            process.returncode = 23
+
+            with mock.patch.object(
+                scheduler,
+                "_available_memory_mib",
+                return_value=1024.0,
+            ), mock.patch.object(
+                scheduler,
+                "_partitioned_research_attempt_id",
+                return_value="a" * 64,
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ):
+                scheduler._partitioned_research_tick(now)
+
+            status = json.loads(
+                scheduler._partitioned_research_status_path().read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(status["status"], "failed")
+            self.assertEqual(status["exit_code"], 23)
+            self.assertNotIn("failure_detail", status)
+            self.assertFalse(status["orders_authorized"])
+            self.assertNotIn("raw secret stderr", json.dumps(status))
+            self.assertFalse(scheduler._partitioned_research_marker(now).exists())
+
+    def test_partitioned_research_failure_detail_ignores_invalid_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.partitioned_research_root = root / "research" / "automated"
+            args.partitioned_research_root.mkdir(parents=True)
+            (args.partitioned_research_root / "last-failed.json").write_bytes(
+                b"\xff\xfe\x00"
+            )
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+
+            self.assertIsNone(
+                scheduler._partitioned_research_failure_detail(
+                    previous_fingerprint="0" * 64,
+                    expected_attempt_id="a" * 64,
+                )
+            )
 
     def test_partitioned_research_rejects_any_runtime_or_promotion_authority(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -453,6 +609,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             payload = {
                 "schema_version": "maximum-safe-partitioned-research-run-v1",
                 "status": "complete",
+                "attempt_id": "a" * 64,
                 "research_only": True,
                 "live_apply_allowed": False,
                 "promotion_allowed": True,
@@ -466,6 +623,10 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 scheduler,
                 "_available_memory_mib",
                 return_value=1024.0,
+            ), mock.patch.object(
+                scheduler,
+                "_partitioned_research_attempt_id",
+                return_value="a" * 64,
             ), mock.patch.object(
                 scheduler_module.subprocess,
                 "Popen",
