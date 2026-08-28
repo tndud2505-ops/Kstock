@@ -641,6 +641,7 @@ class ExecutionService:
     ) -> None:
         payload: dict[str, Any] = {
             "action": action,
+            "strategy_scope": "shortterm",
             "code": code,
             "price": price,
             "qty": qty,
@@ -1599,6 +1600,7 @@ class ExecutionService:
             target_2=candidate.target_2,
             atr=getattr(candidate, "atr", None),
             trade_setup=getattr(candidate, "trade_setup", None),
+            strategy_scope="shortterm",
         )
         self._record_order(
             action="BUY",

@@ -372,6 +372,15 @@ need post-market review evidence.
     audit.
   - Existing positions above target stop new-BUY capacity; market strength,
     target gaps, and anomaly never force a SELL.
+  - The short-term operating count overlay maps weak/neutral/strong markets to
+    `0/2/4` daily BUY opportunities while retaining one BUY per cycle. A newly
+    strong session begins at three under the existing one-step daily increase
+    guard and reaches four only on the next compatible strong session.
+  - Short-term BUY, reconciled fill, position, and position-driven SELL rows
+    retain `strategy_scope=shortterm`, so shared daily and rolling caps charge
+    the short-term lane correctly. Legacy unscoped `rule_engine_buy` rows with
+    no other engine/scenario identity receive the same narrow interpretation;
+    this metadata does not change SELL rules.
   - Long-term target/rank/sector exclusion becomes `HOLD_NO_ADD`; only explicit
     `trim_hold` or `exit` may produce SELL.
 - Current evidence:
@@ -1034,8 +1043,10 @@ need post-market review evidence.
   - the default shadow lane remains fail-closed and no artifact authorizes orders
 - Runtime bounds:
   - maximum positions `4`
-  - maximum new BUYs per day `1`
+  - weekly/canary daily research anchor `1`
   - maximum new BUYs per cycle `1`
+  - operational weak/neutral/strong daily opportunities `0/2/4`; a newly
+    strong session starts at `3` under the existing +1 daily relaxation guard
   - no change to SELL, order type, price, account, allowlist, or broker gates
   - these are learned base-profile bounds; `seed_15m_fast` may override only
     effective position/cycle capacity up to `12/3`, while the dated daily

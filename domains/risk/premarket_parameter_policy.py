@@ -25,6 +25,7 @@ LEGACY_REGIME_STRENGTH = {
     "neutral": 50.0,
     "good": 100.0,
 }
+_SHORTTERM_BUY_COUNT_POLICY_VERSION = "operational-weak-0-neutral-2-strong-4-v2"
 
 
 def _finite_number(value: Any, *, field: str) -> float:
@@ -331,7 +332,14 @@ def shortterm_buy_count_limits(
     base_daily_limit: int,
     base_cycle_limit: int,
 ) -> tuple[int, int]:
-    """Return the shared weak/neutral/strong 0/1/2 BUY limits."""
+    """Return weak/neutral/strong operational BUY limits from the canary anchor.
+
+    The weekly canary keeps one order per cycle.  The configured multiplier is
+    applied once per operational band: canary anchor -> neutral -> strong.
+    This gives a healthy session two independent review opportunities and a
+    strong session up to four, while never forcing an order or raising the
+    cycle cap.
+    """
 
     strength = max(0.0, min(100.0, float(market_strength)))
     neutral = max(0.0, min(100.0, float(neutral_market_strength)))
@@ -339,14 +347,18 @@ def shortterm_buy_count_limits(
     positions = max(0, int(maximum_positions))
     daily_anchor = max(0, int(base_daily_limit))
     cycle_anchor = max(0, int(base_cycle_limit))
+    neutral_daily = int(
+        math.floor(daily_anchor * float(maximum_multiplier) + 1e-9)
+    )
+    strong_daily = int(
+        math.floor(neutral_daily * float(maximum_multiplier) + 1e-9)
+    )
     if strength < neutral:
         daily = 0
     elif strength < strong:
-        daily = daily_anchor
+        daily = neutral_daily
     else:
-        daily = int(
-            math.floor(daily_anchor * float(maximum_multiplier) + 1e-9)
-        )
+        daily = strong_daily
     daily = min(positions, daily)
     return daily, min(daily, cycle_anchor)
 
@@ -1201,6 +1213,7 @@ def _apply_daily_market_overlay(
     anchors = {
         "shortterm": short_anchor,
         "longterm": long_anchor,
+        "shortterm_buy_count_policy_version": _SHORTTERM_BUY_COUNT_POLICY_VERSION,
     }
     anchor_fingerprint = _payload_fingerprint(anchors)
     current_session_date = str(runtime_profile.get("session_date") or "")
@@ -1300,6 +1313,10 @@ def _apply_daily_market_overlay(
         base_cycle_limit=short_anchor["maximum_new_buys_per_cycle"],
     )
     base_day_count = max(0, int(short_anchor["maximum_new_buys_per_day"]))
+    operational_day_anchor = min(
+        int(short_anchor["maximum_positions"]),
+        int(math.floor(base_day_count * maximum_multiplier + 1e-9)),
+    )
     count_multiplier = (
         float(target_day_count) / float(base_day_count)
         if base_day_count > 0
@@ -1319,7 +1336,7 @@ def _apply_daily_market_overlay(
             ),
         )
         if prior_compatible
-        else short_anchor["maximum_new_buys_per_day"]
+        else operational_day_anchor
     )
     previous_cycle_count = (
         max(

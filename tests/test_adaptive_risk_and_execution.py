@@ -17,6 +17,7 @@ from domains.execution.order_logic_domain import build_order_plan
 from domains.execution.order_store_infra import OrderStore
 from domains.position.position_service_application import PositionService
 from domains.position.position_store_infra import PositionStore
+from domains.risk.daily_buy_budget_policy import shared_buy_budget_limits
 from domains.risk.risk_service_application import RiskService
 
 _KST = timezone(timedelta(hours=9))
@@ -1803,8 +1804,19 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(stored["order_qty"], 10)
         self.assertEqual(stored["order_no"], "0162599")
         self.assertEqual(stored["order_date"], str(stored["ts"])[:10])
+        self.assertEqual(stored["strategy_scope"], "shortterm")
         self.assertEqual(updated[0]["normalized_status"], "FILLED")
         self.assertFalse(updated[0]["fill_pending"])
+        self.assertEqual(updated[0]["strategy_scope"], "shortterm")
+        limits = shared_buy_budget_limits(
+            updated,
+            daily_cap_krw=100_000.0,
+            strategy_scope="shortterm",
+            strategy_share_ratio=0.6,
+            now=datetime.fromisoformat(str(updated[0]["ts"])),
+        )
+        self.assertEqual(limits["periods"]["daily"]["lane_committed_krw"], 45_000.0)
+        self.assertEqual(limits["effective_remaining_krw"], 15_000.0)
 
     def test_record_order_marks_invalid_submitted_broker_identity_for_reconciliation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

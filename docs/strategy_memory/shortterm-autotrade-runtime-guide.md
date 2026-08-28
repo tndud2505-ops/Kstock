@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-08-13
+Last updated: 2026-08-28
 
 ## Scope
 
@@ -123,15 +123,26 @@ while the engine is stopped or stages it for the next cycle boundary. Missing,
 stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
 complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 `RS 45 / pattern 40 / quality 15`, RS internals `70/30`, and quality internals
-`25/25/30/20`. The current AWS execution universe contains 1,984 symbols,
+`25/25/30/20`. The current AWS execution universe contains 1,983 symbols,
 while internal-weight learning continues on one sealed sample of at most 1,000
 symbols; the current sample contains 946. Applying the learned profile never
 expands the execution universe by itself. The learned base limits remain
-`4 positions / 1 per cycle`; the daily overlay can raise the daily BUY cap to
-`2`. The separately selected `seed_15m_fast` deployment overlay can raise only
+`4 positions / 1 daily research anchor / 1 per cycle`. The operational daily
+overlay maps weak, neutral,
+and strong markets to `0 / 2 / 4` daily BUY opportunities. A newly relaxed
+strong band starts at `3` because the existing daily increase guard permits
+only one additional opportunity, then reaches `4` on the next compatible
+strong session. The separately selected `seed_15m_fast` deployment overlay can raise only
 the effective position/cycle targets described below, without rewriting the
 learned profile. A cache built against an earlier fallback is
 rejected by config fingerprint and cannot become the active profile.
+
+Every short-term BUY order and resulting position is stored with
+`strategy_scope=shortterm`; reconciled fills retain that field. This lets the
+shared account ledger enforce the short-term share of daily and rolling BUY
+caps instead of treating the lane as unused. Position-driven SELL rows retain
+the same scope for next-session recycling, but SELL decisions and exit
+semantics are unchanged.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
