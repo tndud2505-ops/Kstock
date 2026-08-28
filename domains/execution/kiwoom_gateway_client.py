@@ -323,7 +323,7 @@ class KiwoomGatewayClient:
     ) -> dict[str, Any]:
         status = self.gateway_status(refresh=True)
         gateway_session_id = str(status.get("session_id") or "").strip()
-        idempotency_key = "broker-{session}-{side}-{code}-{ts}-{nonce}".format(
+        idempotency_key = str(rqname or "").strip() or "broker-{session}-{side}-{code}-{ts}-{nonce}".format(
             session=gateway_session_id or "unknown",
             side=str(side or "").strip().lower(),
             code=str(code or "").strip().upper(),

@@ -1634,6 +1634,90 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertFalse(decorated.get("actionable", True))
         self.assertEqual(decorated["candidate_tier"], "priority")
 
+    def test_runtime_decorator_allows_only_valid_same_session_stage_two_candidate(self) -> None:
+        captured: list[dict] = []
+        stage_position = {
+            "code": "111111",
+            "group_key": "semiconductor",
+            "qty": 3,
+            "strategy_scope": "shortterm",
+            "entry_staging_policy": "candidate-sequential-two-tranche-v1",
+            "entry_staging_session": _WEB_SHELL_SERVICE_MODULE._now_kst().date().isoformat(),
+            "entry_stage": 1,
+            "entry_initial_qty": 3,
+            "entry_target_qty": 5,
+        }
+
+        class _StagePositions:
+            def list_positions(self) -> list[dict]:
+                return [dict(stage_position)]
+
+            def get_position(self, code: str) -> dict | None:
+                return dict(stage_position) if code == "111111" else None
+
+        class _StageExecution(_DummyExecutionService):
+            def _buy_count_today(self, *, code: str) -> int:
+                return 1
+
+            def _existing_position_top_up_context(self, **_kwargs) -> dict:
+                return {
+                    "allowed": True,
+                    "top_up_kind": "sequential_entry",
+                }
+
+            def _symbol_buy_limit_for_top_up(self, _context: dict) -> int:
+                return 2
+
+        class _CaptureRisk:
+            def build_buy_preflight(self, **kwargs) -> dict:
+                captured.append(dict(kwargs))
+                return {"ok": True, "blockers": [], "loss_reassessment": {}}
+
+        service = object.__new__(WebShellService)
+        service.risk_service = _CaptureRisk()
+        service.order_store = _DummyOrderStore()
+        service.position_service = _StagePositions()
+        service.execution_service = _StageExecution()
+
+        decorated = WebShellService._decorate_candidate_for_runtime(
+            service,
+            {
+                "code": "111111",
+                "name": "Sequential Entry",
+                "group_key": "semiconductor",
+                "trade_setup": "pullback",
+                "execution_status": "wait",
+                "entry_min": 99.0,
+                "entry_max": 101.0,
+                "stop_loss": 95.0,
+                "target_1": 110.0,
+                "target_2": 116.0,
+                "risk_reward_1": 1.8,
+                "suggested_position_pct": 10.0,
+            },
+            mode="paper",
+            available_cash=2_000_000.0,
+            account_equity=2_000_000.0,
+            price_map={"111111": 100.0},
+            source_by_code={"111111": "snapshot"},
+            buy_window_open=True,
+            buy_gate_reason=None,
+            snapshot_built_at=_WEB_SHELL_SERVICE_MODULE._now_iso(),
+            snapshot_scanned_at=_WEB_SHELL_SERVICE_MODULE._now_iso(),
+            context_watch_set={"categories": {}},
+            context_feed={"status": "OFF", "reason": ""},
+            live_group_context={},
+            context_brake_enabled=True,
+            minimum_order_notional_krw=100.0,
+        )
+
+        self.assertTrue(decorated["preflight_ready"], decorated)
+        self.assertTrue(decorated["actionable"], decorated)
+        self.assertFalse(captured[0]["has_position"])
+        self.assertEqual(captured[0]["max_buys_per_symbol_per_day"], 2)
+        self.assertEqual(captured[0]["current_open_positions"], 0)
+        self.assertEqual(captured[0]["current_group_count"], 0)
+
     def test_list_candidates_rebuilds_live_watch_set_from_current_snapshot(self) -> None:
         service = object.__new__(WebShellService)
         service.state_store = _MemoryStateStore(

@@ -981,6 +981,20 @@ def _count_working_open_orders(rows: Any) -> int | None:
     return sum(1 for row in rows if _is_working_open_order(row))
 
 
+def _count_working_buy_orders(rows: Any) -> int | None:
+    if not isinstance(rows, list):
+        return None
+    count = 0
+    for row in rows:
+        if not isinstance(row, dict) or not _is_working_open_order(row):
+            continue
+        side = str(row.get("action") or row.get("side") or "").strip().upper()
+        if side in {"SELL", "매도"}:
+            continue
+        count += 1
+    return count
+
+
 def _conservative_invested_notional_krw(
     rows: Any,
     *,
@@ -2900,7 +2914,97 @@ def _first_present(*values: Any) -> Any:
     return None
 
 
-def _latest_engine_buy_orders_by_code(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _has_working_buy_order(rows: Any) -> bool:
+    return any(
+        str(row.get("action") or row.get("side") or "").strip().upper() == "BUY"
+        and (bool(row.get("fill_pending")) or _is_working_open_order(row))
+        for row in list(rows or [])
+        if isinstance(row, dict)
+    )
+
+
+def _should_stop_buy_candidate_scan(result: dict[str, Any]) -> bool:
+    return bool(result.get("ok") or result.get("fill_pending"))
+
+
+def _staged_buy_order_matches_holding(
+    row: dict[str, Any],
+    *,
+    holding_qty: int | None,
+    expected_broker_mode: str,
+    expected_account_no: str,
+) -> bool:
+    if str(row.get("entry_staging_policy") or "").strip() != "candidate-sequential-two-tranche-v1":
+        return False
+    if holding_qty is None:
+        return False
+    stage = _safe_int(row.get("entry_stage"), 0)
+    initial_qty = _safe_int(row.get("entry_initial_qty"), 0)
+    target_qty = _safe_int(row.get("entry_target_qty"), 0)
+    if stage not in {1, 2} or initial_qty <= 0 or target_qty <= initial_qty:
+        return False
+    status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
+    if status != "FILLED" or bool(row.get("fill_pending")):
+        return False
+    order_no = str(row.get("order_no") or row.get("order_id") or "").strip()
+    if not order_no:
+        return False
+    broker_mode = str(row.get("broker_mode") or row.get("mode") or "").strip().lower()
+    account_no = str(row.get("account_no") or "").strip()
+    normalized_expected_mode = str(expected_broker_mode or "").strip().lower()
+    normalized_expected_account = str(expected_account_no or "").strip()
+    if broker_mode != normalized_expected_mode:
+        return False
+    if normalized_expected_mode == "real" and (
+        not normalized_expected_account
+        or account_no != normalized_expected_account
+    ):
+        return False
+    expected_order_qty = initial_qty if stage == 1 else target_qty - initial_qty
+    order_qty = _safe_int(
+        _first_present(row.get("order_qty"), row.get("qty")),
+        0,
+    )
+    filled_qty = _safe_int(
+        _first_present(
+            row.get("filled_qty_total"),
+            row.get("filled_qty"),
+            row.get("executed_qty"),
+        ),
+        0,
+    )
+    remaining_qty = _safe_int(row.get("remaining_qty"), 0)
+    if (
+        expected_order_qty <= 0
+        or order_qty != expected_order_qty
+        or filled_qty != expected_order_qty
+        or remaining_qty != 0
+    ):
+        return False
+    required_holding_qty = initial_qty if stage == 1 else target_qty
+    return int(holding_qty) == required_holding_qty
+
+
+def _staged_entry_confirmation_context(row: dict[str, Any]) -> dict[str, Any]:
+    if str(row.get("entry_staging_policy") or "").strip() != "candidate-sequential-two-tranche-v1":
+        return {}
+    return {
+        "entry_stage_confirmed": True,
+        "entry_stage_confirmed_qty": _safe_int(
+            _first_present(
+                row.get("filled_qty_total"),
+                row.get("filled_qty"),
+                row.get("executed_qty"),
+            ),
+            0,
+        ),
+        "entry_stage_order_no": str(row.get("order_no") or row.get("order_id") or "").strip(),
+    }
+
+
+def _latest_engine_buy_orders_by_code(
+    rows: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
     latest: dict[str, dict[str, Any]] = {}
     for row in reversed(list(rows or [])):
         if str(row.get("action") or "").upper() != "BUY":
@@ -2912,13 +3016,40 @@ def _latest_engine_buy_orders_by_code(rows: list[dict[str, Any]]) -> dict[str, d
     return latest
 
 
+def _latest_confirmed_staged_buy_orders_by_code(
+    rows: list[dict[str, Any]],
+    *,
+    holding_qty_by_code: dict[str, int],
+    expected_broker_mode: str,
+    expected_account_no: str,
+) -> dict[str, dict[str, Any]]:
+    latest: dict[str, dict[str, Any]] = {}
+    for row in reversed(list(rows or [])):
+        if str(row.get("action") or "").upper() != "BUY":
+            continue
+        code = _normalize_symbol_code(row.get("code"))
+        if not code or code in latest:
+            continue
+        if not _staged_buy_order_matches_holding(
+            row,
+            holding_qty=holding_qty_by_code.get(code),
+            expected_broker_mode=expected_broker_mode,
+            expected_account_no=expected_account_no,
+        ):
+            continue
+        latest[code] = dict(row)
+    return latest
+
+
 def _strategy_context_order_rows(order_store: Any) -> list[dict[str, Any]]:
     if hasattr(order_store, "list_all"):
         try:
             return list(order_store.list_all() or [])
         except Exception:
             pass
-    return list(order_store.list_recent(5000) or [])
+    if hasattr(order_store, "list_recent"):
+        return list(order_store.list_recent(5000) or [])
+    return list(order_store.list_pending(5000) or [])
 
 
 def _legacy_shortterm_scope_from_sources(
@@ -8078,10 +8209,39 @@ class WebShellService:
             if buy_count_by_code is not None
             else self.execution_service._buy_count_today(code=code)
         )
-        has_position = (
-            _normalize_symbol_code(code) in position_by_code
+        normalized_code = _normalize_symbol_code(code)
+        position_for_code = (
+            position_by_code.get(normalized_code)
             if has_position_index
-            else self.position_service.get_position(code) is not None
+            else self.position_service.get_position(code)
+        )
+        has_position = isinstance(position_for_code, dict) and bool(position_for_code)
+        top_up_context: dict[str, Any] = {}
+        top_up_context_fn = getattr(
+            self.execution_service,
+            "_existing_position_top_up_context",
+            None,
+        )
+        if has_position and callable(top_up_context_fn):
+            top_up_context = dict(
+                top_up_context_fn(
+                    position=position_for_code,
+                    current_price=float(effective_price or 0.0),
+                    minimum_order_notional=minimum_order_notional_krw,
+                    now=_now_kst(),
+                )
+                or {}
+            )
+        existing_top_up_allowed = bool(top_up_context.get("allowed"))
+        symbol_buy_limit_fn = getattr(
+            self.execution_service,
+            "_symbol_buy_limit_for_top_up",
+            None,
+        )
+        symbol_buy_limit = (
+            int(symbol_buy_limit_fn(top_up_context))
+            if callable(symbol_buy_limit_fn)
+            else int(self.execution_service.config.max_buys_per_symbol_per_day)
         )
         has_pending_buy = (
             _normalize_symbol_code(code) in pending_buy_codes
@@ -8100,13 +8260,22 @@ class WebShellService:
         )
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=daily_realized_pnl,
-            current_group_count=current_group_count,
+            current_group_count=(
+                max(0, current_group_count - 1)
+                if existing_top_up_allowed
+                else current_group_count
+            ),
             current_open_positions=(
-                len(positions_for_preflight) + reserved_new_position_buy_slots
+                max(
+                    0,
+                    len(positions_for_preflight)
+                    + reserved_new_position_buy_slots
+                    - (1 if existing_top_up_allowed else 0),
+                )
             ),
             today_buy_count_total=today_buy_count_total,
             today_symbol_buy_count=today_symbol_buy_count,
-            max_buys_per_symbol_per_day=int(self.execution_service.config.max_buys_per_symbol_per_day),
+            max_buys_per_symbol_per_day=symbol_buy_limit,
             consecutive_stop_losses=consecutive_stop_losses,
             daily_stop_loss_count=int(stop_loss_summary.get("daily_stop_loss_count") or 0),
             recent_stop_loss_count=int(stop_loss_summary.get("recent_stop_loss_count") or 0),
@@ -8121,7 +8290,7 @@ class WebShellService:
             risk_reward_1=item.get("risk_reward_1"),
             suggested_position_pct=item.get("suggested_position_pct"),
             snapshot_age_minutes=snapshot_age_minutes,
-            has_position=has_position,
+            has_position=bool(has_position and not existing_top_up_allowed),
             has_pending_buy=has_pending_buy,
             trade_setup=item.get("trade_setup"),
             market_risk_off_score=item.get("market_risk_off_score"),
@@ -8203,6 +8372,7 @@ class WebShellService:
         order_history: list[dict[str, Any]] = []
         holdings: list[dict[str, Any]] = []
         order_history_warning: str | None = None
+        resolved_account_no = ""
         sync_at = _now_iso()
         try:
             if hasattr(self.client, "drain_chejan_events"):
@@ -8232,6 +8402,12 @@ class WebShellService:
             else:
                 if order_history:
                     self.order_store.apply_order_history(order_history)
+            resolved_account_no = str(
+                getattr(live_account_service, "account_no", "")
+                or resolved_account_no
+            ).strip()
+            if not resolved_account_no:
+                raise RuntimeError("Live account identity is unavailable after synchronization.")
             self.order_store.expire_missing_live_open_orders(
                 live_order_nos=[
                     str(row.get("order_no") or "").strip()
@@ -8254,7 +8430,19 @@ class WebShellService:
             for row in self.position_service.list_positions()
             if _normalize_symbol_code(row.get("code"))
         }
-        latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
+        holding_qty_by_code = {
+            _normalize_symbol_code(row.get("code")): _safe_int(row.get("qty"), 0)
+            for row in holdings
+            if _normalize_symbol_code(row.get("code"))
+        }
+        strategy_order_rows = _strategy_context_order_rows(self.order_store)
+        latest_buy_orders = _latest_engine_buy_orders_by_code(strategy_order_rows)
+        latest_confirmed_staged_orders = _latest_confirmed_staged_buy_orders_by_code(
+            strategy_order_rows,
+            holding_qty_by_code=holding_qty_by_code,
+            expected_broker_mode="real",
+            expected_account_no=resolved_account_no,
+        )
         candidate_strategy = _candidate_strategy_by_code(state.get("candidate_snapshot"))
         enriched_holdings: list[dict[str, Any]] = []
         for row in holdings:
@@ -8265,7 +8453,21 @@ class WebShellService:
                 continue
 
             prev = existing_positions.get(code, {})
-            buy_order = latest_buy_orders.get(code, {})
+            latest_buy_order = latest_buy_orders.get(code, {})
+            confirmed_staged_order = latest_confirmed_staged_orders.get(code, {})
+            sequential_context = bool(
+                str(
+                    prev.get("entry_staging_policy")
+                    or latest_buy_order.get("entry_staging_policy")
+                    or ""
+                ).strip()
+                == "candidate-sequential-two-tranche-v1"
+            )
+            buy_order = (
+                confirmed_staged_order
+                if sequential_context
+                else latest_buy_order
+            )
             candidate_seed = candidate_strategy.get(code, {}) if buy_order else {}
 
             group_key = _first_present(
@@ -8310,13 +8512,36 @@ class WebShellService:
                 enriched["target_2"] = target_2
             if str(strategy_scope or "").strip():
                 enriched["strategy_scope"] = str(strategy_scope).strip()
+            for key in (
+                "entry_staging_policy",
+                "entry_staging_session",
+                "entry_stage",
+                "entry_target_qty",
+                "entry_initial_qty",
+                "entry_target_notional_krw",
+                "entry_stage_confirmed",
+                "entry_stage_confirmed_qty",
+                "entry_stage_order_no",
+            ):
+                value = _first_present(confirmed_staged_order.get(key), prev.get(key))
+                if value is not None:
+                    enriched[key] = value
+            enriched.update(_staged_entry_confirmation_context(confirmed_staged_order))
+            if sequential_context and not confirmed_staged_order:
+                enriched.update(
+                    {
+                        "entry_stage_confirmed": False,
+                        "entry_stage_confirmed_qty": 0,
+                        "entry_stage_order_no": "",
+                    }
+                )
             if prev.get("partial_taken") is not None:
                 enriched["partial_taken"] = bool(prev.get("partial_taken"))
             elif "partial_taken" in buy_order:
                 enriched["partial_taken"] = bool(buy_order.get("partial_taken"))
             partial_fill_context = _under_minimum_partial_fill_context(
                 holding=enriched,
-                buy_order=buy_order,
+                buy_order=latest_buy_order,
                 minimum_order_notional_krw=minimum_order_notional_krw,
             )
             if partial_fill_context is not None:
@@ -8370,12 +8595,18 @@ class WebShellService:
             "last_live_positions_sync_at": sync_at,
             "live_positions_count": len(synced_positions),
             "live_open_orders_count": _count_working_open_orders(open_orders) or 0,
+            "live_open_buy_orders_count": _count_working_buy_orders(open_orders) or 0,
             "live_chejan_events_count": len(chejan_events),
         }
         if order_history_warning is None:
             state_patch["last_live_order_history_sync_at"] = sync_at
             state_patch["live_order_history_count"] = len(order_history)
         self._save_state_patch(**state_patch)
+        execution_service = getattr(self, "execution_service", None)
+        if execution_service is not None:
+            execution_service._broker_working_buy_orders_count = int(
+                state_patch["live_open_buy_orders_count"]
+            )
         result = {
             "ok": True,
             "count": len(synced_positions),
@@ -11306,7 +11537,33 @@ class WebShellService:
         candidate_snapshot: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         strategies = _candidate_strategy_by_code(candidate_snapshot)
-        latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
+        holding_qty_by_code = {
+            _normalize_symbol_code(row.get("code")): _safe_int(row.get("qty"), 0)
+            for row in self.position_service.list_positions()
+            if _normalize_symbol_code(row.get("code"))
+        }
+        strategy_order_rows = _strategy_context_order_rows(self.order_store)
+        latest_buy_orders = _latest_engine_buy_orders_by_code(strategy_order_rows)
+        execution_service = getattr(self, "execution_service", None)
+        broker = getattr(execution_service, "broker", None)
+        broker_mode = str(getattr(broker, "mode", "paper") or "paper").strip().lower()
+        cached_account_loader = getattr(self, "_cached_account_payload", None)
+        try:
+            cached_account = cached_account_loader() if callable(cached_account_loader) else {}
+        except AttributeError:
+            cached_account = {}
+        cached_account = cached_account if isinstance(cached_account, dict) else {}
+        expected_account_no = str(cached_account.get("resolved_account_no") or "").strip()
+        latest_confirmed_staged_orders = (
+            _latest_confirmed_staged_buy_orders_by_code(
+                strategy_order_rows,
+                holding_qty_by_code=holding_qty_by_code,
+                expected_broker_mode="real",
+                expected_account_no=expected_account_no,
+            )
+            if broker_mode == "real"
+            else {}
+        )
         if not strategies and not latest_buy_orders:
             return {"ok": True, "updated": 0, "reason": "no_strategy_context"}
 
@@ -11315,7 +11572,17 @@ class WebShellService:
             code = _normalize_symbol_code(pos.get("code"))
             if not code:
                 continue
-            buy_order = latest_buy_orders.get(code, {})
+            latest_buy_order = latest_buy_orders.get(code, {})
+            confirmed_staged_order = latest_confirmed_staged_orders.get(code, {})
+            sequential_position = bool(
+                str(pos.get("entry_staging_policy") or "").strip()
+                == "candidate-sequential-two-tranche-v1"
+            )
+            buy_order = (
+                confirmed_staged_order
+                if sequential_position
+                else latest_buy_order
+            )
             candidate_seed = strategies.get(code, {})
             strategy = {
                 "group_key": _first_present(pos.get("group_key"), buy_order.get("group_key"), candidate_seed.get("group_key")),
@@ -11327,7 +11594,29 @@ class WebShellService:
                 "engine_id": _first_present(pos.get("engine_id"), buy_order.get("engine_id"), candidate_seed.get("engine_id")),
                 "scenario_id": _first_present(pos.get("scenario_id"), buy_order.get("scenario_id"), candidate_seed.get("scenario_id")),
                 "target_weight_pct": _first_present(pos.get("target_weight_pct"), buy_order.get("target_weight_pct"), candidate_seed.get("target_weight_pct")),
+                "entry_staging_policy": _first_present(confirmed_staged_order.get("entry_staging_policy"), pos.get("entry_staging_policy")),
+                "entry_staging_session": _first_present(confirmed_staged_order.get("entry_staging_session"), pos.get("entry_staging_session")),
+                "entry_stage": _first_present(confirmed_staged_order.get("entry_stage"), pos.get("entry_stage")),
+                "entry_target_qty": _first_present(confirmed_staged_order.get("entry_target_qty"), pos.get("entry_target_qty")),
+                "entry_initial_qty": _first_present(confirmed_staged_order.get("entry_initial_qty"), pos.get("entry_initial_qty")),
+                "entry_target_notional_krw": _first_present(confirmed_staged_order.get("entry_target_notional_krw"), pos.get("entry_target_notional_krw")),
+                "entry_stage_confirmed": (
+                    _first_present(confirmed_staged_order.get("entry_stage_confirmed"), pos.get("entry_stage_confirmed"))
+                    if broker_mode != "real" or confirmed_staged_order
+                    else (False if sequential_position else pos.get("entry_stage_confirmed"))
+                ),
+                "entry_stage_confirmed_qty": (
+                    _first_present(confirmed_staged_order.get("entry_stage_confirmed_qty"), pos.get("entry_stage_confirmed_qty"))
+                    if broker_mode != "real" or confirmed_staged_order
+                    else (0 if sequential_position else pos.get("entry_stage_confirmed_qty"))
+                ),
+                "entry_stage_order_no": (
+                    _first_present(confirmed_staged_order.get("entry_stage_order_no"), pos.get("entry_stage_order_no"))
+                    if broker_mode != "real" or confirmed_staged_order
+                    else ("" if sequential_position else pos.get("entry_stage_order_no"))
+                ),
             }
+            strategy.update(_staged_entry_confirmation_context(confirmed_staged_order))
             if not str(strategy.get("strategy_scope") or "").strip():
                 strategy["strategy_scope"] = _legacy_shortterm_scope_from_sources(
                     prev=pos,
@@ -11347,7 +11636,11 @@ class WebShellService:
                 or pos.get("target_2") is None
                 or not str(pos.get("strategy_scope") or "").strip()
             )
-            if missing_strategy and has_trade_strategy:
+            missing_staging_context = bool(
+                strategy.get("entry_staging_policy")
+                and not pos.get("entry_staging_policy")
+            )
+            if (missing_strategy and has_trade_strategy) or missing_staging_context:
                 updates[code] = strategy
 
         if not updates:
@@ -12511,6 +12804,19 @@ class WebShellService:
 
         buy_actions: list[dict[str, Any]] = []
         skipped_buys: list[dict[str, Any]] = []
+        has_working_buy_fn = getattr(
+            self.execution_service,
+            "_has_any_working_buy_order",
+            None,
+        )
+        has_working_buy = (
+            bool(has_working_buy_fn())
+            if callable(has_working_buy_fn)
+            else _has_working_buy_order(_strategy_context_order_rows(self.order_store))
+        )
+        if not cycle_new_buys_paused and has_working_buy:
+            cycle_new_buys_paused = True
+            new_buy_block_reason = "pending_buy_settlement"
         actionable_top_score = max((float(item.get("runtime_total_score") or item.get("total_score") or 0.0) for item in actionable), default=0.0)
         actionable_market_risk_off_score = max(
             (float(item.get("market_risk_off_score") or 0.0) for item in actionable),
@@ -12743,7 +13049,7 @@ class WebShellService:
                 buy_actions.append(result)
                 if mode != "real":
                     cash_balance += float(result.get("cash_delta") or 0.0)
-                if len(buy_actions) >= cycle_buy_cap:
+                if _should_stop_buy_candidate_scan(result) or len(buy_actions) >= cycle_buy_cap:
                     break
             else:
                 skipped_buys.append(
@@ -12753,6 +13059,8 @@ class WebShellService:
                         "blockers": list(result.get("blockers") or []),
                     }
                 )
+                if _should_stop_buy_candidate_scan(result):
+                    break
 
         if not runtime_consumers_ready and not cycle_new_buys_paused:
             cycle_new_buys_paused = True

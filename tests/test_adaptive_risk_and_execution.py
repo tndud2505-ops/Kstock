@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from domains.analysis_gateway.view_models_domain import AutoTradeCandidateView
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
-from domains.execution.broker_client_infra import OrderResult
+from domains.execution.broker_client_infra import BrokerClient, OrderResult
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.order_logic_domain import build_order_plan
 from domains.execution.order_store_infra import OrderStore
@@ -36,6 +36,48 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
             self.buy_calls.append({"code": code, "qty": qty, "price": price})
             return OrderResult(ok=True, order_id=f"BUY-{code}", fill_price=price, filled_qty=qty)
+
+    class _RestRecordingBroker(BrokerClient):
+        def __init__(self) -> None:
+            super().__init__(
+                mode="real",
+                client=SimpleNamespace(
+                    kiwoom_rest_execution_adapter=True,
+                    kiwoom_rest_pilot=False,
+                ),
+            )
+            self.buy_calls: list[dict[str, object]] = []
+
+        def place_buy(
+            self,
+            *,
+            code: str,
+            qty: int,
+            price: float,
+            idempotency_key: str | None = None,
+            pilot_context: object | None = None,
+        ) -> OrderResult:
+            order_no = f"{len(self.buy_calls) + 1:07d}"
+            self.buy_calls.append(
+                {
+                    "code": code,
+                    "qty": qty,
+                    "price": price,
+                    "idempotency_key": idempotency_key,
+                }
+            )
+            return OrderResult(
+                ok=True,
+                order_id=order_no,
+                fill_price=price,
+                filled_qty=qty,
+                status="FILLED",
+                metadata={
+                    "account_no": "1234567890",
+                    "order_qty": qty,
+                    "order_no": order_no,
+                },
+            )
 
     @staticmethod
     def _fixed_capital_candidate() -> AutoTradeCandidateView:
@@ -1855,6 +1897,496 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(stored["status"], "RECONCILIATION_REQUIRED")
         self.assertTrue(stored["fill_pending"])
         self.assertIn("exact account/quantity", stored["metadata"]["identity_error"])
+
+    def test_sequential_entry_splits_first_buy_and_allows_one_filled_follow_up(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("paper")
+            candidate = self._fixed_capital_candidate()
+            now = datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0)
+
+            first = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+            self.assertTrue(first["ok"], first)
+            self.assertEqual(first["order_plan"]["entry_stage"], 1)
+            self.assertEqual(first["order_plan"]["entry_staging_policy"], "candidate-sequential-two-tranche-v1")
+            self.assertGreater(first["order_plan"]["entry_target_qty"], first["qty"])
+            first_position = position_service.get_position(candidate.code)
+            self.assertEqual(first_position["entry_stage"], 1)
+            self.assertEqual(first_position["entry_target_qty"], first["order_plan"]["entry_target_qty"])
+
+            position_service.replace_positions_from_account(
+                [
+                    {
+                        "code": candidate.code,
+                        "name": candidate.name,
+                        "qty": first["qty"],
+                        "sellable_qty": first["qty"],
+                        "avg_price": first["price"],
+                        "current_price": 99_500.0,
+                    }
+                ]
+            )
+            restored = position_service.get_position(candidate.code)
+            self.assertEqual(restored["entry_stage"], 1)
+            self.assertEqual(restored["entry_staging_session"], now.date().isoformat())
+
+            second = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=14_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=99_500.0,
+                current_group_count=1,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+            self.assertTrue(second["ok"], second)
+            self.assertEqual(second["order_plan"]["entry_stage"], 2)
+            self.assertEqual(
+                first["qty"] + second["qty"],
+                first["order_plan"]["entry_target_qty"],
+            )
+            completed_position = position_service.get_position(candidate.code)
+            self.assertEqual(completed_position["entry_stage"], 2)
+
+            third = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=13_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=99_500.0,
+                current_group_count=1,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+        self.assertFalse(third["ok"])
+        self.assertEqual(third["reason"], "Position already exists for this symbol.")
+        self.assertEqual(len(broker.buy_calls), 2)
+
+    def test_account_wide_working_buy_blocks_direct_second_symbol_even_when_old(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "111111",
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "strategy_scope": "shortterm",
+                }
+            )
+            for index in range(250):
+                order_store.add(
+                    {
+                        "action": "SELL",
+                        "code": f"{index:06d}",
+                        "status": "FILLED",
+                        "strategy_scope": "shortterm",
+                    }
+                )
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("paper")
+
+            result = execution.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0),
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "A submitted buy order is still working for the account.")
+        self.assertEqual(broker.buy_calls, [])
+
+    def test_broker_reported_working_buy_blocks_final_execution_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("paper")
+            execution._broker_working_buy_orders_count = 1
+
+            result = execution.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0),
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "A submitted buy order is still working for the account.")
+        self.assertEqual(broker.buy_calls, [])
+
+    def test_terminal_staged_attempt_is_not_resubmitted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            now = datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0)
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "003650",
+                    "status": "REJECTED",
+                    "strategy_scope": "shortterm",
+                    "entry_staging_policy": "candidate-sequential-two-tranche-v1",
+                    "entry_staging_session": now.date().isoformat(),
+                    "entry_stage": 1,
+                }
+            )
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("paper")
+
+            result = execution.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "This staged buy was already attempted for the session.")
+        self.assertEqual(broker.buy_calls, [])
+
+    def test_explicit_live_reconciliation_failure_clears_stage_two_authority(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            order_store = OrderStore(root / "orders.json")
+            execution = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=self._RecordingBroker(),
+            )
+            now = datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0)
+            position_service.upsert_buy(
+                code="003650",
+                name="Michang Oil",
+                group_key="energy",
+                qty=3,
+                price=100_000.0,
+                stop_loss=96_000.0,
+                target_1=108_000.0,
+                target_2=112_000.0,
+                atr=2.0,
+                trade_setup="pullback",
+                strategy_scope="shortterm",
+                entry_staging_policy="candidate-sequential-two-tranche-v1",
+                entry_staging_session=now.date().isoformat(),
+                entry_stage=1,
+                entry_target_qty=5,
+                entry_initial_qty=3,
+                entry_target_notional_krw=500_000.0,
+                entry_stage_confirmed=True,
+                entry_stage_confirmed_qty=3,
+                entry_stage_order_no="0000001",
+            )
+            position_service.replace_positions_from_account(
+                [
+                    {
+                        "code": "003650",
+                        "name": "Michang Oil",
+                        "qty": 3,
+                        "sellable_qty": 3,
+                        "avg_price": 100_000.0,
+                        "entry_stage_confirmed": False,
+                        "entry_stage_confirmed_qty": 0,
+                        "entry_stage_order_no": "",
+                    }
+                ]
+            )
+            position = position_service.get_position("003650")
+            top_up = execution._existing_position_top_up_context(
+                position=position,
+                current_price=100_000.0,
+                minimum_order_notional=100_000.0,
+                now=now,
+            )
+
+        self.assertFalse(position["entry_stage_confirmed"])
+        self.assertEqual(position["entry_stage_confirmed_qty"], 0)
+        self.assertEqual(position["entry_stage_order_no"], "")
+        self.assertFalse(top_up["allowed"])
+
+    def test_sequential_follow_up_preserves_original_exit_context(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            execution = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=self._RecordingBroker(),
+            )
+            execution.start("paper")
+            candidate = self._fixed_capital_candidate()
+            now = datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0)
+            first = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+            self.assertTrue(first["ok"], first)
+            changed_candidate = replace(
+                candidate,
+                atr=9.0,
+                trade_setup="breakout",
+                stop_loss=90_000.0,
+                target_1=120_000.0,
+                target_2=130_000.0,
+            )
+
+            second = execution.evaluate_and_buy(
+                candidate=changed_candidate,
+                available_cash=14_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_500.0,
+                current_group_count=1,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+            position = position_service.get_position(candidate.code)
+            second_order = execution.order_store.list_all()[-1]
+
+        self.assertTrue(second["ok"], second)
+        self.assertEqual(position["entry_stage"], 2)
+        self.assertEqual(position["atr"], 2.0)
+        self.assertEqual(position["trade_setup"], "pullback")
+        self.assertEqual(position["stop_loss"], 96_000.0)
+        self.assertEqual(position["target_1"], 108_000.0)
+        self.assertEqual(position["target_2"], 112_000.0)
+        self.assertEqual(position["highest_price"], 100_000.0)
+        self.assertEqual(second_order["atr"], 2.0)
+        self.assertEqual(second_order["trade_setup"], "pullback")
+        self.assertEqual(second_order["stop_loss"], 96_000.0)
+        self.assertEqual(second_order["target_1"], 108_000.0)
+        self.assertEqual(second_order["target_2"], 112_000.0)
+        self.assertEqual(second_order["highest_price"], 100_000.0)
+
+    def test_reduced_second_stage_seals_the_recomputed_final_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            execution = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=self._RecordingBroker(),
+            )
+            execution.start("paper")
+            candidate = self._fixed_capital_candidate()
+            now = datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0)
+            first = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+            original_target = int(first["order_plan"]["entry_target_qty"])
+            remaining = original_target - int(first["qty"])
+            self.assertGreater(remaining, 1)
+
+            second = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=14_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=99_500.0,
+                current_group_count=1,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=90_000.0,
+                max_order_qty=1,
+            )
+            position = position_service.get_position(candidate.code)
+
+        self.assertTrue(second["ok"], second)
+        self.assertEqual(second["qty"], 1)
+        self.assertEqual(second["order_plan"]["entry_target_qty"], first["qty"] + 1)
+        self.assertLess(second["order_plan"]["entry_target_qty"], original_target)
+        self.assertEqual(position["qty"], second["order_plan"]["entry_target_qty"])
+        self.assertEqual(position["entry_stage"], 2)
+
+    def test_sequential_rest_orders_use_stable_stage_idempotency_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RestRecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("real")
+            candidate = self._fixed_capital_candidate()
+            now = datetime(2026, 8, 28, 10, 0, tzinfo=_KST)
+
+            first = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+            second = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=14_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=99_500.0,
+                current_group_count=1,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=now,
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=100_000.0,
+            )
+
+        self.assertTrue(first["ok"], first)
+        self.assertTrue(second["ok"], second)
+        self.assertEqual(
+            [row["idempotency_key"] for row in broker.buy_calls],
+            [
+                "sequential-buy-20260828-003650-stage-1",
+                "sequential-buy-20260828-003650-stage-2",
+            ],
+        )
+
+    def test_sequential_entry_does_not_weaken_minimum_order_notional(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            execution.start("paper")
+
+            result = execution.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=69.5,
+                snapshot_age_minutes=1.0,
+                now=datetime.now(_KST).replace(hour=10, minute=0, second=0, microsecond=0),
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=300_000.0,
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn("entry_stage", result["order_plan"])
+        self.assertGreaterEqual(result["qty"] * result["price"], 300_000.0)
+        self.assertEqual(broker.buy_calls[0]["qty"], result["qty"])
 
 
 if __name__ == "__main__":

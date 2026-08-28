@@ -2763,6 +2763,37 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         finally:
             service._engine_start_lock.release()
 
+    def test_sequential_candidate_scan_waits_for_any_working_buy(self) -> None:
+        self.assertTrue(
+            web_shell_service._has_working_buy_order(
+                [
+                    {
+                        "action": "BUY",
+                        "code": "005930",
+                        "fill_pending": True,
+                        "status": "SUBMITTED",
+                    }
+                ]
+            )
+        )
+        self.assertFalse(
+            web_shell_service._has_working_buy_order(
+                [
+                    {
+                        "action": "SELL",
+                        "code": "005930",
+                        "fill_pending": True,
+                        "status": "SUBMITTED",
+                    }
+                ]
+            )
+        )
+
+    def test_sequential_candidate_scan_stops_only_after_submit_or_fill(self) -> None:
+        self.assertTrue(web_shell_service._should_stop_buy_candidate_scan({"ok": True, "fill_pending": False}))
+        self.assertTrue(web_shell_service._should_stop_buy_candidate_scan({"ok": False, "fill_pending": True}))
+        self.assertFalse(web_shell_service._should_stop_buy_candidate_scan({"ok": False, "fill_pending": False}))
+
 
 if __name__ == "__main__":
     unittest.main()
