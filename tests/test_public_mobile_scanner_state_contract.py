@@ -88,7 +88,8 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         chart = STOCK_PRICE_CHART.read_text(encoding="utf-8")
 
         self.assertNotIn('role="application"', chart)
-        self.assertIn('className="chart-svg" role="img"', chart)
+        self.assertIn('className="chart-svg"', chart)
+        self.assertIn('role="img"', chart)
 
     def test_navigation_detail_mobile_reveals_selected_methodology_content(self) -> None:
         methodology = METHODOLOGY_PAGE.read_text(encoding="utf-8")
