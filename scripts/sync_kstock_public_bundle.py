@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -42,15 +43,22 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 def _download(base_url: str, public_path: str, timeout: int) -> bytes:
     url = urljoin(base_url.rstrip("/") + "/", public_path)
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "KSTOCK-local-bundle-sync/1"})
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            if response.status < 200 or response.status >= 300:
-                raise RuntimeError(f"HTTP {response.status}: {url}")
-            return response.read()
-    except HTTPError as exc:
-        raise RuntimeError(f"HTTP {exc.code}: {url}") from exc
-    except URLError as exc:
-        raise RuntimeError(f"download failed: {url}: {exc.reason}") from exc
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise RuntimeError(f"HTTP {response.status}: {url}")
+                return response.read()
+        except HTTPError as exc:
+            if not (500 <= exc.code < 600) or attempt == 2:
+                raise RuntimeError(f"HTTP {exc.code}: {url}") from exc
+        except (TimeoutError, URLError) as exc:
+            if attempt == 2:
+                reason = exc.reason if isinstance(exc, URLError) else str(exc)
+                raise RuntimeError(f"download failed after 3 attempts: {url}: {reason}") from exc
+        time.sleep(attempt + 1)
+
+    raise RuntimeError(f"download failed after 3 attempts: {url}")
 
 
 def _safe_relative(public_path: Any) -> Path:

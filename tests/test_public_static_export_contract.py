@@ -2849,3 +2849,37 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         assert (target / "manifest.json").read_bytes() == installed_manifest
     finally:
         module._download = original_download
+
+
+def test_local_bundle_download_retries_transient_timeout(monkeypatch) -> None:
+    sync_path = ROOT / "scripts" / "sync_kstock_public_bundle.py"
+    spec = importlib.util.spec_from_file_location("local_public_bundle_download_retry_test", sync_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    attempts = 0
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self) -> bytes:
+            return b"ok"
+
+    def flaky_urlopen(*_args, **_kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise TimeoutError("timed out")
+        return Response()
+
+    monkeypatch.setattr(module, "urlopen", flaky_urlopen)
+    monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+
+    assert module._download("https://bundle.test", "data/manifest.json", 10) == b"ok"
+    assert attempts == 3
