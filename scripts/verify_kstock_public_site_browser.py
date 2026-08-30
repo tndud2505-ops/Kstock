@@ -907,14 +907,13 @@ def verify_site(
             }
             page.get_by_role("button", name="기본값으로 초기화").click()
 
-            if profile == "ui-fast" or not simulation_ready:
-                _verify_ui_fast_surfaces(
-                    page=page,
-                    base_url=base_url,
-                    data_root=data_root,
-                    rows=rows,
-                    checks=checks,
-                )
+            _verify_ui_fast_surfaces(
+                page=page,
+                base_url=base_url,
+                data_root=data_root,
+                rows=rows,
+                checks=checks,
+            )
             _verify_central_anomaly_route_propagation(
                 page=page,
                 base_url=base_url,

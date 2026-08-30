@@ -39,6 +39,8 @@
 - Full-chart moving-average gaps retain signed percent units, and an observed
   anomaly fixture renders both executed short-sale quantity and current
   lending balance on desktop and 390px mobile without horizontal overflow.
+- Both `ui-fast` and sealed `full` browser profiles execute those full-chart
+  assertions; an HTTP-only route probe is not sufficient.
 - Console has no relevant errors.
 - Mobile viewport has no horizontal overflow.
 - Boundary validator passes.

@@ -74,7 +74,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn('[Alias("SkipBuild")]', harness)
         self.assertIn("UseSealedDist", harness)
         self.assertIn("kstock_sealed_dist_smoke_receipt.json", harness)
-        self.assertIn('"/stocks/$fixtureCode?view=chart"', harness)
+        self.assertIn('"/stocks/${fixtureCode}?view=chart"', harness)
         self.assertIn("stock_full_chart_metrics", browser)
 
     def test_dist_seal_detects_post_build_mutation(self) -> None:
