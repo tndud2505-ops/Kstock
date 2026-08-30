@@ -44,6 +44,30 @@ Core public pages should be treated as product surfaces, not operator tools:
   the KSTOCK score, penalty, recommendation, or execution logic.
 - Methodology/help: plain-language explanation of scores and fields.
 
+### Scanner filter vocabulary and input contract
+
+- Scanner labels describe the observed calculation, not a confirmed breakout or
+  future return. Keep the public names `최근 20일 고점 근처`, `단기 흐름 회복
+  후보`, `눌림목 후보`, `20·60일선 상승 흐름`, `방향성 혼조`, `이평선에서
+  멀어짐`, `최근 거래량 증가`, `최근 가격 변동폭 큼`, and `40일 박스 상단
+  근처` unless the underlying calculation changes.
+- Keep numeric entry available. The selected field owns its default comparison,
+  starting value, step, and visible unit: scores use `점`, distances/correlation/
+  adjustment/rebound/ATR use `%`, volume ratio uses `배`, and the 120-session
+  moving average uses `원`.
+- Correlation remains a `0..1` data and URL value but is entered and displayed as
+  a percentage. For example, user input `60%` is stored in the route as `0.6` and
+  shown in an applied condition as `60% 이상`.
+- `ma120` is the 120-session average closing price itself. Label it `120일
+  평균가격`; do not present it as distance from the moving average or as an
+  above/below signal without changing the data contract.
+- Render comparison operators as `이상`, `초과`, `이하`, and `미만` while
+  preserving the existing symbolic URL contract. Multiple applied numeric rules
+  are combined with AND semantics.
+- Hover/focus help on desktop explains meaning, calculation, starting value, and
+  interpretation limits in one or two sentences. It must not intercept the
+  field control on coarse-pointer/touch layouts.
+
 Canonical route rules:
 
 - `/` is the scanner canonical; `/scanner` permanently redirects to `/`.

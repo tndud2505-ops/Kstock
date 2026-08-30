@@ -34,6 +34,13 @@
 - Explicit route shells return `200`; aliases return `301`; unknown routes and
   stock codes return `404` under `wrangler pages dev`.
 - Scanner search has a clear next action.
+- Scanner filter names describe observed conditions rather than confirmed moves;
+  desktop hover/focus help explains each condition without blocking mobile
+  selection.
+- Numeric scanner fields retain entry, switch their visible `점`/`%`/`배`/`원`
+  unit with the selected field, and show Korean comparison words. Correlation
+  input `60%` must preserve the internal route value `0.6`, and `ma120` must be
+  described as the 120-session average price rather than a moving-average gap.
 - Long-term page is explicitly research-only.
 - Stock detail chart is readable on desktop and mobile.
 - Full-chart moving-average gaps retain signed percent units, and an observed

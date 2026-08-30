@@ -445,6 +445,43 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
 
+    def test_scanner_filter_vocabulary_and_numeric_input_contract(self) -> None:
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(
+            encoding="utf-8"
+        )
+        public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
+
+        for label in (
+            "최근 20일 고점 근처",
+            "단기 흐름 회복 후보",
+            "눌림목 후보",
+            "20·60일선 상승 흐름",
+            "방향성 혼조",
+            "이평선에서 멀어짐",
+            "최근 거래량 증가",
+            "최근 가격 변동폭 큼",
+            "40일 박스 상단 근처",
+        ):
+            self.assertIn(label, scanner_page + public_labels)
+
+        for token in (
+            'label: "120일 평균가격"',
+            'unit: "원"',
+            'value: "similarity"',
+            "inputScale: 100",
+            "numericRuleDisplayValue",
+            "numericRuleInternalValue",
+            "기준값 (${metricDraftConfig.unit})",
+            '">=": "이상"',
+            '">": "초과"',
+            '"<=": "이하"',
+            '"<": "미만"',
+            "touchEnabled={false}",
+        ):
+            self.assertIn(token, scanner_page)
+
+        self.assertNotIn('label: "120일선 거리"', scanner_page)
+
     def test_public_web_simulation_route_and_nav_contract(self) -> None:
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
