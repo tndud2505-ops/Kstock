@@ -207,11 +207,13 @@ export function StockPriceChart({
   activePeriod,
   onPeriodChange,
   availableWindows = DEFAULT_AVAILABLE_WINDOWS,
+  workspaceMode = false,
 }: {
   chart: PublicStockChart | null | undefined;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
+  workspaceMode?: boolean;
 }) {
   const candles = chart?.candles || [];
   const totalCandles = completeCandles(candles).length;
@@ -429,7 +431,7 @@ export function StockPriceChart({
   ];
 
   return (
-    <section className="chart-shell">
+    <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}`}>
       <div className="chart-toolbar">
         <div className="chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
@@ -549,7 +551,13 @@ export function StockPriceChart({
         ) : null}
 
         {chartView ? (
-          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="chart-svg" role="img" aria-label={`${chart?.code || "종목"} 캔들 차트`}>
+          <svg
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            preserveAspectRatio={workspaceMode ? "none" : undefined}
+            className="chart-svg"
+            role="img"
+            aria-label={`${chart?.code || "종목"} 캔들 차트`}
+          >
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
