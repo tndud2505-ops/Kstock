@@ -174,6 +174,35 @@ def _choose_chart_fixture(data_root: Path, rows: list[dict[str, Any]]) -> tuple[
     raise RuntimeError("no stock chart fixture contains both rising and falling candles")
 
 
+def _choose_full_chart_fixture(
+    data_root: Path,
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    anomaly = _load_object(data_root / "anomaly-summary.json")
+    risk_by_code = {
+        str(item.get("code") or ""): item
+        for item in anomaly.get("risk_pressure", [])
+        if isinstance(item, dict)
+    }
+    for row in rows:
+        code = str(row.get("code") or "").strip()
+        risk = risk_by_code.get(code)
+        detail_path = data_root / "stocks" / f"{code}.json"
+        chart_path = data_root / "stocks" / f"{code}-chart.json"
+        if not risk or not detail_path.is_file() or not chart_path.is_file():
+            continue
+        detail = _load_object(detail_path)
+        required = (
+            detail.get("gap20"),
+            detail.get("gap60"),
+            risk.get("short_trade_qty"),
+            risk.get("loan_balance"),
+        )
+        if all(_finite(value) is not None for value in required):
+            return detail, risk, anomaly
+    raise RuntimeError("no full-chart fixture has signed MA gaps and observed short/loan quantities")
+
+
 def _chart_date_label(value: Any) -> str:
     text = str(value or "")
     if re.fullmatch(r"\d{8}", text):
@@ -196,6 +225,21 @@ def _chart_signed_pct(close_value: Any, base_value: Any) -> str:
     value = ((close - base) / base) * 100
     prefix = "+" if value > 0 else ""
     return f"{prefix}{value:,.2f}%"
+
+
+def _display_signed_pct(value: Any) -> str:
+    numeric = _finite(value)
+    if numeric is None:
+        return "미관측"
+    prefix = "+" if numeric > 0 else ""
+    return f"{prefix}{numeric:,.2f}%"
+
+
+def _display_quantity(value: Any) -> str:
+    numeric = _finite(value)
+    if numeric is None:
+        return "미관측"
+    return f"{numeric:,.0f}주"
 
 
 def _score_component(row: dict[str, Any], key: str) -> float:
@@ -625,6 +669,61 @@ def _verify_ui_fast_surfaces(
         "mobile_falling_detail": mobile_falling_detail,
         "keyboard_enter_space": True,
         "drag_guard": True,
+    }
+
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    full_detail, full_risk, anomaly = _choose_full_chart_fixture(data_root, rows)
+    full_code = str(full_detail["code"])
+    full_chart_url = urljoin(
+        base_url.rstrip("/") + "/",
+        f"stocks/{full_code}?view=chart",
+    )
+    page.goto(full_chart_url, wait_until="domcontentloaded")
+    full_chart = page.locator(".stock-full-chart-view")
+    full_chart.wait_for(state="visible")
+    expected_full_chart_tokens = [
+        "20일선 대비",
+        _display_signed_pct(full_detail.get("gap20")),
+        "60일선 대비",
+        _display_signed_pct(full_detail.get("gap60")),
+        "당일 공매도 수량",
+        _display_quantity(full_risk.get("short_trade_qty")),
+        "현재 대차잔고",
+        _display_quantity(full_risk.get("loan_balance")),
+        "대차잔고는 공매도 대기 물량과 다릅니다.",
+    ]
+    page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(
+        state="visible"
+    )
+    full_chart_text = full_chart.inner_text()
+    missing_full_chart_tokens = [
+        token for token in expected_full_chart_tokens if token not in full_chart_text
+    ]
+    if missing_full_chart_tokens:
+        raise RuntimeError(
+            "full chart is missing signed units or observed quantities: "
+            f"{missing_full_chart_tokens}"
+        )
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload(wait_until="domcontentloaded")
+    page.locator(".stock-full-chart-view").wait_for(state="visible")
+    page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(
+        state="visible"
+    )
+    full_chart_mobile_overflow = page.evaluate(
+        "() => document.documentElement.scrollWidth > window.innerWidth"
+    )
+    if full_chart_mobile_overflow:
+        raise RuntimeError("full chart creates page-level horizontal overflow at 390px")
+    checks["stock_full_chart_metrics"] = {
+        "code": full_code,
+        "as_of_date": (anomaly.get("snapshot") or {}).get("as_of_date"),
+        "gap20": _display_signed_pct(full_detail.get("gap20")),
+        "gap60": _display_signed_pct(full_detail.get("gap60")),
+        "short_trade_qty": _display_quantity(full_risk.get("short_trade_qty")),
+        "loan_balance": _display_quantity(full_risk.get("loan_balance")),
+        "desktop_and_mobile": True,
+        "mobile_overflow": False,
     }
 
     page.set_viewport_size({"width": 1440, "height": 1000})

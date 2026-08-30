@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
 import { PageMeta } from "../../app/PageMeta";
+import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 
@@ -12,6 +13,7 @@ export function StockDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [period, setPeriod] = useState(120);
+  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
@@ -22,9 +24,13 @@ export function StockDetailPage() {
     queryFn: () => fetchStockChart(code, period),
     enabled: Boolean(code),
   });
+  const anomalyQuery = useQuery({
+    queryKey: ["public", "anomaly", "summary"],
+    queryFn: fetchAnomalySummary,
+    enabled: Boolean(code) && isFullChart,
+  });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
-  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
   const routeState = location.state as { from?: unknown } | null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
@@ -117,6 +123,7 @@ export function StockDetailPage() {
           detailData={detailQuery.data}
           detailError={detailQuery.isError}
           chart={chartQuery.data}
+          anomalySummary={anomalyQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
           onExit={exitFullChart}

@@ -318,9 +318,16 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "현재 비교 점수",
             "객관 지표",
             "공매도·대차 관측",
+            "20일선 대비",
+            "60일선 대비",
+            "당일 공매도 수량",
+            "현재 대차잔고",
+            "대차잔고는 공매도 대기 물량과 다릅니다.",
+            "displaySignedPercent",
             "workspaceMode",
         ):
             self.assertIn(token, full_chart)
+        self.assertIn("fetchAnomalySummary", stock_detail_page)
         for forbidden in ("실시간", "분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)

@@ -36,6 +36,9 @@
 - Scanner search has a clear next action.
 - Long-term page is explicitly research-only.
 - Stock detail chart is readable on desktop and mobile.
+- Full-chart moving-average gaps retain signed percent units, and an observed
+  anomaly fixture renders both executed short-sale quantity and current
+  lending balance on desktop and 390px mobile without horizontal overflow.
 - Console has no relevant errors.
 - Mobile viewport has no horizontal overflow.
 - Boundary validator passes.

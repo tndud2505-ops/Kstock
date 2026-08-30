@@ -32,6 +32,16 @@ Core public pages should be treated as product surfaces, not operator tools:
   chart workspace. This mode reuses the existing detail and daily-chart
   payloads, keeps the standard detail as the default, and must not imply
   realtime, intraday-bar, order, broker, or execution capability.
+- The full-chart `gap20` and `gap60` values are signed percentages calculated
+  as `(current price / moving average - 1) * 100`. Render them as
+  `20일선 대비 +2.67%` and `60일선 대비 -1.25%`; never omit the sign meaning
+  or percent unit.
+- Full-chart short-sale and lending quantities come from the same validated
+  `/api/anomaly/summary` snapshot already used by `/anomaly`. Render executed
+  short-sale quantity and current lending balance in shares, keep missing
+  observations as unavailable rather than zero, and state that lending balance
+  is not the same as short-sale waiting volume. This display does not change
+  the KSTOCK score, penalty, recommendation, or execution logic.
 - Methodology/help: plain-language explanation of scores and fields.
 
 Canonical route rules:

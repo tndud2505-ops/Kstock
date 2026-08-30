@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
+import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDetail } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
@@ -14,6 +15,18 @@ function numberValue(value: unknown) {
 function displayNumber(value: unknown, digits = 1, suffix = "") {
   const numeric = numberValue(value);
   return numeric === null ? "미관측" : `${formatNumber(numeric, digits)}${suffix}`;
+}
+
+function displaySignedPercent(value: unknown, digits = 2) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "미관측";
+  const sign = numeric > 0 ? "+" : "";
+  return `${sign}${formatNumber(numeric, digits)}%`;
+}
+
+function displayQuantity(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatInteger(numeric)}주`;
 }
 
 function displayPrice(value: unknown) {
@@ -95,6 +108,7 @@ export function PublicStockFullChartView({
   detailData,
   detailError,
   chart,
+  anomalySummary,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -103,6 +117,7 @@ export function PublicStockFullChartView({
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  anomalySummary: PublicAnomalySummary | null | undefined;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -118,6 +133,14 @@ export function PublicStockFullChartView({
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
+  const riskRow = (anomalySummary?.risk_pressure || []).find((row) => row.code === code);
+  const shortRow = (anomalySummary?.short_pressure || []).find((row) => row.code === code);
+  const loanRow = (anomalySummary?.loan_pressure || []).find((row) => row.code === code);
+  const shortTradeRatio = shortRow?.short_trade_ratio ?? riskRow?.short_trade_ratio ?? detail?.short_trade_ratio;
+  const shortTradeQuantity = shortRow?.short_trade_qty ?? riskRow?.short_trade_qty;
+  const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
+  const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance;
+  const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -212,8 +235,8 @@ export function PublicStockFullChartView({
             <RailRows
               rows={[
                 { label: "유형", value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "미분류" },
-                { label: "20일선 거리", value: displayNumber(detail?.gap20, 2) },
-                { label: "60일선 거리", value: displayNumber(detail?.gap60, 2) },
+                { label: "20일선 대비", value: displaySignedPercent(detail?.gap20) },
+                { label: "60일선 대비", value: displaySignedPercent(detail?.gap60) },
                 { label: "ATR14", value: atr === null ? "정의 미확인" : `${formatNumber(atr, 2)}%`, muted: atr === null },
                 { label: "거래량 비율", value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
               ]}
@@ -247,16 +270,18 @@ export function PublicStockFullChartView({
                 <span>RISK</span>
                 <h2>공매도·대차 관측</h2>
               </div>
-              <span>{detail?.anomaly_as_of_date || "기준일 없음"}</span>
+              <span>{anomalyAsOfDate || "기준일 없음"}</span>
             </div>
             <RailRows
               rows={[
-                { label: "당일 공매도 비중", value: displayNumber(detail?.short_trade_ratio, 2, "%"), muted: numberValue(detail?.short_trade_ratio) === null },
-                { label: "대차잔고 5일 변화", value: displayNumber(detail?.loan_change_5d_pct, 2, "%"), muted: numberValue(detail?.loan_change_5d_pct) === null },
+                { label: "당일 공매도 비중", value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
+                { label: "당일 공매도 수량", value: displayQuantity(shortTradeQuantity), muted: numberValue(shortTradeQuantity) === null },
+                { label: "대차잔고 5일 변화", value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
+                { label: "현재 대차잔고", value: displayQuantity(loanBalance), muted: numberValue(loanBalance) === null },
                 { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
               ]}
             />
-            <p className="stock-full-chart-footnote">미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.</p>
+            <p className="stock-full-chart-footnote">대차잔고는 공매도 대기 물량과 다릅니다. 미관측 값은 0으로 바꾸지 않습니다.</p>
           </section>
         </aside>
       </div>
