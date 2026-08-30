@@ -5,6 +5,7 @@ import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
+import { PublicStockFullChartView } from "./PublicStockFullChartView";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -23,22 +24,38 @@ export function StockDetailPage() {
   });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
   const routeState = location.state as { from?: unknown } | null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
   const returnAction = (
-    <Link
-      className="table-action-link"
-      to={returnTo}
-      onClick={(event) => {
-        if (!hasReturnLocation) return;
-        event.preventDefault();
-        navigate(-1);
-      }}
-    >
-      목록으로
-    </Link>
+    <div className="stock-detail-actions">
+      <Link
+        className="table-action-link stock-detail-chart-action"
+        to={{ pathname: location.pathname, search: "?view=chart" }}
+        state={location.state}
+      >
+        풀차트 분석
+      </Link>
+      <Link
+        className="table-action-link"
+        to={returnTo}
+        onClick={(event) => {
+          if (!hasReturnLocation) return;
+          event.preventDefault();
+          navigate(-1);
+        }}
+      >
+        목록으로
+      </Link>
+    </div>
   );
+
+  const exitFullChart = () => {
+    const search = new URLSearchParams(location.search);
+    search.delete("view");
+    navigate({ pathname: location.pathname, search: search.toString() ? `?${search.toString()}` : "" }, { replace: true, state: location.state });
+  };
 
   if (!code) {
     return (
@@ -81,6 +98,28 @@ export function StockDetailPage() {
           onPeriodChange={setPeriod}
           publicControls
           actions={returnAction}
+        />
+      </>
+    );
+  }
+
+  if (isFullChart) {
+    return (
+      <>
+        <PageMeta
+          title={`${detail?.name || code} (${code}) 풀차트 | K Stock`}
+          description={`${detail?.name || code}(${code})의 장 마감 일봉과 KSTOCK 비교점수, 객관 지표를 한 화면에서 확인합니다.`}
+          canonicalPath={`/stocks/${code}`}
+          robots="noindex,follow"
+        />
+        <PublicStockFullChartView
+          code={code}
+          detailData={detailQuery.data}
+          detailError={detailQuery.isError}
+          chart={chartQuery.data}
+          activePeriod={period}
+          onPeriodChange={setPeriod}
+          onExit={exitFullChart}
         />
       </>
     );

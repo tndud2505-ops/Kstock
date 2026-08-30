@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-25
+Last updated: 2026-08-30
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-30](2026-08-30.md): Added an isolated KSTOCK full-chart mode at
+  `/stocks/:code?view=chart` using the existing completed daily-bar and stock
+  detail payloads. The standard detail screen and score calculation remain
+  unchanged; realtime, intraday bars, broker, orders, risk, and autotrade were
+  not added. Desktop/mobile rendering and focused public UI contracts passed;
+  the sealed site harness remained blocked by the existing stale static scan.
 
 - [2026-08-25](2026-08-25.md): Added KSTOCK sitemap discovery, WebSite
   structured data, unique route/industry metadata, Open Graph synchronization,
