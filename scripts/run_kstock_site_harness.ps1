@@ -222,14 +222,13 @@ if (-not (Test-KStockPreview -Url $previewUrl)) {
     throw "KSTOCK preview identity check failed: $previewUrl"
 }
 
-if ($UseSealedDist.IsPresent) {
-    & $pythonPath $previewMarkerVerifyScript `
-        --base-url $previewUrl `
-        --receipt $releaseReceiptPath
-    $previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-    if ($previewMarkerExitCode -ne 0) {
-        throw "KSTOCK served preview does not match the sealed dist. exit_code=$previewMarkerExitCode"
-    }
+& $pythonPath $previewMarkerVerifyScript `
+    --base-url $previewUrl `
+    --receipt $releaseReceiptPath
+$previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($previewMarkerExitCode -ne 0) {
+    $previewReuseDetail = if ($reusedPreview) { " A stale preview already owns port $Port; stop it or choose another port." } else { "" }
+    throw "KSTOCK served preview does not match the current sealed build. exit_code=$previewMarkerExitCode$previewReuseDetail"
 }
 
 $reviewUrl = "$previewUrl$Route"

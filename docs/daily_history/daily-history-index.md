@@ -1,10 +1,18 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-30
+Last updated: 2026-08-31
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-08-31](2026-08-31.md): Replaced the public RS route with the
+  read-only `industry_lead_lag_v1` leader/follower analysis, integrated the RS
+  work on one latest-main branch, and changed the browser harness so missing or
+  mismatched analysis can only show the new unavailable state rather than the
+  legacy gap/same-day-correlation UI. The sealed replay improved one of three
+  folds, so server recommendation, autotrade, orders, risk, and deployment
+  promotion remain unchanged.
 
 - [2026-08-30](2026-08-30.md): Added an isolated KSTOCK full-chart mode at
   `/stocks/:code?view=chart` using the existing completed daily-bar and stock

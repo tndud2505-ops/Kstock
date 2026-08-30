@@ -18,7 +18,6 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -35,7 +34,9 @@ from scripts.public_partial_release_policy import (
 
 
 CODE_RE = re.compile(r"^[0-9]{6}$")
-KST = ZoneInfo("Asia/Seoul")
+# Korea Standard Time has no daylight-saving transition.  A fixed offset keeps
+# the public-data harness independent of an optional system/Python tz database.
+KST = timezone(timedelta(hours=9), name="KST")
 ANOMALY_PRODUCTION_CALCULATION_VERSION = "kiwoom-rest-anomaly-v2"
 ANOMALY_PRODUCTION_RISK_POLICY_VERSION = "short-loan-composite-risk-v2"
 ANOMALY_LEGACY_CALCULATION_VERSION = "kiwoom-rest-anomaly-v1"
@@ -1487,6 +1488,53 @@ def _validate_longterm(
     return warnings
 
 
+def _validate_rs_lead_lag_artifacts(data_root: Path, scan: dict[str, Any]) -> dict[str, Any]:
+    manifest_path = data_root / "rs-analysis.json"
+    if not manifest_path.is_file():
+        return {"status": "not_published", "industry_count": 0, "artifact_paths": []}
+
+    payload = _load_json(manifest_path)
+    if not isinstance(payload, dict):
+        raise QualityError("rs-analysis.json must be an object")
+    if payload.get("analysis_model_version") != "industry_lead_lag_v1":
+        raise QualityError("RS lead-lag analysis model is unsupported")
+    if payload.get("status") != "ready":
+        raise QualityError("RS lead-lag analysis is not ready")
+
+    scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
+    expected_fingerprint = str(
+        scan_meta.get("membership_fingerprint")
+        or scan_meta.get("universe_fingerprint")
+        or ""
+    )
+    if expected_fingerprint and payload.get("universe_fingerprint") != expected_fingerprint:
+        raise QualityError("RS lead-lag universe fingerprint differs from the scanner")
+
+    industries = payload.get("industries")
+    if not isinstance(industries, list) or not industries:
+        raise QualityError("RS lead-lag industry inventory is empty")
+    observed_keys: set[str] = set()
+    for industry in industries:
+        industry_key = str(industry.get("industry_key") or "") if isinstance(industry, dict) else ""
+        if re.fullmatch(r"[a-z0-9_]+", industry_key) is None or industry_key in observed_keys:
+            raise QualityError("RS lead-lag industry key is invalid or duplicated")
+        observed_keys.add(industry_key)
+        detail = _load_json(data_root / "rs-analysis" / f"{industry_key}.json")
+        if not isinstance(detail, dict) or detail.get("industry_key") != industry_key:
+            raise QualityError(f"RS lead-lag detail is invalid: {industry_key}")
+        for field in ("analysis_model_version", "formula_fingerprint", "universe_fingerprint", "as_of_date"):
+            if detail.get(field) != payload.get(field):
+                raise QualityError(f"RS lead-lag detail identity differs: {industry_key}.{field}")
+    return {
+        "status": "ready",
+        "industry_count": len(observed_keys),
+        "artifact_paths": [
+            "data/rs-analysis.json",
+            *(f"data/rs-analysis/{industry_key}.json" for industry_key in sorted(observed_keys)),
+        ],
+    }
+
+
 def validate_public_data(
     data_root: Path,
     *,
@@ -1535,6 +1583,7 @@ def validate_public_data(
     scan_by_code = {str(row.get("code")): row for row in scan["rows"]}
     quality_issues: list[dict[str, Any]] = []
     quality_warnings: list[dict[str, Any]] = []
+    rs_lead_lag = _validate_rs_lead_lag_artifacts(data_root, scan)
     quarantined_stocks: list[dict[str, str]] = []
     accepted_codes: list[str] = []
     for code in declared_codes:
@@ -1721,6 +1770,7 @@ def validate_public_data(
             "data/longterm-theme-map.json",
             "data/longterm-evidence.json",
             *(feature_objects or ({str(manifest["simulation_replay"].get("path") or "")} if isinstance(manifest.get("simulation_replay"), dict) else set())),
+            *rs_lead_lag["artifact_paths"],
         }
         missing_hashed_artifacts = expected_hashed_artifacts - set(artifact_hashes)
         if hash_contract_present and missing_hashed_artifacts:
@@ -1993,6 +2043,7 @@ def validate_public_data(
         "anomaly_checked": True,
         "longterm_checked": True,
         "simulation_delivery": simulation_delivery,
+        "rs_lead_lag": rs_lead_lag,
         "candidate_weight_policy": {
             "window": candidate_weight_policy["window"],
             "policy_id": candidate_weight_policy["policy_id"],

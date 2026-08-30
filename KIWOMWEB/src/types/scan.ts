@@ -107,6 +107,8 @@ export type SnapshotMeta = {
   snapshot_is_stale?: boolean;
   snapshot_stale_delta_minutes?: number | null;
   snapshot_stale_guard_active?: boolean;
+  membership_fingerprint?: string | null;
+  universe_fingerprint?: string | null;
   weights?: {
     rs: number;
     pattern: number;

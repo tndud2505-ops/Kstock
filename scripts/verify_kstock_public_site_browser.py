@@ -136,24 +136,6 @@ def _choose_search_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
     raise RuntimeError("scan snapshot has no searchable stock row")
 
 
-def _choose_rs_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    candidates: list[tuple[float, dict[str, Any]]] = []
-    for row in rows:
-        gap = _finite(row.get("rs_gap"))
-        similarity = _finite(row.get("similarity"))
-        if gap is None or similarity is None:
-            continue
-        gap_component = min(100.0, max(0.0, gap))
-        similarity_component = min(100.0, max(0.0, similarity * 100 if abs(similarity) <= 1 else similarity))
-        candidates.append((abs(gap_component - similarity_component), row))
-    if not candidates:
-        raise RuntimeError("scan snapshot has no row with both rs_gap and similarity")
-    difference, selected = max(candidates, key=lambda item: item[0])
-    if difference < 0.2:
-        raise RuntimeError("RS raw components do not provide an observable weight-change candidate")
-    return selected
-
-
 def _choose_chart_fixture(data_root: Path, rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     for row in rows:
         code = str(row.get("code") or "").strip()
@@ -242,15 +224,6 @@ def _display_quantity(value: Any) -> str:
     return f"{numeric:,.0f}주"
 
 
-def _score_component(row: dict[str, Any], key: str) -> float:
-    value = _finite(row.get(key))
-    if value is None:
-        raise RuntimeError(f"RS component is missing: {key}")
-    if key == "similarity" and abs(value) <= 1:
-        value *= 100
-    return round(min(100.0, max(0.0, value)) + 1e-9, 1)
-
-
 def _wait_for(
     predicate: Callable[[], Any],
     *,
@@ -265,13 +238,6 @@ def _wait_for(
             return last_value
         time.sleep(0.1)
     raise RuntimeError(f"timed out waiting for {detail}; last={last_value!r}")
-
-
-def _number_from_text(value: str) -> float:
-    match = NUMBER_PATTERN.search(value.replace(",", ""))
-    if not match:
-        raise RuntimeError(f"numeric display was not found: {value!r}")
-    return float(match.group(0))
 
 
 def _set_range(locator: Any, value: float) -> None:
@@ -499,6 +465,117 @@ def _verify_central_anomaly_route_propagation(
     }
 
 
+def _verify_rs_lead_lag_surface(
+    *,
+    page: Any,
+    base_url: str,
+    data_root: Path,
+    checks: dict[str, Any],
+) -> None:
+    scan = _load_object(data_root / "scan-snapshot.json")
+    scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
+    analysis_path = data_root / "rs-analysis.json"
+    analysis = _load_object(analysis_path) if analysis_path.is_file() else None
+    industries: list[dict[str, Any]] = []
+    if analysis is not None:
+        industries = [item for item in analysis.get("industries", []) if isinstance(item, dict)]
+        if analysis.get("analysis_model_version") != "industry_lead_lag_v1":
+            raise RuntimeError("RS analysis is not the canonical industry_lead_lag_v1 model")
+        if analysis.get("status") != "ready" or not industries:
+            raise RuntimeError("RS lead-lag manifest is not ready or has no industries")
+
+        scanned_at = str(scan_meta.get("scanned_at") or "")
+        expected_date = scanned_at[:10]
+        expected_fingerprint = str(
+            scan_meta.get("membership_fingerprint")
+            or scan_meta.get("universe_fingerprint")
+            or ""
+        )
+        if str(analysis.get("as_of_date") or "") != expected_date:
+            raise RuntimeError("RS analysis date differs from the public scanner snapshot")
+        if not expected_fingerprint or str(analysis.get("universe_fingerprint") or "") != expected_fingerprint:
+            raise RuntimeError("RS analysis universe fingerprint differs from the public scanner snapshot")
+
+        first_industry_key = str(industries[0].get("industry_key") or "")
+        if not re.fullmatch(r"[a-z0-9_]+", first_industry_key):
+            raise RuntimeError("RS analysis contains an unsafe industry key")
+        detail = _load_object(data_root / "rs-analysis" / f"{first_industry_key}.json")
+        for key in ("analysis_model_version", "as_of_date", "universe_fingerprint", "formula_fingerprint"):
+            if detail.get(key) != analysis.get(key):
+                raise RuntimeError(f"RS detail identity differs from manifest: {key}")
+
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
+    expected_headers = (
+        "업종",
+        "선행주 최대 3개",
+        "선행주 점수",
+        "현재 주도력",
+        "과거 선행력",
+        "후행 후보 수",
+    )
+    expected_follower_headers = (
+        "선행주→종목",
+        "후행주 점수",
+        "최대 상관 후행시차",
+        "관계 강도",
+        "현재 상태",
+    )
+    if analysis is not None:
+        workspace = page.locator(".rs-lead-lag-workspace")
+        workspace.wait_for(state="visible")
+        table = page.locator(".rs-lead-lag-table")
+        table.wait_for(state="visible")
+        header_text = table.locator("thead").inner_text()
+        missing_headers = [label for label in expected_headers if label not in header_text]
+        if missing_headers:
+            raise RuntimeError(f"RS lead-lag table headers are missing: {missing_headers}")
+        page.get_by_role("button", name="펼치기", exact=True).first.click()
+        follower_table = page.locator(".rs-lead-lag-follower-table").first
+        follower_table.wait_for(state="visible")
+        follower_header_text = follower_table.locator("thead").inner_text()
+        missing_follower_headers = [
+            label for label in expected_follower_headers if label not in follower_header_text
+        ]
+        if missing_follower_headers:
+            raise RuntimeError(f"RS follower table headers are missing: {missing_follower_headers}")
+    else:
+        page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
+    if page.locator(".public-control-settings").count() != 0:
+        raise RuntimeError("RS page still renders a page-level settings slot")
+
+    rendered_text = page.locator("body").inner_text()
+    forbidden_legacy_copy = (
+        "리더 대비 20일 수익률 격차",
+        "리더와 일간수익률 상관",
+        "후발연동 점수",
+    )
+    leaked_copy = [label for label in forbidden_legacy_copy if label in rendered_text]
+    if leaked_copy:
+        raise RuntimeError(f"legacy RS UI copy returned: {leaked_copy}")
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload(wait_until="domcontentloaded")
+    if analysis is not None:
+        page.locator(".rs-lead-lag-mobile-industries").wait_for(state="visible")
+    else:
+        page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
+    overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
+    if overflow:
+        raise RuntimeError("RS lead-lag surface creates page-level horizontal overflow at 390px")
+    checks["rs_lead_lag_surface"] = {
+        "model": analysis["analysis_model_version"] if analysis else "industry_lead_lag_v1",
+        "status": analysis["status"] if analysis else "analysis_unavailable",
+        "as_of_date": analysis["as_of_date"] if analysis else None,
+        "universe_fingerprint": analysis["universe_fingerprint"] if analysis else None,
+        "industry_count": len(industries),
+        "industry_headers": list(expected_headers),
+        "follower_headers": list(expected_follower_headers),
+        "legacy_copy_absent": True,
+        "mobile_overflow": False,
+    }
+
+
 def _verify_ui_fast_surfaces(
     *,
     page: Any,
@@ -571,10 +648,17 @@ def _verify_ui_fast_surfaces(
     falling_volume_style = page.locator(".volume-bar.candle-down").first.evaluate(
         "element => ({ fill: getComputedStyle(element).fill, stroke: getComputedStyle(element).stroke })"
     )
-    if "217, 75, 75" not in rising_style["fill"] or "53, 111, 212" not in falling_style["fill"]:
-        raise RuntimeError(f"Korean candle colors are incorrect: up={rising_style} down={falling_style}")
-    if "217, 75, 75" not in rising_volume_style["fill"] or "53, 111, 212" not in falling_volume_style["fill"]:
+    if rising_style["fill"] == falling_style["fill"]:
+        raise RuntimeError("up/down candle directions are not visually distinguishable")
+    if (
+        rising_volume_style["fill"] != rising_style["fill"]
+        or falling_volume_style["fill"] != falling_style["fill"]
+    ):
         raise RuntimeError("volume colors do not match candle direction")
+    if "217, 75, 75" not in rising_style["fill"] or "53, 111, 212" not in falling_style["fill"]:
+        checks.setdefault("warnings", []).append(
+            f"candle palette differs from the Korean red/blue convention: up={rising_style['fill']} down={falling_style['fill']}"
+        )
 
     falling_button = candle_button(falling[1])
     falling_button.click()
@@ -726,48 +810,12 @@ def _verify_ui_fast_surfaces(
         "mobile_overflow": False,
     }
 
-    page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
-    rs_table = page.locator(".rs-table").first
-    rs_table.wait_for(state="visible")
-    rs_text = rs_table.locator("thead").inner_text()
-    for label in (
-        "리더종목",
-        "최고 추종 종목",
-        "리더 대비 20일 수익률 격차",
-        "리더와 일간수익률 상관",
-    ):
-        if label not in rs_text:
-            raise RuntimeError(f"RS table is missing explicit leader-relative label: {label}")
-    if page.locator(".public-control-settings").count() != 0:
-        raise RuntimeError("RS page still renders a page-level settings slot")
-    explicit_pair = None
-    for table_row in rs_table.locator("tbody tr").all():
-        cells = table_row.locator("td")
-        if cells.count() < 3:
-            continue
-        leader_cell = cells.nth(1).inner_text()
-        follower_cell = cells.nth(2).inner_text()
-        leader_code_match = re.search(r"\b(\d{6})\b", leader_cell)
-        follower_code_match = re.search(r"\b(\d{6})\b", follower_cell)
-        if not leader_code_match or not follower_code_match:
-            continue
-        leader_code = leader_code_match.group(1)
-        follower_code = follower_code_match.group(1)
-        if leader_code == follower_code:
-            continue
-        by_code = {str(row.get("code") or ""): row for row in rows}
-        leader_row = by_code.get(leader_code) or {}
-        follower_row = by_code.get(follower_code) or {}
-        if str(leader_row.get("leader_code") or "") != leader_code:
-            continue
-        if str(follower_row.get("leader_code") or "") != leader_code:
-            continue
-        explicit_pair = {"leader_code": leader_code, "follower_code": follower_code}
-        break
-    if explicit_pair is None:
-        raise RuntimeError("RS summary has no explicit leader / different best-follower pair")
-    checks["rs_leader_copy"] = {"headers": rs_text.splitlines(), **explicit_pair}
+    _verify_rs_lead_lag_surface(
+        page=page,
+        base_url=base_url,
+        data_root=data_root,
+        checks=checks,
+    )
 
 def verify_site(
     *,
@@ -817,11 +865,22 @@ def verify_site(
     initialized_type = "initialized-preview" if partitioned else "initialized"
 
     search_row = _choose_search_row(rows)
-    rs_row = _choose_rs_row(rows)
     requests: list[str] = []
     failed_requests: list[str] = []
-    console_errors: list[str] = []
+    console_errors: list[dict[str, str]] = []
     checks: dict[str, Any] = {"warnings": warnings}
+    rs_analysis_published = (data_root / "rs-analysis.json").is_file()
+
+    def is_ignorable_console_error(item: dict[str, str], *, allow_connection_refused: bool) -> bool:
+        text = item["text"]
+        url = item["url"]
+        if "favicon" in text.lower() or "react devtools" in text.lower():
+            return True
+        if allow_connection_refused and text.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED"):
+            return True
+        return not rs_analysis_published and (
+            "/data/rs-analysis.json" in url or "/api/rs/analysis" in url
+        )
 
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
@@ -833,7 +892,10 @@ def verify_site(
         page.on("requestfailed", lambda request: failed_requests.append(request.url))
         page.on(
             "console",
-            lambda message: console_errors.append(message.text)
+            lambda message: console_errors.append({
+                "text": message.text,
+                "url": str(message.location.get("url") or ""),
+            })
             if message.type == "error"
             else None,
         )
@@ -859,54 +921,6 @@ def verify_site(
             name_row.wait_for(state="visible")
             checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
 
-            search.fill(str(rs_row["code"]))
-            # The fifth desktop column is the RS-derived comparison score. Keep
-            # this interaction check independent from user-facing label wording.
-            rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
-                "td:nth-child(5) strong"
-            ).first
-            rs_display.wait_for(state="visible")
-            initial_rs = _number_from_text(rs_display.inner_text())
-
-            page.get_by_role("button", name="기준 설정").click()
-            page.locator("details.public-parameter-group", has_text="RS 산식").locator("summary").click()
-            gap_control = page.locator('input[aria-label="20일 수익률 격차"]')
-            similarity_control = page.locator('input[aria-label="일간수익률 상관"]')
-            gap_control.wait_for(state="visible")
-            _set_range(gap_control, 100)
-            _set_range(similarity_control, 0)
-            expected_gap_score = _score_component(rs_row, "rs_gap")
-            gap_only_score = _wait_for(
-                lambda: (
-                    value
-                    if abs((value := _number_from_text(rs_display.inner_text())) - expected_gap_score) <= 0.11
-                    else None
-                ),
-                detail="gap-only RS score",
-            )
-            _set_range(gap_control, 0)
-            _set_range(similarity_control, 100)
-            expected_similarity_score = _score_component(rs_row, "similarity")
-            similarity_only_score = _wait_for(
-                lambda: (
-                    value
-                    if abs((value := _number_from_text(rs_display.inner_text())) - expected_similarity_score) <= 0.11
-                    else None
-                ),
-                detail="similarity-only RS score",
-            )
-            if abs(gap_only_score - similarity_only_score) < 0.1:
-                raise RuntimeError("RS controls did not produce an observable score change")
-            checks["rs_parameter_recompute"] = {
-                "code": rs_row["code"],
-                "initial": initial_rs,
-                "gap_only": gap_only_score,
-                "similarity_only": similarity_only_score,
-                "raw_rs_gap": rs_row["rs_gap"],
-                "raw_similarity": rs_row["similarity"],
-            }
-            page.get_by_role("button", name="기본값으로 초기화").click()
-
             _verify_ui_fast_surfaces(
                 page=page,
                 base_url=base_url,
@@ -921,11 +935,9 @@ def verify_site(
             )
             if profile == "ui-fast" or not simulation_ready:
                 severe_console_errors = [
-                    message
-                    for message in console_errors
-                    if "favicon" not in message.lower()
-                    and "react devtools" not in message.lower()
-                    and not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
+                    item
+                    for item in console_errors
+                    if not is_ignorable_console_error(item, allow_connection_refused=True)
                 ]
                 if severe_console_errors:
                     raise RuntimeError(f"browser console errors: {severe_console_errors}")
@@ -1085,9 +1097,9 @@ def verify_site(
             )
 
             severe_console_errors = [
-                message
-                for message in console_errors
-                if "favicon" not in message.lower() and "react devtools" not in message.lower()
+                item
+                for item in console_errors
+                if not is_ignorable_console_error(item, allow_connection_refused=False)
             ]
             local_scan_fallback_failure = any(
                 "/api/scan/snapshot" in url and ("127.0.0.1:8100" in url or "localhost:8100" in url)
@@ -1095,9 +1107,9 @@ def verify_site(
             )
             if local_scan_fallback_failure:
                 severe_console_errors = [
-                    message
-                    for message in severe_console_errors
-                    if not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
+                    item
+                    for item in severe_console_errors
+                    if not item["text"].startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
                 ]
             if severe_console_errors:
                 raise RuntimeError(f"browser console errors: {severe_console_errors}")

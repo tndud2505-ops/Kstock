@@ -1658,6 +1658,50 @@ def export_bundle(
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
+        rs_manifest: dict[str, Any] | None = None
+        rs_detail_paths: list[tuple[str, Path]] = []
+        try:
+            candidate_manifest = _fetch_json(api_base, "/api/rs/analysis", timeout)
+            industries = candidate_manifest.get("industries") if isinstance(candidate_manifest, dict) else None
+            if not isinstance(industries, list):
+                raise RuntimeError("RS lead-lag manifest has no industries list")
+            if candidate_manifest.get("analysis_model_version") != "industry_lead_lag_v1":
+                raise RuntimeError("RS lead-lag manifest model is unsupported")
+            for industry in industries:
+                industry_key = str(industry.get("industry_key") or "") if isinstance(industry, dict) else ""
+                if re.fullmatch(r"[a-z0-9_]+", industry_key) is None:
+                    raise RuntimeError("RS lead-lag manifest contains an invalid industry key")
+                detail_endpoint = f"/api/rs/analysis/{industry_key}"
+                detail_payload = _fetch_json(api_base, detail_endpoint, timeout)
+                if not isinstance(detail_payload, dict) or detail_payload.get("industry_key") != industry_key:
+                    raise RuntimeError("RS lead-lag industry detail contract is invalid")
+                detail_path = staging / "rs-analysis" / f"{industry_key}.json"
+                _json_write(detail_path, detail_payload)
+                rs_detail_paths.append((industry_key, detail_path))
+            rs_manifest = candidate_manifest
+        except Exception:
+            rs_manifest = None
+            rs_detail_paths = []
+            shutil.rmtree(staging / "rs-analysis", ignore_errors=True)
+        if rs_manifest is not None:
+            rs_manifest_path = staging / "rs-analysis.json"
+            _json_write(rs_manifest_path, rs_manifest)
+            exported.append(
+                {
+                    "path": "/api/rs/analysis",
+                    "output": "data/rs-analysis.json",
+                    "bytes": rs_manifest_path.stat().st_size,
+                }
+            )
+            for industry_key, detail_path in rs_detail_paths:
+                exported.append(
+                    {
+                        "path": f"/api/rs/analysis/{industry_key}",
+                        "output": f"data/rs-analysis/{industry_key}.json",
+                        "bytes": detail_path.stat().st_size,
+                    }
+                )
+
         simulation_summary = json.loads((staging / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
         if not isinstance(simulation_summary_meta, dict):
@@ -1858,6 +1902,18 @@ def export_bundle(
                 ("longterm-evidence.json", "data/longterm-evidence.json"),
             )
         }
+        if rs_manifest is not None:
+            rs_manifest_descriptor = _artifact_descriptor(
+                staging / "rs-analysis.json",
+                public_path="data/rs-analysis.json",
+            )
+            artifact_hashes[rs_manifest_descriptor["path"]] = rs_manifest_descriptor
+            for industry_key, detail_path in rs_detail_paths:
+                detail_descriptor = _artifact_descriptor(
+                    detail_path,
+                    public_path=f"data/rs-analysis/{industry_key}.json",
+                )
+                artifact_hashes[detail_descriptor["path"]] = detail_descriptor
         if replay_descriptor is not None:
             artifact_hashes[replay_descriptor["path"]] = {
                 key: replay_descriptor[key]

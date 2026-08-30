@@ -16,6 +16,12 @@ import uuid
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from domains.rs.rs_lead_lag_store import (
+    RSLeadLagPayloadError,
+    load_rs_lead_lag_payload,
+    rs_lead_lag_industry_detail,
+    rs_lead_lag_manifest,
+)
 from domains.universe.active_universe import (
     configured_active_universe_path,
     load_active_universe,
@@ -39,6 +45,7 @@ _PUBLIC_DATA_ROOT = Path(
 _PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
+_RS_LEAD_LAG_ANALYSIS_PATH = Path(__file__).resolve().parents[2] / "cache" / "latest_rs_analysis.json"
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
@@ -183,6 +190,30 @@ def _load_public_json_file(path: Path) -> Any:
     if not path.is_file():
         raise ApiError(404, "not_found", f"public payload not found: {path.name}")
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _public_rs_lead_lag_payload() -> dict[str, Any]:
+    try:
+        payload = load_rs_lead_lag_payload(_RS_LEAD_LAG_ANALYSIS_PATH)
+    except RSLeadLagPayloadError as exc:
+        raise ApiError(503, "invalid_rs_lead_lag_analysis", str(exc)) from exc
+
+    rows = _public_scan_rows_from_snapshot()
+    if not rows:
+        raise ApiError(503, "missing_rs_lead_lag_universe", "public scan universe is unavailable")
+    identity = tradable_core_membership_identity(str(row.get("code") or "") for row in rows)
+    if payload.get("universe_fingerprint") != identity["fingerprint"]:
+        raise ApiError(503, "stale_rs_lead_lag_analysis", "RS lead-lag universe differs from the public scan")
+
+    source_scanned_at = str(payload.get("source_snapshot_scanned_at") or "").strip()
+    observed_scanned_at = {
+        str(row.get("scanned_at") or "").strip()
+        for row in rows
+        if str(row.get("scanned_at") or "").strip()
+    }
+    if source_scanned_at and len(observed_scanned_at) == 1 and source_scanned_at not in observed_scanned_at:
+        raise ApiError(503, "stale_rs_lead_lag_analysis", "RS lead-lag scan timestamp differs from the public scan")
+    return payload
 
 
 def _public_anomaly_summary_payload() -> dict[str, Any]:
@@ -2420,6 +2451,23 @@ def get_scan_results(
             )
         )
     )
+
+
+@app.get("/api/rs/analysis", summary="Get RS lead-lag analysis")
+def rs_lead_lag_analysis() -> Any:
+    return {
+        "ok": True,
+        "data": rs_lead_lag_manifest(_public_rs_lead_lag_payload()),
+    }
+
+
+@app.get("/api/rs/analysis/{industry_key}", summary="Get one RS lead-lag industry")
+def rs_lead_lag_industry(industry_key: str) -> Any:
+    try:
+        detail = rs_lead_lag_industry_detail(_public_rs_lead_lag_payload(), industry_key)
+    except KeyError as exc:
+        raise ApiError(404, "rs_lead_lag_industry_not_found", "RS lead-lag industry was not found") from exc
+    return {"ok": True, "data": detail}
 
 
 @app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")

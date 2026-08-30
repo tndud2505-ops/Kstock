@@ -526,7 +526,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
         ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
     ).read_text(encoding="utf-8")
     rs_workspace = (
-        ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+        ROOT / "ui-shared" / "components" / "RsLeadLagWorkspace.tsx"
     ).read_text(encoding="utf-8")
     app_layout = (
         ROOT / "public-web" / "src" / "app" / "AppLayout.tsx"
@@ -557,15 +557,15 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "validated_runtime_profile_automatically_applied" in public_parameter_types
     assert "gap_weight: number;" in public_parameter_types
     assert "similarity_weight: number;" in public_parameter_types
-    assert "loadStaticParameterDefaults" in rs_page
-    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight" in rs_page
-    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
-    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.score_max" in rs_page
-    assert "defaultRsSettings={deployedRsDefaults}" in rs_page
-    assert "const canAdjustRsFormula = rsRawComponentCount > 0" in rs_workspace
-    assert "PublicInfoHint" in rs_workspace
-    assert "배포 기본값: 20일 수익률 격차" not in rs_workspace
-    assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
+    assert "fetchRsLeadLagManifest" in rs_page
+    assert "fetchRsLeadLagIndustry" in rs_page
+    assert "expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}" in rs_page
+    assert "loadStaticParameterDefaults" not in rs_page
+    assert "rsLeadLagSettingsFromWireDefaults" in rs_workspace
+    assert "readRsLeadLagSettings" in rs_workspace
+    assert "WeightSettings" in rs_workspace
+    assert "리더 대비 20일 수익률 격차" not in rs_workspace
+    assert "일간수익률 상관" not in rs_workspace
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner
     assert "?? snapshotMeta?.weights?.rs ?? 50" in scanner
     assert "loadStaticParameterDefaults" in app_layout

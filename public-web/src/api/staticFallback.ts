@@ -4,6 +4,7 @@ import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type { PublicCandidateWeightPolicy, PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
+import type { RsLeadLagIndustryDetail, RsLeadLagManifest } from "@shared/types/rsLeadLag";
 
 type StaticPayload =
   | PublicAnomalySummary
@@ -17,7 +18,9 @@ type StaticPayload =
   | PublicLongTermThemeMap
   | PublicLongTermEvidence
   | PublicStockDetail
-  | PublicStockChart;
+  | PublicStockChart
+  | RsLeadLagManifest
+  | RsLeadLagIndustryDetail;
 
 type StaticReleaseManifest = {
   stock_exports?: Array<{ code?: string | null }>;
@@ -26,6 +29,7 @@ type StaticReleaseManifest = {
 const STATIC_ENDPOINTS: Record<string, string> = {
   "/api/anomaly/summary": "/data/anomaly-summary.json",
   "/api/scan/snapshot": "/data/scan-snapshot.json",
+  "/api/rs/analysis": "/data/rs-analysis.json",
   "/api/simulation/shortterm/summary": "/data/shortterm-simulation-summary.json",
   "/api/longterm/summary": "/data/longterm-summary.json",
   "/api/longterm/taxonomy": "/data/longterm-taxonomy.json",
@@ -573,6 +577,11 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   if (normalized === "/api/longterm/themes") {
     const board = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
     return ((board?.themes || []) as T) ?? null;
+  }
+  if (normalized.startsWith("/api/rs/analysis/")) {
+    const industryKey = normalized.slice("/api/rs/analysis/".length);
+    if (!/^[a-z0-9_]+$/.test(industryKey)) return null;
+    return fetchStaticJson<T>(`/data/rs-analysis/${industryKey}.json`);
   }
   const derivedSignals = await loadSignalsDerivedFallback(path);
   if (derivedSignals) return derivedSignals as T;

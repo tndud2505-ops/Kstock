@@ -1117,3 +1117,48 @@ need post-market review evidence.
   - `scripts/collect_shadow_universe_sources.py`
   - `scripts/run_linux_autotrade_scheduler.py`
   - `domains/strategy_parameters/partitioned_shortterm_evaluator.py`
+
+## Strategy: Public RS Lead-Lag Overlay
+
+- Model: `industry_lead_lag_v1`.
+- Status: `implemented_public_read_only`; public analysis and browser-only role
+  bonus are allowed, but server recommendation, autotrade, order, risk, and
+  deployment promotion remain blocked.
+- Canonical integration baseline: branch
+  `codex/rs-lead-lag-integration-20260831`, based on main commit
+  `d52064a2e7737b600866fc60f6af7c5b1379e486`.
+- Meaning:
+  - industry-adjusted daily return is stock return minus the RS-industry median
+  - lead direction compares leader `t` with follower `t+1..t+5` over 120
+    sessions; same-day correlation is reference-only
+  - event CAR sums the follower's industry-adjusted return from the next
+    session through session three
+  - up to three valid leaders are shown per industry; every nonleader remains
+    visible with a relationship or sample status
+- Browser boundary:
+  - the backend owns raw values and 0..100 components
+  - `kiwom.rsLeadLagSettings.v1` changes only browser weighted sums
+  - only the strongest eligible leader/follower role bonus is applied, at most
+    five points
+  - stored `rs_score`, `total_score`, preclose, autotrade candidates, orders,
+    risk, and `group_key` are unchanged
+- Data-integrity gate:
+  - date, model, formula, and universe fingerprints must match the active scan
+  - missing analysis keeps the new lead-lag route in an explicit unavailable
+    state; it never reactivates the legacy gap/same-day-correlation page
+  - stale or partial static artifacts are not published
+  - every pre-deploy preview must match the current sealed release marker and
+    asset hashes; a KSTOCK preview from another worktree on the same port is
+    rejected before browser verification
+- Performance gate: the sealed three-fold replay improved one of three folds,
+  so server/autotrade promotion failed and must not be inferred from feature or
+  UI completion.
+- Rollback: isolate `cache/latest_rs_analysis.json` and static
+  `data/rs-analysis*`; the existing stored recommendation and execution paths
+  remain intact.
+- Main code paths:
+  - `domains/rs/rs_lead_lag_domain.py`
+  - `domains/rs/rs_lead_lag_service.py`
+  - `shared/models/rs_lead_lag.py`
+  - `ui-shared/components/RsLeadLagWorkspace.tsx`
+  - `scripts/verify_kstock_public_site_browser.py`

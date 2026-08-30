@@ -97,7 +97,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("메인", layout_content)
         nav_order = [
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
-            '{ to: "/rs", label: "RS"',
+            '{ to: "/rs", label: "선행주·후행주"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
             '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
@@ -566,7 +566,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn("PUBLIC_SCAN_SNAPSHOT_QUERY_KEY", page_content)
 
         rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("showSnapshotTimestamp={false}", rs_page)
+        self.assertIn("RsLeadLagWorkspace", rs_page)
+        self.assertIn("fetchRsLeadLagManifest", rs_page)
+        self.assertIn("expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}", rs_page)
         self.assertIn("showSnapshotTimestamp={false}", longterm_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:

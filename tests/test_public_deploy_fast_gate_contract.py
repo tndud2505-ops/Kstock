@@ -465,6 +465,11 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         verify_at = harness.index("verify_sealed_public_preview.py")
         receipt_at = harness.index("kstock_sealed_dist_smoke_receipt.json")
         self.assertLess(verify_at, receipt_at)
+        self.assertIn("does not match the current sealed build", harness)
+        self.assertNotIn(
+            'if ($UseSealedDist.IsPresent) {\n    & $pythonPath $previewMarkerVerifyScript',
+            harness,
+        )
 
     def test_browser_smoke_waits_for_simulation_surface_not_optional_meta(self) -> None:
         browser_smoke = self._read("scripts/verify_kstock_public_site_browser.py")

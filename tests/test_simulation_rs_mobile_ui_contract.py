@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SIMULATION_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "SimulationPage.tsx"
-RS_WORKSPACE = ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+RS_WORKSPACE = ROOT / "ui-shared" / "components" / "RsLeadLagWorkspace.tsx"
 RS_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
 METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
 
@@ -51,51 +51,40 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertNotIn("TOP N", source)
         self.assertNotIn("draftTopN", source)
 
-    def test_rs_mobile_lists_sorting_and_keyboard_selection_are_wired(self) -> None:
+    def test_rs_lead_lag_desktop_and_mobile_detail_are_wired(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         page = RS_PAGE.read_text(encoding="utf-8")
         for token in (
-            "type RsGroupSortKey",
-            "type RsMemberSortKey",
-            "rs-mobile-group-list",
-            "rs-mobile-member-list",
-            "tabIndex={0}",
-            "aria-selected=",
-            "onKeyDown=",
-            "scrollIntoView",
-            "selectedMembers.map",
-            "RsMetricHint",
-            "rsScoreDetail",
-            "rsGapDetail",
-            "rsSimilarityDetail",
-            "rs-mobile-group-select",
-            "rs-mobile-member-link",
-            "최고 추종 종목",
-            "rs-mobile-inline-members",
-            "selectedMembers.map",
-            "rs-mobile-inline-member-line",
-            "scannerHrefBuilder",
+            "rs-lead-lag-table",
+            "rs-lead-lag-follower-table",
+            "rs-lead-lag-mobile-industries",
+            "rs-lead-lag-mobile-followers",
+            "buildRsLeadLagIndustryView",
+            "FollowerRawDetail",
+            "선행주 최대 3개",
+            "선행주→종목",
+            "후행주 점수",
+            "최대 상관 후행시차",
+            "관계 강도",
+            "현재 상태",
             "aria-expanded=",
-            'aria-controls={selectedGroup?.groupKey === item.groupKey',
-            "rs-table-shell-top",
-            "rs-table-shell-bottom",
-            "리더보다 뒤처진 폭이 클수록 점수가 커질 수 있습니다.",
-            "시장 대비 상대강도·상승확률이 아닙니다.",
-            "겹치는 일간수익률 최대 64개로 계산한 피어슨 상관계수",
-            "차트 모양 유사도·상승확률이 아닙니다.",
+            "readRsLeadLagSettings",
+            "rsLeadLagSettingsFromWireDefaults",
         ):
             self.assertIn(token, source)
-        self.assertIn('scannerHrefBuilder={(groupKey) => `/?industry=${encodeURIComponent(groupKey)}&sort=rs_score`}', page)
+        self.assertIn("fetchRsLeadLagManifest", page)
+        self.assertIn("fetchRsLeadLagIndustry", page)
+        self.assertIn('detailHrefBuilder={(code) => `/stocks/${code}`}', page)
 
-    def test_rs_methodology_examples_match_the_actual_laggard_score_direction(self) -> None:
+    def test_rs_methodology_examples_match_the_lead_lag_contract(self) -> None:
         source = METHODOLOGY_PAGE.read_text(encoding="utf-8")
         for token in (
-            "업종별 리더종목과 최고 추종 종목을 분리해 보여줍니다.",
-            "격차: 리더 수익률 - 종목 수익률",
-            "높은 점수를 강한 종목으로 읽지 않습니다.",
-            "가상 A · 005930 (리더)",
-            "<b role=\"cell\">30.0</b><span role=\"cell\">0.0p</span><span role=\"cell\">100%</span>",
-            "<b role=\"cell\">66.0</b><span role=\"cell\">72.0p</span><span role=\"cell\">52%</span>",
+            "120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR",
+            "업종별 유효 선행주를 최대 3개까지 표시합니다.",
+            "같은 날 상관은 동시 상관 참고값일 뿐 점수에 넣지 않습니다.",
+            "선행주는 현재 주도력과 과거 선행력을",
+            "후행 대기·반응 시작만 역할 가산 대상",
+            "관계 점수는 다음 상승이나 매수·자동매매를 보장하지 않습니다.",
         ):
             self.assertIn(token, source)
 

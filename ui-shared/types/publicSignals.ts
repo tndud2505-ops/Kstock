@@ -65,6 +65,8 @@ export type PublicFilterOption = {
 
 export type PublicSnapshotMeta = {
   scanned_at?: string | null;
+  membership_fingerprint?: string | null;
+  universe_fingerprint?: string | null;
   total_scanned?: number | null;
   signal_counts?: Record<string, number>;
   universe_total?: number | null;

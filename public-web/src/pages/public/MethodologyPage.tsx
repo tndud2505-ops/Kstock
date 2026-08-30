@@ -895,41 +895,41 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "when",
       label: "언제 보는지",
-      headline: "같은 산업군 안에서 리더와 구성 종목의 상대 위치를 비교할 때 씁니다.",
-      setting: "산업군 요약 행을 고르면 아래 상세 표에서 리더종목과 각 종목의 후발연동 원자료를 봅니다.",
-      chartExample: "후발연동 점수는 리더 대비 20일 수익률 격차와 리더와의 일간수익률 상관을 가중 평균한 값입니다.",
-      startValues: ["리더종목: 업종 내 20일 수익률 1위", "최고 추종 종목: 리더를 제외한 후발연동 점수 1위", "격차: 리더 수익률 - 종목 수익률", "상관: 리더와의 일간수익률 피어슨 상관"],
-      combine: ["산업군", "리더종목", "최고 추종 종목", "리더 대비 20일 격차 · 리더와 일간 상관"],
-      avoid: ["후발연동 점수는 시장 대비 상대강도가 아닙니다.", "산업군 밖 종목끼리의 절대 수익 비교가 아닙니다."],
+      headline: "같은 업종에서 먼저 움직인 종목과 뒤따른 관계가 반복됐는지 볼 때 씁니다.",
+      setting: "최근 120거래일의 업종조정 일간수익률로 선행주 t와 다른 종목 t+1~t+5의 관계를 비교합니다.",
+      chartExample: "업종 요약에는 유효 선행주를 최대 3개, 상세에는 모든 비선행 종목의 최강 관계와 상태를 표시합니다.",
+      startValues: ["분석: 최근 120거래일", "후행시차: 1~5거래일", "선행 이벤트: 업종조정 +2%·상대거래량 1.2배 이상", "CAR: 이벤트 다음 날부터 3거래일"],
+      combine: ["선행주 점수", "후행주 점수", "최적 후행시차", "관계 상태"],
+      avoid: ["같은 날 상관은 동시 상관 참고값일 뿐 점수에 넣지 않습니다.", "업종 밖 종목끼리는 비교하지 않습니다."],
     },
     {
       idSuffix: "first",
       label: "먼저 볼 것",
-      headline: "점수는 리더 대비 20일 수익률 격차와 일간수익률 상관 두 항목으로 계산합니다.",
-      setting: "기본 가중치는 리더 대비 20일 수익률 격차 70%, 리더 일간수익률 상관 30%이며 합계 100% 안에서 조정할 수 있습니다.",
-      chartExample: "현재 화면용 RS 비교 점수에는 trendScore 같은 별도 추세 점수가 계산에 들어가지 않습니다.",
-      startValues: ["리더 대비 20일 수익률 격차 70%", "리더와 일간수익률 상관 30%", "배포 프로필의 score_max 상한", "소수점 첫째 자리 반올림"],
-      combine: ["리더 대비 20일 수익률 격차", "리더와 일간수익률 상관", "가중치", "score_max"],
-      avoid: ["상관이 낮으면 같은 산업군이어도 일간 움직임이 다를 수 있습니다.", "높은 점수는 시장 대비 강도나 매수 확정 근거가 아닙니다."],
+      headline: "선행주는 현재 주도력과 과거 선행력을, 후행주는 과거 관계와 현재 반응을 나눠 봅니다.",
+      setting: "기본값은 선행주 50:50, 후행주 70:30입니다. 세부 가중치는 각 묶음 안에서 합계 100%로 조정됩니다.",
+      chartExample: "브라우저는 서버가 계산한 0~100 구성점수의 가중합만 바꾸며 원자료와 저장 점수는 바꾸지 않습니다.",
+      startValues: ["선행주: 현재 주도력 50% + 과거 선행력 50%", "후행주: 과거 후행 관계 70% + 현재 후행 반응 30%", "역할 가산 한도: 선행·후행 각각 기본 3점", "한 종목에는 가장 큰 역할 가산 하나만 적용"],
+      combine: ["현재 주도력", "과거 선행력", "과거 후행 관계", "현재 후행 반응"],
+      avoid: ["화면 가중치 변경은 서버 저장점수·자동매매 후보를 바꾸지 않습니다.", "높은 점수는 매수 확정 근거가 아닙니다."],
     },
     {
       idSuffix: "action",
       label: "바로 할 일",
-      headline: "리더 선정 뒤 후발 종목의 격차와 상관을 점수 순서로 비교합니다.",
-      setting: "공개 데이터의 명시 리더를 우선하며, 구형 데이터는 격차 0인 종목을 리더로 복원합니다.",
-      chartExample: "리더는 업종 내 20일 수익률이 가장 높은 종목이며, 동률이면 종목코드 문자열이 큰 종목입니다.",
-      startValues: ["리더: 20일 수익률 기준 종목", "격차: 리더 수익률 - 종목 수익률", "상관: 최대 64개 일간수익률의 피어슨 상관", "후발연동 점수: 격차·상관 가중합"],
-      combine: ["리더", "20일 격차", "일간 상관", "산업군 상세"],
-      avoid: ["추종점수를 매수 우선순위나 수익 예측으로 읽지 않습니다.", "높은 점수를 강한 종목으로 읽지 않습니다."],
+      headline: "업종을 펼쳐 최적 후행시차, 관계 강도, 현재 상태를 함께 확인합니다.",
+      setting: "관계 확인에는 이벤트 8회 이상, 시차상관 0.20 이상, 방향 비대칭 0.05 이상, 양의 평균 CAR와 55% 이상 양의 CAR 비율이 필요합니다.",
+      chartExample: "후행 대기·반응 시작만 역할 가산 대상이며 추종 반영·관계 이탈·관계 미확인은 가산하지 않습니다.",
+      startValues: ["후행 대기: 관계는 확인됐지만 반응 전", "반응 시작: 단기 업종조정 수익률 전환", "추종 반영: 스프레드 해소", "관계 이탈·미확인: 가산 없음"],
+      combine: ["최적 후행시차", "시차상관", "평균 CAR", "스프레드 Z-score", "상대거래량"],
+      avoid: ["표본 부족 종목을 억지로 점수화하지 않습니다.", "후행 관계를 상승 예측으로 읽지 않습니다."],
     },
     {
       idSuffix: "next",
       label: "다음 화면",
-      headline: "RS 비교 뒤에는 산업군 흐름과 현재 차트·거래량을 별도로 확인합니다.",
-      setting: "산업군에서 묶음의 흐름을 보고, 종목검색과 상세에서 현재 가격 위치를 다시 확인합니다.",
-      chartExample: "리더 선정·20일 격차·일간수익률 상관과 스냅샷 시점에 따라 비교 결과는 달라질 수 있습니다.",
-      startValues: ["산업군: 묶음의 흐름", "종목검색: 현재 후보", "상세 차트: 가격 위치", "거래량: 별도 확인 항목"],
-      combine: ["산업군", "종목검색", "상세 차트", "거래량"],
+      headline: "관계가 보여도 종목검색과 상세 차트에서 현재 가격·거래량·위험을 다시 확인합니다.",
+      setting: "분석 기준일과 종목군 지문이 현재 스캐너와 다르면 선행·후행 분석과 역할 가산만 숨깁니다.",
+      chartExample: "스프레드가 벌어진 상태라도 이미 급등했거나 최근 60일 관계가 반전되면 신규 후행 가산을 적용하지 않습니다.",
+      startValues: ["종목검색: 사용자 추천점수와 역할 가산", "상세 차트: 현재 가격 위치", "공매도·대차: 별도 위험 감점", "기준일·지문 불일치: 기존 추천만 유지"],
+      combine: ["종목검색", "상세 차트", "공매도·대차", "분석 기준일"],
       avoid: ["RS만으로 수익을 기대하지 않습니다.", "RS 화면에는 주문이나 추천 확정 기능이 없습니다."],
     },
   ],
@@ -1343,32 +1343,31 @@ function RsGuideWorkspace({ item }: { item: FilterManualItem }) {
     <figure className="guide-workspace-figure">
       <div className="guide-workspace is-rs" aria-label="RS 가상 화면">
         <div className="guide-workspace-canvas">
-          <div className="guide-workspace-toolbar"><span>가상 비교 화면</span><strong>리더·후발연동 · 업종별</strong></div>
-          <div className="guide-rs-weight-row"><span>점수 산식</span><strong>20일 수익률 격차 70% · 일간수익률 상관 30%</strong></div>
+          <div className="guide-workspace-toolbar"><span>가상 비교 화면</span><strong>선행주·후행주 · 업종별</strong></div>
+          <div className="guide-rs-weight-row"><span>분석 기간</span><strong>120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR</strong></div>
           <div className="guide-workspace-table guide-rs-summary" role="table" aria-label="가상 산업군 요약">
-            <div className="guide-workspace-table-head" role="row"><span>산업군</span><span>리더 / 최고 추종</span><span>후발연동</span><span>리더 대비 격차</span><span>리더와 상관</span></div>
-            <div className="is-selected" role="row"><strong>반도체 장비</strong><span>리더 A / 후발 E</span><b>66.0</b><span>72.0p</span><span>52%</span></div>
-            <div role="row"><strong>전력기기</strong><span>리더 A / 후발 B</span><b>51.0</b><span>45.0p</span><span>65%</span></div>
+            <div className="guide-workspace-table-head" role="row"><span>업종</span><span>선행주</span><span>선행주 점수</span><span>현재 주도력</span><span>과거 선행력</span></div>
+            <div className="is-selected" role="row"><strong>반도체 장비</strong><span>가상 A · B</span><b>76.0</b><span>72.0</span><span>80.0</span></div>
+            <div role="row"><strong>전력기기</strong><span>가상 C</span><b>68.0</b><span>71.0</span><span>65.0</span></div>
           </div>
           <div className="guide-rs-detail-title"><strong>반도체 장비</strong><span>선택한 산업군 상세</span></div>
           <div className="guide-workspace-table guide-rs-detail" role="table" aria-label="가상 산업군 RS 상세">
-            <div className="guide-workspace-table-head" role="row"><span>순위</span><span>종목</span><span>후발연동 점수</span><span>리더 대비 격차</span></div>
-            <div role="row"><span>1</span><strong>후발 E</strong><b>66.0</b><span>격차 72.0p</span></div>
-            <div role="row"><span>2</span><strong>후발 D</strong><b>55.2</b><span>격차 54.0p</span></div>
-            <div role="row"><span>3</span><strong>리더 A</strong><b>30.0</b><span>격차 0.0p</span></div>
+            <div className="guide-workspace-table-head" role="row"><span>관계</span><span>후행주 점수</span><span>시차</span><span>상태</span></div>
+            <div role="row"><span>가상 A → E</span><strong>66.0</strong><b>2일</b><span>후행 대기</span></div>
+            <div role="row"><span>가상 B → D</span><strong>55.2</strong><b>3일</b><span>반응 시작</span></div>
           </div>
         </div>
         <GuideCalloutList
           item={item}
           callouts={[
-            { title: "산업군 요약", description: "각 산업군의 실제 리더와 리더를 제외한 최고 추종 종목을 나눠 봅니다." },
-            { title: "점수 산식", description: "현재 비교 점수는 리더 대비 20일 수익률 격차와 최대 64개 일간수익률의 피어슨 상관만 반영합니다." },
-            { title: "산업군 상세", description: "산업군을 고르면 아래에서 종목별 점수와 원자료를 이어 봅니다." },
-            { title: "우선순위 · 한계", description: "점수가 높아도 시장 대비 강세나 매수 신호·수익 예측이 아닙니다." },
+            { title: "업종 요약", description: "업종별 유효 선행주를 최대 3개까지 표시합니다." },
+            { title: "관계 기준", description: "120거래일의 1~5일 시차상관과 이벤트 이후 3일 CAR를 사용합니다." },
+            { title: "업종 상세", description: "모든 비선행 종목의 최강 관계와 다른 선행 관계를 구분합니다." },
+            { title: "해석 제한", description: "관계 점수는 다음 상승이나 매수·자동매매를 보장하지 않습니다." },
           ]}
         />
       </div>
-      <figcaption>설명용 가상 화면입니다. 후발연동 점수는 시장 대비 상대강도나 수익 예측값이 아닙니다.</figcaption>
+      <figcaption>설명용 가상 화면입니다. 선행·후행 관계 점수는 수익 예측값이 아닙니다.</figcaption>
     </figure>
   );
 }
@@ -1464,29 +1463,29 @@ const rsGuideSteps: readonly MethodologyFlowStep[] = [
     id: 1,
     label: "검색·업종",
     title: "검색과 업종 선택",
-    description: "실제 RS 화면은 업종 또는 종목명을 검색하고, 업종별 리더종목과 최고 추종 종목을 분리해 보여줍니다.",
+    description: "선행주·후행주 화면은 업종 또는 종목명을 검색하고, 업종별 유효 선행주와 비선행 종목을 분리합니다.",
     note: "가상 조건: 업종 또는 종목명 검색 · 업종 6개",
   },
   {
     id: 2,
-    label: "RS 산식",
-    title: "RS 산식 설정",
-    description: "리더 대비 20일 수익률 격차와 일간수익률 상관 두 항목의 비중을 조정해 화면용 비교 점수를 다시 계산합니다.",
-    note: "기본값: 20일 격차 70% · 일간수익률 상관 30% · 시장 대비 상대강도 아님",
+    label: "점수 비중",
+    title: "선행·후행 점수 비중",
+    description: "백엔드 원자료는 유지하고 현재 주도력·과거 선행력과 과거 관계·현재 반응의 화면 가중합만 조정합니다.",
+    note: "각 묶음 합계 100% · 역할 가산 최대 5점 · 주문 점수 아님",
   },
   {
     id: 3,
     label: "상단 요약",
     title: "업종별 상단 요약",
-    description: "업종별 리더종목, 최고 추종 종목, 후발연동 점수, 리더 대비 격차, 리더와의 상관, 구성 종목 수를 한 행에서 비교합니다.",
+    description: "업종별 선행주 최대 3개, 선행주 점수, 현재 주도력, 과거 선행력과 후행 후보 수를 비교합니다.",
     note: "요약 행을 고르면 아래 상세 표가 같은 업종으로 바뀝니다.",
   },
   {
     id: 4,
     label: "하단 상세",
     title: "선택 업종 상세",
-    description: "선택한 업종 안에서 종목·후발연동 점수·리더 대비 20일 수익률 격차·리더와 일간수익률 상관을 확인하며 실제 리더 행은 별도로 표시합니다.",
-    note: "점수가 높아도 시장 대비 강세나 매수 신호·수익 예측이 아닙니다.",
+    description: "선행주→종목별 후행주 점수, 최대 상관 시차, 관계 강도와 현재 상태를 확인합니다.",
+    note: "같은 날 상관은 참고값이며 점수에는 넣지 않습니다.",
   },
 ];
 
@@ -1514,47 +1513,44 @@ function RsGuidePanel() {
       <div className="methodology-flow-layout">
         <div className="methodology-flow-mock" aria-label="설명용 RS 화면">
           <div className="methodology-flow-mock-head">
-            <span>RS 업종 리더보드</span>
-            <strong>리더 대비 20일 수익률 격차 · 일간수익률 상관</strong>
+            <span>선행주·후행주 분석</span>
+            <strong>120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR</strong>
           </div>
 
           <section ref={(element) => { sectionRefs.current[1] = element; }} className={`methodology-flow-section is-rs-search ${activeStep === 1 ? "is-active" : ""}`}>
             <div className="methodology-flow-search-row">
               <div className="methodology-flow-input"><small>검색</small><strong>업종 또는 종목명 검색</strong></div>
-              <div className="methodology-flow-value"><small>현재 조건</small><strong>20일 격차 70 / 일간 상관 30</strong></div>
+              <div className="methodology-flow-value"><small>현재 조건</small><strong>선행주 최대 3개 · 시차 1~5일</strong></div>
               <span>업종 6개</span>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[2] = element; }} className={`methodology-flow-section is-rs-settings ${activeStep === 2 ? "is-active" : ""}`}>
             <details className="methodology-flow-settings-details">
-              <summary><strong>후발연동 산식</strong><span>20일 격차 70 / 일간 상관 30</span></summary>
+              <summary><strong>선행·후행 점수 비중</strong><span>선행 50 / 과거 50</span></summary>
               <div className="methodology-flow-slider-list">
-                <div><span>갭</span><i><b className="is-70" /></i><strong>70%</strong></div>
-                <div><span>일간수익률 상관</span><i><b className="is-30" /></i><strong>30%</strong></div>
+                <div><span>현재 주도력</span><i><b className="is-70" /></i><strong>50%</strong></div>
+                <div><span>과거 선행력</span><i><b className="is-30" /></i><strong>50%</strong></div>
               </div>
-              <p className="methodology-flow-muted">비교점수는 20일 수익률 격차와 일간수익률 상관만 반영합니다.</p>
+              <p className="methodology-flow-muted">원자료는 바뀌지 않으며 화면 점수와 순위만 다시 계산됩니다.</p>
             </details>
           </section>
 
           <section ref={(element) => { sectionRefs.current[3] = element; }} className={`methodology-flow-section is-rs-summary ${activeStep === 3 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>상단 요약</strong><span>리더종목 · 최고 추종 종목</span></div>
+            <div className="methodology-flow-section-head"><strong>상단 요약</strong><span>선행주 최대 3개</span></div>
             <div className="methodology-flow-table is-rs-summary" role="table" aria-label="설명용 RS 업종 요약">
-              <div role="row" className="is-head"><span role="columnheader">업종</span><span role="columnheader">리더 / 최고 추종</span><span role="columnheader">후발연동</span><span role="columnheader">리더 대비 격차</span><span role="columnheader">리더와 상관</span><span role="columnheader">종목 수</span></div>
-              <div role="row" className="is-selected"><strong role="cell">반도체 장비</strong><span role="cell">가상 A / 가상 E</span><b role="cell">66.0</b><span role="cell">72.0p</span><span role="cell">52%</span><span role="cell">18</span></div>
-              <div role="row"><strong role="cell">전력기기</strong><span role="cell">가상 A / 가상 B</span><b role="cell">51.0</b><span role="cell">45.0p</span><span role="cell">65%</span><span role="cell">12</span></div>
-              <div role="row"><strong role="cell">자동차 부품</strong><span role="cell">가상 A / 가상 C</span><b role="cell">43.8</b><span role="cell">30.0p</span><span role="cell">76%</span><span role="cell">9</span></div>
+              <div role="row" className="is-head"><span role="columnheader">업종</span><span role="columnheader">선행주</span><span role="columnheader">점수</span><span role="columnheader">현재</span><span role="columnheader">과거</span><span role="columnheader">후행 후보</span></div>
+              <div role="row" className="is-selected"><strong role="cell">반도체 장비</strong><span role="cell">가상 A · B</span><b role="cell">76.0</b><span role="cell">72.0</span><span role="cell">80.0</span><span role="cell">18</span></div>
+              <div role="row"><strong role="cell">전력기기</strong><span role="cell">가상 C</span><b role="cell">68.0</b><span role="cell">71.0</span><span role="cell">65.0</span><span role="cell">12</span></div>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[4] = element; }} className={`methodology-flow-section is-rs-detail ${activeStep === 4 ? "is-active" : ""}`}>
             <div className="methodology-flow-section-head"><strong>하단 상세</strong><span>반도체 장비</span></div>
             <div className="methodology-flow-table is-rs-detail" role="table" aria-label="설명용 RS 업종 상세">
-              <div role="row" className="is-head"><span role="columnheader">순위</span><span role="columnheader">종목</span><span role="columnheader">후발연동 점수</span><span role="columnheader">리더 대비 격차</span><span role="columnheader">리더와 상관</span></div>
-              <div role="row"><span role="cell">01</span><strong role="cell">가상 E · 035420</strong><b role="cell">66.0</b><span role="cell">72.0p</span><span role="cell">52%</span></div>
-              <div role="row"><span role="cell">02</span><strong role="cell">가상 D · 036570</strong><b role="cell">55.2</b><span role="cell">54.0p</span><span role="cell">58%</span></div>
-              <div role="row"><span role="cell">03</span><strong role="cell">가상 C · 012330</strong><b role="cell">43.8</b><span role="cell">30.0p</span><span role="cell">76%</span></div>
-              <div role="row"><span role="cell">04</span><strong role="cell">가상 A · 005930 (리더)</strong><b role="cell">30.0</b><span role="cell">0.0p</span><span role="cell">100%</span></div>
+              <div role="row" className="is-head"><span role="columnheader">관계</span><span role="columnheader">후행주 점수</span><span role="columnheader">시차</span><span role="columnheader">강도</span><span role="columnheader">상태</span></div>
+              <div role="row"><span role="cell">가상 A → E</span><strong role="cell">66.0</strong><b role="cell">2일</b><span role="cell">확인</span><span role="cell">후행 대기</span></div>
+              <div role="row"><span role="cell">가상 B → D</span><strong role="cell">55.2</strong><b role="cell">3일</b><span role="cell">확인</span><span role="cell">반응 시작</span></div>
             </div>
           </section>
         </div>
@@ -1562,7 +1558,7 @@ function RsGuidePanel() {
         <MethodologyFlowExplanation step={selectedStep} />
       </div>
 
-      <p className="methodology-flow-caption">설명용 가상 화면입니다. 후발연동 점수는 시장 대비 상대강도나 수익 예측값이 아닙니다.</p>
+      <p className="methodology-flow-caption">설명용 가상 화면입니다. 선행·후행 관계 점수는 수익 예측값이 아닙니다.</p>
     </section>
   );
 }

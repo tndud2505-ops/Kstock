@@ -9,6 +9,8 @@ export const fetchBullish = publicSignalsApi.fetchBullishSignals as (limit?: num
 export const fetchBearish = publicSignalsApi.fetchBearishSignals as (limit?: number) => Promise<SignalRow[]>;
 export const fetchBreakdown = publicSignalsApi.fetchBreakdownSignals as (limit?: number) => Promise<SignalRow[]>;
 export const fetchAllSignals = publicSignalsApi.fetchScanResults as () => Promise<SignalRow[]>;
+export const fetchRsLeadLagManifest = publicSignalsApi.fetchRsLeadLagManifest;
+export const fetchRsLeadLagIndustry = publicSignalsApi.fetchRsLeadLagIndustry;
 export const searchSignals = publicSignalsApi.searchSignals as (query: string) => Promise<SignalRow[]>;
 
 export function fetchWatchlist(userId = "default") {

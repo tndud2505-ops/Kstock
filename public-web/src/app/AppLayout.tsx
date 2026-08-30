@@ -65,7 +65,7 @@ function isAdEligibleRoute(pathname: string) {
 
 const primaryNavItems = [
   { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
-  { to: "/rs", label: "RS", short: "R" },
+  { to: "/rs", label: "선행주·후행주", short: "R" },
   { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
   { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
@@ -75,7 +75,9 @@ const primaryNavItems = [
 const mobilePrimaryNavItems = primaryNavItems.slice(0, 5).map((item) => ({
   ...item,
   mobileLabel: item.to === "/"
-    ? "검색"
+      ? "검색"
+    : item.to === "/rs"
+      ? "선후행"
     : item.to === "/anomaly"
       ? "공매도"
       : item.to === "/simulation"
