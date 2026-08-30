@@ -2419,6 +2419,11 @@ a:focus-visible {
   gap: 0.4rem;
 }
 
+.scanner-condition-buttons > .public-info-hint {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
 .scanner-condition-buttons button {
   display: inline-flex;
   align-items: center;

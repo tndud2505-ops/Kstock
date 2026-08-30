@@ -132,13 +132,28 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
 };
 
 const PATTERN_LABELS: Record<string, string> = {
-  BREAKOUT_READY: "저항대 근접",
-  EARLY_TURN: "추세전환 시도",
-  TIGHT_BASE: "눌림목",
-  UP_CHANNEL: "상승 추세 채널",
-  WEAK_MIXED: "박스권/횡보",
-  EXTENDED: "이격도 확대",
+  BREAKOUT_READY: "최근 20일 고점 근처",
+  EARLY_TURN: "단기 흐름 회복 후보",
+  TIGHT_BASE: "눌림목 후보",
+  UP_CHANNEL: "20·60일선 상승 흐름",
+  WEAK_MIXED: "방향성 혼조",
+  EXTENDED: "이평선에서 멀어짐",
   NONE: "차트 상태 미분류",
+};
+
+const PATTERN_HELP: Record<string, string> = {
+  BREAKOUT_READY: "최근 20일 고점에서 4% 이내인 후보입니다. 고점 돌파 확정은 아닙니다.",
+  EARLY_TURN: "이평선 혼조 상태에서 20일선 기울기와 최근 반등이 개선된 후보입니다. 추세전환 확정은 아닙니다.",
+  TIGHT_BASE: "20일선 부근에서 최근 고점 대비 3~12% 조정된 후보입니다. 지지·반등 확정은 아닙니다.",
+  UP_CHANNEL: "20·60일선 기울기가 함께 오르는 후보입니다. 실제 가격 채널선을 계산한 값은 아닙니다.",
+  WEAK_MIXED: "이동평균선 배열이 섞여 방향이 뚜렷하지 않은 후보입니다. 실제 박스권 판정은 아닙니다.",
+};
+
+const CHART_CONDITION_HELP: Record<string, string> = {
+  EXTENDED: "20일선보다 10% 초과 또는 60일선보다 18% 초과 높은 후보입니다. 과열 여부 확인용입니다.",
+  VOLUME_EXPANSION: "최근 5일 평균 거래량이 20일 평균의 1.5배 이상인 후보입니다. 상승 방향을 뜻하지는 않습니다.",
+  VOLATILITY_EXPANSION: "14일 ATR이 현재가의 3.5% 이상인 후보입니다. 가격 흔들림이 큰 종목을 따로 봅니다.",
+  BOX_TOP_NEAR: "최근 40일 가격 범위의 상단 부근에 있는 후보입니다. 상단 돌파 확정은 아닙니다.",
 };
 
 const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL", "WEAK_MIXED"];
@@ -317,8 +332,9 @@ function formatPatternLabel(value: string | null | undefined) {
 
 function formatCompactPatternLabel(value: string | null | undefined) {
   const label = formatPatternLabel(value);
-  if (label === "상승 추세 채널") return "상승 채널";
-  if (label === "추세전환 시도") return "추세전환";
+  if (label === "최근 20일 고점 근처") return "20일 고점 근처";
+  if (label === "단기 흐름 회복 후보") return "흐름 회복 후보";
+  if (label === "20·60일선 상승 흐름") return "이평선 상승 흐름";
   return label;
 }
 
@@ -341,7 +357,6 @@ function chartConditionsForRow(row: PublicSignalRow) {
   if ((row.gap20 ?? 0) > 10 || (row.gap60 ?? 0) > 18) conditions.add("EXTENDED");
   if ((row.vol_ratio ?? 0) >= 1.5) conditions.add("VOLUME_EXPANSION");
   if ((row.atr ?? 0) >= 3.5) conditions.add("VOLATILITY_EXPANSION");
-  if ((row.pullback20 ?? 99) <= 3 && (row.gap20 ?? -99) >= -1) conditions.add("BOX_TOP_NEAR");
   return Array.from(conditions);
 }
 
@@ -1188,15 +1203,36 @@ export function ScannerPage() {
                   </PublicInfoHint>
                 </div>
                 <div className="scanner-condition-buttons">
-                  <button type="button" className={!patternName ? "is-active" : ""} onClick={() => setPatternName("")}>
-                    전체
-                  </button>
+                  <PublicInfoHint
+                    label="전체 종목"
+                    detail="차트 유형을 제한하지 않고 모든 종목을 표시합니다."
+                    focusable={false}
+                    touchEnabled={false}
+                  >
+                    <button
+                      type="button"
+                      aria-label="전체 종목. 차트 유형을 제한하지 않고 모든 종목을 표시합니다."
+                      className={!patternName ? "is-active" : ""}
+                      onClick={() => setPatternName("")}
+                    >
+                      전체 종목
+                    </button>
+                  </PublicInfoHint>
                   {chartTypeOptions.map((pattern) => {
                     const active = patternName === pattern;
+                    const label = formatPatternLabel(pattern);
+                    const detail = PATTERN_HELP[pattern] || "최근 가격 흐름을 분류한 후보입니다. 매수 신호나 확정 예측은 아닙니다.";
                     return (
-                      <button key={pattern} type="button" className={active ? "is-active" : ""} onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}>
-                        {formatPatternLabel(pattern)}
-                      </button>
+                      <PublicInfoHint key={pattern} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                        <button
+                          type="button"
+                          aria-label={`${label}. ${detail}`}
+                          className={active ? "is-active" : ""}
+                          onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}
+                        >
+                          {label}
+                        </button>
+                      </PublicInfoHint>
                     );
                   })}
                 </div>
@@ -1211,19 +1247,23 @@ export function ScannerPage() {
                 <div className="scanner-condition-buttons">
                   {chartConditionOptions.map((condition) => {
                     const active = selectedChartConditions.includes(condition);
+                    const label = formatPublicChartCondition(condition);
+                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
                     return (
-                      <button
-                        key={condition}
-                        type="button"
-                        className={active ? "is-active" : ""}
-                        onClick={() =>
-                          setSelectedChartConditions((prev) =>
-                            prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
-                          )
-                        }
-                      >
-                        {formatPublicChartCondition(condition)}
-                      </button>
+                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                        <button
+                          type="button"
+                          aria-label={`${label}. ${detail}`}
+                          className={active ? "is-active" : ""}
+                          onClick={() =>
+                            setSelectedChartConditions((prev) =>
+                              prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      </PublicInfoHint>
                     );
                   })}
                 </div>
