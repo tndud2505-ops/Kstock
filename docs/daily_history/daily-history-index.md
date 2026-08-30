@@ -543,4 +543,9 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-08-19.md`
 - `docs/daily_history/2026-08-21.md`
 - `docs/daily_history/2026-08-24.md`
+- `docs/daily_history/2026-08-25.md`
+- `docs/daily_history/2026-08-26.md`
 - `docs/daily_history/2026-08-27.md`
+- `docs/daily_history/2026-08-28.md`
+- `docs/daily_history/2026-08-30.md`
+- `docs/daily_history/2026-08-31.md`
