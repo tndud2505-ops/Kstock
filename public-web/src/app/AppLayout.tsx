@@ -4,8 +4,10 @@ import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-rou
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
+import { rsLeadLagSettingsFromWireDefaults } from "@shared/utils/rsLeadLagSettings";
 import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
 import { fetchPublicDataManifest, latestPublicDataTimestamp } from "../api/publicDataMeta";
+import { fetchRsLeadLagManifest } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
 import { formatDateOnly, formatDateTime } from "@shared/utils/formatters";
 
@@ -65,7 +67,7 @@ function isAdEligibleRoute(pathname: string) {
 
 const primaryNavItems = [
   { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
-  { to: "/rs", label: "선행주·후행주", short: "R" },
+  { to: "/rs", label: "선후행주", short: "R" },
   { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
   { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
@@ -122,6 +124,7 @@ export function AppLayout() {
   const isDesktopAdVisible = useDesktopAdFitVisibility();
   const showAd = isAdEligibleRoute(location.pathname);
   const showDesktopAd = showAd && isDesktopAdVisible;
+  const isRsRoute = location.pathname === "/rs" || location.pathname.startsWith("/rs/");
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
     queryFn: loadStaticParameterDefaults,
@@ -134,11 +137,24 @@ export function AppLayout() {
     staleTime: Infinity,
     retry: false,
   });
+  const rsLeadLagManifestQuery = useQuery({
+    queryKey: ["public", "rs", "lead-lag", "manifest"],
+    queryFn: fetchRsLeadLagManifest,
+    enabled: isRsRoute,
+    staleTime: Infinity,
+    retry: false,
+  });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const recentDataAt = latestPublicDataTimestamp(publicDataManifestQuery.data);
   const deployedParameterSettings = useMemo(
     () => publicParameterSettingsFromDefaults(parameterDefaults),
     [parameterDefaults],
+  );
+  const deployedRsLeadLagSettings = useMemo(
+    () => isRsRoute
+      ? rsLeadLagSettingsFromWireDefaults(rsLeadLagManifestQuery.data?.default_weights)
+      : null,
+    [isRsRoute, rsLeadLagManifestQuery.data?.default_weights],
   );
   const parameterProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
@@ -229,6 +245,8 @@ export function AppLayout() {
         <PublicParameterSettings
           defaults={deployedParameterSettings}
           profileFingerprint={parameterProfileFingerprint}
+          showLegacyRsFormula={!isRsRoute}
+          rsLeadLagDefaults={deployedRsLeadLagSettings}
         />
       </header>
       <div className="public-mobile-nav-shell" ref={mobileMoreRef}>

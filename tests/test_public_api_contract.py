@@ -171,6 +171,10 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["short_trade_value_40d_multiple"], 1.54)
         self.assertEqual(row["short_avg_price_krw"], 142300)
         self.assertEqual(row["loan_balance"], 7654321)
+        self.assertEqual(row["short_overheat_component_status"], "not_collected")
+        self.assertIsNone(row["short_overheat_designated"])
+        self.assertIsNone(row["short_overheat_restriction_start_date"])
+        self.assertIsNone(row["short_overheat_restriction_end_date"])
         self.assertNotIn("account_id", row)
 
     def test_public_scan_snapshot_meta_uses_one_sealed_row_timestamp(self) -> None:
@@ -642,6 +646,7 @@ class PublicApiContractTest(unittest.TestCase):
                 "meta",
             },
         )
+        self.assertEqual(projected["schema_version"], 6)
         self.assertNotIn("account_id", projected["symbol_meta"][0])
         self.assertNotIn("order_id", projected["replays"][0]["rows"][0])
         self.assertNotIn("private_token", projected["meta"])
@@ -649,6 +654,24 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(len(projected["symbol_meta"]), projected["meta"]["included_row_count"])
         self.assertEqual(len(projected["replays"]), projected["meta"]["included_row_count"])
         self.assertEqual(projected["meta"]["included_bullish_count"], 1)
+
+        payload["schema_version"] = 6
+        projected_v6 = module._serialize_public_shortterm_simulation_base(
+            payload,
+            scanned_at="2025-07-01T18:00:00+09:00",
+            source_meta=source_meta,
+            membership_identity=membership_identity,
+        )
+        self.assertEqual(projected_v6["schema_version"], 6)
+
+        payload["schema_version"] = 7
+        with self.assertRaises(module.ApiError):
+            module._serialize_public_shortterm_simulation_base(
+                payload,
+                scanned_at="2025-07-01T18:00:00+09:00",
+                source_meta=source_meta,
+                membership_identity=membership_identity,
+            )
 
     def test_public_simulation_base_rejects_same_count_different_membership(
         self,
@@ -2231,6 +2254,10 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(data["event_payload"]["direct_events"][0]["signal_level"], "actionable")
         self.assertEqual(data["event_payload"]["direct_events"][0]["source"], "disclosure")
         self.assertEqual(data["event_payload"]["total_events"], 1)
+        self.assertEqual(data["short_overheat_component_status"], "not_collected")
+        self.assertIsNone(data["short_overheat_designated"])
+        self.assertIsNone(data["short_overheat_restriction_start_date"])
+        self.assertIsNone(data["short_overheat_restriction_end_date"])
 
     def test_public_stock_detail_removes_only_generic_event_summary_copy(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_generic_event_copy", PUBLIC_API_PATH)

@@ -5,6 +5,8 @@ import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDetail } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { rsLeadLagStatusLabel } from "@shared/lib/rsLeadLag";
+import type { StockRsLeadLagRoleSummary } from "./stockRsLeadLagRole";
 
 const MIN_RENDERABLE_CANDLES = 20;
 
@@ -119,6 +121,7 @@ export function PublicStockFullChartView({
   detailError,
   chart,
   anomalySummary,
+  rsRoleSummary,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -128,6 +131,7 @@ export function PublicStockFullChartView({
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
   anomalySummary: PublicAnomalySummary | null | undefined;
+  rsRoleSummary: StockRsLeadLagRoleSummary | null | undefined;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -160,6 +164,26 @@ export function PublicStockFullChartView({
   const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
   const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance ?? detail?.loan_balance;
   const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
+  const rsRoleRows: Array<{ label: ReactNode; value: ReactNode; muted?: boolean }> = [];
+  if (numberValue(rsRoleSummary?.leaderScore) !== null) {
+    rsRoleRows.push({ label: "선행주 종합", value: displayNumber(rsRoleSummary?.leaderScore, 1) });
+  }
+  if (numberValue(rsRoleSummary?.followerScore) !== null) {
+    rsRoleRows.push({ label: "후행주 기회", value: displayNumber(rsRoleSummary?.followerScore, 1) });
+  }
+  if (rsRoleSummary?.connectedLeaderName) {
+    rsRoleRows.push({ label: "연결 선행주", value: rsRoleSummary.connectedLeaderName });
+  }
+  if (numberValue(rsRoleSummary?.optimalLag) !== null) {
+    rsRoleRows.push({ label: "최적 시차", value: `${formatNumber(rsRoleSummary?.optimalLag, 0)}거래일` });
+  }
+  if (rsRoleSummary?.status) {
+    rsRoleRows.push({
+      label: "현재 상태",
+      value: rsLeadLagStatusLabel(rsRoleSummary.status),
+      muted: ["insufficient_sample", "relationship_unconfirmed", "relationship_departed"].includes(rsRoleSummary.status),
+    });
+  }
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -235,13 +259,25 @@ export function PublicStockFullChartView({
             <p>종목 비교용 점수이며 매수·매도 추천이 아닙니다.</p>
             <RailRows
               rows={[
-                { label: "리더 추종", value: displayNumber(detail?.rs_score, 1) },
+                { label: "저장 RS", value: displayNumber(detail?.rs_score, 1) },
                 { label: "차트 유형", value: displayNumber(detail?.pattern_score, 1) },
                 { label: "안정성", value: displayNumber(detail?.quality_score, 1) },
                 { label: "공매도·대차 감점", value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
               ]}
             />
           </section>
+
+          {rsRoleRows.length ? (
+            <section aria-label="선후행주 역할">
+              <div className="stock-full-chart-section-head">
+                <div>
+                  <span>RS ROLE</span>
+                  <h2>선후행주</h2>
+                </div>
+              </div>
+              <RailRows rows={rsRoleRows} />
+            </section>
+          ) : null}
 
           <section>
             <div className="stock-full-chart-section-head">
@@ -311,7 +347,7 @@ export function PublicStockFullChartView({
                 { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
               ]}
             />
-            <p className="stock-full-chart-footnote">거래량·거래대금은 당일 체결 흐름이며 남아 있는 공매도 잔고가 아닙니다. 대차잔고도 공매도 대기 물량과 같지 않습니다.</p>
+            <p className="stock-full-chart-footnote">거래량·거래대금은 당일 체결 흐름이며 남아 있는 공매도 잔고가 아닙니다. 대차잔고는 공매도 대기 물량과 다릅니다.</p>
           </section>
         </aside>
       </div>

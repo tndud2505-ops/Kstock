@@ -809,7 +809,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         )
 
         first_rows = {item["code"]: item["rows"][0] for item in base["replays"]}
-        self.assertEqual(base["schema_version"], 5)
+        self.assertEqual(base["schema_version"], 6)
         self.assertEqual(first_rows["SIM001"]["rs_gap"], 80.0)
         self.assertEqual(first_rows["SIM002"]["similarity"], 0.9)
         self.assertEqual(baseline["trade_rows"][0]["code"], "SIM001")
@@ -960,7 +960,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(base["schema_version"], 5)
+        self.assertEqual(base["schema_version"], 6)
         self.assertEqual(base["meta"]["anomaly_history_mode"], "derived_unverified_scored")
         self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
         self.assertEqual(

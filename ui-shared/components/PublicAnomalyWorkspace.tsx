@@ -313,7 +313,7 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
 
 function ObservationList({ row, labels }: { row: PublicAnomalyRiskRow; labels?: string[] }) {
   const items = observationItems(row).filter((item) => !labels || labels.includes(item.label));
-  if (!items.length) return <span className="anomaly-observation-empty">관측값 없음</span>;
+  if (!items.length) return <span className="anomaly-observation-empty">원자료 미관측</span>;
   return (
     <dl className="anomaly-observation-list">
       {items.map((item) => (
@@ -689,7 +689,11 @@ export function PublicAnomalyWorkspace({
       >
         <span>{`KSTOCK 연구용 위험 감점 · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 민감도 ${sensitivityLabel(displaySettings.riskRangeScale)}`}</span>
       </PublicInfoHint>
-      <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목 · ${formatInteger(penaltyAvailableCount)}종목 감점 적용`}</span>
+      <span>
+        {penaltyAvailableCount === 0
+          ? `${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목 · 원자료 미관측 · 감점 미적용`
+          : `${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목 · ${formatInteger(penaltyAvailableCount)}종목 감점 적용`}
+      </span>
       <span className="anomaly-data-availability">{`자료 상태: 거래량 ${shortAvailabilityLabel} · 대차 ${loanAvailabilityLabel} · 거래대금 ${valueAvailabilityLabel} · 순보유잔고·과열 지정 미수집`}</span>
     </div>
   );

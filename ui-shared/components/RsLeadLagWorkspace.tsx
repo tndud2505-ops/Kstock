@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   buildRsLeadLagIndustryView,
   computeRsLeaderScore,
@@ -14,6 +14,7 @@ import type {
 } from "../types/rsLeadLag";
 import {
   DEFAULT_RS_LEAD_LAG_SETTINGS,
+  RS_LEAD_LAG_SETTINGS_EVENT,
   normalizeRsLeadLagSettings,
   readRsLeadLagSettings,
   rebalanceRsLeadLagWeightGroup,
@@ -34,7 +35,7 @@ const WEIGHT_GROUPS: Array<{
 }> = [
   {
     key: "currentStrengthWeights",
-    label: "현재 주도력",
+    label: "현재 RS",
     items: [
       { key: "return20Rank", label: "20일 수익률" },
       { key: "return60Rank", label: "60일 수익률" },
@@ -54,9 +55,9 @@ const WEIGHT_GROUPS: Array<{
   },
   {
     key: "leaderMixWeights",
-    label: "선행주 점수",
+    label: "선행주 종합",
     items: [
-      { key: "currentStrength", label: "현재 주도력" },
+      { key: "currentStrength", label: "현재 RS" },
       { key: "historicalLead", label: "과거 선행력" },
     ],
   },
@@ -82,7 +83,7 @@ const WEIGHT_GROUPS: Array<{
   },
   {
     key: "followerMixWeights",
-    label: "후행주 점수",
+    label: "후행주 기회",
     items: [
       { key: "historicalRelation", label: "과거 후행 관계" },
       { key: "currentResponse", label: "현재 후행 반응" },
@@ -119,15 +120,101 @@ function summaryLeaders(industry: RsLeadLagIndustrySummary, settings: RsLeadLagS
     .slice(0, 3);
 }
 
-function LeaderValueStack({ leaders, field }: {
+function LeaderSelector({
+  industryLabel,
+  leaders,
+  selectedLeaderCode,
+  onSelect,
+}: {
+  industryLabel: string;
   leaders: RsLeadLagLeaderView[];
-  field: "leaderScore" | "currentStrengthScore" | "historicalLeadScore";
+  selectedLeaderCode: string | null;
+  onSelect: (leaderCode: string) => void;
 }) {
-  if (!leaders.length) return <span className="rs-lead-lag-muted">표본 부족</span>;
   return (
-    <span className="rs-lead-lag-value-stack">
-      {leaders.map((leader) => <span key={leader.code}>{scoreLabel(leader.displayScores[field])}</span>)}
-    </span>
+    <section
+      id="rs-lead-lag-leader-selector"
+      className="rs-lead-lag-leader-selector"
+      aria-labelledby="rs-lead-lag-leader-selector-title"
+    >
+      <header className="rs-lead-lag-section-header">
+        <div>
+          <small>{`${industryLabel} · 선후행주 분석`}</small>
+          <h2 id="rs-lead-lag-leader-selector-title">선행주 선택</h2>
+        </div>
+        <span>{`${leaders.length}종목`}</span>
+      </header>
+
+      {!leaders.length ? <p className="rs-lead-lag-detail-status">선행주 표본이 없습니다.</p> : null}
+      {leaders.length ? (
+        <>
+          <div className="rs-lead-lag-leader-table-shell">
+            <table className="rs-lead-lag-leader-table">
+              <thead>
+                <tr>
+                  <th>선행주</th>
+                  <th>선행주 종합</th>
+                  <th>현재 RS</th>
+                  <th>과거 선행력</th>
+                  <th>확인 후행주</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leaders.map((leader) => {
+                  const selected = leader.code === selectedLeaderCode;
+                  return (
+                    <tr key={leader.code} className={selected ? "is-selected" : undefined}>
+                      <td>
+                        <button
+                          type="button"
+                          className="rs-lead-lag-leader-choice"
+                          aria-pressed={selected}
+                          aria-controls="rs-lead-lag-selected-followers"
+                          onClick={() => onSelect(leader.code)}
+                        >
+                          <strong>{leader.name}</strong>
+                          <small>{leader.code}</small>
+                        </button>
+                      </td>
+                      <td>{scoreLabel(leader.displayScores.leaderScore)}</td>
+                      <td>{scoreLabel(leader.displayScores.currentStrengthScore)}</td>
+                      <td>{scoreLabel(leader.displayScores.historicalLeadScore)}</td>
+                      <td>{leader.confirmed_follower_count}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="rs-lead-lag-mobile-leaders">
+            {leaders.map((leader) => {
+              const selected = leader.code === selectedLeaderCode;
+              return (
+                <button
+                  key={leader.code}
+                  type="button"
+                  className={`rs-lead-lag-mobile-leader${selected ? " is-selected" : ""}`}
+                  aria-pressed={selected}
+                  aria-controls="rs-lead-lag-selected-followers"
+                  onClick={() => onSelect(leader.code)}
+                >
+                  <span className="rs-lead-lag-mobile-leader-identity">
+                    <strong>{leader.name}</strong>
+                    <small>{leader.code}</small>
+                  </span>
+                  <span className="rs-lead-lag-mobile-leader-scores">
+                    <span><small>종합</small><strong>{scoreLabel(leader.displayScores.leaderScore)}</strong></span>
+                    <span><small>현재 RS</small><strong>{scoreLabel(leader.displayScores.currentStrengthScore)}</strong></span>
+                    <span><small>과거 선행력</small><strong>{scoreLabel(leader.displayScores.historicalLeadScore)}</strong></span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -155,7 +242,7 @@ function AlternativeRelations({ follower }: { follower: RsLeadLagFollowerView })
   if (!follower.alternativePairs.length) return null;
   return (
     <details className="rs-lead-lag-alternatives">
-      <summary>{`다른 관계 ${follower.alternativePairs.length}개`}</summary>
+      <summary>{`다른 선행주 관계 ${follower.alternativePairs.length}개`}</summary>
       <ul>
         {follower.alternativePairs.map((pair) => (
           <li key={`${pair.leader_code}-${pair.follower_code}`}>
@@ -173,76 +260,117 @@ function FollowerIdentity({ follower, detailHrefBuilder }: {
   follower: RsLeadLagFollowerView;
   detailHrefBuilder?: (code: string) => string;
 }) {
-  const label = follower.primaryPair
-    ? `${follower.primaryPair.leader_name} → ${follower.name}`
-    : follower.name;
-  return detailHrefBuilder
-    ? <a href={detailHrefBuilder(follower.code)}>{label}</a>
-    : <strong>{label}</strong>;
+  return (
+    <span className="rs-lead-lag-follower-identity">
+      {detailHrefBuilder
+        ? <a href={detailHrefBuilder(follower.code)}>{follower.name}</a>
+        : <strong>{follower.name}</strong>}
+      <small>{follower.code}</small>
+    </span>
+  );
 }
 
-function IndustryFollowerRows({
+const FOLLOWER_STATUS_ORDER = {
+  reaction_start: 0,
+  waiting: 1,
+  caught_up: 2,
+  relationship_departed: 3,
+  relationship_unconfirmed: 4,
+  insufficient_sample: 5,
+} as const;
+
+function SelectedLeaderFollowers({
   detail,
+  industryLabel,
+  selectedLeader,
+  statusMessage,
   settings,
   detailHrefBuilder,
 }: {
-  detail: RsLeadLagIndustryDetail;
+  detail: RsLeadLagIndustryDetail | null;
+  industryLabel: string;
+  selectedLeader: RsLeadLagLeaderView;
+  statusMessage: string;
   settings: RsLeadLagSettings;
   detailHrefBuilder?: (code: string) => string;
 }) {
-  const view = useMemo(() => buildRsLeadLagIndustryView(detail, settings), [detail, settings]);
-  if (!view.followers.length) {
-    return <p className="rs-lead-lag-detail-status">표시할 비선행 종목이 없습니다.</p>;
-  }
+  const view = useMemo(() => {
+    if (!detail) return null;
+    const next = buildRsLeadLagIndustryView(detail, settings, selectedLeader.code);
+    return {
+      ...next,
+      followers: [...next.followers].sort((left, right) => (
+        FOLLOWER_STATUS_ORDER[left.status] - FOLLOWER_STATUS_ORDER[right.status]
+        || (right.followerScore ?? -1) - (left.followerScore ?? -1)
+        || left.name.localeCompare(right.name, "ko")
+        || left.code.localeCompare(right.code)
+      )),
+    };
+  }, [detail, selectedLeader.code, settings]);
+  const confirmedCount = view?.followers.filter((follower) => follower.primaryPair?.relation_confirmed).length ?? 0;
   return (
-    <>
-      <div className="rs-lead-lag-follower-shell">
-        <table className="rs-lead-lag-follower-table">
-          <thead>
-            <tr>
-              <th>선행주→종목</th>
-              <th>후행주 점수</th>
-              <th>최대 상관 후행시차</th>
-              <th>관계 강도</th>
-              <th>현재 상태</th>
-              <th>상세</th>
-            </tr>
-          </thead>
-          <tbody>
+    <section id="rs-lead-lag-selected-followers" className="rs-lead-lag-selected-followers" aria-labelledby="rs-lead-lag-selected-title">
+      <header className="rs-lead-lag-selected-header">
+        <div>
+          <small aria-live="polite">{`${industryLabel} · 선행주 ${selectedLeader.name}`}</small>
+          <h2 id="rs-lead-lag-selected-title">후행주 분석</h2>
+        </div>
+        {view ? <span>{`관계 확인 ${confirmedCount}/${view.followers.length}종목`}</span> : null}
+      </header>
+
+      {!view ? <p className="rs-lead-lag-detail-status" role="status">{statusMessage}</p> : null}
+      {view && !view.followers.length ? <p className="rs-lead-lag-detail-status">표시할 후행 종목이 없습니다.</p> : null}
+      {view?.followers.length ? (
+        <>
+          <div className="rs-lead-lag-follower-shell">
+            <table className="rs-lead-lag-follower-table">
+              <thead>
+                <tr>
+                  <th>후행주</th>
+                  <th>후행주 기회</th>
+                  <th>최적 시차</th>
+                  <th>과거 관계</th>
+                  <th>현재 상태</th>
+                  <th>상세</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.followers.map((follower) => (
+                  <tr key={follower.code}>
+                    <td><FollowerIdentity follower={follower} detailHrefBuilder={detailHrefBuilder} /></td>
+                    <td>{scoreLabel(follower.followerScore)}</td>
+                    <td>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</td>
+                    <td>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</td>
+                    <td><span className={`rs-lead-lag-state is-${follower.status}`}>{rsLeadLagStatusLabel(follower.status)}</span></td>
+                    <td>
+                      <AlternativeRelations follower={follower} />
+                      <FollowerRawDetail follower={follower} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="rs-lead-lag-mobile-followers">
             {view.followers.map((follower) => (
-              <tr key={follower.code}>
-                <td><FollowerIdentity follower={follower} detailHrefBuilder={detailHrefBuilder} /></td>
-                <td>{scoreLabel(follower.followerScore)}</td>
-                <td>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</td>
-                <td>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</td>
-                <td><span className={`rs-lead-lag-state is-${follower.status}`}>{rsLeadLagStatusLabel(follower.status)}</span></td>
-                <td>
-                  <AlternativeRelations follower={follower} />
-                  <FollowerRawDetail follower={follower} />
-                </td>
-              </tr>
+              <article key={follower.code} className="rs-lead-lag-mobile-follower">
+                <div>
+                  <FollowerIdentity follower={follower} detailHrefBuilder={detailHrefBuilder} />
+                  <span className={`rs-lead-lag-state is-${follower.status}`}>{rsLeadLagStatusLabel(follower.status)}</span>
+                </div>
+                <dl>
+                  <div><dt>기회</dt><dd>{scoreLabel(follower.followerScore)}</dd></div>
+                  <div><dt>시차</dt><dd>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</dd></div>
+                  <div><dt>과거 관계</dt><dd>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</dd></div>
+                </dl>
+                <AlternativeRelations follower={follower} />
+                <FollowerRawDetail follower={follower} />
+              </article>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="rs-lead-lag-mobile-followers">
-        {view.followers.map((follower) => (
-          <article key={follower.code} className="rs-lead-lag-mobile-follower">
-            <div>
-              <FollowerIdentity follower={follower} detailHrefBuilder={detailHrefBuilder} />
-              <span className={`rs-lead-lag-state is-${follower.status}`}>{rsLeadLagStatusLabel(follower.status)}</span>
-            </div>
-            <dl>
-              <div><dt>점수</dt><dd>{scoreLabel(follower.followerScore)}</dd></div>
-              <div><dt>시차</dt><dd>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</dd></div>
-              <div><dt>관계</dt><dd>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</dd></div>
-            </dl>
-            <AlternativeRelations follower={follower} />
-            <FollowerRawDetail follower={follower} />
-          </article>
-        ))}
-      </div>
-    </>
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -314,6 +442,7 @@ export function RsLeadLagWorkspace({
   industryDetails = {},
   isLoading = false,
   loadingIndustryKey = null,
+  showSettings = true,
   expectedIdentity,
   detailHrefBuilder,
   onRequestIndustryDetail,
@@ -323,6 +452,7 @@ export function RsLeadLagWorkspace({
   industryDetails?: Record<string, RsLeadLagIndustryDetail | null | undefined>;
   isLoading?: boolean;
   loadingIndustryKey?: string | null;
+  showSettings?: boolean;
   expectedIdentity?: { asOfDate?: string; universeFingerprint?: string; formulaFingerprint?: string };
   detailHrefBuilder?: (code: string) => string;
   onRequestIndustryDetail?: (industryKey: string) => void;
@@ -334,12 +464,20 @@ export function RsLeadLagWorkspace({
   );
   const [settings, setSettings] = useState<RsLeadLagSettings>(() => readRsLeadLagSettings(wireDefaults));
   const [search, setSearch] = useState("");
-  const [expandedIndustryKey, setExpandedIndustryKey] = useState<string | null>(null);
+  const [selectedIndustryKey, setSelectedIndustryKey] = useState<string | null>(null);
+  const [selectedLeaderCode, setSelectedLeaderCode] = useState<string | null>(null);
   const compatibility = validateRsLeadLagCompatibility(manifest, [], expectedIdentity);
 
   useEffect(() => {
     setSettings(readRsLeadLagSettings(wireDefaults));
   }, [manifest?.formula_fingerprint, wireDefaults]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const syncSettings = () => setSettings(readRsLeadLagSettings(wireDefaults));
+    window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncSettings);
+    return () => window.removeEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncSettings);
+  }, [wireDefaults]);
 
   function commitSettings(next: RsLeadLagSettings) {
     const saved = writeRsLeadLagSettings(next);
@@ -347,13 +485,23 @@ export function RsLeadLagWorkspace({
     onSettingsChange?.(saved);
   }
 
-  function toggleIndustry(industryKey: string) {
-    if (expandedIndustryKey === industryKey) {
-      setExpandedIndustryKey(null);
-      return;
+  function requestIndustryDetail(industryKey: string) {
+    if (!industryDetails[industryKey] && loadingIndustryKey !== industryKey) {
+      onRequestIndustryDetail?.(industryKey);
     }
-    setExpandedIndustryKey(industryKey);
-    if (!industryDetails[industryKey]) onRequestIndustryDetail?.(industryKey);
+  }
+
+  function selectIndustry(industryKey: string, leaders: RsLeadLagLeaderView[]) {
+    const keepCurrentLeader = industryKey === selectedIndustryKey
+      && leaders.some((leader) => leader.code === selectedLeaderCode);
+    setSelectedIndustryKey(industryKey);
+    setSelectedLeaderCode(keepCurrentLeader ? selectedLeaderCode : leaders[0]?.code ?? null);
+    requestIndustryDetail(industryKey);
+  }
+
+  function selectLeader(industryKey: string, leaderCode: string) {
+    setSelectedLeaderCode(leaderCode);
+    requestIndustryDetail(industryKey);
   }
 
   function compatibleIndustryDetail(industryKey: string) {
@@ -368,26 +516,56 @@ export function RsLeadLagWorkspace({
       .map((industry) => ({ industry, leaders: summaryLeaders(industry, settings) }))
       .filter(({ industry, leaders }) => {
         if (!normalizedSearch) return true;
-        const detail = compatibleIndustryDetail(industry.industry_key);
         return searchKey(industry.industry_label).includes(normalizedSearch)
           || searchKey(industry.industry_key).includes(normalizedSearch)
-          || leaders.some((leader) => searchKey(`${leader.name}${leader.code}`).includes(normalizedSearch))
-          || Boolean(detail?.followers.some((follower) => searchKey(`${follower.name}${follower.code}`).includes(normalizedSearch)));
+          || leaders.some((leader) => searchKey(`${leader.name}${leader.code}`).includes(normalizedSearch));
       })
       .sort((left, right) => (
         (right.leaders[0]?.displayScores.leaderScore ?? -1) - (left.leaders[0]?.displayScores.leaderScore ?? -1)
         || left.industry.industry_label.localeCompare(right.industry.industry_label, "ko")
       ));
-  }, [industryDetails, manifest, normalizedSearch, settings]);
+  }, [manifest, normalizedSearch, settings]);
+
+  useEffect(() => {
+    const selectedIndustry = industries.find(({ industry }) => industry.industry_key === selectedIndustryKey);
+    if (selectedIndustry) {
+      if (selectedIndustry.leaders.some((leader) => leader.code === selectedLeaderCode)) return;
+      const nextLeaderCode = selectedIndustry.leaders[0]?.code ?? null;
+      if (nextLeaderCode === selectedLeaderCode) return;
+      setSelectedLeaderCode(nextLeaderCode);
+      if (!industryDetails[selectedIndustry.industry.industry_key]
+        && loadingIndustryKey !== selectedIndustry.industry.industry_key) {
+        onRequestIndustryDetail?.(selectedIndustry.industry.industry_key);
+      }
+      return;
+    }
+    const nextIndustry = industries.find(({ leaders }) => leaders.length > 0);
+    setSelectedIndustryKey(nextIndustry?.industry.industry_key ?? null);
+    setSelectedLeaderCode(nextIndustry?.leaders[0]?.code ?? null);
+    const nextIndustryKey = nextIndustry?.industry.industry_key;
+    if (nextIndustryKey && !industryDetails[nextIndustryKey] && loadingIndustryKey !== nextIndustryKey) {
+      onRequestIndustryDetail?.(nextIndustryKey);
+    }
+  }, [industries, industryDetails, loadingIndustryKey, onRequestIndustryDetail, selectedIndustryKey, selectedLeaderCode]);
+
+  const selectedIndustry = industries.find(({ industry }) => industry.industry_key === selectedIndustryKey) ?? null;
+  const selectedLeader = selectedIndustry?.leaders.find((leader) => leader.code === selectedLeaderCode) ?? null;
+  const selectedRawDetail = selectedIndustryKey ? industryDetails[selectedIndustryKey] : null;
+  const selectedDetail = selectedIndustryKey ? compatibleIndustryDetail(selectedIndustryKey) : null;
+  const selectedStatusMessage = selectedRawDetail
+    ? "상세 분석 지문이 맞지 않습니다."
+    : selectedIndustryKey && loadingIndustryKey === selectedIndustryKey
+      ? "상세 데이터를 불러오는 중입니다."
+      : "상세 데이터가 없습니다.";
 
   if (isLoading) {
-    return <Panel title="" hideHeader className="rs-page-panel"><p className="rs-lead-lag-status" role="status">분석 데이터를 불러오는 중입니다.</p></Panel>;
+    return <Panel title="" hideHeader className="rs-page-panel"><p className="rs-lead-lag-status" role="status">선후행주 분석 데이터를 불러오는 중입니다.</p></Panel>;
   }
   if (!manifest) {
-    return <Panel title="" hideHeader className="rs-page-panel"><EmptyState title="선행주·후행주 분석 데이터가 없습니다" description="기존 추천 순위는 그대로 유지됩니다." /></Panel>;
+    return <Panel title="" hideHeader className="rs-page-panel"><EmptyState title="선후행주 분석 데이터가 없습니다" description="기존 추천 순위는 그대로 유지됩니다." /></Panel>;
   }
   if (!compatibility.compatible) {
-    return <Panel title="" hideHeader className="rs-page-panel"><EmptyState title="선행주·후행주 분석을 표시할 수 없습니다" description="기준일 또는 분석 지문이 맞지 않아 역할 가산을 적용하지 않습니다." /></Panel>;
+    return <Panel title="" hideHeader className="rs-page-panel"><EmptyState title="선후행주 분석을 표시할 수 없습니다" description="기준일 또는 분석 지문이 맞지 않아 역할 가산을 적용하지 않습니다." /></Panel>;
   }
 
   return (
@@ -395,12 +573,12 @@ export function RsLeadLagWorkspace({
       <div className="rs-lead-lag-toolbar">
         <label>
           <span>검색</span>
-          <input type="search" value={search} placeholder="업종 또는 종목명" onChange={(event) => setSearch(event.target.value)} />
+          <input type="search" value={search} placeholder="업종 또는 선행주" onChange={(event) => setSearch(event.target.value)} />
         </label>
         <span>{`기준일 ${manifest.as_of_date}`}</span>
         <span>{`업종 ${industries.length}개`}</span>
         <span>{`분류 ${manifest.analysis_universe_count}/${manifest.universe_count}종목`}</span>
-        <WeightSettings settings={settings} defaults={wireDefaults} onChange={commitSettings} />
+        {showSettings ? <WeightSettings settings={settings} defaults={wireDefaults} onChange={commitSettings} /> : null}
       </div>
 
       {!industries.length ? <p className="rs-lead-lag-status">검색 결과가 없습니다.</p> : null}
@@ -410,40 +588,33 @@ export function RsLeadLagWorkspace({
           <thead>
             <tr>
               <th>업종</th>
-              <th>선행주 최대 3개</th>
-              <th>선행주 점수</th>
-              <th>현재 주도력</th>
-              <th>과거 선행력</th>
-              <th>후행 후보 수</th>
-              <th><span className="sr-only">상세</span></th>
+              <th>구성종목</th>
+              <th>분석 가능</th>
+              <th>검증 선행주</th>
+              <th>확인 후행주</th>
             </tr>
           </thead>
           <tbody>
             {industries.map(({ industry, leaders }) => {
-              const expanded = expandedIndustryKey === industry.industry_key;
-              const rawDetail = industryDetails[industry.industry_key];
-              const detail = compatibleIndustryDetail(industry.industry_key);
+              const selected = selectedIndustryKey === industry.industry_key;
               return (
-                <Fragment key={industry.industry_key}>
-                  <tr className={expanded ? "is-expanded" : undefined}>
-                    <td><strong>{industry.industry_label}</strong><small>{`${industry.member_count}종목`}</small></td>
-                    <td>{leaders.length ? <span className="rs-lead-lag-leader-names">{leaders.map((leader) => <span key={leader.code}>{leader.name}</span>)}</span> : <span className="rs-lead-lag-muted">표본 부족</span>}</td>
-                    <td><LeaderValueStack leaders={leaders} field="leaderScore" /></td>
-                    <td><LeaderValueStack leaders={leaders} field="currentStrengthScore" /></td>
-                    <td><LeaderValueStack leaders={leaders} field="historicalLeadScore" /></td>
-                    <td>{industry.confirmed_follower_count}</td>
-                    <td><button type="button" aria-expanded={expanded} onClick={() => toggleIndustry(industry.industry_key)}>{expanded ? "접기" : "펼치기"}</button></td>
-                  </tr>
-                  {expanded ? (
-                    <tr className="rs-lead-lag-detail-row">
-                      <td colSpan={7}>
-                        {detail
-                          ? <IndustryFollowerRows detail={detail} settings={settings} detailHrefBuilder={detailHrefBuilder} />
-                          : <p className="rs-lead-lag-detail-status" role="status">{rawDetail ? "상세 분석 지문이 맞지 않습니다." : loadingIndustryKey === industry.industry_key ? "상세 데이터를 불러오는 중입니다." : "상세 데이터가 없습니다."}</p>}
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
+                <tr key={industry.industry_key} className={selected ? "is-selected" : undefined}>
+                  <td>
+                    <button
+                      type="button"
+                      className="rs-lead-lag-industry-choice"
+                      aria-pressed={selected}
+                      aria-controls="rs-lead-lag-leader-selector"
+                      onClick={() => selectIndustry(industry.industry_key, leaders)}
+                    >
+                      <strong>{industry.industry_label}</strong>
+                    </button>
+                  </td>
+                  <td>{industry.member_count}</td>
+                  <td>{industry.eligible_member_count}</td>
+                  <td>{leaders.length || "—"}</td>
+                  <td>{industry.confirmed_follower_count}</td>
+                </tr>
               );
             })}
           </tbody>
@@ -452,25 +623,42 @@ export function RsLeadLagWorkspace({
 
       <div className="rs-lead-lag-mobile-industries">
         {industries.map(({ industry, leaders }) => {
-          const expanded = expandedIndustryKey === industry.industry_key;
-          const rawDetail = industryDetails[industry.industry_key];
-          const detail = compatibleIndustryDetail(industry.industry_key);
+          const selected = selectedIndustryKey === industry.industry_key;
           return (
-            <section key={industry.industry_key} className="rs-lead-lag-mobile-industry">
-              <div className="rs-lead-lag-mobile-summary">
-                <div><strong>{industry.industry_label}</strong><small>{leaders.map((leader) => leader.name).join(" · ") || "표본 부족"}</small></div>
-                <div><small>선행주 점수</small><strong>{scoreLabel(leaders[0]?.displayScores.leaderScore)}</strong></div>
-                <button type="button" aria-expanded={expanded} onClick={() => toggleIndustry(industry.industry_key)}>{expanded ? "접기" : "펼치기"}</button>
-              </div>
-              {expanded ? (
-                detail
-                  ? <IndustryFollowerRows detail={detail} settings={settings} detailHrefBuilder={detailHrefBuilder} />
-                  : <p className="rs-lead-lag-detail-status" role="status">{rawDetail ? "상세 분석 지문이 맞지 않습니다." : loadingIndustryKey === industry.industry_key ? "상세 데이터를 불러오는 중입니다." : "상세 데이터가 없습니다."}</p>
-              ) : null}
-            </section>
+            <button
+              key={industry.industry_key}
+              type="button"
+              className={`rs-lead-lag-mobile-industry${selected ? " is-selected" : ""}`}
+              aria-pressed={selected}
+              aria-controls="rs-lead-lag-leader-selector"
+              onClick={() => selectIndustry(industry.industry_key, leaders)}
+            >
+              <span><strong>{industry.industry_label}</strong><small>{`구성 ${industry.member_count} · 분석 가능 ${industry.eligible_member_count}`}</small></span>
+              <small>{`검증 선행주 ${leaders.length} · 확인 후행주 ${industry.confirmed_follower_count}`}</small>
+            </button>
           );
         })}
       </div>
+
+      {selectedIndustry ? (
+        <LeaderSelector
+          industryLabel={selectedIndustry.industry.industry_label}
+          leaders={selectedIndustry.leaders}
+          selectedLeaderCode={selectedLeaderCode}
+          onSelect={(leaderCode) => selectLeader(selectedIndustry.industry.industry_key, leaderCode)}
+        />
+      ) : null}
+
+      {selectedIndustry && selectedLeader ? (
+        <SelectedLeaderFollowers
+          detail={selectedDetail}
+          industryLabel={selectedIndustry.industry.industry_label}
+          selectedLeader={selectedLeader}
+          statusMessage={selectedStatusMessage}
+          settings={settings}
+          detailHrefBuilder={detailHrefBuilder}
+        />
+      ) : industries.length && !selectedIndustry ? <p className="rs-lead-lag-detail-status">업종을 선택해 주세요.</p> : null}
     </Panel>
   );
 }

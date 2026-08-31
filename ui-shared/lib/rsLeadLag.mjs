@@ -191,7 +191,7 @@ function pairScore(pair, settings) {
   return computeRsFollowerScore(pair, settings).followerScore ?? -1;
 }
 
-export function buildRsLeadLagIndustryView(detail, settings) {
+export function buildRsLeadLagIndustryView(detail, settings, selectedLeaderCode = null) {
   const leaders = detail.leaders
     .filter((leader) => leader.is_valid)
     .map((leader) => ({ ...leader, displayScores: computeRsLeaderScore(leader, settings) }))
@@ -210,9 +210,16 @@ export function buildRsLeadLagIndustryView(detail, settings) {
       followersByCode.set(pair.follower_code, { code: pair.follower_code, name: pair.follower_name });
     }
   }
-  const selectedLeaderCodes = new Set(leaders.map((leader) => leader.code));
+  for (const leader of detail.leaders.filter((item) => item.is_valid)) {
+    if (!followersByCode.has(leader.code)) {
+      followersByCode.set(leader.code, { code: leader.code, name: leader.name });
+    }
+  }
+  const excludedLeaderCodes = selectedLeaderCode
+    ? new Set([selectedLeaderCode])
+    : new Set(detail.leaders.filter((leader) => leader.is_valid).map((leader) => leader.code));
   const followers = [...followersByCode.values()]
-    .filter((follower) => !selectedLeaderCodes.has(follower.code))
+    .filter((follower) => !excludedLeaderCodes.has(follower.code))
     .map((follower) => {
       const relatedPairs = (detail.pairs || [])
         .filter((pair) => pair.follower_code === follower.code)
@@ -221,13 +228,21 @@ export function buildRsLeadLagIndustryView(detail, settings) {
           (right.displayScores.followerScore ?? -1) - (left.displayScores.followerScore ?? -1)
           || left.leader_code.localeCompare(right.leader_code)
         ));
-      const [primaryPair, ...alternativePairs] = relatedPairs;
+      const selectedPair = selectedLeaderCode
+        ? relatedPairs.find((pair) => pair.leader_code === selectedLeaderCode) ?? null
+        : null;
+      const primaryPair = selectedLeaderCode ? selectedPair : relatedPairs[0] ?? null;
+      const alternativePairs = selectedLeaderCode
+        ? relatedPairs.filter((pair) => pair.leader_code !== selectedLeaderCode)
+        : relatedPairs.slice(1);
       return {
         ...follower,
-        primaryPair: primaryPair ?? null,
+        primaryPair,
         alternativePairs,
-        followerScore: primaryPair?.displayScores.followerScore ?? finite(follower.follower_score),
-        status: primaryPair?.status ?? follower.status ?? "relationship_unconfirmed",
+        followerScore: primaryPair?.displayScores.followerScore
+          ?? (selectedLeaderCode ? null : finite(follower.follower_score)),
+        status: primaryPair?.status
+          ?? (selectedLeaderCode ? "relationship_unconfirmed" : follower.status ?? "relationship_unconfirmed"),
       };
     });
 

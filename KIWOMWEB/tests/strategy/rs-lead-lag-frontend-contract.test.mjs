@@ -341,6 +341,34 @@ test("industry view keeps three valid leaders and each nonleader exactly once", 
   );
   assert.equal(result.followers[2].primaryPair, null);
   assert.equal(result.followers[2].status, "relationship_unconfirmed");
+
+  const selectedLeaderResult = buildRsLeadLagIndustryView(
+    detail,
+    DEFAULT_RS_LEAD_LAG_SETTINGS,
+    "L1",
+  );
+  const selectedLeaderFollowerCodes = selectedLeaderResult.followers.map((item) => item.code);
+  assert.deepEqual(
+    [...selectedLeaderFollowerCodes].sort(),
+    ["F1", "F2", "F3", "L2", "L3", "L4"],
+  );
+  assert.equal(new Set(selectedLeaderFollowerCodes).size, selectedLeaderFollowerCodes.length);
+  assert.equal(selectedLeaderFollowerCodes.includes("L1"), false);
+  assert.equal(selectedLeaderResult.followers[0].primaryPair.leader_code, "L1");
+  assert.equal(selectedLeaderResult.followers[0].followerScore, 60);
+  assert.deepEqual(
+    selectedLeaderResult.followers[0].alternativePairs.map((item) => item.leader_code),
+    ["L2", "L3"],
+  );
+
+  const missingSelectedPair = buildRsLeadLagIndustryView(
+    detail,
+    DEFAULT_RS_LEAD_LAG_SETTINGS,
+    "L3",
+  ).followers.find((item) => item.code === "F2");
+  assert.equal(missingSelectedPair.primaryPair, null);
+  assert.equal(missingSelectedPair.followerScore, null);
+  assert.equal(missingSelectedPair.status, "relationship_unconfirmed");
 });
 
 test("identity mismatch hides only the lead/lag artifact", () => {

@@ -62,7 +62,7 @@ _ACTIONABLE_SETUPS = {"pullback", "breakout", "rebound"}
 _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
-_BASE_SCHEMA_VERSION = 5
+_BASE_SCHEMA_VERSION = 6
 _SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v2"
 _RS_SCORING_VERSION = "official-industry-laggard-follow-pit-v2"
 SHORTTERM_SIMULATION_LOGIC_VERSION = _SIMULATION_LOGIC_VERSION
@@ -1174,7 +1174,8 @@ def validate_shortterm_simulation_base_identity(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     """Seal the exact public replay consumed by research/browser evaluation."""
-    if payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
+    schema_version = payload.get("schema_version")
+    if schema_version not in {5, 6} or payload.get("max_window") != "1y":
         raise ValueError("shortterm simulation base schema/window is invalid")
     meta = payload.get("meta")
     symbols = payload.get("symbol_meta")
@@ -1218,6 +1219,18 @@ def validate_shortterm_simulation_base_identity(
         or anomaly_codes != [code for code in codes if code in set(anomaly_codes)]
     ):
         raise ValueError("shortterm simulation anomaly membership/order mismatch")
+    if schema_version == 6:
+        required_value_fields = {
+            "short_trade_value_ratio",
+            "short_trade_value_40d_multiple",
+        }
+        if any(
+            not isinstance(row, dict)
+            or not required_value_fields.issubset(row)
+            for history in anomaly_history
+            for row in history.get("rows", [])
+        ):
+            raise ValueError("shortterm simulation schema 6 value evidence is invalid")
     universe_count = int(meta.get("universe_count") or 0)
     if universe_count != len(codes):
         raise ValueError("shortterm simulation universe_count mismatch")
@@ -1255,7 +1268,7 @@ def validate_shortterm_simulation_base_identity(
     ).hexdigest()
     return {
         "base_id": base_id,
-        "schema_version": 5,
+        "schema_version": schema_version,
         "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
         "rs_scoring_version": _RS_SCORING_VERSION,
         "universe_id": _UNIVERSE_ID,

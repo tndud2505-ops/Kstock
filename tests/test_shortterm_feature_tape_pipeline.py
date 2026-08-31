@@ -141,6 +141,26 @@ def _base() -> dict:
     }
 
 
+def test_simulation_base_identity_dual_reads_legacy_and_current_schema() -> None:
+    legacy = _base()
+    assert validate_shortterm_simulation_base_identity(legacy)["schema_version"] == 5
+
+    current = _base()
+    current["schema_version"] = 6
+    assert validate_shortterm_simulation_base_identity(current)["schema_version"] == 6
+
+    missing_value_evidence = _base()
+    missing_value_evidence["schema_version"] = 6
+    del missing_value_evidence["anomaly_history"][0]["rows"][0]["short_trade_value_ratio"]
+    with pytest.raises(ValueError, match="schema 6 value evidence"):
+        validate_shortterm_simulation_base_identity(missing_value_evidence)
+
+    unsupported = _base()
+    unsupported["schema_version"] = 7
+    with pytest.raises(ValueError, match="schema/window"):
+        validate_shortterm_simulation_base_identity(unsupported)
+
+
 def _profile() -> dict:
     return {
         "profile_id": "selected-shadow-profile",

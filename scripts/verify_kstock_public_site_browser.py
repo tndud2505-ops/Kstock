@@ -493,6 +493,8 @@ def _verify_rs_lead_lag_surface(
         )
         if str(analysis.get("as_of_date") or "") != expected_date:
             raise RuntimeError("RS analysis date differs from the public scanner snapshot")
+        if not scanned_at or str(analysis.get("source_snapshot_scanned_at") or "") != scanned_at:
+            raise RuntimeError("RS analysis source snapshot timestamp differs from the public scanner snapshot")
         if not expected_fingerprint or str(analysis.get("universe_fingerprint") or "") != expected_fingerprint:
             raise RuntimeError("RS analysis universe fingerprint differs from the public scanner snapshot")
 
@@ -500,25 +502,37 @@ def _verify_rs_lead_lag_surface(
         if not re.fullmatch(r"[a-z0-9_]+", first_industry_key):
             raise RuntimeError("RS analysis contains an unsafe industry key")
         detail = _load_object(data_root / "rs-analysis" / f"{first_industry_key}.json")
-        for key in ("analysis_model_version", "as_of_date", "universe_fingerprint", "formula_fingerprint"):
+        for key in (
+            "analysis_model_version",
+            "as_of_date",
+            "source_snapshot_scanned_at",
+            "universe_fingerprint",
+            "formula_fingerprint",
+        ):
             if detail.get(key) != analysis.get(key):
                 raise RuntimeError(f"RS detail identity differs from manifest: {key}")
 
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
-    expected_headers = (
+    expected_industry_headers = (
         "업종",
-        "선행주 최대 3개",
-        "선행주 점수",
-        "현재 주도력",
+        "구성종목",
+        "분석 가능",
+        "검증 선행주",
+        "확인 후행주",
+    )
+    expected_leader_headers = (
+        "선행주",
+        "선행주 종합",
+        "현재 RS",
         "과거 선행력",
-        "후행 후보 수",
+        "확인 후행주",
     )
     expected_follower_headers = (
-        "선행주→종목",
-        "후행주 점수",
-        "최대 상관 후행시차",
-        "관계 강도",
+        "후행주",
+        "후행주 기회",
+        "최적 시차",
+        "과거 관계",
         "현재 상태",
     )
     if analysis is not None:
@@ -527,22 +541,114 @@ def _verify_rs_lead_lag_surface(
         table = page.locator(".rs-lead-lag-table")
         table.wait_for(state="visible")
         header_text = table.locator("thead").inner_text()
-        missing_headers = [label for label in expected_headers if label not in header_text]
+        missing_headers = [label for label in expected_industry_headers if label not in header_text]
         if missing_headers:
-            raise RuntimeError(f"RS lead-lag table headers are missing: {missing_headers}")
-        page.get_by_role("button", name="펼치기", exact=True).first.click()
+            raise RuntimeError(f"RS industry table headers are missing: {missing_headers}")
+        industry_buttons = table.locator('tbody .rs-lead-lag-industry-choice[aria-pressed]')
+        industry_button_count = industry_buttons.count()
+        if industry_button_count == 0:
+            raise RuntimeError("RS industry table has no selectable industry button")
+        selected_industry_button = industry_buttons.first
+        for index in range(industry_button_count):
+            candidate = industry_buttons.nth(index)
+            if candidate.get_attribute("aria-pressed") != "true":
+                selected_industry_button = candidate
+                break
+        selected_industry_button.click()
+        _wait_for(
+            lambda: True if selected_industry_button.get_attribute("aria-pressed") == "true" else None,
+            detail="RS industry selection state",
+        )
+
+        leader_table = page.locator(".rs-lead-lag-leader-table")
+        leader_table.wait_for(state="visible")
+        leader_header_text = leader_table.locator("thead").inner_text()
+        missing_leader_headers = [
+            label for label in expected_leader_headers if label not in leader_header_text
+        ]
+        if missing_leader_headers:
+            raise RuntimeError(f"RS leader selector headers are missing: {missing_leader_headers}")
+        leader_buttons = leader_table.locator('tbody .rs-lead-lag-leader-choice[aria-pressed]')
+        leader_button_count = leader_buttons.count()
+        if leader_button_count == 0:
+            raise RuntimeError("RS separate leader selector has no selectable leader button")
+        selected_button = leader_buttons.first
+        for index in range(leader_button_count):
+            candidate = leader_buttons.nth(index)
+            if candidate.get_attribute("aria-pressed") != "true":
+                selected_button = candidate
+                break
+        selected_button.click()
+        _wait_for(
+            lambda: True if selected_button.get_attribute("aria-pressed") == "true" else None,
+            detail="RS leader selection state",
+        )
         follower_table = page.locator(".rs-lead-lag-follower-table").first
         follower_table.wait_for(state="visible")
+        independent_lower_table = page.evaluate(
+            """() => {
+              const top = document.querySelector('.rs-lead-lag-table');
+              const leaders = document.querySelector('.rs-lead-lag-leader-table');
+              const lower = document.querySelector('.rs-lead-lag-follower-table');
+              return Boolean(
+                top && leaders && lower
+                && !top.contains(leaders)
+                && !top.contains(lower)
+                && !leaders.contains(lower)
+              );
+            }"""
+        )
+        if not independent_lower_table:
+            raise RuntimeError("RS industry, leader selector, and follower tables are not independent")
+        if page.locator(".rs-lead-lag-detail-row").count() != 0:
+            raise RuntimeError("RS industry table still contains inline follower rows")
+        if page.get_by_role("button", name="펼치기", exact=True).count() != 0:
+            raise RuntimeError("RS industry table still exposes the retired inline accordion")
         follower_header_text = follower_table.locator("thead").inner_text()
         missing_follower_headers = [
             label for label in expected_follower_headers if label not in follower_header_text
         ]
         if missing_follower_headers:
             raise RuntimeError(f"RS follower table headers are missing: {missing_follower_headers}")
+        first_follower_header = follower_table.locator("thead th").first.inner_text().strip()
+        if first_follower_header != "후행주":
+            raise RuntimeError("RS follower stock name is not the first table column")
+        if "선행주→후행주" in follower_table.inner_text():
+            raise RuntimeError("RS follower table returned the retired repeated arrow label")
+
+        follower_link = follower_table.locator("tbody tr td:first-child a").first
+        follower_href = follower_link.get_attribute("href") if follower_link.count() else None
+        if not follower_href:
+            raise RuntimeError("RS follower name does not link to stock detail")
     else:
-        page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
+        follower_href = None
+        page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("RS page still renders a page-level settings slot")
+    if page.locator(".rs-lead-lag-settings").count() != 0:
+        raise RuntimeError("RS page duplicates the lead-lag settings inside the workspace")
+
+    page.get_by_role("button", name="기준 설정", exact=True).click()
+    settings_panel = page.locator('#public-parameter-settings-panel[aria-label="공통 기준 설정"]')
+    settings_panel.wait_for(state="visible")
+    lead_lag_group = settings_panel.locator("details.public-parameter-group").filter(
+        has_text="선후행주 점수"
+    ).first
+    if lead_lag_group.count() != 1:
+        raise RuntimeError("RS route does not expose the canonical lead-lag settings group")
+    if settings_panel.locator("details.public-parameter-group").filter(
+        has_text="기존 후발연동 점수"
+    ).count() != 0:
+        raise RuntimeError("RS route still exposes the legacy gap/correlation settings group")
+    lead_lag_group.locator("summary").first.click()
+    lead_lag_settings_text = lead_lag_group.inner_text()
+    missing_settings = [
+        label for label in ("선행주 종합", "후행주 기회", "추천 가산 한도", "세부 기준")
+        if label not in lead_lag_settings_text
+    ]
+    if missing_settings:
+        raise RuntimeError(f"RS lead-lag settings are missing controls: {missing_settings}")
+    settings_panel.get_by_role("button", name="닫기", exact=True).click()
 
     rendered_text = page.locator("body").inner_text()
     forbidden_legacy_copy = (
@@ -554,12 +660,43 @@ def _verify_rs_lead_lag_surface(
     if leaked_copy:
         raise RuntimeError(f"legacy RS UI copy returned: {leaked_copy}")
 
+    if analysis is not None and follower_href:
+        role_chart_url = urljoin(
+            base_url.rstrip("/") + "/",
+            f"{follower_href.lstrip('/')}?view=chart",
+        )
+        page.goto(role_chart_url, wait_until="domcontentloaded")
+        role_section = page.locator('section[aria-label="선후행주 역할"]')
+        role_section.wait_for(state="visible")
+        role_text = role_section.inner_text()
+        if "후행주 기회" not in role_text or "연결 선행주" not in role_text or "최적 시차" not in role_text:
+            raise RuntimeError("stock full chart is missing its lead-lag follower role summary")
+        if "저장 RS" not in page.locator(".stock-full-chart-view").inner_text():
+            raise RuntimeError("stock full chart does not separate stored RS from lead-lag role scores")
+
     page.set_viewport_size({"width": 390, "height": 844})
-    page.reload(wait_until="domcontentloaded")
+    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
     if analysis is not None:
         page.locator(".rs-lead-lag-mobile-industries").wait_for(state="visible")
+        page.locator(".rs-lead-lag-mobile-leaders").wait_for(state="visible")
+        page.locator(".rs-lead-lag-mobile-followers").wait_for(state="visible")
+        mobile_independent = page.evaluate(
+            """() => {
+              const industries = document.querySelector('.rs-lead-lag-mobile-industries');
+              const leaders = document.querySelector('.rs-lead-lag-mobile-leaders');
+              const followers = document.querySelector('.rs-lead-lag-mobile-followers');
+              return Boolean(
+                industries && leaders && followers
+                && !industries.contains(leaders)
+                && !industries.contains(followers)
+                && !leaders.contains(followers)
+              );
+            }"""
+        )
+        if not mobile_independent:
+            raise RuntimeError("RS mobile industry, leader, and follower lists are not independent")
     else:
-        page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
+        page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
     overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
     if overflow:
         raise RuntimeError("RS lead-lag surface creates page-level horizontal overflow at 390px")
@@ -567,10 +704,18 @@ def _verify_rs_lead_lag_surface(
         "model": analysis["analysis_model_version"] if analysis else "industry_lead_lag_v1",
         "status": analysis["status"] if analysis else "analysis_unavailable",
         "as_of_date": analysis["as_of_date"] if analysis else None,
+        "source_snapshot_scanned_at": analysis["source_snapshot_scanned_at"] if analysis else None,
         "universe_fingerprint": analysis["universe_fingerprint"] if analysis else None,
         "industry_count": len(industries),
-        "industry_headers": list(expected_headers),
+        "industry_headers": list(expected_industry_headers),
+        "leader_headers": list(expected_leader_headers),
         "follower_headers": list(expected_follower_headers),
+        "industry_selection": "aria-pressed",
+        "leader_selection": "separate_table_aria-pressed",
+        "independent_lower_table": bool(analysis),
+        "follower_name_first": bool(analysis),
+        "stock_chart_role_summary": bool(analysis),
+        "settings_contract": "shared_panel",
         "legacy_copy_absent": True,
         "mobile_overflow": False,
     }

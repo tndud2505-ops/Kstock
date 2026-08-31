@@ -488,6 +488,10 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "short_component_status",
     "net_short_component_status",
     "loan_component_status",
+    "short_overheat_component_status",
+    "short_overheat_designated",
+    "short_overheat_restriction_start_date",
+    "short_overheat_restriction_end_date",
     "anomaly_as_of_date",
     "anomaly_risk_scoring_version",
     "total_score",
@@ -645,6 +649,15 @@ def _strip_public_placeholder_copy(value: Any) -> Any:
     return value
 
 
+def _mark_uncollected_short_official_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """Keep unavailable official short-sale fields explicit and fail-closed."""
+    row["short_overheat_component_status"] = "not_collected"
+    row["short_overheat_designated"] = None
+    row["short_overheat_restriction_start_date"] = None
+    row["short_overheat_restriction_end_date"] = None
+    return row
+
+
 def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
     repaired = _strip_private_public_keys(_repair_public_payload(item))
     row = {field: repaired.get(field) for field in _PUBLIC_SIGNAL_ROW_FIELDS if field in repaired}
@@ -662,7 +675,7 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
             for condition in row["chart_conditions"]
             if str(condition) in _PUBLIC_CHART_CONDITION_VALUES
         ]
-    return row
+    return _mark_uncollected_short_official_fields(row)
 
 
 def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -2643,7 +2656,10 @@ def anomaly_summary() -> Any:
 @app.get("/api/stocks/{code}", summary="Get stock detail")
 def get_stock(code: str) -> Any:
     repaired = _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
-    return _strip_public_placeholder_copy(repaired)
+    payload = _strip_public_placeholder_copy(repaired)
+    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+        _mark_uncollected_short_official_fields(payload["data"])
+    return payload
 
 
 @app.get("/api/stocks/{code}/chart", summary="Get stock chart")

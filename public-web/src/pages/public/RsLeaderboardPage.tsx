@@ -48,10 +48,10 @@ export function RsLeaderboardPage() {
   return (
     <div className="page-grid">
       <PageMeta
-        title="선행주·후행주 분석 | K Stock"
+        title="선후행주 분석 | K Stock"
         description="업종 안에서 실제 시차상관과 후행 CAR가 반복된 선행주와 후행 관계를 비교합니다."
       />
-      <h1 className="rs-mobile-page-title">선행주·후행주 분석</h1>
+      <h1 className="rs-mobile-page-title">선후행주 분석</h1>
       <RsLeadLagWorkspace
         manifest={manifestQuery.data ?? null}
         industryDetails={industryDetails}
@@ -60,6 +60,7 @@ export function RsLeaderboardPage() {
         expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}
         detailHrefBuilder={(code) => `/stocks/${code}`}
         onRequestIndustryDetail={(industryKey) => void requestIndustryDetail(industryKey)}
+        showSettings={false}
       />
     </div>
   );

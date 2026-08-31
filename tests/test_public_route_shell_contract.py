@@ -215,6 +215,10 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertIn('href="https://kstockclock.com/anomaly"', anomaly_shell)
             self.assertIn('content="index,follow"', anomaly_shell)
 
+            rs_shell = (dist / "rs.html").read_text(encoding="utf-8")
+            self.assertIn('href="https://kstockclock.com/rs"', rs_shell)
+            self.assertIn("선후행주 분석 | K Stock", rs_shell)
+
             industry_shell = (dist / "longterm" / "steel.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/longterm/steel"', industry_shell)
             self.assertIn('content="index,follow"', industry_shell)

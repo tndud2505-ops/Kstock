@@ -242,7 +242,9 @@ the public long-term product.
   - v1/v2 anomaly artifacts remain readable for backward compatibility. They
     keep legacy short-ratio/lending scoring and never infer missing v3 trade-
     value evidence. New collection and publication use v3.
-  - A static-only Pages build publishes schema-v5 full-universe replay data.
+  - A static-only Pages build publishes schema-v6 full-universe replay data.
+    Public replay readers accept schema v5/v6 for compatibility and fail closed
+    on unknown future schema versions.
     The browser Web Worker recalculates the replay when RS, score, anomaly,
     date-range, or TOP-N controls change; it must not call a same-origin
     simulation API. The replay descriptor, byte length, and SHA-256 are sealed

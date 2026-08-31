@@ -31,6 +31,19 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     ):
         assert label in common_settings
     assert "riskRangeScale" in common_settings
+
+    for label in (
+        "기존 후발연동 점수",
+        "선후행주 점수",
+        "선행주 종합",
+        "후행주 기회",
+        "세부 기준",
+        "선행주 가산",
+        "후행주 가산",
+    ):
+        assert label in common_settings
+    assert "RS_LEAD_LAG_SETTINGS_EVENT" in common_settings
+    assert "writeRsLeadLagSettings" in common_settings
     assert "anomalySettingsPanel" not in anomaly_workspace
     assert "settings={" not in anomaly_workspace
     assert "settings?: ReactNode" not in control_shell
@@ -43,6 +56,18 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
         assert "anomaly-score-settings" not in stylesheet
         assert "anomaly-formula-editor" not in stylesheet
         assert "anomaly-weight-controls" not in stylesheet
+
+
+def test_rs_route_selects_the_lead_lag_editor_without_mounting_a_duplicate() -> None:
+    layout = _read("public-web/src/app/AppLayout.tsx")
+    page = _read("public-web/src/pages/public/RsLeaderboardPage.tsx")
+    workspace = _read("ui-shared/components/RsLeadLagWorkspace.tsx")
+
+    assert "showLegacyRsFormula={!isRsRoute}" in layout
+    assert "rsLeadLagDefaults={deployedRsLeadLagSettings}" in layout
+    assert "showSettings={false}" in page
+    assert "showSettings = true" in workspace
+    assert "showSettings ? <WeightSettings" in workspace
 
 
 def test_public_pages_read_the_central_contract_without_mount_writes() -> None:

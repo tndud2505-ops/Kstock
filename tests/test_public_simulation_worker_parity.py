@@ -210,8 +210,11 @@ def _r2_worker_fixture(tmp_path: Path, schema_version: int = 5) -> dict[str, obj
     }
 
 
-def _r2_session_worker_fixture(tmp_path: Path) -> dict[str, object]:
-    base = _base_fixture()
+def _r2_session_worker_fixture(
+    tmp_path: Path,
+    schema_version: int = 5,
+) -> dict[str, object]:
+    base = _base_fixture(schema_version)
     data_root = tmp_path / "data"
     replay_relative = "simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
     replay_path = data_root / replay_relative
@@ -223,7 +226,7 @@ def _r2_session_worker_fixture(tmp_path: Path) -> dict[str, object]:
         "path": f"data/{replay_relative}",
         "bytes": len(compressed),
         "sha256": hashlib.sha256(compressed).hexdigest(),
-        "schema_version": 5,
+        "schema_version": schema_version,
         "base_id": base["base_id"],
         "membership_fingerprint": base["meta"]["membership_fingerprint"],  # type: ignore[index]
         "universe_count": 2,
@@ -396,10 +399,13 @@ process.stdout.write(JSON.stringify({
     return json.loads(completed.stdout)
 
 
-def _browser_r2_session_worker_runs(tmp_path: Path) -> dict[str, object]:
+def _browser_r2_session_worker_runs(
+    tmp_path: Path,
+    schema_version: int,
+) -> dict[str, object]:
     if not shutil.which("node"):
         pytest.skip("node is unavailable")
-    fixture = _r2_session_worker_fixture(tmp_path)
+    fixture = _r2_session_worker_fixture(tmp_path, schema_version)
     output = tmp_path / "compiled-r2-session"
     subprocess.run(
         [
@@ -429,6 +435,9 @@ def _browser_r2_session_worker_runs(tmp_path: Path) -> dict[str, object]:
     script = r"""
 import fs from 'node:fs';
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (input.mode === 'unsupported') {
+  input.manifest.simulation_replay.schema_version = 7;
+}
 const staticReplay = await import(process.argv[1]);
 const replayWorker = await import(process.argv[2]);
 let r2Fetches = 0;
@@ -466,6 +475,7 @@ const rowCount = (base) => base?.replays?.reduce((sum, replay) => sum + replay.r
 
 process.stdout.write(JSON.stringify({
   delivery: source?.delivery ?? null,
+  schema: full?.schema_version ?? null,
   oneMonthRows: rowCount(oneMonth),
   fullRows: rowCount(full),
   afterOneMonthFetches,
@@ -474,7 +484,7 @@ process.stdout.write(JSON.stringify({
 }));
 """
     observed: dict[str, object] = {}
-    for mode in ("valid", "corrupt"):
+    for mode in ("valid", "corrupt", "unsupported"):
         completed = subprocess.run(
             [
                 "node",
@@ -935,11 +945,16 @@ def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(
     assert observed["workerRejectsSchema7"] is True
 
 
-def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(tmp_path: Path) -> None:
-    observed = _browser_r2_session_worker_runs(tmp_path)
+@pytest.mark.parametrize("schema_version", (5, 6))
+def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(
+    tmp_path: Path,
+    schema_version: int,
+) -> None:
+    observed = _browser_r2_session_worker_runs(tmp_path, schema_version)
 
     assert observed["valid"] == {
         "delivery": "r2-session-blocks-v2",
+        "schema": schema_version,
         "oneMonthRows": 42,
         "fullRows": 50,
         "afterOneMonthFetches": 2,
@@ -948,11 +963,21 @@ def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(tmp
     }
     assert observed["corrupt"] == {
         "delivery": "r2-session-blocks-v2",
+        "schema": schema_version,
         "oneMonthRows": 50,
         "fullRows": 50,
         "afterOneMonthFetches": 2,
         "finalFetches": 2,
         "pagesFetches": 1,
+    }
+    assert observed["unsupported"] == {
+        "delivery": None,
+        "schema": None,
+        "oneMonthRows": 0,
+        "fullRows": 0,
+        "afterOneMonthFetches": 0,
+        "finalFetches": 0,
+        "pagesFetches": 0,
     }
 
 

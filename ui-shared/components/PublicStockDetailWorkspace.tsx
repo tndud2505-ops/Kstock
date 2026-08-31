@@ -339,7 +339,7 @@ export function PublicStockDetailWorkspace({
               label: "종합",
               value: numberValue(detail.total_score) !== null ? formatNumber(detail.total_score, 1) : "—",
               detail: formatDetailMetricParts([
-                  { label: "리더 추종", value: detail.rs_score },
+                  { label: "저장 RS", value: detail.rs_score },
                 { label: "안정성", value: detail.quality_score },
               ]),
             }
@@ -439,7 +439,7 @@ export function PublicStockDetailWorkspace({
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
                       {publicControls && row.key === "score" ? (
-                        <PublicInfoHint label="종합 점수" detail="리더 추종과 안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="종합 점수" detail="저장 RS와 안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "stability" ? (
                         <PublicInfoHint label="안정성" detail="14일 ATR, 거래량 등 공개 가격·거래 지표로 본 변동성 부담입니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "anomaly" ? (
