@@ -97,7 +97,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("메인", layout_content)
         nav_order = [
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
-            '{ to: "/rs", label: "선행주·후행주"',
+            '{ to: "/rs", label: "선후행주"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
             '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
@@ -328,6 +328,36 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, full_chart)
         self.assertIn("fetchAnomalySummary", stock_detail_page)
+        for token in (
+            "fetchRsLeadLagManifest",
+            "fetchRsLeadLagIndustry",
+            "RS_LEAD_LAG_SETTINGS_EVENT",
+            "window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT",
+            "selectStockRsLeadLagRoleCandidate",
+            "buildStockRsLeadLagRoleSummary",
+            "isStockRsLeadLagSourceCompatible",
+            "stockScannedAt",
+        ):
+            self.assertIn(token, stock_detail_page)
+        for token in (
+            "저장 RS",
+            "선후행주",
+            "선행주 종합",
+            "후행주 기회",
+            "연결 선행주",
+            "최적 시차",
+            "현재 상태",
+        ):
+            self.assertIn(token, full_chart)
+        self.assertNotIn('label: "리더 추종"', full_chart)
+        role_helper = (
+            PUBLIC_WEB / "src" / "pages" / "public" / "stockRsLeadLagRole.ts"
+        ).read_text(encoding="utf-8")
+        self.assertIn("validateRsLeadLagCompatibility(manifest, [detail])", role_helper)
+        self.assertIn('detail.status !== "ready"', role_helper)
+        self.assertIn("manifest.source_snapshot_scanned_at === stockScannedAt", role_helper)
+        for legacy_field in ("rs_gap", "similarity", "is_laggard_candidate"):
+            self.assertNotIn(legacy_field, role_helper)
         for forbidden in ("실시간", "분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)

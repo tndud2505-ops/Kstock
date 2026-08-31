@@ -9,6 +9,11 @@ from pathlib import Path
 
 import pytest
 
+from scripts.verify_public_data_quality import (
+    QualityError,
+    _validate_rs_lead_lag_artifacts,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = spec_from_file_location("kiwom_rs_lead_lag_public_api", ROOT / "platform" / "api" / "public_api.py")
@@ -122,17 +127,26 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
     for token in (
         "def _verify_rs_lead_lag_surface(",
         'analysis.get("analysis_model_version") != "industry_lead_lag_v1"',
-        'page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True)',
-        '"선행주 최대 3개"',
+        'analysis.get("source_snapshot_scanned_at")',
+        'page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True)',
+        '"구성종목"',
+        '"분석 가능"',
+        '"검증 선행주"',
         '"선행주 종합"',
         '"현재 RS"',
         '"확인 후행주"',
-        '"선행주→후행주"',
+        '"후행주"',
         '"후행주 기회"',
         '"최적 시차"',
         '"과거 관계"',
-        '"aria-pressed"',
+        '"industry_selection"',
+        '"separate_table_aria-pressed"',
         '"independent_lower_table"',
+        '"follower_name_first"',
+        '"stock_chart_role_summary"',
+        '"settings_contract"',
+        'section[aria-label="선후행주 역할"]',
+        'has_text="선후행주 점수"',
         '"rs_lead_lag_surface"',
     ):
         assert token in source
@@ -148,5 +162,49 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
         'float(coverage_ratio) < 0.95',
         'minimum_industry_size < 5',
         'analysis_count + len(excluded) != source_count',
+        'payload.get("source_snapshot_scanned_at")',
+        'expected_scanned_at[:10]',
     ):
         assert token in quality_source
+
+
+def test_static_quality_rejects_rs_artifacts_from_another_scan_batch(tmp_path):
+    codes = [f"{index:06d}" for index in range(1, 6)]
+    payload = _payload(codes)
+    payload.update(
+        {
+            "industry_taxonomy_version": "rs_industry_taxonomy_v2",
+            "minimum_industry_size": 5,
+            "universe_count": 5,
+            "analysis_universe_count": 5,
+            "classification_coverage_ratio": 1.0,
+            "excluded_symbols": [],
+            "industries": [
+                {
+                    "industry_key": "semiconductor",
+                    "industry_label": "반도체",
+                    "member_count": 5,
+                }
+            ],
+        }
+    )
+    data_root = tmp_path / "data"
+    data_root.mkdir()
+    manifest_path = data_root / "rs-analysis.json"
+    manifest_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    scan = {
+        "snapshot": {
+            "scanned_at": "2026-08-31T17:00:00+09:00",
+            "membership_fingerprint": payload["universe_fingerprint"],
+        },
+        "rows": [{"code": code} for code in codes],
+    }
+
+    with pytest.raises(QualityError, match="source snapshot timestamp"):
+        _validate_rs_lead_lag_artifacts(data_root, scan)
+
+    payload["source_snapshot_scanned_at"] = scan["snapshot"]["scanned_at"]
+    payload["as_of_date"] = "2026-08-30"
+    manifest_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(QualityError, match="analysis date"):
+        _validate_rs_lead_lag_artifacts(data_root, scan)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PublicInfoHint } from "./PublicInfoHint";
 import {
   DEFAULT_PUBLIC_PARAMETER_SETTINGS,
@@ -10,11 +10,21 @@ import {
   type PublicParameterSettings,
   type PublicParameterSettingsPatch,
 } from "../utils/publicParameterSettings";
+import {
+  DEFAULT_RS_LEAD_LAG_SETTINGS,
+  RS_LEAD_LAG_SETTINGS_EVENT,
+  normalizeRsLeadLagSettings,
+  readRsLeadLagSettings,
+  rebalanceRsLeadLagWeightGroup,
+  writeRsLeadLagSettings,
+  type RsLeadLagSettings,
+} from "../utils/rsLeadLagSettings";
 import type { PublicQualityDetailWeights, PublicUserScoreWeights } from "../types/publicSignals";
 import { rebalanceWeightMap } from "../utils/userScore";
 
 type MainWeightKey = keyof PublicUserScoreWeights;
 type QualityWeightKey = keyof PublicQualityDetailWeights;
+type RsLeadLagWeightGroupKey = Exclude<keyof RsLeadLagSettings, "panelOpen" | "leaderBonusCap" | "followerBonusCap">;
 const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
@@ -29,6 +39,74 @@ const QUALITY_WEIGHT_CONTROLS: Array<[QualityWeightKey, string, string]> = [
   ["gap60", "60일선 간격", "현재 가격과 60일선의 간격을 품질 점수에 반영합니다."],
   ["vol_ratio", "거래량 비율", "최근 거래량이 평소와 얼마나 다른지 품질 점수에 반영합니다."],
 ];
+
+const RS_LEAD_LAG_WEIGHT_GROUPS: Array<{
+  key: RsLeadLagWeightGroupKey;
+  label: string;
+  items: Array<{ key: string; label: string; detail: string }>;
+}> = [
+  {
+    key: "currentStrengthWeights",
+    label: "현재 RS",
+    items: [
+      { key: "return20Rank", label: "20일 수익률", detail: "업종조정 20일 수익률의 업종 내 순위 비중입니다." },
+      { key: "return60Rank", label: "60일 수익률", detail: "업종조정 60일 수익률의 업종 내 순위 비중입니다." },
+      { key: "volumeConfirmation", label: "상대거래량", detail: "최근 5일 평균과 20일 평균 거래량의 확인 비중입니다." },
+    ],
+  },
+  {
+    key: "historicalLeadWeights",
+    label: "과거 선행력",
+    items: [
+      { key: "relationshipCoverage", label: "관계 종목 비율", detail: "후행 관계가 확인된 업종 종목의 비율입니다." },
+      { key: "lagCorrelation", label: "시차상관", detail: "선행주 움직임 뒤 1~5거래일 후행 반응의 상관 순위입니다." },
+      { key: "directionAsymmetry", label: "방향 비대칭", detail: "선행→후행 상관이 반대 방향보다 강한 정도입니다." },
+      { key: "meanCar3d", label: "평균 3일 CAR", detail: "선행 이벤트 다음 3거래일 후행주의 평균 업종조정 수익률입니다." },
+      { key: "stability", label: "관계 안정성", detail: "최근 60일과 120일에 선행 방향이 반복된 정도입니다." },
+    ],
+  },
+  {
+    key: "leaderMixWeights",
+    label: "선행주 종합",
+    items: [
+      { key: "currentStrength", label: "현재 RS", detail: "현재 업종 내 상대강도를 선행주 종합에 반영하는 비중입니다." },
+      { key: "historicalLead", label: "과거 선행력", detail: "반복 확인된 과거 선행 증거를 선행주 종합에 반영하는 비중입니다." },
+    ],
+  },
+  {
+    key: "historicalRelationWeights",
+    label: "과거 후행 관계",
+    items: [
+      { key: "lagCorrelation", label: "시차상관", detail: "선택한 선행주와 후행주 사이의 최적 시차상관 비중입니다." },
+      { key: "directionAsymmetry", label: "방향 비대칭", detail: "선행→후행 방향이 반대 방향보다 뚜렷한 정도입니다." },
+      { key: "meanCar3d", label: "평균 3일 CAR", detail: "선행 이벤트 뒤 후행주의 평균 3일 업종조정 수익률입니다." },
+      { key: "positiveCarRatio", label: "CAR 양수 비율", detail: "유효 이벤트 중 3일 CAR가 양수였던 비율입니다." },
+      { key: "stability", label: "관계 안정성", detail: "60일과 120일 구간에서 관계가 유지된 정도입니다." },
+    ],
+  },
+  {
+    key: "currentResponseWeights",
+    label: "현재 후행 반응",
+    items: [
+      { key: "positiveSpreadOpportunity", label: "스프레드 기회", detail: "선행주와 후행주의 20일 수익률 스프레드가 벌어진 정도입니다." },
+      { key: "volumeConfirmation", label: "상대거래량", detail: "후행주의 최근 거래량 확인 비중입니다." },
+      { key: "shortResponseTurn", label: "단기 반응 전환", detail: "최근 1일 업종조정 수익률이 직전 3일 흐름보다 개선된 정도입니다." },
+    ],
+  },
+  {
+    key: "followerMixWeights",
+    label: "후행주 기회",
+    items: [
+      { key: "historicalRelation", label: "과거 후행 관계", detail: "반복 확인된 과거 관계를 후행주 기회에 반영하는 비중입니다." },
+      { key: "currentResponse", label: "현재 후행 반응", detail: "현재 스프레드·거래량·단기 반응을 반영하는 비중입니다." },
+    ],
+  },
+];
+
+const RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS = new Set<RsLeadLagWeightGroupKey>([
+  "leaderMixWeights",
+  "followerMixWeights",
+]);
 
 function ParameterSlider({
   label,
@@ -97,6 +175,8 @@ function ParameterGroup({
 type PublicParameterSettingsProps = {
   defaults?: PublicParameterSettings | null;
   profileFingerprint?: string;
+  showLegacyRsFormula?: boolean;
+  rsLeadLagDefaults?: RsLeadLagSettings | null;
 };
 
 function weightMapsDiffer<T extends Record<string, number>>(left: T, right: T) {
@@ -118,11 +198,22 @@ function anomalySettingsDiffer(
   );
 }
 
+function rsLeadLagSettingsDiffer(left: RsLeadLagSettings, right: RsLeadLagSettings) {
+  return JSON.stringify(normalizeRsLeadLagSettings(left)) !== JSON.stringify(normalizeRsLeadLagSettings(right));
+}
+
 export function PublicParameterSettings({
   defaults,
   profileFingerprint,
+  showLegacyRsFormula = true,
+  rsLeadLagDefaults = null,
 }: PublicParameterSettingsProps) {
   const deployedDefaults = defaults ?? DEFAULT_PUBLIC_PARAMETER_SETTINGS;
+  const leadLagSettingsEnabled = rsLeadLagDefaults !== null;
+  const deployedRsLeadLagDefaults = useMemo(
+    () => normalizeRsLeadLagSettings(rsLeadLagDefaults ?? DEFAULT_RS_LEAD_LAG_SETTINGS),
+    [rsLeadLagDefaults],
+  );
   const [isOpen, setIsOpen] = useState(false);
   const [settings, setSettings] = useState<PublicParameterSettings>(() => (
     readPublicParameterSettings(deployedDefaults, profileFingerprint)
@@ -130,24 +221,39 @@ export function PublicParameterSettings({
   const [savedSettings, setSavedSettings] = useState<PublicParameterSettings>(() => (
     readPublicParameterSettings(deployedDefaults, profileFingerprint)
   ));
+  const [leadLagSettings, setLeadLagSettings] = useState<RsLeadLagSettings>(() => (
+    readRsLeadLagSettings(deployedRsLeadLagDefaults)
+  ));
+  const [savedLeadLagSettings, setSavedLeadLagSettings] = useState<RsLeadLagSettings>(() => (
+    readRsLeadLagSettings(deployedRsLeadLagDefaults)
+  ));
   const rootRef = useRef<HTMLDivElement | null>(null);
   const openingSettingsRef = useRef<PublicParameterSettings | null>(null);
+  const openingLeadLagSettingsRef = useRef<RsLeadLagSettings | null>(null);
   const sessionChangedRef = useRef(false);
+  const leadLagSessionChangedRef = useRef(false);
 
   useEffect(() => {
     const syncSettings = () => {
       const nextSettings = readPublicParameterSettings(deployedDefaults, profileFingerprint);
       setSettings(nextSettings);
       setSavedSettings(nextSettings);
+      if (leadLagSettingsEnabled) {
+        const nextLeadLagSettings = readRsLeadLagSettings(deployedRsLeadLagDefaults);
+        setLeadLagSettings(nextLeadLagSettings);
+        setSavedLeadLagSettings(nextLeadLagSettings);
+      }
     };
     syncSettings();
     window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSettings);
+    window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncSettings);
     window.addEventListener("storage", syncSettings);
     return () => {
       window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSettings);
+      window.removeEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncSettings);
       window.removeEventListener("storage", syncSettings);
     };
-  }, [deployedDefaults, profileFingerprint]);
+  }, [deployedDefaults, deployedRsLeadLagDefaults, leadLagSettingsEnabled, profileFingerprint]);
 
   const discardDraft = useCallback(() => {
     const openingSettings = openingSettingsRef.current;
@@ -158,10 +264,20 @@ export function PublicParameterSettings({
     } else {
       setSettings(savedSettings);
     }
+    const openingLeadLagSettings = openingLeadLagSettingsRef.current;
+    if (openingLeadLagSettings && leadLagSessionChangedRef.current) {
+      const restored = writeRsLeadLagSettings(openingLeadLagSettings);
+      setLeadLagSettings(restored);
+      setSavedLeadLagSettings(restored);
+    } else {
+      setLeadLagSettings(savedLeadLagSettings);
+    }
     sessionChangedRef.current = false;
+    leadLagSessionChangedRef.current = false;
     openingSettingsRef.current = null;
+    openingLeadLagSettingsRef.current = null;
     setIsOpen(false);
-  }, [profileFingerprint, savedSettings]);
+  }, [profileFingerprint, savedLeadLagSettings, savedSettings]);
 
   const markSessionChanged = () => {
     sessionChangedRef.current = true;
@@ -202,6 +318,29 @@ export function PublicParameterSettings({
         ),
       },
     }));
+  };
+
+  const updateDraftLeadLagWeight = (
+    groupKey: RsLeadLagWeightGroupKey,
+    itemKey: string,
+    value: number,
+  ) => {
+    leadLagSessionChangedRef.current = true;
+    setLeadLagSettings((current) => {
+      const group = current[groupKey] as Record<string, number>;
+      return normalizeRsLeadLagSettings({
+        ...current,
+        [groupKey]: rebalanceRsLeadLagWeightGroup(group, itemKey, value),
+      });
+    });
+  };
+
+  const updateDraftLeadLagBonus = (
+    key: "leaderBonusCap" | "followerBonusCap",
+    value: number,
+  ) => {
+    leadLagSessionChangedRef.current = true;
+    setLeadLagSettings((current) => normalizeRsLeadLagSettings({ ...current, [key]: value }));
   };
 
   const updateDraftAnomalyPeriodWeight = (
@@ -263,6 +402,7 @@ export function PublicParameterSettings({
     || savedSettings.rs.gapWeight !== settings.rs.gapWeight
     || savedSettings.rs.similarityWeight !== settings.rs.similarityWeight
     || anomalySettingsDiffer(savedSettings.anomaly, settings.anomaly)
+    || (leadLagSettingsEnabled && rsLeadLagSettingsDiffer(savedLeadLagSettings, leadLagSettings))
   );
 
   const commitDraft = useCallback(() => {
@@ -285,22 +425,28 @@ export function PublicParameterSettings({
     if (anomalySettingsDiffer(savedSettings.anomaly, settings.anomaly)) {
       patch.anomaly = settings.anomaly;
     }
-    if (!Object.keys(patch).length) {
-      return;
+    if (Object.keys(patch).length) {
+      const nextSettings = commitPublicParameterSettings(
+        patch,
+        deployedDefaults,
+        profileFingerprint,
+      );
+      setSettings(nextSettings);
+      setSavedSettings(nextSettings);
     }
-    const nextSettings = commitPublicParameterSettings(
-      patch,
-      deployedDefaults,
-      profileFingerprint,
-    );
-    setSettings(nextSettings);
-    setSavedSettings(nextSettings);
-  }, [deployedDefaults, profileFingerprint, savedSettings, settings]);
+    if (leadLagSettingsEnabled && rsLeadLagSettingsDiffer(savedLeadLagSettings, leadLagSettings)) {
+      const nextLeadLagSettings = writeRsLeadLagSettings(leadLagSettings);
+      setLeadLagSettings(nextLeadLagSettings);
+      setSavedLeadLagSettings(nextLeadLagSettings);
+    }
+  }, [deployedDefaults, leadLagSettings, leadLagSettingsEnabled, profileFingerprint, savedLeadLagSettings, savedSettings, settings]);
 
   const acceptAndClose = useCallback(() => {
     commitDraft();
     sessionChangedRef.current = false;
+    leadLagSessionChangedRef.current = false;
     openingSettingsRef.current = null;
+    openingLeadLagSettingsRef.current = null;
     setIsOpen(false);
   }, [commitDraft]);
 
@@ -342,7 +488,12 @@ export function PublicParameterSettings({
           setSettings(nextSettings);
           setSavedSettings(nextSettings);
           openingSettingsRef.current = nextSettings;
+          const nextLeadLagSettings = readRsLeadLagSettings(deployedRsLeadLagDefaults);
+          setLeadLagSettings(nextLeadLagSettings);
+          setSavedLeadLagSettings(nextLeadLagSettings);
+          openingLeadLagSettingsRef.current = nextLeadLagSettings;
           sessionChangedRef.current = false;
+          leadLagSessionChangedRef.current = false;
           setIsOpen(true);
         }}
       >
@@ -391,21 +542,88 @@ export function PublicParameterSettings({
               <p className="public-parameter-note">품질 원자료가 있으면 재계산하고, 없으면 저장된 품질 점수를 유지합니다.</p>
             </ParameterGroup>
 
-            <ParameterGroup title="RS 산식" description="RS 비교점수의 구성 비중">
-              <ParameterSlider
-                label="20일 수익률 격차"
-                detail="리더 대비 20일 수익률 격차를 RS 비교점수로 환산하는 비중입니다."
-                value={settings.rs.gapWeight}
-                onChange={(value) => updateDraftRsWeight("gapWeight", value)}
-              />
-              <ParameterSlider
-                label="일간수익률 상관"
-                detail="리더와 종목의 일간 수익률 흐름이 함께 움직이는 정도를 반영하는 비중입니다."
-                value={settings.rs.similarityWeight}
-                onChange={(value) => updateDraftRsWeight("similarityWeight", value)}
-              />
-              <p className="public-parameter-note">RS 원자료가 있으면 재계산하고, 없으면 저장된 추종점수를 유지합니다.</p>
-            </ParameterGroup>
+            {showLegacyRsFormula ? (
+              <ParameterGroup title="기존 후발연동 점수" description="검색·시뮬레이션에서 유지하는 구형 계산 비중">
+                <ParameterSlider
+                  label="20일 수익률 격차"
+                  detail="리더 대비 20일 수익률 격차를 기존 후발연동 점수로 환산하는 비중입니다."
+                  value={settings.rs.gapWeight}
+                  onChange={(value) => updateDraftRsWeight("gapWeight", value)}
+                />
+                <ParameterSlider
+                  label="일간수익률 상관"
+                  detail="리더와 종목의 같은 날 일간수익률 상관을 기존 후발연동 점수에 반영하는 비중입니다."
+                  value={settings.rs.similarityWeight}
+                  onChange={(value) => updateDraftRsWeight("similarityWeight", value)}
+                />
+                <p className="public-parameter-note">선후행주 분석과 별도입니다. 원자료가 있으면 검색·시뮬레이션에서 재계산하고, 없으면 저장된 구형 점수를 유지합니다.</p>
+              </ParameterGroup>
+            ) : null}
+
+            {leadLagSettingsEnabled ? (
+              <ParameterGroup title="선후행주 점수" description="현재 RS·과거 선행력과 후행 관계·반응의 구성 비중">
+                {RS_LEAD_LAG_WEIGHT_GROUPS.filter((group) => (
+                  RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS.has(group.key)
+                )).map((group) => (
+                  <div key={group.key} className="public-parameter-info-body">
+                    <div className="public-parameter-subheading">{group.label}</div>
+                    {group.items.map((item) => (
+                      <ParameterSlider
+                        key={item.key}
+                        label={item.label}
+                        detail={item.detail}
+                        value={(leadLagSettings[group.key] as Record<string, number>)[item.key]}
+                        onChange={(value) => updateDraftLeadLagWeight(group.key, item.key, value)}
+                      />
+                    ))}
+                  </div>
+                ))}
+                <div className="public-parameter-info-body">
+                  <div className="public-parameter-subheading">추천 가산 한도</div>
+                  <ParameterSlider
+                    label="선행주 가산"
+                    detail="선행주 종합점수로 공개 사용자 추천점수에 더할 수 있는 최대치입니다."
+                    value={leadLagSettings.leaderBonusCap}
+                    min={0}
+                    max={5}
+                    step={0.5}
+                    digits={1}
+                    suffix="점"
+                    onChange={(value) => updateDraftLeadLagBonus("leaderBonusCap", value)}
+                  />
+                  <ParameterSlider
+                    label="후행주 가산"
+                    detail="관계가 확인된 후행 대기·반응 시작 종목에 더할 수 있는 최대치입니다."
+                    value={leadLagSettings.followerBonusCap}
+                    min={0}
+                    max={5}
+                    step={0.5}
+                    digits={1}
+                    suffix="점"
+                    onChange={(value) => updateDraftLeadLagBonus("followerBonusCap", value)}
+                  />
+                </div>
+                <ParameterGroup title="세부 기준" description="현재 RS·과거 관계를 만드는 구성 비중">
+                  {RS_LEAD_LAG_WEIGHT_GROUPS.filter((group) => (
+                    !RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS.has(group.key)
+                  )).map((group) => (
+                    <div key={group.key} className="public-parameter-info-body">
+                      <div className="public-parameter-subheading">{group.label}</div>
+                      {group.items.map((item) => (
+                        <ParameterSlider
+                          key={item.key}
+                          label={item.label}
+                          detail={item.detail}
+                          value={(leadLagSettings[group.key] as Record<string, number>)[item.key]}
+                          onChange={(value) => updateDraftLeadLagWeight(group.key, item.key, value)}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </ParameterGroup>
+                <p className="public-parameter-note">화면 점수와 공개 추천 가산만 바뀝니다. 저장 점수·자동매매·주문에는 적용하지 않습니다.</p>
+              </ParameterGroup>
+            ) : null}
 
             <ParameterGroup title="공매도·대차 감점" description="공개 비교·시뮬레이션에만 적용하는 연구용 기준">
               <ParameterSlider
@@ -476,6 +694,12 @@ export function PublicParameterSettings({
                   const nextSettings = resetPublicParameterSettings(deployedDefaults, profileFingerprint);
                   setSettings(nextSettings);
                   setSavedSettings(nextSettings);
+                  if (leadLagSettingsEnabled) {
+                    leadLagSessionChangedRef.current = true;
+                    const nextLeadLagSettings = writeRsLeadLagSettings(deployedRsLeadLagDefaults);
+                    setLeadLagSettings(nextLeadLagSettings);
+                    setSavedLeadLagSettings(nextLeadLagSettings);
+                  }
                 }}
               >
                 기본값으로 초기화

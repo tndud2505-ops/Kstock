@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>KSTOCK RS 선행주·후행주 운영 가이드</title>
+  <title>KSTOCK 선후행주 분석 운영 가이드</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" />
   <style>
@@ -51,7 +51,7 @@
   <div class="reveal"><div class="slides">
     <section data-tab="현재 상태">
       <div class="eyebrow">Current operator guide · reviewed 2026-08-31</div>
-      <h1>선행주·후행주 분석</h1>
+      <h1>선후행주 분석</h1>
       <p class="lead">많이 오른 종목과 실제로 먼저 움직인 종목을 구분하고, 같은 업종 종목이 며칠 뒤 반응했는지를 보여주는 읽기 전용 비교 화면입니다.</p>
       <div class="status">공개 비교 화면 활성 · 서버 추천점수·자동매매 승격 차단</div>
       <p class="source">프로젝트 진실: docs/strategy_memory/strategy-catalog.md · 계산 계약: domains/rs/rs_lead_lag_domain.py · 검토: docs/strategy_reviews/2026-08-31-rs-lead-lag-review.md</p>
@@ -100,11 +100,11 @@
 
     <section data-tab="화면 읽는 법">
       <div class="eyebrow">Operator workflow</div>
-      <h2>위에서 선행주를 고르고, 아래에서 그 관계만 봅니다</h2>
+      <h2>업종을 고르고, 선행주를 고르고, 후행주를 봅니다</h2>
       <div class="flow">
-        <div class="step"><strong>상단 선택표</strong>업종과 유효 선행주 최대 3개 중 한 종목 선택</div>
-        <div class="step"><strong>하단 독립표</strong>선택한 선행주→모든 비선행 종목을 한 행씩 표시</div>
-        <div class="step"><strong>행 상세</strong>시차·역방향·동시 상관, CAR, 이벤트, Z점수 확인</div>
+        <div class="step"><strong>1. 업종 선택</strong>상단 표에서 구성종목·분석 가능·검증 선행주 수를 보고 업종 선택</div>
+        <div class="step"><strong>2. 선행주 선택</strong>별도 표에서 승격된 검증 선행주 최대 3개의 종합·현재 RS·과거 선행력을 비교해 한 종목 선택</div>
+        <div class="step"><strong>3. 후행주 확인</strong>후행주 이름을 첫 열에서 보고 시차·관계·상태와 원자료 확인</div>
       </div>
       <table>
         <tbody>
@@ -114,6 +114,7 @@
           <tr><th>관계 미확인·표본 부족·관계 이탈</th><td>표에는 남기지만 후행 가산 없음</td></tr>
         </tbody>
       </table>
+      <p class="source">후행주 이름을 열어 전체 차트로 이동하면 같은 분석 지문과 원본 스캔 시각이 맞을 때만 역할 요약을 표시합니다. 일반 종목 상세와 전체 차트의 기존 rs_score는 저장 RS로 구분합니다.</p>
     </section>
 
     <section data-tab="성과 판정">
@@ -147,7 +148,7 @@
       <h2>새 RS는 한 기준선에서만 이어갑니다</h2>
       <div class="lanes">
         <div class="lane"><h3>기준 브랜치</h3><ul><li>main만 통합·운영 배포 기준</li><li>최신 RS 통합 커밋과 릴리스 영수증 일치</li><li>과거 브랜치는 복구 이력으로만 보존</li></ul></div>
-        <div class="lane"><h3>하네스가 막는 것</h3><ul><li>구형 격차·동시상관 RS 화면 복귀</li><li>상단 선행주 선택과 하단 독립 관계표 계약 이탈</li><li>기준일·종목군·릴리스 지문 불일치</li><li>다른 작업트리 미리보기 재사용</li><li>새 RS 증명이 없는 운영 업로드</li><li>상세 파일 누락과 390px 화면 넘침</li></ul></div>
+        <div class="lane"><h3>하네스가 막는 것</h3><ul><li>구형 격차·동시상관 RS 화면 복귀</li><li>업종 표 → 선행주 선택 표 → 후행주 표 계약 이탈</li><li>후행주 이름이 첫 열에서 사라지는 회귀</li><li>원본 스캔 시각·기준일·종목군·릴리스 지문 불일치</li><li>다른 작업트리 미리보기 재사용</li><li>새 RS 증명이 없는 운영 업로드</li><li>상세 파일 누락과 390px 화면 넘침</li></ul></div>
         <div class="lane"><h3>데이터가 없을 때</h3><ul><li>새 화면의 데이터 없음 상태만 표시</li><li>기존 추천은 그대로 유지</li><li>구형 화면으로 자동 대체하지 않음</li></ul></div>
       </div>
       <p class="lead">현재 공개 스캔 1,983종목은 스캐너 공식 업종과 KRX KIND 보완자료로 모두 분류됐습니다. 내부 규칙이 17개 넓은 업종으로 묶고 업종당 최소 5종목을 요구하며, 공식 업종을 확인할 수 없는 종목은 제외 수와 사유를 남깁니다.</p>

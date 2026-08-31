@@ -1124,20 +1124,23 @@ need post-market review evidence.
 - Status: `implemented_public_read_only`; public analysis and browser-only role
   bonus are allowed, but server recommendation, autotrade, order, risk, and
   deployment promotion remain blocked.
-- Canonical integration baseline: `main`, containing RS integration commit
-  `12232fa0`. Historical feature branches are recovery references only and are
-  not valid public-deployment baselines.
+- Canonical integration baseline: `main`, protected by the sealed release
+  receipt and RS browser contract. Historical feature branches are recovery
+  references only and are not valid public-deployment baselines.
 - Meaning:
   - industry-adjusted daily return is stock return minus the RS-industry median
   - lead direction compares leader `t` with follower `t+1..t+5` over 120
     sessions; same-day correlation is reference-only
   - event CAR sums the follower's industry-adjusted return from the next
     session through session three
-  - up to three valid leaders are shown per industry; every nonleader remains
-    visible with a relationship or sample status
-  - the upper table selects one industry and one of its displayed leaders; the
-    independent lower table then shows only that selected leader against every
-    nonleader in the industry, one stock per row
+  - up to three validated leaders per industry remain the published promotion
+    and browser-role-bonus contract; this cap is not expanded by UI selection
+  - the industry table selects only an industry, a separate leader table selects
+    one published leader, and the independent lower follower table shows that leader
+    against every other industry member exactly once, including another
+    published leader when it is the follower in that directional pair
+  - the lower table begins with the follower stock name; leader context stays
+    in the section heading instead of repeating `leader -> follower` in every row
   - public labels keep the score meanings separate: `current RS` is the
     20-session industry-adjusted return rank 60, 60-session rank 25, and
     5/20-session relative-volume confirmation 15; `past lead strength` is
@@ -1149,14 +1152,22 @@ need post-market review evidence.
 - Browser boundary:
   - the backend owns raw values and 0..100 components
   - `kiwom.rsLeadLagSettings.v1` changes only browser weighted sums
-  - the two-table selection flow changes presentation only; all component and
-    mix weights remain unchanged
+  - the three-stage industry -> leader -> follower flow changes presentation
+    only; all component and mix weights remain unchanged
+  - `/rs` edits these weights in the shared `선후행주 점수` panel; the legacy
+    gap/same-day-correlation controls remain separately named and functional
+    only for their existing scanner/simulation consumers
+  - stock full-chart detail may show a compact lead/follower role summary only
+    when manifest and industry-detail identities match; legacy `leader_code`,
+    `rs_gap`, and `similarity` stock fields are never reused for it
   - only the strongest eligible leader/follower role bonus is applied, at most
     five points
   - stored `rs_score`, `total_score`, preclose, autotrade candidates, orders,
     risk, and `group_key` are unchanged
 - Data-integrity gate:
-  - date, model, formula, and universe fingerprints must match the active scan
+  - source snapshot timestamp and date, model, formula, and universe
+    fingerprints must match the active scan; a same-day artifact from an older
+    scan batch is not accepted
   - official industries come from scanner `rs_group_key` metadata first and
     KRX KIND company-list metadata for missing codes; `group_key` is untouched
   - the public classifier uses 17 broad buckets, requires at least five stocks
@@ -1170,8 +1181,12 @@ need post-market review evidence.
     asset hashes; a KSTOCK preview from another worktree on the same port is
     rejected before browser verification
   - production upload also requires the sealed browser receipt to prove
-    `industry_lead_lag_v1`, absence of the legacy RS copy, and no 390px page
+    `industry_lead_lag_v1`, the industry -> separate leader -> follower-name-first
+    interaction, absence of the legacy RS copy on `/rs`, and no 390px page
     overflow; missing proof fails before Cloudflare upload
+  - the UI keeps an explicit unavailable state for diagnostics, but production
+    upload now requires analysis status `ready`; an unavailable bundle is not a
+    valid public replacement for the complete 1,983-stock analysis
 - Performance gate: the sealed three-fold replay improved one of three folds,
   so server/autotrade promotion failed and must not be inferred from feature or
   UI completion.

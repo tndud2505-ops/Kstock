@@ -61,12 +61,12 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "rs-lead-lag-mobile-followers",
             "buildRsLeadLagIndustryView",
             "FollowerRawDetail",
-            "선행주 최대 3개",
+            "검증 선행주",
             "선행주 종합",
             "현재 RS",
             "과거 선행력",
             "확인 후행주",
-            "선행주→후행주",
+            "후행주",
             "후행주 기회",
             "최적 시차",
             "과거 관계",
@@ -79,19 +79,24 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertNotIn("rs-lead-lag-detail-row", source)
         self.assertNotIn("expandedIndustryKey", source)
         self.assertNotIn("펼치기", source)
+        self.assertNotIn("선행주→후행주", source)
+        self.assertIn(".slice(0, 3)", source)
         self.assertIn("fetchRsLeadLagManifest", page)
         self.assertIn("fetchRsLeadLagIndustry", page)
+        self.assertIn('title="선후행주 분석 | K Stock"', page)
+        self.assertIn(">선후행주 분석</h1>", page)
+        self.assertIn("showSettings={false}", page)
         self.assertIn('detailHrefBuilder={(code) => `/stocks/${code}`}', page)
 
     def test_rs_methodology_examples_match_the_lead_lag_contract(self) -> None:
         source = METHODOLOGY_PAGE.read_text(encoding="utf-8")
         for token in (
             "120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR",
-            "업종별 유효 선행주를 최대 3개까지 표시합니다.",
+            "선택한 업종의 검증 선행주를 별도 목록에서 한 종목씩 고릅니다.",
             "같은 날 상관은 동시 상관 참고값일 뿐 점수에 넣지 않습니다.",
             "선행주는 현재 RS와 과거 선행력을",
             "후행 대기·반응 시작만 역할 가산 대상",
-            "관계 점수는 다음 상승이나 매수·자동매매를 보장하지 않습니다.",
+            "선행·후행 관계 점수는 수익 예측값이 아닙니다.",
         ):
             self.assertIn(token, source)
 

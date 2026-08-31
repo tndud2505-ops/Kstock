@@ -560,9 +560,11 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "fetchRsLeadLagManifest" in rs_page
     assert "fetchRsLeadLagIndustry" in rs_page
     assert "expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}" in rs_page
+    assert "showSettings={false}" in rs_page
     assert "loadStaticParameterDefaults" not in rs_page
     assert "rsLeadLagSettingsFromWireDefaults" in rs_workspace
     assert "readRsLeadLagSettings" in rs_workspace
+    assert "RS_LEAD_LAG_SETTINGS_EVENT" in rs_workspace
     assert "WeightSettings" in rs_workspace
     assert "리더 대비 20일 수익률 격차" not in rs_workspace
     assert "일간수익률 상관" not in rs_workspace
@@ -571,8 +573,12 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "loadStaticParameterDefaults" in app_layout
     assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
     assert "defaults={deployedParameterSettings}" in app_layout
+    assert "showLegacyRsFormula={!isRsRoute}" in app_layout
+    assert "rsLeadLagDefaults={deployedRsLeadLagSettings}" in app_layout
     assert "resetPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
     assert "readPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
+    assert "writeRsLeadLagSettings" in common_settings
+    assert "RS_LEAD_LAG_SETTINGS_EVENT" in common_settings
     assert "publicParameterSettingsFromDefaults" in common_settings_store
 
 
@@ -584,7 +590,8 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     group_titles = [
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
-        'title="RS 산식"',
+        'title="기존 후발연동 점수"',
+        'title="선후행주 점수"',
         'title="공매도·대차 감점"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
@@ -596,7 +603,10 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
 
     for token in (
         "PublicInfoHint",
-        "RS 원자료가 있으면 재계산하고",
+        "선후행주 분석과 별도입니다.",
+        '<ParameterGroup title="세부 기준"',
+        "RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS",
+        "화면 점수와 공개 추천 가산만 바뀝니다.",
         "공매도·대차 관측값이 없으면 감점하지 않습니다.",
         "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",

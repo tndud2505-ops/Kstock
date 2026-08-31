@@ -271,9 +271,16 @@ export function buildRsLeadLagIndustryView(
       followersByCode.set(pair.follower_code, { code: pair.follower_code, name: pair.follower_name });
     }
   });
-  const selectedLeaderCodes = new Set(leaders.map((leader) => leader.code));
+  detail.leaders.filter((leader) => leader.is_valid).forEach((leader) => {
+    if (!followersByCode.has(leader.code)) {
+      followersByCode.set(leader.code, { code: leader.code, name: leader.name });
+    }
+  });
+  const excludedLeaderCodes = selectedLeaderCode
+    ? new Set([selectedLeaderCode])
+    : new Set(detail.leaders.filter((leader) => leader.is_valid).map((leader) => leader.code));
   const followers = [...followersByCode.values()]
-    .filter((follower) => !selectedLeaderCodes.has(follower.code))
+    .filter((follower) => !excludedLeaderCodes.has(follower.code))
     .map((follower) => {
       const relatedPairs = detail.pairs
         .filter((pair) => pair.follower_code === follower.code)

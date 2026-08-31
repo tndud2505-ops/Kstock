@@ -1504,6 +1504,14 @@ def _validate_rs_lead_lag_artifacts(data_root: Path, scan: dict[str, Any]) -> di
         raise QualityError("RS lead-lag analysis is not ready")
 
     scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
+    expected_scanned_at = str(scan_meta.get("scanned_at") or "")
+    if (
+        not expected_scanned_at
+        or str(payload.get("source_snapshot_scanned_at") or "") != expected_scanned_at
+    ):
+        raise QualityError("RS lead-lag source snapshot timestamp differs from the scanner")
+    if str(payload.get("as_of_date") or "") != expected_scanned_at[:10]:
+        raise QualityError("RS lead-lag analysis date differs from the scanner")
     expected_fingerprint = str(
         scan_meta.get("membership_fingerprint")
         or scan_meta.get("universe_fingerprint")
@@ -1559,6 +1567,7 @@ def _validate_rs_lead_lag_artifacts(data_root: Path, scan: dict[str, Any]) -> di
             "formula_fingerprint",
             "universe_fingerprint",
             "as_of_date",
+            "source_snapshot_scanned_at",
         ):
             if detail.get(field) != payload.get(field):
                 raise QualityError(f"RS lead-lag detail identity differs: {industry_key}.{field}")

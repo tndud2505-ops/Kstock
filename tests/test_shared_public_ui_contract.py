@@ -1040,6 +1040,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
         self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
         self.assertIn("availableWindows = [60, 120, 240]", shared_stock_workspace)
+        self.assertIn('{ label: "저장 RS", value: detail.rs_score }', shared_stock_workspace)
+        self.assertNotIn('{ label: "리더 추종", value: detail.rs_score }', shared_stock_workspace)
         self.assertNotIn("localChartMaxWindow = 120", operator_stock_page)
 
         self.assertIn("Record<string, number | null>", public_stock_types)
@@ -1629,7 +1631,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'title="RS 산식"',
+            'title="기존 후발연동 점수"',
+            'title="선후행주 점수"',
+            'title="세부 기준"',
             'title="공매도·대차 감점"',
             'label="당일 공매도"',
             'label="최근 5거래일 공매도"',
