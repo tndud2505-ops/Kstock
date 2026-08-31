@@ -1,11 +1,13 @@
 import { useEffect, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDetail } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import { rsLeadLagStatusLabel } from "@shared/lib/rsLeadLag";
+import { RS_LEAD_LAG_STATUS_HELP, RS_LEAD_LAG_TERMS } from "@shared/utils/rsLeadLagTerms";
 import type { StockRsLeadLagRoleSummary } from "./stockRsLeadLagRole";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -166,22 +168,41 @@ export function PublicStockFullChartView({
   const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
   const rsRoleRows: Array<{ label: ReactNode; value: ReactNode; muted?: boolean }> = [];
   if (numberValue(rsRoleSummary?.leaderScore) !== null) {
-    rsRoleRows.push({ label: "선행주 종합", value: displayNumber(rsRoleSummary?.leaderScore, 1) });
+    rsRoleRows.push({
+      label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.leaderScore.label} detail={RS_LEAD_LAG_TERMS.leaderScore.detail}><span>{RS_LEAD_LAG_TERMS.leaderScore.label}</span></PublicInfoHint>,
+      value: displayNumber(rsRoleSummary?.leaderScore, 1),
+    });
   }
   if (numberValue(rsRoleSummary?.followerScore) !== null) {
-    rsRoleRows.push({ label: "후행주 기회", value: displayNumber(rsRoleSummary?.followerScore, 1) });
+    rsRoleRows.push({
+      label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.followerScore.label} detail={RS_LEAD_LAG_TERMS.followerScore.detail}><span>{RS_LEAD_LAG_TERMS.followerScore.label}</span></PublicInfoHint>,
+      value: displayNumber(rsRoleSummary?.followerScore, 1),
+    });
   }
   if (rsRoleSummary?.connectedLeaderName) {
-    rsRoleRows.push({ label: "연결 선행주", value: rsRoleSummary.connectedLeaderName });
+    rsRoleRows.push({
+      label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.leader.label} detail={RS_LEAD_LAG_TERMS.leader.detail}><span>연결 선행 종목</span></PublicInfoHint>,
+      value: rsRoleSummary.connectedLeaderName,
+    });
   }
   if (numberValue(rsRoleSummary?.optimalLag) !== null) {
-    rsRoleRows.push({ label: "최적 시차", value: `${formatNumber(rsRoleSummary?.optimalLag, 0)}거래일` });
+    rsRoleRows.push({
+      label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.optimalLag.label} detail={RS_LEAD_LAG_TERMS.optimalLag.detail}><span>{RS_LEAD_LAG_TERMS.optimalLag.label}</span></PublicInfoHint>,
+      value: `${formatNumber(rsRoleSummary?.optimalLag, 0)}거래일`,
+    });
   }
   if (rsRoleSummary?.status) {
+    const statusLabel = rsLeadLagStatusLabel(rsRoleSummary.status);
     rsRoleRows.push({
-      label: "현재 상태",
-      value: rsLeadLagStatusLabel(rsRoleSummary.status),
+      label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.relationshipStatus.label} detail={RS_LEAD_LAG_TERMS.relationshipStatus.detail}><span>{RS_LEAD_LAG_TERMS.relationshipStatus.label}</span></PublicInfoHint>,
+      value: <PublicInfoHint label={statusLabel} detail={RS_LEAD_LAG_STATUS_HELP[rsRoleSummary.status]}><span>{statusLabel}</span></PublicInfoHint>,
       muted: ["insufficient_sample", "relationship_unconfirmed", "relationship_departed"].includes(rsRoleSummary.status),
+    });
+  }
+  if ((rsRoleSummary?.roleBonus ?? 0) > 0) {
+    rsRoleRows.push({
+      label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.roleBonus.label} detail={RS_LEAD_LAG_TERMS.roleBonus.detail}><span>{RS_LEAD_LAG_TERMS.roleBonus.label}</span></PublicInfoHint>,
+      value: `+${displayNumber(rsRoleSummary?.roleBonus, 1, "점")} · ${rsRoleSummary?.bonusRole === "leader" ? "선행" : "후행"}`,
     });
   }
 

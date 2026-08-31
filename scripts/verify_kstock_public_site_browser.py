@@ -518,22 +518,25 @@ def _verify_rs_lead_lag_surface(
         "업종",
         "구성종목",
         "분석 가능",
-        "검증 선행주",
-        "확인 후행주",
+        "선행 종목 수",
+        "후행 관계 수",
     )
     expected_leader_headers = (
-        "선행주",
-        "선행주 종합",
-        "현재 RS",
-        "과거 선행력",
-        "확인 후행주",
+        "선행 종목",
+        "선행 점수",
+        "현재 강도 점수",
+        "선행 관계 점수",
+        "후행 관계 수",
+        "추천 가산",
     )
     expected_follower_headers = (
-        "후행주",
-        "후행주 기회",
-        "최적 시차",
-        "과거 관계",
-        "현재 상태",
+        "후행 후보",
+        "후행 점수",
+        "최대 상관 시차",
+        "후행 관계 점수",
+        "관계 상태",
+        "추천 가산",
+        "관계 지표",
     )
     if analysis is not None:
         workspace = page.locator(".rs-lead-lag-workspace")
@@ -611,10 +614,33 @@ def _verify_rs_lead_lag_surface(
         if missing_follower_headers:
             raise RuntimeError(f"RS follower table headers are missing: {missing_follower_headers}")
         first_follower_header = follower_table.locator("thead th").first.inner_text().strip()
-        if first_follower_header != "후행주":
+        if first_follower_header != "후행 후보":
             raise RuntimeError("RS follower stock name is not the first table column")
         if "선행주→후행주" in follower_table.inner_text():
             raise RuntimeError("RS follower table returned the retired repeated arrow label")
+
+        glossary = page.locator(".rs-lead-lag-glossary")
+        if glossary.count() != 1:
+            raise RuntimeError("RS route does not expose one canonical term glossary")
+        glossary.locator("summary").click()
+        glossary_text = glossary.inner_text()
+        missing_glossary_terms = [
+            label for label in (
+                "시차상관",
+                "상대거래량",
+                "평균 3일 누적초과수익률(CAR)",
+                "20일 수익률 격차 Z점수",
+                "관계 확인·미반응",
+                "수익률 격차 해소",
+            )
+            if label not in glossary_text
+        ]
+        if missing_glossary_terms:
+            raise RuntimeError(f"RS term glossary is incomplete: {missing_glossary_terms}")
+        glossary.locator("summary").click()
+        info_hint_count = workspace.locator(".public-info-hint").count()
+        if info_hint_count < 10 or info_hint_count > 100:
+            raise RuntimeError(f"RS quick-help count is outside the usable range: {info_hint_count}")
 
         follower_link = follower_table.locator("tbody tr td:first-child a").first
         follower_href = follower_link.get_attribute("href") if follower_link.count() else None
@@ -622,6 +648,7 @@ def _verify_rs_lead_lag_surface(
             raise RuntimeError("RS follower name does not link to stock detail")
     else:
         follower_href = None
+        info_hint_count = 0
         page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("RS page still renders a page-level settings slot")
@@ -632,22 +659,48 @@ def _verify_rs_lead_lag_surface(
     settings_panel = page.locator('#public-parameter-settings-panel[aria-label="공통 기준 설정"]')
     settings_panel.wait_for(state="visible")
     lead_lag_group = settings_panel.locator("details.public-parameter-group").filter(
-        has_text="선후행주 점수"
+        has_text="선행·후행 점수"
     ).first
     if lead_lag_group.count() != 1:
         raise RuntimeError("RS route does not expose the canonical lead-lag settings group")
     if settings_panel.locator("details.public-parameter-group").filter(
-        has_text="기존 후발연동 점수"
+        has_text="구형 비교점수(호환용)"
     ).count() != 0:
         raise RuntimeError("RS route still exposes the legacy gap/correlation settings group")
     lead_lag_group.locator("summary").first.click()
     lead_lag_settings_text = lead_lag_group.inner_text()
     missing_settings = [
-        label for label in ("선행주 종합", "후행주 기회", "추천 가산 한도", "세부 기준")
+        label for label in ("선행 점수", "후행 점수", "사용자 추천점수 가산", "구성 지표 비중")
         if label not in lead_lag_settings_text
     ]
     if missing_settings:
         raise RuntimeError(f"RS lead-lag settings are missing controls: {missing_settings}")
+    if analysis is not None:
+        selected_leader_button = leader_table.locator(
+            'tbody .rs-lead-lag-leader-choice[aria-pressed="true"]'
+        ).first
+        selected_leader_code = selected_leader_button.locator("small").inner_text().strip()
+        selected_leader_row = leader_table.locator("tbody tr").filter(
+            has_text=selected_leader_code
+        ).first
+        leader_score_cell = selected_leader_row.locator("td").nth(1)
+        leader_score_before = leader_score_cell.inner_text().strip()
+        current_strength_slider = lead_lag_group.get_by_role(
+            "slider", name="현재 강도 점수", exact=True
+        )
+        current_strength_slider.press("End")
+        _wait_for(
+            lambda: True
+            if current_strength_slider.input_value() == "100"
+            and leader_score_cell.inner_text().strip() != leader_score_before
+            else None,
+            detail="RS lead score immediate settings recalculation",
+        )
+        leader_score_after = leader_score_cell.inner_text().strip()
+        settings_panel.get_by_role("button", name="기본값으로 초기화", exact=True).click()
+    else:
+        leader_score_before = None
+        leader_score_after = None
     settings_panel.get_by_role("button", name="닫기", exact=True).click()
 
     rendered_text = page.locator("body").inner_text()
@@ -669,7 +722,7 @@ def _verify_rs_lead_lag_surface(
         role_section = page.locator('section[aria-label="선후행주 역할"]')
         role_section.wait_for(state="visible")
         role_text = role_section.inner_text()
-        if "후행주 기회" not in role_text or "연결 선행주" not in role_text or "최적 시차" not in role_text:
+        if "후행 점수" not in role_text or "연결 선행 종목" not in role_text or "최대 상관 시차" not in role_text:
             raise RuntimeError("stock full chart is missing its lead-lag follower role summary")
         if "저장 RS" not in page.locator(".stock-full-chart-view").inner_text():
             raise RuntimeError("stock full chart does not separate stored RS from lead-lag role scores")
@@ -715,6 +768,10 @@ def _verify_rs_lead_lag_surface(
         "independent_lower_table": bool(analysis),
         "follower_name_first": bool(analysis),
         "stock_chart_role_summary": bool(analysis),
+        "term_glossary": bool(analysis),
+        "quick_help_count": info_hint_count,
+        "settings_score_before": leader_score_before,
+        "settings_score_after": leader_score_after,
         "settings_contract": "shared_panel",
         "legacy_copy_absent": True,
         "mobile_overflow": False,

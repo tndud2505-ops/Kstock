@@ -342,13 +342,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in (
             "저장 RS",
             "선후행주",
-            "선행주 종합",
-            "후행주 기회",
-            "연결 선행주",
-            "최적 시차",
-            "현재 상태",
+            "연결 선행 종목",
         ):
             self.assertIn(token, full_chart)
+        lead_lag_terms = (
+            ROOT / "ui-shared" / "utils" / "rsLeadLagTerms.ts"
+        ).read_text(encoding="utf-8")
+        for token in ("선행 점수", "후행 점수", "최대 상관 시차", "관계 상태", "추천 가산"):
+            self.assertIn(token, lead_lag_terms)
         self.assertNotIn('label: "리더 추종"', full_chart)
         role_helper = (
             PUBLIC_WEB / "src" / "pages" / "public" / "stockRsLeadLagRole.ts"

@@ -1631,16 +1631,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'title="기존 후발연동 점수"',
-            'title="선후행주 점수"',
-            'title="세부 기준"',
+            'title="구형 비교점수(호환용)"',
+            'title="선행·후행 점수"',
+            'title="구성 지표 비중"',
             'title="KSTOCK 연구용 위험 감점"',
             'label="당일 거래량 비중"',
             'label="5일 평균 거래량 비중"',
             'label="20일 평균 거래량 비중"',
             'label="최대 감점"',
             'label="감점 민감도"',
-            "저장 점수·자동매매·주문에는 적용하지 않습니다.",
+            "저장점수·자동매매·주문은 바뀌지 않습니다.",
         ):
             self.assertIn(token, settings)
         self.assertNotIn("public-parameter-scope-marks", settings)

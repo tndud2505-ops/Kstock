@@ -1149,20 +1149,25 @@ need post-market review evidence.
     published leader when it is the follower in that directional pair
   - the lower table begins with the follower stock name; leader context stays
     in the section heading instead of repeating `leader -> follower` in every row
-  - public labels keep the score meanings separate: `current RS` is the
-    20-session industry-adjusted return rank 60, 60-session rank 25, and
-    5/20-session relative-volume confirmation 15; `past lead strength` is
-    coverage 30, lagged correlation 25, direction asymmetry 20, mean CAR 15,
-    and stability 10; `combined lead score` mixes those two 50/50, and
-    `follower opportunity` mixes past relationship 70 with current response 30
-  - `current RS` is a public lead-analysis component label; it does not rename,
-    overwrite, or redefine the stored `rs_score`
+  - public labels use standard market/statistical terms for raw measures:
+    lagged correlation, relative volume, cumulative abnormal return (CAR), and
+    Z-score; every KSTOCK weighted composite is explicitly named a `score`
+  - `current strength score` is the 20-session industry-relative return rank
+    60, 60-session rank 25, and 5/20-session relative-volume confirmation 15;
+    `lead-relation score` is coverage 30, lagged correlation 25, direction
+    difference 20, mean CAR 15, and stability 10; `leader score` mixes those
+    two 50/50, and `follower score` mixes follower-relation score 70 with
+    recent-response score 30
+  - `current strength score` is not presented as standard relative strength
+    (RS), RSI, a probability, or a prediction; it does not rename, overwrite,
+    or redefine the stored `rs_score`
 - Browser boundary:
   - the backend owns raw values and 0..100 components
   - `kiwom.rsLeadLagSettings.v1` changes only browser weighted sums
   - the three-stage industry -> leader -> follower flow changes presentation
     only; all component and mix weights remain unchanged
-  - `/rs` edits these weights in the shared `선후행주 점수` panel; the legacy
+  - `/rs` edits these weights in the shared `선행·후행 점수` panel and applies
+    browser score changes immediately; the legacy
     gap/same-day-correlation controls remain separately named and functional
     only for their existing scanner/simulation consumers
   - stock full-chart detail may show a compact lead/follower role summary only

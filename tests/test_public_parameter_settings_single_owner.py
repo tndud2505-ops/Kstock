@@ -14,6 +14,7 @@ def _read(relative: str) -> str:
 
 def test_common_settings_are_the_only_public_parameter_editor() -> None:
     common_settings = _read("ui-shared/components/PublicParameterSettings.tsx")
+    lead_lag_terms = _read("ui-shared/utils/rsLeadLagTerms.ts")
     anomaly_workspace = _read("ui-shared/components/PublicAnomalyWorkspace.tsx")
     control_shell = _read("ui-shared/components/PublicControlShell.tsx")
 
@@ -33,15 +34,15 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     assert "riskRangeScale" in common_settings
 
     for label in (
-        "기존 후발연동 점수",
-        "선후행주 점수",
-        "선행주 종합",
-        "후행주 기회",
-        "세부 기준",
-        "선행주 가산",
-        "후행주 가산",
+        "구형 비교점수(호환용)",
+        "선행·후행 점수",
+        "구성 지표 비중",
+        "선행 가산 한도",
+        "후행 가산 한도",
     ):
         assert label in common_settings
+    for label in ("선행 점수", "후행 점수"):
+        assert label in lead_lag_terms
     assert "RS_LEAD_LAG_SETTINGS_EVENT" in common_settings
     assert "writeRsLeadLagSettings" in common_settings
     assert "anomalySettingsPanel" not in anomaly_workspace

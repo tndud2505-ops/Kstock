@@ -131,14 +131,14 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
         'page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True)',
         '"구성종목"',
         '"분석 가능"',
-        '"검증 선행주"',
-        '"선행주 종합"',
-        '"현재 RS"',
-        '"확인 후행주"',
-        '"후행주"',
-        '"후행주 기회"',
-        '"최적 시차"',
-        '"과거 관계"',
+        '"선행 종목 수"',
+        '"선행 점수"',
+        '"현재 강도 점수"',
+        '"후행 관계 수"',
+        '"후행 후보"',
+        '"후행 점수"',
+        '"최대 상관 시차"',
+        '"후행 관계 점수"',
         '"industry_selection"',
         '"separate_table_aria-pressed"',
         '"independent_lower_table"',
@@ -146,12 +146,15 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
         '"stock_chart_role_summary"',
         '"settings_contract"',
         'section[aria-label="선후행주 역할"]',
-        'has_text="선후행주 점수"',
+        'has_text="선행·후행 점수"',
+        '".rs-lead-lag-glossary"',
+        'detail="RS lead score immediate settings recalculation"',
+        '"quick_help_count"',
         '"rs_lead_lag_surface"',
     ):
         assert token in source
-    assert 'input[aria-label="20일 수익률 격차"]' not in source
-    assert 'input[aria-label="일간수익률 상관"]' not in source
+    assert 'input[aria-label="20일 상대수익률 차이"]' not in source
+    assert 'input[aria-label="동시상관(같은 날)"]' not in source
     assert 'has_text="RS 산식"' not in source
 
     quality_source = (ROOT / "scripts" / "verify_public_data_quality.py").read_text(

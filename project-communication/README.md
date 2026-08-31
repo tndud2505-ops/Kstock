@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-08-27
+Last rechecked: 2026-09-01
 
 This folder holds human-facing communication artifacts for KIWOM.
 
@@ -52,7 +52,7 @@ These are the current operator-facing communication entrypoints:
   - role: current trading-review workflow explainer
 - `kiwom-rs-lead-lag-operator-guide.html`
   - audience: operator / reviewer
-  - role: public RS leader/follower calculation, browser-only score/bonus,
+  - role: public lead/follower calculation, standard-term glossary, browser-only score/bonus,
     identity gate, performance block, and rollback guide
 - `kiwom-shortterm-autotrade-strategy-operator-guide.html`
   - audience: operator

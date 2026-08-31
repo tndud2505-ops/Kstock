@@ -20,6 +20,7 @@ import {
   type RsLeadLagSettings,
 } from "../utils/rsLeadLagSettings";
 import type { PublicQualityDetailWeights, PublicUserScoreWeights } from "../types/publicSignals";
+import { RS_LEAD_LAG_TERMS } from "../utils/rsLeadLagTerms";
 import { rebalanceWeightMap } from "../utils/userScore";
 
 type MainWeightKey = keyof PublicUserScoreWeights;
@@ -28,7 +29,7 @@ type RsLeadLagWeightGroupKey = Exclude<keyof RsLeadLagSettings, "panelOpen" | "l
 const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
-  ["rs", "RS", "RS 비교점수가 후보 종합점수에서 차지하는 비중입니다."],
+  ["rs", "기존 비교점수(호환용)", "저장 호환을 위해 유지하는 구형 KSTOCK 비교점수가 후보 종합점수에서 차지하는 비중입니다. 표준 상대강도(RS)가 아니며 선행·후행 점수와도 별도입니다."],
   ["chart", "차트", "차트 유형 점수가 후보 종합점수에서 차지하는 비중입니다."],
   ["quality", "품질", "변동성·이동평균 간격·거래량으로 본 품질 점수의 비중입니다."],
 ];
@@ -43,62 +44,63 @@ const QUALITY_WEIGHT_CONTROLS: Array<[QualityWeightKey, string, string]> = [
 const RS_LEAD_LAG_WEIGHT_GROUPS: Array<{
   key: RsLeadLagWeightGroupKey;
   label: string;
+  detail: string;
   items: Array<{ key: string; label: string; detail: string }>;
 }> = [
   {
     key: "currentStrengthWeights",
-    label: "현재 RS",
+    ...RS_LEAD_LAG_TERMS.currentStrength,
     items: [
-      { key: "return20Rank", label: "20일 수익률", detail: "업종조정 20일 수익률의 업종 내 순위 비중입니다." },
-      { key: "return60Rank", label: "60일 수익률", detail: "업종조정 60일 수익률의 업종 내 순위 비중입니다." },
-      { key: "volumeConfirmation", label: "상대거래량", detail: "최근 5일 평균과 20일 평균 거래량의 확인 비중입니다." },
+      { key: "return20Rank", ...RS_LEAD_LAG_TERMS.return20Rank },
+      { key: "return60Rank", ...RS_LEAD_LAG_TERMS.return60Rank },
+      { key: "volumeConfirmation", ...RS_LEAD_LAG_TERMS.relativeVolume },
     ],
   },
   {
     key: "historicalLeadWeights",
-    label: "과거 선행력",
+    ...RS_LEAD_LAG_TERMS.historicalLead,
     items: [
-      { key: "relationshipCoverage", label: "관계 종목 비율", detail: "후행 관계가 확인된 업종 종목의 비율입니다." },
-      { key: "lagCorrelation", label: "시차상관", detail: "선행주 움직임 뒤 1~5거래일 후행 반응의 상관 순위입니다." },
-      { key: "directionAsymmetry", label: "방향 비대칭", detail: "선행→후행 상관이 반대 방향보다 강한 정도입니다." },
-      { key: "meanCar3d", label: "평균 3일 CAR", detail: "선행 이벤트 다음 3거래일 후행주의 평균 업종조정 수익률입니다." },
-      { key: "stability", label: "관계 안정성", detail: "최근 60일과 120일에 선행 방향이 반복된 정도입니다." },
+      { key: "relationshipCoverage", ...RS_LEAD_LAG_TERMS.relationshipCoverage },
+      { key: "lagCorrelation", ...RS_LEAD_LAG_TERMS.lagCorrelation },
+      { key: "directionAsymmetry", ...RS_LEAD_LAG_TERMS.directionAsymmetry },
+      { key: "meanCar3d", ...RS_LEAD_LAG_TERMS.meanCar3d },
+      { key: "stability", ...RS_LEAD_LAG_TERMS.stability },
     ],
   },
   {
     key: "leaderMixWeights",
-    label: "선행주 종합",
+    ...RS_LEAD_LAG_TERMS.leaderScore,
     items: [
-      { key: "currentStrength", label: "현재 RS", detail: "현재 업종 내 상대강도를 선행주 종합에 반영하는 비중입니다." },
-      { key: "historicalLead", label: "과거 선행력", detail: "반복 확인된 과거 선행 증거를 선행주 종합에 반영하는 비중입니다." },
+      { key: "currentStrength", ...RS_LEAD_LAG_TERMS.currentStrength },
+      { key: "historicalLead", ...RS_LEAD_LAG_TERMS.historicalLead },
     ],
   },
   {
     key: "historicalRelationWeights",
-    label: "과거 후행 관계",
+    ...RS_LEAD_LAG_TERMS.historicalRelation,
     items: [
-      { key: "lagCorrelation", label: "시차상관", detail: "선택한 선행주와 후행주 사이의 최적 시차상관 비중입니다." },
-      { key: "directionAsymmetry", label: "방향 비대칭", detail: "선행→후행 방향이 반대 방향보다 뚜렷한 정도입니다." },
-      { key: "meanCar3d", label: "평균 3일 CAR", detail: "선행 이벤트 뒤 후행주의 평균 3일 업종조정 수익률입니다." },
-      { key: "positiveCarRatio", label: "CAR 양수 비율", detail: "유효 이벤트 중 3일 CAR가 양수였던 비율입니다." },
-      { key: "stability", label: "관계 안정성", detail: "60일과 120일 구간에서 관계가 유지된 정도입니다." },
+      { key: "lagCorrelation", ...RS_LEAD_LAG_TERMS.lagCorrelation },
+      { key: "directionAsymmetry", ...RS_LEAD_LAG_TERMS.directionAsymmetry },
+      { key: "meanCar3d", ...RS_LEAD_LAG_TERMS.meanCar3d },
+      { key: "positiveCarRatio", ...RS_LEAD_LAG_TERMS.positiveCarRatio },
+      { key: "stability", ...RS_LEAD_LAG_TERMS.stability },
     ],
   },
   {
     key: "currentResponseWeights",
-    label: "현재 후행 반응",
+    ...RS_LEAD_LAG_TERMS.currentResponse,
     items: [
-      { key: "positiveSpreadOpportunity", label: "스프레드 기회", detail: "선행주와 후행주의 20일 수익률 스프레드가 벌어진 정도입니다." },
-      { key: "volumeConfirmation", label: "상대거래량", detail: "후행주의 최근 거래량 확인 비중입니다." },
-      { key: "shortResponseTurn", label: "단기 반응 전환", detail: "최근 1일 업종조정 수익률이 직전 3일 흐름보다 개선된 정도입니다." },
+      { key: "positiveSpreadOpportunity", ...RS_LEAD_LAG_TERMS.spreadZscore },
+      { key: "volumeConfirmation", ...RS_LEAD_LAG_TERMS.relativeVolume },
+      { key: "shortResponseTurn", ...RS_LEAD_LAG_TERMS.shortResponseTurn },
     ],
   },
   {
     key: "followerMixWeights",
-    label: "후행주 기회",
+    ...RS_LEAD_LAG_TERMS.followerScore,
     items: [
-      { key: "historicalRelation", label: "과거 후행 관계", detail: "반복 확인된 과거 관계를 후행주 기회에 반영하는 비중입니다." },
-      { key: "currentResponse", label: "현재 후행 반응", detail: "현재 스프레드·거래량·단기 반응을 반영하는 비중입니다." },
+      { key: "historicalRelation", ...RS_LEAD_LAG_TERMS.historicalRelation },
+      { key: "currentResponse", ...RS_LEAD_LAG_TERMS.currentResponse },
     ],
   },
 ];
@@ -362,13 +364,13 @@ export function PublicParameterSettings({
     value: number,
   ) => {
     leadLagSessionChangedRef.current = true;
-    setLeadLagSettings((current) => {
-      const group = current[groupKey] as Record<string, number>;
-      return normalizeRsLeadLagSettings({
-        ...current,
-        [groupKey]: rebalanceRsLeadLagWeightGroup(group, itemKey, value),
-      });
+    const group = leadLagSettings[groupKey] as Record<string, number>;
+    const next = writeRsLeadLagSettings({
+      ...leadLagSettings,
+      [groupKey]: rebalanceRsLeadLagWeightGroup(group, itemKey, value),
     });
+    setLeadLagSettings(next);
+    setSavedLeadLagSettings(next);
   };
 
   const updateDraftLeadLagBonus = (
@@ -376,7 +378,9 @@ export function PublicParameterSettings({
     value: number,
   ) => {
     leadLagSessionChangedRef.current = true;
-    setLeadLagSettings((current) => normalizeRsLeadLagSettings({ ...current, [key]: value }));
+    const next = writeRsLeadLagSettings({ ...leadLagSettings, [key]: value });
+    setLeadLagSettings(next);
+    setSavedLeadLagSettings(next);
   };
 
   const updateDraftAnomalyPeriodWeight = (
@@ -601,30 +605,32 @@ export function PublicParameterSettings({
             </ParameterGroup>
 
             {showLegacyRsFormula ? (
-              <ParameterGroup title="기존 후발연동 점수" description="검색·시뮬레이션에서 유지하는 구형 계산 비중">
+              <ParameterGroup title="구형 비교점수(호환용)" description="검색·시뮬레이션 저장값과의 호환을 위한 KSTOCK 구형 산식">
                 <ParameterSlider
-                  label="20일 수익률 격차"
-                  detail="리더 대비 20일 수익률 격차를 기존 후발연동 점수로 환산하는 비중입니다."
+                  label="20일 상대수익률 차이"
+                  detail="기준 종목과 비교 종목의 20일 수익률 차이를 구형 KSTOCK 비교점수에 반영하는 비중입니다."
                   value={settings.rs.gapWeight}
                   onChange={(value) => updateDraftRsWeight("gapWeight", value)}
                 />
                 <ParameterSlider
-                  label="일간수익률 상관"
-                  detail="리더와 종목의 같은 날 일간수익률 상관을 기존 후발연동 점수에 반영하는 비중입니다."
+                  label="동시상관(같은 날)"
+                  detail="두 종목의 같은 날 일간수익률 피어슨 상관을 구형 KSTOCK 비교점수에 반영하는 비중입니다. 선행·후행 관계를 뜻하지 않습니다."
                   value={settings.rs.similarityWeight}
                   onChange={(value) => updateDraftRsWeight("similarityWeight", value)}
                 />
-                <p className="public-parameter-note">선후행주 분석과 별도입니다. 원자료가 있으면 검색·시뮬레이션에서 재계산하고, 없으면 저장된 구형 점수를 유지합니다.</p>
+                <p className="public-parameter-note">표준 상대강도(RS)가 아니며 선후행주 분석과도 별도입니다. 원자료가 있으면 검색·시뮬레이션에서 재계산하고, 없으면 저장된 구형 점수를 유지합니다.</p>
               </ParameterGroup>
             ) : null}
 
             {leadLagSettingsEnabled ? (
-              <ParameterGroup title="선후행주 점수" description="현재 RS·과거 선행력과 후행 관계·반응의 구성 비중">
+              <ParameterGroup title="선행·후행 점수" description="표 점수를 즉시 다시 계산하는 구성 비중">
                 {RS_LEAD_LAG_WEIGHT_GROUPS.filter((group) => (
                   RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS.has(group.key)
                 )).map((group) => (
                   <div key={group.key} className="public-parameter-info-body">
-                    <div className="public-parameter-subheading">{group.label}</div>
+                    <div className="public-parameter-subheading">
+                      <PublicInfoHint label={group.label} detail={group.detail}><span>{group.label}</span></PublicInfoHint>
+                    </div>
                     {group.items.map((item) => (
                       <ParameterSlider
                         key={item.key}
@@ -637,10 +643,14 @@ export function PublicParameterSettings({
                   </div>
                 ))}
                 <div className="public-parameter-info-body">
-                  <div className="public-parameter-subheading">추천 가산 한도</div>
+                  <div className="public-parameter-subheading">
+                    <PublicInfoHint label={RS_LEAD_LAG_TERMS.roleBonus.label} detail={RS_LEAD_LAG_TERMS.roleBonus.detail}>
+                      <span>사용자 추천점수 가산</span>
+                    </PublicInfoHint>
+                  </div>
                   <ParameterSlider
-                    label="선행주 가산"
-                    detail="선행주 종합점수로 공개 사용자 추천점수에 더할 수 있는 최대치입니다."
+                    label="선행 가산 한도"
+                    detail={RS_LEAD_LAG_TERMS.roleBonus.detail}
                     value={leadLagSettings.leaderBonusCap}
                     min={0}
                     max={5}
@@ -650,8 +660,8 @@ export function PublicParameterSettings({
                     onChange={(value) => updateDraftLeadLagBonus("leaderBonusCap", value)}
                   />
                   <ParameterSlider
-                    label="후행주 가산"
-                    detail="관계가 확인된 후행 대기·반응 시작 종목에 더할 수 있는 최대치입니다."
+                    label="후행 가산 한도"
+                    detail={`${RS_LEAD_LAG_TERMS.roleBonus.detail} 관계 확인·미반응 또는 최근 반응 확인 상태에만 적용합니다.`}
                     value={leadLagSettings.followerBonusCap}
                     min={0}
                     max={5}
@@ -661,12 +671,14 @@ export function PublicParameterSettings({
                     onChange={(value) => updateDraftLeadLagBonus("followerBonusCap", value)}
                   />
                 </div>
-                <ParameterGroup title="세부 기준" description="현재 RS·과거 관계를 만드는 구성 비중">
+                <ParameterGroup title="구성 지표 비중" description="선행·후행 점수 안의 세부 지표 비중">
                   {RS_LEAD_LAG_WEIGHT_GROUPS.filter((group) => (
                     !RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS.has(group.key)
                   )).map((group) => (
                     <div key={group.key} className="public-parameter-info-body">
-                      <div className="public-parameter-subheading">{group.label}</div>
+                      <div className="public-parameter-subheading">
+                        <PublicInfoHint label={group.label} detail={group.detail}><span>{group.label}</span></PublicInfoHint>
+                      </div>
                       {group.items.map((item) => (
                         <ParameterSlider
                           key={item.key}
@@ -679,7 +691,7 @@ export function PublicParameterSettings({
                     </div>
                   ))}
                 </ParameterGroup>
-                <p className="public-parameter-note">화면 점수와 공개 추천 가산만 바뀝니다. 저장 점수·자동매매·주문에는 적용하지 않습니다.</p>
+                <p className="public-parameter-note">선행·후행 점수는 즉시 재계산됩니다. 가산 한도는 표 점수가 아니라 사용자 추천점수에만 적용됩니다. 저장점수·자동매매·주문은 바뀌지 않습니다.</p>
               </ParameterGroup>
             ) : null}
 

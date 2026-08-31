@@ -598,9 +598,9 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     group_titles = [
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
-        'title="기존 후발연동 점수"',
-        'title="선후행주 점수"',
-        'title="세부 기준"',
+        'title="구형 비교점수(호환용)"',
+        'title="선행·후행 점수"',
+        'title="구성 지표 비중"',
         'title="KSTOCK 연구용 위험 감점"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
@@ -612,13 +612,14 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
 
     for token in (
         "PublicInfoHint",
-        "선후행주 분석과 별도입니다.",
-        '<ParameterGroup title="세부 기준"',
+        "표준 상대강도(RS)가 아니며 선후행주 분석과도 별도입니다.",
+        '<ParameterGroup title="구성 지표 비중"',
         "RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS",
-        "화면 점수와 공개 추천 가산만 바뀝니다.",
+        "선행·후행 점수는 즉시 재계산됩니다.",
+        "가산 한도는 표 점수가 아니라 사용자 추천점수에만 적용됩니다.",
+        "저장점수·자동매매·주문은 바뀌지 않습니다.",
         "미관측 값은 0으로 보지 않고 감점 범위를 줄입니다.",
         "순보유잔고 비중·과열종목 지정은 현재 미수집",
-        "저장 점수·자동매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
         assert token in common_settings

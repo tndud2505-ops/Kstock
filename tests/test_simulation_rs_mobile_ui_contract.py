@@ -54,6 +54,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
     def test_rs_lead_lag_uses_independent_leader_and_follower_tables(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         page = RS_PAGE.read_text(encoding="utf-8")
+        terms = (ROOT / "ui-shared" / "utils" / "rsLeadLagTerms.ts").read_text(encoding="utf-8")
         for token in (
             "rs-lead-lag-table",
             "rs-lead-lag-follower-table",
@@ -61,21 +62,26 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "rs-lead-lag-mobile-followers",
             "buildRsLeadLagIndustryView",
             "FollowerRawDetail",
-            "검증 선행주",
-            "선행주 종합",
-            "현재 RS",
-            "과거 선행력",
-            "확인 후행주",
-            "후행주",
-            "후행주 기회",
-            "최적 시차",
-            "과거 관계",
-            "현재 상태",
+            "RsTermHint",
+            "StatusHint",
             "aria-pressed=",
             "readRsLeadLagSettings",
             "rsLeadLagSettingsFromWireDefaults",
         ):
             self.assertIn(token, source)
+        for token in (
+            "선행 종목",
+            "선행 점수",
+            "현재 강도 점수",
+            "선행 관계 점수",
+            "후행 관계 수",
+            "후행 후보",
+            "후행 점수",
+            "최대 상관 시차",
+            "후행 관계 점수",
+            "관계 상태",
+        ):
+            self.assertIn(token, terms)
         self.assertNotIn("rs-lead-lag-detail-row", source)
         self.assertNotIn("expandedIndustryKey", source)
         self.assertNotIn("펼치기", source)
@@ -91,11 +97,11 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
     def test_rs_methodology_examples_match_the_lead_lag_contract(self) -> None:
         source = METHODOLOGY_PAGE.read_text(encoding="utf-8")
         for token in (
-            "120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR",
-            "선택한 업종의 검증 선행주를 별도 목록에서 한 종목씩 고릅니다.",
+            "120거래일 · 1~5일 시차 · 이벤트 후 3일 누적초과수익률(CAR)",
+            "선택한 업종의 선행 관계 종목을 별도 목록에서 한 종목씩 고릅니다.",
             "같은 날 상관은 동시 상관 참고값일 뿐 점수에 넣지 않습니다.",
-            "선행주는 현재 RS와 과거 선행력을",
-            "후행 대기·반응 시작만 역할 가산 대상",
+            "현재 강도 점수는 업종 대비 수익률 순위와 상대거래량으로",
+            "관계 확인·미반응: 과거 관계는 확인됐지만 최근 반응 전",
             "선행·후행 관계 점수는 수익 예측값이 아닙니다.",
         ):
             self.assertIn(token, source)

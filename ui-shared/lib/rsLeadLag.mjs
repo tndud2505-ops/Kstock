@@ -152,10 +152,10 @@ export function rsLeadLagStatusLabel(status) {
   return ({
     insufficient_sample: "표본 부족",
     relationship_unconfirmed: "관계 미확인",
-    relationship_departed: "관계 이탈",
-    waiting: "후행 대기",
-    reaction_start: "반응 시작",
-    caught_up: "추종 반영",
+    relationship_departed: "최근 관계 약화",
+    waiting: "관계 확인·미반응",
+    reaction_start: "최근 반응 확인",
+    caught_up: "수익률 격차 해소",
   })[status] || "관계 미확인";
 }
 
