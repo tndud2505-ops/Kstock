@@ -1124,9 +1124,9 @@ need post-market review evidence.
 - Status: `implemented_public_read_only`; public analysis and browser-only role
   bonus are allowed, but server recommendation, autotrade, order, risk, and
   deployment promotion remain blocked.
-- Canonical integration baseline: branch
-  `codex/rs-lead-lag-integration-20260831`, based on main commit
-  `d52064a2e7737b600866fc60f6af7c5b1379e486`.
+- Canonical integration baseline: `main`, containing RS integration commit
+  `12232fa0`. Historical feature branches are recovery references only and are
+  not valid public-deployment baselines.
 - Meaning:
   - industry-adjusted daily return is stock return minus the RS-industry median
   - lead direction compares leader `t` with follower `t+1..t+5` over 120
@@ -1150,6 +1150,9 @@ need post-market review evidence.
   - every pre-deploy preview must match the current sealed release marker and
     asset hashes; a KSTOCK preview from another worktree on the same port is
     rejected before browser verification
+  - production upload also requires the sealed browser receipt to prove
+    `industry_lead_lag_v1`, absence of the legacy RS copy, and no 390px page
+    overflow; missing proof fails before Cloudflare upload
 - Performance gate: the sealed three-fold replay improved one of three folds,
   so server/autotrade promotion failed and must not be inferred from feature or
   UI completion.

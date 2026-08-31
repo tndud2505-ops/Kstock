@@ -225,6 +225,16 @@ if (
 ) {
     throw "Sealed-dist browser smoke receipt does not match the release commit/dist/data/profile."
 }
+$rsLeadLagSmoke = $smokeReceipt.browser_verification.checks.rs_lead_lag_surface
+if (
+    $null -eq $rsLeadLagSmoke -or
+    [string]$rsLeadLagSmoke.model -cne "industry_lead_lag_v1" -or
+    [string]$rsLeadLagSmoke.status -notin @("ready", "analysis_unavailable") -or
+    $rsLeadLagSmoke.legacy_copy_absent -ne $true -or
+    $rsLeadLagSmoke.mobile_overflow -ne $false
+) {
+    throw "Public Pages deploy requires the canonical industry_lead_lag_v1 RS browser contract. Re-run the sealed-dist site harness."
+}
 
 $deployArgs = @(
     "wrangler",

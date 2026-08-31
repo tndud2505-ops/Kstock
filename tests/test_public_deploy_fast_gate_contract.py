@@ -204,6 +204,11 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn('if ($DeploymentMode -eq "production") { "main" } else { $currentBranch }', deploy)
         self.assertIn("validation profile was promoted from ui-fast to full", deploy)
         self.assertIn("rebuild with full validation before deploy", deploy)
+        self.assertIn("industry_lead_lag_v1", deploy)
+        self.assertIn("rs_lead_lag_surface", deploy)
+        self.assertIn("legacy_copy_absent", deploy)
+        self.assertIn("mobile_overflow", deploy)
+        self.assertIn("Re-run the sealed-dist site harness", deploy)
         self.assertNotIn("& powershell -NoProfile -ExecutionPolicy Bypass -File $publicWebValidatorScript", deploy)
 
     def test_build_runs_exactly_one_quality_process(self) -> None:
