@@ -1135,9 +1135,22 @@ need post-market review evidence.
     session through session three
   - up to three valid leaders are shown per industry; every nonleader remains
     visible with a relationship or sample status
+  - the upper table selects one industry and one of its displayed leaders; the
+    independent lower table then shows only that selected leader against every
+    nonleader in the industry, one stock per row
+  - public labels keep the score meanings separate: `current RS` is the
+    20-session industry-adjusted return rank 60, 60-session rank 25, and
+    5/20-session relative-volume confirmation 15; `past lead strength` is
+    coverage 30, lagged correlation 25, direction asymmetry 20, mean CAR 15,
+    and stability 10; `combined lead score` mixes those two 50/50, and
+    `follower opportunity` mixes past relationship 70 with current response 30
+  - `current RS` is a public lead-analysis component label; it does not rename,
+    overwrite, or redefine the stored `rs_score`
 - Browser boundary:
   - the backend owns raw values and 0..100 components
   - `kiwom.rsLeadLagSettings.v1` changes only browser weighted sums
+  - the two-table selection flow changes presentation only; all component and
+    mix weights remain unchanged
   - only the strongest eligible leader/follower role bonus is applied, at most
     five points
   - stored `rs_score`, `total_score`, preclose, autotrade candidates, orders,
@@ -1170,7 +1183,9 @@ need post-market review evidence.
   gate.
 - Rollback: isolate `cache/latest_rs_analysis.json` and static
   `data/rs-analysis*`; the existing stored recommendation and execution paths
-  remain intact.
+  remain intact. A layout rollback may restore the last accepted lead-lag
+  presentation, but must not restore the retired gap/same-day-correlation RS
+  model.
 - Main code paths:
   - `domains/rs/rs_lead_lag_domain.py`
   - `domains/rs/rs_lead_lag_service.py`

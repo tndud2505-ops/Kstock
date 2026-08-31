@@ -51,7 +51,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertNotIn("TOP N", source)
         self.assertNotIn("draftTopN", source)
 
-    def test_rs_lead_lag_desktop_and_mobile_detail_are_wired(self) -> None:
+    def test_rs_lead_lag_uses_independent_leader_and_follower_tables(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         page = RS_PAGE.read_text(encoding="utf-8")
         for token in (
@@ -62,16 +62,23 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "buildRsLeadLagIndustryView",
             "FollowerRawDetail",
             "선행주 최대 3개",
-            "선행주→종목",
-            "후행주 점수",
-            "최대 상관 후행시차",
-            "관계 강도",
+            "선행주 종합",
+            "현재 RS",
+            "과거 선행력",
+            "확인 후행주",
+            "선행주→후행주",
+            "후행주 기회",
+            "최적 시차",
+            "과거 관계",
             "현재 상태",
-            "aria-expanded=",
+            "aria-pressed=",
             "readRsLeadLagSettings",
             "rsLeadLagSettingsFromWireDefaults",
         ):
             self.assertIn(token, source)
+        self.assertNotIn("rs-lead-lag-detail-row", source)
+        self.assertNotIn("expandedIndustryKey", source)
+        self.assertNotIn("펼치기", source)
         self.assertIn("fetchRsLeadLagManifest", page)
         self.assertIn("fetchRsLeadLagIndustry", page)
         self.assertIn('detailHrefBuilder={(code) => `/stocks/${code}`}', page)
@@ -82,7 +89,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR",
             "업종별 유효 선행주를 최대 3개까지 표시합니다.",
             "같은 날 상관은 동시 상관 참고값일 뿐 점수에 넣지 않습니다.",
-            "선행주는 현재 주도력과 과거 선행력을",
+            "선행주는 현재 RS와 과거 선행력을",
             "후행 대기·반응 시작만 역할 가산 대상",
             "관계 점수는 다음 상승이나 매수·자동매매를 보장하지 않습니다.",
         ):

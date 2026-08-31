@@ -509,16 +509,16 @@ def _verify_rs_lead_lag_surface(
     expected_headers = (
         "업종",
         "선행주 최대 3개",
-        "선행주 점수",
-        "현재 주도력",
+        "선행주 종합",
+        "현재 RS",
         "과거 선행력",
-        "후행 후보 수",
+        "확인 후행주",
     )
     expected_follower_headers = (
-        "선행주→종목",
-        "후행주 점수",
-        "최대 상관 후행시차",
-        "관계 강도",
+        "선행주→후행주",
+        "후행주 기회",
+        "최적 시차",
+        "과거 관계",
         "현재 상태",
     )
     if analysis is not None:
@@ -530,9 +530,36 @@ def _verify_rs_lead_lag_surface(
         missing_headers = [label for label in expected_headers if label not in header_text]
         if missing_headers:
             raise RuntimeError(f"RS lead-lag table headers are missing: {missing_headers}")
-        page.get_by_role("button", name="펼치기", exact=True).first.click()
+        leader_buttons = table.locator('tbody button[aria-pressed]')
+        leader_button_count = leader_buttons.count()
+        if leader_button_count == 0:
+            raise RuntimeError("RS industry table has no selectable leader button")
+        selected_button = leader_buttons.first
+        for index in range(leader_button_count):
+            candidate = leader_buttons.nth(index)
+            if candidate.get_attribute("aria-pressed") != "true":
+                selected_button = candidate
+                break
+        selected_button.click()
+        _wait_for(
+            lambda: True if selected_button.get_attribute("aria-pressed") == "true" else None,
+            detail="RS leader selection state",
+        )
         follower_table = page.locator(".rs-lead-lag-follower-table").first
         follower_table.wait_for(state="visible")
+        independent_lower_table = page.evaluate(
+            """() => {
+              const top = document.querySelector('.rs-lead-lag-table');
+              const lower = document.querySelector('.rs-lead-lag-follower-table');
+              return Boolean(top && lower && !top.contains(lower));
+            }"""
+        )
+        if not independent_lower_table:
+            raise RuntimeError("RS follower table is not independent from the industry table")
+        if page.locator(".rs-lead-lag-detail-row").count() != 0:
+            raise RuntimeError("RS industry table still contains inline follower rows")
+        if page.get_by_role("button", name="펼치기", exact=True).count() != 0:
+            raise RuntimeError("RS industry table still exposes the retired inline accordion")
         follower_header_text = follower_table.locator("thead").inner_text()
         missing_follower_headers = [
             label for label in expected_follower_headers if label not in follower_header_text
@@ -558,6 +585,16 @@ def _verify_rs_lead_lag_surface(
     page.reload(wait_until="domcontentloaded")
     if analysis is not None:
         page.locator(".rs-lead-lag-mobile-industries").wait_for(state="visible")
+        page.locator(".rs-lead-lag-mobile-followers").wait_for(state="visible")
+        mobile_independent = page.evaluate(
+            """() => {
+              const industries = document.querySelector('.rs-lead-lag-mobile-industries');
+              const followers = document.querySelector('.rs-lead-lag-mobile-followers');
+              return Boolean(industries && followers && !industries.contains(followers));
+            }"""
+        )
+        if not mobile_independent:
+            raise RuntimeError("RS mobile follower list is still nested inside an industry row")
     else:
         page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
     overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
@@ -571,6 +608,8 @@ def _verify_rs_lead_lag_surface(
         "industry_count": len(industries),
         "industry_headers": list(expected_headers),
         "follower_headers": list(expected_follower_headers),
+        "leader_selection": "aria-pressed",
+        "independent_lower_table": bool(analysis),
         "legacy_copy_absent": True,
         "mobile_overflow": False,
     }

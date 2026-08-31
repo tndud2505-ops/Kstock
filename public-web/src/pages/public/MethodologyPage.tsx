@@ -897,25 +897,25 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
       label: "언제 보는지",
       headline: "같은 업종에서 먼저 움직인 종목과 뒤따른 관계가 반복됐는지 볼 때 씁니다.",
       setting: "최근 120거래일의 업종조정 일간수익률로 선행주 t와 다른 종목 t+1~t+5의 관계를 비교합니다.",
-      chartExample: "업종 요약에는 유효 선행주를 최대 3개, 상세에는 모든 비선행 종목의 최강 관계와 상태를 표시합니다.",
+      chartExample: "상단에는 유효 선행주를 최대 3개, 하단에는 선택한 선행주와 모든 비선행 종목의 관계를 표시합니다.",
       startValues: ["분석: 최근 120거래일", "후행시차: 1~5거래일", "선행 이벤트: 업종조정 +2%·상대거래량 1.2배 이상", "CAR: 이벤트 다음 날부터 3거래일"],
-      combine: ["선행주 점수", "후행주 점수", "최적 후행시차", "관계 상태"],
+      combine: ["선행주 종합", "후행주 기회", "최적 후행시차", "관계 상태"],
       avoid: ["같은 날 상관은 동시 상관 참고값일 뿐 점수에 넣지 않습니다.", "업종 밖 종목끼리는 비교하지 않습니다."],
     },
     {
       idSuffix: "first",
       label: "먼저 볼 것",
-      headline: "선행주는 현재 주도력과 과거 선행력을, 후행주는 과거 관계와 현재 반응을 나눠 봅니다.",
+      headline: "선행주는 현재 RS와 과거 선행력을, 후행주는 과거 관계와 현재 반응을 나눠 봅니다.",
       setting: "기본값은 선행주 50:50, 후행주 70:30입니다. 세부 가중치는 각 묶음 안에서 합계 100%로 조정됩니다.",
-      chartExample: "브라우저는 서버가 계산한 0~100 구성점수의 가중합만 바꾸며 원자료와 저장 점수는 바꾸지 않습니다.",
-      startValues: ["선행주: 현재 주도력 50% + 과거 선행력 50%", "후행주: 과거 후행 관계 70% + 현재 후행 반응 30%", "역할 가산 한도: 선행·후행 각각 기본 3점", "한 종목에는 가장 큰 역할 가산 하나만 적용"],
-      combine: ["현재 주도력", "과거 선행력", "과거 후행 관계", "현재 후행 반응"],
+      chartExample: "화면의 현재 RS는 업종조정 수익률과 상대거래량으로 만든 구성점수이며 저장 rs_score는 바꾸지 않습니다.",
+      startValues: ["현재 RS: 20일 업종조정 순위 60% + 60일 25% + 상대거래량 15%", "선행주 종합: 현재 RS 50% + 과거 선행력 50%", "후행주 기회: 과거 후행 관계 70% + 현재 후행 반응 30%", "역할 가산: 선행·후행 각각 기본 3점, 종목당 큰 가산 하나"],
+      combine: ["현재 RS", "과거 선행력", "과거 후행 관계", "현재 후행 반응"],
       avoid: ["화면 가중치 변경은 서버 저장점수·자동매매 후보를 바꾸지 않습니다.", "높은 점수는 매수 확정 근거가 아닙니다."],
     },
     {
       idSuffix: "action",
       label: "바로 할 일",
-      headline: "업종을 펼쳐 최적 후행시차, 관계 강도, 현재 상태를 함께 확인합니다.",
+      headline: "상단에서 선행주를 고르고 하단에서 그 선행주의 최적 시차, 과거 관계, 현재 상태를 확인합니다.",
       setting: "관계 확인에는 이벤트 8회 이상, 시차상관 0.20 이상, 방향 비대칭 0.05 이상, 양의 평균 CAR와 55% 이상 양의 CAR 비율이 필요합니다.",
       chartExample: "후행 대기·반응 시작만 역할 가산 대상이며 추종 반영·관계 이탈·관계 미확인은 가산하지 않습니다.",
       startValues: ["후행 대기: 관계는 확인됐지만 반응 전", "반응 시작: 단기 업종조정 수익률 전환", "추종 반영: 스프레드 해소", "관계 이탈·미확인: 가산 없음"],
@@ -1346,23 +1346,23 @@ function RsGuideWorkspace({ item }: { item: FilterManualItem }) {
           <div className="guide-workspace-toolbar"><span>가상 비교 화면</span><strong>선행주·후행주 · 업종별</strong></div>
           <div className="guide-rs-weight-row"><span>분석 기간</span><strong>120거래일 · 1~5일 시차 · 이벤트 후 3일 CAR</strong></div>
           <div className="guide-workspace-table guide-rs-summary" role="table" aria-label="가상 산업군 요약">
-            <div className="guide-workspace-table-head" role="row"><span>업종</span><span>선행주</span><span>선행주 점수</span><span>현재 주도력</span><span>과거 선행력</span></div>
+            <div className="guide-workspace-table-head" role="row"><span>업종</span><span>선행주</span><span>선행주 종합</span><span>현재 RS</span><span>과거 선행력</span></div>
             <div className="is-selected" role="row"><strong>반도체 장비</strong><span>가상 A · B</span><b>76.0</b><span>72.0</span><span>80.0</span></div>
             <div role="row"><strong>전력기기</strong><span>가상 C</span><b>68.0</b><span>71.0</span><span>65.0</span></div>
           </div>
-          <div className="guide-rs-detail-title"><strong>반도체 장비</strong><span>선택한 산업군 상세</span></div>
+          <div className="guide-rs-detail-title"><strong>가상 A → 후행주</strong><span>선택한 선행주 관계</span></div>
           <div className="guide-workspace-table guide-rs-detail" role="table" aria-label="가상 산업군 RS 상세">
-            <div className="guide-workspace-table-head" role="row"><span>관계</span><span>후행주 점수</span><span>시차</span><span>상태</span></div>
+            <div className="guide-workspace-table-head" role="row"><span>관계</span><span>후행주 기회</span><span>시차</span><span>상태</span></div>
             <div role="row"><span>가상 A → E</span><strong>66.0</strong><b>2일</b><span>후행 대기</span></div>
-            <div role="row"><span>가상 B → D</span><strong>55.2</strong><b>3일</b><span>반응 시작</span></div>
+            <div role="row"><span>가상 A → D</span><strong>55.2</strong><b>3일</b><span>반응 시작</span></div>
           </div>
         </div>
         <GuideCalloutList
           item={item}
           callouts={[
-            { title: "업종 요약", description: "업종별 유효 선행주를 최대 3개까지 표시합니다." },
+            { title: "선행주 선택", description: "업종별 유효 선행주를 최대 3개까지 표시합니다. 이 중 한 종목을 선택합니다." },
             { title: "관계 기준", description: "120거래일의 1~5일 시차상관과 이벤트 이후 3일 CAR를 사용합니다." },
-            { title: "업종 상세", description: "모든 비선행 종목의 최강 관계와 다른 선행 관계를 구분합니다." },
+            { title: "하단 관계", description: "선택한 선행주와 모든 비선행 종목의 관계를 한 번씩 표시합니다." },
             { title: "해석 제한", description: "관계 점수는 다음 상승이나 매수·자동매매를 보장하지 않습니다." },
           ]}
         />
@@ -1470,21 +1470,21 @@ const rsGuideSteps: readonly MethodologyFlowStep[] = [
     id: 2,
     label: "점수 비중",
     title: "선행·후행 점수 비중",
-    description: "백엔드 원자료는 유지하고 현재 주도력·과거 선행력과 과거 관계·현재 반응의 화면 가중합만 조정합니다.",
+    description: "백엔드 원자료는 유지하고 현재 RS·과거 선행력과 과거 관계·현재 반응의 화면 가중합만 조정합니다.",
     note: "각 묶음 합계 100% · 역할 가산 최대 5점 · 주문 점수 아님",
   },
   {
     id: 3,
     label: "상단 요약",
     title: "업종별 상단 요약",
-    description: "업종별 선행주 최대 3개, 선행주 점수, 현재 주도력, 과거 선행력과 후행 후보 수를 비교합니다.",
-    note: "요약 행을 고르면 아래 상세 표가 같은 업종으로 바뀝니다.",
+    description: "업종별 선행주 최대 3개와 선행주 종합, 현재 RS, 과거 선행력, 확인 후행주 수를 비교합니다.",
+    note: "선행주를 고르면 아래 독립 표가 그 선행주의 관계로 바뀝니다.",
   },
   {
     id: 4,
     label: "하단 상세",
-    title: "선택 업종 상세",
-    description: "선행주→종목별 후행주 점수, 최대 상관 시차, 관계 강도와 현재 상태를 확인합니다.",
+    title: "선택 선행주 상세",
+    description: "선택한 선행주→후행주별 기회 점수, 최적 시차, 과거 관계와 현재 상태를 확인합니다.",
     note: "같은 날 상관은 참고값이며 점수에는 넣지 않습니다.",
   },
 ];
@@ -1529,7 +1529,7 @@ function RsGuidePanel() {
             <details className="methodology-flow-settings-details">
               <summary><strong>선행·후행 점수 비중</strong><span>선행 50 / 과거 50</span></summary>
               <div className="methodology-flow-slider-list">
-                <div><span>현재 주도력</span><i><b className="is-70" /></i><strong>50%</strong></div>
+                <div><span>현재 RS</span><i><b className="is-70" /></i><strong>50%</strong></div>
                 <div><span>과거 선행력</span><i><b className="is-30" /></i><strong>50%</strong></div>
               </div>
               <p className="methodology-flow-muted">원자료는 바뀌지 않으며 화면 점수와 순위만 다시 계산됩니다.</p>
@@ -1539,18 +1539,18 @@ function RsGuidePanel() {
           <section ref={(element) => { sectionRefs.current[3] = element; }} className={`methodology-flow-section is-rs-summary ${activeStep === 3 ? "is-active" : ""}`}>
             <div className="methodology-flow-section-head"><strong>상단 요약</strong><span>선행주 최대 3개</span></div>
             <div className="methodology-flow-table is-rs-summary" role="table" aria-label="설명용 RS 업종 요약">
-              <div role="row" className="is-head"><span role="columnheader">업종</span><span role="columnheader">선행주</span><span role="columnheader">점수</span><span role="columnheader">현재</span><span role="columnheader">과거</span><span role="columnheader">후행 후보</span></div>
+              <div role="row" className="is-head"><span role="columnheader">업종</span><span role="columnheader">선행주</span><span role="columnheader">종합</span><span role="columnheader">현재 RS</span><span role="columnheader">과거</span><span role="columnheader">확인 후행주</span></div>
               <div role="row" className="is-selected"><strong role="cell">반도체 장비</strong><span role="cell">가상 A · B</span><b role="cell">76.0</b><span role="cell">72.0</span><span role="cell">80.0</span><span role="cell">18</span></div>
               <div role="row"><strong role="cell">전력기기</strong><span role="cell">가상 C</span><b role="cell">68.0</b><span role="cell">71.0</span><span role="cell">65.0</span><span role="cell">12</span></div>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[4] = element; }} className={`methodology-flow-section is-rs-detail ${activeStep === 4 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>하단 상세</strong><span>반도체 장비</span></div>
+            <div className="methodology-flow-section-head"><strong>하단 상세</strong><span>가상 A → 후행주</span></div>
             <div className="methodology-flow-table is-rs-detail" role="table" aria-label="설명용 RS 업종 상세">
-              <div role="row" className="is-head"><span role="columnheader">관계</span><span role="columnheader">후행주 점수</span><span role="columnheader">시차</span><span role="columnheader">강도</span><span role="columnheader">상태</span></div>
+              <div role="row" className="is-head"><span role="columnheader">관계</span><span role="columnheader">후행주 기회</span><span role="columnheader">시차</span><span role="columnheader">과거 관계</span><span role="columnheader">상태</span></div>
               <div role="row"><span role="cell">가상 A → E</span><strong role="cell">66.0</strong><b role="cell">2일</b><span role="cell">확인</span><span role="cell">후행 대기</span></div>
-              <div role="row"><span role="cell">가상 B → D</span><strong role="cell">55.2</strong><b role="cell">3일</b><span role="cell">확인</span><span role="cell">반응 시작</span></div>
+              <div role="row"><span role="cell">가상 A → D</span><strong role="cell">55.2</strong><b role="cell">3일</b><span role="cell">확인</span><span role="cell">반응 시작</span></div>
             </div>
           </section>
         </div>

@@ -124,8 +124,15 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
         'analysis.get("analysis_model_version") != "industry_lead_lag_v1"',
         'page.get_by_text("선행주·후행주 분석 데이터가 없습니다", exact=True)',
         '"선행주 최대 3개"',
-        '"선행주→종목"',
-        '"최대 상관 후행시차"',
+        '"선행주 종합"',
+        '"현재 RS"',
+        '"확인 후행주"',
+        '"선행주→후행주"',
+        '"후행주 기회"',
+        '"최적 시차"',
+        '"과거 관계"',
+        '"aria-pressed"',
+        '"independent_lower_table"',
         '"rs_lead_lag_surface"',
     ):
         assert token in source

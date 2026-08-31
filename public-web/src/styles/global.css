@@ -1,4 +1,4 @@
-@import "./rs-lead-lag.css";
+@import "../../../ui-shared/styles/rs-lead-lag.css";
 
 :root {
   color-scheme: light;

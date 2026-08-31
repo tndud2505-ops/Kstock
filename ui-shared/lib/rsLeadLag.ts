@@ -254,6 +254,7 @@ export type RsLeadLagFollowerView = {
 export function buildRsLeadLagIndustryView(
   detail: RsLeadLagIndustryDetail,
   settings: RsLeadLagSettings,
+  selectedLeaderCode?: string | null,
 ): { leaders: RsLeadLagLeaderView[]; followers: RsLeadLagFollowerView[] } {
   const leaders = detail.leaders
     .filter((leader) => leader.is_valid)
@@ -281,14 +282,22 @@ export function buildRsLeadLagIndustryView(
           (right.displayScores.followerScore ?? -1) - (left.displayScores.followerScore ?? -1)
           || left.leader_code.localeCompare(right.leader_code)
         ));
-      const [primaryPair, ...alternativePairs] = relatedPairs;
+      const selectedPair = selectedLeaderCode
+        ? relatedPairs.find((pair) => pair.leader_code === selectedLeaderCode) ?? null
+        : null;
+      const primaryPair = selectedLeaderCode ? selectedPair : relatedPairs[0] ?? null;
+      const alternativePairs = selectedLeaderCode
+        ? relatedPairs.filter((pair) => pair.leader_code !== selectedLeaderCode)
+        : relatedPairs.slice(1);
       return {
         code: follower.code,
         name: follower.name,
-        primaryPair: primaryPair ?? null,
+        primaryPair,
         alternativePairs,
-        followerScore: primaryPair?.displayScores.followerScore ?? finite(follower.follower_score),
-        status: primaryPair?.status ?? follower.status ?? "relationship_unconfirmed",
+        followerScore: primaryPair?.displayScores.followerScore
+          ?? (selectedLeaderCode ? null : finite(follower.follower_score)),
+        status: primaryPair?.status
+          ?? (selectedLeaderCode ? "relationship_unconfirmed" : follower.status ?? "relationship_unconfirmed"),
       };
     });
 
