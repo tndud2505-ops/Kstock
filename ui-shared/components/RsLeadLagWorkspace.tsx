@@ -399,6 +399,7 @@ export function RsLeadLagWorkspace({
         </label>
         <span>{`기준일 ${manifest.as_of_date}`}</span>
         <span>{`업종 ${industries.length}개`}</span>
+        <span>{`분류 ${manifest.analysis_universe_count}/${manifest.universe_count}종목`}</span>
         <WeightSettings settings={settings} defaults={wireDefaults} onChange={commitSettings} />
       </div>
 

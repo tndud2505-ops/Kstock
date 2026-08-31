@@ -1144,8 +1144,14 @@ need post-market review evidence.
     risk, and `group_key` are unchanged
 - Data-integrity gate:
   - date, model, formula, and universe fingerprints must match the active scan
-  - missing analysis keeps the new lead-lag route in an explicit unavailable
-    state; it never reactivates the legacy gap/same-day-correlation page
+  - official industries come from scanner `rs_group_key` metadata first and
+    KRX KIND company-list metadata for missing codes; `group_key` is untouched
+  - the public classifier uses 17 broad buckets, requires at least five stocks
+    per bucket, and requires at least 95% classification coverage; exclusions
+    must be explicit and reconcile exactly to the active scan count
+  - missing or unsafe analysis keeps the new lead-lag route in an explicit
+    unavailable state; it never reactivates the legacy
+    gap/same-day-correlation page
   - stale or partial static artifacts are not published
   - every pre-deploy preview must match the current sealed release marker and
     asset hashes; a KSTOCK preview from another worktree on the same port is
@@ -1156,12 +1162,20 @@ need post-market review evidence.
 - Performance gate: the sealed three-fold replay improved one of three folds,
   so server/autotrade promotion failed and must not be inferred from feature or
   UI completion.
+- Current public-analysis evidence (2026-08-28): 1,983/1,983 stocks classified,
+  zero exclusions, 17 broad industries, minimum observed bucket 12, 1,679
+  history-eligible stocks, 50 displayed leaders, 221 confirmed follower
+  relations, and 5,884 public score pairs. This repairs public analysis
+  availability; it does not override the failed server/autotrade performance
+  gate.
 - Rollback: isolate `cache/latest_rs_analysis.json` and static
   `data/rs-analysis*`; the existing stored recommendation and execution paths
   remain intact.
 - Main code paths:
   - `domains/rs/rs_lead_lag_domain.py`
   - `domains/rs/rs_lead_lag_service.py`
+  - `data/rs_industry_reference_kr.json`
+  - `scripts/build_rs_industry_reference.py`
   - `shared/models/rs_lead_lag.py`
   - `ui-shared/components/RsLeadLagWorkspace.tsx`
   - `scripts/verify_kstock_public_site_browser.py`

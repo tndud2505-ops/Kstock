@@ -14,10 +14,10 @@ if str(ROOT) not in sys.path:
 from domains.rs.rs_lead_lag_service import (  # noqa: E402
     DEFAULT_DAILY_CACHE_DIR,
     DEFAULT_OUTPUT_PATH,
+    DEFAULT_RS_INDUSTRY_REFERENCE_PATH,
     build_and_write_rs_lead_lag_analysis,
 )
 from domains.universe.tradable_core import (  # noqa: E402
-    TRADABLE_CORE_REFERENCE_PATH,
     TRADABLE_CORE_SNAPSHOT_PATH,
 )
 
@@ -25,8 +25,13 @@ from domains.universe.tradable_core import (  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the PIT RS lead-lag analysis artifact.")
     parser.add_argument("--snapshot", type=Path, default=TRADABLE_CORE_SNAPSHOT_PATH)
-    parser.add_argument("--reference", type=Path, default=TRADABLE_CORE_REFERENCE_PATH)
+    parser.add_argument("--reference", type=Path, default=DEFAULT_RS_INDUSTRY_REFERENCE_PATH)
     parser.add_argument("--daily-cache", type=Path, default=DEFAULT_DAILY_CACHE_DIR)
+    parser.add_argument(
+        "--chart-data-root",
+        type=Path,
+        help="Optional public data root containing stocks/*-chart.json overlays.",
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_PATH)
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
@@ -36,6 +41,7 @@ def main() -> int:
         snapshot_path=args.snapshot,
         reference_path=args.reference,
         daily_cache_dir=args.daily_cache,
+        chart_data_root=args.chart_data_root,
     )
     evidence_path = None
     if args.evidence_dir is not None:
@@ -49,6 +55,9 @@ def main() -> int:
         "status": payload["status"],
         "as_of_date": payload["as_of_date"],
         "universe_count": payload["universe_count"],
+        "analysis_universe_count": payload["analysis_universe_count"],
+        "classification_coverage_ratio": payload["classification_coverage_ratio"],
+        "excluded_count": len(payload["excluded_symbols"]),
         "industry_count": len(payload["industries"]),
         "leader_count": sum(len(item["leaders"]) for item in payload["industries"]),
         "scored_pair_count": len(payload["score_inputs"]["pairs"]),

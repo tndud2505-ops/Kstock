@@ -230,6 +230,8 @@ export function validateRsLeadLagCompatibility(
       artifact.analysis_model_version !== manifest.analysis_model_version
       || artifact.as_of_date !== manifest.as_of_date
       || artifact.universe_fingerprint !== manifest.universe_fingerprint
+      || artifact.industry_taxonomy_version !== manifest.industry_taxonomy_version
+      || artifact.minimum_industry_size !== manifest.minimum_industry_size
       || artifact.formula_fingerprint !== manifest.formula_fingerprint
     ) {
       return { compatible: false, reason: "artifact_identity_mismatch" };

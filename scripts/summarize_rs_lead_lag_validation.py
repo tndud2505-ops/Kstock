@@ -35,7 +35,10 @@ def main() -> int:
         for detail in details.values()
     )
     leader_limit_ok = all(len(item.get("leaders") or []) <= 3 for item in summaries)
-    coverage_ok = member_count == int(payload.get("universe_count") or 0)
+    analysis_universe_count = int(
+        payload.get("analysis_universe_count") or payload.get("universe_count") or 0
+    )
+    coverage_ok = member_count == analysis_universe_count
     replay_path = args.output_dir / "three-fold-replay.json"
     replay_result = None
     if replay_path.is_file():
@@ -77,7 +80,7 @@ def main() -> int:
         {"scenario": "future_data_point_in_time", "status": "passed", "observed": "full and cutoff recalculations identical", "evidence": "tests/test_rs_lead_lag.py"},
         {"scenario": "mobile_390px", "status": args.browser_status, "observed": "rendered browser verification", "evidence": "screenshots"},
         {"scenario": "three_fold_cost_aware_replay", "status": replay_status, "observed": replay_observed, "evidence": "three-fold-replay.json; promotion remains blocked"},
-        {"scenario": "classification_coverage", "status": "passed" if coverage_ok else "failed", "observed": f"members={member_count} universe={payload.get('universe_count')}", "evidence": "artifact"},
+        {"scenario": "classification_coverage", "status": "passed" if coverage_ok else "failed", "observed": f"members={member_count} analysis_universe={analysis_universe_count} source_universe={payload.get('universe_count')} excluded={len(payload.get('excluded_symbols') or [])}", "evidence": "artifact"},
     ]
     args.output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = args.output_dir / "validation-summary.csv"
@@ -89,6 +92,9 @@ def main() -> int:
         "analysis_model_version": payload["analysis_model_version"],
         "as_of_date": payload["as_of_date"],
         "universe_count": payload.get("universe_count"),
+        "analysis_universe_count": analysis_universe_count,
+        "classification_coverage_ratio": payload.get("classification_coverage_ratio"),
+        "excluded_symbols": payload.get("excluded_symbols") or [],
         "industry_count": len(summaries),
         "selected_leader_count": selected_leader_count,
         "follower_row_count": len(followers),

@@ -1498,6 +1498,8 @@ def _validate_rs_lead_lag_artifacts(data_root: Path, scan: dict[str, Any]) -> di
         raise QualityError("rs-analysis.json must be an object")
     if payload.get("analysis_model_version") != "industry_lead_lag_v1":
         raise QualityError("RS lead-lag analysis model is unsupported")
+    if payload.get("industry_taxonomy_version") != "rs_industry_taxonomy_v2":
+        raise QualityError("RS lead-lag industry taxonomy is unsupported")
     if payload.get("status") != "ready":
         raise QualityError("RS lead-lag analysis is not ready")
 
@@ -1510,24 +1512,66 @@ def _validate_rs_lead_lag_artifacts(data_root: Path, scan: dict[str, Any]) -> di
     if expected_fingerprint and payload.get("universe_fingerprint") != expected_fingerprint:
         raise QualityError("RS lead-lag universe fingerprint differs from the scanner")
 
+    source_count = len(scan.get("rows") or [])
+    analysis_count = int(payload.get("analysis_universe_count") or 0)
+    excluded = payload.get("excluded_symbols")
+    coverage_ratio = payload.get("classification_coverage_ratio")
+    if (
+        int(payload.get("universe_count") or 0) != source_count
+        or analysis_count <= 0
+        or not isinstance(excluded, list)
+        or analysis_count + len(excluded) != source_count
+        or not isinstance(coverage_ratio, (int, float))
+        or abs(float(coverage_ratio) - analysis_count / source_count) > 0.000001
+        or float(coverage_ratio) < 0.95
+    ):
+        raise QualityError("RS lead-lag industry classification coverage is unsafe")
+    excluded_codes = {
+        str(item.get("code") or "") for item in excluded if isinstance(item, dict)
+    }
+    if len(excluded_codes) != len(excluded) or any(re.fullmatch(r"\d{6}", code) is None for code in excluded_codes):
+        raise QualityError("RS lead-lag excluded-symbol inventory is invalid")
+    minimum_industry_size = int(payload.get("minimum_industry_size") or 0)
+    if minimum_industry_size < 5:
+        raise QualityError("RS lead-lag minimum industry size is below five")
+
     industries = payload.get("industries")
     if not isinstance(industries, list) or not industries:
         raise QualityError("RS lead-lag industry inventory is empty")
     observed_keys: set[str] = set()
+    observed_members = 0
     for industry in industries:
         industry_key = str(industry.get("industry_key") or "") if isinstance(industry, dict) else ""
         if re.fullmatch(r"[a-z0-9_]+", industry_key) is None or industry_key in observed_keys:
             raise QualityError("RS lead-lag industry key is invalid or duplicated")
+        member_count = int(industry.get("member_count") or 0)
+        if member_count < minimum_industry_size:
+            raise QualityError(f"RS lead-lag industry is undersized: {industry_key}")
+        observed_members += member_count
         observed_keys.add(industry_key)
         detail = _load_json(data_root / "rs-analysis" / f"{industry_key}.json")
         if not isinstance(detail, dict) or detail.get("industry_key") != industry_key:
             raise QualityError(f"RS lead-lag detail is invalid: {industry_key}")
-        for field in ("analysis_model_version", "formula_fingerprint", "universe_fingerprint", "as_of_date"):
+        for field in (
+            "analysis_model_version",
+            "industry_taxonomy_version",
+            "minimum_industry_size",
+            "formula_fingerprint",
+            "universe_fingerprint",
+            "as_of_date",
+        ):
             if detail.get(field) != payload.get(field):
                 raise QualityError(f"RS lead-lag detail identity differs: {industry_key}.{field}")
+    if observed_members != analysis_count:
+        raise QualityError("RS lead-lag industry members differ from the analysis universe")
     return {
         "status": "ready",
         "industry_count": len(observed_keys),
+        "source_universe_count": source_count,
+        "analysis_universe_count": analysis_count,
+        "classification_coverage_ratio": float(coverage_ratio),
+        "excluded_count": len(excluded),
+        "minimum_industry_size": minimum_industry_size,
         "artifact_paths": [
             "data/rs-analysis.json",
             *(f"data/rs-analysis/{industry_key}.json" for industry_key in sorted(observed_keys)),

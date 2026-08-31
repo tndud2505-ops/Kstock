@@ -151,13 +151,19 @@ export type RsLeadLagArtifactIdentity = {
   as_of_date: string;
   source_snapshot_scanned_at: string | null;
   universe_fingerprint: string;
+  industry_taxonomy_version: string;
+  minimum_industry_size: number;
   formula_fingerprint: string;
 };
 
 export type RsLeadLagManifest = RsLeadLagArtifactIdentity & {
   default_weights: RsLeadLagDefaultWeights;
   industries: RsLeadLagIndustrySummary[];
-  universe_count?: number;
+  universe_count: number;
+  analysis_universe_fingerprint: string;
+  analysis_universe_count: number;
+  classification_coverage_ratio: number;
+  excluded_symbols: Array<{ code: string; name: string; reason: string }>;
   score_inputs: RsLeadLagScoreInputs;
 };
 

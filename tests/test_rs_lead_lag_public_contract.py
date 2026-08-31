@@ -79,10 +79,15 @@ def test_static_analysis_export_preserves_saved_scores_and_autotrade_candidates(
     data_root.mkdir()
     scan_path = data_root / "scan-snapshot.json"
     autotrade_path = data_root / "autotrade-candidates.json"
+    manifest_path = data_root / "manifest.json"
     scan_bytes = b'{"rows":[{"code":"000001","rs_score":77.25,"total_score":81.5}]}'
     autotrade_bytes = b'{"candidates":[{"code":"000001","score":88.0}]}'
     scan_path.write_bytes(scan_bytes)
     autotrade_path.write_bytes(autotrade_bytes)
+    manifest_path.write_text(
+        json.dumps({"artifact_hashes": {"data/scan-snapshot.json": {"path": "data/scan-snapshot.json"}}}),
+        encoding="utf-8",
+    )
 
     result = subprocess.run(
         [
@@ -103,6 +108,10 @@ def test_static_analysis_export_preserves_saved_scores_and_autotrade_candidates(
     assert scan_path.read_bytes() == scan_bytes
     assert autotrade_path.read_bytes() == autotrade_bytes
     assert (data_root / "rs-analysis.json").is_file()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert "data/scan-snapshot.json" in manifest["artifact_hashes"]
+    assert "data/rs-analysis.json" in manifest["artifact_hashes"]
+    assert "data/rs-analysis/semiconductor.json" in manifest["artifact_hashes"]
 
 
 def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
@@ -123,3 +132,14 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
     assert 'input[aria-label="20일 수익률 격차"]' not in source
     assert 'input[aria-label="일간수익률 상관"]' not in source
     assert 'has_text="RS 산식"' not in source
+
+    quality_source = (ROOT / "scripts" / "verify_public_data_quality.py").read_text(
+        encoding="utf-8"
+    )
+    for token in (
+        'payload.get("industry_taxonomy_version") != "rs_industry_taxonomy_v2"',
+        'float(coverage_ratio) < 0.95',
+        'minimum_industry_size < 5',
+        'analysis_count + len(excluded) != source_count',
+    ):
+        assert token in quality_source

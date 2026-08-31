@@ -185,6 +185,13 @@ class RsLeadLagManifest:
     as_of_date: str
     source_snapshot_scanned_at: str | None
     universe_fingerprint: str
+    universe_count: int
+    analysis_universe_fingerprint: str
+    analysis_universe_count: int
+    classification_coverage_ratio: float
+    excluded_symbols: tuple[dict[str, str], ...]
+    industry_taxonomy_version: str
+    minimum_industry_size: int
     formula_fingerprint: str
     default_weights: dict[str, dict[str, float]]
     industries: tuple[RsLeadLagIndustrySummary, ...]
@@ -204,6 +211,8 @@ class RsLeadLagIndustryDetail:
     as_of_date: str
     source_snapshot_scanned_at: str | None
     universe_fingerprint: str
+    industry_taxonomy_version: str
+    minimum_industry_size: int
     formula_fingerprint: str
     industry_key: str
     industry_label: str
