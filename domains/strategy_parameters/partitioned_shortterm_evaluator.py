@@ -58,6 +58,7 @@ class _ProfileState:
     minimum_score: float
     anomaly_weights: dict[str, float]
     anomaly_parameters: dict[str, Any]
+    anomaly_scoring_version: str
     lifecycle: _LifecycleState = field(default_factory=_LifecycleState)
 
 
@@ -98,7 +99,10 @@ def _anomaly_penalty(row: Mapping[str, Any], state: _ProfileState) -> float:
         short_trade_ratio=row.get("short_trade_ratio"),
         short_trade_ratio_5d=row.get("short_trade_ratio_5d"),
         short_trade_ratio_20d=row.get("short_trade_ratio_20d"),
+        short_trade_value_ratio=row.get("short_trade_value_ratio"),
+        short_trade_value_40d_multiple=row.get("short_trade_value_40d_multiple"),
         loan_change_5d_pct=row.get("loan_change_5d_pct"),
+        risk_policy_version=state.anomaly_scoring_version,
         parameters=state.anomaly_parameters,
     )
     return float(
@@ -252,7 +256,11 @@ def _group_rows(
         yield current_session, current
 
 
-def _profile_state(profile: Mapping[str, Any]) -> _ProfileState:
+def _profile_state(
+    profile: Mapping[str, Any],
+    *,
+    anomaly_scoring_version: str,
+) -> _ProfileState:
     resolved = dict(profile)
     query = _public_shortterm_query_from_profile(resolved)
     return _ProfileState(
@@ -272,6 +280,7 @@ def _profile_state(profile: Mapping[str, Any]) -> _ProfileState:
         anomaly_parameters=normalize_anomaly_score_parameters(
             dict(query["anomaly_score_parameters"])
         ),
+        anomaly_scoring_version=str(anomaly_scoring_version),
     )
 
 
@@ -588,7 +597,13 @@ def evaluate_partitioned_shortterm_profile_batch(
         )
         for row in manifest["global_symbol_meta"]
     }
-    states = [_profile_state(profile) for profile in profiles]
+    states = [
+        _profile_state(
+            profile,
+            anomaly_scoring_version=str(manifest["anomaly_scoring_version"]),
+        )
+        for profile in profiles
+    ]
     max_session_rows = 0
     max_scoring_candidates = 0
     last_rows: dict[str, ReplayRow] = {}

@@ -493,11 +493,26 @@ def _canonical_runtime_anomaly_parameters(
                 "twenty_day": windows["short_20d"],
             },
             "composite_weights": deepcopy(parameters["composite_weights"]),
+            "short_evidence_weights": deepcopy(
+                parameters["short_evidence_weights"]
+            ),
             "short_ratio_risk_start_pct": parameters[
                 "short_ratio_risk_start_pct"
             ],
             "short_ratio_risk_full_pct": parameters[
                 "short_ratio_risk_full_pct"
+            ],
+            "short_value_ratio_risk_start_pct": parameters[
+                "short_value_ratio_risk_start_pct"
+            ],
+            "short_value_ratio_risk_full_pct": parameters[
+                "short_value_ratio_risk_full_pct"
+            ],
+            "short_value_multiple_risk_start": parameters[
+                "short_value_multiple_risk_start"
+            ],
+            "short_value_multiple_risk_full": parameters[
+                "short_value_multiple_risk_full"
             ],
             "loan_change_risk_start_pct": parameters[
                 "loan_change_risk_start_pct"

@@ -7,7 +7,7 @@ live runtime state; new run outcomes belong in daily history or `.workbench`. Th
 public-web lane is read-only. The optional private execution lane remains
 disabled by default and requires its own explicit gates.
 
-## Current 2026-08-02 production verification
+## Historical 2026-08-02 production verification
 
 | Gate | Current result |
 | --- | --- |
@@ -62,8 +62,8 @@ disabled by default and requires its own explicit gates.
 | Chart provenance | `foreign_avg_source` is real `scan_snapshot`, not a close-price placeholder | PASS: zero synthetic chart sources |
 | Liquidity/actionability | Bullish/actionable rows have positive ATR, volume ratio, and latest volume; no-trade recent candles are surfaced | PASS with 31 explicit `no_trade_recent_candles` warnings and zero blocking quality errors |
 | Public release quality | One quality pass checks core parseability, private-field exclusion, accepted detail/chart compatibility, explicit quarantine reporting, and the configured coverage floor; it does not rebuild or reject every healthy item because one item failed | Historical PASS across 946 details and 946 charts; current partial-release scenarios cover normal, quarantine, and hard-block cases |
-| Anomaly provenance/reconciliation | REST source IDs, freshness, numeric bounds, and at least 90% accepted coverage agree; missing rows remain unobserved and legacy payloads cannot score | PASS on 2026-08-02: short 903/946, lending 946/946; observed count is not configured |
-| Shared anomaly overlay | All consumers use `short-loan-composite-risk-v2` with 50/30/20 short windows, 85/15 short-flow/lending weights, short-confirmed lending, net-short disabled, and one max-10 warning penalty; stale/invalid evidence is neutral | PASS by unit and contract tests; refresh static evidence before publication |
+| Anomaly provenance/reconciliation | Current v3 requires source IDs `ka90012`, `ka20068`, `ka10014`, `ka10015`, fresh exact-universe rows, numeric bounds, and at least 90% accepted short coverage. v1/v2 remain backward-readable with their version-specific source lists and legacy short-ratio/lending meaning. | Historical PASS on 2026-08-02 for v2: short 903/946, lending 946/946; observed count is not configured. Fresh v3 static evidence is required before v3 publication. |
+| Shared anomaly overlay | All v3 consumers use exact current/5-day/20-day quantity-ratio flow at 50/30/20, quantity flow/value ratio/prior-40-day value spike at 70/15/15, and short evidence/lending at 85/15. Missing evidence keeps its fixed denominator share; the penalty is capped at 10. The 40-day metric is KSTOCK-internal. Reported net short balance and KRX overheat designation are uncollected/excluded, and flow or lending is not a remaining net short position. Public settings are browser-local research controls only. | Current code/contract target; refresh focused tests and fresh v3 static evidence before publication. |
 | Simulation reconciliation | Recent-one-month default reranks each date's full common core, signals at close, executes next open, and discloses current-core survivorship, no fees/slippage, and unavailable historical anomaly scoring | PASS: 946 source/simulated symbols, 21 sessions, shared static/runtime base |
 | Weight-promotion safety | Historical contract: `operator_approved_auto_3m` required exact provenance and 50/35/15 fallback | SUPERSEDED AS CURRENT EVIDENCE: see the 2026-07-31 BLOCKED authority gate above; this row is retained only as dated pre-migration evidence |
 | Long-term trust boundary | Exact common-core candidates, return coverage, `research_only=true`, `autotrade_eligible=false`, and no order flag | PASS: 946 candidates; 3m/6m 946, 12m 945; execution disabled |

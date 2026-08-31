@@ -462,22 +462,32 @@ def load_premarket_parameter_config_from_payload(
         shortterm["scoring"]["quality"]["defaults"]["component_weights"],
         field="shortterm.scoring.quality.defaults.component_weights",
     )
+    normalized_anomaly_parameters = normalize_anomaly_score_parameters(
+        anomaly["defaults"]
+    )
+    anomaly_defaults = normalized["anomaly"]["defaults"]
     _sum_to_100(
-        anomaly["defaults"]["short_window_weights"],
+        normalized_anomaly_parameters["short_window_weights"],
         field="anomaly.defaults.short_window_weights",
     )
     _sum_to_100(
-        anomaly["defaults"]["composite_weights"],
+        normalized_anomaly_parameters["composite_weights"],
         field="anomaly.defaults.composite_weights",
     )
-    if bool(anomaly["defaults"].get("net_short_balance_enabled")):
+    _sum_to_100(
+        normalized_anomaly_parameters["short_evidence_weights"],
+        field="anomaly.defaults.short_evidence_weights",
+    )
+    if bool(normalized_anomaly_parameters.get("net_short_balance_enabled")):
         raise ValueError("anomaly net short balance must remain disabled.")
-    if not bool(anomaly["defaults"].get("loan_requires_short_confirmation")):
+    if not bool(
+        normalized_anomaly_parameters.get("loan_requires_short_confirmation")
+    ):
         raise ValueError("anomaly loan balance must require short confirmation.")
-    if bool(anomaly["defaults"].get("direct_sell_enabled")):
+    if bool(anomaly_defaults.get("direct_sell_enabled")):
         raise ValueError("anomaly direct sell must remain disabled.")
     normalized["anomaly"]["defaults"]["max_penalty"] = (
-        normalize_anomaly_risk_weights(anomaly["defaults"])["max_penalty"]
+        normalize_anomaly_risk_weights(anomaly_defaults)["max_penalty"]
     )
 
     market_strength_config = allocation.get("market_strength")
@@ -2063,7 +2073,10 @@ def build_public_anomaly_score_parameters(
     normalized = normalize_anomaly_score_parameters(parameters)
     windows = normalized["short_window_weights"]
     composite = normalized["composite_weights"]
+    evidence = normalized["short_evidence_weights"]
     short_start = float(normalized["short_ratio_risk_start_pct"])
+    value_ratio_start = float(normalized["short_value_ratio_risk_start_pct"])
+    value_start = float(normalized["short_value_multiple_risk_start"])
     loan_start = float(normalized["loan_change_risk_start_pct"])
     if not math.isclose(short_start, 10.0, abs_tol=0.001) or not math.isclose(
         loan_start,
@@ -2077,7 +2090,21 @@ def build_public_anomaly_score_parameters(
     loan_scale = (
         float(normalized["loan_change_risk_full_pct"]) - loan_start
     ) / 40.0
-    if not math.isclose(short_scale, loan_scale, abs_tol=0.001):
+    value_scale = (
+        float(normalized["short_value_multiple_risk_full"]) - value_start
+    ) / 4.0
+    value_ratio_scale = (
+        float(normalized["short_value_ratio_risk_full_pct"]) - value_ratio_start
+    ) / 30.0
+    if not math.isclose(value_ratio_start, 10.0, abs_tol=0.001):
+        raise ValueError("public short-value ratio range requires a fixed 10 percent start.")
+    if not math.isclose(value_start, 2.0, abs_tol=0.001):
+        raise ValueError("public short-value multiple range requires a fixed 2x start.")
+    if not (
+        math.isclose(short_scale, loan_scale, abs_tol=0.001)
+        and math.isclose(short_scale, value_ratio_scale, abs_tol=0.001)
+        and math.isclose(short_scale, value_scale, abs_tol=0.001)
+    ):
         raise ValueError("public anomaly risk ranges must use one shared scale.")
     allowed_scales = (0.8, 1.0, 1.2)
     scale = next(
@@ -2094,6 +2121,8 @@ def build_public_anomaly_score_parameters(
         "short_today_weight": round(float(windows["short_today"]), 4),
         "short_5d_weight": round(float(windows["short_5d"]), 4),
         "short_flow_weight": round(float(composite["short_flow"]), 4),
+        "short_value_ratio_weight": round(float(evidence["trade_value_ratio"]), 4),
+        "short_value_spike_weight": round(float(evidence["trade_value_spike"]), 4),
         "risk_range_scale": scale,
     }
 
@@ -2145,7 +2174,7 @@ def build_public_parameter_defaults(
             },
         },
         "anomaly": {
-            "risk_scoring_version": "short-loan-composite-risk-v2",
+            "risk_scoring_version": "short-value-loan-composite-risk-v3",
             "max_penalty": policy["anomaly_risk_weights"]["max_penalty"],
             "score_parameters": build_public_anomaly_score_parameters(
                 policy["anomaly"]["defaults"]

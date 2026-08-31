@@ -128,13 +128,20 @@ def _anomaly_fixture(
             "short_trade_ratio_5d": 6.0,
             "short_trade_ratio_20d": 5.0,
             "short_trade_qty": 300,
+            "short_trade_qty_5d": 1_400,
+            "short_trade_qty_20d": 5_800,
+            "short_trade_value_krw": 3_000_000,
+            "short_trade_value_ratio": 7.5,
+            "short_trade_value_40d_avg_krw": 2_000_000,
+            "short_trade_value_40d_multiple": 1.5,
+            "short_avg_price_krw": 10_000,
             "net_short_balance_ratio": None,
             "net_short_balance_change_5d_pct": None,
             "loan_component_status": "not_collected",
             "net_short_component_status": "not_collected",
             "loan_balance": None,
             "loan_change_5d_pct": None,
-            "risk_policy_version": "short-loan-composite-risk-v2",
+            "risk_policy_version": "short-value-loan-composite-risk-v3",
             "status": "short trading observed",
             "summary_line": "integrated short-sale risk score",
         }
@@ -146,12 +153,12 @@ def _anomaly_fixture(
             "collected_at": collected_at,
             "source_note": "Kiwoom REST previous-close snapshot",
             "source": "kiwoom_rest",
-            "source_api_ids": ["ka90012", "ka20068", "ka10014"],
+            "source_api_ids": ["ka90012", "ka20068", "ka10014", "ka10015"],
             "freshness_status": "fresh",
             "universe_count": universe_count,
             "collected_count": universe_count,
             "excluded_count": 0,
-            "calculation_version": "kiwoom-rest-anomaly-v2",
+            "calculation_version": "kiwoom-rest-anomaly-v3",
             "snapshot_id": hashlib.sha256(
                 f"{as_of_date}:{universe_fingerprint}:{collected_at}".encode("utf-8")
             ).hexdigest(),
@@ -165,7 +172,7 @@ def _anomaly_fixture(
                 "loan_change_5d_pct": 4.2,
                 "loan_repayment_qty": 50,
                 "price_change_5d_pct": 1.3,
-                "risk_policy_version": "short-loan-composite-risk-v2",
+                "risk_policy_version": "short-value-loan-composite-risk-v3",
                 "anomaly_risk_score": 50.0,
                 "anomaly_risk_coverage_ratio": 1.0,
                 "anomaly_risk_confidence": "high",
@@ -182,9 +189,16 @@ def _anomaly_fixture(
                 "short_trade_ratio": 7.5,
                 "short_trade_ratio_5d": 6.0,
                 "short_trade_ratio_20d": 5.0,
+                "short_trade_qty_5d": 1_400,
+                "short_trade_qty_20d": 5_800,
+                "short_trade_value_krw": 3_000_000,
+                "short_trade_value_ratio": 7.5,
+                "short_trade_value_40d_avg_krw": 2_000_000,
+                "short_trade_value_40d_multiple": 1.5,
+                "short_avg_price_krw": 10_000,
                 "volume_ratio": 1.4,
                 "price_change_5d_pct": -0.8,
-                "risk_policy_version": "short-loan-composite-risk-v2",
+                "risk_policy_version": "short-value-loan-composite-risk-v3",
                 "anomaly_risk_score": 50.0,
                 "anomaly_risk_coverage_ratio": 1.0,
                 "anomaly_risk_confidence": "high",
@@ -218,7 +232,7 @@ def _simulation_summary_fixture(
         "signal_price_cutoff": "close",
         "execution_price_basis": "next_session_open",
         "anomaly_history_mode": anomaly_history_mode,
-        "anomaly_scoring_version": "short-loan-composite-risk-v2",
+        "anomaly_scoring_version": "short-value-loan-composite-risk-v3",
         "anomaly_history_row_count": (
             12 if anomaly_history_mode == "derived_unverified_scored" else 0
         ),
@@ -526,6 +540,7 @@ def _write_static_fixture(
     scanner_as_of = (now - timedelta(hours=scanner_age_hours)).isoformat()
     longterm_as_of = (now - timedelta(days=longterm_age_days)).isoformat()
     codes = ("000001", "000002")
+    anomaly_payload = _anomaly_fixture(universe_count=len(codes))
     parameter_defaults = build_public_parameter_defaults()
     candidate_weight_policy = _candidate_weight_policy_fixture(
         scanner_as_of,
@@ -564,6 +579,43 @@ def _write_static_fixture(
         }
         for index, code in enumerate(codes, start=1)
     ]
+    risk_by_code = {
+        str(row["code"]): row
+        for row in anomaly_payload["risk_pressure"]
+    }
+    projected_fields = (
+        "anomaly_risk_score",
+        "anomaly_risk_coverage_ratio",
+        "anomaly_risk_confidence",
+        "short_trade_ratio",
+        "short_trade_ratio_5d",
+        "short_trade_ratio_20d",
+        "short_trade_qty",
+        "short_trade_qty_5d",
+        "short_trade_qty_20d",
+        "short_trade_value_krw",
+        "short_trade_value_ratio",
+        "short_trade_value_40d_avg_krw",
+        "short_trade_value_40d_multiple",
+        "short_avg_price_krw",
+        "net_short_balance_ratio",
+        "net_short_balance_change_5d_pct",
+        "loan_balance",
+        "loan_change_5d_pct",
+        "short_component_status",
+        "net_short_component_status",
+        "loan_component_status",
+    )
+    for row in rows:
+        risk = risk_by_code[str(row["code"])]
+        row.update({field: risk.get(field) for field in projected_fields})
+        row["net_short_as_of_date"] = None
+        row["short_overheat_component_status"] = "not_collected"
+        row["short_overheat_designated"] = None
+        row["short_overheat_restriction_start_date"] = None
+        row["short_overheat_restriction_end_date"] = None
+        row["anomaly_as_of_date"] = anomaly_payload["snapshot"]["as_of_date"]
+        row["anomaly_risk_scoring_version"] = risk["risk_policy_version"]
     rows.sort(key=lambda row: float(row["total_score"]), reverse=True)
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
@@ -629,7 +681,7 @@ def _write_static_fixture(
     )
     simulation_meta = simulation_summary["meta"]
     _write_json(data_root / "shortterm-simulation-summary.json", simulation_summary)
-    _write_json(data_root / "anomaly-summary.json", _anomaly_fixture())
+    _write_json(data_root / "anomaly-summary.json", anomaly_payload)
     _write_json(data_root / "candidate-weight-policy.json", candidate_weight_policy)
     _write_json(
         data_root / "parameter-defaults.json",
@@ -640,12 +692,13 @@ def _write_static_fixture(
         codes,
         anomaly_history_mode=anomaly_history_mode,
     )
+    simulation_base["schema_version"] = 6
     replay_public_path = f"data/simulation/shortterm-replay-{str(simulation_meta['base_id'])[:16]}.json"
     replay_path = data_root / replay_public_path.removeprefix("data/")
     _write_json(replay_path, simulation_base)
     replay_descriptor = {
         **_file_descriptor(replay_path, replay_public_path),
-        "schema_version": 5,
+        "schema_version": 6,
         "base_id": simulation_meta["base_id"],
         "membership_fingerprint": simulation_meta["membership_fingerprint"],
         "universe_count": len(codes),
@@ -2011,6 +2064,42 @@ def test_validator_accepts_complete_fresh_contract_and_normal_double_hyphen(tmp_
     result = _run_validator(data_root)
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_validator_blocks_missing_v3_anomaly_projection_field(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    scan_path = data_root / "scan-snapshot.json"
+    scan = json.loads(scan_path.read_text(encoding="utf-8"))
+    del scan["rows"][0]["short_trade_value_ratio"]
+    _write_json(scan_path, scan)
+    _refresh_manifest_hashes(data_root)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "missing v3 anomaly fields: short_trade_value_ratio" in result.stdout + result.stderr
+
+
+def test_validator_blocks_fabricated_short_overheat_projection(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    scan_path = data_root / "scan-snapshot.json"
+    detail_path = data_root / "stocks" / "000001.json"
+    scan = json.loads(scan_path.read_text(encoding="utf-8"))
+    detail = json.loads(detail_path.read_text(encoding="utf-8"))
+    scan["rows"][0]["short_overheat_component_status"] = "observed"
+    scan["rows"][0]["short_overheat_designated"] = True
+    detail["short_overheat_component_status"] = "observed"
+    detail["short_overheat_designated"] = True
+    _write_json(scan_path, scan)
+    _write_json(detail_path, detail)
+    _refresh_manifest_hashes(data_root)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "v3 anomaly projection mismatch: short_overheat_component_status" in result.stdout + result.stderr
 
 
 def test_validator_quarantines_one_bad_stock_when_coverage_floor_is_met(tmp_path: Path) -> None:

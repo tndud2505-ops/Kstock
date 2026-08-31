@@ -36,12 +36,13 @@ Core public pages should be treated as product surfaces, not operator tools:
   as `(current price / moving average - 1) * 100`. Render them as
   `20일선 대비 +2.67%` and `60일선 대비 -1.25%`; never omit the sign meaning
   or percent unit.
-- Full-chart short-sale and lending quantities come from the same validated
+- Full-chart short-sale and lending observations come from the same validated
   `/api/anomaly/summary` snapshot already used by `/anomaly`. Render executed
-  short-sale quantity and current lending balance in shares, keep missing
-  observations as unavailable rather than zero, and state that lending balance
-  is not the same as short-sale waiting volume. This display does not change
-  the KSTOCK score, penalty, recommendation, or execution logic.
+  short-sale quantity, value, current value ratio, average price, prior-40-day
+  value comparison, and current lending balance with explicit units. Missing
+  observations remain unavailable rather than zero. Executed flow and lending
+  balance are not remaining net short positions, and this display does not
+  change KSTOCK scoring or execution authority.
 - Methodology/help: plain-language explanation of scores and fields.
 
 ### Scanner filter vocabulary and input contract
@@ -147,8 +148,9 @@ the public long-term product.
 - Read-only collection defaults to the provider returned by
   `domains/market_data/provider_factory.py`, which defaults to Kiwoom REST.
   `domains/market_data/kiwoom_rest_client.py` allows only the stock-list,
-  daily-bar, lending, and short-sale TR/path pairs used by this pipeline. It
-  does not expose account or order methods. Credentials can be sent only to
+  daily-bar, daily trade-detail, lending, and short-sale TR/path pairs used by
+  this pipeline. It does not expose account or order methods. Credentials can
+  be sent only to
   the official `api.kiwoom.com` or `mockapi.kiwoom.com` HTTPS origins;
   transient OAuth/data network failures use bounded retries.
 - Maintain the exact current common-core daily-cache universe with
@@ -169,16 +171,16 @@ the public long-term product.
   not invent return values for insufficient histories.
 - Build `cache/public_anomaly_summary.json` with
   `scripts/refresh_public_anomaly_via_rest.py`. The public contract accepts only
-  `source=kiwoom_rest`, `freshness_status=fresh`, and the exact source API list
-  `ka90012`, `ka20068`, `ka10014`. It derives only supported lending,
-  short-sale, price, and volume fields; it does not claim short-position
-  balance or attach news. Production requires the exact common-core count, at
-  least 90% collected coverage, and source rows within the bounded as-of
-  window. A fresh valid snapshot supplies one shared warning/scoring overlay:
-  recommendation and long-term scores may lose at most 10 points; it is not a
-  direct BUY block. Stale, malformed, or legacy 2,000-row summaries are neutral
-  and cannot affect scoring. Limited smoke runs must use an explicit
-  non-production output path.
+  `source=kiwoom_rest`, `freshness_status=fresh`, and a source list that matches
+  its calculation version. New v3 snapshots use `ka90012`, `ka20068`,
+  `ka10014`, and `ka10015`; v1/v2 readers retain their three-source
+  compatibility path and legacy scoring meaning. Production requires exact
+  common-core membership, at least 90% accepted short-sale coverage, and source
+  rows within the bounded as-of window. A fresh valid snapshot supplies one shared
+  warning/scoring overlay: recommendation and long-term scores may lose at most
+  10 points; it is not a direct BUY block. Stale, malformed, or legacy
+  2,000-row summaries are neutral and cannot affect scoring. Limited smoke runs
+  must use an explicit non-production output path.
 - The anomaly calculation contract is deliberately narrow:
   - `ka90012` resolves the latest complete KOSPI/KOSDAQ lending snapshot and
     selects up to 200 symbols by lending balance as the detail-query candidate
@@ -186,14 +188,24 @@ the public long-term product.
   - `ka20068` supplies each candidate's daily lending trend. `loan_change_5d_pct`
     compares the latest row with the sixth most recent row, and
     `loan_repayment_qty` uses the latest repayment quantity.
-  - `ka10014` supplies each universe symbol's daily short-sale trend.
-    `short_trade_qty` and `short_trade_ratio` use the latest response row.
-    `short_trade_qty_5d` and `short_trade_qty_20d` are strict sums of five and
-    twenty complete response rows, while the matching ratio fields remain the
-    rolling daily-ratio averages;
-    `volume_ratio` is the latest total trading volume divided by the mean of the
-    previous five rows, and `price_change_5d_pct` compares the latest close with
-    the sixth most recent close.
+  - `ka10014` supplies each universe symbol's daily short-sale trade quantity,
+    trade value, trade ratio, and average price. `short_trade_qty_5d` and
+    `short_trade_qty_20d` are strict sums of five and twenty complete rows. The
+    matching ratio fields are averages of exactly five and twenty observed
+    trading days; partial windows remain unavailable.
+  - `ka10015` supplies same-symbol total trade value as the denominator for the
+    current `short_trade_value_ratio`. `short_trade_value_40d_multiple` divides
+    the current `ka10014` short trade value by the mean of the prior 40 observed
+    days, excluding the current day. This is a KSTOCK internal comparison, not
+    an official KRX 40-day ratio or overheat designation.
+  - `ka10014` trade value is converted from thousand KRW to KRW, while
+    `ka10015` total trade value is converted from million KRW to KRW before the
+    ratio is calculated. `short_avg_price_krw` is the `ka10014` average-price
+    observation, not the average cost of an outstanding short position.
+  - For general market context, `volume_ratio` is the latest total trading
+    volume divided by the mean of the previous five rows, and
+    `price_change_5d_pct` compares the latest close with the sixth most recent
+    close.
   - The public anomaly workspace is one searchable, sortable full-common-
     universe table. `risk_pressure` contains one row per common-universe code;
     missing short-sale observations remain null and sort after observed values
@@ -206,33 +218,39 @@ the public long-term product.
     limited to the `ka20068` detail-query set of up to 200 lending-balance
     leaders, and the UI marks the remaining component as uncollected.
     These fields are descriptive observations, not forecasts or trade signals.
-  - Lending balance is not short-sale waiting volume. Lending can support uses
-    other than short selling, and the public payload intentionally excludes
-    short-position balance because this collector does not provide it.
-  - The scoring consumer contract is `short-loan-composite-risk-v2`. The
-    checked-in fallback uses today/5-session/20-session weights 50/30/20,
-    short-flow/lending weights 85/15, and range scale 1.0. Lending contributes
-    only with observed short-flow confirmation; net short balance remains
-    disabled.
-  - Public research screens may vary those bounded candidates and
-    `max_penalty` from 0 to 10 in the browser. The effective deployed profile
-    supplies reset values, but browser changes never write the runtime profile
-    or execution settings. The result remains a defensive comparison/research
-    deduction, not a SELL trigger or price forecast. Missing periods stay
-    unobserved and receive no deduction.
-    The public editor exposes today, 5-session, and 20-session weights as three
-    selectable controls while preserving a 100% total by rebalancing another
-    period in 10-point increments. Lending remains the fixed observed
-    5-session balance change; the public UI does not invent unsupported lending
-    windows.
+  - Lending balance can support uses other than short selling. Neither executed
+    short flow nor lending balance is a remaining net short position. Reported
+    net short balance and KRX short-sale-overheat designation are uncollected
+    and excluded from scoring and controls.
+  - The current scoring contract is `short-value-loan-composite-risk-v3`.
+    Quantity-ratio flow first combines current, exact 5-day, and exact 20-day
+    ratios at 50/30/20. Short evidence then combines that flow at 70, current
+    short-value ratio at 15, and the prior-40-day value multiple at 15. The
+    final mix is short evidence 85 and observed five-day lending-balance change
+    15. Lending is multiplied by observed short-evidence confirmation.
+  - Every stage uses its fixed 100-point denominator. A missing window, value
+    ratio, value spike, or lending observation contributes no points and its
+    weight is not reassigned to observed evidence. Missing evidence remains
+    unknown/neutral rather than proof of low risk. The final deduction is
+    `risk_score / 100 * max_penalty`, capped at 10 points.
+  - Public research screens may vary the three period weights, three short-
+    evidence weights, short/loan mix, conversion-range scale, and
+    `max_penalty: 0..10` in the browser. The deployed profile supplies reset
+    values, but these settings are browser-local and research-only: they never
+    write the runtime profile, change broker/execution settings, or grant BUY or
+    SELL authority.
+  - v1/v2 anomaly artifacts remain readable for backward compatibility. They
+    keep legacy short-ratio/lending scoring and never infer missing v3 trade-
+    value evidence. New collection and publication use v3.
   - A static-only Pages build publishes schema-v5 full-universe replay data.
     The browser Web Worker recalculates the replay when RS, score, anomaly,
     date-range, or TOP-N controls change; it must not call a same-origin
     simulation API. The replay descriptor, byte length, and SHA-256 are sealed
     in `manifest.json`, and Python/Worker parity is a release contract.
-  - The collector source policy and an older checked-in static artifact may
-    still identify v1. They do not prove v2 publication; a fresh full-universe
-    export must pass the v2 validator before being described as current.
+  - Older checked-in v1/v2 artifacts are compatibility or historical evidence,
+    not proof of current v3 publication. A fresh full-universe export must pass
+    the v3 source, field, membership, and freshness contract before being
+    described as current.
 - The older `refresh_public_scan_via_gateway.py` and
   `refresh_public_longterm_daily_via_gateway.py` scripts remain explicit
   legacy rollback paths. Provider construction narrows both the Gateway and

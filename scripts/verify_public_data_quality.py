@@ -37,14 +37,62 @@ CODE_RE = re.compile(r"^[0-9]{6}$")
 # Korea Standard Time has no daylight-saving transition.  A fixed offset keeps
 # the public-data harness independent of an optional system/Python tz database.
 KST = timezone(timedelta(hours=9), name="KST")
-ANOMALY_PRODUCTION_CALCULATION_VERSION = "kiwoom-rest-anomaly-v2"
-ANOMALY_PRODUCTION_RISK_POLICY_VERSION = "short-loan-composite-risk-v2"
-ANOMALY_LEGACY_CALCULATION_VERSION = "kiwoom-rest-anomaly-v1"
+ANOMALY_PRODUCTION_CALCULATION_VERSION = "kiwoom-rest-anomaly-v3"
+ANOMALY_PRODUCTION_RISK_POLICY_VERSION = "short-value-loan-composite-risk-v3"
+ANOMALY_LEGACY_CALCULATION_VERSIONS = {
+    "kiwoom-rest-anomaly-v1",
+    "kiwoom-rest-anomaly-v2",
+}
+ANOMALY_SOURCE_API_IDS_BY_VERSION = {
+    "kiwoom-rest-anomaly-v1": ["ka90012", "ka20068", "ka10014"],
+    "kiwoom-rest-anomaly-v2": ["ka90012", "ka20068", "ka10014"],
+    ANOMALY_PRODUCTION_CALCULATION_VERSION: [
+        "ka90012",
+        "ka20068",
+        "ka10014",
+        "ka10015",
+    ],
+}
+ANOMALY_RISK_POLICY_BY_VERSION = {
+    "kiwoom-rest-anomaly-v2": "short-loan-composite-risk-v2",
+    ANOMALY_PRODUCTION_CALCULATION_VERSION: ANOMALY_PRODUCTION_RISK_POLICY_VERSION,
+}
 SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
     "derived_unverified_scored",
 }
 PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
+SUPPORTED_SIMULATION_REPLAY_SCHEMA_VERSIONS = {5, 6}
+ANOMALY_V3_PROJECTED_FIELDS = (
+    "anomaly_risk_score",
+    "anomaly_risk_coverage_ratio",
+    "anomaly_risk_confidence",
+    "short_trade_ratio",
+    "short_trade_ratio_5d",
+    "short_trade_ratio_20d",
+    "short_trade_qty",
+    "short_trade_qty_5d",
+    "short_trade_qty_20d",
+    "short_trade_value_krw",
+    "short_trade_value_ratio",
+    "short_trade_value_40d_avg_krw",
+    "short_trade_value_40d_multiple",
+    "short_avg_price_krw",
+    "net_short_balance_ratio",
+    "net_short_balance_change_5d_pct",
+    "net_short_as_of_date",
+    "loan_balance",
+    "loan_change_5d_pct",
+    "short_component_status",
+    "net_short_component_status",
+    "loan_component_status",
+    "short_overheat_component_status",
+    "short_overheat_designated",
+    "short_overheat_restriction_start_date",
+    "short_overheat_restriction_end_date",
+    "anomaly_as_of_date",
+    "anomaly_risk_scoring_version",
+)
 MOJIBAKE_MARKERS = ("\ufffd", "???", chr(0x80), chr(0xC3), chr(0xC2), chr(0xE2), chr(0xF0), chr(0x17D))
 REQUIRED_SCAN_FIELDS = {
     "code",
@@ -569,14 +617,11 @@ def _validate_anomaly(
     if snapshot.get("source") != "kiwoom_rest" or snapshot.get("freshness_status") != "fresh":
         raise QualityError("anomaly source/freshness contract failed")
     calculation_version = snapshot.get("calculation_version")
-    if calculation_version not in {
-        ANOMALY_LEGACY_CALCULATION_VERSION,
-        ANOMALY_PRODUCTION_CALCULATION_VERSION,
-    }:
+    if calculation_version not in ANOMALY_SOURCE_API_IDS_BY_VERSION:
         raise QualityError("anomaly calculation version is unsupported")
     if not allow_legacy and calculation_version != ANOMALY_PRODUCTION_CALCULATION_VERSION:
-        raise QualityError("production requires anomaly v2 full-universe risk_pressure")
-    if [str(item) for item in snapshot.get("source_api_ids") or []] != ["ka90012", "ka20068", "ka10014"]:
+        raise QualityError("production requires anomaly v3 full-universe risk_pressure")
+    if [str(item) for item in snapshot.get("source_api_ids") or []] != ANOMALY_SOURCE_API_IDS_BY_VERSION[calculation_version]:
         raise QualityError("anomaly source API ids are not the verified REST set")
     if int(_finite_number(snapshot.get("universe_count"), "anomaly.universe_count")) != expected_universe_count:
         raise QualityError(
@@ -610,6 +655,18 @@ def _validate_anomaly(
         "loan_pressure": ("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line"),
         "short_pressure": ("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line"),
     }
+    short_value_fields = (
+        "short_trade_value_krw",
+        "short_trade_value_ratio",
+        "short_trade_value_40d_avg_krw",
+        "short_trade_value_40d_multiple",
+        "short_avg_price_krw",
+    )
+    short_v3_fields = (
+        "short_trade_qty_5d",
+        "short_trade_qty_20d",
+        *short_value_fields,
+    )
     for name in ("loan_pressure", "short_pressure"):
         rows = payload.get(name)
         if not isinstance(rows, list):
@@ -625,6 +682,8 @@ def _validate_anomaly(
                     f"anomaly {name}[{index}] contains unsupported fields: {', '.join(unsupported_row_fields)}"
                 )
             missing = sorted(set(anomaly_fields[name]) - set(row))
+            if name == "short_pressure" and calculation_version == ANOMALY_PRODUCTION_CALCULATION_VERSION:
+                missing.extend(sorted(set(short_v3_fields) - set(row)))
             if missing:
                 raise QualityError(f"anomaly {name}[{index}] missing fields: {', '.join(missing)}")
             required_non_negative_fields = (
@@ -661,10 +720,44 @@ def _validate_anomaly(
                     raise QualityError(f"anomaly.{name}[{index}].price_change_5d_pct is outside -100..1000")
             if name == "short_pressure" and _finite_number(row.get("short_trade_ratio"), f"anomaly.{name}[{index}].short_trade_ratio") > 100:
                 raise QualityError(f"anomaly.{name}[{index}].short_trade_ratio is above 100")
+            if calculation_version == ANOMALY_PRODUCTION_CALCULATION_VERSION:
+                if row.get("risk_policy_version") != ANOMALY_PRODUCTION_RISK_POLICY_VERSION:
+                    raise QualityError(
+                        f"anomaly {name}[{index}] risk policy must be "
+                        f"{ANOMALY_PRODUCTION_RISK_POLICY_VERSION}"
+                    )
+                if row.get("net_short_component_status") != "not_collected":
+                    raise QualityError(
+                        f"anomaly {name}[{index}] net short status must be not_collected"
+                    )
+            if name == "short_pressure" and calculation_version == ANOMALY_PRODUCTION_CALCULATION_VERSION:
+                for field in (
+                    "short_trade_value_krw",
+                    "short_trade_value_40d_avg_krw",
+                    "short_trade_value_40d_multiple",
+                    "short_avg_price_krw",
+                ):
+                    raw_value = row.get(field)
+                    if raw_value is not None and _finite_number(
+                        raw_value,
+                        f"anomaly.{name}[{index}].{field}",
+                    ) < 0:
+                        raise QualityError(f"anomaly.{name}[{index}].{field} is negative")
+                raw_ratio = row.get("short_trade_value_ratio")
+                if raw_ratio is not None:
+                    value_ratio = _finite_number(
+                        raw_ratio,
+                        f"anomaly.{name}[{index}].short_trade_value_ratio",
+                    )
+                    if not 0 <= value_ratio <= 100:
+                        raise QualityError(
+                            f"anomaly.{name}[{index}].short_trade_value_ratio is outside 0..100"
+                        )
     risk_rows = payload.get("risk_pressure")
-    is_v2 = calculation_version == ANOMALY_PRODUCTION_CALCULATION_VERSION
-    if is_v2 and risk_rows is None:
-        raise QualityError("anomaly v2 risk_pressure is required")
+    has_full_risk = calculation_version in ANOMALY_RISK_POLICY_BY_VERSION
+    is_production = calculation_version == ANOMALY_PRODUCTION_CALCULATION_VERSION
+    if has_full_risk and risk_rows is None:
+        raise QualityError("anomaly full-universe risk_pressure is required")
     if risk_rows is not None:
         if not isinstance(risk_rows, list) or not risk_rows:
             raise QualityError("anomaly risk_pressure must be a non-empty list")
@@ -688,7 +781,7 @@ def _validate_anomaly(
             )
             if (score is not None and not 0 <= score <= 100) or not 0 <= coverage <= 1:
                 raise QualityError(f"anomaly risk_pressure[{index}] score contract failed")
-            if is_v2:
+            if has_full_risk:
                 short_status = row.get("short_component_status")
                 if short_status not in {"observed", "missing"}:
                     raise QualityError(f"anomaly risk_pressure[{index}] short status is invalid")
@@ -696,13 +789,64 @@ def _validate_anomaly(
                     raise QualityError(f"anomaly risk_pressure[{index}] null score/status mismatch")
                 if row.get("loan_component_status") not in {"observed", "not_collected"}:
                     raise QualityError(f"anomaly risk_pressure[{index}] loan status is invalid")
-                if row.get("net_short_component_status") not in {"observed", "not_collected"}:
-                    raise QualityError(f"anomaly risk_pressure[{index}] net short status is invalid")
-                if row.get("risk_policy_version") != ANOMALY_PRODUCTION_RISK_POLICY_VERSION:
+                if row.get("net_short_component_status") != "not_collected":
+                    raise QualityError(
+                        f"anomaly risk_pressure[{index}] net short status must be not_collected"
+                    )
+                if (
+                    row.get("net_short_balance_ratio") is not None
+                    or row.get("net_short_balance_change_5d_pct") is not None
+                ):
+                    raise QualityError(
+                        f"anomaly risk_pressure[{index}] uncollected net short values must be null"
+                    )
+                expected_risk_policy = ANOMALY_RISK_POLICY_BY_VERSION[calculation_version]
+                if row.get("risk_policy_version") != expected_risk_policy:
                     raise QualityError(
                         f"anomaly risk_pressure[{index}] risk policy must be "
-                        f"{ANOMALY_PRODUCTION_RISK_POLICY_VERSION}"
+                        f"{expected_risk_policy}"
                     )
+                if is_production:
+                    v3_risk_required_fields = {
+                        "short_trade_qty",
+                        "short_trade_qty_5d",
+                        "short_trade_qty_20d",
+                        "loan_balance",
+                        "loan_change_5d_pct",
+                        "net_short_balance_ratio",
+                        "net_short_balance_change_5d_pct",
+                        *short_value_fields,
+                    }
+                    missing_value_fields = sorted(v3_risk_required_fields - set(row))
+                    if missing_value_fields:
+                        raise QualityError(
+                            f"anomaly risk_pressure[{index}] missing fields: "
+                            + ", ".join(missing_value_fields)
+                        )
+                    for field in (
+                        "short_trade_value_krw",
+                        "short_trade_value_40d_avg_krw",
+                        "short_trade_value_40d_multiple",
+                        "short_avg_price_krw",
+                    ):
+                        raw_value = row.get(field)
+                        if raw_value is not None and _finite_number(
+                            raw_value,
+                            f"anomaly.risk_pressure[{index}].{field}",
+                        ) < 0:
+                            raise QualityError(
+                                f"anomaly.risk_pressure[{index}].{field} is negative"
+                            )
+                    raw_ratio = row.get("short_trade_value_ratio")
+                    if raw_ratio is not None:
+                        value_ratio = _finite_number(
+                            raw_ratio,
+                            f"anomaly.risk_pressure[{index}].short_trade_value_ratio",
+                        )
+                        if not 0 <= value_ratio <= 100:
+                            raise QualityError(
+                                f"anomaly.risk_pressure[{index}].short_trade_value_ratio is outside 0..100"
+                            )
             for field in ("short_trade_qty", "short_trade_qty_5d", "short_trade_qty_20d"):
                 raw_quantity = row.get(field)
                 if raw_quantity is None:
@@ -715,9 +859,88 @@ def _validate_anomaly(
                     raise QualityError(f"anomaly.risk_pressure[{index}].{field} is negative")
         if len(risk_codes) != len(set(risk_codes)):
             raise QualityError("anomaly risk_pressure contains duplicate codes")
-        if is_v2 and (len(risk_codes) != expected_universe_count or set(risk_codes) != expected_codes):
-            raise QualityError("anomaly v2 risk_pressure does not match the common scanner universe")
+        if has_full_risk and (len(risk_codes) != expected_universe_count or set(risk_codes) != expected_codes):
+            raise QualityError("anomaly risk_pressure does not match the common scanner universe")
     return warnings
+
+
+def _same_public_value(left: Any, right: Any) -> bool:
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return math.isfinite(float(left)) and math.isfinite(float(right)) and abs(float(left) - float(right)) <= 1e-9
+    return left == right
+
+
+def _validate_v3_anomaly_projection(
+    *,
+    data_root: Path,
+    scan: dict[str, Any],
+    anomaly: dict[str, Any],
+    detail_codes: set[str],
+) -> None:
+    snapshot = anomaly.get("snapshot") if isinstance(anomaly.get("snapshot"), dict) else {}
+    if snapshot.get("calculation_version") != ANOMALY_PRODUCTION_CALCULATION_VERSION:
+        return
+    risk_rows = anomaly.get("risk_pressure")
+    if not isinstance(risk_rows, list):
+        raise QualityError("v3 anomaly risk_pressure is missing for scanner projection")
+    risk_by_code = {
+        str(row.get("code") or ""): row
+        for row in risk_rows
+        if isinstance(row, dict)
+    }
+    rows = scan.get("rows")
+    if not isinstance(rows, list):
+        raise QualityError("scan rows are missing for v3 anomaly projection")
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise QualityError(f"scan.rows[{index}] is invalid for v3 anomaly projection")
+        code = str(row.get("code") or "")
+        risk = risk_by_code.get(code)
+        if not isinstance(risk, dict):
+            raise QualityError(f"scan[{code}] has no matching v3 anomaly risk row")
+        missing = sorted(set(ANOMALY_V3_PROJECTED_FIELDS).difference(row))
+        if missing:
+            raise QualityError(
+                f"scan[{code}] missing v3 anomaly fields: {', '.join(missing)}"
+            )
+        for field_name in ANOMALY_V3_PROJECTED_FIELDS:
+            if field_name == "short_overheat_component_status":
+                expected = "not_collected"
+            elif field_name in {
+                "net_short_as_of_date",
+                "short_overheat_designated",
+                "short_overheat_restriction_start_date",
+                "short_overheat_restriction_end_date",
+            }:
+                expected = None
+            elif field_name == "anomaly_as_of_date":
+                expected = snapshot.get("as_of_date")
+            elif field_name == "anomaly_risk_scoring_version":
+                expected = risk.get("risk_policy_version")
+            else:
+                expected = risk.get(field_name)
+            if not _same_public_value(row.get(field_name), expected):
+                raise QualityError(
+                    f"scan[{code}] v3 anomaly projection mismatch: {field_name}"
+                )
+        if code not in detail_codes:
+            continue
+        detail_path = data_root / "stocks" / f"{code}.json"
+        detail = _load_json(detail_path)
+        if not isinstance(detail, dict):
+            raise QualityError(f"stock detail is invalid for v3 anomaly projection: {detail_path}")
+        missing_detail = sorted(set(ANOMALY_V3_PROJECTED_FIELDS).difference(detail))
+        if missing_detail:
+            raise QualityError(
+                f"stock detail {code} missing v3 anomaly fields: {', '.join(missing_detail)}"
+            )
+        for field_name in ANOMALY_V3_PROJECTED_FIELDS:
+            if not _same_public_value(detail.get(field_name), row.get(field_name)):
+                raise QualityError(
+                    f"stock detail {code} v3 anomaly mismatch: {field_name}"
+                )
 
 
 def _validate_simulation(
@@ -766,8 +989,8 @@ def _validate_simulation(
     anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
     if not anomaly_scoring_version:
         raise QualityError("simulation.meta.anomaly_scoring_version is missing")
-    if anomaly_scoring_version != "short-loan-composite-risk-v2":
-        warnings.append("simulation.meta.anomaly_scoring_version differs from the current version")
+    if anomaly_scoring_version != ANOMALY_PRODUCTION_RISK_POLICY_VERSION:
+        raise QualityError("simulation.meta.anomaly_scoring_version is not the production version")
     anomaly_history_row_count = meta.get("anomaly_history_row_count")
     if (
         isinstance(anomaly_history_row_count, bool)
@@ -1018,7 +1241,11 @@ def _validate_simulation_replay_base(
         payload = _load_json(base_path)
     else:
         raise QualityError(f"simulation replay encoding is unsupported: {encoding}")
-    if not isinstance(payload, dict) or payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") not in SUPPORTED_SIMULATION_REPLAY_SCHEMA_VERSIONS
+        or payload.get("max_window") != "1y"
+    ):
         raise QualityError("simulation replay base schema/window is unsupported")
     base_id = _required_text(payload.get("base_id"), "simulation_replay.base_id")
     if not re.fullmatch(r"[0-9a-f]{64}", base_id) or descriptor.get("base_id") != base_id:
@@ -1681,6 +1908,12 @@ def validate_public_data(
         allow_legacy=allow_legacy_anomaly,
         minimum_coverage_ratio=minimum_stock_coverage_ratio,
     )
+    _validate_v3_anomaly_projection(
+        data_root=data_root,
+        scan=scan,
+        anomaly=anomaly_payload,
+        detail_codes=set(accepted_codes),
+    )
     quality_warnings.extend(
         {"artifact": "anomaly-summary.json", "reason": warning}
         for warning in anomaly_warnings
@@ -2098,7 +2331,7 @@ def validate_public_data(
         "allow_synthetic": allow_synthetic,
         "allow_mojibake": allow_mojibake,
         "anomaly_contract_mode": (
-            "legacy_audit" if allow_legacy_anomaly else "production_v2"
+            "legacy_audit" if allow_legacy_anomaly else "production_v3"
         ),
         "synthetic_chart_count": synthetic_chart_count,
         "mojibake_file_count": mojibake_file_count,

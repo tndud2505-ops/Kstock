@@ -1,10 +1,19 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-31
+Last updated: 2026-09-01
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-01](2026-09-01.md): Completed the v3 short-sale and lending
+  objective-metric contract across collection, scoring, public list/detail UI,
+  browser-local sliders, replay, static export, and R2 validation. Official net
+  short balance and KRX overheat designation remain explicitly uncollected and
+  contribute no inferred value or score. Focused backend, TypeScript, build,
+  desktop, and 390px mobile checks passed; deployment stayed blocked by the
+  intentionally stale public scan rather than bypassing the data-integrity
+  gate.
 
 - [2026-08-31](2026-08-31.md): Replaced the public RS route with the
   read-only `industry_lead_lag_v1` leader/follower analysis, integrated the RS
@@ -12,7 +21,10 @@ Use this index before reading individual daily files.
   mismatched analysis can only show the new unavailable state rather than the
   legacy gap/same-day-correlation UI. The sealed replay improved one of three
   folds, so server recommendation, autotrade, orders, risk, and deployment
-  promotion remain unchanged.
+  promotion remain unchanged. The anomaly contract also moved to v3 with
+  `ka10014`/`ka10015` value evidence, fixed-denominator 70/15/15 then 85/15
+  scoring, and browser-local research controls; net short and KRX overheat
+  fields remain uncollected.
 
 - [2026-08-30](2026-08-30.md): Added an isolated KSTOCK full-chart mode at
   `/stocks/:code?view=chart` using the existing completed daily-bar and stock
@@ -456,8 +468,10 @@ Use this index before reading individual daily files.
 ## Open Follow-Ups
 
 - Refresh and validate a genuine full-universe
-  `short-loan-composite-risk-v2` static artifact before describing checked-in
-  anomaly data as current or deploying it.
+  `kiwoom-rest-anomaly-v3` / `short-value-loan-composite-risk-v3` static
+  artifact before describing checked-in anomaly data as current or deploying
+  it. Reported net short balance and KRX short-sale-overheat designation remain
+  uncollected and excluded until separate verified adapters exist.
 - Explicitly ratify the implemented 08:20 runtime-profile authority or restore
   the approved `operator_approved_auto_3m` lane in decision history. Runtime,
   deploy verification, and focused tests already use the profile contract.

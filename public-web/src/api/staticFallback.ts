@@ -72,6 +72,8 @@ function canUseStaticSimulationSummary(path: string) {
     "anomaly_short_today_weight",
     "anomaly_short_5d_weight",
     "anomaly_short_flow_weight",
+    "anomaly_short_value_ratio_weight",
+    "anomaly_short_value_spike_weight",
     "anomaly_risk_range_scale",
   ]);
   for (const key of params.keys()) {
@@ -86,6 +88,8 @@ type StaticAnomalyProfile = {
   shortFiveDayWeight: number;
   shortTwentyDayWeight: number;
   shortFlowWeight: number;
+  shortValueRatioWeight: number;
+  shortValueSpikeWeight: number;
   riskRangeScale: number;
 };
 
@@ -95,6 +99,8 @@ const DEFAULT_STATIC_ANOMALY_PROFILE: StaticAnomalyProfile = {
   shortFiveDayWeight: 30,
   shortTwentyDayWeight: 20,
   shortFlowWeight: 85,
+  shortValueRatioWeight: 15,
+  shortValueSpikeWeight: 15,
   riskRangeScale: 1,
 };
 
@@ -113,12 +119,16 @@ function requestedStaticAnomalyProfile(params: URLSearchParams): StaticAnomalyPr
   const shortTodayWeight = valueOrDefault("anomaly_short_today_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortTodayWeight);
   const shortFiveDayWeight = valueOrDefault("anomaly_short_5d_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortFiveDayWeight);
   const shortFlowWeight = valueOrDefault("anomaly_short_flow_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortFlowWeight);
+  const shortValueRatioWeight = valueOrDefault("anomaly_short_value_ratio_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortValueRatioWeight);
+  const shortValueSpikeWeight = valueOrDefault("anomaly_short_value_spike_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortValueSpikeWeight);
   const riskRangeScale = valueOrDefault("anomaly_risk_range_scale", DEFAULT_STATIC_ANOMALY_PROFILE.riskRangeScale);
   if (
     maxPenalty === null
     || shortTodayWeight === null
     || shortFiveDayWeight === null
     || shortFlowWeight === null
+    || shortValueRatioWeight === null
+    || shortValueSpikeWeight === null
     || riskRangeScale === null
     || maxPenalty < 0
     || maxPenalty > 10
@@ -128,6 +138,11 @@ function requestedStaticAnomalyProfile(params: URLSearchParams): StaticAnomalyPr
     || shortFiveDayWeight > 100
     || shortFlowWeight < 0
     || shortFlowWeight > 100
+    || shortValueRatioWeight < 0
+    || shortValueRatioWeight > 100
+    || shortValueSpikeWeight < 0
+    || shortValueSpikeWeight > 100
+    || shortValueRatioWeight + shortValueSpikeWeight > 100
     || shortTodayWeight + shortFiveDayWeight > 100
     || ![0.8, 1, 1.2].includes(riskRangeScale)
   ) return null;
@@ -139,6 +154,8 @@ function requestedStaticAnomalyProfile(params: URLSearchParams): StaticAnomalyPr
     shortFiveDayWeight,
     shortTwentyDayWeight,
     shortFlowWeight,
+    shortValueRatioWeight,
+    shortValueSpikeWeight,
     riskRangeScale,
   };
 }
@@ -147,22 +164,52 @@ function artifactStaticAnomalyProfile(payload: PublicShorttermSimulationSummary)
   const maxPenalty = finiteNumber(payload.filters?.anomaly_risk_weights?.max_penalty)
     ?? DEFAULT_STATIC_ANOMALY_PROFILE.maxPenalty;
   const scoreParameters = payload.filters?.anomaly_score_parameters;
-  if (!scoreParameters) return { ...DEFAULT_STATIC_ANOMALY_PROFILE, maxPenalty };
+  const scoringVersion = String(payload.meta?.anomaly_scoring_version || "").trim();
+  const usesValueEvidence = scoringVersion === "short-value-loan-composite-risk-v3";
+  if (!scoreParameters) {
+    return usesValueEvidence
+      ? null
+      : {
+          ...DEFAULT_STATIC_ANOMALY_PROFILE,
+          maxPenalty,
+          shortValueRatioWeight: 0,
+          shortValueSpikeWeight: 0,
+        };
+  }
   const shortTodayWeight = finiteNumber(scoreParameters.short_window_weights?.short_today);
   const shortFiveDayWeight = finiteNumber(scoreParameters.short_window_weights?.short_5d);
   const shortTwentyDayWeight = finiteNumber(scoreParameters.short_window_weights?.short_20d);
   const shortFlowWeight = finiteNumber(scoreParameters.composite_weights?.short_flow);
   const loanBalanceWeight = finiteNumber(scoreParameters.composite_weights?.loan_balance);
+  const shortValueRatioWeight = usesValueEvidence
+    ? finiteNumber(scoreParameters.short_evidence_weights?.trade_value_ratio)
+    : 0;
+  const shortValueSpikeWeight = usesValueEvidence
+    ? finiteNumber(scoreParameters.short_evidence_weights?.trade_value_spike)
+    : 0;
+  const shortVolumeFlowWeight = usesValueEvidence
+    ? finiteNumber(scoreParameters.short_evidence_weights?.volume_ratio_flow)
+    : 100;
   const shortStart = finiteNumber(scoreParameters.short_ratio_risk_start_pct);
   const shortFull = finiteNumber(scoreParameters.short_ratio_risk_full_pct);
   const loanStart = finiteNumber(scoreParameters.loan_change_risk_start_pct);
   const loanFull = finiteNumber(scoreParameters.loan_change_risk_full_pct);
+  const valueRatioStart = finiteNumber(scoreParameters.short_value_ratio_risk_start_pct);
+  const valueRatioFull = finiteNumber(scoreParameters.short_value_ratio_risk_full_pct);
+  const valueMultipleStart = finiteNumber(scoreParameters.short_value_multiple_risk_start);
+  const valueMultipleFull = finiteNumber(scoreParameters.short_value_multiple_risk_full);
   if (
     shortTodayWeight === null
     || shortFiveDayWeight === null
     || shortTwentyDayWeight === null
     || shortFlowWeight === null
     || loanBalanceWeight === null
+    || shortVolumeFlowWeight === null
+    || shortValueRatioWeight === null
+    || shortValueSpikeWeight === null
+    || shortVolumeFlowWeight < 0
+    || shortValueRatioWeight < 0
+    || shortValueSpikeWeight < 0
     || shortStart === null
     || shortFull === null
     || loanStart === null
@@ -171,16 +218,31 @@ function artifactStaticAnomalyProfile(payload: PublicShorttermSimulationSummary)
     || Math.abs(loanStart - 10) > 0.001
     || Math.abs(shortTodayWeight + shortFiveDayWeight + shortTwentyDayWeight - 100) > 0.001
     || Math.abs(shortFlowWeight + loanBalanceWeight - 100) > 0.001
+    || Math.abs(shortVolumeFlowWeight + shortValueRatioWeight + shortValueSpikeWeight - 100) > 0.001
   ) return null;
   const shortScale = (shortFull - shortStart) / 30;
   const loanScale = (loanFull - loanStart) / 40;
   if (Math.abs(shortScale - loanScale) > 0.001) return null;
+  if (usesValueEvidence) {
+    if (
+      valueRatioStart === null
+      || valueRatioFull === null
+      || valueMultipleStart === null
+      || valueMultipleFull === null
+      || Math.abs(valueRatioStart - 10) > 0.001
+      || Math.abs(valueMultipleStart - 2) > 0.001
+      || Math.abs((valueRatioFull - valueRatioStart) / 30 - shortScale) > 0.001
+      || Math.abs((valueMultipleFull - valueMultipleStart) / 4 - shortScale) > 0.001
+    ) return null;
+  }
   return {
     maxPenalty,
     shortTodayWeight,
     shortFiveDayWeight,
     shortTwentyDayWeight,
     shortFlowWeight,
+    shortValueRatioWeight,
+    shortValueSpikeWeight,
     riskRangeScale: shortScale,
   };
 }
@@ -223,10 +285,19 @@ export function markStaticSimulationSummary(
   }
   const requestedAnomalyProfile = requestedStaticAnomalyProfile(params);
   const artifactAnomalyProfile = artifactStaticAnomalyProfile(payload);
+  const scoringVersion = String(payload.meta?.anomaly_scoring_version || "").trim();
+  const effectiveRequestedAnomalyProfile = requestedAnomalyProfile
+    && scoringVersion !== "short-value-loan-composite-risk-v3"
+    ? {
+        ...requestedAnomalyProfile,
+        shortValueRatioWeight: 0,
+        shortValueSpikeWeight: 0,
+      }
+    : requestedAnomalyProfile;
   if (
-    !requestedAnomalyProfile
+    !effectiveRequestedAnomalyProfile
     || !artifactAnomalyProfile
-    || !staticAnomalyProfilesMatch(requestedAnomalyProfile, artifactAnomalyProfile)
+    || !staticAnomalyProfilesMatch(effectiveRequestedAnomalyProfile, artifactAnomalyProfile)
   ) return null;
   return {
     ...payload,
@@ -318,17 +389,69 @@ export function loadStaticParameterDefaults() {
   return fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json");
 }
 
-const ANOMALY_SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"];
+const ANOMALY_SOURCE_API_IDS_BY_VERSION: Record<string, string[]> = {
+  "kiwoom-rest-anomaly-v1": ["ka90012", "ka20068", "ka10014"],
+  "kiwoom-rest-anomaly-v2": ["ka90012", "ka20068", "ka10014"],
+  "kiwoom-rest-anomaly-v3": ["ka90012", "ka20068", "ka10014", "ka10015"],
+};
+const ANOMALY_RISK_POLICY_BY_VERSION: Record<string, string> = {
+  "kiwoom-rest-anomaly-v2": "short-loan-composite-risk-v2",
+  "kiwoom-rest-anomaly-v3": "short-value-loan-composite-risk-v3",
+};
+const LEGACY_V1_RISK_POLICY_VERSIONS = new Set([
+  "",
+  "short-flow-risk-score-v3",
+  "short-loan-composite-risk-v1",
+]);
+const SHORT_VALUE_EVIDENCE_FIELDS = [
+  "short_trade_value_krw",
+  "short_trade_value_ratio",
+  "short_trade_value_40d_avg_krw",
+  "short_trade_value_40d_multiple",
+  "short_avg_price_krw",
+] as const;
 
-function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySummary {
+const SHORT_VALUE_OBSERVATION_FIELDS = [
+  "short_trade_value_krw",
+  "short_trade_value_ratio",
+  "short_trade_value_40d_avg_krw",
+  "short_trade_value_40d_multiple",
+  "short_avg_price_krw",
+] as const;
+
+function hasValidShortValueObservations(value: unknown) {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  if (!SHORT_VALUE_OBSERVATION_FIELDS.every((field) => Object.prototype.hasOwnProperty.call(row, field))) {
+    return false;
+  }
+  const nonNegativeFields = [
+    "short_trade_value_krw",
+    "short_trade_value_40d_avg_krw",
+    "short_trade_value_40d_multiple",
+    "short_avg_price_krw",
+  ] as const;
+  for (const field of nonNegativeFields) {
+    const raw = row[field];
+    if (raw !== null && (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0)) return false;
+  }
+  const ratio = row.short_trade_value_ratio;
+  return ratio === null
+    || (typeof ratio === "number" && Number.isFinite(ratio) && ratio >= 0 && ratio <= 100);
+}
+
+export function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySummary {
   if (!value || typeof value !== "object") return false;
   const payload = value as Partial<PublicAnomalySummary> & Record<string, unknown>;
   const snapshot = payload.snapshot;
   if (!snapshot || snapshot.source !== "kiwoom_rest" || snapshot.freshness_status !== "fresh") return false;
+  const expectedApiIds = ANOMALY_SOURCE_API_IDS_BY_VERSION[snapshot.calculation_version];
+  const expectedRiskPolicy = ANOMALY_RISK_POLICY_BY_VERSION[snapshot.calculation_version];
   if (
+    !expectedApiIds ||
     !Array.isArray(snapshot.source_api_ids) ||
-    snapshot.source_api_ids.length !== ANOMALY_SOURCE_API_IDS.length ||
-    !ANOMALY_SOURCE_API_IDS.every((apiId, index) => snapshot.source_api_ids[index] === apiId)
+    snapshot.source_api_ids.length !== expectedApiIds.length ||
+    !expectedApiIds.every((apiId, index) => snapshot.source_api_ids[index] === apiId)
   ) {
     return false;
   }
@@ -356,7 +479,16 @@ function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySumm
   ) {
     return false;
   }
-  if (snapshot.calculation_version === "kiwoom-rest-anomaly-v2") {
+  if (snapshot.calculation_version === "kiwoom-rest-anomaly-v1") {
+    if (Array.isArray(payload.risk_pressure)) return false;
+    if (payload.short_pressure.some((row) => {
+      const policy = String(row.risk_policy_version || "");
+      return !LEGACY_V1_RISK_POLICY_VERSIONS.has(policy)
+        || row.net_short_component_status === "observed"
+        || SHORT_VALUE_EVIDENCE_FIELDS.some((field) => Object.prototype.hasOwnProperty.call(row, field));
+    })) return false;
+  }
+  if (["kiwoom-rest-anomaly-v2", "kiwoom-rest-anomaly-v3"].includes(snapshot.calculation_version)) {
     if (!Array.isArray(payload.risk_pressure) || payload.risk_pressure.length !== snapshot.universe_count) {
       return false;
     }
@@ -374,9 +506,22 @@ function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySumm
       }
       if (!["observed", "missing"].includes(row.short_component_status || "")) return false;
       if (!["observed", "not_collected"].includes(row.loan_component_status || "")) return false;
-      if (!["observed", "not_collected"].includes(row.net_short_component_status || "")) return false;
+      if (row.net_short_component_status !== "not_collected") return false;
+      if (row.net_short_balance_ratio !== null || row.net_short_balance_change_5d_pct !== null) return false;
+      if (!expectedRiskPolicy || row.risk_policy_version !== expectedRiskPolicy) return false;
+      if (snapshot.calculation_version === "kiwoom-rest-anomaly-v3") {
+        if (!hasValidShortValueObservations(row)) return false;
+      }
     }
   }
+  if (
+    expectedRiskPolicy
+    && payload.short_pressure.some((row) => row.risk_policy_version !== expectedRiskPolicy)
+  ) return false;
+  if (
+    snapshot.calculation_version === "kiwoom-rest-anomaly-v3"
+    && !payload.short_pressure.every((row) => hasValidShortValueObservations(row))
+  ) return false;
   const serialized = JSON.stringify(payload);
   return !serialized.includes('"news"') && !serialized.includes('"short_balance_ratio"');
 }
@@ -526,12 +671,25 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
       short_trade_ratio: row.short_trade_ratio,
       short_trade_ratio_5d: row.short_trade_ratio_5d,
       short_trade_ratio_20d: row.short_trade_ratio_20d,
+      short_trade_qty: row.short_trade_qty,
+      short_trade_qty_5d: row.short_trade_qty_5d,
+      short_trade_qty_20d: row.short_trade_qty_20d,
+      short_trade_value_krw: row.short_trade_value_krw,
+      short_trade_value_ratio: row.short_trade_value_ratio,
+      short_trade_value_40d_avg_krw: row.short_trade_value_40d_avg_krw,
+      short_trade_value_40d_multiple: row.short_trade_value_40d_multiple,
+      short_avg_price_krw: row.short_avg_price_krw,
       net_short_balance_ratio: row.net_short_balance_ratio,
       net_short_balance_change_5d_pct: row.net_short_balance_change_5d_pct,
       net_short_as_of_date: row.net_short_as_of_date,
+      loan_balance: row.loan_balance,
       loan_change_5d_pct: row.loan_change_5d_pct,
       short_component_status: row.short_component_status,
       net_short_component_status: row.net_short_component_status,
+      short_overheat_component_status: "not_collected",
+      short_overheat_designated: null,
+      short_overheat_restriction_start_date: null,
+      short_overheat_restriction_end_date: null,
       loan_component_status: row.loan_component_status,
       anomaly_as_of_date: row.anomaly_as_of_date,
       anomaly_risk_scoring_version: row.anomaly_risk_scoring_version,

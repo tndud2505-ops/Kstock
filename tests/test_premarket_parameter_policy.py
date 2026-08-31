@@ -1090,7 +1090,19 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
         "short_flow": 85,
         "loan_balance": 15,
     }
-    assert policy["anomaly"]["user_controls"] == ["max_penalty"]
+    assert policy["anomaly"]["defaults"]["short_evidence_weights"] == {
+        "volume_ratio_flow": 70,
+        "trade_value_ratio": 15,
+        "trade_value_spike": 15,
+    }
+    assert sum(policy["anomaly"]["defaults"]["short_evidence_weights"].values()) == 100
+    assert policy["anomaly"]["user_controls"] == [
+        "short_window_weights",
+        "short_evidence_weights",
+        "composite_weights",
+        "risk_range_scale",
+        "max_penalty",
+    ]
     assert policy["safety"]["anomaly_forced_sell_enabled"] is False
     assert policy["safety"]["target_forced_buy_enabled"] is False
     assert policy["safety"]["parameter_application_authorizes_orders"] is False

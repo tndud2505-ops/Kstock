@@ -254,8 +254,17 @@
         "short_flow": 85,
         "loan_balance": 15
       },
+      "short_evidence_weights": {
+        "volume_ratio_flow": 70,
+        "trade_value_ratio": 15,
+        "trade_value_spike": 15
+      },
       "short_ratio_risk_start_pct": 10,
       "short_ratio_risk_full_pct": 40,
+      "short_value_ratio_risk_start_pct": 10,
+      "short_value_ratio_risk_full_pct": 40,
+      "short_value_multiple_risk_start": 2,
+      "short_value_multiple_risk_full": 6,
       "loan_change_risk_start_pct": 10,
       "loan_change_risk_full_pct": 50,
       "loan_requires_short_confirmation": true,
@@ -275,8 +284,8 @@
       "risk_range_scale": {"values": [0.8, 1.0, 1.2]},
       "max_penalty": {"min": 0, "max": 10, "step": 1}
     },
-    "user_controls": ["max_penalty"],
-    "public_fields": ["integrated_risk_score", "max_penalty"]
+    "user_controls": ["short_window_weights", "short_evidence_weights", "composite_weights", "risk_range_scale", "max_penalty"],
+    "public_fields": ["integrated_risk_score", "short_trade_value_40d_multiple", "max_penalty"]
   },
   "allocation": {
     "account_base": "net_equity",

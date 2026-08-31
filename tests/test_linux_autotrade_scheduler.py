@@ -15,6 +15,11 @@ from domains.anomaly.premarket_readiness import (
     validate_anomaly_premarket_data,
     write_anomaly_premarket_receipt,
 )
+from domains.anomaly.rest_snapshot_application import (
+    CALCULATION_VERSION,
+    RISK_POLICY_VERSION,
+    SOURCE_API_IDS,
+)
 from scripts import run_linux_autotrade_scheduler as scheduler_module
 from scripts.market_data_lifecycle import latest_completed_session_date
 
@@ -69,10 +74,10 @@ def _ready_account_refresh() -> dict:
     }
 
 
-def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple[dict, dict]:
+def _valid_v3_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple[dict, dict]:
     fingerprint = hashlib.sha256("\n".join(sorted(active_codes)).encode("ascii")).hexdigest()
-    snapshot_id = f"test-anomaly-v2-{fingerprint[:12]}"
-    policy_version = "short-loan-composite-risk-v2"
+    snapshot_id = f"test-anomaly-v3-{fingerprint[:12]}"
+    policy_version = RISK_POLICY_VERSION
 
     def risk_row(code: str) -> dict:
         return {
@@ -86,6 +91,13 @@ def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple
             "short_trade_ratio_5d": 3.5,
             "short_trade_ratio_20d": 3.0,
             "short_trade_qty": 100,
+            "short_trade_qty_5d": 500,
+            "short_trade_qty_20d": 2000,
+            "short_trade_value_krw": None,
+            "short_trade_value_ratio": None,
+            "short_trade_value_40d_avg_krw": None,
+            "short_trade_value_40d_multiple": None,
+            "short_avg_price_krw": None,
             "net_short_balance_ratio": None,
             "net_short_balance_change_5d_pct": None,
             "net_short_component_status": "not_collected",
@@ -105,12 +117,12 @@ def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple
         "collected_at": now.isoformat(),
         "source_note": "test fixture",
         "source": "kiwoom_rest",
-        "source_api_ids": ["ka90012", "ka20068", "ka10014"],
+        "source_api_ids": list(SOURCE_API_IDS),
         "freshness_status": "fresh",
         "universe_count": len(active_codes),
         "collected_count": len(active_codes),
         "excluded_count": 0,
-        "calculation_version": "kiwoom-rest-anomaly-v2",
+        "calculation_version": CALCULATION_VERSION,
         "snapshot_id": snapshot_id,
         "universe_fingerprint": fingerprint,
     }
@@ -137,9 +149,16 @@ def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple
                 "code": first_code,
                 "name": f"Test {first_code}",
                 "short_trade_qty": 100,
+                "short_trade_qty_5d": 500,
+                "short_trade_qty_20d": 2000,
                 "short_trade_ratio": 4.0,
                 "short_trade_ratio_5d": 3.5,
                 "short_trade_ratio_20d": 3.0,
+                "short_trade_value_krw": None,
+                "short_trade_value_ratio": None,
+                "short_trade_value_40d_avg_krw": None,
+                "short_trade_value_40d_multiple": None,
+                "short_avg_price_krw": None,
                 "status": "observed",
                 "summary_line": "Verified test short-sale observation",
                 "risk_policy_version": policy_version,
@@ -168,9 +187,18 @@ def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple
                 "short_trade_ratio": 4.0,
                 "short_trade_ratio_5d": 3.5,
                 "short_trade_ratio_20d": 3.0,
+                "short_trade_qty": 100,
+                "short_trade_qty_5d": 500,
+                "short_trade_qty_20d": 2000,
+                "short_trade_value_krw": None,
+                "short_trade_value_ratio": None,
+                "short_trade_value_40d_avg_krw": None,
+                "short_trade_value_40d_multiple": None,
+                "short_avg_price_krw": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_as_of_date": None,
+                "loan_balance": 1000,
                 "loan_change_5d_pct": 5.0,
                 "anomaly_risk_score": 25.0,
                 "anomaly_risk_coverage_ratio": 1.0,
@@ -190,7 +218,7 @@ def _write_anomaly_pair(
     now: datetime,
     as_of_date: str,
 ) -> None:
-    public, scoring = _valid_v2_anomaly_artifacts(codes, now)
+    public, scoring = _valid_v3_anomaly_artifacts(codes, now)
     for payload in (public, scoring):
         payload["snapshot"]["as_of_date"] = as_of_date
     cache = root / "cache"
@@ -256,7 +284,7 @@ def _write_ready_pipeline(
         json.dumps({"rows": [{"code": code} for code in reversed(codes)]}),
         encoding="utf-8",
     )
-    public_anomaly, scoring_anomaly = _valid_v2_anomaly_artifacts(codes, now)
+    public_anomaly, scoring_anomaly = _valid_v3_anomaly_artifacts(codes, now)
     (root / "cache" / "public_anomaly_summary.json").write_text(
         json.dumps(public_anomaly),
         encoding="utf-8",

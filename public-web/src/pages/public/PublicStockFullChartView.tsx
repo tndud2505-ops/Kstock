@@ -34,6 +34,16 @@ function displayPrice(value: unknown) {
   return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
 }
 
+function displayWon(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatInteger(numeric)}원`;
+}
+
+function displayMultiple(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatNumber(numeric, 2)}배`;
+}
+
 function displayDate(value: string | null | undefined) {
   if (!value) return "기준일 미관측";
   if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
@@ -137,9 +147,18 @@ export function PublicStockFullChartView({
   const shortRow = (anomalySummary?.short_pressure || []).find((row) => row.code === code);
   const loanRow = (anomalySummary?.loan_pressure || []).find((row) => row.code === code);
   const shortTradeRatio = shortRow?.short_trade_ratio ?? riskRow?.short_trade_ratio ?? detail?.short_trade_ratio;
-  const shortTradeQuantity = shortRow?.short_trade_qty ?? riskRow?.short_trade_qty;
+  const shortTradeRatio5d = shortRow?.short_trade_ratio_5d ?? riskRow?.short_trade_ratio_5d ?? detail?.short_trade_ratio_5d;
+  const shortTradeRatio20d = shortRow?.short_trade_ratio_20d ?? riskRow?.short_trade_ratio_20d ?? detail?.short_trade_ratio_20d;
+  const shortTradeQuantity = shortRow?.short_trade_qty ?? riskRow?.short_trade_qty ?? detail?.short_trade_qty;
+  const shortTradeQuantity5d = shortRow?.short_trade_qty_5d ?? riskRow?.short_trade_qty_5d ?? detail?.short_trade_qty_5d;
+  const shortTradeQuantity20d = shortRow?.short_trade_qty_20d ?? riskRow?.short_trade_qty_20d ?? detail?.short_trade_qty_20d;
+  const shortTradeValue = shortRow?.short_trade_value_krw ?? riskRow?.short_trade_value_krw ?? detail?.short_trade_value_krw;
+  const shortTradeValueRatio = shortRow?.short_trade_value_ratio ?? riskRow?.short_trade_value_ratio ?? detail?.short_trade_value_ratio;
+  const shortTradeValue40dAverage = shortRow?.short_trade_value_40d_avg_krw ?? riskRow?.short_trade_value_40d_avg_krw ?? detail?.short_trade_value_40d_avg_krw;
+  const shortTradeValue40dMultiple = shortRow?.short_trade_value_40d_multiple ?? riskRow?.short_trade_value_40d_multiple ?? detail?.short_trade_value_40d_multiple;
+  const shortAveragePrice = shortRow?.short_avg_price_krw ?? riskRow?.short_avg_price_krw ?? detail?.short_avg_price_krw;
   const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
-  const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance;
+  const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance ?? detail?.loan_balance;
   const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
 
   useEffect(() => {
@@ -274,14 +293,25 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { label: "당일 공매도 비중", value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
+                { label: <span title="당일 전체 거래량 중 공매도로 체결된 거래량 비율입니다.">당일 거래량 비중</span>, value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
+                { label: "5일 평균 거래량 비중", value: displayNumber(shortTradeRatio5d, 2, "%"), muted: numberValue(shortTradeRatio5d) === null },
+                { label: "20일 평균 거래량 비중", value: displayNumber(shortTradeRatio20d, 2, "%"), muted: numberValue(shortTradeRatio20d) === null },
                 { label: "당일 공매도 수량", value: displayQuantity(shortTradeQuantity), muted: numberValue(shortTradeQuantity) === null },
+                { label: "최근 5일 공매도 수량", value: displayQuantity(shortTradeQuantity5d), muted: numberValue(shortTradeQuantity5d) === null },
+                { label: "최근 20일 공매도 수량", value: displayQuantity(shortTradeQuantity20d), muted: numberValue(shortTradeQuantity20d) === null },
+                { label: "당일 공매도 거래대금", value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
+                { label: <span title="당일 전체 거래대금 중 공매도 거래대금의 비율입니다.">당일 거래대금 비중</span>, value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
+                { label: "직전 40일 평균 거래대금", value: displayWon(shortTradeValue40dAverage), muted: numberValue(shortTradeValue40dAverage) === null },
+                { label: <span title="당일 공매도 거래대금을 직전 40개 관측 거래일 평균과 비교한 KSTOCK 값입니다.">직전 40일 평균 대비</span>, value: displayMultiple(shortTradeValue40dMultiple), muted: numberValue(shortTradeValue40dMultiple) === null },
+                { label: <span title="그날 공매도 체결금액을 체결수량으로 나눈 값이며 남아 있는 공매도 포지션의 평단이 아닙니다.">당일 공매도 평균 체결가</span>, value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
                 { label: "대차잔고 5일 변화", value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
                 { label: "현재 대차잔고", value: displayQuantity(loanBalance), muted: numberValue(loanBalance) === null },
+                { label: <span title="공식 보고 순보유잔고 자료는 아직 연결하지 않았습니다.">공매도 순보유잔고 비중</span>, value: "미수집", muted: true },
+                { label: <span title="KRX 공매도 과열종목 지정 자료는 아직 연결하지 않았습니다.">공매도 과열종목 지정</span>, value: "미수집", muted: true },
                 { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
               ]}
             />
-            <p className="stock-full-chart-footnote">대차잔고는 공매도 대기 물량과 다릅니다. 미관측 값은 0으로 바꾸지 않습니다.</p>
+            <p className="stock-full-chart-footnote">거래량·거래대금은 당일 체결 흐름이며 남아 있는 공매도 잔고가 아닙니다. 대차잔고도 공매도 대기 물량과 같지 않습니다.</p>
           </section>
         </aside>
       </div>

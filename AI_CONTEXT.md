@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-24
+Last updated: 2026-08-31
 
 ## Purpose
 
@@ -162,27 +162,40 @@ Code and explicit user-approved decisions win when a document disagrees.
 
 ## Short-Sale And Lending Contract
 
-- Scoring consumer version: `short-loan-composite-risk-v2`.
-- Short-sale windows: today 50%, trailing 5 sessions 30%, trailing 20 sessions
-  20%.
-- Final mix: short flow 85%, lending-balance change 15%.
-- Lending contributes only when observed short flow confirms pressure.
-- Reported net short balance is excluded until a verified collection path
-  exists.
-- Public research screens expose browser-local window, short-flow/lending,
-  conversion-range, and maximum-deduction candidates. The active deployed
-  profile supplies their starting values; `needs_evidence` keeps the checked-in
-  50/30/20, 85/15, range-scale 1.0, and maximum-deduction 10 fallback.
+- Current calculation/scoring versions are `kiwoom-rest-anomaly-v3` and
+  `short-value-loan-composite-risk-v3`. Readers remain compatible with v1/v2
+  artifacts; those artifacts keep their legacy short-ratio/lending meaning and
+  do not synthesize v3 value evidence.
+- Kiwoom `ka10014` supplies short-sale trade quantity, trade value, and average
+  price. `ka10015` supplies the same-day total trade value denominator. The
+  current short-value ratio is short trade value divided by total trade value.
+- The 5-session and 20-session short ratios are averages of exactly 5 and 20
+  observed trading days. The value-spike input compares today's short trade
+  value with the average of the prior 40 observed days. That 40-day comparison
+  is a KSTOCK internal metric, not an official KRX 40-day ratio.
+- Default short evidence is quantity-ratio flow 70%, current value ratio 15%,
+  and the prior-40-day value spike 15%. The final mix is short evidence 85% and
+  five-session lending-balance change 15%; lending contributes only after
+  observed short evidence confirms pressure.
+- Missing windows or evidence keep their fixed denominator share; weights are
+  not reallocated. The defensive deduction remains capped at 10 points.
+- Reported net short balance and KRX short-sale-overheat designation are
+  uncollected and excluded. Executed short flow and lending balance are not
+  remaining net short positions.
+- Public research screens expose browser-local window, short-evidence,
+  short/loan, conversion-range, and maximum-deduction candidates. The deployed
+  profile supplies reset values, but these research controls never mutate it.
 - These browser controls recompute public comparison and simulation results
   only. They do not alter the approved runtime profile, broker configuration,
   order authority, or live scoring contract.
 - The result is a defensive recommendation/research deduction. It is not a
   direct BUY block, SELL trigger, forecast, or proven alpha source.
-- Public v2 requires one `risk_pressure` row per common-universe code; TOP20
+- Current v3 requires one `risk_pressure` row per common-universe code; TOP20
   arrays are compatibility projections only.
-- The 2026-08-02 production artifact is v2: short-flow coverage 903/946 and
-  lending coverage 946/946 for the observed dynamic membership. Cloudflare
-  deployment `55335620-9f02-437d-a389-95829109cf10` published artifact hash
+- Historical production evidence from 2026-08-02 is v2: short-flow coverage
+  903/946 and lending coverage 946/946 for the observed dynamic membership.
+  Cloudflare deployment `55335620-9f02-437d-a389-95829109cf10` published
+  artifact hash
   `d4161e8208dd4f2ea85f63d927626bcb83e7c918ab817538fcdaab6d6db65917`.
 
 Detailed ownership belongs in:
