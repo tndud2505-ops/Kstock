@@ -16,6 +16,8 @@ export type RsLeadLagTermKey =
   | "historicalRelation"
   | "relationshipStatus"
   | "relationshipMetrics"
+  | "adjustedReturn20"
+  | "adjustedReturn60"
   | "return20Rank"
   | "return60Rank"
   | "relativeVolume"
@@ -27,6 +29,7 @@ export type RsLeadLagTermKey =
   | "meanCar3d"
   | "positiveCarRatio"
   | "eventCount"
+  | "sampleCount"
   | "stability"
   | "spreadZscore"
   | "currentResponse"
@@ -94,6 +97,14 @@ export const RS_LEAD_LAG_TERMS: Record<RsLeadLagTermKey, { label: string; detail
     label: "관계 지표",
     detail: "시차상관, 누적초과수익률(CAR), 이벤트 수와 수익률 격차 등 점수의 원자료를 펼쳐 봅니다.",
   },
+  adjustedReturn20: {
+    label: "20일 업종조정 수익률",
+    detail: "최근 20거래일 동안 종목 일간수익률에서 같은 업종 중앙수익률을 뺀 값을 누적한 비율입니다. 양수면 같은 기간 업종 중앙값보다 강했고, 음수면 약했다는 뜻입니다.",
+  },
+  adjustedReturn60: {
+    label: "60일 업종조정 수익률",
+    detail: "최근 60거래일 동안 종목 일간수익률에서 같은 업종 중앙수익률을 뺀 값을 누적한 비율입니다. 장기 상대흐름을 보며 미래 수익률 예측값은 아닙니다.",
+  },
   return20Rank: {
     label: "20일 업종 대비 수익률 순위",
     detail: "종목 일간수익률에서 같은 업종 중앙수익률을 뺀 값을 20거래일 누적하고, 업종 안에서 0~100 순위점수로 바꾼 값입니다.",
@@ -137,6 +148,10 @@ export const RS_LEAD_LAG_TERMS: Record<RsLeadLagTermKey, { label: string; detail
   eventCount: {
     label: "분석 이벤트 수",
     detail: "선행 종목의 업종 대비 일간수익률이 +2% 이상이고 당일 거래량이 직전 20일 평균의 1.2배 이상이었던 사건 중 3일 후행 자료가 있는 횟수입니다. 관계 확인에는 8회 이상이 필요합니다.",
+  },
+  sampleCount: {
+    label: "분석 표본",
+    detail: "시차상관 계산에 사용한 최근 거래일 수입니다. 이 모델은 최대 120거래일을 사용하고 전체 분석 가능 여부에는 최소 141거래일 이력이 필요합니다.",
   },
   stability: {
     label: "기간별 일관성",

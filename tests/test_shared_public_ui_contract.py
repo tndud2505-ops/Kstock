@@ -1168,6 +1168,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("showEventEvidence && Boolean(", shared_stock_workspace)
         self.assertNotIn("showEventEvidence", public_stock_page)
         self.assertIn("showEventEvidence", operator_stock_page)
+        for page in (public_stock_page, operator_stock_page):
+            self.assertIn("useStockRsLeadLagRole", page)
+            self.assertIn("rsLeadLagSummary={rsRoleSummary}", page)
+        self.assertIn("StockRsLeadLagEvidence", shared_stock_workspace)
 
     def test_public_scanner_uses_numbered_pagination_for_large_result_sets(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

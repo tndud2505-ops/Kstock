@@ -714,6 +714,34 @@ def _verify_rs_lead_lag_surface(
         raise RuntimeError(f"legacy RS UI copy returned: {leaked_copy}")
 
     if analysis is not None and follower_href:
+        role_detail_url = urljoin(base_url.rstrip("/") + "/", follower_href.lstrip("/"))
+        page.goto(role_detail_url, wait_until="domcontentloaded")
+        evidence_section = page.locator(
+            'section[aria-label="업종 상대흐름과 선후행 관계"]'
+        )
+        evidence_section.wait_for(state="visible")
+        evidence_text = evidence_section.inner_text()
+        missing_evidence = [
+            label
+            for label in (
+                "업종 상대흐름",
+                "선후행 관계",
+                "시차상관",
+                "평균 3일 누적초과수익률(CAR)",
+                "CAR 양수 비율",
+                "분석 이벤트 수",
+                "후행 종목 상대거래량",
+                "20일 수익률 격차 Z점수",
+            )
+            if label not in evidence_text
+        ]
+        if missing_evidence:
+            raise RuntimeError(
+                f"stock detail is missing objective lead-lag evidence: {missing_evidence}"
+            )
+        if "상승 확률이나 매수·매도 신호가 아닙니다" not in evidence_text:
+            raise RuntimeError("stock detail lead-lag evidence is missing its interpretation limit")
+
         role_chart_url = urljoin(
             base_url.rstrip("/") + "/",
             f"{follower_href.lstrip('/')}?view=chart",
@@ -724,6 +752,8 @@ def _verify_rs_lead_lag_surface(
         role_text = role_section.inner_text()
         if "후행 점수" not in role_text or "연결 선행 종목" not in role_text or "최대 상관 시차" not in role_text:
             raise RuntimeError("stock full chart is missing its lead-lag follower role summary")
+        if "시차상관" not in role_text or "평균 3일 누적초과수익률(CAR)" not in role_text:
+            raise RuntimeError("stock full chart is missing objective lead-lag metrics")
         if "저장 RS" not in page.locator(".stock-full-chart-view").inner_text():
             raise RuntimeError("stock full chart does not separate stored RS from lead-lag role scores")
 
@@ -753,6 +783,17 @@ def _verify_rs_lead_lag_surface(
     overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
     if overflow:
         raise RuntimeError("RS lead-lag surface creates page-level horizontal overflow at 390px")
+    stock_detail_mobile_overflow = False
+    if analysis is not None and follower_href:
+        page.goto(role_detail_url, wait_until="domcontentloaded")
+        page.locator('section[aria-label="업종 상대흐름과 선후행 관계"]').wait_for(
+            state="visible"
+        )
+        stock_detail_mobile_overflow = bool(
+            page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
+        )
+        if stock_detail_mobile_overflow:
+            raise RuntimeError("stock detail lead-lag evidence overflows at 390px")
     checks["rs_lead_lag_surface"] = {
         "model": analysis["analysis_model_version"] if analysis else "industry_lead_lag_v1",
         "status": analysis["status"] if analysis else "analysis_unavailable",
@@ -768,6 +809,8 @@ def _verify_rs_lead_lag_surface(
         "independent_lower_table": bool(analysis),
         "follower_name_first": bool(analysis),
         "stock_chart_role_summary": bool(analysis),
+        "stock_detail_objective_evidence": bool(analysis),
+        "stock_detail_mobile_overflow": stock_detail_mobile_overflow,
         "term_glossary": bool(analysis),
         "quick_help_count": info_hint_count,
         "settings_score_before": leader_score_before,

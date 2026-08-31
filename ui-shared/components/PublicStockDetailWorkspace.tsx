@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { normalizePublicStockDetail } from "../adapters/publicReadModels";
 import type { PublicStockChart, PublicStockEventItem } from "../types/publicStocks";
+import type { StockRsLeadLagRoleSummary } from "../utils/stockRsLeadLagRole";
 import { labelForEventSignalLevel, toneForEventSignalLevel } from "../utils/eventSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
@@ -11,6 +12,7 @@ import { StatusBadge } from "./StatusBadge";
 import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
 import { StockPriceChart } from "./StockPriceChart";
+import { StockRsLeadLagEvidence } from "./StockRsLeadLagEvidence";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const TRUSTED_FOREIGN_AVG_SOURCES = new Set(["scan_snapshot"]);
@@ -189,6 +191,7 @@ export function PublicStockDetailWorkspace({
   availableWindows = [60, 120, 240],
   showEventEvidence = false,
   publicControls = false,
+  rsLeadLagSummary,
   actions,
 }: {
   code: string;
@@ -200,6 +203,7 @@ export function PublicStockDetailWorkspace({
   availableWindows?: number[];
   showEventEvidence?: boolean;
   publicControls?: boolean;
+  rsLeadLagSummary?: StockRsLeadLagRoleSummary | null;
   actions?: ReactNode;
 }) {
   const detail = normalizePublicStockDetail(detailData);
@@ -429,6 +433,7 @@ export function PublicStockDetailWorkspace({
         ) : (
           <>
             <StockDetailMetricsGrid items={metricItems} />
+            <StockRsLeadLagEvidence summary={rsLeadLagSummary} />
             {publicControls && (calculationRows.length || publicReasons.length) ? (
               <details className="stock-detail-calculation-panel stock-detail-public-evidence">
                 <summary className="stock-detail-calculation-head">

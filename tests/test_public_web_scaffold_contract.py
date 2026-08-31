@@ -309,6 +309,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(
             encoding="utf-8"
         )
+        role_hook = (
+            PUBLIC_WEB / "src" / "hooks" / "useStockRsLeadLagRole.ts"
+        ).read_text(encoding="utf-8")
+        role_evidence = (
+            ROOT / "ui-shared" / "components" / "StockRsLeadLagEvidence.tsx"
+        ).read_text(encoding="utf-8")
 
         self.assertIn('get("view") === "chart"', stock_detail_page)
         self.assertIn("풀차트 분석", stock_detail_page)
@@ -331,14 +337,19 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in (
             "fetchRsLeadLagManifest",
             "fetchRsLeadLagIndustry",
+            "useStockRsLeadLagRole",
+            "enabled: Boolean(code)",
+            "stockScannedAt",
+        ):
+            self.assertIn(token, stock_detail_page)
+        for token in (
             "RS_LEAD_LAG_SETTINGS_EVENT",
             "window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT",
             "selectStockRsLeadLagRoleCandidate",
             "buildStockRsLeadLagRoleSummary",
             "isStockRsLeadLagSourceCompatible",
-            "stockScannedAt",
         ):
-            self.assertIn(token, stock_detail_page)
+            self.assertIn(token, role_hook)
         for token in (
             "저장 RS",
             "선후행주",
@@ -352,13 +363,24 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, lead_lag_terms)
         self.assertNotIn('label: "리더 추종"', full_chart)
         role_helper = (
-            PUBLIC_WEB / "src" / "pages" / "public" / "stockRsLeadLagRole.ts"
+            ROOT / "ui-shared" / "utils" / "stockRsLeadLagRole.ts"
         ).read_text(encoding="utf-8")
         self.assertIn("validateRsLeadLagCompatibility(manifest, [detail])", role_helper)
         self.assertIn('detail.status !== "ready"', role_helper)
         self.assertIn("manifest.source_snapshot_scanned_at === stockScannedAt", role_helper)
         for legacy_field in ("rs_gap", "similarity", "is_laggard_candidate"):
             self.assertNotIn(legacy_field, role_helper)
+        for token in (
+            "업종 상대흐름",
+            "선후행 관계",
+            "RS_LEAD_LAG_TERMS.adjustedReturn20",
+            "RS_LEAD_LAG_TERMS.adjustedReturn60",
+            "후행 종목 상대거래량",
+            "상승 확률이나 매수·매도 신호가 아닙니다",
+        ):
+            self.assertIn(token, role_evidence)
+        for token in ("20일 업종조정 수익률", "60일 업종조정 수익률"):
+            self.assertIn(token, lead_lag_terms)
         for forbidden in ("실시간", "분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)
