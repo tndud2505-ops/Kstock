@@ -1,6 +1,7 @@
 import {
   computeRsFollowerScore,
   computeRsLeaderScore,
+  computeStrongestRoleBonus,
   validateRsLeadLagCompatibility,
 } from "@shared/lib/rsLeadLag";
 import type {
@@ -21,6 +22,8 @@ export type StockRsLeadLagRoleSummary = {
   connectedLeaderName: string | null;
   optimalLag: number | null;
   status: RsLeadLagPairStatus | null;
+  roleBonus: number;
+  bonusRole: "leader" | "follower" | null;
 };
 
 export function isStockRsLeadLagSourceCompatible(
@@ -116,6 +119,13 @@ export function buildStockRsLeadLagRoleSummary({
   const leaderScore = leader ? finite(computeRsLeaderScore(leader, settings).leaderScore) : null;
   const followerScore = pair ? finite(computeRsFollowerScore(pair, settings).followerScore) : null;
   if (!leader && !pair) return null;
+  const roleBonus = computeStrongestRoleBonus({
+    leaderScore,
+    followerScore,
+    followerStatus: pair?.status,
+    relationConfirmed: pair?.relation_confirmed,
+    settings,
+  });
 
   return {
     leaderScore,
@@ -123,5 +133,7 @@ export function buildStockRsLeadLagRoleSummary({
     connectedLeaderName: pair?.leader_name ?? null,
     optimalLag: finite(pair?.optimal_lag),
     status: pair?.status ?? null,
+    roleBonus: roleBonus.bonus,
+    bonusRole: roleBonus.role,
   };
 }

@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-31
+Last updated: 2026-09-01
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-01](2026-09-01.md): Replaced ambiguous public lead/lag labels such
+  as `current RS` with explicit KSTOCK score labels, retained standard raw
+  terms such as lagged correlation, CAR, relative volume, and Z-score, added
+  reusable help for each table/settings/chart term, and made browser score
+  settings recalculate immediately. Stored scores, autotrade, orders, and risk
+  behavior remain unchanged.
 
 - [2026-08-31](2026-08-31.md): Replaced the public RS route with the
   read-only `industry_lead_lag_v1` leader/follower analysis, integrated the RS

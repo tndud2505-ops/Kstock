@@ -49,7 +49,7 @@ export function RsLeaderboardPage() {
     <div className="page-grid">
       <PageMeta
         title="선후행주 분석 | K Stock"
-        description="업종 안에서 실제 시차상관과 후행 CAR가 반복된 선행주와 후행 관계를 비교합니다."
+        description="업종 안에서 시차상관과 3일 누적초과수익률(CAR)이 반복된 선행 종목과 후행 후보를 비교합니다."
       />
       <h1 className="rs-mobile-page-title">선후행주 분석</h1>
       <RsLeadLagWorkspace

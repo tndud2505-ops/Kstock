@@ -1631,9 +1631,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'title="기존 후발연동 점수"',
-            'title="선후행주 점수"',
-            'title="세부 기준"',
+            'title="구형 비교점수(호환용)"',
+            'title="선행·후행 점수"',
+            'title="구성 지표 비중"',
             'title="공매도·대차 감점"',
             'label="당일 공매도"',
             'label="최근 5거래일 공매도"',

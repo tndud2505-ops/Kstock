@@ -36,6 +36,65 @@
   min-width: 0;
 }
 
+.rs-lead-lag-glossary {
+  margin: -0.25rem 0 0.8rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.rs-lead-lag-glossary > summary {
+  width: fit-content;
+  padding: 0.55rem 0;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rs-lead-lag-glossary-body {
+  max-height: 24rem;
+  overflow: auto;
+  padding-bottom: 0.8rem;
+}
+
+.rs-lead-lag-glossary-body h3 {
+  margin: 0.9rem 0 0.35rem;
+  color: var(--text);
+  font-size: 0.82rem;
+}
+
+.rs-lead-lag-glossary-body dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+}
+
+.rs-lead-lag-glossary-body dl > div {
+  display: grid;
+  grid-template-columns: minmax(9rem, 0.34fr) 1fr;
+  gap: 0.65rem;
+  padding: 0.45rem 0.65rem 0.45rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.rs-lead-lag-glossary-body dt {
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.rs-lead-lag-glossary-body dd {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.rs-lead-lag-inline-help {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.16em;
+}
+
 .rs-lead-lag-settings {
   flex: 1 1 100%;
   border-top: 1px solid var(--line);
@@ -130,11 +189,11 @@
 }
 
 .rs-lead-lag-leader-table {
-  min-width: 48rem;
+  min-width: 56rem;
 }
 
 .rs-lead-lag-follower-table {
-  min-width: 62rem;
+  min-width: 72rem;
 }
 
 .rs-lead-lag-table th,
@@ -372,6 +431,15 @@
 }
 
 @media (max-width: 720px) {
+  .rs-lead-lag-glossary-body dl {
+    grid-template-columns: 1fr;
+  }
+
+  .rs-lead-lag-glossary-body dl > div {
+    grid-template-columns: 1fr;
+    gap: 0.18rem;
+  }
+
   .rs-lead-lag-toolbar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -525,7 +593,8 @@
 
   .rs-lead-lag-mobile-leader-scores {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem 0;
     min-width: 0;
   }
 
@@ -589,7 +658,7 @@
 
   .rs-lead-lag-mobile-follower > dl {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0;
     margin: 0.45rem 0 0;
     border-top: 1px solid var(--line);

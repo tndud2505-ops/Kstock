@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   buildRsLeadLagIndustryView,
   computeRsLeaderScore,
+  computeStrongestRoleBonus,
   rsLeadLagStatusLabel,
   validateRsLeadLagCompatibility,
   type RsLeadLagFollowerView,
@@ -23,73 +24,143 @@ import {
   type RsLeadLagSettings,
 } from "../utils/rsLeadLagSettings";
 import { formatNumber } from "../utils/formatters";
+import {
+  RS_LEAD_LAG_STATUS_HELP,
+  RS_LEAD_LAG_STATUS_LABELS,
+  RS_LEAD_LAG_TERMS,
+  type RsLeadLagTermKey,
+} from "../utils/rsLeadLagTerms";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
+import { PublicInfoHint } from "./PublicInfoHint";
 
 type WeightGroupKey = Exclude<keyof RsLeadLagSettings, "panelOpen" | "leaderBonusCap" | "followerBonusCap">;
 
 const WEIGHT_GROUPS: Array<{
   key: WeightGroupKey;
-  label: string;
-  items: Array<{ key: string; label: string }>;
+  term: RsLeadLagTermKey;
+  items: Array<{ key: string; term: RsLeadLagTermKey }>;
 }> = [
   {
     key: "currentStrengthWeights",
-    label: "현재 RS",
+    term: "currentStrength",
     items: [
-      { key: "return20Rank", label: "20일 수익률" },
-      { key: "return60Rank", label: "60일 수익률" },
-      { key: "volumeConfirmation", label: "상대거래량" },
+      { key: "return20Rank", term: "return20Rank" },
+      { key: "return60Rank", term: "return60Rank" },
+      { key: "volumeConfirmation", term: "relativeVolume" },
     ],
   },
   {
     key: "historicalLeadWeights",
-    label: "과거 선행력",
+    term: "historicalLead",
     items: [
-      { key: "relationshipCoverage", label: "관계 종목 비율" },
-      { key: "lagCorrelation", label: "시차상관" },
-      { key: "directionAsymmetry", label: "방향 비대칭" },
-      { key: "meanCar3d", label: "평균 3일 CAR" },
-      { key: "stability", label: "관계 안정성" },
+      { key: "relationshipCoverage", term: "relationshipCoverage" },
+      { key: "lagCorrelation", term: "lagCorrelation" },
+      { key: "directionAsymmetry", term: "directionAsymmetry" },
+      { key: "meanCar3d", term: "meanCar3d" },
+      { key: "stability", term: "stability" },
     ],
   },
   {
     key: "leaderMixWeights",
-    label: "선행주 종합",
+    term: "leaderScore",
     items: [
-      { key: "currentStrength", label: "현재 RS" },
-      { key: "historicalLead", label: "과거 선행력" },
+      { key: "currentStrength", term: "currentStrength" },
+      { key: "historicalLead", term: "historicalLead" },
     ],
   },
   {
     key: "historicalRelationWeights",
-    label: "과거 후행 관계",
+    term: "historicalRelation",
     items: [
-      { key: "lagCorrelation", label: "시차상관" },
-      { key: "directionAsymmetry", label: "방향 비대칭" },
-      { key: "meanCar3d", label: "평균 3일 CAR" },
-      { key: "positiveCarRatio", label: "CAR 양수 비율" },
-      { key: "stability", label: "관계 안정성" },
+      { key: "lagCorrelation", term: "lagCorrelation" },
+      { key: "directionAsymmetry", term: "directionAsymmetry" },
+      { key: "meanCar3d", term: "meanCar3d" },
+      { key: "positiveCarRatio", term: "positiveCarRatio" },
+      { key: "stability", term: "stability" },
     ],
   },
   {
     key: "currentResponseWeights",
-    label: "현재 후행 반응",
+    term: "currentResponse",
     items: [
-      { key: "positiveSpreadOpportunity", label: "스프레드 기회" },
-      { key: "volumeConfirmation", label: "상대거래량" },
-      { key: "shortResponseTurn", label: "단기 반응 전환" },
+      { key: "positiveSpreadOpportunity", term: "spreadZscore" },
+      { key: "volumeConfirmation", term: "relativeVolume" },
+      { key: "shortResponseTurn", term: "shortResponseTurn" },
     ],
   },
   {
     key: "followerMixWeights",
-    label: "후행주 기회",
+    term: "followerScore",
     items: [
-      { key: "historicalRelation", label: "과거 후행 관계" },
-      { key: "currentResponse", label: "현재 후행 반응" },
+      { key: "historicalRelation", term: "historicalRelation" },
+      { key: "currentResponse", term: "currentResponse" },
     ],
   },
 ];
+
+function RsTermHint({ term, children, focusable = true }: { term: RsLeadLagTermKey; children?: string; focusable?: boolean }) {
+  const content = RS_LEAD_LAG_TERMS[term];
+  return (
+    <PublicInfoHint label={content.label} detail={content.detail} focusable={focusable}>
+      <span>{children ?? content.label}</span>
+    </PublicInfoHint>
+  );
+}
+
+function RepeatedTermLabel({ term }: { term: RsLeadLagTermKey }) {
+  const content = RS_LEAD_LAG_TERMS[term];
+  return <span className="rs-lead-lag-inline-help" title={content.detail}>{content.label}</span>;
+}
+
+function StatusHint({ status }: { status: RsLeadLagFollowerView["status"] }) {
+  const label = rsLeadLagStatusLabel(status);
+  return (
+    <span
+      className={`rs-lead-lag-state is-${status}`}
+      title={RS_LEAD_LAG_STATUS_HELP[status]}
+      aria-label={`${label}: ${RS_LEAD_LAG_STATUS_HELP[status]}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+const STATUS_GLOSSARY_ORDER: RsLeadLagFollowerView["status"][] = [
+  "insufficient_sample",
+  "relationship_unconfirmed",
+  "relationship_departed",
+  "waiting",
+  "reaction_start",
+  "caught_up",
+];
+
+function LeadLagGlossary() {
+  return (
+    <details className="rs-lead-lag-glossary">
+      <summary>용어 도움말</summary>
+      <div className="rs-lead-lag-glossary-body">
+        <dl>
+          {(Object.entries(RS_LEAD_LAG_TERMS) as Array<[RsLeadLagTermKey, { label: string; detail: string }]>).map(([key, content]) => (
+            <div key={key}>
+              <dt>{content.label}</dt>
+              <dd>{content.detail}</dd>
+            </div>
+          ))}
+        </dl>
+        <h3>관계 상태</h3>
+        <dl>
+          {STATUS_GLOSSARY_ORDER.map((status) => (
+            <div key={status}>
+              <dt>{RS_LEAD_LAG_STATUS_LABELS[status]}</dt>
+              <dd>{RS_LEAD_LAG_STATUS_HELP[status]}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </details>
+  );
+}
 
 function searchKey(value: string) {
   return value.trim().toLocaleLowerCase("ko").replace(/\s+/g, "");
@@ -109,6 +180,26 @@ function percentLabel(value: number | null | undefined) {
   return `${formatNumber(normalized, 0)}%`;
 }
 
+function bonusLabel(value: number) {
+  return value > 0 ? `+${formatNumber(value, 1)}점` : "0.0점";
+}
+
+function leaderBonus(leader: RsLeadLagLeaderView, settings: RsLeadLagSettings) {
+  return computeStrongestRoleBonus({
+    leaderScore: leader.displayScores.leaderScore,
+    settings,
+  }).bonus;
+}
+
+function followerBonus(follower: RsLeadLagFollowerView, settings: RsLeadLagSettings) {
+  return computeStrongestRoleBonus({
+    followerScore: follower.followerScore,
+    followerStatus: follower.status,
+    relationConfirmed: follower.primaryPair?.relation_confirmed,
+    settings,
+  }).bonus;
+}
+
 function summaryLeaders(industry: RsLeadLagIndustrySummary, settings: RsLeadLagSettings): RsLeadLagLeaderView[] {
   return industry.leaders
     .filter((leader) => leader.is_valid)
@@ -124,11 +215,13 @@ function LeaderSelector({
   industryLabel,
   leaders,
   selectedLeaderCode,
+  settings,
   onSelect,
 }: {
   industryLabel: string;
   leaders: RsLeadLagLeaderView[];
   selectedLeaderCode: string | null;
+  settings: RsLeadLagSettings;
   onSelect: (leaderCode: string) => void;
 }) {
   return (
@@ -140,23 +233,24 @@ function LeaderSelector({
       <header className="rs-lead-lag-section-header">
         <div>
           <small>{`${industryLabel} · 선후행주 분석`}</small>
-          <h2 id="rs-lead-lag-leader-selector-title">선행주 선택</h2>
+          <h2 id="rs-lead-lag-leader-selector-title">선행 종목 선택</h2>
         </div>
         <span>{`${leaders.length}종목`}</span>
       </header>
 
-      {!leaders.length ? <p className="rs-lead-lag-detail-status">선행주 표본이 없습니다.</p> : null}
+      {!leaders.length ? <p className="rs-lead-lag-detail-status">선행 관계가 확인된 종목이 없습니다.</p> : null}
       {leaders.length ? (
         <>
           <div className="rs-lead-lag-leader-table-shell">
             <table className="rs-lead-lag-leader-table">
               <thead>
                 <tr>
-                  <th>선행주</th>
-                  <th>선행주 종합</th>
-                  <th>현재 RS</th>
-                  <th>과거 선행력</th>
-                  <th>확인 후행주</th>
+                  <th><RsTermHint term="leader" /></th>
+                  <th><RsTermHint term="leaderScore" /></th>
+                  <th><RsTermHint term="currentStrength" /></th>
+                  <th><RsTermHint term="historicalLead" /></th>
+                  <th><RsTermHint term="confirmedFollowerCount" /></th>
+                  <th><RsTermHint term="roleBonus" /></th>
                 </tr>
               </thead>
               <tbody>
@@ -180,6 +274,7 @@ function LeaderSelector({
                       <td>{scoreLabel(leader.displayScores.currentStrengthScore)}</td>
                       <td>{scoreLabel(leader.displayScores.historicalLeadScore)}</td>
                       <td>{leader.confirmed_follower_count}</td>
+                      <td>{bonusLabel(leaderBonus(leader, settings))}</td>
                     </tr>
                   );
                 })}
@@ -204,9 +299,10 @@ function LeaderSelector({
                     <small>{leader.code}</small>
                   </span>
                   <span className="rs-lead-lag-mobile-leader-scores">
-                    <span><small>종합</small><strong>{scoreLabel(leader.displayScores.leaderScore)}</strong></span>
-                    <span><small>현재 RS</small><strong>{scoreLabel(leader.displayScores.currentStrengthScore)}</strong></span>
-                    <span><small>과거 선행력</small><strong>{scoreLabel(leader.displayScores.historicalLeadScore)}</strong></span>
+                    <span><small><RepeatedTermLabel term="leaderScore" /></small><strong>{scoreLabel(leader.displayScores.leaderScore)}</strong></span>
+                    <span><small><RepeatedTermLabel term="currentStrength" /></small><strong>{scoreLabel(leader.displayScores.currentStrengthScore)}</strong></span>
+                    <span><small><RepeatedTermLabel term="historicalLead" /></small><strong>{scoreLabel(leader.displayScores.historicalLeadScore)}</strong></span>
+                    <span><small><RepeatedTermLabel term="roleBonus" /></small><strong>{bonusLabel(leaderBonus(leader, settings))}</strong></span>
                   </span>
                 </button>
               );
@@ -223,16 +319,18 @@ function FollowerRawDetail({ follower }: { follower: RsLeadLagFollowerView }) {
   if (!pair) return null;
   return (
     <details className="rs-lead-lag-raw">
-      <summary>원자료</summary>
+      <summary><RepeatedTermLabel term="relationshipMetrics" /></summary>
       <dl>
-        <div><dt>시차상관</dt><dd>{metricLabel(pair.lag_correlation)}</dd></div>
-        <div><dt>역방향 상관</dt><dd>{metricLabel(pair.reverse_lag_correlation)}</dd></div>
-        <div><dt>동시 상관</dt><dd>{metricLabel(pair.same_day_correlation)}</dd></div>
-        <div><dt>방향 비대칭</dt><dd>{metricLabel(pair.direction_asymmetry)}</dd></div>
-        <div><dt>평균 3일 CAR</dt><dd>{`${metricLabel(pair.mean_car_3d)}%`}</dd></div>
-        <div><dt>CAR 양수 비율</dt><dd>{percentLabel(pair.positive_car_ratio)}</dd></div>
-        <div><dt>유효 이벤트</dt><dd>{pair.valid_event_count}</dd></div>
-        <div><dt>스프레드 Z</dt><dd>{metricLabel(pair.spread_zscore)}</dd></div>
+        <div><dt><RepeatedTermLabel term="lagCorrelation" /></dt><dd>{metricLabel(pair.lag_correlation)}</dd></div>
+        <div><dt><RepeatedTermLabel term="reverseLagCorrelation" /></dt><dd>{metricLabel(pair.reverse_lag_correlation)}</dd></div>
+        <div><dt><RepeatedTermLabel term="sameDayCorrelation" /></dt><dd>{metricLabel(pair.same_day_correlation)}</dd></div>
+        <div><dt><RepeatedTermLabel term="directionAsymmetry" /></dt><dd>{metricLabel(pair.direction_asymmetry)}</dd></div>
+        <div><dt><RepeatedTermLabel term="meanCar3d" /></dt><dd>{`${metricLabel(pair.mean_car_3d)}%`}</dd></div>
+        <div><dt><RepeatedTermLabel term="positiveCarRatio" /></dt><dd>{percentLabel(pair.positive_car_ratio)}</dd></div>
+        <div><dt><RepeatedTermLabel term="eventCount" /></dt><dd>{pair.valid_event_count}</dd></div>
+        <div><dt><RepeatedTermLabel term="spreadZscore" /></dt><dd>{metricLabel(pair.spread_zscore)}</dd></div>
+        <div><dt><RepeatedTermLabel term="relativeVolume" /></dt><dd>{pair.follower_volume_ratio_5_20 == null ? "—" : `${metricLabel(pair.follower_volume_ratio_5_20)}배`}</dd></div>
+        <div><dt><RepeatedTermLabel term="stability" /></dt><dd>{scoreLabel(pair.stability_score)}</dd></div>
       </dl>
     </details>
   );
@@ -247,8 +345,8 @@ function AlternativeRelations({ follower }: { follower: RsLeadLagFollowerView })
         {follower.alternativePairs.map((pair) => (
           <li key={`${pair.leader_code}-${pair.follower_code}`}>
             <strong>{pair.leader_name}</strong>
-            <span>{`점수 ${scoreLabel(pair.displayScores.followerScore)}`}</span>
-            <span>{rsLeadLagStatusLabel(pair.status)}</span>
+            <span>{`후행 점수 ${scoreLabel(pair.displayScores.followerScore)}`}</span>
+            <StatusHint status={pair.status} />
           </li>
         ))}
       </ul>
@@ -312,8 +410,8 @@ function SelectedLeaderFollowers({
     <section id="rs-lead-lag-selected-followers" className="rs-lead-lag-selected-followers" aria-labelledby="rs-lead-lag-selected-title">
       <header className="rs-lead-lag-selected-header">
         <div>
-          <small aria-live="polite">{`${industryLabel} · 선행주 ${selectedLeader.name}`}</small>
-          <h2 id="rs-lead-lag-selected-title">후행주 분석</h2>
+          <small aria-live="polite">{`${industryLabel} · 선행 종목 ${selectedLeader.name}`}</small>
+          <h2 id="rs-lead-lag-selected-title">후행 후보 분석</h2>
         </div>
         {view ? <span>{`관계 확인 ${confirmedCount}/${view.followers.length}종목`}</span> : null}
       </header>
@@ -326,12 +424,13 @@ function SelectedLeaderFollowers({
             <table className="rs-lead-lag-follower-table">
               <thead>
                 <tr>
-                  <th>후행주</th>
-                  <th>후행주 기회</th>
-                  <th>최적 시차</th>
-                  <th>과거 관계</th>
-                  <th>현재 상태</th>
-                  <th>상세</th>
+                  <th><RsTermHint term="follower" /></th>
+                  <th><RsTermHint term="followerScore" /></th>
+                  <th><RsTermHint term="optimalLag" /></th>
+                  <th><RsTermHint term="historicalRelation" /></th>
+                  <th><RsTermHint term="relationshipStatus" /></th>
+                  <th><RsTermHint term="roleBonus" /></th>
+                  <th><RsTermHint term="relationshipMetrics" /></th>
                 </tr>
               </thead>
               <tbody>
@@ -341,7 +440,8 @@ function SelectedLeaderFollowers({
                     <td>{scoreLabel(follower.followerScore)}</td>
                     <td>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</td>
                     <td>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</td>
-                    <td><span className={`rs-lead-lag-state is-${follower.status}`}>{rsLeadLagStatusLabel(follower.status)}</span></td>
+                    <td><StatusHint status={follower.status} /></td>
+                    <td>{bonusLabel(followerBonus(follower, settings))}</td>
                     <td>
                       <AlternativeRelations follower={follower} />
                       <FollowerRawDetail follower={follower} />
@@ -356,12 +456,13 @@ function SelectedLeaderFollowers({
               <article key={follower.code} className="rs-lead-lag-mobile-follower">
                 <div>
                   <FollowerIdentity follower={follower} detailHrefBuilder={detailHrefBuilder} />
-                  <span className={`rs-lead-lag-state is-${follower.status}`}>{rsLeadLagStatusLabel(follower.status)}</span>
+                  <StatusHint status={follower.status} />
                 </div>
                 <dl>
-                  <div><dt>기회</dt><dd>{scoreLabel(follower.followerScore)}</dd></div>
-                  <div><dt>시차</dt><dd>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</dd></div>
-                  <div><dt>과거 관계</dt><dd>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</dd></div>
+                  <div><dt><RepeatedTermLabel term="followerScore" /></dt><dd>{scoreLabel(follower.followerScore)}</dd></div>
+                  <div><dt><RepeatedTermLabel term="optimalLag" /></dt><dd>{follower.primaryPair?.optimal_lag ? `${follower.primaryPair.optimal_lag}일` : "—"}</dd></div>
+                  <div><dt><RepeatedTermLabel term="historicalRelation" /></dt><dd>{scoreLabel(follower.primaryPair?.displayScores.historicalRelationScore)}</dd></div>
+                  <div><dt><RepeatedTermLabel term="roleBonus" /></dt><dd>{bonusLabel(followerBonus(follower, settings))}</dd></div>
                 </dl>
                 <AlternativeRelations follower={follower} />
                 <FollowerRawDetail follower={follower} />
@@ -401,10 +502,10 @@ function WeightSettings({
       <div className="rs-lead-lag-settings-body">
         {WEIGHT_GROUPS.map((group) => (
           <fieldset key={group.key}>
-            <legend>{group.label}</legend>
+            <legend><RsTermHint term={group.term} /></legend>
             {group.items.map((item) => (
               <label key={item.key}>
-                <span>{item.label}</span>
+                <RsTermHint term={item.term} />
                 <input
                   type="number"
                   min="0"
@@ -419,14 +520,14 @@ function WeightSettings({
           </fieldset>
         ))}
         <fieldset>
-          <legend>추천 가산 한도</legend>
+          <legend><RsTermHint term="roleBonus">사용자 추천점수 가산</RsTermHint></legend>
           <label>
-            <span>선행주</span>
+            <RsTermHint term="roleBonus">선행 가산 한도</RsTermHint>
             <input type="number" min="0" max="5" step="0.5" value={settings.leaderBonusCap} onChange={(event) => onChange(normalizeRsLeadLagSettings({ ...settings, leaderBonusCap: Number(event.target.value) }))} />
             <span>점</span>
           </label>
           <label>
-            <span>후행주</span>
+            <RsTermHint term="roleBonus">후행 가산 한도</RsTermHint>
             <input type="number" min="0" max="5" step="0.5" value={settings.followerBonusCap} onChange={(event) => onChange(normalizeRsLeadLagSettings({ ...settings, followerBonusCap: Number(event.target.value) }))} />
             <span>점</span>
           </label>
@@ -573,13 +674,14 @@ export function RsLeadLagWorkspace({
       <div className="rs-lead-lag-toolbar">
         <label>
           <span>검색</span>
-          <input type="search" value={search} placeholder="업종 또는 선행주" onChange={(event) => setSearch(event.target.value)} />
+          <input type="search" value={search} placeholder="업종 또는 선행 종목" onChange={(event) => setSearch(event.target.value)} />
         </label>
         <span>{`기준일 ${manifest.as_of_date}`}</span>
         <span>{`업종 ${industries.length}개`}</span>
         <span>{`분류 ${manifest.analysis_universe_count}/${manifest.universe_count}종목`}</span>
         {showSettings ? <WeightSettings settings={settings} defaults={wireDefaults} onChange={commitSettings} /> : null}
       </div>
+      <LeadLagGlossary />
 
       {!industries.length ? <p className="rs-lead-lag-status">검색 결과가 없습니다.</p> : null}
 
@@ -587,11 +689,11 @@ export function RsLeadLagWorkspace({
         <table className="rs-lead-lag-table">
           <thead>
             <tr>
-              <th>업종</th>
-              <th>구성종목</th>
-              <th>분석 가능</th>
-              <th>검증 선행주</th>
-              <th>확인 후행주</th>
+              <th><RsTermHint term="industry" /></th>
+              <th><RsTermHint term="memberCount" /></th>
+              <th><RsTermHint term="eligibleCount" /></th>
+              <th><RsTermHint term="leaderCount" /></th>
+              <th><RsTermHint term="confirmedFollowerCount" /></th>
             </tr>
           </thead>
           <tbody>
@@ -634,7 +736,7 @@ export function RsLeadLagWorkspace({
               onClick={() => selectIndustry(industry.industry_key, leaders)}
             >
               <span><strong>{industry.industry_label}</strong><small>{`구성 ${industry.member_count} · 분석 가능 ${industry.eligible_member_count}`}</small></span>
-              <small>{`검증 선행주 ${leaders.length} · 확인 후행주 ${industry.confirmed_follower_count}`}</small>
+              <small>{`선행 종목 ${leaders.length} · 후행 관계 ${industry.confirmed_follower_count}`}</small>
             </button>
           );
         })}
@@ -645,6 +747,7 @@ export function RsLeadLagWorkspace({
           industryLabel={selectedIndustry.industry.industry_label}
           leaders={selectedIndustry.leaders}
           selectedLeaderCode={selectedLeaderCode}
+          settings={settings}
           onSelect={(leaderCode) => selectLeader(selectedIndustry.industry.industry_key, leaderCode)}
         />
       ) : null}

@@ -590,8 +590,8 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     group_titles = [
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
-        'title="기존 후발연동 점수"',
-        'title="선후행주 점수"',
+        'title="구형 비교점수(호환용)"',
+        'title="선행·후행 점수"',
         'title="공매도·대차 감점"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
@@ -603,10 +603,10 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
 
     for token in (
         "PublicInfoHint",
-        "선후행주 분석과 별도입니다.",
-        '<ParameterGroup title="세부 기준"',
+        "표준 상대강도(RS)가 아니며 선후행주 분석과도 별도입니다.",
+        '<ParameterGroup title="구성 지표 비중"',
         "RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS",
-        "화면 점수와 공개 추천 가산만 바뀝니다.",
+        "선행·후행 점수는 즉시 재계산됩니다.",
         "공매도·대차 관측값이 없으면 감점하지 않습니다.",
         "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",

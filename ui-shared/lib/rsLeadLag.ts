@@ -7,6 +7,7 @@ import type {
   RsLeadLagPairStatus,
 } from "../types/rsLeadLag";
 import { RS_LEAD_LAG_MODEL_VERSION } from "../types/rsLeadLag";
+import { RS_LEAD_LAG_STATUS_LABELS } from "../utils/rsLeadLagTerms";
 import type { RsLeadLagSettings } from "../utils/rsLeadLagSettings";
 
 const BONUS_FOLLOWER_STATUSES = new Set<RsLeadLagPairStatus>(["waiting", "reaction_start"]);
@@ -198,14 +199,7 @@ export function addRsLeadLagRoleBonus(baseUserScore: number | null | undefined, 
 }
 
 export function rsLeadLagStatusLabel(status: RsLeadLagPairStatus) {
-  return ({
-    insufficient_sample: "표본 부족",
-    relationship_unconfirmed: "관계 미확인",
-    relationship_departed: "관계 이탈",
-    waiting: "후행 대기",
-    reaction_start: "반응 시작",
-    caught_up: "추종 반영",
-  } satisfies Record<RsLeadLagPairStatus, string>)[status];
+  return RS_LEAD_LAG_STATUS_LABELS[status];
 }
 
 export function validateRsLeadLagCompatibility(
