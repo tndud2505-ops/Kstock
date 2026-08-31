@@ -314,6 +314,11 @@ say so and offer a safer version.
 `장기 추천`, `단기 추천`, `추천 전략`, `시뮬레이션`, `리플레이`,
 `postmarket`, and trading review requests must route through the
 `kiwom-trading-review-agent` workflow when the local skill exists.
+When the review contains market terms, scores, filters, numeric criteria, or
+methodology, load the project-local `kiwom-market-language-reviewer` first. It
+verifies current authoritative usage against the exact code calculation and
+translates the result into user language; common usage alone is not evidence of
+predictive value.
 
 This workflow reviews:
 

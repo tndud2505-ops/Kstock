@@ -615,6 +615,8 @@ Trigger phrases:
 
 Read first:
 
+- project-local `kiwom-market-language-reviewer` skill for every review of
+  user-visible market terms, scores, filters, numeric criteria, or methodology
 - project-local `kiwom-trading-review-agent` skill when present
 - `docs/process/autonomous-review-agent-protocol.md`
 - `docs/strategy_memory/strategy-catalog.md`
@@ -623,6 +625,10 @@ Read first:
 - `docs/strategy_memory/agent_state.json`
 - `docs/research/source-registry.md` for long-term, news, disclosure, or
   official evidence claims
+
+The market-language reviewer must verify actual code meaning and current
+authoritative usage before classifying a term as official/common, site-internal,
+or misleading. It also owns the short user explanation and tooltip suggestion.
 
 Useful review tools:
 

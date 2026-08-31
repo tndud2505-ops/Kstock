@@ -90,13 +90,15 @@ Common trigger phrases include:
 
 For these requests:
 
-1. Load the project-local `kiwom-project-operator` skill when available.
-2. If that skill is absent, follow the same UI-review workflow directly.
-3. Route into `ui-workflow-orchestrator`.
-4. Prefer Browser-based rendered inspection over code reading alone.
-5. If the request asks for multiple scenarios, multiple reviewer roles, or
+1. Load the project-local `kiwom-market-language-reviewer` skill whenever the
+   UI contains market terms, scores, filters, or numeric criteria.
+2. Load the project-local `kiwom-project-operator` skill when available.
+3. If that skill is absent, follow the same UI-review workflow directly.
+4. Route into `ui-workflow-orchestrator`.
+5. Prefer Browser-based rendered inspection over code reading alone.
+6. If the request asks for multiple scenarios, multiple reviewer roles, or
    broad UX critique, also load `superpowers-aggressive-operator`.
-6. Review the UI for:
+7. Review the UI for:
    - real operator usability
    - button necessity
    - information grouping distance
@@ -127,19 +129,21 @@ forced trading-review workflow.
 
 For these requests:
 
-1. Load the project-local `kiwom-trading-review-agent` skill when available.
-2. If that skill is absent, follow the trading-review protocol directly.
-3. Read `docs/process/autonomous-review-agent-protocol.md`,
+1. Load the project-local `kiwom-market-language-reviewer` skill for market
+   terminology, calculation meaning, current source evidence, and user wording.
+2. Load the project-local `kiwom-trading-review-agent` skill when available.
+3. If that skill is absent, follow the trading-review protocol directly.
+4. Read `docs/process/autonomous-review-agent-protocol.md`,
    `docs/strategy_memory/strategy-catalog.md`, and
    `docs/strategy_memory/agent_state.json` before inspecting runtime evidence.
-4. Review with at least:
+5. Review with at least:
    - `strategy-edge-critic`
    - `recommendation-quality-reviewer`
    - `execution-safety-reviewer`
    - `qa-evidence-reviewer`
-5. Add `research-source-reviewer` for long-term, news, disclosure, or official
+6. Add `research-source-reviewer` for long-term, news, disclosure, or official
    evidence claims.
-6. Separate confirmed runtime/code facts from inference and do not turn review
+7. Separate confirmed runtime/code facts from inference and do not turn review
    findings into live behavior without explicit approval.
 
 ## Required Reading By Task

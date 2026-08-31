@@ -1,0 +1,4 @@
+interface:
+  display_name: "KIWOM 시장용어 검토"
+  short_description: "주식시장 용어와 KSTOCK 계산·사용자 설명을 검증"
+  default_prompt: "Use $kiwom-market-language-reviewer to verify these KSTOCK terms and numeric rules against current authoritative sources and actual code, then explain them from the user's perspective."

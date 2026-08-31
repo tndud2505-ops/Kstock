@@ -15,13 +15,15 @@ inference, stale evidence, and unverified strategy ideas.
 
 Read these before inspecting evidence or code:
 
-1. `AGENTS.md`
-2. `AI_CONTEXT.md`
-3. `docs/project-map.md`
-4. `docs/process/operating-system.md`
-5. `docs/process/autonomous-review-agent-protocol.md`
-6. `docs/strategy_memory/strategy-catalog.md`
-7. `docs/strategy_memory/agent_state.json`
+1. Load the project-local `kiwom-market-language-reviewer` skill once when the
+   review contains user-visible market terms, scores, filters, or numeric rules.
+2. `AGENTS.md`
+3. `AI_CONTEXT.md`
+4. `docs/project-map.md`
+5. `docs/process/operating-system.md`
+6. `docs/process/autonomous-review-agent-protocol.md`
+7. `docs/strategy_memory/strategy-catalog.md`
+8. `docs/strategy_memory/agent_state.json`
 
 Also read:
 
@@ -44,6 +46,9 @@ Use at least these lenses:
 
 Add `research-source-reviewer` for long-term recommendations, news,
 disclosures, official events, KRX/Kiwoom facts, or public evidence claims.
+The market-language review classifies each visible term as official/common,
+site-internal, or misleading and verifies its calculation before the trading
+review treats the value as useful evidence.
 
 ## Evidence To Inspect
 
