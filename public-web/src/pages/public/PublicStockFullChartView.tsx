@@ -154,6 +154,29 @@ export function PublicStockFullChartView({
       value: displayNumber(rsRoleSummary?.leaderScore, 1),
     });
   }
+  if (rsRoleSummary?.leader) {
+    rsRoleRows.push(
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.adjustedReturn20.label} detail={RS_LEAD_LAG_TERMS.adjustedReturn20.detail}><span>{RS_LEAD_LAG_TERMS.adjustedReturn20.label}</span></PublicInfoHint>,
+        value: displaySignedPercent(rsRoleSummary.leader.adjustedReturn20d),
+        muted: numberValue(rsRoleSummary.leader.adjustedReturn20d) === null,
+      },
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.adjustedReturn60.label} detail={RS_LEAD_LAG_TERMS.adjustedReturn60.detail}><span>{RS_LEAD_LAG_TERMS.adjustedReturn60.label}</span></PublicInfoHint>,
+        value: displaySignedPercent(rsRoleSummary.leader.adjustedReturn60d),
+        muted: numberValue(rsRoleSummary.leader.adjustedReturn60d) === null,
+      },
+      {
+        label: <PublicInfoHint label="5일/20일 상대거래량" detail={RS_LEAD_LAG_TERMS.relativeVolume.detail}><span>5일/20일 상대거래량</span></PublicInfoHint>,
+        value: numberValue(rsRoleSummary.leader.volumeRatio5d20d) === null ? "미관측" : `${formatNumber(rsRoleSummary.leader.volumeRatio5d20d, 2)}배`,
+        muted: numberValue(rsRoleSummary.leader.volumeRatio5d20d) === null,
+      },
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.relationshipCoverage.label} detail={RS_LEAD_LAG_TERMS.relationshipCoverage.detail}><span>{RS_LEAD_LAG_TERMS.relationshipCoverage.label}</span></PublicInfoHint>,
+        value: `${formatInteger(rsRoleSummary.leader.confirmedFollowerCount)}종목${numberValue(rsRoleSummary.leader.coveragePct) === null ? "" : ` · ${formatNumber(rsRoleSummary.leader.coveragePct, 1)}%`}`,
+      },
+    );
+  }
   if (numberValue(rsRoleSummary?.followerScore) !== null) {
     rsRoleRows.push({
       label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.followerScore.label} detail={RS_LEAD_LAG_TERMS.followerScore.detail}><span>{RS_LEAD_LAG_TERMS.followerScore.label}</span></PublicInfoHint>,
@@ -171,6 +194,43 @@ export function PublicStockFullChartView({
       label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.optimalLag.label} detail={RS_LEAD_LAG_TERMS.optimalLag.detail}><span>{RS_LEAD_LAG_TERMS.optimalLag.label}</span></PublicInfoHint>,
       value: `${formatNumber(rsRoleSummary?.optimalLag, 0)}거래일`,
     });
+  }
+  if (rsRoleSummary?.follower) {
+    const followerPositiveCarRatio = numberValue(rsRoleSummary.follower.positiveCarRatio);
+    const followerSpreadZscore = numberValue(rsRoleSummary.follower.spreadZscore);
+    rsRoleRows.push(
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.lagCorrelation.label} detail={RS_LEAD_LAG_TERMS.lagCorrelation.detail}><span>{RS_LEAD_LAG_TERMS.lagCorrelation.label}</span></PublicInfoHint>,
+        value: displayNumber(rsRoleSummary.follower.lagCorrelation, 3),
+        muted: numberValue(rsRoleSummary.follower.lagCorrelation) === null,
+      },
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.meanCar3d.label} detail={RS_LEAD_LAG_TERMS.meanCar3d.detail}><span>{RS_LEAD_LAG_TERMS.meanCar3d.label}</span></PublicInfoHint>,
+        value: displaySignedPercent(rsRoleSummary.follower.meanCar3d),
+        muted: numberValue(rsRoleSummary.follower.meanCar3d) === null,
+      },
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.positiveCarRatio.label} detail={RS_LEAD_LAG_TERMS.positiveCarRatio.detail}><span>{RS_LEAD_LAG_TERMS.positiveCarRatio.label}</span></PublicInfoHint>,
+        value: followerPositiveCarRatio === null ? "미관측" : `${formatNumber(followerPositiveCarRatio * 100, 1)}%`,
+        muted: followerPositiveCarRatio === null,
+      },
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.eventCount.label} detail={RS_LEAD_LAG_TERMS.eventCount.detail}><span>{RS_LEAD_LAG_TERMS.eventCount.label}</span></PublicInfoHint>,
+        value: `${formatInteger(rsRoleSummary.follower.validEventCount)}회 · ${formatInteger(rsRoleSummary.follower.sampleCount)}일`,
+      },
+      {
+        label: <PublicInfoHint label="후행 종목 상대거래량" detail={RS_LEAD_LAG_TERMS.relativeVolume.detail}><span>후행 종목 상대거래량</span></PublicInfoHint>,
+        value: numberValue(rsRoleSummary.follower.volumeRatio5d20d) === null ? "미관측" : `${formatNumber(rsRoleSummary.follower.volumeRatio5d20d, 2)}배`,
+        muted: numberValue(rsRoleSummary.follower.volumeRatio5d20d) === null,
+      },
+      {
+        label: <PublicInfoHint label={RS_LEAD_LAG_TERMS.spreadZscore.label} detail={RS_LEAD_LAG_TERMS.spreadZscore.detail}><span>{RS_LEAD_LAG_TERMS.spreadZscore.label}</span></PublicInfoHint>,
+        value: followerSpreadZscore === null
+          ? "미관측"
+          : `${followerSpreadZscore > 0 ? "+" : ""}${formatNumber(followerSpreadZscore, 2)}σ`,
+        muted: followerSpreadZscore === null,
+      },
+    );
   }
   if (rsRoleSummary?.status) {
     const statusLabel = rsLeadLagStatusLabel(rsRoleSummary.status);

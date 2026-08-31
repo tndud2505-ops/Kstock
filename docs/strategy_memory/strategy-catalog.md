@@ -1162,9 +1162,13 @@ need post-market review evidence.
     browser score changes immediately; the legacy
     gap/same-day-correlation controls remain separately named and functional
     only for their existing scanner/simulation consumers
-  - stock full-chart detail may show a compact lead/follower role summary only
-    when manifest and industry-detail identities match; legacy `leader_code`,
-    `rs_gap`, and `similarity` stock fields are never reused for it
+  - regular stock detail and full-chart detail show the same identity-checked
+    lead/follower evidence. The regular detail leads with objective inputs:
+    20/60-session industry-adjusted return, 5/20-session relative volume,
+    lagged correlation, three-session CAR, positive-CAR ratio, event/sample
+    count, spread Z-score, and direction difference. Browser-weighted KSTOCK
+    leader/follower scores remain secondary; legacy `leader_code`, `rs_gap`,
+    and `similarity` stock fields are never reused for this evidence
   - only the strongest eligible leader/follower role bonus is applied, at most
     five points
   - stored `rs_score`, `total_score`, preclose, autotrade candidates, orders,

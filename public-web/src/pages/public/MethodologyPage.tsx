@@ -1370,6 +1370,7 @@ function RsGuideWorkspace({ item }: { item: FilterManualItem }) {
             { title: "선행 종목 선택", description: "선택한 업종의 선행 관계 종목을 별도 목록에서 한 종목씩 고릅니다." },
             { title: "관계 기준", description: "120거래일의 1~5일 시차상관과 이벤트 이후 3일 누적초과수익률(CAR)을 사용합니다." },
             { title: "후행 후보 확인", description: "후행 후보 이름을 먼저 두고 선택한 선행 종목과의 관계를 한 번씩 표시합니다." },
+            { title: "종목 상세 연결", description: "종목 상세와 풀차트에는 분석 지문이 맞을 때만 업종조정 수익률·상대거래량·시차상관·CAR·이벤트 수·Z점수를 표시합니다." },
           ]}
         />
       </div>

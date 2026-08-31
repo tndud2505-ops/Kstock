@@ -10,8 +10,10 @@ Use this index before reading individual daily files.
   as `current RS` with explicit KSTOCK score labels, retained standard raw
   terms such as lagged correlation, CAR, relative volume, and Z-score, added
   reusable help for each table/settings/chart term, and made browser score
-  settings recalculate immediately. Stored scores, autotrade, orders, and risk
-  behavior remain unchanged.
+  settings recalculate immediately. Regular stock detail and full-chart now
+  expose the identity-checked objective lead/lag inputs before the KSTOCK
+  composite scores. Stored scores, autotrade, orders, and risk behavior remain
+  unchanged.
 
 - [2026-08-31](2026-08-31.md): Replaced the public RS route with the
   read-only `industry_lead_lag_v1` leader/follower analysis, integrated the RS

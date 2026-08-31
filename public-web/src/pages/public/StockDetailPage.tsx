@@ -1,24 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
-import {
-  DEFAULT_RS_LEAD_LAG_SETTINGS,
-  RS_LEAD_LAG_SETTINGS_EVENT,
-  readRsLeadLagSettings,
-  rsLeadLagSettingsFromWireDefaults,
-} from "@shared/utils/rsLeadLagSettings";
+import { useStockRsLeadLagRole } from "../../hooks/useStockRsLeadLagRole";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchRsLeadLagIndustry, fetchRsLeadLagManifest } from "../../api/signalsApi";
 import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
-import {
-  buildStockRsLeadLagRoleSummary,
-  isStockRsLeadLagSourceCompatible,
-  selectStockRsLeadLagRoleCandidate,
-} from "./stockRsLeadLagRole";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -41,56 +31,16 @@ export function StockDetailPage() {
     queryFn: fetchAnomalySummary,
     enabled: Boolean(code) && isFullChart,
   });
-  const rsManifestQuery = useQuery({
-    queryKey: ["public", "rs", "lead-lag", "manifest"],
-    queryFn: fetchRsLeadLagManifest,
-    enabled: Boolean(code) && isFullChart,
-    retry: false,
-    staleTime: Infinity,
-  });
-  const rsWireDefaults = useMemo(
-    () => rsManifestQuery.data
-      ? rsLeadLagSettingsFromWireDefaults(rsManifestQuery.data.default_weights)
-      : DEFAULT_RS_LEAD_LAG_SETTINGS,
-    [rsManifestQuery.data],
-  );
-  const [rsLeadLagSettings, setRsLeadLagSettings] = useState(
-    () => readRsLeadLagSettings(DEFAULT_RS_LEAD_LAG_SETTINGS),
-  );
-  useEffect(() => {
-    setRsLeadLagSettings(readRsLeadLagSettings(rsWireDefaults));
-  }, [rsWireDefaults]);
-  useEffect(() => {
-    const refreshSettings = () => setRsLeadLagSettings(readRsLeadLagSettings(rsWireDefaults));
-    window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT, refreshSettings);
-    return () => window.removeEventListener(RS_LEAD_LAG_SETTINGS_EVENT, refreshSettings);
-  }, [rsWireDefaults]);
-
   const stockSnapshot = detailQuery.data as unknown as { scanned_at?: unknown } | undefined;
   const stockScannedAt = typeof stockSnapshot?.scanned_at === "string" ? stockSnapshot.scanned_at : null;
-  const rsSourceCompatible = isStockRsLeadLagSourceCompatible(rsManifestQuery.data, stockScannedAt);
-  const rsRoleCandidate = useMemo(
-    () => selectStockRsLeadLagRoleCandidate(rsManifestQuery.data, code, rsLeadLagSettings, stockScannedAt),
-    [code, rsLeadLagSettings, rsManifestQuery.data, stockScannedAt],
-  );
-  const rsIndustryKey = rsRoleCandidate?.industryKey ?? "";
-  const rsIndustryQuery = useQuery({
-    queryKey: ["public", "rs", "lead-lag", "industry", rsIndustryKey],
-    queryFn: () => fetchRsLeadLagIndustry(rsIndustryKey),
-    enabled: Boolean(code) && isFullChart && rsSourceCompatible && Boolean(rsIndustryKey),
-    retry: false,
-    staleTime: Infinity,
+  const { summary: rsRoleSummary } = useStockRsLeadLagRole({
+    code,
+    stockScannedAt,
+    fetchManifest: fetchRsLeadLagManifest,
+    fetchIndustry: fetchRsLeadLagIndustry,
+    enabled: Boolean(code),
+    queryScope: "public",
   });
-  const rsRoleSummary = useMemo(
-    () => buildStockRsLeadLagRoleSummary({
-      manifest: rsManifestQuery.data,
-      detail: rsIndustryQuery.data,
-      code,
-      candidate: rsRoleCandidate,
-      settings: rsLeadLagSettings,
-    }),
-    [code, rsIndustryQuery.data, rsLeadLagSettings, rsManifestQuery.data, rsRoleCandidate],
-  );
 
   const detail = normalizePublicStockDetail(detailQuery.data);
   const routeState = location.state as { from?: unknown } | null;
@@ -142,6 +92,7 @@ export function StockDetailPage() {
           activePeriod={period}
           onPeriodChange={setPeriod}
           publicControls
+          rsLeadLagSummary={rsRoleSummary}
           actions={returnAction}
         />
       </>
@@ -165,6 +116,7 @@ export function StockDetailPage() {
           activePeriod={period}
           onPeriodChange={setPeriod}
           publicControls
+          rsLeadLagSummary={rsRoleSummary}
           actions={returnAction}
         />
       </>
@@ -199,7 +151,7 @@ export function StockDetailPage() {
     <>
       <PageMeta
         title={`${detail?.name || code} (${code}) 종목정보 | K Stock`}
-        description={`${detail?.name || code}(${code})의 차트, 비교점수, RS, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`}
+        description={`${detail?.name || code}(${code})의 차트, 비교점수, 업종 상대흐름, 선후행 관계, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`}
         canonicalPath={`/stocks/${code}`}
         robots="index,follow"
       />
@@ -211,6 +163,7 @@ export function StockDetailPage() {
         activePeriod={period}
         onPeriodChange={setPeriod}
         publicControls
+        rsLeadLagSummary={rsRoleSummary}
         actions={returnAction}
       />
     </>

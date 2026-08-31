@@ -686,3 +686,142 @@
     font-weight: 800;
   }
 }
+/* Stock detail: objective industry-relative and lead-lag evidence. */
+.stock-detail-rs-evidence {
+  margin: 0.95rem 0 1.1rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.stock-detail-rs-head,
+.stock-detail-rs-role-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.stock-detail-rs-head {
+  padding: 0.85rem 0;
+}
+
+.stock-detail-rs-head > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: 0.25rem 0.55rem;
+}
+
+.stock-detail-rs-head > div > span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.stock-detail-rs-head > div > strong {
+  font-size: 1rem;
+}
+
+.stock-detail-rs-head p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.stock-detail-rs-head > a {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.stock-detail-rs-head > a:hover {
+  text-decoration: underline;
+}
+
+.stock-detail-rs-role {
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.stock-detail-rs-role-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.stock-detail-rs-role-head > div > strong {
+  font-size: 0.88rem;
+}
+
+.stock-detail-rs-status,
+.stock-detail-rs-score {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 750;
+}
+
+.stock-detail-rs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 0.7rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.stock-detail-rs-metric {
+  min-width: 0;
+  padding: 0.65rem 0.65rem 0.25rem 0;
+}
+
+.stock-detail-rs-metric > :first-child {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.stock-detail-rs-metric > strong {
+  display: block;
+  margin-top: 0.22rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stock-detail-rs-metric.is-muted > strong {
+  color: var(--muted);
+}
+
+.stock-detail-rs-footnote {
+  margin: 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .stock-detail-rs-head,
+  .stock-detail-rs-role-head {
+    align-items: flex-start;
+  }
+
+  .stock-detail-rs-role-head {
+    flex-direction: column;
+  }
+
+  .stock-detail-rs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stock-detail-rs-metric {
+    padding-right: 0.45rem;
+  }
+}
