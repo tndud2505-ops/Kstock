@@ -122,6 +122,7 @@ export function PublicStockFullChartView({
   detailData,
   detailError,
   chart,
+  disclosureDates = [],
   anomalySummary,
   rsRoleSummary,
   activePeriod,
@@ -132,6 +133,7 @@ export function PublicStockFullChartView({
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  disclosureDates?: string[];
   anomalySummary: PublicAnomalySummary | null | undefined;
   rsRoleSummary: StockRsLeadLagRoleSummary | null | undefined;
   activePeriod: number;
@@ -313,6 +315,7 @@ export function PublicStockFullChartView({
           {chartReady ? (
             <StockPriceChart
               chart={chart}
+              disclosureDates={disclosureDates}
               activePeriod={activePeriod}
               onPeriodChange={onPeriodChange}
               availableWindows={[60, 120, 240]}

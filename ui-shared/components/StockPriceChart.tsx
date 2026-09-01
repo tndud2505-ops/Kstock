@@ -75,6 +75,11 @@ function dateLabel(value: string | null | undefined) {
   return value;
 }
 
+function disclosureDateKey(value: string | null | undefined) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 8 ? digits.slice(0, 8) : "";
+}
+
 function buildPath(points: Array<{ x: number; y: number | null }>) {
   let started = false;
   return points
@@ -204,12 +209,14 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
 
 export function StockPriceChart({
   chart,
+  disclosureDates = [],
   activePeriod,
   onPeriodChange,
   availableWindows = DEFAULT_AVAILABLE_WINDOWS,
   workspaceMode = false,
 }: {
   chart: PublicStockChart | null | undefined;
+  disclosureDates?: string[];
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
@@ -233,6 +240,21 @@ export function StockPriceChart({
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd), [candles, chart, offsetFromEnd, visibleCount]);
+  const disclosureDateKeys = useMemo(
+    () => new Set(disclosureDates.map(disclosureDateKey).filter(Boolean)),
+    [disclosureDates],
+  );
+  const visibleDisclosureMarkers = (chartView?.plotted || [])
+    .filter((candle) => disclosureDateKeys.has(disclosureDateKey(candle.date)))
+    .reduce<Array<{ x: number; dates: string[] }>>((markers, candle) => {
+      const previous = markers[markers.length - 1];
+      if (previous && candle.x - previous.x <= 18) {
+        const dates = [...previous.dates, candle.date];
+        const x = ((previous.x * previous.dates.length) + candle.x) / dates.length;
+        return [...markers.slice(0, -1), { x, dates }];
+      }
+      return [...markers, { x: candle.x, dates: [candle.date] }];
+    }, []);
   const selectedCandle = chartView?.plotted.find((candle) => candle.date === selectedCandleDate) ?? null;
   const selectedMovePct = closeMovePct(selectedCandle);
   const selectedPreviousCloseMovePct = previousCloseMovePct(selectedCandle);
@@ -488,6 +510,9 @@ export function StockPriceChart({
           <span>
             <i className="legend-swatch is-candle" /> 캔들
           </span>
+          {disclosureDateKeys.size ? (
+            <span className="chart-disclosure-legend"><i>D</i> 공시</span>
+          ) : null}
           {legendItems
             .filter((item) => item.available)
             .map((item) => (
@@ -516,7 +541,7 @@ export function StockPriceChart({
         onPointerMove={handlePointerMove}
         onPointerUp={stopDrag}
         onPointerCancel={cancelDrag}
-        aria-label="캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다."
+        aria-label={`캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`}
       >
         {selectedCandle ? (
           <section
@@ -563,6 +588,19 @@ export function StockPriceChart({
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}
             {selectedCandle ? <line className="chart-selection-guide" x1={selectedCandle.x} y1={PADDING.top} x2={selectedCandle.x} y2={chartView.volumeBottom} /> : null}
+            {visibleDisclosureMarkers.map((marker) => {
+              const markerLabel = marker.dates.length === 1
+                ? `${dateLabel(marker.dates[0])} 공시`
+                : `${dateLabel(marker.dates[0])} - ${dateLabel(marker.dates[marker.dates.length - 1])} 공시 ${marker.dates.length}일`;
+              return (
+                <g key={`disclosure-${marker.dates.join("-")}`} className="chart-disclosure-marker" aria-label={markerLabel}>
+                  <title>{markerLabel}</title>
+                  <line x1={marker.x} y1={PADDING.top + 19} x2={marker.x} y2={chartView.priceY(chartView.lowPrice) ?? chartView.volumeTop} />
+                  <rect x={marker.x - 8} y={PADDING.top + 1} width="16" height="16" rx="3" />
+                  <text x={marker.x} y={PADDING.top + 13}>D</text>
+                </g>
+              );
+            })}
             {chartView.plotted.map((candle) => {
               const open = numberOrNull(candle.open) ?? numberOrNull(candle.close) ?? 0;
               const close = numberOrNull(candle.close) ?? open;

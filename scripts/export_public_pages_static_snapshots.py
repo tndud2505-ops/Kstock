@@ -14,6 +14,7 @@ import errno
 import gzip
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -45,6 +46,7 @@ from scripts.verify_public_data_quality import (  # noqa: E402
     validate_public_data,
 )
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
+from scripts.export_public_stock_disclosures import export_public_stock_disclosures  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
 
 
@@ -1509,6 +1511,7 @@ def export_bundle(
     require_sealed_scan_release: bool = False,
     simulation_replay_loader: Callable[[], Any] | None = None,
     weight_grid_loader: Callable[[], Any] | None = None,
+    disclosure_exporter: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc).isoformat()
     data_root = project_root / "public-web" / "public" / "data"
@@ -1737,6 +1740,51 @@ def export_bundle(
         rows = scan["rows"]
         _json_write(staging / "scan-snapshot.json", scan)
 
+        simulation_metadata_warnings: list[dict[str, str]] = []
+        disclosure_summary: dict[str, Any] = {
+            "status": "unavailable_missing_api_key",
+            "source": "OpenDART",
+            "symbol_count": 0,
+            "disclosure_count": 0,
+        }
+        disclosure_key = str(os.getenv("OPENDART_API_KEY") or "").strip()
+        selected_disclosure_exporter = disclosure_exporter or export_public_stock_disclosures
+        if disclosure_exporter is not None or disclosure_key:
+            try:
+                disclosure_summary = {
+                    "status": "available",
+                    **selected_disclosure_exporter(
+                        api_key=disclosure_key or "test-injected-key",
+                        scan_path=staging / "scan-snapshot.json",
+                        output_root=staging / "disclosures",
+                        selected_codes=set(),
+                        days_back=90,
+                        max_items=20,
+                        timeout_sec=timeout,
+                        max_pages=500,
+                    ),
+                }
+                if int(disclosure_summary.get("symbol_count") or 0) != len(rows):
+                    raise RuntimeError("OpenDART disclosure symbol count does not match the public scan")
+            except Exception as exc:
+                shutil.rmtree(staging / "disclosures", ignore_errors=True)
+                disclosure_summary = {
+                    "status": "quarantined",
+                    "source": "OpenDART",
+                    "symbol_count": 0,
+                    "disclosure_count": 0,
+                    "reason": type(exc).__name__,
+                }
+                simulation_metadata_warnings.append(
+                    {
+                        "scope": "disclosures",
+                        "reason": (
+                            "OpenDART disclosures were quarantined; the rest of the "
+                            "public bundle remains eligible."
+                        ),
+                    }
+                )
+
         rs_manifest: dict[str, Any] | None = None
         rs_detail_paths: list[tuple[str, Path]] = []
         try:
@@ -1796,7 +1844,6 @@ def export_bundle(
             raise RuntimeError(
                 "candidate weight policy and simulation anomaly scoring versions differ"
             )
-        simulation_metadata_warnings: list[dict[str, str]] = []
         for field in (
             "base_id",
             "membership_fingerprint",
@@ -2046,6 +2093,7 @@ def export_bundle(
                 }
             ),
             "artifact_hashes": artifact_hashes,
+            "disclosures": disclosure_summary,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
             "total_stock_count": len(stock_exports),

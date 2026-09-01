@@ -1,6 +1,6 @@
 # KIWOM Research Source Registry
 
-Last updated: 2026-05-24
+Last updated: 2026-09-01
 
 Use this registry when a review agent searches external information. Prefer
 official and primary sources. Record source quality in review docs.
@@ -30,6 +30,12 @@ official and primary sources. Record source quality in review docs.
   https://dart.fss.or.kr/dsaf001/main.do?rcpNo=<receipt_no>
 - Use for filings, official disclosure metadata, financial filings, and
   corporate events.
+- Public stock-detail collection uses OpenDART only. The collection key is a
+  protected server secret, and published rows must preserve the issuer code,
+  receipt number, received date, title, category, and official DART URL.
+- KIND remains a separate manual verification source until a dedicated KIND
+  collector and provenance receipt exist. Do not label OpenDART-only output as
+  DART+KIND.
 
 ### KRX
 

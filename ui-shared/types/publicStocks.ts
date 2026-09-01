@@ -55,6 +55,22 @@ export type PublicStockEventPayload = {
   total_events?: number | null;
 };
 
+export type PublicStockDisclosureItem = {
+  receipt_no: string;
+  received_at: string;
+  category: string;
+  title: string;
+  source: "OpenDART";
+  source_url: string;
+};
+
+export type PublicStockDisclosurePayload = {
+  code: string;
+  name?: string | null;
+  updated_at?: string | null;
+  disclosures: PublicStockDisclosureItem[];
+};
+
 export type PublicStockDetail = {
   code: string;
   name: string;

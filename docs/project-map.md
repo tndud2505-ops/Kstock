@@ -128,7 +128,9 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `domains/analysis_gateway/`: autotrade-facing candidate view models.
 - `domains/execution/`: order execution and intraday execution decisions.
 - `domains/risk/`: exposure/risk decisions.
-- `domains/events/`: news/disclosure/event summaries.
+- `domains/events/`: news/disclosure/event summaries. Public stock-detail
+  disclosure collection uses the official OpenDART API; the API key remains
+  server-only and the public export contains only reduced receipt metadata.
 - `domains/market_data/`: read-only market-data provider boundary. Kiwoom REST
   is the default for stock lists, daily bars, lending, and short-sale reads;
   provider selection keeps explicit legacy rollback options.
@@ -141,7 +143,9 @@ type, read the listed docs, then inspect only the relevant code paths.
   autotrade under `/autotrade`, keeps public-safe read screens under
   `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
   and reuses `ui-shared` for scanner, anomaly, RS leaderboard, simulation,
-  long-term, manual, and stock-detail read surfaces.
+  long-term, manual, and stock-detail read surfaces. Stock detail may show an
+  optional official-disclosure list and chart `D` markers; this evidence is
+  isolated from recommendation and execution authority.
 - `public-web/`: public read-only React web frontend for scanner, RS
   leaderboard, simulation, long-term, anomaly/short-selling, methodology,
   policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts

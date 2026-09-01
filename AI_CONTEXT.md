@@ -208,6 +208,22 @@ Code and explicit user-approved decisions win when a document disagrees.
   direct BUY block, SELL trigger, forecast, or proven alpha source.
 - Current v3 requires one `risk_pressure` row per common-universe code; TOP20
   arrays are compatibility projections only.
+
+## Public Disclosure Contract
+
+- Stock-detail disclosures come only from the official OpenDART disclosure
+  search API and link to the official DART viewer by 14-digit receipt number.
+- `OPENDART_API_KEY` is a server-side collection secret. It belongs in the
+  protected AWS `public_pipeline.env`; it must never enter Git, a browser
+  bundle, a `VITE_*` variable, or a Cloudflare Pages environment value.
+- Static export writes `data/disclosures/<code>.json` only when the complete
+  active-universe export validates. Missing credentials or an OpenDART failure
+  quarantines disclosure files without blocking the rest of the public bundle.
+- The stock-detail list and chart `D` marker are factual context only. They do
+  not change recommendation scores, autotrade candidates, orders, or risk.
+- OpenDART is the collected source. KIND may be used for manual exchange-event
+  verification, but the UI must not claim KIND ingestion unless a separate
+  collector and receipt are implemented.
 - Historical production evidence from 2026-08-02 is v2: short-flow coverage
   903/946 and lending coverage 946/946 for the observed dynamic membership.
   Cloudflare deployment `55335620-9f02-437d-a389-95829109cf10` published

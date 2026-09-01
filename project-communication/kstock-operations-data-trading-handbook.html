@@ -242,7 +242,7 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-27 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-09-01 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>전 기능 공통</strong><small>단기·장기·RS·공매도·시뮬레이션</small></div>
@@ -255,9 +255,9 @@
           <div class="eyebrow">01 · System Map</div>
           <h2>공개 사이트와 실거래는 같은 서버를 쓰지만 권한과 출력은 분리한다</h2>
           <div class="flow">
-            <div class="flow-step"><strong>Kiwoom REST</strong>일봉·종목·대차·공매도·private 계좌/주문 입력</div>
+            <div class="flow-step"><strong>공식 제공자</strong>Kiwoom REST의 시세·수급·private 계좌/주문과 OpenDART의 공시 입력</div>
             <div class="flow-step"><strong>AWS Docker</strong>수집·계산·복구·스케줄·private 엔진의 단일 실행 소유자</div>
-            <div class="flow-step"><strong>공개 JSON</strong>추천점수·차트·산업·이상징후만 생성</div>
+            <div class="flow-step"><strong>공개 JSON</strong>추천점수·차트·산업·이상징후·공시 메타데이터만 생성</div>
             <div class="flow-step"><strong>Cloudflare</strong>React 화면과 공개 JSON 정적 제공</div>
             <div class="flow-step"><strong>Trading API</strong>계좌 동기화와 주문은 외부 비공개 경로</div>
           </div>
@@ -268,7 +268,7 @@
           <div class="eyebrow">02 · Trust Boundary</div>
           <h2>화면에 보이는 값은 출처와 판단 주체가 서로 다르다</h2>
           <div class="trust-grid">
-            <div class="trust api"><h3>외부 제공자/API</h3><p>가격·거래량·일봉·대차·공매도·계좌·주문 사실을 제공합니다. 데이터의 원천이지 전략 판단 주체는 아닙니다.</p></div>
+            <div class="trust api"><h3>외부 제공자/API</h3><p>Kiwoom은 가격·거래량·일봉·대차·공매도·계좌·주문 사실을, OpenDART는 공식 공시 메타데이터를 제공합니다. 데이터의 원천이지 전략 판단 주체는 아닙니다.</p></div>
             <div class="trust rule-source"><h3>내부 규칙</h3><p>점수, 패턴, 산업 상태, 매수 가능 여부, stale·risk·coverage 판정을 계산합니다. 실제 주문 조건은 구조화된 규칙이 결정합니다.</p></div>
             <div class="trust ai"><h3>AI·설명 계층</h3><p>연구 후보와 설명문을 만들 수 있지만, AI 문장이나 뉴스 요약만으로 점수·주문을 만들지 않습니다.</p></div>
             <div class="trust human"><h3>운영자·승인</h3><p>비밀키, 실거래 플래그, 커밋·호스트·계좌 범위, 수동 차단과 롤백을 관리합니다.</p></div>
@@ -307,6 +307,7 @@
               <tr><td>일봉</td><td>장전 로드한 활성 공통 목록 · Kiwoom REST</td><td>스캔·장기·차트·복구 기준</td><td>필요한 차트와 계산 결과만</td></tr>
               <tr><td>공개 스캐너</td><td>동일 동적 공통 종목 집합</td><td>패턴·RS·품질·CTX 계산</td><td>고정 개수 없이 그 실행의 정확한 membership·fingerprint 검증</td></tr>
               <tr><td>대차·공매도</td><td>공매도·대차 모두 실행 시점의 활성 공통 종목 전체에 요청</td><td>압력·증감·수집률·최대 10점 위험감점</td><td>실패 종목도 누락 사유와 함께 전 종목 통합표에 유지</td></tr>
+              <tr><td>공식 공시</td><td>OpenDART 공시검색 API · 활성 종목별 최근 접수</td><td>사실 확인용 메타데이터만 축소</td><td>종목 상세 최근 공시와 차트 D 표시 · 추천·주문 비연결</td></tr>
               <tr><td>장기 연구</td><td>동일 공통 종목 + 수동 산업분류</td><td>산업 상태·종목 회복·공매도/대차 리스크</td><td>연구용 산업·종목 비교</td></tr>
               <tr><td>계좌·주문</td><td>private REST/API</td><td>잔고·미체결·체결·포지션</td><td><span class="stop-text">공개하지 않음</span></td></tr>
             </tbody>
@@ -321,10 +322,10 @@
             <div class="flow-step"><strong>2. Scan</strong>수집 가능 종목을 검증하고 당일 활성 목록 A를 확정</div>
             <div class="flow-step"><strong>3. Anomaly</strong>A 전체의 공매도·대차를 수집하고 coverage 검증</div>
             <div class="flow-step"><strong>4. Long-term</strong>동일 위험감점으로 산업·종목 연구 재계산</div>
-            <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트 생성</div>
+            <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트와 선택적 OpenDART 공시 생성</div>
             <div class="flow-step"><strong>6. Build/Deploy</strong>React 검증 후 Pages</div>
           </div>
-          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리하고 정상 파일을 다시 만들지 않습니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 커버리지가 기본 90% 이상이면 부분 배포합니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
+          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리합니다. OpenDART 키가 없거나 공시 수집이 실패하면 공시 파일만 격리하고 나머지 번들은 계속 검증합니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 커버리지가 기본 90% 이상이면 부분 배포합니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
         </section>
 
         <section data-group="데이터" data-tab="append와 복구">
@@ -403,10 +404,11 @@
    ├─ longterm-taxonomy.json
    ├─ longterm-theme-map.json
    ├─ manifest.json
+   ├─ disclosures/<code>.json · OpenDART 공식 접수 메타데이터
    └─ stocks/
       ├─ 005930.json
       └─ 005930-chart.json · 공개 차트 120봉</code></pre>
-            <div class="panel"><h3>배포 전 검사</h3><ul><li>당일 활성 목록·scanner·수급·추천·시뮬레이션의 정확한 membership/fingerprint 일치</li><li>루트 JSON 10개와 상세·차트·manifest 코드 완전 일치, extra 파일 없음</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일·v2 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>simulation 거래·모델·수익곡선 정합성과 비용 미포함 표시</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재</li></ul></div>
+            <div class="panel"><h3>배포 전 검사</h3><ul><li>당일 활성 목록·scanner·수급·추천·시뮬레이션의 정확한 membership/fingerprint 일치</li><li>루트 JSON과 상세·차트·manifest 코드 완전 일치, extra 파일 없음</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일·v3 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>공시는 종목 코드·14자리 접수번호·공식 DART URL을 검증하며 API 키는 서버 밖으로 내보내지 않음</li><li>simulation 거래·모델·수익곡선 정합성과 비용 미포함 표시</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재</li></ul></div>
           </div>
           <div class="rule warn"><strong>R2 946종목 canary 완료 · 운영 전환 전</strong><p>현재 운영 사이트는 Pages의 단일 gzip replay를 계속 사용합니다. APAC Standard 버킷 <code>kstock-public-data</code>, 운영 사이트 전용 GET/HEAD CORS, <code>data.kstockclock.com</code>의 소유권·SSL은 모두 active입니다. 10개 불변 gzip shard와 마지막 receipt를 생성 전용으로 올린 뒤 공개 도메인에서 바이트·헤더·SHA-256을 모두 확인했습니다. 브라우저는 R2 receipt가 있을 때 한 번에 한 shard만 받고, 하나라도 실패하면 기존 Pages replay를 처음부터 다시 읽으며 두 경로가 모두 실패하면 배포된 요약본을 보여줍니다. 검증된 receipt가 포함된 미리보기 배포도 통과했지만 운영 manifest는 아직 바꾸지 않았습니다. 2,000종목은 서버 shadow RSS·결과 일치 검증 전까지 활성화하지 않습니다.</p></div>
           <div class="rule warn"><strong>신선도는 목적별로 다름</strong><p>자동매매 시작은 같은 KST 날짜이면서 기본 240분 이내인 성공 파이프라인을 요구합니다. 읽기 전용 runtime audit의 공개 사이트 기준은 기본 96시간이라 더 느슨하므로, audit 통과만으로 신규매수 신선도를 대신할 수 없습니다.</p></div>

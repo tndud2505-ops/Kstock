@@ -7,7 +7,7 @@ import { useStockRsLeadLagRole } from "../../hooks/useStockRsLeadLagRole";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchRsLeadLagIndustry, fetchRsLeadLagManifest } from "../../api/signalsApi";
-import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
+import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 
 export function StockDetailPage() {
@@ -25,6 +25,12 @@ export function StockDetailPage() {
     queryKey: ["public", "stock-chart", code, period],
     queryFn: () => fetchStockChart(code, period),
     enabled: Boolean(code),
+  });
+  const disclosureQuery = useQuery({
+    queryKey: ["public", "stock-disclosures", code],
+    queryFn: () => fetchStockDisclosures(code),
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
   });
   const anomalyQuery = useQuery({
     queryKey: ["public", "anomaly", "summary"],
@@ -89,6 +95,7 @@ export function StockDetailPage() {
           detailData={detailQuery.data}
           detailError={detailQuery.isError}
           chart={chartQuery.data}
+          disclosures={disclosureQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
           publicControls
@@ -113,6 +120,7 @@ export function StockDetailPage() {
           detailData={detailQuery.data}
           detailError={detailQuery.isError}
           chart={chartQuery.data}
+          disclosures={disclosureQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
           publicControls
@@ -137,6 +145,7 @@ export function StockDetailPage() {
           detailData={detailQuery.data}
           detailError={detailQuery.isError}
           chart={chartQuery.data}
+          disclosureDates={(disclosureQuery.data?.disclosures || []).map((item) => item.received_at)}
           anomalySummary={anomalyQuery.data}
           rsRoleSummary={rsRoleSummary}
           activePeriod={period}
@@ -160,6 +169,7 @@ export function StockDetailPage() {
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
+        disclosures={disclosureQuery.data}
         activePeriod={period}
         onPeriodChange={setPeriod}
         publicControls

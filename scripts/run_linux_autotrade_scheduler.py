@@ -253,7 +253,7 @@ def _anomaly_artifacts_ready(
         return False, str(exc)[:500]
     return (
         True,
-        "matching v2 anomaly receipt is ready for completed KRX session "
+        "matching v3 anomaly receipt is ready for completed KRX session "
         f"{ready['as_of_date']} with bounded provider lag={ready['session_lag']}",
     )
 
