@@ -170,6 +170,35 @@ def test_static_release_receipt_accepts_complete_disclosure_inventory(tmp_path: 
     assert observed["tree_sha256"] == written["tree_sha256"]
 
 
+def test_static_release_receipt_accepts_manifested_rs_lead_lag_artifacts(tmp_path: Path) -> None:
+    import hashlib
+
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _static_tree(source)
+    rs_paths = ("rs-analysis.json", "rs-analysis/semiconductor.json")
+    for relative in rs_paths:
+        _write_json(source / relative, {"analysis_model_version": "industry_lead_lag_v1"})
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["artifact_hashes"] = {}
+    for relative in rs_paths:
+        path = source / relative
+        public_path = f"data/{relative}"
+        manifest["artifact_hashes"][public_path] = {
+            "path": public_path,
+            "bytes": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+    _write_json(manifest_path, manifest)
+
+    written = write_receipt(source, receipt)
+    observed = verify_receipt(source, receipt)
+
+    assert written["file_count"] == 19
+    assert observed["tree_sha256"] == written["tree_sha256"]
+
+
 def test_static_release_receipt_rejects_any_file_change_or_membership_drift(tmp_path: Path) -> None:
     source = tmp_path / "source"
     receipt = tmp_path / "receipt.json"

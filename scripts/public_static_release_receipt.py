@@ -137,6 +137,27 @@ def build_receipt(
     replay = manifest.get("simulation_replay")
     feature_set = manifest.get("simulation_feature_tape_set")
     simulation_paths: set[str] = set()
+    rs_paths: set[str] = set()
+    artifact_hashes = manifest.get("artifact_hashes")
+    if isinstance(artifact_hashes, dict):
+        for public_path, descriptor in artifact_hashes.items():
+            if not str(public_path).startswith("data/rs-analysis"):
+                continue
+            if (
+                not isinstance(descriptor, dict)
+                or descriptor.get("path") != public_path
+                or re.fullmatch(r"data/rs-analysis(?:\.json|/[a-z0-9_]+\.json)", str(public_path)) is None
+            ):
+                raise RuntimeError("static release RS lead-lag descriptor is invalid")
+            relative = str(public_path).removeprefix("data/")
+            path = root / relative
+            if (
+                not path.is_file()
+                or int(descriptor.get("bytes") or -1) != path.stat().st_size
+                or str(descriptor.get("sha256") or "") != _sha256(path)
+            ):
+                raise RuntimeError(f"static release RS lead-lag artifact mismatch: {relative}")
+            rs_paths.add(relative)
     if isinstance(replay, dict) and feature_set is None:
         replay_public_path = str(replay.get("path") or "")
         if not replay_public_path.startswith("data/simulation/shortterm-replay-"):
@@ -189,6 +210,7 @@ def build_receipt(
         expected_paths.add(f"stocks/{code}.json")
         expected_paths.add(f"stocks/{code}-chart.json")
     expected_paths.update(disclosure_paths)
+    expected_paths.update(rs_paths)
     expected_paths.update(simulation_paths)
     if actual_paths != expected_paths:
         unexpected = sorted(actual_paths - expected_paths)
