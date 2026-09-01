@@ -253,7 +253,7 @@ function LeaderSelector({
       {!leaders.length ? <p className="rs-lead-lag-detail-status">선행 관계가 확인된 종목이 없습니다.</p> : null}
       {leaders.length ? (
         <>
-          <div className="rs-lead-lag-leader-table-shell">
+          <div className="rs-lead-lag-leader-table-shell" role="region" aria-label="선행 종목 선택 표">
             <ResizableTable className="rs-lead-lag-leader-table">
               <thead>
                 <tr>
@@ -432,7 +432,7 @@ function SelectedLeaderFollowers({
       {view && !view.followers.length ? <p className="rs-lead-lag-detail-status">표시할 후행 종목이 없습니다.</p> : null}
       {view?.followers.length ? (
         <>
-          <div className="rs-lead-lag-follower-shell">
+          <div className="rs-lead-lag-follower-shell" role="region" aria-label="후행 후보 분석 표">
             <ResizableTable className="rs-lead-lag-follower-table">
               <thead>
                 <tr>
@@ -710,7 +710,7 @@ export function RsLeadLagWorkspace({
 
       {!industries.length ? <p className="rs-lead-lag-status">검색 결과가 없습니다.</p> : null}
 
-      <div className="rs-lead-lag-table-shell">
+      <div className="rs-lead-lag-table-shell" role="region" aria-label="업종별 선후행주 표">
         <ResizableTable className="rs-lead-lag-table">
           <thead>
             <tr>
