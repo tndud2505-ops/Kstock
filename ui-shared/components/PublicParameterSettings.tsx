@@ -769,7 +769,7 @@ export function PublicParameterSettings({
                 onChange={(value) => updateDraftAnomalyValue({ riskRangeScale: value as 0.8 | 1 | 1.2 })}
               />
               <p className="public-parameter-boundaries">{`현재 기준 · 거래량·거래대금 비중 10%→${(10 + 30 * settings.anomaly.riskRangeScale).toFixed(0)}% · 40일 대비 2배→${(2 + 4 * settings.anomaly.riskRangeScale).toFixed(1)}배 · 대차 +10%→+${(10 + 40 * settings.anomaly.riskRangeScale).toFixed(0)}%`}</p>
-              <p className="public-parameter-note">미관측 값은 0으로 보지 않고 감점 범위를 줄입니다. 순보유잔고 비중·과열종목 지정은 현재 미수집이며 감점에 반영하지 않습니다.</p>
+              <p className="public-parameter-note">미관측 값은 0으로 보지 않고 감점 범위를 줄입니다. 순보유잔고 비중·과열종목 지정은 현재 미수집이며 감점에 반영하지 않습니다. 공개 비교·연구 화면에만 적용하며 실매매·주문에는 적용하지 않습니다.</p>
             </ParameterGroup>
           </div>
 

@@ -346,7 +346,7 @@ def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
     page.get_by_role("button", name="기준 설정", exact=True).click()
     panel = page.locator("#public-parameter-settings-panel")
     panel.wait_for(state="visible")
-    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차 감점")
+    anomaly_group = panel.locator("details.public-parameter-group", has_text="KSTOCK 연구용 위험 감점")
     if anomaly_group.get_attribute("open") is None:
         anomaly_group.locator("summary").click()
     max_penalty = anomaly_group.locator('input[aria-label="최대 감점"]')
@@ -374,7 +374,7 @@ def _verify_central_anomaly_route_propagation(
     )
     panel, max_penalty = _open_central_anomaly_settings(page)
     anomaly_group = panel.locator(
-        "details.public-parameter-group", has_text="공매도·대차 감점"
+        "details.public-parameter-group", has_text="KSTOCK 연구용 위험 감점"
     )
     editable_slider_count = anomaly_group.locator('input[type="range"]').count()
     if editable_slider_count < 7:
@@ -1306,7 +1306,7 @@ def verify_site(
 
             page.get_by_role("button", name="기준 설정").click()
             anomaly_group = page.locator(
-                "details.public-parameter-group", has_text="공매도·대차 감점"
+                "details.public-parameter-group", has_text="KSTOCK 연구용 위험 감점"
             )
             anomaly_group.locator("summary").click()
             anomaly_group.locator('input[aria-label*="최대 감점"]').wait_for(state="visible")
