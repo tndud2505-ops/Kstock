@@ -316,6 +316,8 @@ export function PublicStockFullChartView({
             <StockPriceChart
               chart={chart}
               disclosureDates={disclosureDates}
+              stockCode={code}
+              annotationsEnabled
               activePeriod={activePeriod}
               onPeriodChange={onPeriodChange}
               availableWindows={[60, 120, 240]}
