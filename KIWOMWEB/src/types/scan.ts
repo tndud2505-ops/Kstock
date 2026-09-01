@@ -98,6 +98,7 @@ export type SignalRow = {
 
 export type SnapshotMeta = {
   scanned_at: string | null;
+  universe_fingerprint?: string | null;
   total_scanned: number;
   signal_counts: Partial<Record<SignalState, number>>;
   universe_total?: number;

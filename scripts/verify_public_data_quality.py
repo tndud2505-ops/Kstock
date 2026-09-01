@@ -59,6 +59,16 @@ FORBIDDEN_PUBLIC_TRADING_FIELDS = {
     "group_leader_weakness_score",
     "market_risk_off_score",
 }
+FORBIDDEN_PUBLIC_EVENT_FIELDS = {
+    "last_event_summary",
+    "event_direction",
+    "event_severity",
+    "event_signal_level",
+    "event_updated_at",
+    "top_risks",
+    "top_catalysts",
+    "event_payload",
+}
 
 REQUIRED_DETAIL_FIELDS = {
     "code",
@@ -261,6 +271,11 @@ def _validate_detail(path: Path, scan_row: dict[str, Any], scanner_time: datetim
     if forbidden:
         raise QualityError(
             f"{path} contains private trading fields: {', '.join(forbidden)}"
+        )
+    retired_event_fields = sorted(FORBIDDEN_PUBLIC_EVENT_FIELDS.intersection(payload))
+    if retired_event_fields:
+        raise QualityError(
+            f"{path} contains retired public event fields: {', '.join(retired_event_fields)}"
         )
     missing = sorted(REQUIRED_DETAIL_FIELDS - set(payload))
     if missing:
@@ -739,7 +754,11 @@ def _validate_simulation_replay_base(
         payload = _load_json(base_path)
     else:
         raise QualityError(f"simulation replay encoding is unsupported: {encoding}")
-    if not isinstance(payload, dict) or payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") not in {5, 6}
+        or payload.get("max_window") != "1y"
+    ):
         raise QualityError("simulation replay base schema/window is unsupported")
     base_id = _required_text(payload.get("base_id"), "simulation_replay.base_id")
     if not re.fullmatch(r"[0-9a-f]{64}", base_id) or descriptor.get("base_id") != base_id:
@@ -772,7 +791,15 @@ def _validate_simulation_replay_base(
         if descriptor.get(field) != source_value:
             raise QualityError(f"simulation replay descriptor mismatch: {field}")
 
+    schema_version = int(payload["schema_version"])
     symbol_codes = _codes_from_rows(symbols, "simulation_replay.symbol_meta")
+    if schema_version >= 6 and any(
+        not isinstance(symbol.get("rs_industry_key"), str)
+        or not str(symbol.get("rs_industry_key") or "").strip()
+        for symbol in symbols
+        if isinstance(symbol, dict)
+    ):
+        raise QualityError("simulation replay RS industry metadata is missing")
     if set(symbol_codes) != expected_codes or len(replays) != len(symbol_codes):
         raise QualityError("simulation replay does not match the common scanner universe")
     replay_codes: set[str] = set()
@@ -800,6 +827,31 @@ def _validate_simulation_replay_base(
             ]
             if min(prices) <= 0 or prices[2] > prices[1]:
                 raise QualityError(f"simulation replay price is invalid: {replay_index}:{row_index}")
+            if schema_version >= 6:
+                required_candidate_fields = (
+                    "rs_model_version",
+                    "candidate_rs_model_version",
+                    "legacy_rs_score",
+                    "candidate_rs_score",
+                    "rs_industry_key",
+                    "industry_momentum_score",
+                    "stock_leadership_score",
+                    "industry_return_20d",
+                    "industry_return_60d",
+                    "stock_return_20d",
+                    "stock_return_60d",
+                    "industry_breadth_20d",
+                    "volume_confirmation_score",
+                    "leader_confidence",
+                )
+                missing_candidate_fields = [
+                    field for field in required_candidate_fields if field not in row
+                ]
+                if missing_candidate_fields:
+                    raise QualityError(
+                        "simulation replay candidate RS fields are missing: "
+                        f"{replay_index}:{row_index}:{missing_candidate_fields}"
+                    )
             for field in ("rs_gap", "similarity"):
                 if field not in row:
                     raise QualityError(

@@ -50,6 +50,10 @@ These are the current operator-facing communication entrypoints:
 - `kiwom-trading-review-agent-guide.html`
   - audience: operator / reviewer
   - role: current trading-review workflow explainer
+- `kiwom-rs-lead-lag-operator-guide.html`
+  - audience: operator / reviewer
+  - role: current RS lead-lag meaning, score controls, screen reading, sealed
+    replay result, promotion block, and rollback boundary
 - `kiwom-shortterm-autotrade-strategy-operator-guide.html`
   - audience: operator
   - role: current short-term autotrade operating guide
@@ -67,6 +71,8 @@ These are the current operator-facing communication entrypoints:
   recovery: `kiwom-shortterm-autotrade-strategy-operator-guide.html`
 - Trading-result, loss, recommendation, and replay review:
   `kiwom-trading-review-agent-guide.html`
+- RS 선행주·후행주 화면, 점수, 성과 판정, 승격 경계:
+  `kiwom-rs-lead-lag-operator-guide.html`
 - Public/local/private UI and service ownership:
   `kiwom-public-local-ui-boundary-reveal.html`
 - One-share rollback or REST connection diagnostics only:
@@ -86,6 +92,7 @@ confirmed from the latest runtime audit and daily-history evidence.
 | `kiwom-public-local-ui-boundary-reveal.html` | current boundary guide | Public/local/private runtime ownership and Docker service boundaries. |
 | `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Latest-63-session short outer-weight selection, exact selected/runtime/consumer deployment parity, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
 | `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow, bounded runtime-event search, and safe audit tools. |
+| `kiwom-rs-lead-lag-operator-guide.html` | current RS operator guide | Lead-lag inputs, rule classification, browser-local weighting, failed promotion replay, and rollback boundary. |
 | `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |
 | `kiwom-loss-reassessment-trading-logic-guide.html` | historical change deck | Preserve the 2026-06-06 loss-reassessment design context. |
 | `kiwom-public-web-ux-comparison-board.html` | historical concept board | Compare earlier UI directions; do not use as route or runtime truth. |

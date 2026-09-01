@@ -14,13 +14,15 @@ sys.path.insert(0, str(ROOT))
 
 from domains.recommendation.simulation_service import (
     _SymbolMeta,
+    _point_in_time_industry_momentum_components,
     _point_in_time_rs_scores,
     _slice_daily_history,
     build_shortterm_simulation_base,
     build_shortterm_simulation_summary,
     summarize_shortterm_simulation_base,
 )
-from domains.rs.rs_logic_domain import compute_rs_groups
+from domains.recommendation.scoring_logic_domain import compute_quality_score
+from domains.rs.rs_logic_domain import compute_industry_momentum_groups, compute_rs_groups
 from shared.models import SymbolMeta
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
@@ -173,6 +175,54 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(history["SIM001"][target_date], production_scores["SIM001"])
         self.assertEqual(history["SIM002"][target_date], production_scores["SIM002"])
 
+    def test_point_in_time_industry_rs_matches_production_formula(self) -> None:
+        frames = {
+            "A1": _price_history([100.0 + index * 0.60 for index in range(100)]),
+            "A2": _price_history([100.0 + index * 0.45 for index in range(100)]),
+            "A3": _price_history([100.0 + index * 0.30 for index in range(100)]),
+            "B1": _price_history([100.0 + index * 0.10 for index in range(100)]),
+            "B2": _price_history([100.0 - index * 0.05 for index in range(100)]),
+            "B3": _price_history([100.0 - index * 0.10 for index in range(100)]),
+        }
+        metas = {
+            code: _SymbolMeta(
+                code,
+                code,
+                "legacy_group",
+                60.0,
+                "industry_a" if code.startswith("A") else "industry_b",
+            )
+            for code in frames
+        }
+        target_date = str(frames["A1"].iloc[-1]["date"])
+
+        replay_components = _point_in_time_industry_momentum_components(
+            daily_frames=frames,
+            symbol_meta=metas,
+        )
+        production = compute_industry_momentum_groups(
+            frames,
+            {
+                code: SymbolMeta(code=code, name=code, industry=meta.rs_industry_key)
+                for code, meta in metas.items()
+            },
+            assignments={
+                code: (meta.rs_industry_key, meta.rs_industry_key)
+                for code, meta in metas.items()
+            },
+        )
+        production_scores = {
+            item.code: item.total_score
+            for group in production
+            for item in group.items
+        }
+
+        for code, expected in production_scores.items():
+            self.assertLessEqual(
+                abs(float(replay_components[code][target_date]["score"]) - float(expected or 0.0)),
+                0.01,
+            )
+
     def test_point_in_time_rs_constant_returns_do_not_emit_runtime_warnings(self) -> None:
         alpha = _price_history([100.0] * 150)
         beta = _price_history([200.0] * 150)
@@ -229,6 +279,39 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         )
         self.assertTrue(replay.rows)
         self.assertTrue(all(row.rs_score == 0.0 for row in replay.rows))
+
+    def test_active_industry_replay_uses_candidate_score_and_excludes_quality_volume(self) -> None:
+        frame = _price_history([100.0 + index for index in range(80)])
+        target_date = str(frame.iloc[-1]["date"])
+        replay = replay_dataframe(
+            df=frame,
+            code="SIM001",
+            name="Alpha",
+            group_key="legacy_group",
+            rs_score=10.0,
+            industry_components_by_date={
+                target_date: {
+                    "rs_model_version": "industry_momentum_leadership_v1",
+                    "score": 75.0,
+                    "rs_industry_key": "industry_a",
+                }
+            },
+            active_rs_model_version="industry_momentum_leadership_v1",
+            warmup_bars=60,
+        )
+
+        last = replay.rows[-1]
+        expected_quality = compute_quality_score(
+            atr=last.atr,
+            gap20=last.gap20,
+            gap60=last.gap60,
+            vol_ratio=None,
+        )
+        self.assertEqual(last.rs_model_version, "industry_momentum_leadership_v1")
+        self.assertEqual(last.rs_score, 75.0)
+        self.assertEqual(last.legacy_rs_score, 10.0)
+        self.assertEqual(last.candidate_rs_score, 75.0)
+        self.assertEqual(last.quality_score, expected_quality)
 
     def test_current_non_bullish_symbol_is_still_replayed_and_can_win_on_a_historical_date(self) -> None:
         replay_by_code = {
@@ -807,7 +890,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         )
 
         first_rows = {item["code"]: item["rows"][0] for item in base["replays"]}
-        self.assertEqual(base["schema_version"], 5)
+        self.assertEqual(base["schema_version"], 6)
         self.assertEqual(first_rows["SIM001"]["rs_gap"], 80.0)
         self.assertEqual(first_rows["SIM002"]["similarity"], 0.9)
         self.assertEqual(baseline["trade_rows"][0]["code"], "SIM001")
@@ -958,7 +1041,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(base["schema_version"], 5)
+        self.assertEqual(base["schema_version"], 6)
         self.assertEqual(base["meta"]["anomaly_history_mode"], "derived_unverified_scored")
         self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
         self.assertEqual(

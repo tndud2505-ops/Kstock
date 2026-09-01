@@ -72,6 +72,7 @@ export type PublicShorttermSimulationSummary = {
   filters: {
     window: string;
     industry: string;
+    symbol_codes?: string[];
     top_n: number;
     min_total_score: number;
     start_date: string;
@@ -87,6 +88,7 @@ export type PublicShorttermSimulationSummary = {
     anomaly_score_parameters: PublicAnomalyScoreParameters;
     window_options: PublicSimulationOption[];
     industry_options: PublicSimulationOption[];
+    symbol_options?: PublicSimulationOption[];
     top_n_min: number;
     top_n_max: number;
     min_total_score_min: number;
@@ -196,6 +198,7 @@ export type PublicCandidateWeightPolicy = {
 export type PublicSimulationQuery = {
   window?: string;
   industry?: string;
+  symbol_codes?: string[];
   top_n?: number;
   min_total_score?: number;
   start_date?: string;
@@ -228,17 +231,32 @@ export type PublicSimulationReplayRow = {
   vol_ratio: number | null;
   stop_loss: number | null;
   target_1: number | null;
+  rs_model_version?: string | null;
+  candidate_rs_model_version?: string | null;
+  legacy_rs_score?: number | null;
+  candidate_rs_score?: number | null;
+  rs_industry_key?: string | null;
+  industry_momentum_score?: number | null;
+  stock_leadership_score?: number | null;
+  industry_return_20d?: number | null;
+  industry_return_60d?: number | null;
+  stock_return_20d?: number | null;
+  stock_return_60d?: number | null;
+  industry_breadth_20d?: number | null;
+  volume_confirmation_score?: number | null;
+  leader_confidence?: number | null;
 };
 
 export type PublicSimulationSymbolMeta = {
   code: string;
   name: string;
   group_key: string;
+  rs_industry_key?: string;
   rs_score: number;
 };
 
 export type PublicShorttermSimulationBase = {
-  schema_version: number;
+  schema_version: 5 | 6;
   base_id: string;
   max_window: string;
   symbol_meta: PublicSimulationSymbolMeta[];
@@ -273,6 +291,9 @@ export type PublicShorttermSimulationBase = {
     base_id?: string;
     simulation_logic_version?: string;
     rs_scoring_version?: string;
+    candidate_rs_scoring_version?: string;
+    formula_fingerprint?: string;
+    taxonomy_fingerprint?: string;
     universe_id?: string;
     universe_count?: number;
     membership_fingerprint?: string;

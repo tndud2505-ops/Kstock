@@ -35,6 +35,16 @@ useful code and document set.
 
 ## Canonical Site Vocabulary
 
+- `KSTOCK`, `국내 사이트`, `국내주식 사이트` are the Korean-stock
+  product in `C:\DeVelop\Kstock`. Its deployed public URL is
+  `https://kstockclock.com`.
+- `NASTOCK`, `해외 사이트`, `해외주식 사이트` are the U.S.-stock product
+  in `C:\DeVelop\nas-stock`. Its deployed public URL is
+  `https://nastock.pages.dev`. Before inspecting or changing it, switch to that
+  repository and read its `AGENTS.md` and `AI_CONTEXT.md`; never answer with the
+  KSTOCK domain.
+- When the user asks only for an address or link, return the matching deployed
+  public URL. Keep domestic and overseas labels in the answer.
 - When the user says `사이트`, `site`, or `KSTOCK`, interpret it as the current
   undeployed KSTOCK public site built from `public-web`, unless the user
   explicitly says production, deployed site, live site, or local operator app.

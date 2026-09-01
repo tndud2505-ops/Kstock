@@ -1,18 +1,78 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-10
+Last updated: 2026-09-01
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-09-01](2026-09-01.md): Added a compact public stock-chart annotation
+  toolbar and embedded official OpenDART disclosures in each stock detail with
+  chart `D` markers, a recent-eight table, and official-source links. Disclosure
+  export is static-first and fails closed before atomic publication on missing
+  keys, empty markets, identity mismatch, or missing files. Recommendation,
+  autotrade, risk, order, and broker behavior remain unchanged. Desktop/mobile
+  checks passed; deployment was not attempted because existing snapshot gates
+  remain active and the server secret still requires separate provisioning.
+
+- [2026-08-31](2026-08-31.md): Implemented `industry_lead_lag_v1` with
+  120-session 1-5 day lead/lag evidence, event CAR, user-adjustable component
+  weights, and a fail-closed public role bonus. Stored recommendation and
+  autotrade scores remain unchanged. The cost-aware replay improved only one
+  of three sealed folds, so deployment and server/autotrade promotion remain
+  blocked and require separate approval.
+
+- [2026-08-30](2026-08-30.md): Renamed the public RS surface to
+  `업종 리더·후발 분석`, explained `일간 일치도` as same-day Pearson
+  correlation over at most 64 daily returns rather than a lagged lead signal,
+  and disclosed that current leader selection uses 20-day return without
+  volume. Trading and scoring behavior remained unchanged.
+
+- [2026-08-25](2026-08-25.md): Improved KSTOCK search discovery by restoring
+  validated stock and industry URLs to the generated deployment sitemap,
+  adding accurate data-date `lastmod` values and the robots sitemap pointer,
+  and keeping route-specific title, description, and Open Graph metadata
+  consistent before and after React loads. Focused tests, typecheck, AdSense
+  checks, and desktop/mobile browser verification passed; deployment remained
+  blocked by the existing stale local public snapshot.
+
+- [2026-08-24](2026-08-24.md): Finalized the public simulation as a compact
+  metric list with fixed internal TOP 5, searchable client-side stock selection,
+  calendar-only period control, and no chart scrubber. Browser verification
+  confirmed stock/date recomputation without adding server-side simulation
+  work; live trading behavior was unchanged.
+
+- [2026-08-20](2026-08-20.md): Fixed the canonical vocabulary so KSTOCK
+  domestic-site requests map to `https://kstockclock.com`, while NASTOCK
+  overseas-site requests map to `https://nastock.pages.dev` and its separate
+  repository.
+
+- [2026-08-17](2026-08-17.md): 공개 종목 상세 화면에서 헤더 기준일을 우측에
+  배치하고, 반복되는 최신 종가·점수 근거·필터 박스를 줄였으며, 접이식 점수 구성과
+  겹치지 않는 날짜별 캔들 상세 영역으로 밀도를 정리했다.
+
+- [2026-08-17](2026-08-17.md): 공개 종목 차트에서 캔들을 누르면 날짜별 상세정보가
+  차트 위 팝업으로 표시되고, 요약 통계는 한 줄 가로 레일로 확인되도록 정리했다.
+
+- [2026-08-17](2026-08-17.md): 홈페이지·대표 분석 페이지의 검색 유입용
+  H1/메타를 강화하고, 생성 사이트맵을 대표 고정 페이지 11개로 정리했다.
+
+- [2026-08-13](2026-08-13.md): Valid stock detail route shells now use
+  `index,follow`, include generated title/description metadata, and emit a
+  deployment sitemap for the active stock and industry routes. Production
+  was redeployed, Search Console ownership was verified for
+  `user@example.invalid`, and the 988-URL sitemap plus a representative stock
+  indexing request were submitted.
+
 - [2026-08-10](2026-08-10.md): Reorganized the public simulation into primary
   performance, cumulative curve, always-visible period controls, and trade
   history. Removed the duplicate local weight panel, recommendation-lifecycle
-  label, period toggle, and dual range slider while preserving the global
-  settings event, replay calculations, static fallback, API/data contracts,
-  and the unchanged local operator app. Updated the public methodology guide
-  and responsive/DOM contracts to match.
+  label, and period toggle while preserving the global settings event, replay
+  calculations, static fallback, API/data contracts, and the unchanged local
+  operator app. A follow-up aligned all four performance values to one visual
+  size and replaced preset buttons plus two date fields with one end-date
+  calendar and a cleaner accessible two-thumb range slider. Updated the public
+  methodology guide and responsive/DOM contracts to match.
 
 - [2026-08-08](2026-08-08.md): Fixed public scanner ordering so active user
   weights drive the default ranking, and changed gear-panel sliders to apply
@@ -471,3 +531,6 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-08-07.md`
 - `docs/daily_history/2026-08-08.md`
 - `docs/daily_history/2026-08-10.md`
+- `docs/daily_history/2026-08-13.md`
+- `docs/daily_history/2026-08-17.md`
+- `docs/daily_history/2026-08-18.md`

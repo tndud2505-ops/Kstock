@@ -169,6 +169,20 @@
         font-size: 0.42em;
       }
 
+      .concept-frame {
+        margin-top: 0.48rem;
+        padding: 0.28rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.78);
+      }
+
+      .concept-frame img {
+        display: block;
+        width: 100%;
+        max-height: 390px;
+        object-fit: contain;
+      }
+
       table {
         width: 100%;
         margin-top: 0.56rem;
@@ -277,10 +291,11 @@
           <p class="lead">
             공개 사이트와 키움 실행 런타임은 책임이 다르다. 사용자가 보는 검색과
             산업군·공매도 경험은 같은 기준으로 맞춘다. Linux는 공개 데이터 수집과
-            Pages 배포를 맡고, 별도 private trading-api가 선택적으로 자동매매를 맡는다.
+            Pages 배포를 맡고, 종목 상세에는 서버에서 미리 정리한 공식 공시만 제공한다.
+            별도 private trading-api가 선택적으로 자동매매를 맡는다.
             전체 운영 정본은 <a href="kstock-operations-data-trading-handbook.html">KSTOCK 운영·데이터·매매 전략 핸드북</a>이다.
           </p>
-          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-07-31 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
+          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-09-01 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
           <div class="grid-3">
             <div class="fact"><span>공개 웹</span><strong>검색 · 공매도 · 시뮬레이션 · 롱텀 · 종목상세</strong></div>
             <div class="fact"><span>로컬 앱</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 자동매매</strong></div>
@@ -302,7 +317,7 @@
                 <li><code>/simulation</code>: 리플레이 전용 단기 시뮬레이션</li>
                 <li><code>/longterm</code>: 산업군 목록</li>
                 <li><code>/longterm/:industry</code>: 산업군 상세와 종목 비교</li>
-                <li><code>/stocks/:code</code>: 공개 안전 종목 상세</li>
+                <li><code>/stocks/:code</code>: 공개 안전 종목 상세와 최근 공식 공시</li>
                 <li><code>/methodology</code>: 설명과 기준</li>
                 <li><code>/manual</code>: <code>/methodology</code>로 영구 이동</li>
                 <li><code>/about</code>, <code>/contact</code>, <code>/privacy</code>, <code>/terms</code>, <code>/disclaimer</code>: 공개 안내/정책 페이지</li>
@@ -334,7 +349,7 @@
             <div class="flow-step"><strong>공매도</strong>대차잔고와 공매도 거래량·비중</div>
             <div class="flow-step"><strong>시뮬레이션</strong>리플레이 요약과 후보 비교</div>
             <div class="flow-step"><strong>롱텀</strong>산업군 목록, 산업군 상세, 종목 비교</div>
-            <div class="flow-step"><strong>종목 상세</strong>차트, 지표, 이유 목록, 공개 안전 설명</div>
+            <div class="flow-step"><strong>종목 상세</strong>차트, 지표, 이유 목록, 최근 공식 공시</div>
           </div>
           <p class="note">
             여기에 계좌, 주문, Gateway, broker, risk, autotrade import가 들어오면
@@ -353,7 +368,7 @@
               <tr>
                 <td><code>public_api.py</code> → <code>platform/api/public_api.py</code></td>
                 <td>공개 사이트용 read-only API</td>
-                 <td>scan snapshot, anomaly summary, simulation summary, long-term projection, stock detail</td>
+                 <td>scan snapshot, anomaly summary, simulation summary, long-term projection, stock detail, per-stock disclosure payload</td>
                 <td>account, order, gateway, autotrade</td>
               </tr>
               <tr>
@@ -370,6 +385,22 @@
               </tr>
             </tbody>
           </table>
+        </section>
+
+        <section data-tab="종목 공시">
+          <div class="eyebrow">Official Disclosure · Stock Detail</div>
+          <h2>별도 종목별 공시 페이지보다 상세 화면 안에서 바로 읽는다</h2>
+          <p class="lead">
+            차트 날짜에는 작은 <strong>D</strong> 표시를 두고, 차트 아래에는 최근 공시를
+            접수일·구분·공시명·출처 순서의 표로 둔다. 원문은 DART/KIND 공식 화면으로 연결한다.
+          </p>
+          <div class="concept-frame">
+            <img src="assets/kstock-stock-disclosure-concept-v1.png" alt="KSTOCK 종목 상세 차트의 공시 D 표시와 최근 공시 표 구현 컨셉" />
+          </div>
+          <p class="note">
+            수집 흐름: OpenDART/KIND → 서버 정규화 → 종목별 공개 JSON → 차트와 표. API 키는 보호된 <code>public_pipeline.env</code>에서 수집기만 읽고 브라우저와 Pages 자산에는 넣지 않는다.
+            공시 유무·구분·제목은 추천점수나 주문 권한을 바꾸지 않으며, <code>/news</code>는 계속 404다.
+          </p>
         </section>
 
         <section data-tab="자동매매">
@@ -516,9 +547,9 @@
               </tr>
               <tr>
                 <td>종목 상세</td>
-                <td>stock detail read model, public-safe chart payload</td>
-                <td>서버 projection과 정적 자산</td>
-                <td>종목 단위 맥락 읽기</td>
+                <td>stock detail read model, public-safe chart payload, OpenDART/KIND disclosure snapshot</td>
+                <td>서버 projection과 종목별 정적 자산</td>
+                <td>종목 단위 맥락과 공식 사실 읽기</td>
               </tr>
               <tr>
                 <td>자동매매</td>
@@ -540,6 +571,8 @@
                 <li>공개 웹에는 <code>/autotrade</code>, 계좌, Gateway, AI Lab이 없다.</li>
                 <li>로컬에는 검색, 공매도, 시뮬레이션, 롱텀, 종목상세, 자동매매가 있다.</li>
                 <li>검색/공매도/시뮬레이션/롱텀/종목상세는 <code>ui-shared</code> 읽기 코어를 재사용한다.</li>
+                <li>공시 API 키는 서버에만 있고 공개 JSON에는 접수번호·날짜·구분·제목·공식 원문 링크만 있다.</li>
+                <li>공시는 점수·후보·주문 상태를 변경하지 않는다.</li>
                 <li>REST 스냅샷이 오래됐거나 불완전하면 새 배포를 막는다.</li>
               </ul>
             </div>
@@ -548,6 +581,7 @@
               <ul>
                 <li>공개: <code>/</code>(scanner), <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/methodology</code>, 정책 페이지. <code>/scanner</code>는 <code>/</code>로 301 이동</li>
                 <li><code>/manual</code>은 영구 이동, <code>/news</code>는 404여야 한다.</li>
+                <li>종목 상세에서 공시 날짜의 <strong>D</strong> 표시와 최근 공시 표가 같은 종목 코드의 공식 원문으로 연결돼야 한다.</li>
                 <li>로컬: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
                 <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>
               </ul>

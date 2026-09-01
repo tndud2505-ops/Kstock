@@ -21,8 +21,9 @@ from shared.models import (
 )
 
 DEFAULT_SNAPSHOT_PATH = Path("cache/latest_scan.json")
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 SCORING_VERSION = "rs_gap70_similarity30_quality_no_similarity_v1"
+INDUSTRY_SCORING_VERSION = "industry_momentum_leadership_quality_no_volume_v1"
 
 
 def _normalize_snapshot_code(value: Any) -> str:
@@ -77,6 +78,24 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "total_score": _safe_float_json(row.total_score),
         "similarity": _safe_float_json(row.similarity),
         "rs_gap": _safe_float_json(getattr(row, "rs_gap", None)),
+        "leader_code": getattr(row, "leader_code", None),
+        "leader_name": getattr(row, "leader_name", None),
+        "is_leader": bool(getattr(row, "is_leader", False)),
+        "rs_model_version": getattr(row, "rs_model_version", None),
+        "shadow_rs_model_version": getattr(row, "shadow_rs_model_version", None),
+        "legacy_rs_score": _safe_float_json(getattr(row, "legacy_rs_score", None)),
+        "shadow_rs_score": _safe_float_json(getattr(row, "shadow_rs_score", None)),
+        "rs_industry_key": getattr(row, "rs_industry_key", None),
+        "rs_industry_label": getattr(row, "rs_industry_label", None),
+        "industry_momentum_score": _safe_float_json(getattr(row, "industry_momentum_score", None)),
+        "stock_leadership_score": _safe_float_json(getattr(row, "stock_leadership_score", None)),
+        "industry_return_20d": _safe_float_json(getattr(row, "industry_return_20d", None)),
+        "industry_return_60d": _safe_float_json(getattr(row, "industry_return_60d", None)),
+        "stock_return_20d": _safe_float_json(getattr(row, "stock_return_20d", None)),
+        "stock_return_60d": _safe_float_json(getattr(row, "stock_return_60d", None)),
+        "industry_breadth_20d": _safe_float_json(getattr(row, "industry_breadth_20d", None)),
+        "volume_confirmation_score": _safe_float_json(getattr(row, "volume_confirmation_score", None)),
+        "leader_confidence": getattr(row, "leader_confidence", None),
         "gap20": _safe_float_json(row.gap20),
         "gap60": _safe_float_json(row.gap60),
         "ma120": _safe_float_json(getattr(row, "ma120", None)),
@@ -194,6 +213,24 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
         trade_plan=trade_plan,
         similarity=d.get("similarity"),
         rs_gap=d.get("rs_gap"),
+        leader_code=d.get("leader_code"),
+        leader_name=d.get("leader_name"),
+        is_leader=bool(d.get("is_leader", False)),
+        rs_model_version=d.get("rs_model_version"),
+        shadow_rs_model_version=d.get("shadow_rs_model_version"),
+        legacy_rs_score=d.get("legacy_rs_score"),
+        shadow_rs_score=d.get("shadow_rs_score"),
+        rs_industry_key=d.get("rs_industry_key"),
+        rs_industry_label=d.get("rs_industry_label"),
+        industry_momentum_score=d.get("industry_momentum_score"),
+        stock_leadership_score=d.get("stock_leadership_score"),
+        industry_return_20d=d.get("industry_return_20d"),
+        industry_return_60d=d.get("industry_return_60d"),
+        stock_return_20d=d.get("stock_return_20d"),
+        stock_return_60d=d.get("stock_return_60d"),
+        industry_breadth_20d=d.get("industry_breadth_20d"),
+        volume_confirmation_score=d.get("volume_confirmation_score"),
+        leader_confidence=d.get("leader_confidence"),
         gap20=d.get("gap20"),
         gap60=d.get("gap60"),
         ma120=d.get("ma120"),
@@ -211,9 +248,21 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
 
 
 def snapshot_to_dict(snap: RecommendationSnapshot) -> dict[str, Any]:
+    model_versions = {
+        str(getattr(row, "rs_model_version", "") or "").strip()
+        for row in snap.items
+        if str(getattr(row, "rs_model_version", "") or "").strip()
+    }
+    active_model = next(iter(model_versions)) if len(model_versions) == 1 else None
+    scoring_version = (
+        INDUSTRY_SCORING_VERSION
+        if active_model == "industry_momentum_leadership_v1"
+        else SCORING_VERSION
+    )
     return {
         "schema_version": snap.schema_version,
-        "scoring_version": SCORING_VERSION,
+        "scoring_version": scoring_version,
+        "rs_model_version": active_model,
         "scanned_at": snap.scanned_at,
         "weights": {
             "rs": snap.weights.rs,
@@ -232,6 +281,14 @@ def dict_to_snapshot(data: dict[str, Any]) -> RecommendationSnapshot:
         quality=w.get("quality", 15.0),
     )
     items = [_dict_to_row(d) for d in data.get("items", [])]
+    payload_schema_version = int(data.get("schema_version", _SCHEMA_VERSION) or _SCHEMA_VERSION)
+    payload_model_version = str(data.get("rs_model_version") or "").strip()
+    if not payload_model_version and payload_schema_version < 4:
+        payload_model_version = "group-laggard-follow-pit-v1"
+    if payload_model_version:
+        for row in items:
+            if not getattr(row, "rs_model_version", None):
+                row.rs_model_version = payload_model_version
     items.sort(key=lambda r: r.total_score, reverse=True)
     for i, r in enumerate(items, 1):
         r.rank = i
@@ -239,7 +296,7 @@ def dict_to_snapshot(data: dict[str, Any]) -> RecommendationSnapshot:
         scanned_at=data.get("scanned_at", ""),
         weights=weights,
         items=items,
-        schema_version=data.get("schema_version", _SCHEMA_VERSION),
+        schema_version=payload_schema_version,
     )
 
 

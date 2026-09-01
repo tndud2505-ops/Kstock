@@ -1,6 +1,6 @@
 # KIWOM Research Source Registry
 
-Last updated: 2026-05-24
+Last updated: 2026-09-01
 
 Use this registry when a review agent searches external information. Prefer
 official and primary sources. Record source quality in review docs.
@@ -26,10 +26,21 @@ official and primary sources. Record source quality in review docs.
 - OpenDART main: https://opendart.fss.or.kr/
 - OpenDART disclosure search API guide:
   https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001
+- OpenDART corporate-code API guide:
+  https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DE001&apiId=AE00004
 - DART viewer pattern:
   https://dart.fss.or.kr/dsaf001/main.do?rcpNo=<receipt_no>
 - Use for filings, official disclosure metadata, financial filings, and
   corporate events.
+- Keep `OPENDART_API_KEY` in the server/collector environment only. Never put
+  the key in browser code, a public JSON payload, or a Pages build variable.
+- The disclosure search response is paginated. Use an issuer `corp_code` when
+  collecting one company, or exhaust the requested date range before grouping
+  market-wide rows by `stock_code`; filtering only the first page can silently
+  omit most issuers.
+- A public stock-detail disclosure row is factual source evidence. Its presence,
+  category, or title must not change a recommendation score or authorize an
+  order.
 
 ### KRX
 

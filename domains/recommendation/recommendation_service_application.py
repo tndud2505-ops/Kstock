@@ -14,10 +14,11 @@ from domains.recommendation.trade_plan_logic_domain import build_trade_plan
 from shared.config.presets import WEIGHT_PRESETS
 from shared.models import MainRowData, RecommendationRowData, RecommendationSnapshot, RecommendationWeights, TradePlan
 from domains.watchlist.watchlist_store_infra import WatchlistStore
+from domains.rs.rs_logic_domain import INDUSTRY_MOMENTUM_MODEL_VERSION
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, save_snapshot_json
 
 _KST = timezone(timedelta(hours=9))
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 
 
 def _now_iso() -> str:
@@ -92,7 +93,11 @@ class RecommendationService:
                 atr=r.atr,
                 gap20=r.gap20,
                 gap60=r.gap60,
-                vol_ratio=r.vol_ratio,
+                vol_ratio=(
+                    None
+                    if getattr(r, "rs_model_version", None) == INDUSTRY_MOMENTUM_MODEL_VERSION
+                    else r.vol_ratio
+                ),
                 similarity=r.similarity,
                 parameters=self.quality_scoring_parameters,
             )
@@ -125,6 +130,27 @@ class RecommendationService:
                 breakdown_score=r.breakdown_score,
                 similarity=r.similarity,
                 rs_gap=r.rs_gap,
+                leader_code=getattr(r, "leader_code", None),
+                leader_name=getattr(r, "leader_name", None),
+                is_leader=bool(
+                    getattr(r, "leader_code", None)
+                    and getattr(r, "leader_code", None) == r.code
+                ),
+                rs_model_version=getattr(r, "rs_model_version", None),
+                shadow_rs_model_version=getattr(r, "shadow_rs_model_version", None),
+                legacy_rs_score=getattr(r, "legacy_rs_score", None),
+                shadow_rs_score=getattr(r, "shadow_rs_score", None),
+                rs_industry_key=getattr(r, "rs_industry_key", None),
+                rs_industry_label=getattr(r, "rs_industry_label", None),
+                industry_momentum_score=getattr(r, "industry_momentum_score", None),
+                stock_leadership_score=getattr(r, "stock_leadership_score", None),
+                industry_return_20d=getattr(r, "industry_return_20d", None),
+                industry_return_60d=getattr(r, "industry_return_60d", None),
+                stock_return_20d=getattr(r, "stock_return_20d", None),
+                stock_return_60d=getattr(r, "stock_return_60d", None),
+                industry_breadth_20d=getattr(r, "industry_breadth_20d", None),
+                volume_confirmation_score=getattr(r, "volume_confirmation_score", None),
+                leader_confidence=getattr(r, "leader_confidence", None),
                 gap20=r.gap20,
                 gap60=r.gap60,
                 ma120=r.ma120,

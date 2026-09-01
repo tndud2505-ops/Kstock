@@ -25,6 +25,9 @@ class PublicRouteShellContractTest(unittest.TestCase):
 
             shell = (
                 "<!doctype html><html><head><title>K Stock</title>"
+                '<meta name="description" content="stale description" />'
+                '<meta property="og:title" content="K Stock" />'
+                '<meta property="og:description" content="stale description" />'
                 '<link rel="canonical" href="https://stale.example/" />'
                 '<meta name="robots" content="noindex,nofollow" />'
                 '</head><body><div id="root"></div></body></html>'
@@ -205,6 +208,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
             root_shell = (dist / "index.html").read_text(encoding="utf-8")
             self.assertIn('<link rel="canonical" href="https://kstockclock.com/"', root_shell)
             self.assertIn('<meta name="robots" content="index,follow"', root_shell)
+            self.assertIn("한국 주식 종목 검색·비교 | K Stock", root_shell)
+            self.assertIn("한국 주식 종목을 검색하고 공개 데이터 기준 점수와 산업군 흐름을 비교합니다.", root_shell)
             self.assertEqual(root_shell.count('rel="canonical"'), 1)
             self.assertEqual(root_shell.count('name="robots"'), 1)
             self.assertNotIn("stale.example", root_shell)
@@ -216,10 +221,20 @@ class PublicRouteShellContractTest(unittest.TestCase):
             industry_shell = (dist / "longterm" / "steel.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/longterm/steel"', industry_shell)
             self.assertIn('content="index,follow"', industry_shell)
+            self.assertIn("철강 업종 주식 분석 | K Stock", industry_shell)
+            self.assertIn('property="og:title" content="철강 업종 주식 분석 | K Stock"', industry_shell)
 
             stock_shell = (dist / "stocks" / "005930.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/stocks/005930"', stock_shell)
-            self.assertIn('content="noindex,follow"', stock_shell)
+            self.assertIn('content="index,follow"', stock_shell)
+            self.assertIn('Samsung (005930) | K Stock', stock_shell)
+            self.assertIn('property="og:title" content="Samsung (005930) | K Stock"', stock_shell)
+            self.assertIn("Samsung(005930)의 공개 차트 요약과 점수 비교 데이터를 확인합니다.", stock_shell)
+            sitemap = (dist / "sitemap.xml").read_text(encoding="utf-8")
+            self.assertIn("<loc>https://kstockclock.com/stocks/005930</loc>", sitemap)
+            self.assertIn("<loc>https://kstockclock.com/longterm/steel</loc>", sitemap)
+            self.assertIn(f"<lastmod>{datetime.fromisoformat(fresh_timestamp).date().isoformat()}</lastmod>", sitemap)
+            self.assertEqual(sitemap.count("<loc>"), 15)
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
 
     def test_sitemap_includes_the_public_anomaly_route(self) -> None:

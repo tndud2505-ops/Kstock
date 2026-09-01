@@ -67,6 +67,7 @@ disabled by default and requires its own explicit gates.
 | Simulation reconciliation | Recent-one-month default reranks each date's full common core, signals at close, executes next open, and discloses current-core survivorship, no fees/slippage, and unavailable historical anomaly scoring | PASS: 946 source/simulated symbols, 21 sessions, shared static/runtime base |
 | Weight-promotion safety | Historical contract: `operator_approved_auto_3m` required exact provenance and 50/35/15 fallback | SUPERSEDED AS CURRENT EVIDENCE: see the 2026-07-31 BLOCKED authority gate above; this row is retained only as dated pre-migration evidence |
 | Long-term trust boundary | Exact common-core candidates, return coverage, `research_only=true`, `autotrade_eligible=false`, and no order flag | PASS: 946 candidates; 3m/6m 946, 12m 945; execution disabled |
+| Official disclosures | `OPENDART_API_KEY` exists only in the protected collector env; pagination completes; manifest count and every per-stock identity match; public JSON has official metadata/links only | Recheck on each production export; missing key or incomplete artifacts block atomic promotion |
 | Encoding/inventory/manifest | No replacement/mojibake characters; no extra/missing JSON; manifest timestamps/counts match | PASS on the fresh 946-code static bundle |
 | Atomic publication | Export validates a staging directory before swapping `public-web/public/data`; failed validation rolls back | PASS end-to-end with the fast exporter and canonical pre-deploy harness |
 

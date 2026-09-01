@@ -87,6 +87,12 @@ from domains.strategy_parameters.runtime_profile import (
     lane_profile,
     load_runtime_profile,
 )
+from domains.rs.rs_lead_lag_store import (
+    RSLeadLagPayloadError,
+    load_rs_lead_lag_payload,
+    rs_lead_lag_industry_detail,
+    rs_lead_lag_manifest,
+)
 from domains.universe.tradable_core import TRADABLE_CORE_ID, load_tradable_core_rows
 from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
@@ -123,6 +129,7 @@ _LONGTERM_EVIDENCE_PATH = Path("config/longterm_research_evidence.json")
 _LONGTERM_ISSUE_QUEUE_PATH = Path("cache/longterm_issue_queue.json")
 _LONGTERM_SHARED_GROUPS_PATH = Path("cache/longterm_shared_groups.json")
 _LONGTERM_THEME_MAP_PATH = Path("cache/longterm_theme_map.json")
+_RS_LEAD_LAG_ANALYSIS_PATH = Path("cache/latest_rs_analysis.json")
 _LONGTERM_THEME_AUDIT_PATH = Path("output/longterm_theme_audit.json")
 _DAILY_CACHE_DIR = Path("cache/daily")
 _DAILY_LONGTERM_ENTRY_FIELDS = (
@@ -1005,7 +1012,23 @@ def _row_to_dict(row) -> dict:
         "rs_value": _safe(getattr(row, "rs_value", None)),
         "leader_code": getattr(row, "leader_code", None),
         "leader_name": getattr(row, "leader_name", None),
+        "is_leader": bool(getattr(row, "is_leader", False)),
         "is_laggard_candidate": bool(getattr(row, "is_laggard_candidate", False)),
+        "rs_model_version": getattr(row, "rs_model_version", None),
+        "shadow_rs_model_version": getattr(row, "shadow_rs_model_version", None),
+        "legacy_rs_score": _safe(getattr(row, "legacy_rs_score", None)),
+        "shadow_rs_score": _safe(getattr(row, "shadow_rs_score", None)),
+        "rs_industry_key": getattr(row, "rs_industry_key", None),
+        "rs_industry_label": getattr(row, "rs_industry_label", None),
+        "industry_momentum_score": _safe(getattr(row, "industry_momentum_score", None)),
+        "stock_leadership_score": _safe(getattr(row, "stock_leadership_score", None)),
+        "industry_return_20d": _safe(getattr(row, "industry_return_20d", None)),
+        "industry_return_60d": _safe(getattr(row, "industry_return_60d", None)),
+        "stock_return_20d": _safe(getattr(row, "stock_return_20d", None)),
+        "stock_return_60d": _safe(getattr(row, "stock_return_60d", None)),
+        "industry_breadth_20d": _safe(getattr(row, "industry_breadth_20d", None)),
+        "volume_confirmation_score": _safe(getattr(row, "volume_confirmation_score", None)),
+        "leader_confidence": getattr(row, "leader_confidence", None),
         "gap20": _safe(row.gap20),
         "gap60": _safe(row.gap60),
         "ma120": _safe(getattr(row, "ma120", None)),
@@ -1051,6 +1074,29 @@ def _row_to_dict(row) -> dict:
     return data
 
 
+def _snapshot_score_profile_weights(
+    path: str | Path = DEFAULT_SNAPSHOT_PATH,
+) -> dict[str, float] | None:
+    """Return only weights explicitly stored in the source snapshot JSON."""
+    snapshot_path = Path(path)
+    if not snapshot_path.is_file():
+        return None
+    try:
+        raw = json.loads(snapshot_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    weights = raw.get("weights") if isinstance(raw, dict) else None
+    if not isinstance(weights, dict):
+        return None
+    normalized: dict[str, float] = {}
+    for key in ("rs", "pattern", "quality"):
+        value = _safe(weights.get(key))
+        if value is None or value < 0:
+            return None
+        normalized[key] = value
+    return normalized
+
+
 def _ok(data: Any, total: int | None = None) -> dict:
     """??? ?繹먭퍓沅???얜Ŧ堉???臾먯뱺."""
     resp: dict = {"ok": True, "data": data}
@@ -1069,6 +1115,30 @@ class ApiError(Exception):
 
 def _err(status: int, error: str, message: str) -> ApiError:
     return ApiError(status, error, message)
+
+
+def _operator_rs_lead_lag_payload() -> dict[str, Any]:
+    try:
+        payload = load_rs_lead_lag_payload(_RS_LEAD_LAG_ANALYSIS_PATH)
+    except RSLeadLagPayloadError as exc:
+        raise _err(503, "INVALID_RS_LEAD_LAG_ANALYSIS", str(exc)) from exc
+
+    snapshot_meta = get_snapshot_meta(path=DEFAULT_SNAPSHOT_PATH)
+    if payload.get("universe_fingerprint") != snapshot_meta.get("universe_fingerprint"):
+        raise _err(
+            503,
+            "STALE_RS_LEAD_LAG_ANALYSIS",
+            "RS lead-lag universe differs from the active scan snapshot.",
+        )
+    source_scanned_at = str(payload.get("source_snapshot_scanned_at") or "").strip()
+    active_scanned_at = str(snapshot_meta.get("scanned_at") or "").strip()
+    if source_scanned_at and source_scanned_at != active_scanned_at:
+        raise _err(
+            503,
+            "STALE_RS_LEAD_LAG_ANALYSIS",
+            "RS lead-lag analysis date differs from the active scan snapshot.",
+        )
+    return payload
 
 
 @app.exception_handler(ApiError)
@@ -1306,6 +1376,21 @@ def _snapshot_row_to_main_row(snapshot_row, *, use_daily_cache: bool = False) ->
         leader_code=getattr(snapshot_row, "leader_code", None),
         leader_name=getattr(snapshot_row, "leader_name", None),
         is_laggard_candidate=bool(getattr(snapshot_row, "is_laggard_candidate", False)),
+        rs_model_version=getattr(snapshot_row, "rs_model_version", None),
+        shadow_rs_model_version=getattr(snapshot_row, "shadow_rs_model_version", None),
+        legacy_rs_score=_raw_float(getattr(snapshot_row, "legacy_rs_score", None)),
+        shadow_rs_score=_raw_float(getattr(snapshot_row, "shadow_rs_score", None)),
+        rs_industry_key=getattr(snapshot_row, "rs_industry_key", None),
+        rs_industry_label=getattr(snapshot_row, "rs_industry_label", None),
+        industry_momentum_score=_raw_float(getattr(snapshot_row, "industry_momentum_score", None)),
+        stock_leadership_score=_raw_float(getattr(snapshot_row, "stock_leadership_score", None)),
+        industry_return_20d=_raw_float(getattr(snapshot_row, "industry_return_20d", None)),
+        industry_return_60d=_raw_float(getattr(snapshot_row, "industry_return_60d", None)),
+        stock_return_20d=_raw_float(getattr(snapshot_row, "stock_return_20d", None)),
+        stock_return_60d=_raw_float(getattr(snapshot_row, "stock_return_60d", None)),
+        industry_breadth_20d=_raw_float(getattr(snapshot_row, "industry_breadth_20d", None)),
+        volume_confirmation_score=_raw_float(getattr(snapshot_row, "volume_confirmation_score", None)),
+        leader_confidence=getattr(snapshot_row, "leader_confidence", None),
         ma5=_coalesce_metric(features.get("ma5")),
         ma20=_coalesce_metric(features.get("ma20")),
         ma60=_coalesce_metric(features.get("ma60")),
@@ -1373,6 +1458,21 @@ def _main_row_to_dict(row: MainRowData, snapshot_row) -> dict[str, Any]:
             "leader_code": row.leader_code,
             "leader_name": row.leader_name,
             "is_laggard_candidate": bool(row.is_laggard_candidate),
+            "rs_model_version": row.rs_model_version,
+            "shadow_rs_model_version": row.shadow_rs_model_version,
+            "legacy_rs_score": _safe(row.legacy_rs_score),
+            "shadow_rs_score": _safe(row.shadow_rs_score),
+            "rs_industry_key": row.rs_industry_key,
+            "rs_industry_label": row.rs_industry_label,
+            "industry_momentum_score": _safe(row.industry_momentum_score),
+            "stock_leadership_score": _safe(row.stock_leadership_score),
+            "industry_return_20d": _safe(row.industry_return_20d),
+            "industry_return_60d": _safe(row.industry_return_60d),
+            "stock_return_20d": _safe(row.stock_return_20d),
+            "stock_return_60d": _safe(row.stock_return_60d),
+            "industry_breadth_20d": _safe(row.industry_breadth_20d),
+            "volume_confirmation_score": _safe(row.volume_confirmation_score),
+            "leader_confidence": row.leader_confidence,
             "ma5": _safe(row.ma5),
             "ma20": _safe(row.ma20),
             "ma60": _safe(row.ma60),
@@ -7465,6 +7565,21 @@ def search_signals(
 # B. ??リ턁????⑤㈇??API
 # ??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫
 
+@app.get("/api/rs/analysis", summary="Get RS lead-lag analysis manifest")
+def get_rs_lead_lag_analysis():
+    return _ok(rs_lead_lag_manifest(_operator_rs_lead_lag_payload()))
+
+
+@app.get("/api/rs/analysis/{industry_key}", summary="Get RS lead-lag industry detail")
+def get_rs_lead_lag_industry(industry_key: str):
+    payload = _operator_rs_lead_lag_payload()
+    try:
+        detail = rs_lead_lag_industry_detail(payload, industry_key)
+    except KeyError as exc:
+        raise _err(404, "RS_LEAD_LAG_INDUSTRY_NOT_FOUND", "RS lead-lag industry was not found.") from exc
+    return _ok(detail)
+
+
 @app.get("/api/scan/results", summary="Get scan results")
 def get_scan_results(
     keyword: Optional[str] = Query(None, description="Keyword for code or name search"),
@@ -7564,6 +7679,9 @@ def get_stock(code: str):
     if row is None:
         raise _err(404, "NOT_FOUND", "??リ턁???嶺뚢돦堉??????怨룸????덈펲.")
     payload = _row_to_dict(row)
+    score_profile_weights = _snapshot_score_profile_weights()
+    if score_profile_weights is not None:
+        payload["score_profile_weights"] = score_profile_weights
     event_payload = build_stock_event_payload_from_provider(
         StockEventRequest(
             code=str(row.code or "").upper(),

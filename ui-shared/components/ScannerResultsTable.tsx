@@ -69,6 +69,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   mobilePrimaryLabel,
   renderMobileSecondaryMetric,
   mobileSecondaryLabel,
+  showMobileSecondaryMetric,
   renderMobileExplanation,
   renderMobileDetailHref,
   renderMobileDetailLink,
@@ -99,6 +100,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   mobilePrimaryLabel?: ReactNode;
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileSecondaryLabel?: ReactNode;
+  showMobileSecondaryMetric?: boolean;
   renderMobileExplanation?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
@@ -131,19 +133,21 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                         )
                       ) : <><strong>{normalized.name || normalized.code}</strong><span>{normalized.code}</span></>}
                     </div>
+                    <div className="mobile-result-decision-pattern">
+                      {renderMobileSummary ? renderMobileSummary(row, normalized) : renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}
+                    </div>
                     <div className="mobile-result-primary">
                       <span>{mobilePrimaryLabel || labels.total}</span>
                       <strong>{renderMobilePrimaryMetric ? renderMobilePrimaryMetric(row, normalized) : formatNumber(normalized.total_score, 1)}</strong>
                     </div>
                   </div>
                   {renderMobileBadge ? <div className="mobile-result-badges">{renderMobileBadge(row, normalized)}</div> : null}
-                  <div className="mobile-result-summary">
-                    {renderMobileSummary ? renderMobileSummary(row, normalized) : renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}
-                  </div>
-                  <div className="mobile-result-decision-metric">
-                    <span>{mobileSecondaryLabel || "RS / 안정성"}</span>
-                    <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
-                  </div>
+                  {showMobileSecondaryMetric !== false ? (
+                    <div className="mobile-result-decision-metric">
+                      <span>{mobileSecondaryLabel || "RS / 안정성"}</span>
+                      <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
+                    </div>
+                  ) : null}
                   {renderMobileExplanation ? (
                     <details className="mobile-result-explanation">
                       <summary>점수 구성</summary>

@@ -42,7 +42,10 @@ class PublicApiContractTest(unittest.TestCase):
             "/api/signals/breakdown",
             "/api/signals/search",
             "/api/scan/results",
+            "/api/rs/analysis",
+            "/api/rs/analysis/{industry_key}",
             "/api/stocks/{code}",
+            "/api/stocks/{code}/disclosures",
             "/api/stocks/{code}/chart",
             "/api/longterm/summary",
             "/api/longterm/taxonomy",
@@ -571,6 +574,93 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(len(projected["symbol_meta"]), projected["meta"]["included_row_count"])
         self.assertEqual(len(projected["replays"]), projected["meta"]["included_row_count"])
         self.assertEqual(projected["meta"]["included_bullish_count"], 1)
+
+    def test_public_shortterm_simulation_replay_base_accepts_v6_candidate_fields(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_simulation_v6", PUBLIC_API_PATH)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        identity = module._public_simulation_membership_identity([{"code": "005930"}])
+        candidate_fields = {
+            "rs_model_version": "group-laggard-follow-pit-v1",
+            "candidate_rs_model_version": "industry_momentum_leadership_v1",
+            "legacy_rs_score": 55.0,
+            "candidate_rs_score": 77.0,
+            "rs_industry_key": "semiconductor_electronics",
+            "industry_momentum_score": 80.0,
+            "stock_leadership_score": 72.5,
+            "industry_return_20d": 8.0,
+            "industry_return_60d": 15.0,
+            "stock_return_20d": 10.0,
+            "stock_return_60d": 20.0,
+            "industry_breadth_20d": 66.7,
+            "volume_confirmation_score": 90.0,
+            "leader_confidence": 75.0,
+        }
+        payload = {
+            "schema_version": 6,
+            "base_id": "a" * 64,
+            "max_window": "1y",
+            "symbol_meta": [{
+                "code": "005930",
+                "name": "Samsung",
+                "group_key": "semiconductor",
+                "rs_industry_key": "semiconductor_electronics",
+                "rs_score": 55.0,
+            }],
+            "replays": [{
+                "code": "005930",
+                "name": "Samsung",
+                "rows": [{
+                    "date": "20250701",
+                    "open": 70000,
+                    "high": 71000,
+                    "low": 69500,
+                    "close": 70500,
+                    "trade_setup": "pullback",
+                    "trade_side": "long",
+                    "total_score": 70.0,
+                    "pattern_score": 65.0,
+                    "rs_score": 55.0,
+                    "rs_gap": 5.0,
+                    "similarity": 0.4,
+                    "quality_score": 60.0,
+                    "gap20": 1.0,
+                    "gap60": 2.0,
+                    "atr": 1.2,
+                    "vol_ratio": 1.2,
+                    "stop_loss": 68000,
+                    "target_1": 73000,
+                    **candidate_fields,
+                }],
+            }],
+            "anomaly_history": [],
+            "meta": {
+                "universe_count": 1,
+                "membership_fingerprint": identity["fingerprint"],
+                "candidate_rs_scoring_version": "industry_momentum_leadership_v1",
+                "formula_fingerprint": "b" * 64,
+                "taxonomy_fingerprint": "c" * 64,
+            },
+        }
+        projected = module._serialize_public_shortterm_simulation_base(
+            payload,
+            scanned_at="2025-07-01T18:00:00+09:00",
+            source_meta={
+                "raw_row_count": 1,
+                "raw_bullish_count": 1,
+                "included_row_count": 1,
+                "included_bullish_count": 1,
+                "excluded_row_count": 0,
+                "excluded_bullish_count": 0,
+            },
+            membership_identity=identity,
+        )
+
+        self.assertEqual(projected["schema_version"], 6)
+        self.assertEqual(projected["symbol_meta"][0]["rs_industry_key"], "semiconductor_electronics")
+        self.assertEqual(projected["replays"][0]["rows"][0]["candidate_rs_score"], 77.0)
+        self.assertEqual(projected["replays"][0]["rows"][0]["leader_confidence"], 75.0)
 
     def test_public_simulation_base_rejects_same_count_different_membership(
         self,
@@ -1788,6 +1878,24 @@ class PublicApiContractTest(unittest.TestCase):
             "semiconductor",
         )
 
+    def test_public_group_bridge_collapses_unclassified_audit_tokens(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_unclassified_group", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "038530", "group_key": "unclassified_038530"}),
+            "other",
+        )
+        self.assertEqual(
+            module._public_longterm_group_key({"group_key": "unclassified_038530"}),
+            "other",
+        )
+
     def test_public_group_bridge_uses_canonical_longterm_industry_for_other_rows(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_group_bridge_manual", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -1822,7 +1930,46 @@ class PublicApiContractTest(unittest.TestCase):
             "semiconductor",
         )
 
-    def test_public_stock_detail_preserves_event_payload_fields(self) -> None:
+    def test_public_stock_disclosures_are_read_from_official_static_payload(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_stock_disclosures", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            disclosure_dir = Path(temp_dir)
+            module._PUBLIC_DISCLOSURE_DATA_DIR = disclosure_dir
+            (disclosure_dir / "005930.json").write_text(
+                json.dumps(
+                    {
+                        "code": "005930",
+                        "name": "Samsung Electronics",
+                        "updated_at": "2026-08-31T12:00:00+00:00",
+                        "disclosures": [
+                            {
+                                "receipt_no": "20260831000001",
+                                "received_at": "2026-08-31",
+                                "category": "Periodic filing",
+                                "title": "Business Report",
+                                "source": "OpenDART",
+                                "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260831000001",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            response = module.get_stock_disclosures("005930")
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["code"], "005930")
+        self.assertEqual(response["data"]["disclosures"][0]["source"], "OpenDART")
+
+    def test_public_stock_detail_strips_event_payload_fields(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_stock_event_payload", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
         assert spec is not None
@@ -1863,16 +2010,21 @@ class PublicApiContractTest(unittest.TestCase):
 
         self.assertTrue(response["ok"])
         data = response["data"]
-        self.assertEqual(data["last_event_summary"], "official filing with positive tone")
-        self.assertEqual(data["event_direction"], "positive")
-        self.assertEqual(data["event_signal_level"], "actionable")
-        self.assertEqual(data["top_catalysts"], ["buyback"])
-        self.assertEqual(data["event_payload"]["event_signal_level"], "actionable")
-        self.assertEqual(data["event_payload"]["direct_events"][0]["signal_level"], "actionable")
-        self.assertEqual(data["event_payload"]["direct_events"][0]["source"], "disclosure")
-        self.assertEqual(data["event_payload"]["total_events"], 1)
+        self.assertEqual(data["code"], "005930")
+        self.assertEqual(data["signal_state"], "BULLISH_CANDIDATE")
+        for field in (
+            "last_event_summary",
+            "event_direction",
+            "event_severity",
+            "event_signal_level",
+            "event_updated_at",
+            "top_risks",
+            "top_catalysts",
+            "event_payload",
+        ):
+            self.assertNotIn(field, data)
 
-    def test_public_stock_detail_removes_only_generic_event_summary_copy(self) -> None:
+    def test_public_stock_detail_removes_nested_event_payload(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_generic_event_copy", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
         assert spec is not None
@@ -1905,11 +2057,66 @@ class PublicApiContractTest(unittest.TestCase):
 
         data = response["data"]
         self.assertNotIn("last_event_summary", data)
-        event = data["event_payload"]["direct_events"][0]
-        self.assertNotIn("summary", event)
-        self.assertEqual(event["title"], "buyback filing")
-        self.assertEqual(event["source"], "disclosure")
-        self.assertEqual(event["published_at"], "2026-07-15T09:00:00+09:00")
+        self.assertNotIn("event_payload", data)
+
+    def test_public_stock_detail_preserves_score_profile_weights(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_score_weights", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        module._delegate = lambda handler_name, *args, **kwargs: {
+            "ok": True,
+            "data": {
+                "code": "082640",
+                "name": "동양생명",
+                "score_profile_weights": {
+                    "rs": 33.3,
+                    "pattern": 33.3,
+                    "quality": 33.4,
+                },
+            },
+        }
+
+        response = module.get_stock("082640")
+
+        self.assertEqual(
+            response["data"]["score_profile_weights"],
+            {"rs": 33.3, "pattern": 33.3, "quality": 33.4},
+        )
+
+    def test_operator_stock_detail_uses_only_explicit_snapshot_score_weights(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_operator_weights", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        operator_api = module._load_operator_api()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            snapshot_path = Path(temp_dir) / "snapshot.json"
+            snapshot_path.write_text(
+                json.dumps({"weights": {"rs": 33.3, "pattern": 33.3, "quality": 33.4}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                operator_api._snapshot_score_profile_weights(snapshot_path),
+                {"rs": 33.3, "pattern": 33.3, "quality": 33.4},
+            )
+
+            snapshot_path.write_text(json.dumps({"items": []}), encoding="utf-8")
+            self.assertIsNone(operator_api._snapshot_score_profile_weights(snapshot_path))
+
+            snapshot_path.write_text(
+                json.dumps({"weights": {"rs": 33.3, "quality": 33.4}}),
+                encoding="utf-8",
+            )
+            self.assertIsNone(operator_api._snapshot_score_profile_weights(snapshot_path))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import errno
 import gzip
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -33,10 +34,11 @@ sys.path.insert(0, str(ROOT))
 from domains.recommendation.scoring_logic_domain import build_reason, compute_total_score  # noqa: E402
 from scripts.verify_public_data_quality import QualityError, validate_public_data  # noqa: E402
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
+from scripts.export_public_stock_disclosures import export_public_stock_disclosures  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
 
 
-_PRESERVED_PUBLIC_EVENT_FIELDS = (
+_RETIRED_PUBLIC_EVENT_FIELDS = frozenset({
     "last_event_summary",
     "event_direction",
     "event_severity",
@@ -45,7 +47,7 @@ _PRESERVED_PUBLIC_EVENT_FIELDS = (
     "top_risks",
     "top_catalysts",
     "event_payload",
-)
+})
 _PUBLIC_RESEARCH_SCORE_SOURCE = "public_3m_research_replay"
 _RUNTIME_PROFILE_SCORE_SOURCE = "sealed_trading_parameter_profile"
 _SUPPORTED_ANOMALY_HISTORY_MODES = {
@@ -433,6 +435,14 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
         "timing": timing,
     }
 
+def _strip_retired_public_event_fields(detail: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in detail.items()
+        if key not in _RETIRED_PUBLIC_EVENT_FIELDS
+    }
+
+
 def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[str, Any] | None:
     if not path.is_file():
         return None
@@ -443,11 +453,7 @@ def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[
     code = str(scan_row.get("code") or "").strip()
     if not isinstance(existing, dict) or str(existing.get("code") or "").strip() != code:
         return None
-    detail = dict(scan_row)
-    for field in _PRESERVED_PUBLIC_EVENT_FIELDS:
-        if field in existing:
-            detail[field] = existing[field]
-    return detail
+    return _strip_retired_public_event_fields(dict(scan_row))
 
 
 def _membership_fingerprint(codes: set[str]) -> str:
@@ -1035,6 +1041,55 @@ def _merge_research_metrics(project_root: Path, summary: Any) -> dict[str, Any]:
     return {"applied": True, "reason": "research_cache_merge", "enriched_candidates": changed, "source": str(research_path)}
 
 
+def _export_disclosures_for_bundle(
+    *,
+    scan_path: Path,
+    output_root: Path,
+    expected_codes: set[str],
+    timeout: int,
+    disclosure_exporter: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    api_key = str(os.getenv("OPENDART_API_KEY") or "").strip()
+    if not api_key and disclosure_exporter is None:
+        raise RuntimeError("OPENDART_API_KEY is required for the canonical public static export")
+    exporter = disclosure_exporter or export_public_stock_disclosures
+    manifest = exporter(
+        api_key=api_key or "test-double",
+        scan_path=scan_path,
+        output_root=output_root,
+        selected_codes=set(),
+        days_back=90,
+        max_items=20,
+        timeout_sec=max(1, min(int(timeout), 30)),
+        max_pages=500,
+    )
+    source_row_counts = manifest.get("source_row_counts") if isinstance(manifest, dict) else None
+    if (
+        not isinstance(manifest, dict)
+        or int(manifest.get("schema_version") or 0) != 1
+        or manifest.get("source") != "OpenDART"
+        or int(manifest.get("source_row_count") or 0) <= 0
+        or not isinstance(source_row_counts, dict)
+        or any(int(source_row_counts.get(corp_cls) or 0) <= 0 for corp_cls in ("Y", "K", "N"))
+        or int(manifest.get("symbol_count") or -1) != len(expected_codes)
+        or int(manifest.get("disclosure_count") or 0) <= 0
+    ):
+        raise RuntimeError("public disclosure export manifest is invalid")
+    for code in expected_codes:
+        path = output_root / f"{code}.json"
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"public disclosure payload is missing or invalid: {code}") from exc
+        if (
+            not isinstance(payload, dict)
+            or payload.get("code") != code
+            or not isinstance(payload.get("disclosures"), list)
+        ):
+            raise RuntimeError(f"public disclosure payload contract is invalid: {code}")
+    return manifest
+
+
 def export_bundle(
     *,
     project_root: Path,
@@ -1050,6 +1105,7 @@ def export_bundle(
     allow_in_place_fallback: bool,
     simulation_replay_loader: Callable[[], Any] | None = None,
     weight_grid_loader: Callable[[], Any] | None = None,
+    disclosure_exporter: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc).isoformat()
     data_root = project_root / "public-web" / "public" / "data"
@@ -1103,6 +1159,13 @@ def export_bundle(
         scan = _apply_runtime_profile_to_scan(scan, parameter_defaults)
         rows = scan["rows"]
         _json_write(staging / "scan-snapshot.json", scan)
+        disclosure_manifest = _export_disclosures_for_bundle(
+            scan_path=staging / "scan-snapshot.json",
+            output_root=staging / "disclosures",
+            expected_codes={str(row.get("code") or "") for row in rows},
+            timeout=timeout,
+            disclosure_exporter=disclosure_exporter,
+        )
 
         endpoint_files = {
             "/api/anomaly/summary": "anomaly-summary.json",
@@ -1121,6 +1184,11 @@ def export_bundle(
                 "path": "config/premarket_parameter_policy.json",
                 "output": "data/parameter-defaults.json",
                 "bytes": parameter_defaults_path.stat().st_size,
+            },
+            {
+                "path": "OpenDART:list.json",
+                "output": "data/disclosures/manifest.json",
+                "bytes": (staging / "disclosures" / "manifest.json").stat().st_size,
             },
         ]
         selected_weights = _runtime_profile_weights(parameter_defaults)
@@ -1153,7 +1221,7 @@ def export_bundle(
         replay_meta = simulation_replay.get("meta")
         replay_base_id = str(simulation_replay.get("base_id") or "")
         if (
-            int(simulation_replay.get("schema_version") or 0) != 5
+            int(simulation_replay.get("schema_version") or 0) not in {5, 6}
             or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
             or not isinstance(replay_meta, dict)
         ):
@@ -1207,6 +1275,47 @@ def export_bundle(
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
+        # The new RS analysis is read-only and optional.  A stale or missing
+        # artifact must not block publication of the existing scanner.
+        try:
+            rs_manifest = _fetch_json(api_base, "/api/rs/analysis", timeout)
+            rs_industries = rs_manifest.get("industries") if isinstance(rs_manifest, dict) else None
+            if not isinstance(rs_industries, list):
+                raise RuntimeError("RS lead-lag manifest has no industries list")
+            rs_details: list[tuple[str, dict[str, Any]]] = []
+            for industry in rs_industries:
+                industry_key = str(industry.get("industry_key") or "") if isinstance(industry, dict) else ""
+                if re.fullmatch(r"[a-z0-9_]+", industry_key) is None:
+                    raise RuntimeError("RS lead-lag manifest contains an invalid industry key")
+                detail_endpoint = f"/api/rs/analysis/{industry_key}"
+                detail_payload = _fetch_json(api_base, detail_endpoint, timeout)
+                if not isinstance(detail_payload, dict) or detail_payload.get("industry_key") != industry_key:
+                    raise RuntimeError("RS lead-lag industry detail contract is invalid")
+                rs_details.append((industry_key, detail_payload))
+        except Exception:
+            rs_manifest = None
+            rs_details = []
+        if isinstance(rs_manifest, dict):
+            rs_manifest_path = staging / "rs-analysis.json"
+            _json_write(rs_manifest_path, rs_manifest)
+            exported.append(
+                {
+                    "path": "/api/rs/analysis",
+                    "output": "data/rs-analysis.json",
+                    "bytes": rs_manifest_path.stat().st_size,
+                }
+            )
+            for industry_key, detail_payload in rs_details:
+                detail_path = staging / "rs-analysis" / f"{industry_key}.json"
+                _json_write(detail_path, detail_payload)
+                exported.append(
+                    {
+                        "path": f"/api/rs/analysis/{industry_key}",
+                        "output": f"data/rs-analysis/{industry_key}.json",
+                        "bytes": detail_path.stat().st_size,
+                    }
+                )
+
         simulation_summary = json.loads((staging / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
         if not isinstance(simulation_summary_meta, dict):
@@ -1255,6 +1364,7 @@ def export_bundle(
                 api_detail = _fetch_json(api_base, f"/api/stocks/{code}", timeout)
                 detail = {**api_detail, **row} if isinstance(api_detail, dict) else dict(row)
                 detail_source = "api_refreshed"
+            detail = _strip_retired_public_event_fields(detail)
             chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
             detail_path = staging / "stocks" / f"{code}.json"
             chart_path = staging / "stocks" / f"{code}-chart.json"
@@ -1368,6 +1478,7 @@ def export_bundle(
             },
             "candidate_weight_policy": candidate_weight_policy,
             "simulation_replay": replay_descriptor,
+            "disclosures": disclosure_manifest,
             "artifact_hashes": artifact_hashes,
             "generated_at": generated_at,
             "data_as_of": data_as_of,

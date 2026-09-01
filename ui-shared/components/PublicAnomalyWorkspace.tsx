@@ -53,6 +53,7 @@ type AnomalyUniverseRow = {
   short_component_status?: string | null;
   loan_component_status?: string | null;
   loan_change_5d_pct?: number | null;
+  anomaly_as_of_date?: string | null;
   anomaly_risk_scoring_version?: string | null;
 };
 
@@ -485,6 +486,9 @@ export function PublicAnomalyWorkspace({
 
   const pageCount = Math.max(1, Math.ceil(rankedRows.length / ANOMALY_PAGE_SIZE));
   const visibleRows = rankedRows.slice(pageIndex * ANOMALY_PAGE_SIZE, (pageIndex + 1) * ANOMALY_PAGE_SIZE);
+  const observedAsOfDate = summary?.snapshot?.as_of_date
+    || universeRows.find((row) => row.anomaly_as_of_date)?.anomaly_as_of_date
+    || null;
   const penaltyAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).penalty !== null).length;
   const observedShortCount = mergedRows.filter((row) => row.short_component_status === "observed").length;
   const observedLoanCount = mergedRows.filter((row) => row.loan_component_status === "observed").length;
@@ -604,7 +608,6 @@ export function PublicAnomalyWorkspace({
       >
         {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
       </button>
-      <p>연구용 방어 감점 · 매도 신호 아님</p>
     </div>
   );
 
@@ -663,6 +666,7 @@ export function PublicAnomalyWorkspace({
               <span>{penaltyAvailableCount
                 ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
                 : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
+              {publicControls && observedAsOfDate ? <span>{`관측일 ${observedAsOfDate}`}</span> : null}
             </div>
           )}
           mobileSort={publicMobileSortControls}
@@ -790,43 +794,39 @@ export function PublicAnomalyWorkspace({
           </div>
           <div className="anomaly-mobile-list" role="list" aria-label="공매도·대차 모바일 종목 목록">
             {visibleRows.map(({ row, penalty }, index) => (
-              <article className="anomaly-mobile-row" role="listitem" key={row.code}>
-                <header className="anomaly-mobile-row-head">
-                  <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
-                  <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
-                  <span className="anomaly-mobile-data-status">{dataStatus(row)}</span>
-                </header>
-                <dl className="anomaly-mobile-risk-summary">
-                  <div>
-                    <dt>적용 감점</dt>
-                    <dd className={penalty === null ? "is-unavailable" : undefined}>
-                      <AnomalyMetricHint
-                        label="적용 감점"
-                        detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
-                      >
-                        {penaltyLabel(penalty)}
-                      </AnomalyMetricHint>
-                    </dd>
-                  </div>
-                </dl>
-                {publicControls ? (
-                  <>
-                    <dl className="anomaly-observation-list anomaly-mobile-core-observations">
-                      <div><dt>당일 공매도</dt><dd>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
-                      <div><dt>5일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
-                      <div><dt>대차 5일</dt><dd>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</dd></div>
-                    </dl>
-                    <details className="anomaly-mobile-raw">
-                      <summary>원자료</summary>
-                      <dl className="anomaly-observation-list">
-                        <div><dt>20일 공매도</dt><dd>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</dd></div>
-                        <div><dt>공매도 수량</dt><dd>{formatOptional(row.short_trade_qty, (value) => `${formatInteger(value)}주`)}</dd></div>
-                        <div><dt>대차잔고</dt><dd>{formatOptional(row.loan_balance, (value) => `${formatInteger(value)}주`)}</dd></div>
-                      </dl>
-                    </details>
-                  </>
-                ) : <ObservationList row={row} />}
-              </article>
+              publicControls ? (
+                <article className="anomaly-mobile-row" role="listitem" key={row.code}>
+                  <header className="anomaly-mobile-row-head">
+                    <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
+                    <span className="anomaly-mobile-stock-identity">
+                      <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
+                    </span>
+                    <span className={`anomaly-mobile-penalty${penalty === null ? " is-unavailable" : ""}`}>
+                      {penaltyLabel(penalty)}
+                    </span>
+                    <span className="anomaly-mobile-observation-strip" aria-label="주요 공매도·대차 관측값">
+                      <span><small>당일</small> <strong>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>5일</small> <strong>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>20일</small> <strong>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</strong></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>대차</small> <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong></span>
+                    </span>
+                  </header>
+                </article>
+              ) : (
+                <article className="anomaly-mobile-row" role="listitem" key={row.code}>
+                  <header className="anomaly-mobile-row-head">
+                    <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
+                    <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
+                    <span className={`anomaly-mobile-penalty${penalty === null ? " is-unavailable" : ""}`}>
+                      {penaltyLabel(penalty)}
+                    </span>
+                  </header>
+                  <ObservationList row={row} />
+                </article>
+              )
             ))}
           </div>
           <AnomalyPagination

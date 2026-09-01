@@ -9,6 +9,27 @@ from shared.analysis.signal_helpers import safe_float
 from shared.models import RSGroupResult, RSItem, SymbolMeta
 
 
+LEGACY_RS_MODEL_VERSION = "group-laggard-follow-pit-v1"
+INDUSTRY_MOMENTUM_MODEL_VERSION = "industry_momentum_leadership_v1"
+
+
+@dataclass(frozen=True)
+class IndustryMomentumConfig:
+    return_window_short: int = 20
+    return_window_long: int = 60
+    volume_short_window: int = 5
+    volume_base_window: int = 20
+    min_group_size: int = 3
+    industry_short_weight: float = 50.0
+    industry_long_weight: float = 30.0
+    industry_breadth_weight: float = 20.0
+    stock_short_weight: float = 60.0
+    stock_long_weight: float = 25.0
+    stock_volume_weight: float = 15.0
+    final_industry_weight: float = 60.0
+    final_stock_weight: float = 40.0
+
+
 @dataclass
 class LaggardConfig:
     corr_lookback: int = 60
@@ -30,6 +51,295 @@ def _prep_close(df: pd.DataFrame) -> pd.Series:
     d["close"] = pd.to_numeric(d["close"], errors="coerce").abs()
     d = d[d["close"] > 0].drop_duplicates(subset=["date"], keep="last")
     return d.set_index("date")["close"]
+
+
+def _prep_industry_frame(
+    df: pd.DataFrame,
+    *,
+    as_of_date: object | None = None,
+) -> pd.DataFrame:
+    d = df.copy()
+    if "date" not in d.columns or "close" not in d.columns:
+        return pd.DataFrame(columns=["date", "close", "volume"])
+    d["date"] = pd.to_datetime(d["date"], errors="coerce")
+    d["close"] = pd.to_numeric(d["close"], errors="coerce").abs()
+    if "volume" in d.columns:
+        d["volume"] = pd.to_numeric(d["volume"], errors="coerce").abs()
+    else:
+        d["volume"] = np.nan
+    d = d.dropna(subset=["date", "close"])
+    d = d[d["close"] > 0].sort_values("date")
+    d = d.drop_duplicates(subset=["date"], keep="last")
+    if as_of_date is not None:
+        cutoff = pd.to_datetime(as_of_date, errors="coerce")
+        if not pd.isna(cutoff):
+            d = d[d["date"] <= cutoff]
+    return d.reset_index(drop=True)
+
+
+def _period_return_pct(frame: pd.DataFrame, window: int) -> float | None:
+    if window <= 0 or len(frame) < window + 1:
+        return None
+    base = safe_float(frame["close"].iloc[-(window + 1)])
+    latest = safe_float(frame["close"].iloc[-1])
+    if base is None or latest is None or base <= 0:
+        return None
+    return float((latest / base - 1.0) * 100.0)
+
+
+def _relative_volume_ratio(
+    frame: pd.DataFrame,
+    *,
+    short_window: int,
+    base_window: int,
+) -> float | None:
+    if short_window <= 0 or base_window <= 0 or len(frame) < base_window:
+        return None
+    volumes = pd.to_numeric(frame["volume"], errors="coerce").tail(base_window)
+    if int(volumes.notna().sum()) < base_window:
+        return None
+    base = safe_float(volumes.mean())
+    recent = safe_float(volumes.tail(short_window).mean())
+    if base is None or recent is None or base <= 0:
+        return None
+    return float(recent / base)
+
+
+def compute_volume_confirmation_score(volume_ratio: float | None) -> float:
+    """Return the existing quality-shaped 0..100 volume confirmation score."""
+    ratio = safe_float(volume_ratio)
+    if ratio is None or ratio < 0.5 or ratio > 3.0:
+        return 0.0
+    ideal = 1.2
+    distance = ideal - 0.5 if ratio <= ideal else 3.0 - ideal
+    if distance <= 0:
+        return 0.0
+    return round(_clamp_score((1.0 - abs(ratio - ideal) / distance) * 100.0), 1)
+
+
+def compute_leader_confidence_score(
+    leadership_scores: dict[str, float | None],
+) -> float | None:
+    """Score leader separation and usable industry sample; it is not a probability."""
+    ranked = sorted(
+        (float(score) for score in leadership_scores.values() if safe_float(score) is not None),
+        reverse=True,
+    )
+    if len(ranked) < 2:
+        return None
+    sample_score = min(100.0, len(ranked) / 8.0 * 100.0)
+    separation_score = min(100.0, max(0.0, ranked[0] - ranked[1]) * 5.0)
+    return round(sample_score * 0.4 + separation_score * 0.6, 1)
+
+
+def _percentile_scores(values: dict[str, float | None]) -> dict[str, float | None]:
+    valid = {key: float(value) for key, value in values.items() if safe_float(value) is not None}
+    if not valid:
+        return {key: None for key in values}
+    series = pd.Series(valid, dtype=float)
+    ranked = series.rank(method="average", pct=True) * 100.0
+    return {
+        key: (round(float(ranked[key]), 1) if key in ranked.index else None)
+        for key in values
+    }
+
+
+def _weighted_score(parts: list[tuple[float | None, float]]) -> float | None:
+    observed = [
+        (float(value), max(0.0, float(weight)))
+        for value, weight in parts
+        if safe_float(value) is not None and float(weight) > 0
+    ]
+    total_weight = sum(weight for _, weight in observed)
+    if total_weight <= 0:
+        return None
+    return round(
+        _clamp_score(sum(value * weight for value, weight in observed) / total_weight),
+        1,
+    )
+
+
+def _default_industry_assignment(meta: SymbolMeta) -> tuple[str, str]:
+    try:
+        from domains.rs.rs_industry_taxonomy import resolve_rs_industry
+
+        assignment = resolve_rs_industry(meta)
+        key = str(getattr(assignment, "key", "") or getattr(assignment, "rs_industry_key", "")).strip()
+        label = str(getattr(assignment, "label", "") or getattr(assignment, "rs_industry_label", "")).strip()
+        if key:
+            return key, label or key
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+        pass
+    industry = str(meta.industry or "").strip()
+    return (industry or "unclassified", industry or "미분류")
+
+
+def compute_industry_momentum_groups(
+    price_map: dict[str, pd.DataFrame],
+    meta_map: dict[str, SymbolMeta],
+    *,
+    assignments: dict[str, tuple[str, str]] | None = None,
+    config: IndustryMomentumConfig | None = None,
+    as_of_date: object | None = None,
+) -> list[RSGroupResult]:
+    cfg = config or IndustryMomentumConfig()
+    assignment_map: dict[str, tuple[str, str]] = {}
+    grouped_codes: dict[str, list[str]] = {}
+    group_labels: dict[str, str] = {}
+    prepared: dict[str, pd.DataFrame] = {}
+    stock_return_20d: dict[str, float | None] = {}
+    stock_return_60d: dict[str, float | None] = {}
+    volume_ratio: dict[str, float | None] = {}
+
+    for code, raw_frame in price_map.items():
+        meta = meta_map.get(code) or SymbolMeta(code=code, name=code)
+        key, label = (assignments or {}).get(code, _default_industry_assignment(meta))
+        key = str(key or "unclassified").strip() or "unclassified"
+        label = str(label or key).strip() or key
+        assignment_map[code] = (key, label)
+        grouped_codes.setdefault(key, []).append(code)
+        group_labels[key] = label
+        frame = _prep_industry_frame(raw_frame, as_of_date=as_of_date)
+        prepared[code] = frame
+        stock_return_20d[code] = _period_return_pct(frame, cfg.return_window_short)
+        stock_return_60d[code] = _period_return_pct(frame, cfg.return_window_long)
+        volume_ratio[code] = _relative_volume_ratio(
+            frame,
+            short_window=cfg.volume_short_window,
+            base_window=cfg.volume_base_window,
+        )
+
+    eligible_groups: set[str] = set()
+    industry_return_20d: dict[str, float | None] = {}
+    industry_return_60d: dict[str, float | None] = {}
+    industry_breadth_20d: dict[str, float | None] = {}
+    for group_key, codes in grouped_codes.items():
+        valid_20 = [stock_return_20d[code] for code in codes if stock_return_20d[code] is not None]
+        valid_60 = [stock_return_60d[code] for code in codes if stock_return_60d[code] is not None]
+        if len(codes) >= cfg.min_group_size and len(valid_20) >= cfg.min_group_size and len(valid_60) >= cfg.min_group_size:
+            eligible_groups.add(group_key)
+            industry_return_20d[group_key] = float(np.median(valid_20))
+            industry_return_60d[group_key] = float(np.median(valid_60))
+            industry_breadth_20d[group_key] = float(sum(value > 0 for value in valid_20) / len(valid_20) * 100.0)
+        else:
+            industry_return_20d[group_key] = None
+            industry_return_60d[group_key] = None
+            industry_breadth_20d[group_key] = None
+
+    industry_short_rank = _percentile_scores(industry_return_20d)
+    industry_long_rank = _percentile_scores(industry_return_60d)
+    breadth_rank = _percentile_scores(industry_breadth_20d)
+    industry_scores = {
+        group_key: _weighted_score(
+            [
+                (industry_short_rank[group_key], cfg.industry_short_weight),
+                (industry_long_rank[group_key], cfg.industry_long_weight),
+                (breadth_rank[group_key], cfg.industry_breadth_weight),
+            ]
+        )
+        if group_key in eligible_groups
+        else None
+        for group_key in grouped_codes
+    }
+
+    results: list[RSGroupResult] = []
+    for group_key in sorted(grouped_codes):
+        codes = sorted(grouped_codes[group_key])
+        label = group_labels[group_key]
+        if group_key not in eligible_groups:
+            notes = [f"group_too_small({len(codes)})"] if len(codes) < cfg.min_group_size else ["insufficient_rows"]
+            items = [
+                RSItem(
+                    code=code,
+                    name=(meta_map.get(code) or SymbolMeta(code=code, name=code)).name,
+                    group_key=group_key,
+                    leader_code=None,
+                    leader_name=None,
+                    rs_value=stock_return_20d[code],
+                    rs_gap=None,
+                    similarity=None,
+                    trend_score=None,
+                    total_score=None,
+                    rs_model_version=INDUSTRY_MOMENTUM_MODEL_VERSION,
+                    rs_industry_key=group_key,
+                    rs_industry_label=label,
+                    stock_return_20d=stock_return_20d[code],
+                    stock_return_60d=stock_return_60d[code],
+                    volume_ratio_5_20=volume_ratio[code],
+                    volume_confirmation_score=compute_volume_confirmation_score(volume_ratio[code]),
+                    notes=notes,
+                )
+                for code in codes
+            ]
+            results.append(RSGroupResult(group_key=group_key, leader_code=None, leader_name=None, items=items, notes=notes))
+            continue
+
+        short_ranks = _percentile_scores({code: stock_return_20d[code] for code in codes})
+        long_ranks = _percentile_scores({code: stock_return_60d[code] for code in codes})
+        leadership_scores: dict[str, float | None] = {}
+        for code in codes:
+            leadership_scores[code] = _weighted_score(
+                [
+                    (short_ranks[code], cfg.stock_short_weight),
+                    (long_ranks[code], cfg.stock_long_weight),
+                    (compute_volume_confirmation_score(volume_ratio[code]), cfg.stock_volume_weight),
+                ]
+            )
+        valid_leadership = {code: score for code, score in leadership_scores.items() if score is not None}
+        leader_confidence = compute_leader_confidence_score(leadership_scores)
+        leader_code = max(
+            valid_leadership,
+            key=lambda code: (
+                float(valid_leadership[code] or 0.0),
+                float(stock_return_20d[code] or float("-inf")),
+                code,
+            ),
+        )
+        leader_name = (meta_map.get(leader_code) or SymbolMeta(code=leader_code, name=leader_code)).name
+        items: list[RSItem] = []
+        for code in codes:
+            meta = meta_map.get(code) or SymbolMeta(code=code, name=code)
+            leadership = leadership_scores[code]
+            final_score = _weighted_score(
+                [
+                    (industry_scores[group_key], cfg.final_industry_weight),
+                    (leadership, cfg.final_stock_weight),
+                ]
+            )
+            breadth = industry_breadth_20d[group_key]
+            volume_score = compute_volume_confirmation_score(volume_ratio[code])
+            items.append(
+                RSItem(
+                    code=code,
+                    name=meta.name,
+                    group_key=group_key,
+                    leader_code=leader_code,
+                    leader_name=leader_name,
+                    rs_value=stock_return_20d[code],
+                    rs_gap=None,
+                    similarity=None,
+                    trend_score=None,
+                    total_score=final_score,
+                    is_leader=code == leader_code,
+                    is_laggard_candidate=False,
+                    rs_model_version=INDUSTRY_MOMENTUM_MODEL_VERSION,
+                    rs_industry_key=group_key,
+                    rs_industry_label=label,
+                    industry_momentum_score=industry_scores[group_key],
+                    stock_leadership_score=leadership,
+                    industry_return_20d=industry_return_20d[group_key],
+                    industry_return_60d=industry_return_60d[group_key],
+                    stock_return_20d=stock_return_20d[code],
+                    stock_return_60d=stock_return_60d[code],
+                    industry_breadth_20d=industry_breadth_20d[group_key],
+                    volume_ratio_5_20=volume_ratio[code],
+                    volume_confirmation_score=volume_score,
+                    leader_confidence=leader_confidence,
+                    notes=["leader"] if code == leader_code else [],
+                )
+            )
+        results.append(RSGroupResult(group_key=group_key, leader_code=leader_code, leader_name=leader_name, items=items))
+    return results
 
 
 def _align_closes(price_map: dict[str, pd.DataFrame], codes: list[str], lookback: int) -> pd.DataFrame:
@@ -376,7 +686,7 @@ def _score_rs_group(
     )
 
 
-def compute_rs_groups(
+def _compute_legacy_rs_groups(
     price_map: dict[str, pd.DataFrame],
     meta_map: dict[str, SymbolMeta],
     config: LaggardConfig | None = None,
@@ -416,3 +726,22 @@ def compute_rs_groups(
             gr = RSGroupResult(group_key=gk, leader_code=None, leader_name=None, items=items, notes=[f"group_error:{exc}"])
         results.append(gr)
     return results
+
+
+def compute_rs_groups(
+    price_map: dict[str, pd.DataFrame],
+    meta_map: dict[str, SymbolMeta],
+    config: LaggardConfig | None = None,
+    *,
+    model_version: str = LEGACY_RS_MODEL_VERSION,
+    industry_config: IndustryMomentumConfig | None = None,
+    as_of_date: object | None = None,
+) -> list[RSGroupResult]:
+    if model_version == INDUSTRY_MOMENTUM_MODEL_VERSION:
+        return compute_industry_momentum_groups(
+            price_map,
+            meta_map,
+            config=industry_config,
+            as_of_date=as_of_date,
+        )
+    return _compute_legacy_rs_groups(price_map, meta_map, config=config)

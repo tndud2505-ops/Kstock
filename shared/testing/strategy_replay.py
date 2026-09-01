@@ -8,6 +8,10 @@ import pandas as pd
 
 from domains.recommendation.scoring_logic_domain import compute_quality_score, compute_total_score
 from domains.recommendation.trade_plan_logic_domain import build_trade_plan
+from domains.rs.rs_logic_domain import (
+    INDUSTRY_MOMENTUM_MODEL_VERSION,
+    LEGACY_RS_MODEL_VERSION,
+)
 from domains.scan.analysis_logic_domain import analyze_collected
 from domains.scan.signal_logic_domain import (
     compute_bearish_score,
@@ -49,6 +53,20 @@ class ReplayRow:
     open: float | None = None
     high: float | None = None
     low: float | None = None
+    rs_model_version: str | None = None
+    candidate_rs_model_version: str | None = None
+    legacy_rs_score: float | None = None
+    candidate_rs_score: float | None = None
+    rs_industry_key: str | None = None
+    industry_momentum_score: float | None = None
+    stock_leadership_score: float | None = None
+    industry_return_20d: float | None = None
+    industry_return_60d: float | None = None
+    stock_return_20d: float | None = None
+    stock_return_60d: float | None = None
+    industry_breadth_20d: float | None = None
+    volume_confirmation_score: float | None = None
+    leader_confidence: float | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +169,8 @@ def replay_dataframe(
     rs_scores_by_date: Mapping[str, float | None] | None = None,
     rs_gaps_by_date: Mapping[str, float | None] | None = None,
     rs_similarities_by_date: Mapping[str, float | None] | None = None,
+    industry_components_by_date: Mapping[str, Mapping[str, object]] | None = None,
+    active_rs_model_version: str = LEGACY_RS_MODEL_VERSION,
     warmup_bars: int = 60,
 ) -> ReplayResult:
     normalized = normalize_daily_df(df)
@@ -187,6 +207,21 @@ def replay_dataframe(
                 if point_in_time_similarity_value is not None and pd.notna(point_in_time_similarity_value)
                 else None
             )
+        industry_components = dict(
+            (industry_components_by_date or {}).get(replay_date) or {}
+        )
+        candidate_value = industry_components.get("score")
+        candidate_rs_score = (
+            float(candidate_value)
+            if candidate_value is not None and pd.notna(candidate_value)
+            else None
+        )
+        industry_model_active = active_rs_model_version == INDUSTRY_MOMENTUM_MODEL_VERSION
+        active_rs_score = (
+            float(candidate_rs_score if candidate_rs_score is not None else 0.0)
+            if industry_model_active
+            else point_in_time_rs_score
+        )
         meta = SymbolMeta(code=code, name=name, group_key=group_key)
         collected = CollectedSymbolData(code=code, name=name, meta=meta, daily_df=window, ok=True)
         analysis = analyze_collected(collected)
@@ -194,7 +229,7 @@ def replay_dataframe(
             code=code,
             name=name,
             group_key=group_key,
-            rs_score=point_in_time_rs_score,
+            rs_score=active_rs_score,
             rs_gap=point_in_time_rs_gap,
             similarity=point_in_time_similarity,
             analysis=analysis,
@@ -204,11 +239,11 @@ def replay_dataframe(
             atr=row.atr,
             gap20=row.gap20,
             gap60=row.gap60,
-            vol_ratio=row.vol_ratio,
+            vol_ratio=None if industry_model_active else row.vol_ratio,
             similarity=row.similarity,
         )
         total_score = compute_total_score(
-            rs_score=point_in_time_rs_score,
+            rs_score=active_rs_score,
             pattern_score=row.pattern_score,
             quality_score=quality_score,
             weights=weights,
@@ -231,7 +266,7 @@ def replay_dataframe(
                 bullish_score=row.bullish_score,
                 bearish_score=row.bearish_score,
                 breakdown_score=row.breakdown_score,
-                rs_score=point_in_time_rs_score,
+                rs_score=active_rs_score,
                 rs_gap=point_in_time_rs_gap,
                 similarity=point_in_time_similarity,
                 quality_score=quality_score,
@@ -244,6 +279,28 @@ def replay_dataframe(
                 stop_loss=trade_plan.stop_loss,
                 target_1=trade_plan.target_1,
                 target_2=trade_plan.target_2,
+                rs_model_version=active_rs_model_version,
+                candidate_rs_model_version=(
+                    str(industry_components.get("rs_model_version") or "") or None
+                ),
+                legacy_rs_score=point_in_time_rs_score,
+                candidate_rs_score=candidate_rs_score,
+                rs_industry_key=(
+                    str(industry_components.get("rs_industry_key") or "") or None
+                ),
+                industry_momentum_score=industry_components.get("industry_momentum_score"),
+                stock_leadership_score=industry_components.get("stock_leadership_score"),
+                industry_return_20d=industry_components.get("industry_return_20d"),
+                industry_return_60d=industry_components.get("industry_return_60d"),
+                stock_return_20d=industry_components.get("stock_return_20d"),
+                stock_return_60d=industry_components.get("stock_return_60d"),
+                industry_breadth_20d=industry_components.get("industry_breadth_20d"),
+                volume_confirmation_score=industry_components.get("volume_confirmation_score"),
+                leader_confidence=(
+                    float(industry_components["leader_confidence"])
+                    if industry_components.get("leader_confidence") is not None
+                    else None
+                ),
             )
         )
 

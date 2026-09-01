@@ -71,10 +71,8 @@ export function PublicInfoHint({ label, detail, children }: PublicInfoHintProps)
   const hintId = useId();
   const hintRef = useRef<HTMLSpanElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const [touchPinned, setTouchPinned] = useState(false);
 
   const hide = () => {
-    setTouchPinned(false);
     setPoint(null);
     closePublicInfoHint(hintId);
   };
@@ -82,22 +80,26 @@ export function PublicInfoHint({ label, detail, children }: PublicInfoHintProps)
     setPoint({ x, y });
     openPublicInfoHint(hintId, hintRef, hide);
   };
-  const updateFromMouse = (event: ReactMouseEvent<HTMLSpanElement>) => showAt(event.clientX, event.clientY);
+  const isCoarsePointer = () => typeof window !== "undefined"
+    && window.matchMedia("(hover: none), (pointer: coarse), (max-width: 720px)").matches;
+  const updateFromMouse = (event: ReactMouseEvent<HTMLSpanElement>) => {
+    if (isCoarsePointer()) return;
+    showAt(event.clientX, event.clientY);
+  };
   const showFromElement = (element: HTMLSpanElement) => {
     const rect = element.getBoundingClientRect();
     showAt(rect.left + Math.min(rect.width / 2, 120), rect.bottom);
   };
   useEffect(() => {
+    if (isCoarsePointer()) dismissActivePublicInfoHint();
     return () => closePublicInfoHint(hintId);
   }, [hintId]);
   const handlePointerDown = (event: ReactPointerEvent<HTMLSpanElement>) => {
-    if (event.pointerType !== "touch") return;
-    if (touchPinned) {
-      hide();
-      return;
+    if (event.pointerType === "touch" || isCoarsePointer()) {
+      // Mobile already has the label and surrounding context. Do not pin a
+      // portal tooltip over the result list after a casual tap.
+      dismissActivePublicInfoHint();
     }
-    setTouchPinned(true);
-    showFromElement(event.currentTarget);
   };
 
   const tooltip = point && typeof document !== "undefined"
@@ -127,7 +129,9 @@ export function PublicInfoHint({ label, detail, children }: PublicInfoHintProps)
         onMouseMove={updateFromMouse}
         onMouseLeave={hide}
         onPointerDown={handlePointerDown}
-        onFocus={(event) => showFromElement(event.currentTarget)}
+        onFocus={(event) => {
+          if (!isCoarsePointer()) showFromElement(event.currentTarget);
+        }}
         onBlur={hide}
       >
         {children}

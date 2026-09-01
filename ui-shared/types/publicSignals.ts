@@ -10,6 +10,18 @@ export type PublicSignalRow = {
   bearish_score: number | null;
   breakdown_score: number | null;
   rs_score: number | null;
+  rs_model_version?: string | null;
+  rs_industry_key?: string | null;
+  rs_industry_label?: string | null;
+  industry_momentum_score?: number | null;
+  stock_leadership_score?: number | null;
+  industry_return_20d?: number | null;
+  industry_return_60d?: number | null;
+  stock_return_20d?: number | null;
+  stock_return_60d?: number | null;
+  industry_breadth_20d?: number | null;
+  volume_confirmation_score?: number | null;
+  leader_confidence?: number | null;
   quality_score: number | null;
   short_sale_risk_score?: number | null;
   loan_risk_score?: number | null;
@@ -36,6 +48,7 @@ export type PublicSignalRow = {
   rs_value?: number | null;
   leader_code?: string | null;
   leader_name?: string | null;
+  is_leader?: boolean | null;
   is_laggard_candidate?: boolean | null;
   gap20?: number | null;
   gap60?: number | null;
@@ -72,6 +85,8 @@ export type PublicSnapshotMeta = {
   snapshot_is_stale?: boolean | null;
   snapshot_stale_delta_minutes?: number | null;
   snapshot_stale_guard_active?: boolean | null;
+  membership_fingerprint?: string | null;
+  universe_fingerprint?: string | null;
   weights?: {
     rs: number;
     pattern: number;

@@ -26,12 +26,13 @@ class MobileTouchCssContractTest(unittest.TestCase):
             ".stock-detail-panel .table-action-link,",
             ".chart-controls .segmented-control button,",
             ".stock-detail-panel .chart-reset-button,",
+            ".chart-annotation-toolbar button,",
             ".filter-manual-buttons button,",
             ".methodology-page-tabs a,",
             ".scanner-page-number,",
             "min-height: 44px;",
             ".simulation-v2-inline-fields input,",
-            ".simulation-v2-range-calendar input {",
+            ".simulation-v2-date-range input {",
             ".chart-controls button:disabled,",
             "cursor: not-allowed;",
             ".simulation-v2-static-notice {",
@@ -55,6 +56,16 @@ class MobileTouchCssContractTest(unittest.TestCase):
         ):
             with self.subTest(token=token):
                 self.assertIn(token, mobile)
+
+        for token in (
+            "height: clamp(19rem, 94vw, 24rem);",
+            ".stock-detail-panel .chart-summary-name",
+            "grid-auto-flow: column;",
+            "grid-auto-columns: 7rem;",
+            "flex-direction: row;",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, content)
 
 
 if __name__ == "__main__":

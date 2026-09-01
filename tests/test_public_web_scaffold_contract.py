@@ -87,6 +87,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertNotIn(forbidden_route, app_content)
         for retired_page in ("NewsPage", "ManualPage"):
             self.assertNotIn(retired_page, app_content)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx").exists())
         self.assertIn('<Route path="/methodology" element={<MethodologyPage />} />', app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
@@ -96,7 +97,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("메인", layout_content)
         nav_order = [
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
-            '{ to: "/rs", label: "RS"',
+            '{ to: "/rs", label: "리더·후발"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
             '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
@@ -129,6 +130,20 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("support@allrightsoftware.com", contact_page)
         self.assertIn("mailto:support@allrightsoftware.com", contact_page)
 
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("한국 주식 종목 검색·비교", scanner_page)
+        self.assertIn("공개 데이터 기준 점수와 비교값", scanner_page)
+
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("한국 주식 종목 분석 기준", methodology_page)
+        self.assertIn("해석 제한", methodology_page)
+
+        longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("국내 주식 업종 분석", longterm_page)
+        self.assertIn("업종별 흐름과 전환 상태", longterm_page)
+        self.assertIn("formatPublicIndustryLabel", longterm_page)
+        self.assertIn("${industryLabel} 업종 주식 분석 | K Stock", longterm_page)
+
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         redirect_rules = [line.strip() for line in redirects.splitlines() if line.strip() and not line.lstrip().startswith("#")]
         self.assertEqual(redirect_rules, ["/scanner / 301", "/manual /methodology 301"])
@@ -138,6 +153,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
         self.assertIn("/assets/*", headers)
         self.assertIn("Cache-Control:", headers)
+
+        robots = (PUBLIC_WEB / "public" / "robots.txt").read_text(encoding="utf-8")
+        self.assertIn("User-agent: *", robots)
+        self.assertIn("Allow: /", robots)
+        self.assertIn("Sitemap: https://kstockclock.com/sitemap.xml", robots)
 
         sitemap_root = ElementTree.fromstring((PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8"))
         sitemap_urls = {
@@ -169,15 +189,20 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "useLocation",
             'link[rel="canonical"]',
             'meta[name="robots"]',
+            'meta[property="og:title"]',
+            'meta[property="og:description"]',
             "node.remove()",
             "https://kstockclock.com",
         ):
             self.assertIn(token, page_meta)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn('robots="noindex,follow"', stock_detail_page)
+        self.assertIn('robots="index,follow"', stock_detail_page)
         self.assertIn('robots="noindex,nofollow"', stock_detail_page)
         self.assertIn("canonicalPath={`/stocks/${code}`}", stock_detail_page)
+        self.assertIn('const detailName = detail?.name?.trim() || "";', stock_detail_page)
+        self.assertIn("${detailName} (${code}) 종목정보 | K Stock", stock_detail_page)
+        self.assertIn("`${code} 종목정보 | K Stock`", stock_detail_page)
 
         static_404 = (PUBLIC_WEB / "public" / "404.html").read_text(encoding="utf-8")
         self.assertIn('<meta name="robots" content="noindex,nofollow"', static_404)

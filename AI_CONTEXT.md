@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-03
+Last updated: 2026-09-01
 
 ## Purpose
 
@@ -34,6 +34,11 @@ Code and explicit user-approved decisions win when a document disagrees.
 - Public methodology is canonical at `/methodology`; `/manual` is a permanent
   redirect. `/anomaly` is enabled; `/news` remains disabled and returns a real
   404.
+- Public stock detail may show recent issuer-clear DART/KIND disclosures from a
+  server-built per-stock read model. The OpenDART key stays server-side, the
+  browser receives only public filing metadata and official source links, and
+  disclosure presence or labels do not change recommendation scores or order
+  authority.
 - Public collection/deployment and private trading are separate services and
   trust boundaries. See `docs/process/aws-operations-strategy.md`.
 

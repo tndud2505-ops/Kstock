@@ -96,7 +96,6 @@ $requiredFiles = @(
     "public-web\src\pages\public\LongTermPage.tsx",
     "public-web\src\pages\public\StockDetailPage.tsx",
     "public-web\src\pages\public\AnomalyPage.tsx",
-    "public-web\src\pages\public\NewsPage.tsx",
     "public-web\src\pages\public\MethodologyPage.tsx",
     "public-web\src\pages\public\DisclaimerPage.tsx",
     "public-web\src\pages\public\NotFoundPage.tsx",
@@ -227,12 +226,23 @@ if (Test-Path -LiteralPath $pageMetaPath -PathType Leaf) {
 $stockWorkspacePath = Join-Path $uiShared "components\PublicStockDetailWorkspace.tsx"
 if (Test-Path -LiteralPath $stockWorkspacePath -PathType Leaf) {
     $stockWorkspace = Get-Content -LiteralPath $stockWorkspacePath -Raw -Encoding UTF8
-    $genericEventText = -join @(44288, 47144, 32, 51060, 48292, 53944, 32, 54869, 51064, 46, 32, 52628, 44032, 32, 54869, 51064, 32, 54596, 50836, 46 | ForEach-Object { [char]$_ })
-    if ($stockWorkspace -notlike "*$genericEventText*") {
-        Add-Failure "public stock detail must suppress generic event copy: $genericEventText"
+    foreach ($token in @('eventEvidence?: (variant: "desktop" | "mobile") => ReactNode', 'eventEvidence?.("desktop")', 'eventEvidence?.("mobile")')) {
+        if ($stockWorkspace -notlike "*$token*") {
+            Add-Failure "shared stock detail must expose the operator-only event evidence slot: $token"
+        }
     }
-    if ($stockWorkspace -notlike '*summary && summary !== headline*') {
-        Add-Failure "public stock detail must omit empty or duplicate event summaries"
+    foreach ($retiredToken in @("last_event_summary", "event_payload")) {
+        if ($stockWorkspace -like "*$retiredToken*") {
+            Add-Failure "shared public stock detail must not render retired public event data: $retiredToken"
+        }
+    }
+}
+
+$publicStockPagePath = Join-Path $publicWeb "src\pages\public\StockDetailPage.tsx"
+if (Test-Path -LiteralPath $publicStockPagePath -PathType Leaf) {
+    $publicStockPage = Get-Content -LiteralPath $publicStockPagePath -Raw -Encoding UTF8
+    if ($publicStockPage -like "*eventEvidence*") {
+        Add-Failure "public stock detail page must not inject operator-only event evidence"
     }
 }
 
@@ -1417,6 +1427,11 @@ foreach ($stock in $manifestStockExports) {
         foreach ($field in @("trade_plan", "risk_reasons", "preclose_entry_score", "candidate_preclose_inputs", "candidate_preclose_context_source", "context_weakening_score", "group_breadth_weakness_score", "group_leader_weakness_score", "market_risk_off_score")) {
             if (Test-HasProperty -Payload $detail -Field $field) {
                 Add-Failure "static stock detail $code contains private trading field '$field'"
+            }
+        }
+        foreach ($field in @("last_event_summary", "event_direction", "event_severity", "event_signal_level", "event_updated_at", "top_risks", "top_catalysts", "event_payload")) {
+            if (Test-HasProperty -Payload $detail -Field $field) {
+                Add-Failure "static stock detail $code contains retired public event field '$field'"
             }
         }
         foreach ($field in @("code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at")) {

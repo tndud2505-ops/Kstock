@@ -48,6 +48,7 @@ export function AnomalyPage() {
   return (
     <div className="page-grid">
       <PageMeta title={LABEL_PAGE_TITLE} description={LABEL_PAGE_DESCRIPTION} />
+      <h1 className="anomaly-mobile-page-title">공매도·대차</h1>
       <PublicAnomalyWorkspace
         summary={summaryQuery.data}
         universeRows={scannerQuery.data?.rows || []}

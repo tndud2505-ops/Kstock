@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "100f1939c404de8fde980ea2bcf9109fc687a6d5e5559757d7f4266d73528fa5",
+  "config_fingerprint": "adad2a487d1a144fe6de6a0691fa774128473996c29d82f59b22bf2f05b8ac43",
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",
@@ -13,6 +13,29 @@
   "shortterm": {
     "score": {
       "rs": {
+        "model_version": "group-laggard-follow-pit-v1",
+        "comparison_model_version": "industry_momentum_leadership_v1",
+        "customizable": false,
+        "industry_formula": {
+          "return_20d_rank_weight": 50,
+          "return_60d_rank_weight": 30,
+          "breadth_20d_rank_weight": 20
+        },
+        "stock_formula": {
+          "return_20d_rank_weight": 60,
+          "return_60d_rank_weight": 25,
+          "relative_volume_weight": 15,
+          "relative_volume_ideal": 1.2
+        },
+        "final_formula": {
+          "industry_weight": 60,
+          "stock_weight": 40
+        },
+        "legacy_read_only": {
+          "gap_weight": 70,
+          "similarity_weight": 30,
+          "score_max": 100
+        },
         "gap_weight": 70,
         "similarity_weight": 30,
         "score_max": 100

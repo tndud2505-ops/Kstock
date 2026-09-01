@@ -17,9 +17,93 @@ const FIXED_ROUTES = [
   "/terms",
   "/disclaimer",
 ];
+const FIXED_ROUTE_METADATA = {
+  "/": {
+    title: "한국 주식 종목 검색·비교 | K Stock",
+    description: "한국 주식 종목을 검색하고 공개 데이터 기준 점수와 산업군 흐름을 비교합니다.",
+  },
+  "/anomaly": {
+    title: "공매도·대차 데이터 | K Stock",
+    description: "한국 주식의 공개 공매도·대차 관측값을 종목별로 비교합니다.",
+  },
+  "/simulation": {
+    title: "종목검색 시뮬레이션 | K Stock",
+    description: "종목 선별 조건을 과거 구간에 적용한 공개 시뮬레이션 결과를 비교합니다.",
+  },
+  "/rs": {
+    title: "업종 리더·후발 분석 | K Stock",
+    description: "업종별 리더와 후발 종목의 20일 수익률 격차와 일간 움직임 일치도를 비교합니다.",
+  },
+  "/longterm": {
+    title: "국내 주식 업종 분석 | K Stock",
+    description: "국내 주식 업종별 흐름과 전환 상태를 비교하고 같은 업종의 종목을 확인합니다.",
+  },
+  "/methodology": {
+    title: "한국 주식 종목 분석 기준 | K Stock",
+    description: "K Stock의 종목 검색·비교, 산업군 분석, 시뮬레이션 기준과 해석 제한을 안내합니다.",
+  },
+  "/about": {
+    title: "K Stock 소개",
+    description: "K Stock의 한국 주식 공개 데이터 검색·비교 서비스와 제공 범위를 소개합니다.",
+  },
+  "/contact": {
+    title: "K Stock 문의",
+    description: "K Stock의 접수 대상과 문의 방법을 안내합니다.",
+  },
+  "/privacy": {
+    title: "개인정보처리방침 | K Stock",
+    description: "K Stock의 개인정보 처리와 쿠키·광고 쿠키 기준을 안내합니다.",
+  },
+  "/terms": {
+    title: "이용약관 | K Stock",
+    description: "K Stock의 이용 범위와 서비스 제한 사항을 안내합니다.",
+  },
+  "/disclaimer": {
+    title: "투자 유의사항 | K Stock",
+    description: "K Stock 공개 데이터와 점수의 한계, 주문 기능 부재를 안내합니다.",
+  },
+};
+const INDUSTRY_LABELS = {
+  auto: "자동차",
+  bank: "은행",
+  battery: "2차전지",
+  bio: "바이오",
+  chemical: "화학",
+  construction: "건설",
+  consumer: "소비재",
+  defense: "방산",
+  display: "디스플레이",
+  energy: "에너지",
+  entertainment: "엔터테인먼트",
+  food: "음식료",
+  game: "게임",
+  holding: "지주사",
+  insurance: "보험",
+  internet: "인터넷",
+  logistics: "물류",
+  machinery: "기계",
+  medical_device: "의료기기",
+  other: "기타/미분류",
+  pharma: "제약",
+  platform: "플랫폼",
+  retail: "유통",
+  securities: "증권",
+  semicon_equipment: "반도체 장비",
+  semicon_material: "반도체 소재",
+  semiconductor: "반도체",
+  shipbuilding: "조선",
+  software: "소프트웨어",
+  steel: "철강",
+  telecom: "통신",
+  utility: "전력/유틸리티",
+};
 const ROUTE_META_PATTERN = /\s*<!-- route-meta:start -->[\s\S]*?<!-- route-meta:end -->\s*/g;
 const CANONICAL_TAG_PATTERN = /\s*<link\s+[^>]*rel=["']canonical["'][^>]*\/?>\s*/gi;
 const ROBOTS_TAG_PATTERN = /\s*<meta\s+[^>]*name=["']robots["'][^>]*\/?>\s*/gi;
+const TITLE_TAG_PATTERN = /\s*<title\b[^>]*>[\s\S]*?<\/title>\s*/gi;
+const DESCRIPTION_TAG_PATTERN = /\s*<meta\s+[^>]*name=["']description["'][^>]*\/?>\s*/gi;
+const OG_TITLE_TAG_PATTERN = /\s*<meta\s+[^>]*property=["']og:title["'][^>]*\/?>\s*/gi;
+const OG_DESCRIPTION_TAG_PATTERN = /\s*<meta\s+[^>]*property=["']og:description["'][^>]*\/?>\s*/gi;
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectDir = resolve(scriptDir, "..");
@@ -65,6 +149,12 @@ function normalizeIndustryKey(value) {
   if (typeof value !== "string") return null;
   const normalized = value.trim().replace(/[\s-]+/g, "_").toLowerCase();
   return normalized && /^[a-z0-9_]+$/.test(normalized) ? normalized : null;
+}
+
+function formatIndustryLabel(value) {
+  const normalized = normalizeIndustryKey(value);
+  if (!normalized) return "기타/미분류";
+  return INDUSTRY_LABELS[normalized] || normalized.replaceAll("_", " ");
 }
 
 function requiredValue(value) {
@@ -169,11 +259,24 @@ async function validateStockExport(distDir, stock, expectedRow, scannerTimestamp
   return code;
 }
 
-function addRouteMeta(html, route, robots) {
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function addRouteMeta(html, route, robots, metadata = {}) {
   const cleanHtml = html
     .replace(ROUTE_META_PATTERN, "\n")
     .replace(CANONICAL_TAG_PATTERN, "\n")
-    .replace(ROBOTS_TAG_PATTERN, "\n");
+    .replace(ROBOTS_TAG_PATTERN, "\n")
+    .replace(metadata.title ? TITLE_TAG_PATTERN : /$^/, "\n")
+    .replace(metadata.description ? DESCRIPTION_TAG_PATTERN : /$^/, "\n")
+    .replace(metadata.title ? OG_TITLE_TAG_PATTERN : /$^/, "\n")
+    .replace(metadata.description ? OG_DESCRIPTION_TAG_PATTERN : /$^/, "\n");
   const headEnd = cleanHtml.indexOf("</head>");
   if (headEnd === -1) {
     throw new Error("dist/index.html must contain a closing head tag");
@@ -181,6 +284,14 @@ function addRouteMeta(html, route, robots) {
 
   const canonical = new URL(route, SITE_ORIGIN).href;
   const routeMeta = [
+    ...(metadata.title ? [`    <title>${escapeHtml(metadata.title)}</title>`] : []),
+    ...(metadata.description
+      ? [`    <meta name="description" content="${escapeHtml(metadata.description)}" />`]
+      : []),
+    ...(metadata.title ? [`    <meta property="og:title" content="${escapeHtml(metadata.title)}" />`] : []),
+    ...(metadata.description
+      ? [`    <meta property="og:description" content="${escapeHtml(metadata.description)}" />`]
+      : []),
     "    <!-- route-meta:start -->",
     `    <link rel="canonical" href="${canonical}" />`,
     `    <meta name="robots" content="${robots}" />`,
@@ -196,10 +307,31 @@ function outputPathForRoute(distDir, route) {
   return join(distDir, ...segments, fileName);
 }
 
-async function writeRouteShell(distDir, baseShell, route, robots) {
+async function writeRouteShell(distDir, baseShell, route, robots, metadata = {}) {
   const outputPath = outputPathForRoute(distDir, route);
   await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, addRouteMeta(baseShell, route, robots), "utf8");
+  await writeFile(outputPath, addRouteMeta(baseShell, route, robots, metadata), "utf8");
+}
+
+function sitemapDate(value) {
+  const match = String(value || "").match(/^(\d{4}-\d{2}-\d{2})/);
+  if (!match) throw new Error("sitemap lastmod must start with an ISO date");
+  return match[1];
+}
+
+function sitemapXml(routes) {
+  const uniqueRoutes = new Map();
+  for (const entry of routes) {
+    const route = typeof entry === "string" ? entry : entry.route;
+    if (!uniqueRoutes.has(route)) uniqueRoutes.set(route, typeof entry === "string" ? {} : entry);
+  }
+  const entries = [...uniqueRoutes.entries()]
+    .map(([route, entry]) => {
+      const lastmod = entry.lastmod ? `\n    <lastmod>${escapeHtml(entry.lastmod)}</lastmod>` : "";
+      return `  <url>\n    <loc>${SITE_ORIGIN}${route || "/"}</loc>${lastmod}\n  </url>`;
+    })
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }
 
 async function main() {
@@ -257,6 +389,9 @@ async function main() {
         .filter(Boolean),
     ),
   ].sort();
+  const industryLabelByKey = new Map(
+    industryKeys.map((key) => [key, formatIndustryLabel(key)]),
+  );
   const scanCodes = [
     ...new Set(
       scanSnapshot.rows
@@ -330,6 +465,8 @@ async function main() {
 
   const scanRowByCode = new Map(scanSnapshot.rows.map((row) => [row.code.trim(), row]));
   const scannerTimestamp = Date.parse(scanSnapshot.snapshot.scanned_at);
+  const scannerLastmod = sitemapDate(scanSnapshot.snapshot.scanned_at);
+  const longtermLastmod = sitemapDate(longtermSummary.snapshot_scanned_at);
   const stockCodes = (
     await Promise.all(
       manifest.stock_exports.map((stock) => validateStockExport(distDir, stock, scanRowByCode.get(stock.code), scannerTimestamp)),
@@ -339,15 +476,50 @@ async function main() {
     throw new Error("manifest, stock files, and scanner stock codes must match exactly");
   }
 
-  await writeFile(indexPath, addRouteMeta(baseShell, "/", "index,follow"), "utf8");
+  await writeFile(indexPath, addRouteMeta(baseShell, "/", "index,follow", FIXED_ROUTE_METADATA["/"]), "utf8");
   const routeShells = [
-    ...FIXED_ROUTES.map((route) => ({ route, robots: "index,follow" })),
-    ...industryKeys.map((industry) => ({ route: `/longterm/${industry}`, robots: "index,follow" })),
-    ...stockCodes.map((code) => ({ route: `/stocks/${code}`, robots: "noindex,follow" })),
+    ...FIXED_ROUTES.map((route) => ({
+      route,
+      robots: "index,follow",
+      metadata: FIXED_ROUTE_METADATA[route],
+    })),
+    ...industryKeys.map((industry) => {
+      const label = industryLabelByKey.get(industry);
+      return {
+        route: `/longterm/${industry}`,
+        robots: "index,follow",
+        metadata: {
+          title: `${label} 업종 주식 분석 | K Stock`,
+          description: `${label} 업종의 국내 주식 흐름과 종목별 상대 수익률을 공개 데이터 기준으로 비교합니다.`,
+        },
+      };
+    }),
+    ...stockCodes.map((code) => {
+      const name = String(scanRowByCode.get(code)?.name || code).trim();
+      return {
+        route: `/stocks/${code}`,
+        robots: "index,follow",
+        metadata: {
+          title: `${name} (${code}) | K Stock`,
+          description: `${name}(${code})의 공개 차트 요약과 점수 비교 데이터를 확인합니다.`,
+        },
+      };
+    }),
   ];
-  for (const { route, robots } of routeShells) {
-    await writeRouteShell(distDir, baseShell, route, robots);
+  for (const { route, robots, metadata } of routeShells) {
+    await writeRouteShell(distDir, baseShell, route, robots, metadata);
   }
+
+  const sitemapRoutes = [
+    { route: "/", lastmod: scannerLastmod },
+    ...FIXED_ROUTES.map((route) => ({
+      route,
+      lastmod: route === "/longterm" ? longtermLastmod : route === "/rs" ? scannerLastmod : null,
+    })),
+    ...industryKeys.map((industry) => ({ route: `/longterm/${industry}`, lastmod: longtermLastmod })),
+    ...stockCodes.map((code) => ({ route: `/stocks/${code}`, lastmod: scannerLastmod })),
+  ];
+  await writeFile(join(distDir, "sitemap.xml"), sitemapXml(sitemapRoutes), "utf8");
 
   console.log(
     `Generated ${routeShells.length} route shells (${industryKeys.length} industries, ${stockCodes.length} stocks).`,

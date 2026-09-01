@@ -12,6 +12,7 @@ from domains.anomaly.scoring_policy import (
     normalize_anomaly_risk_weights,
     normalize_anomaly_score_parameters,
 )
+from domains.rs.rs_model_policy import build_public_rs_model_contract
 
 
 DEFAULT_CONFIG_PATH = (
@@ -2085,7 +2086,9 @@ def build_public_parameter_defaults(
         },
         "shortterm": {
             "score": {
-                "rs": shortterm["scoring"]["rs"]["defaults"],
+                "rs": build_public_rs_model_contract(
+                    shortterm["scoring"]["rs"]["defaults"]
+                ),
                 "pattern": shortterm["scoring"]["pattern"]["defaults"],
                 "quality": shortterm["scoring"]["quality"]["defaults"],
                 "outer": shortterm["scoring"]["final"]["defaults"],

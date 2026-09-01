@@ -341,6 +341,10 @@ designated-device/IP authentication failure, not a port number.
 Copy `kiwoom.rest.env.example` and `public_pipeline.env.example` to ignored,
 machine-local env files. Protect them with Windows ACLs and make Python, Node,
 Wrangler, and PowerShell available to the scheduled-task runtime account.
+Set `OPENDART_API_KEY` in `public_pipeline.env` for the build-time stock
+disclosure export. Do not put it in the public API container, frontend env, or
+generated data. The canonical exporter fails before atomic promotion when the
+key or a complete per-stock disclosure artifact is missing.
 Install the server Python environment from `requirements-server.txt`. The
 PowerShell chain below remains Windows-specific; the approved Linux equivalent
 is the Docker path described in the next section.

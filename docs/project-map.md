@@ -144,7 +144,9 @@ type, read the listed docs, then inspect only the relevant code paths.
   long-term, manual, and stock-detail read surfaces.
 - `public-web/`: public read-only React web frontend for scanner, RS
   leaderboard, simulation, long-term, anomaly/short-selling, methodology,
-  policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts
+  policy, and stock-detail product surfaces. Stock detail loads the matching
+  precomputed per-stock disclosure JSON first and can fall back to the
+  public-safe runtime endpoint; both carry official filing metadata only. `/anomaly` is enabled and accepts
   only a validated fresh Kiwoom REST snapshot; `/news` remains hidden and
   returns a real 404. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
@@ -457,6 +459,13 @@ Current frontend boundary:
 - public aliases: `/scanner -> /`, `/manual -> /methodology` with `301`
 - public `404` routes while incomplete: `/news`, unknown paths, and unknown
   stock codes
+- stock-detail disclosure contract:
+  - static primary: `/data/disclosures/:code.json`
+  - runtime fallback: `/api/stocks/:code/disclosures`
+  - fields: receipt number, received date, category, title, official source and
+    official source URL
+  - the API key remains server-side; this read model has no score, candidate,
+    broker, risk, or order authority
 - local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
   `/longterm/:industry`, `/stocks/:code`, `/autotrade`
 - current long-term route truth:
@@ -484,6 +493,11 @@ Read first:
 Likely code:
 
 - `domains/events/`
+- `platform/api/public_api.py` for the public-safe per-stock disclosure route
+- `public-web/src/pages/public/StockDetailPage.tsx` and
+  `ui-shared/components/PublicStockDetailWorkspace.tsx` for the embedded stock
+  detail disclosure surface
+- the public static snapshot exporter for `/data/disclosures/:code.json`
 - `domains/longterm/` for the research-only long-term industry cycle service,
   manual-universe audit, evidence policy, and supporting diagnostics.
 - `docs/strategy_reviews/`

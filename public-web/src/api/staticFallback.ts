@@ -4,6 +4,7 @@ import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type { PublicCandidateWeightPolicy, PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
+import type { RsLeadLagIndustryDetail, RsLeadLagManifest } from "@shared/types/rsLeadLag";
 
 type StaticPayload =
   | PublicAnomalySummary
@@ -17,11 +18,14 @@ type StaticPayload =
   | PublicLongTermThemeMap
   | PublicLongTermEvidence
   | PublicStockDetail
-  | PublicStockChart;
+  | PublicStockChart
+  | RsLeadLagManifest
+  | RsLeadLagIndustryDetail;
 
 const STATIC_ENDPOINTS: Record<string, string> = {
   "/api/anomaly/summary": "/data/anomaly-summary.json",
   "/api/scan/snapshot": "/data/scan-snapshot.json",
+  "/api/rs/analysis": "/data/rs-analysis.json",
   "/api/simulation/shortterm/summary": "/data/shortterm-simulation-summary.json",
   "/api/longterm/summary": "/data/longterm-summary.json",
   "/api/longterm/taxonomy": "/data/longterm-taxonomy.json",
@@ -241,7 +245,11 @@ function normalizePublicGroupKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "";
   const normalized = text.replace(/[-/]+/g, " ").trim().toLowerCase();
-  return normalized.replace(/\s+/g, "_");
+  const key = normalized.replace(/\s+/g, "_");
+  // Active-universe audit placeholders are not real industries. Keep them
+  // in the existing review bucket so static RS/scanner data cannot fan out
+  // into one group per symbol.
+  return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
 function buildLongtermGroupBridge(board: PublicLongTermBoard | null | undefined) {
@@ -262,7 +270,7 @@ function bridgeSignalRow(row: PublicSignalRow, bridge: Map<string, string>): Pub
     return current === row.group_key ? row : { ...row, group_key: current };
   }
   const bridged = bridge.get(String(row.code || "").trim());
-  if (!bridged) return row;
+  if (!bridged) return current === "other" && row.group_key !== "other" ? { ...row, group_key: "other" } : row;
   return { ...row, group_key: bridged };
 }
 
@@ -557,6 +565,11 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   if (normalized === "/api/longterm/themes") {
     const board = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
     return ((board?.themes || []) as T) ?? null;
+  }
+  if (normalized.startsWith("/api/rs/analysis/")) {
+    const industryKey = normalized.slice("/api/rs/analysis/".length);
+    if (!/^[a-z0-9_]+$/.test(industryKey)) return null;
+    return fetchStaticJson<T>(`/data/rs-analysis/${industryKey}.json`);
   }
   const derivedSignals = await loadSignalsDerivedFallback(path);
   if (derivedSignals) return derivedSignals as T;

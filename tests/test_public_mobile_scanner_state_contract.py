@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "ScannerPage.tsx"
 SCANNER_RESULTS = ROOT / "ui-shared" / "components" / "ScannerResultsTable.tsx"
+SCANNER_OVERVIEW = ROOT / "ui-shared" / "components" / "ScannerPublicOverview.tsx"
 STOCK_DETAIL_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "StockDetailPage.tsx"
 APP_LAYOUT = ROOT / "public-web" / "src" / "app" / "AppLayout.tsx"
 STOCK_PRICE_CHART = ROOT / "ui-shared" / "components" / "StockPriceChart.tsx"
@@ -105,6 +106,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
     def test_mobile_scanner_sort_and_compact_decision_rows_preserve_url_contract(self) -> None:
         scanner = SCANNER_PAGE.read_text(encoding="utf-8")
         results = SCANNER_RESULTS.read_text(encoding="utf-8")
+        overview = SCANNER_OVERVIEW.read_text(encoding="utf-8")
         control_shell = PUBLIC_CONTROL_SHELL.read_text(encoding="utf-8")
 
         for token in (
@@ -117,7 +119,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             'total_score: "비교점수"',
             'user_score: "사용자 점수"',
             'rs_score: "후발연동"',
-            'quality_score: "안정성"',
+            'quality_score: "가격·거래 안정성"',
             'pattern_score: "차트 유형"',
             'anomaly_penalty: "공매도 감점"',
             'userScore.customActive ? key !== "total_score" : key !== "user_score"',
@@ -125,12 +127,14 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "mobileRankOffset={pageStart}",
             "summaryRows={filteredRows}",
             'mobileSecondaryLabel="구성 점수"',
-            '{ label: "차트", value: row.pattern_score }',
-            "매수 신호·상승확률·수익 예측이 아닙니다.",
+            '{ label: "차트 유형", value: row.pattern_score }',
+            '{ label: "가격·거래 안정성", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score }',
+            'mobileBoundary="후보 비교용 · 추천이나 주문 신호 아님"',
             "renderMobileTitleLink",
             'state={{ from: stockDetailReturnLocation }}',
         ):
             self.assertIn(token, scanner)
+        self.assertNotIn("현재 스냅샷의 비교·정렬값입니다.", scanner)
         for token in (
             'mobileVariant?: "standard" | "decision"',
             "mobileRankOffset?: number",
@@ -138,6 +142,26 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "점수 구성",
         ):
             self.assertIn(token, results)
+        for token in ("mobileBoundary?: ReactNode", 'className="scanner-mobile-boundary"'):
+            self.assertIn(token, overview)
+
+    def test_mobile_hides_score_workbench_and_keeps_row_composition(self) -> None:
+        scanner = SCANNER_PAGE.read_text(encoding="utf-8")
+        css = GLOBAL_CSS.read_text(encoding="utf-8")
+
+        self.assertIn(
+            'className={`scanner-advanced-panel${activeWorkbenchTab === "score" ? " is-score-tab" : ""}`}',
+            scanner,
+        )
+        self.assertIn(
+            ".public-shell .scanner-public-control-shell .scanner-advanced-panel.is-score-tab",
+            css,
+        )
+        self.assertIn(
+            ".public-shell .scanner-public-control-shell .scanner-workbench-tabs",
+            css,
+        )
+        self.assertIn("display: none !important;", css)
 
     def test_mobile_bottom_navigation_has_safe_area_and_dismissible_more_menu(self) -> None:
         layout = APP_LAYOUT.read_text(encoding="utf-8")
@@ -174,6 +198,29 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "width: auto",
             "max-height: calc(100dvh - 5.8rem - env(safe-area-inset-bottom))",
         ):
+            self.assertIn(token, css)
+
+    def test_mobile_stock_detail_keeps_collapsed_score_formula_and_boundary(self) -> None:
+        workspace = (ROOT / "ui-shared" / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
+        css = GLOBAL_CSS.read_text(encoding="utf-8")
+        for token in (
+            'label: "후발연동 점수"',
+            'label: "차트 유형 점수"',
+            'label: "가격·거래 품질"',
+            'className="stock-detail-score-basis"',
+            'className="stock-detail-mobile-boundary"',
+            'className="stock-detail-mobile-evidence"',
+            '<summary>{mobileEvidenceLabel}</summary>',
+            'className="stock-detail-score-disclosure"',
+            'className="stock-detail-score-summary"',
+            "선정·계산 근거",
+            'title="추가 선정 근거"',
+            "scoreCalculationRows",
+            "hasScoreFormula",
+            "publicControls && (totalScore !== null || fallbackScoreRows.length || publicReasons.length)",
+        ):
+            self.assertIn(token, workspace)
+        for token in (".stock-detail-mobile-boundary", ".stock-detail-mobile-evidence", ".stock-detail-score-table-row", "min-height: 44px;", ".stock-detail-desktop-extra"):
             self.assertIn(token, css)
 
 

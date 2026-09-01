@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-08-01
+Last updated: 2026-08-30
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -41,6 +41,163 @@ handling, and price/risk-based sizing. CTX and the live-group overlay are not
 stand-alone alpha predictors; they are defensive execution controls that still
 need post-market review evidence.
 ```
+
+## External concept comparison: TradeSMRT educational strategy index
+
+- Source reviewed: `https://tradesmrt.com/strategies/` (an educational index,
+  not a performance or execution specification).
+- The index covers moving-average crossovers, momentum, mean reversion,
+  support/resistance breakouts, pullback re-entry, RSI/Bollinger/VWAP,
+  Donchian/ORB, ATR, TTM squeeze, Volume Profile/POC, orderflow/CVD, GEX,
+  anchored VWAP, pairs, Ichimoku, and Weinstein stages.
+- KSTOCK's pullback, breakout, rebound, moving-average distance, ATR, and R:R
+  fields map to real technical-analysis and risk-management concepts. The
+  public site exposes comparison/research values and chart states, not a
+  complete entry, stop, position-size, or order-execution rule set. A concept
+  match therefore does not prove an edge or profitability.
+- The legacy stored RS is a custom group-leader linkage score using a
+  20-session return gap and daily-return correlation. The public comparison
+  surface now uses `industry_lead_lag_v1`: industry-adjusted returns, 1-5 day
+  cross-correlation, direction asymmetry, and event CAR. The earlier
+  `industry_momentum_leadership_v1` remains rollback/read-only evidence.
+  None is a buy signal. `공매도·대차` is a capped defensive
+  observation/deduction, not a forecast or SELL instruction.
+- Safe research lane: compare MA cross, Donchian, TTM squeeze, and
+  RSI/Bollinger mean-reversion rules on daily OHLCV as paper evidence, then add
+  false-breakout/retest and gap annotations. Do not promote any result to
+  broker, execution, or automatic SELL behavior without point-in-time,
+  cost-aware out-of-sample evidence.
+- Keep ORB, VWAP, Volume Profile/POC, CVD, GEX, pairs, ICT/PO3/IFVG, and full
+  Weinstein workflows education-only or deferred until the required
+  intraday, order-flow, options, paired-short, and point-in-time data exist.
+
+## Strategy: Industry Momentum And Stock Leadership RS
+
+- Status: `implemented_shadow_needs_evidence`
+- Model version: `industry_momentum_leadership_v1`
+- Purpose: Rank industries by medium-term breadth-backed momentum, then rank
+  stocks by leadership inside the same official-industry-derived bucket.
+- Confirmed from code:
+  - RS uses a separate `rs_industry_key`; the existing `group_key` concentration
+    and risk contract is unchanged.
+  - The checked-in taxonomy assigns the current common universe with 100%
+    coverage, one bucket per stock, and a minimum observed bucket size of four.
+  - Industry momentum is fixed at 20-session median-return rank 50%, 60-session
+    median-return rank 30%, and positive 20-session breadth rank 20%.
+  - Stock leadership is fixed at within-industry 20-session return rank 60%,
+    60-session return rank 25%, and 5/20 relative-volume confirmation 15%.
+  - Final RS is industry momentum 60% plus stock leadership 40%.
+  - Relative volume is the latest five-session average divided by the latest
+    20-session average. Confirmation peaks at 1.2x and is reduced for missing,
+    weak, or overheated observations.
+  - The leader is the highest stock-leadership score. Leader confidence is a
+    0..100 separation/sample score, not a probability.
+  - When this model becomes active, recommendation quality excludes volume and
+    re-normalizes ATR/20-day-gap/60-day-gap observations, preventing volume
+    from being counted twice.
+  - Snapshot v4 and replay v6 retain nullable legacy `rs_gap` and `similarity`
+    plus active, legacy, and shadow model/component fields. Replay v5 remains
+    legacy read-only compatible.
+  - The public RS page is the comparison surface. While the active model stays
+    legacy, it explicitly says the new values are pre-validation comparison
+    indicators and do not drive recommendation rank.
+  - `config/rs_model_policy.json` keeps the legacy model active. Promotion
+    fails closed unless sealed PIT evidence includes next-session-open
+    execution, fees/slippage, three chronological folds, at least two improved
+    folds, no lower aggregate net return, no more than five percentage points
+    of drawdown degradation, browser/backend score delta no greater than 0.01,
+    and approved matching fingerprints.
+  - `KIWOM_RS_FORCE_LEGACY=1` is the one-way emergency rollback override.
+- Not confirmed:
+  - Net edge after costs, point-in-time membership, delistings, and regime
+    changes. The current public replay uses current membership and excludes
+    costs, so it cannot promote this model.
+- Safety boundary:
+  - No order, broker, position concentration, stop/target, or autotrade
+    authority changed. `group_key` remains the live risk grouping input.
+- Main code paths:
+  - `domains/rs/rs_logic_domain.py`
+  - `domains/rs/rs_industry_taxonomy.py`
+  - `domains/rs/rs_model_policy.py`
+  - `domains/recommendation/simulation_service.py`
+  - `config/rs_industry_taxonomy.json`
+  - `config/rs_model_policy.json`
+- Related tests:
+  - `tests/test_rs_industry_momentum.py`
+  - `tests/test_rs_industry_taxonomy.py`
+
+## Strategy: Industry Lead-Lag RS
+
+- Status: `public_display_active_server_scores_unchanged`
+- Model version: `industry_lead_lag_v1`
+- Purpose: Separate a stock that is currently strong from a stock whose move
+  has repeatedly preceded same-industry peers, then show every nonleader's
+  strongest observed follower relationship.
+- Confirmed from code and the 2026-08-11 artifact:
+  - Daily stock return is adjusted by subtracting the same industry's daily
+    median return. The model requires 141 sessions and at least 95% price and
+    positive-volume observations.
+  - Cross-correlation compares leader `t` with follower `t+1..t+5` over the
+    latest 120 sessions. Same-day correlation is display-only.
+  - A lead event requires at least +2% industry-adjusted daily return and
+    same-day volume at least 1.2 times the prior 20-session average. Follower
+    CAR is the sum of industry-adjusted returns over event days +1 through +3.
+  - A confirmed relation requires at least eight valid events, correlation
+    0.20, direction asymmetry 0.05, positive mean CAR, at least 55% positive
+    CAR events, and positive lead direction in both 60- and 120-session views.
+  - The 20-session leader-follower spread Z-score excludes its current value
+    from the prior 120-value reference distribution.
+  - Current leadership, historical lead evidence, historical follower
+    relation, and current follower response are each emitted as backend 0..100
+    components. Browser settings only reweight those components; they do not
+    recalculate market evidence.
+  - Industry summaries expose no more than three valid leaders and never pad
+    missing leaders. On the sealed input snapshot, 18 industries produced 50
+    valid displayed leaders; all 896 nonleader rows appeared once.
+  - The public/user-safe recommendation overlay applies the larger of leader
+    or eligible follower bonuses once, defaults to a three-point cap per role,
+    and never exceeds five points. Follower bonus is limited to `waiting` and
+    `reaction_start` states.
+  - Because role evidence includes volume, the public user score excludes the
+    quality volume component and re-normalizes its remaining observed quality
+    inputs while the overlay is active.
+  - Artifact identity is fail-closed across date, universe membership, model,
+    and formula fingerprints. A mismatch hides the analysis and role bonus but
+    leaves the existing scanner intact.
+- Safety boundary:
+  - Stored `rs_score`, `total_score`, preclose scores, auto-trade candidates,
+    orders, risk controls, positions, and `group_key` are unchanged.
+  - Server/autotrade promotion and deployment require a separate approval.
+- Performance review:
+  - A sealed research replay split the latest 60 sessions into three
+    chronological 20-session folds, fit lead-lag evidence only through the
+    session before each fold, and applied TOP5, minimum score 55,
+    next-session-open execution, and 40bp round-trip cost to both arms.
+  - The overlay improved one of three folds. Aggregate net return moved from
+    -15.3547% to -15.2286%, while maximum-drawdown degradation was 0.5714
+    percentage points. It therefore failed the required two-of-three fold
+    improvement threshold and remains ineligible for server/autotrade
+    promotion without tuning to the sealed result.
+  - The replay still uses current-core historical membership and holds the
+    lead-lag fit fixed inside each fold, so even a threshold pass would remain
+    research evidence rather than live authority.
+- Rollback:
+  - Remove or quarantine `cache/latest_rs_analysis.json` (and exported
+    `data/rs-analysis*` files). The API/UI then fail closed to the unchanged
+    scanner score. No broker or server-score rollback is necessary.
+- Main code paths:
+  - `domains/rs/rs_lead_lag_domain.py`
+  - `domains/rs/rs_lead_lag_service.py`
+  - `domains/rs/rs_lead_lag_store.py`
+  - `shared/models/rs_lead_lag.py`
+  - `ui-shared/components/RsLeadLagWorkspace.tsx`
+  - `ui-shared/lib/rsLeadLag.ts`
+  - `ui-shared/utils/rsLeadLagSettings.ts`
+- Related tests:
+  - `tests/test_rs_lead_lag.py`
+  - `tests/test_rs_lead_lag_store.py`
+  - `tests/test_rs_lead_lag_public_contract.py`
+  - `KIWOMWEB/tests/strategy/rs-lead-lag-frontend-contract.test.mjs`
 
 ## Strategy: Shared Tradable Core And Point-In-Time Simulation
 

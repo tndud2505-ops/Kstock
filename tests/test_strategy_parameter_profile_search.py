@@ -73,8 +73,8 @@ def test_coordinate_search_covers_score_trade_anomaly_and_longterm_groups() -> N
 
     assert len(shortterm) > 100
     assert len(longterm) > 20
-    assert "shortterm.scoring.rs.gap_weight" in paths["shortterm"]
-    assert "shortterm.scoring.rs.score_max" in paths["shortterm"]
+    assert "shortterm.scoring.rs.gap_weight" not in paths["shortterm"]
+    assert "shortterm.scoring.rs.score_max" not in paths["shortterm"]
     assert (
         "shortterm.scoring.pattern.component_weights.slope20"
         in paths["shortterm"]

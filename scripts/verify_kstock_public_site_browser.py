@@ -313,7 +313,7 @@ def verify_site(
 
             search.fill(str(rs_row["code"]))
             rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
-                'td[data-label="리더 추종"] strong'
+                'td[data-label="후발연동"] strong'
             ).first
             rs_display.wait_for(state="visible")
             initial_rs = _number_from_text(rs_display.inner_text())

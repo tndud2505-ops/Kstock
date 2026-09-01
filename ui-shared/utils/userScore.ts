@@ -28,10 +28,10 @@ export const USER_SCORE_PRESETS: Array<{
   weights?: PublicUserScoreWeights;
 }> = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "리더 추종 우선", description: "리더 추종 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
+  { value: "rs_focus", label: "업종 주도력 우선", description: "업종 모멘텀·주도력 점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
   { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
   { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "리더 추종, 차트, 품질 비중을 직접 맞춥니다." },
+  { value: "custom", label: "직접 조정", description: "업종 주도력, 차트, 품질 비중을 직접 맞춥니다." },
 ];
 
 export function clampScore(value: number, min = 0, max = 100) {
@@ -138,12 +138,22 @@ export type PublicQualityScoreBreakdownItem = {
   contribution: number | null;
 };
 
-export function qualityScoreBreakdown(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
+export type PublicUserScoreOptions = {
+  excludeVolumeConfirmation?: boolean;
+};
+
+export function qualityScoreBreakdown(
+  row: PublicSignalRow,
+  weights: PublicQualityDetailWeights,
+  options: PublicUserScoreOptions = {},
+) {
+  const volumeUsedInLeadership = options.excludeVolumeConfirmation
+    || row.rs_model_version === "industry_momentum_leadership_v1";
   const entries: Array<[keyof PublicQualityDetailWeights, number | null | undefined]> = [
     ["atr", row.atr],
     ["gap20", row.gap20],
     ["gap60", row.gap60],
-    ["vol_ratio", row.vol_ratio],
+    ["vol_ratio", volumeUsedInLeadership ? null : row.vol_ratio],
   ];
   const observedWeight = entries.reduce((sum, [key, rawValue]) => (
     typeof rawValue === "number" && Number.isFinite(rawValue)
@@ -176,13 +186,21 @@ export function qualityScoreBreakdown(row: PublicSignalRow, weights: PublicQuali
   };
 }
 
-export function computeUserQualityScore(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
-  return qualityScoreBreakdown(row, weights).totalScore;
+export function computeUserQualityScore(
+  row: PublicSignalRow,
+  weights: PublicQualityDetailWeights,
+  options: PublicUserScoreOptions = {},
+) {
+  return qualityScoreBreakdown(row, weights, options).totalScore;
 }
 
-export function computeUserScore(row: PublicSignalRow, scoring: Pick<PublicUserScoreState, "mainWeights" | "qualityWeights">) {
+export function computeUserScore(
+  row: PublicSignalRow,
+  scoring: Pick<PublicUserScoreState, "mainWeights" | "qualityWeights">,
+  options: PublicUserScoreOptions = {},
+) {
   const fractions = normalizedWeightFractions(scoring.mainWeights);
-  const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
+  const qualityScore = computeUserQualityScore(row, scoring.qualityWeights, options);
   const total =
     (row.rs_score ?? 0) * fractions.rs +
     (row.pattern_score ?? 0) * fractions.chart +

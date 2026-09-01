@@ -1,7 +1,7 @@
 import type { PublicShorttermSimulationBase } from "@shared/types/publicSimulation";
 
 type StaticSimulationReplayIdentity = {
-  schema_version: number;
+  schema_version: 5 | 6;
   base_id: string;
   membership_fingerprint: string;
   universe_count: number;
@@ -46,7 +46,7 @@ export type StaticR2ReplayDescriptor = {
   delivery: "r2-sharded-v1";
   release_id: string;
   base: {
-    schema_version: number;
+    schema_version: 5 | 6;
     max_window: string;
     base_id: string;
     membership_fingerprint: string;
@@ -179,7 +179,7 @@ function parsePagesDescriptor(descriptor: StaticManifest["simulation_replay"]): 
     || !REPLAY_PATH.test(path)
     || !descriptor?.sha256
     || !SHA256.test(descriptor.sha256)
-    || descriptor.schema_version !== 5
+    || (descriptor.schema_version !== 5 && descriptor.schema_version !== 6)
     || typeof descriptor.base_id !== "string"
     || !SHA256.test(descriptor.base_id)
     || typeof descriptor.membership_fingerprint !== "string"
@@ -356,20 +356,47 @@ async function parseR2Descriptor(
 export function isStaticReplayBase(value: unknown): value is PublicShorttermSimulationBase {
   if (!value || typeof value !== "object") return false;
   const base = value as Partial<PublicShorttermSimulationBase>;
+  const supportedSchema = base.schema_version === 5 || base.schema_version === 6;
+  const requiredV6Fields = [
+    "rs_model_version",
+    "candidate_rs_model_version",
+    "legacy_rs_score",
+    "candidate_rs_score",
+    "rs_industry_key",
+    "industry_momentum_score",
+    "stock_leadership_score",
+    "industry_return_20d",
+    "industry_return_60d",
+    "stock_return_20d",
+    "stock_return_60d",
+    "industry_breadth_20d",
+    "volume_confirmation_score",
+    "leader_confidence",
+  ];
   return (
-    base.schema_version === 5
+    supportedSchema
     && base.max_window === "1y"
     && typeof base.base_id === "string"
     && SHA256.test(base.base_id)
     && Array.isArray(base.symbol_meta)
+    && base.symbol_meta.every((symbol) => (
+      base.schema_version === 5
+      || (typeof symbol.rs_industry_key === "string" && symbol.rs_industry_key.length > 0)
+    ))
     && Array.isArray(base.replays)
     && base.replays.every((replay) =>
       Array.isArray(replay.rows)
       && replay.rows.every((row) =>
-        Object.prototype.hasOwnProperty.call(row, "rs_gap")
-        && Object.prototype.hasOwnProperty.call(row, "similarity")
-        && (row.rs_gap === null || (typeof row.rs_gap === "number" && Number.isFinite(row.rs_gap)))
-        && (row.similarity === null || (typeof row.similarity === "number" && Number.isFinite(row.similarity)))
+        (
+          base.schema_version === 5
+            ? (
+              Object.prototype.hasOwnProperty.call(row, "rs_gap")
+              && Object.prototype.hasOwnProperty.call(row, "similarity")
+              && (row.rs_gap === null || (typeof row.rs_gap === "number" && Number.isFinite(row.rs_gap)))
+              && (row.similarity === null || (typeof row.similarity === "number" && Number.isFinite(row.similarity)))
+            )
+            : requiredV6Fields.every((field) => Object.prototype.hasOwnProperty.call(row, field))
+        )
       )
     )
     && Array.isArray(base.anomaly_history)

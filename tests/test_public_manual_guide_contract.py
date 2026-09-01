@@ -18,7 +18,7 @@ class PublicManualGuideContractTest(unittest.TestCase):
         for token in (
             'label: "종목검색"',
             'label: "시뮬레이션"',
-            'label: "RS"',
+            'label: "리더·후발"',
             'label: "산업군"',
             'to: "/methodology"',
             'to: "/methodology?view=simulation"',
@@ -27,7 +27,7 @@ class PublicManualGuideContractTest(unittest.TestCase):
             'methodologyScreenGuides',
             'buildScreenGuideGroups("simulation")',
             'buildScreenGuideGroups("rs")',
-            'label: "공매도"',
+            'label: "공매도·대차"',
             'to: "/methodology?view=short-sale"',
             'buildScreenGuideGroups("loan")',
             'buildScreenGuideGroups("short-sale")',
@@ -43,8 +43,8 @@ class PublicManualGuideContractTest(unittest.TestCase):
         methodology_tabs = methodology_page[tabs_start:tabs_end]
         tab_order = [
             '{ view: "scanner", label: "종목검색"',
-            '{ view: "rs", label: "RS"',
-            '{ view: "short-sale", label: "공매도"',
+            '{ view: "rs", label: "리더·후발"',
+            '{ view: "short-sale", label: "공매도·대차"',
             '{ view: "simulation", label: "시뮬레이션"',
             '{ view: "industry", label: "산업군"',
         ]

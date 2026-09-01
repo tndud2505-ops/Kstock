@@ -55,6 +55,22 @@ export type PublicStockEventPayload = {
   total_events?: number | null;
 };
 
+export type PublicStockDisclosureItem = {
+  receipt_no: string;
+  received_at: string;
+  category: string;
+  title: string;
+  source: string;
+  source_url: string;
+};
+
+export type PublicStockDisclosurePayload = {
+  code: string;
+  name?: string | null;
+  updated_at?: string | null;
+  disclosures: PublicStockDisclosureItem[];
+};
+
 export type PublicStockDetail = {
   code: string;
   name: string;
@@ -67,7 +83,24 @@ export type PublicStockDetail = {
   pattern_score?: number | null;
   total_score?: number | null;
   rs_score?: number | null;
+  rs_model_version?: string | null;
+  rs_industry_key?: string | null;
+  rs_industry_label?: string | null;
+  industry_momentum_score?: number | null;
+  stock_leadership_score?: number | null;
+  industry_return_20d?: number | null;
+  industry_return_60d?: number | null;
+  stock_return_20d?: number | null;
+  stock_return_60d?: number | null;
+  industry_breadth_20d?: number | null;
+  volume_confirmation_score?: number | null;
+  leader_confidence?: number | null;
   quality_score?: number | null;
+  score_profile_weights?: {
+    rs?: number | null;
+    pattern?: number | null;
+    quality?: number | null;
+  } | null;
   short_sale_risk_score?: number | null;
   loan_risk_score?: number | null;
   anomaly_risk_score?: number | null;

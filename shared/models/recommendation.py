@@ -55,6 +55,24 @@ class RecommendationRowData:
     breakdown_score: float = 0.0
     similarity: float | None = None
     rs_gap: float | None = None
+    leader_code: str | None = None
+    leader_name: str | None = None
+    is_leader: bool = False
+    rs_model_version: str | None = None
+    shadow_rs_model_version: str | None = None
+    legacy_rs_score: float | None = None
+    shadow_rs_score: float | None = None
+    rs_industry_key: str | None = None
+    rs_industry_label: str | None = None
+    industry_momentum_score: float | None = None
+    stock_leadership_score: float | None = None
+    industry_return_20d: float | None = None
+    industry_return_60d: float | None = None
+    stock_return_20d: float | None = None
+    stock_return_60d: float | None = None
+    industry_breadth_20d: float | None = None
+    volume_confirmation_score: float | None = None
+    leader_confidence: float | None = None
     gap20: float | None = None
     gap60: float | None = None
     ma120: float | None = None
@@ -104,4 +122,4 @@ class RecommendationSnapshot:
     scanned_at: str
     weights: RecommendationWeights
     items: list[RecommendationRowData] = field(default_factory=list)
-    schema_version: int = 3
+    schema_version: int = 4

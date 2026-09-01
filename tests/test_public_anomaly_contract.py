@@ -246,7 +246,7 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("@shared/components/PublicAnomalyWorkspace", page_content)
         self.assertIn("fetchScannerSnapshot", page_content)
         self.assertIn("detailCodes.has(code)", page_content)
-        self.assertIn('{ view: "short-sale", label: "공매도", to: "/methodology?view=short-sale" }', methodology_content)
+        self.assertIn('{ view: "short-sale", label: "공매도·대차", to: "/methodology?view=short-sale" }', methodology_content)
         self.assertNotIn('{ view: "loan", label: "대차잔고", to: "/methodology?view=loan" }', methodology_content)
         self.assertIn('if (value === "anomaly" || value === "loan") return "short-sale";', methodology_content)
         self.assertIn("ShortSaleGuidePanel", methodology_content)
@@ -391,12 +391,10 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "20일 공매도",
             "대차 5일",
             "공매도 수량",
-            "anomaly-mobile-core-observations",
-            "anomaly-mobile-raw",
-            "연구용 방어 감점 · 매도 신호 아님",
-            "formatOptional(row.loan_balance",
-            "formatOptional(row.short_trade_ratio_20d",
-            "formatOptional(row.short_trade_qty",
+            "anomaly-mobile-observation-strip",
+            "loanBalanceLabel(row.loan_balance)",
+            "row.short_trade_ratio_20d",
+            "shortQuantityLabel(row.short_trade_qty)",
             "anomaly_sort",
         ):
             self.assertIn(expected, settings_surface)
@@ -415,6 +413,22 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertNotIn("<AnomalySimulationSettingsEditor", simulation)
         self.assertNotIn("riskRangeScale", editor)
 
+    def test_public_anomaly_mobile_separates_screen_deduction_from_observations(self) -> None:
+        workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        for token in (
+            'className={`anomaly-mobile-penalty${penalty === null ? " is-unavailable" : ""}`}',
+            'className="anomaly-mobile-observation-strip"',
+            "row.short_trade_ratio_20d",
+        ):
+            self.assertIn(token, workspace)
+        self.assertNotIn('className="anomaly-mobile-info-icon"', workspace)
+        self.assertNotIn("PublicMobileObservationDetails", workspace)
+        self.assertNotIn("anomaly-mobile-extra-observations", workspace)
+        self.assertNotIn("원자료 관측값 · 미관측은 0이 아님", workspace)
+        self.assertNotIn('className="anomaly-mobile-raw"', workspace)
+        self.assertNotIn('className="anomaly-mobile-observation-note"', workspace)
+        self.assertNotIn("<dt>화면 감점</dt>", workspace)
+
     def test_rs_and_anomaly_tables_use_direct_column_sorting_and_numbered_pages(self) -> None:
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         rs = RS_WORKSPACE.read_text(encoding="utf-8")
@@ -429,8 +443,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("RsTableSortButton", rs)
         self.assertNotIn("rs-sort-control", rs)
         self.assertIn('mobileSort={mobileSortControls}', rs)
-        self.assertIn('<option value="rs">후발 추종</option>', rs)
-        for label in ("업종", "종목", "리더 추종점수", "20일 수익률 격차", "일간수익률 상관", "종목 수"):
+        self.assertIn('<option value="rs">후발연동 점수</option>', rs)
+        for label in ("업종", "종목", "후발연동 점수", "20일 수익률 격차", "일간수익률 상관", "종목 수"):
             self.assertIn(f'label="{label}"', rs)
 
 

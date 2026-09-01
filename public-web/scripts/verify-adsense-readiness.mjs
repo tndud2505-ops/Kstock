@@ -103,6 +103,7 @@ function adsenseClientFromHtml(content, label) {
 
 requireFile("src/pages/public/DisclaimerPage.tsx");
 requireFile("public/sitemap.xml");
+requireFile("public/robots.txt");
 
 requireText("src/app/App.tsx", 'path="/disclaimer"');
 requireText("src/app/AppLayout.tsx", 'to: "/disclaimer"');
@@ -117,16 +118,16 @@ requireText("src/pages/public/PrivacyPage.tsx", "브라우저·기기 식별자"
 requireText("src/pages/public/PrivacyPage.tsx", "https://adssettings.google.com/");
 requireText("src/pages/public/ContactPage.tsx", "매수·매도 의견");
 requireText("public/sitemap.xml", "<loc>https://kstockclock.com/disclaimer</loc>");
+requireText("public/robots.txt", "Sitemap: https://kstockclock.com/sitemap.xml");
 forbidText("public/sitemap.xml", "kiwom-public-web-17i.pages.dev");
 
-forbidText("src/pages/public/NewsPage.tsx", "준비 중");
-forbidText("src/pages/public/NewsPage.tsx", "EmptyState");
 forbidText("src/pages/public/StockDetailPage.tsx", "showEventEvidence");
+forbidText("src/pages/public/StockDetailPage.tsx", "eventEvidence");
 forbidTextInFiles(publicCopySourceFiles, forbiddenSourceCopy, "public source");
 
 const sharedStockWorkspace = readFileSync(join(workspaceRoot, "ui-shared/components/PublicStockDetailWorkspace.tsx"), "utf8");
-if (!sharedStockWorkspace.includes("showEventEvidence = false")) {
-  failures.push("public stock detail event evidence must remain disabled by default");
+if (!sharedStockWorkspace.includes('eventEvidence?: (variant: "desktop" | "mobile") => ReactNode;')) {
+  failures.push("shared stock detail event evidence must remain an explicit optional operator slot");
 }
 
 if (requireGoogleArtifacts) {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildRsLeaderboardModel,
+  buildRsMomentumGroups,
 } from "../../../ui-shared/lib/rsLeaderboard.mjs";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
@@ -249,4 +250,60 @@ test("missing RS components keep stored scores and never manufacture a leader ga
   const displayScoreMap = buildRsDisplayScoreMap(missingComponentRows, DEFAULT_RS_SCORE_SETTINGS);
   assert.equal(displayScoreMap.get("LEAD"), 30);
   assert.equal(displayScoreMap.get("FOLLOW"), 73.6);
+});
+
+test("industry momentum rows preserve backend scores and ignore legacy gap leadership", () => {
+  const momentumRows = [
+    {
+      code: "NEW1",
+      name: "새주도주",
+      group_key: "legacy-risk-group",
+      rs_industry_key: "semiconductor_electronics",
+      rs_industry_label: "반도체·전자",
+      rs_model_version: "group-laggard-follow-pit-v1",
+      rs_score: 10,
+      rs_gap: 80,
+      similarity: 1,
+      leader_code: "OLD1",
+      industry_momentum_score: 83.25,
+      stock_leadership_score: 91.75,
+      stock_return_20d: 18.5,
+      stock_return_60d: 32.0,
+      industry_return_20d: 9.5,
+      industry_return_60d: 17.0,
+      industry_breadth_20d: 66.7,
+      volume_confirmation_score: 80,
+      leader_confidence: 72.5,
+      vol_ratio: 1.2,
+    },
+    {
+      code: "OLD1",
+      name: "구형리더",
+      group_key: "legacy-risk-group",
+      rs_industry_key: "semiconductor_electronics",
+      rs_industry_label: "반도체·전자",
+      rs_model_version: "group-laggard-follow-pit-v1",
+      rs_score: 99,
+      rs_gap: 0,
+      similarity: 1,
+      leader_code: "OLD1",
+      industry_momentum_score: 83.25,
+      stock_leadership_score: 70.25,
+      stock_return_20d: 10.0,
+      stock_return_60d: 20.0,
+      industry_return_20d: 9.5,
+      industry_return_60d: 17.0,
+      industry_breadth_20d: 66.7,
+      volume_confirmation_score: 100,
+      leader_confidence: 72.5,
+      vol_ratio: 1.2,
+    },
+  ];
+
+  const [group] = buildRsMomentumGroups(momentumRows);
+  assert.equal(group.groupKey, "semiconductor_electronics");
+  assert.equal(group.leader.code, "NEW1");
+  assert.equal(group.leader.industryMomentumScore, 83.25);
+  assert.equal(group.leader.stockLeadershipScore, 91.75);
+  assert.equal(group.leader.leaderConfidence, 72.5);
 });

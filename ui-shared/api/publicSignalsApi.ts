@@ -1,4 +1,5 @@
 import type { PublicFilterMeta, PublicScannerSnapshot, PublicSignalRow } from "../types/publicSignals";
+import type { RsLeadLagIndustryDetail, RsLeadLagManifest } from "../types/rsLeadLag";
 import type { ApiRequestFn } from "./request";
 
 export function createPublicSignalsApi(apiRequest: ApiRequestFn) {
@@ -20,6 +21,12 @@ export function createPublicSignalsApi(apiRequest: ApiRequestFn) {
     },
     fetchScanResults() {
       return apiRequest<PublicSignalRow[]>("/api/scan/results");
+    },
+    fetchRsLeadLagManifest() {
+      return apiRequest<RsLeadLagManifest>("/api/rs/analysis");
+    },
+    fetchRsLeadLagIndustry(industryKey: string) {
+      return apiRequest<RsLeadLagIndustryDetail>(`/api/rs/analysis/${encodeURIComponent(industryKey)}`);
     },
     searchSignals(query: string) {
       return apiRequest<PublicSignalRow[]>(`/api/signals/search?keyword=${encodeURIComponent(query)}`);

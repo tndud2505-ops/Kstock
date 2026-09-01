@@ -76,8 +76,6 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
         "pattern": 25.0,
         "quality": 15.0,
     }
-    shortterm["rs_parameters"]["gap_weight"] = 65
-    shortterm["rs_parameters"]["similarity_weight"] = 35
     shortterm["quality_parameters"]["volume_weight"] = 40
     shortterm["minimum_total_score"] = 52
     shortterm["max_penalty"] = 7.0
@@ -156,7 +154,11 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
         "pattern": 25.0,
         "quality": 15.0,
     }
-    assert exported["shortterm"]["score"]["rs"]["gap_weight"] == 65
+    assert exported["shortterm"]["score"]["rs"]["gap_weight"] == 70
+    assert exported["shortterm"]["score"]["rs"]["customizable"] is False
+    assert exported["shortterm"]["score"]["rs"]["comparison_model_version"] == (
+        "industry_momentum_leadership_v1"
+    )
     assert (
         exported["shortterm"]["score"]["quality"]["component_weights"]["volume"]
         == 40
@@ -544,18 +546,15 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "parameterDefaults.config_fingerprint" in scanner
     assert "parameterDefaults.selection.effective_profile_id" in scanner
     assert "parameterDefaults.selection.status" in scanner
-    assert "parameterDefaults?.shortterm.score.rs?.gap_weight" in scanner
-    assert "parameterDefaults?.shortterm.score.rs?.similarity_weight" in scanner
-    assert "...baselineRsSettings" in scanner
+    assert "parameterDefaults?.shortterm.score.rs?.gap_weight" not in scanner
+    assert "parameterDefaults?.shortterm.score.rs?.similarity_weight" not in scanner
     assert "기본값은 갭 70%, 유사도 30%입니다." not in scanner
     assert "validated_runtime_profile_automatically_applied" in public_parameter_types
-    assert "gap_weight: number;" in public_parameter_types
-    assert "similarity_weight: number;" in public_parameter_types
-    assert "loadStaticParameterDefaults" in rs_page
-    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight" in rs_page
-    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
-    assert "defaultRsSettings={deployedRsDefaults}" in rs_page
-    assert "const canAdjustRsFormula = rsRawComponentCount > 0" in rs_workspace
+    assert "model_version: string;" in public_parameter_types
+    assert "customizable: false;" in public_parameter_types
+    assert "loadStaticParameterDefaults" not in rs_page
+    assert "buildRsMomentumGroups" in rs_workspace
+    assert "rsRawComponentCount" not in rs_workspace
     assert "PublicInfoHint" in rs_workspace
     assert "배포 기본값: 20일 수익률 격차" not in rs_workspace
     assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
@@ -577,7 +576,6 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     group_titles = [
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
-        'title="RS 산식"',
         'title="공매도·대차 감점"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
@@ -590,7 +588,7 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     for token in (
         "public-parameter-info-body",
         "public-parameter-info-trigger",
-        "RS 원자료가 있으면 재계산하고",
+        "업종 모멘텀 모델에서는 종목 주도력에 이미 포함되어 품질에서 제외",
         "공매도·대차 관측값이 있으면 감점을 적용하고",
         "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",
@@ -620,9 +618,10 @@ def test_public_parameter_changes_reach_every_affected_screen_and_simulation_que
     assert "announcePublicParameterSettingsChange" in common_store
     assert "window.dispatchEvent(new Event(PUBLIC_PARAMETER_SETTINGS_EVENT))" in common_store
 
-    for screen in (scanner, rs_workspace, anomaly_workspace, simulation):
+    for screen in (scanner, anomaly_workspace, simulation):
         assert "PUBLIC_PARAMETER_SETTINGS_EVENT" in screen
         assert "addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT" in screen
+    assert "PUBLIC_PARAMETER_SETTINGS_EVENT" not in rs_workspace
 
     for token in (
         "setCommittedRsSettings(sharedRsSettings)",

@@ -313,6 +313,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
         for token in (
             'input[aria-label="종목명 또는 코드 검색"]',
+            'td[data-label="후발연동"] strong',
             'rs_parameter_recompute',
             'replayCount',
             'simulation_worker_recompute',

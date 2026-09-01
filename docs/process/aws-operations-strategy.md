@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-08
+Last updated: 2026-09-01
 
 ## Purpose
 
@@ -26,6 +26,13 @@ settings because `KIWOM_LINUX_PIPELINE_RECOVER_ON_START=0`; a container
 recreation waits for the next 06:20/16:20 schedule instead of launching an
 expensive public replay at startup. Set the recovery flag to `1` only for an
 intentional immediate retry after the underlying failure has been fixed.
+
+`morning-pipeline` also requires `OPENDART_API_KEY` in the ignored
+`public_pipeline.env` before the canonical static export can build per-stock
+official disclosure snapshots. The key is collector-only: it must not be passed
+to `public-api`, a `VITE_*` variable, public JSON, or Cloudflare Pages. A missing
+key, incomplete pagination, or missing per-stock disclosure file stops the
+staging export before the prior public bundle is replaced.
 
 ### Public weight-research schedule
 

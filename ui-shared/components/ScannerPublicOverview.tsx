@@ -31,12 +31,14 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   mobilePrimaryLabel,
   renderMobileSecondaryMetric,
   mobileSecondaryLabel,
+  showMobileSecondaryMetric,
   renderMobileExplanation,
   renderMobileDetailHref,
   renderMobileDetailLink,
   renderMobileTitleLink,
   mobileVariant,
   mobileRankOffset,
+  mobileBoundary,
   emptyTitle = "종목 흐름 데이터가 없습니다",
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
@@ -70,12 +72,14 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   mobilePrimaryLabel?: ReactNode;
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileSecondaryLabel?: ReactNode;
+  showMobileSecondaryMetric?: boolean;
   renderMobileExplanation?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileTitleLink?: (href: string, row: T, normalized: PublicSignalRow, children: ReactNode) => ReactNode;
   mobileVariant?: "standard" | "decision";
   mobileRankOffset?: number;
+  mobileBoundary?: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
@@ -83,6 +87,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
 
   return (
     <section className="shared-overview-block">
+      {mobileBoundary ? <p className="scanner-mobile-boundary">{mobileBoundary}</p> : null}
       {showSnapshotStrip ? (
         <SignalSnapshotStrip rows={summaryRows ?? rows} snapshotMeta={snapshotMeta} />
       ) : null}
@@ -109,6 +114,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
           mobilePrimaryLabel={mobilePrimaryLabel}
           renderMobileSecondaryMetric={renderMobileSecondaryMetric}
           mobileSecondaryLabel={mobileSecondaryLabel}
+          showMobileSecondaryMetric={showMobileSecondaryMetric}
           renderMobileExplanation={renderMobileExplanation}
           renderMobileDetailHref={renderMobileDetailHref}
           renderMobileDetailLink={renderMobileDetailLink}

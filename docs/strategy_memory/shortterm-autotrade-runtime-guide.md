@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-07-31
+Last updated: 2026-08-30
 
 ## Scope
 
@@ -86,7 +86,9 @@ Important fields:
 | `signal_state` | Broad lane such as `BULLISH_CANDIDATE`, `BEARISH_WATCH`, `BREAKDOWN` |
 | `pattern_name` | Pattern label such as `UP_CHANNEL`, `TIGHT_BASE`, `BREAKOUT_READY`, `EARLY_TURN` |
 | `pattern_score` | Pattern quality score from the scan domain |
-| `rs_score` | Industry leader-follow score: leader gap plus leader similarity. Trend is not part of this score. |
+| `rs_score` | Score from the active versioned RS model. It remains the legacy leader-gap/similarity score until the sealed industry-momentum promotion gate passes. |
+| `industry_momentum_score` / `stock_leadership_score` | Shadow comparison fields for `industry_momentum_leadership_v1`; they do not change active recommendation rank before promotion. |
+| `rs_industry_key` | RS-only official-industry-derived bucket. It never replaces the live concentration/risk `group_key`. |
 | `bullish_score` / `breakdown_score` | Long strength and damage context |
 | `ma20`, `gap20`, `gap60` | Reference price/trend distance inputs |
 | `pullback20`, `rebound20` | Pullback and rebound features |
@@ -102,6 +104,9 @@ Important fields:
 - `quality_score`
   - derived from `atr`, `gap20`, `gap60`, `vol_ratio`
   - does not include `similarity`; similarity belongs to `rs_score`
+  - when `industry_momentum_leadership_v1` is active, `vol_ratio` is excluded
+    here and the other observed components are re-normalized because relative
+    volume is already part of stock leadership
 - `total_score`
   - weighted average of `rs_score`, `pattern_score`, `quality_score`
 - default weight dataclass:

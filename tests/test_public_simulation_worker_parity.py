@@ -366,6 +366,28 @@ def test_browser_worker_recomputes_when_rs_formula_weights_change(tmp_path: Path
     assert similarity_summary["trade_rows"][0]["code"] == "000002"
 
 
+def test_browser_worker_filters_to_selected_symbols_without_server_work(tmp_path: Path) -> None:
+    summary = _browser_summary(
+        tmp_path,
+        _base_fixture(),
+        {
+            "window": "1m",
+            "top_n": 5,
+            "min_total_score": 50.0,
+            "symbol_codes": ["000002"],
+        },
+    )
+
+    assert summary["filters"]["symbol_codes"] == ["000002"]
+    assert summary["coverage"]["source_symbols"] == 2
+    assert summary["coverage"]["simulated_symbols"] == 1
+    assert summary["filters"]["symbol_options"] == [
+        {"key": "000002", "label": "차트 종목"},
+        {"key": "000001", "label": "RS 종목"},
+    ]
+    assert {row["code"] for row in summary["trade_rows"]} <= {"000002"}
+
+
 def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(tmp_path: Path) -> None:
     observed = _browser_r2_worker_runs(tmp_path)
 

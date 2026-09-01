@@ -7,16 +7,15 @@
   "shortterm": {
     "scoring": {
       "rs": {
+        "model_version": "group-laggard-follow-pit-v1",
+        "replacement_candidate": "industry_momentum_leadership_v1",
+        "customizable": false,
         "defaults": {
           "gap_weight": 70,
           "similarity_weight": 30,
           "score_max": 100
         },
-        "search": {
-          "gap_weight": {"min": 40, "max": 85, "step": 5},
-          "similarity_weight": {"constraint": "100-gap_weight"},
-          "score_max": {"values": [80, 90, 100]}
-        }
+        "search": {"enabled": false, "reason": "versioned fixed RS formulas"}
       },
       "pattern": {
         "defaults": {

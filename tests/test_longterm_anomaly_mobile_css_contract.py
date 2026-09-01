@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CSS_PATH = ROOT / "public-web" / "src" / "styles" / "global.css"
 LONGTERM_WORKSPACE = ROOT / "ui-shared" / "components" / "LongTermStockWorkspace.tsx"
+LONGTERM_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "LongTermPage.tsx"
+LONGTERM_INDUSTRY = ROOT / "ui-shared" / "components" / "LongTermIndustryExplorer.tsx"
 ANOMALY_WORKSPACE = ROOT / "ui-shared" / "components" / "PublicAnomalyWorkspace.tsx"
 CSS_MARKER = "/* Long-term and anomaly mobile list controls */"
 
@@ -38,11 +40,74 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
             "anomaly-mobile-sort-controls",
             "anomaly-mobile-list",
             "anomaly-mobile-row",
-            "anomaly-mobile-risk-summary",
+            "anomaly-mobile-penalty",
             "anomaly-pagination-controls",
             "anomaly-page-number-group",
         ):
             self.assertIn(token, anomaly)
+        self.assertNotIn("anomaly-mobile-info-icon", anomaly)
+        self.assertNotIn("PublicMobileObservationDetails", anomaly)
+
+    def test_longterm_mobile_keeps_original_score_context_without_candidate_score_card(self) -> None:
+        longterm = LONGTERM_WORKSPACE.read_text(encoding="utf-8")
+        for token in (
+            "장기점수 구성",
+            "장기점수 산업 60 / 종목 25 / 안정성 15",
+            "장기 연구 후보 정렬",
+            "<option value=\"judgment\">검토 상태</option>",
+            'renderSortHeader("judgment", "검토 상태"',
+        ):
+            self.assertIn(token, longterm)
+        self.assertNotIn("후발연동 보기", longterm)
+
+    def test_longterm_mobile_reference_structure_is_real_and_linked(self) -> None:
+        page = LONGTERM_PAGE.read_text(encoding="utf-8")
+        industry = LONGTERM_INDUSTRY.read_text(encoding="utf-8")
+        stock = LONGTERM_WORKSPACE.read_text(encoding="utf-8")
+        for token in (
+            "longterm-mobile-page-title",
+            "autoSelectFirstIndustry={!requestedIndustry}",
+        ):
+            self.assertIn(token, page)
+        self.assertNotIn("longterm-mobile-quick-nav", page)
+        self.assertNotIn("longterm-mobile-boundary", page)
+        for token in (
+            "longterm-mobile-industry-view",
+            "longterm-mobile-industry-tabs",
+            "longterm-mobile-industry-list",
+            "longterm-mobile-industry-row",
+            "longterm-mobile-industry-chart",
+            "기간별 수익률 비교",
+            "longterm-mobile-industry-return",
+            "상승 추세",
+            "전환 초입",
+            "회복 진행",
+            "혼조 구간",
+            "과열 후 둔화",
+            "약세 지속",
+        ):
+            self.assertIn(token, industry)
+        self.assertNotIn("longterm-mobile-industry-sparkline", industry)
+        for token in (
+            "candidateCompositeScore",
+            "renderPublicMobileCandidateRow",
+            "longterm-mobile-candidate-row is-compact",
+            "longterm-mobile-compact-periods",
+        ):
+            self.assertIn(token, stock)
+        self.assertNotIn("longterm-mobile-candidate-score", stock)
+        self.assertNotIn("longterm-mobile-candidate-score", self.css)
+        self.assertNotIn("longterm-stock-industry-change", stock)
+        self.assertNotIn("후발연동 보기", stock)
+        for token in (
+            ".longterm-mobile-industry-view",
+            ".longterm-mobile-industry-chart",
+            ".longterm-mobile-industry-return",
+            ".longterm-stock-industry-change",
+            ".longterm-mobile-candidate-row.is-compact",
+        ):
+            self.assertIn(token, self.css)
+        self.assertNotIn(".longterm-mobile-quick-nav", self.css)
 
     def test_longterm_toolbar_uses_mobile_grid_and_44px_controls(self) -> None:
         css = self.mobile_css
@@ -82,10 +147,13 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
             ".anomaly-mobile-data-status {",
             ".anomaly-mobile-risk-summary {",
             ".anomaly-observation-list {",
+            ".anomaly-mobile-observation-strip {",
             "overflow-wrap: anywhere;",
             "word-break: break-word;",
         ):
             self.assertIn(token, css)
+        self.assertNotIn(".anomaly-mobile-info-icon", css)
+        self.assertNotIn(".anomaly-mobile-extra-observations", css)
 
     def test_touch_focus_disabled_and_unavailable_states_are_explicit(self) -> None:
         css = self.mobile_css

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
+import { hasStockEventEvidence, StockEventEvidence } from "../../components/StockEventEvidence";
 import { addWatchlistItem, fetchWatchlist, removeWatchlistItem } from "../../api/scanApi";
 import { fetchStockChart, fetchStockDetail } from "../../api/stockApi";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
@@ -63,7 +64,10 @@ export function StockDetailPage() {
       chart={chartQuery.data}
       activePeriod={period}
       onPeriodChange={setPeriod}
-      showEventEvidence
+      eventEvidence={hasStockEventEvidence(detailQuery.data)
+        ? (variant) => <StockEventEvidence detailData={detailQuery.data} variant={variant} />
+        : undefined}
+      mobileEvidenceLabel="뉴스·공시·필터 근거"
       actions={
         <div className="inline-actions">
           <Link to="/scanner" className="soft-button">

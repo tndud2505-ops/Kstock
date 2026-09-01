@@ -17,7 +17,12 @@ from domains.anomaly.scoring_policy import (
     normalize_anomaly_risk_weights,
 )
 from domains.recommendation.scoring_logic_domain import compute_quality_score
-from domains.rs.rs_logic_domain import compute_rs_follow_score
+from domains.rs.rs_logic_domain import (
+    INDUSTRY_MOMENTUM_MODEL_VERSION,
+    LEGACY_RS_MODEL_VERSION,
+    compute_rs_follow_score,
+)
+from domains.rs.rs_model_policy import load_rs_model_policy
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
 
@@ -61,9 +66,10 @@ _ACTIONABLE_SETUPS = {"pullback", "breakout", "rebound"}
 _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
-_BASE_SCHEMA_VERSION = 5
+_BASE_SCHEMA_VERSION = 6
 _SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v1"
-_RS_SCORING_VERSION = "group-laggard-follow-pit-v1"
+_RS_SCORING_VERSION = LEGACY_RS_MODEL_VERSION
+_RS_CANDIDATE_SCORING_VERSION = INDUSTRY_MOMENTUM_MODEL_VERSION
 _UNIVERSE_ID = "public_scan_common_equity_v1"
 _SIMULATION_WARMUP_BARS = 120
 
@@ -74,6 +80,7 @@ class _SymbolMeta:
     name: str
     group_key: str
     rs_score: float
+    rs_industry_key: str = "other"
 
 
 @dataclass(frozen=True)
@@ -272,11 +279,13 @@ def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _Symbol
         code = str(raw.get("code") or "").strip()
         if not code:
             continue
+        raw_rs_score = _safe_float(raw.get("rs_score"))
         by_code[code] = _SymbolMeta(
             code=code,
             name=str(raw.get("name") or code),
             group_key=str(raw.get("group_key") or "other"),
-            rs_score=float(raw.get("rs_score") or 60.0),
+            rs_score=float(raw_rs_score if raw_rs_score is not None else 60.0),
+            rs_industry_key=str(raw.get("rs_industry_key") or raw.get("group_key") or "other"),
         )
     return by_code
 
@@ -444,6 +453,7 @@ def _load_replays(
     snapshot_rows: list[dict[str, Any]],
     load_daily_df: Callable[[str], pd.DataFrame],
     bars: int,
+    active_rs_model_version: str = LEGACY_RS_MODEL_VERSION,
 ) -> tuple[dict[str, _SymbolMeta], dict[str, ReplayResult]]:
     symbol_meta = _build_symbol_meta(snapshot_rows)
     daily_frames: dict[str, pd.DataFrame] = {}
@@ -453,6 +463,10 @@ def _load_replays(
             continue
         daily_frames[code] = _slice_daily_history(df, bars=bars)
     rs_components_by_code = _point_in_time_rs_components(
+        daily_frames=daily_frames,
+        symbol_meta=symbol_meta,
+    )
+    industry_components_by_code = _point_in_time_industry_momentum_components(
         daily_frames=daily_frames,
         symbol_meta=symbol_meta,
     )
@@ -480,6 +494,8 @@ def _load_replays(
                 date: values.get("similarity")
                 for date, values in components_by_date.items()
             },
+            industry_components_by_date=industry_components_by_code.get(code, {}),
+            active_rs_model_version=active_rs_model_version,
             warmup_bars=_SIMULATION_WARMUP_BARS,
         )
         window_rows = _slice_window_rows(list(replay.rows), bars=bars)
@@ -501,7 +517,167 @@ def _build_row_maps(replays: dict[str, ReplayResult]) -> dict[str, dict[str, Rep
     }
 
 
+def _normalized_industry_metrics(df: pd.DataFrame) -> pd.DataFrame:
+    if not isinstance(df, pd.DataFrame) or df.empty or "date" not in df.columns or "close" not in df.columns:
+        return pd.DataFrame(columns=["return_20d", "return_60d", "volume_ratio"])
+    frame = pd.DataFrame(
+        {
+            "date": pd.to_datetime(df["date"].astype(str).str.strip(), format="%Y%m%d", errors="coerce"),
+            "close": pd.to_numeric(df["close"], errors="coerce").abs(),
+            "volume": pd.to_numeric(
+                df["volume"] if "volume" in df.columns else pd.Series(index=df.index, dtype=float),
+                errors="coerce",
+            ).abs(),
+        }
+    )
+    frame = frame.dropna(subset=["date", "close"])
+    frame = frame[frame["close"] > 0].drop_duplicates(subset=["date"], keep="last").sort_values("date")
+    if frame.empty:
+        return pd.DataFrame(columns=["return_20d", "return_60d", "volume_ratio"])
+    frame = frame.set_index("date")
+    return pd.DataFrame(
+        {
+            "return_20d": frame["close"].divide(frame["close"].shift(20)).subtract(1.0).multiply(100.0),
+            "return_60d": frame["close"].divide(frame["close"].shift(60)).subtract(1.0).multiply(100.0),
+            "volume_ratio": frame["volume"].rolling(5, min_periods=5).mean().divide(
+                frame["volume"].rolling(20, min_periods=20).mean()
+            ),
+        }
+    ).replace([np.inf, -np.inf], np.nan)
+
+
+def _volume_confirmation_frame(values: pd.DataFrame) -> pd.DataFrame:
+    lower_distance = 1.2 - 0.5
+    upper_distance = 3.0 - 1.2
+    score = pd.DataFrame(0.0, index=values.index, columns=values.columns)
+    lower = values.ge(0.5) & values.le(1.2)
+    upper = values.gt(1.2) & values.le(3.0)
+    score = score.mask(lower, (1.0 - values.sub(1.2).abs().divide(lower_distance)) * 100.0)
+    score = score.mask(upper, (1.0 - values.sub(1.2).abs().divide(upper_distance)) * 100.0)
+    return score.clip(lower=0.0, upper=100.0).round(4)
+
+
+def _point_in_time_industry_momentum_components(
+    *,
+    daily_frames: dict[str, pd.DataFrame],
+    symbol_meta: dict[str, _SymbolMeta],
+    min_group_size: int = 3,
+) -> dict[str, dict[str, dict[str, float | str | None]]]:
+    """Build lookahead-free candidate scores from date-local industry cross-sections."""
+    metrics_by_code = {
+        code: _normalized_industry_metrics(frame)
+        for code, frame in daily_frames.items()
+        if code in symbol_meta
+    }
+    groups: dict[str, list[str]] = {}
+    for code in metrics_by_code:
+        groups.setdefault(symbol_meta[code].rs_industry_key or "other", []).append(code)
+
+    group_frames: dict[str, dict[str, pd.DataFrame | pd.Series]] = {}
+    industry_short_raw: dict[str, pd.Series] = {}
+    industry_long_raw: dict[str, pd.Series] = {}
+    industry_breadth_raw: dict[str, pd.Series] = {}
+    for group_key, codes in groups.items():
+        if len(codes) < min_group_size:
+            continue
+        r20 = pd.concat(
+            {code: metrics_by_code[code]["return_20d"] for code in codes},
+            axis=1,
+            join="outer",
+        ).sort_index()
+        r60 = pd.concat(
+            {code: metrics_by_code[code]["return_60d"] for code in codes},
+            axis=1,
+            join="outer",
+        ).reindex(r20.index)
+        vol = pd.concat(
+            {code: metrics_by_code[code]["volume_ratio"] for code in codes},
+            axis=1,
+            join="outer",
+        ).reindex(r20.index)
+        valid = (r20.notna().sum(axis=1) >= min_group_size) & (r60.notna().sum(axis=1) >= min_group_size)
+        short_median = r20.median(axis=1).where(valid)
+        long_median = r60.median(axis=1).where(valid)
+        breadth = r20.gt(0).sum(axis=1).divide(r20.notna().sum(axis=1)).multiply(100.0).where(valid)
+        group_frames[group_key] = {"r20": r20, "r60": r60, "vol": vol, "valid": valid}
+        industry_short_raw[group_key] = short_median
+        industry_long_raw[group_key] = long_median
+        industry_breadth_raw[group_key] = breadth
+
+    if not group_frames:
+        return {code: {} for code in daily_frames}
+    industry_short = pd.concat(industry_short_raw, axis=1).rank(axis=1, method="average", pct=True).multiply(100.0).round(1)
+    industry_long = pd.concat(industry_long_raw, axis=1).rank(axis=1, method="average", pct=True).multiply(100.0).round(1)
+    breadth_rank = pd.concat(industry_breadth_raw, axis=1).rank(axis=1, method="average", pct=True).multiply(100.0).round(1)
+    industry_score = industry_short.multiply(0.5).add(industry_long.multiply(0.3), fill_value=0.0).add(
+        breadth_rank.multiply(0.2), fill_value=0.0
+    ).round(1)
+
+    output: dict[str, dict[str, dict[str, float | str | None]]] = {code: {} for code in daily_frames}
+    for group_key, frames in group_frames.items():
+        r20 = frames["r20"]
+        r60 = frames["r60"]
+        vol = frames["vol"]
+        assert isinstance(r20, pd.DataFrame) and isinstance(r60, pd.DataFrame) and isinstance(vol, pd.DataFrame)
+        short_rank = r20.rank(axis=1, method="average", pct=True).multiply(100.0).round(1)
+        long_rank = r60.rank(axis=1, method="average", pct=True).multiply(100.0).round(1)
+        volume_score = _volume_confirmation_frame(vol).round(1)
+        leadership = short_rank.multiply(0.60).add(long_rank.multiply(0.25), fill_value=0.0).add(
+            volume_score.multiply(0.15), fill_value=0.0
+        ).round(1)
+        leader_confidence = leadership.apply(
+            lambda values: (
+                round(
+                    min(100.0, int(values.notna().sum()) / 8.0 * 100.0) * 0.4
+                    + min(
+                        100.0,
+                        max(
+                            0.0,
+                            float(values.dropna().nlargest(2).iloc[0])
+                            - float(values.dropna().nlargest(2).iloc[1]),
+                        ) * 5.0,
+                    ) * 0.6,
+                    1,
+                )
+                if int(values.notna().sum()) >= 2
+                else np.nan
+            ),
+            axis=1,
+        )
+        group_score = industry_score[group_key].reindex(leadership.index)
+        final_score = leadership.multiply(0.40).add(group_score.multiply(0.60), axis=0).round(1)
+        breadth = industry_breadth_raw[group_key].reindex(leadership.index)
+        for code in leadership.columns:
+            for date_value, score_value in final_score[code].dropna().items():
+                r20_value = _safe_float(r20.at[date_value, code])
+                r60_value = _safe_float(r60.at[date_value, code])
+                if r20_value is None or r60_value is None:
+                    continue
+                volume_value = _safe_float(volume_score.at[date_value, code]) or 0.0
+                breadth_value = _safe_float(breadth.at[date_value])
+                output.setdefault(str(code), {})[date_value.strftime("%Y%m%d")] = {
+                    "rs_model_version": _RS_CANDIDATE_SCORING_VERSION,
+                    "rs_industry_key": group_key,
+                    "score": round(float(score_value), 4),
+                    "industry_momentum_score": round(float(group_score.at[date_value]), 4),
+                    "stock_leadership_score": round(float(leadership.at[date_value, code]), 4),
+                    "industry_return_20d": _safe_float(industry_short_raw[group_key].at[date_value]),
+                    "industry_return_60d": _safe_float(industry_long_raw[group_key].at[date_value]),
+                    "stock_return_20d": r20_value,
+                    "stock_return_60d": r60_value,
+                    "industry_breadth_20d": breadth_value,
+                    "volume_confirmation_score": volume_value,
+                    "leader_confidence": _safe_float(leader_confidence.at[date_value]),
+                }
+    return output
+
+
 def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
+    volume_weight = (
+        0.0
+        if row.rs_model_version == INDUSTRY_MOMENTUM_MODEL_VERSION
+        else float(weights.get("vol_ratio", 0.0))
+    )
     return compute_quality_score(
         atr=_safe_float(row.atr),
         gap20=_safe_float(row.gap20),
@@ -511,7 +687,7 @@ def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
             "atr_weight": float(weights.get("atr", 0.0)),
             "gap20_weight": float(weights.get("gap20", 0.0)),
             "gap60_weight": float(weights.get("gap60", 0.0)),
-            "volume_weight": float(weights.get("vol_ratio", 0.0)),
+            "volume_weight": volume_weight,
         },
     )
 
@@ -521,6 +697,9 @@ def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _Sc
     rs_gap = _safe_float(row.rs_gap)
     similarity = _safe_float(row.similarity)
     rs_score = (
+        _safe_float(row.rs_score)
+        if row.rs_model_version == INDUSTRY_MOMENTUM_MODEL_VERSION
+        else
         compute_rs_follow_score(
             rs_gap=rs_gap,
             similarity=similarity,
@@ -1111,6 +1290,20 @@ def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
         "vol_ratio": _safe_float(row.vol_ratio),
         "stop_loss": _safe_float(row.stop_loss),
         "target_1": _safe_float(row.target_1),
+        "rs_model_version": row.rs_model_version,
+        "candidate_rs_model_version": row.candidate_rs_model_version,
+        "legacy_rs_score": _safe_float(row.legacy_rs_score),
+        "candidate_rs_score": _safe_float(row.candidate_rs_score),
+        "rs_industry_key": row.rs_industry_key,
+        "industry_momentum_score": _safe_float(row.industry_momentum_score),
+        "stock_leadership_score": _safe_float(row.stock_leadership_score),
+        "industry_return_20d": _safe_float(row.industry_return_20d),
+        "industry_return_60d": _safe_float(row.industry_return_60d),
+        "stock_return_20d": _safe_float(row.stock_return_20d),
+        "stock_return_60d": _safe_float(row.stock_return_60d),
+        "industry_breadth_20d": _safe_float(row.industry_breadth_20d),
+        "volume_confirmation_score": _safe_float(row.volume_confirmation_score),
+        "leader_confidence": row.leader_confidence,
     }
 
 
@@ -1122,7 +1315,10 @@ def _simulation_base_id(payload: dict[str, Any]) -> str:
                 "schema_version": payload.get("schema_version"),
                 "max_window": payload.get("max_window"),
                 "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
-                "rs_scoring_version": _RS_SCORING_VERSION,
+                "rs_scoring_version": payload.get("meta", {}).get("rs_scoring_version", _RS_SCORING_VERSION),
+                "candidate_rs_scoring_version": _RS_CANDIDATE_SCORING_VERSION,
+                "formula_fingerprint": payload.get("meta", {}).get("formula_fingerprint"),
+                "taxonomy_fingerprint": payload.get("meta", {}).get("taxonomy_fingerprint"),
                 "universe_id": _UNIVERSE_ID,
             },
             sort_keys=True,
@@ -1180,6 +1376,20 @@ def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
         vol_ratio=_safe_float(payload.get("vol_ratio")),
         stop_loss=_safe_float(payload.get("stop_loss")),
         target_1=_safe_float(payload.get("target_1")),
+        rs_model_version=str(payload.get("rs_model_version") or "") or None,
+        candidate_rs_model_version=str(payload.get("candidate_rs_model_version") or "") or None,
+        legacy_rs_score=_safe_float(payload.get("legacy_rs_score")),
+        candidate_rs_score=_safe_float(payload.get("candidate_rs_score")),
+        rs_industry_key=str(payload.get("rs_industry_key") or "") or None,
+        industry_momentum_score=_safe_float(payload.get("industry_momentum_score")),
+        stock_leadership_score=_safe_float(payload.get("stock_leadership_score")),
+        industry_return_20d=_safe_float(payload.get("industry_return_20d")),
+        industry_return_60d=_safe_float(payload.get("industry_return_60d")),
+        stock_return_20d=_safe_float(payload.get("stock_return_20d")),
+        stock_return_60d=_safe_float(payload.get("stock_return_60d")),
+        industry_breadth_20d=_safe_float(payload.get("industry_breadth_20d")),
+        volume_confirmation_score=_safe_float(payload.get("volume_confirmation_score")),
+        leader_confidence=_safe_float(payload.get("leader_confidence")),
     )
 
 
@@ -1191,10 +1401,12 @@ def build_shortterm_simulation_base(
     anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     safe_window = _normalize_window(max_window)
+    active_rs_model_version = load_rs_model_policy().active_model
     symbol_meta, replays = _load_replays(
         snapshot_rows=snapshot_rows,
         load_daily_df=load_daily_df,
         bars=WINDOW_BARS[safe_window],
+        active_rs_model_version=active_rs_model_version,
     )
     normalized_anomaly_history = _normalized_anomaly_history_by_code(
         anomaly_history_by_code
@@ -1237,6 +1449,15 @@ def build_shortterm_simulation_base(
         for row in replay.rows
         if row.rs_gap is not None and row.similarity is not None
     )
+    formula_fingerprint = hashlib.sha256(
+        b"industry=20d_rank:50,60d_rank:30,breadth_rank:20;stock=20d_rank:60,60d_rank:25,volume:15;final=industry:60,stock:40;volume_ideal=1.2"
+    ).hexdigest()
+    taxonomy_fingerprint = hashlib.sha256(
+        "\n".join(
+            f"{code}:{meta.rs_industry_key}"
+            for code, meta in sorted(symbol_meta.items())
+        ).encode("utf-8")
+    ).hexdigest()
     payload = {
         "schema_version": _BASE_SCHEMA_VERSION,
         "max_window": safe_window,
@@ -1245,6 +1466,7 @@ def build_shortterm_simulation_base(
                 "code": meta.code,
                 "name": meta.name,
                 "group_key": meta.group_key,
+                "rs_industry_key": meta.rs_industry_key,
                 "rs_score": round(float(meta.rs_score), 4),
             }
             for meta in sorted(symbol_meta.values(), key=lambda item: item.code)
@@ -1260,7 +1482,10 @@ def build_shortterm_simulation_base(
         "anomaly_history": anomaly_history_payload,
         "meta": {
             "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
-            "rs_scoring_version": _RS_SCORING_VERSION,
+            "rs_scoring_version": active_rs_model_version,
+            "candidate_rs_scoring_version": _RS_CANDIDATE_SCORING_VERSION,
+            "formula_fingerprint": formula_fingerprint,
+            "taxonomy_fingerprint": taxonomy_fingerprint,
             "universe_id": _UNIVERSE_ID,
             "universe_count": len(symbol_meta),
             "membership_fingerprint": hashlib.sha256(
@@ -1306,7 +1531,10 @@ def _load_replays_from_base(
             code=code,
             name=str(raw.get("name") or code),
             group_key=str(raw.get("group_key") or "other"),
-            rs_score=float(raw.get("rs_score") or 60.0),
+            rs_score=float(60.0 if raw.get("rs_score") is None else raw.get("rs_score")),
+            rs_industry_key=str(
+                raw.get("rs_industry_key") or raw.get("group_key") or "other"
+            ),
         )
 
     replays: dict[str, ReplayResult] = {}

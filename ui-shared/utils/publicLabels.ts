@@ -233,6 +233,7 @@ export function sanitizePublicResearchText(value: string | null | undefined) {
   return text
     .replace(/후보와/g, "비교군과")
     .replace(/후보/g, "비교군")
+    .replace(/RS\s*점수/g, "업종 모멘텀·주도력 점수")
     .replace(/\bcommunication_services\b/g, "커뮤니케이션")
     .replace(/\bwatch_only\b/g, "확인 중")
     .replace(/\bscore_input_ready\b/g, "흐름 양호")

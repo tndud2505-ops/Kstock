@@ -66,7 +66,7 @@ from domains.risk.premarket_parameter_policy import (
     build_premarket_parameter_policy,
     derive_market_strength,
 )
-from domains.rs.rs_logic_domain import LaggardConfig
+from domains.rs.rs_logic_domain import INDUSTRY_MOMENTUM_MODEL_VERSION, LaggardConfig
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
@@ -3445,7 +3445,15 @@ class WebShellService:
             leader_code = max(
                 live_codes,
                 key=lambda code: (
-                    float(_safe_number((meta.get(code) or {}).get("rs_score"), 4) or 0.0),
+                    float(
+                        _safe_number(
+                            (meta.get(code) or {}).get("legacy_rs_score")
+                            if (meta.get(code) or {}).get("legacy_rs_score") is not None
+                            else (meta.get(code) or {}).get("rs_score"),
+                            4,
+                        )
+                        or 0.0
+                    ),
                     float(_safe_number((meta.get(code) or {}).get("total_score"), 4) or 0.0),
                     code,
                 ),
@@ -3906,7 +3914,11 @@ class WebShellService:
                 atr=getattr(row, "atr", None),
                 gap20=getattr(row, "gap20", None),
                 gap60=getattr(row, "gap60", None),
-                vol_ratio=getattr(row, "vol_ratio", None),
+                vol_ratio=(
+                    None
+                    if getattr(row, "rs_model_version", None) == INDUSTRY_MOMENTUM_MODEL_VERSION
+                    else getattr(row, "vol_ratio", None)
+                ),
                 parameters=shortterm_profile.get("quality_parameters"),
             )
             row.anomaly_risk_penalty = compute_anomaly_risk_penalty(
@@ -4385,6 +4397,21 @@ class WebShellService:
                     total_score=_safe_number(getattr(item, "rs_score", None), 4),
                     is_leader=False,
                     is_laggard_candidate=False,
+                    rs_model_version=getattr(item, "rs_model_version", None),
+                    shadow_rs_model_version=getattr(item, "shadow_rs_model_version", None),
+                    legacy_total_score=_safe_number(getattr(item, "legacy_rs_score", None), 4),
+                    shadow_total_score=_safe_number(getattr(item, "shadow_rs_score", None), 4),
+                    rs_industry_key=getattr(item, "rs_industry_key", None),
+                    rs_industry_label=getattr(item, "rs_industry_label", None),
+                    industry_momentum_score=_safe_number(getattr(item, "industry_momentum_score", None), 4),
+                    stock_leadership_score=_safe_number(getattr(item, "stock_leadership_score", None), 4),
+                    industry_return_20d=_safe_number(getattr(item, "industry_return_20d", None), 4),
+                    industry_return_60d=_safe_number(getattr(item, "industry_return_60d", None), 4),
+                    stock_return_20d=_safe_number(getattr(item, "stock_return_20d", None), 4),
+                    stock_return_60d=_safe_number(getattr(item, "stock_return_60d", None), 4),
+                    industry_breadth_20d=_safe_number(getattr(item, "industry_breadth_20d", None), 4),
+                    volume_confirmation_score=_safe_number(getattr(item, "volume_confirmation_score", None), 4),
+                    leader_confidence=getattr(item, "leader_confidence", None),
                     notes=["preserved_from_full_common_core_snapshot"],
                 )
             return RSComputedData(groups=[], by_code=by_code)

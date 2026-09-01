@@ -30,6 +30,11 @@ from domains.strategy_parameters.runtime_profile import (  # noqa: E402
 from domains.strategy_parameters.selection_artifact import (  # noqa: E402
     load_reusable_weekly_report,
 )
+from domains.rs.rs_logic_domain import INDUSTRY_MOMENTUM_MODEL_VERSION  # noqa: E402
+from domains.rs.rs_model_policy import (  # noqa: E402
+    build_public_rs_model_contract,
+    load_rs_model_policy,
+)
 
 
 DEFAULT_OUTPUT = ROOT / "public-web" / "public" / "data" / "parameter-defaults.json"
@@ -272,7 +277,7 @@ def _apply_runtime_profile(
         ),
     }
     result["shortterm"]["score"] = {
-        "rs": deepcopy(shortterm["rs_parameters"]),
+        "rs": build_public_rs_model_contract(shortterm["rs_parameters"]),
         "pattern": _public_pattern_parameters(shortterm["pattern_parameters"]),
         "quality": _public_quality_parameters(shortterm["quality_parameters"]),
         "outer": deepcopy(shortterm["outer_weights"]),
@@ -354,6 +359,16 @@ def export_parameter_defaults(
         )
     if runtime_profile is not None:
         payload = _apply_runtime_profile(payload, runtime_profile)
+    else:
+        current_rs = dict(payload.get("shortterm", {}).get("score", {}).get("rs") or {})
+        payload["shortterm"]["score"]["rs"] = build_public_rs_model_contract(current_rs)
+    if load_rs_model_policy().active_model == INDUSTRY_MOMENTUM_MODEL_VERSION:
+        payload["shortterm"]["score"]["quality"]["component_weights"] = {
+            "atr": 100 / 3,
+            "gap20": 100 / 3,
+            "gap60": 100 / 3,
+            "volume": 0,
+        }
     validate_public_parameter_defaults(payload)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)

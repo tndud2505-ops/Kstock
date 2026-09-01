@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from io import BytesIO
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from datetime import timedelta
@@ -11,6 +12,7 @@ from urllib.parse import quote_plus
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
+from zipfile import BadZipFile, ZipFile
 import re
 
 from domains.events.event_classifier_domain import classify_raw_item
@@ -24,6 +26,10 @@ from domains.events.event_summary_domain import (
 
 
 _MOJIBAKE_MARKERS = ("챙", "챘", "챠", "챗", "횂", "횄", "�")
+
+
+class OpenDartFetchError(RuntimeError):
+    """OpenDART retrieval failed before a complete result set was available."""
 
 
 def _looks_broken_text(value: str) -> bool:
@@ -186,10 +192,9 @@ class SampleSamsungProvider:
 
 
 class GoogleNewsRssProvider:
-    """API 키 없이 동작 가능한 뉴스 RSS provider.
+    """뉴스 RSS와 OpenDART/KIND 공시 provider.
 
-    - 뉴스: Google News RSS 검색 사용
-    - 공시: 외부 연동 전까지 빈 목록 반환
+    OpenDART 키가 없거나 일시 실패하면 KIND를 계속 시도한다.
     """
 
     def __init__(self, *, max_items_per_query: int = 6, timeout_sec: int = 5, max_queries_per_symbol: int = 2) -> None:
@@ -200,7 +205,10 @@ class GoogleNewsRssProvider:
         self.opendart_api_key = str(os.getenv("OPENDART_API_KEY") or "").strip()
         self.disclosure_days_back = 14
         self.disclosure_page_count = 100
+        self.disclosure_max_pages = 100
         self.disclosure_fetcher: Callable[..., list[dict[str, Any]]] | None = None
+        self.corp_code_fetcher: Callable[..., dict[str, str]] | None = None
+        self._corp_code_by_stock_code: dict[str, str] | None = None
         self.kind_lookup_fetcher: Callable[..., list[dict[str, Any]]] | None = None
         self.kind_disclosure_fetcher: Callable[..., str] | None = None
         self.kind_disclosure_page_size = 20
@@ -319,24 +327,124 @@ class GoogleNewsRssProvider:
         return out
 
     @staticmethod
-    def _default_open_dart_fetcher(*, api_key: str, bgn_de: str, end_de: str, page_count: int, timeout_sec: int) -> list[dict[str, Any]]:
-        url = (
-            "https://opendart.fss.or.kr/api/list.json"
-            f"?crtfc_key={api_key}&bgn_de={bgn_de}&end_de={end_de}&corp_cls=Y&page_count={page_count}"
+    def _default_open_dart_corp_code_fetcher(*, api_key: str, timeout_sec: int) -> dict[str, str]:
+        query = urlencode({"crtfc_key": api_key})
+        req = Request(
+            f"https://opendart.fss.or.kr/api/corpCode.xml?{query}",
+            headers={"User-Agent": "Mozilla/5.0"},
         )
-        req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
         try:
             with urlopen(req, timeout=timeout_sec) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except Exception:
-            return []
-        if not isinstance(payload, dict):
-            return []
-        status = str(payload.get("status") or "").strip()
-        if status not in {"000", "013"}:
-            return []
-        rows = payload.get("list")
-        return [item for item in rows if isinstance(item, dict)] if isinstance(rows, list) else []
+                archive_bytes = resp.read()
+            with ZipFile(BytesIO(archive_bytes)) as archive:
+                xml_name = next(
+                    (name for name in archive.namelist() if name.lower().endswith(".xml")),
+                    "",
+                )
+                if not xml_name:
+                    return {}
+                root = ET.fromstring(archive.read(xml_name))
+        except (OSError, BadZipFile, ET.ParseError, StopIteration):
+            return {}
+
+        mapping: dict[str, str] = {}
+        for item in root.findall(".//list"):
+            stock_code = str(item.findtext("stock_code") or "").strip().upper().removeprefix("A")
+            corp_code = str(item.findtext("corp_code") or "").strip()
+            if re.fullmatch(r"\d{6}", stock_code) and re.fullmatch(r"\d{8}", corp_code):
+                mapping[stock_code] = corp_code
+        return mapping
+
+    def _open_dart_corp_code(self, stock_code: str) -> str | None:
+        if self._corp_code_by_stock_code is None:
+            fetch = self.corp_code_fetcher or self._default_open_dart_corp_code_fetcher
+            self._corp_code_by_stock_code = fetch(
+                api_key=str(self.opendart_api_key or "").strip(),
+                timeout_sec=self.timeout_sec,
+            )
+        corp_code = str(self._corp_code_by_stock_code.get(stock_code) or "").strip()
+        return corp_code if re.fullmatch(r"\d{8}", corp_code) else None
+
+    @staticmethod
+    def _default_open_dart_fetcher(
+        *,
+        api_key: str,
+        bgn_de: str,
+        end_de: str,
+        page_count: int,
+        timeout_sec: int,
+        corp_code: str | None = None,
+        corp_cls: str | None = None,
+        max_pages: int = 100,
+        raise_on_error: bool = False,
+    ) -> list[dict[str, Any]]:
+        normalized_page_count = max(1, min(100, int(page_count)))
+        normalized_max_pages = max(1, int(max_pages))
+        rows: list[dict[str, Any]] = []
+        page_no = 1
+
+        while page_no <= normalized_max_pages:
+            params = {
+                "crtfc_key": api_key,
+                "bgn_de": bgn_de,
+                "end_de": end_de,
+                "page_no": page_no,
+                "page_count": normalized_page_count,
+                "sort": "date",
+                "sort_mth": "desc",
+            }
+            if corp_code:
+                params["corp_code"] = corp_code
+            elif corp_cls in {"Y", "K", "N", "E"}:
+                params["corp_cls"] = corp_cls
+            req = Request(
+                f"https://opendart.fss.or.kr/api/list.json?{urlencode(params)}",
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            try:
+                with urlopen(req, timeout=timeout_sec) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+            except Exception as exc:
+                if raise_on_error:
+                    raise OpenDartFetchError("OpenDART disclosure request failed") from exc
+                return []
+            if not isinstance(payload, dict):
+                if raise_on_error:
+                    raise OpenDartFetchError("OpenDART disclosure response was not an object")
+                return []
+
+            status = str(payload.get("status") or "").strip()
+            if status == "013":
+                return rows
+            if status != "000":
+                if raise_on_error:
+                    raise OpenDartFetchError(f"OpenDART disclosure response status was {status or 'missing'}")
+                return []
+
+            page_rows = payload.get("list")
+            if not isinstance(page_rows, list):
+                if raise_on_error:
+                    raise OpenDartFetchError("OpenDART disclosure rows were missing")
+                return []
+            rows.extend(item for item in page_rows if isinstance(item, dict))
+
+            try:
+                total_pages = max(1, int(payload.get("total_page") or 1))
+            except (TypeError, ValueError):
+                if raise_on_error:
+                    raise OpenDartFetchError("OpenDART disclosure total_page was invalid")
+                return []
+            if total_pages > normalized_max_pages:
+                if raise_on_error:
+                    raise OpenDartFetchError(
+                        f"OpenDART disclosure result exceeds the {normalized_max_pages}-page safety limit"
+                    )
+                return []
+            if page_no >= total_pages:
+                return rows
+            page_no += 1
+
+        return rows
 
     @staticmethod
     def _normalize_pubdate(value: str) -> str | None:
@@ -424,12 +532,21 @@ class GoogleNewsRssProvider:
         start = end - timedelta(days=max(1, int(self.disclosure_days_back)))
         if api_key:
             fetch = self.disclosure_fetcher or self._default_open_dart_fetcher
-            rows = fetch(
-                api_key=api_key,
-                bgn_de=start.strftime("%Y%m%d"),
-                end_de=end.strftime("%Y%m%d"),
-                page_count=max(1, int(self.disclosure_page_count)),
-                timeout_sec=self.timeout_sec,
+            corp_code = None
+            if self.disclosure_fetcher is None:
+                corp_code = self._open_dart_corp_code(normalized_code)
+            rows = (
+                fetch(
+                    api_key=api_key,
+                    corp_code=corp_code,
+                    bgn_de=start.strftime("%Y%m%d"),
+                    end_de=end.strftime("%Y%m%d"),
+                    page_count=max(1, int(self.disclosure_page_count)),
+                    max_pages=max(1, int(self.disclosure_max_pages)),
+                    timeout_sec=self.timeout_sec,
+                )
+                if self.disclosure_fetcher is not None or corp_code is not None
+                else []
             )
             for raw in rows:
                 stock_code = str(raw.get("stock_code") or "").strip().upper().removeprefix("A")
@@ -443,6 +560,7 @@ class GoogleNewsRssProvider:
                         "summary": report_name,
                         "corp_name": str(raw.get("corp_name") or "").strip(),
                         "rcept_dt": str(raw.get("rcept_dt") or "").strip(),
+                        "receipt_no": receipt_no,
                         "link": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt_no}",
                         "source": "OpenDART",
                         "source_name": "OpenDART",

@@ -16,6 +16,12 @@ import uuid
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from domains.rs.rs_lead_lag_store import (
+    RSLeadLagPayloadError,
+    load_rs_lead_lag_payload,
+    rs_lead_lag_industry_detail,
+    rs_lead_lag_manifest,
+)
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import tradable_core_membership_identity
 
@@ -28,13 +34,15 @@ _PUBLIC_DATA_ROOT = Path(
     )
 ).expanduser().resolve()
 _PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
+_PUBLIC_DISCLOSURE_DATA_DIR = _PUBLIC_DATA_ROOT / "disclosures"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
+_RS_LEAD_LAG_ANALYSIS_PATH = Path(__file__).resolve().parents[2] / "cache" / "latest_rs_analysis.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
-_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 5
-_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5}
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 6
+_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5, 6}
 _PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
 _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
@@ -146,6 +154,86 @@ def _load_public_json_file(path: Path) -> Any:
     if not path.is_file():
         raise ApiError(404, "not_found", f"public payload not found: {path.name}")
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _public_stock_disclosure_payload(code: str) -> dict[str, Any]:
+    normalized_code = str(code or "").strip().upper().removeprefix("A")
+    if not re.fullmatch(r"\d{6}", normalized_code):
+        raise ApiError(404, "not_found", "stock disclosures were not found")
+    payload = _load_public_json_file(_PUBLIC_DISCLOSURE_DATA_DIR / f"{normalized_code}.json")
+    if not isinstance(payload, dict) or str(payload.get("code") or "").strip() != normalized_code:
+        raise ApiError(503, "invalid_disclosure_payload", "public disclosure payload identity is invalid")
+    raw_rows = payload.get("disclosures")
+    if not isinstance(raw_rows, list):
+        raise ApiError(503, "invalid_disclosure_payload", "public disclosure rows are invalid")
+
+    rows: list[dict[str, str]] = []
+    seen_receipts: set[str] = set()
+    for raw in raw_rows[:100]:
+        if not isinstance(raw, dict):
+            raise ApiError(503, "invalid_disclosure_payload", "public disclosure row is invalid")
+        receipt_no = str(raw.get("receipt_no") or "").strip()
+        received_at = str(raw.get("received_at") or "").strip()
+        category = str(raw.get("category") or "").strip()
+        title = str(raw.get("title") or "").strip()
+        source = str(raw.get("source") or "").strip()
+        source_url = str(raw.get("source_url") or "").strip()
+        dart_url = f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt_no}"
+        kind_url = (
+            "https://kind.krx.co.kr/common/disclsviewer.do"
+            f"?method=search&acptno={receipt_no}"
+        )
+        if (
+            not re.fullmatch(r"\d{14}", receipt_no)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", received_at)
+            or not category
+            or not title
+            or source not in {"OpenDART", "KIND"}
+            or source_url not in {dart_url, kind_url}
+            or receipt_no in seen_receipts
+        ):
+            raise ApiError(503, "invalid_disclosure_payload", "public disclosure row failed validation")
+        seen_receipts.add(receipt_no)
+        rows.append(
+            {
+                "receipt_no": receipt_no,
+                "received_at": received_at,
+                "category": category,
+                "title": title,
+                "source": source,
+                "source_url": source_url,
+            }
+        )
+    return {
+        "code": normalized_code,
+        "name": str(payload.get("name") or "").strip(),
+        "updated_at": str(payload.get("updated_at") or "").strip(),
+        "disclosures": rows,
+    }
+
+
+def _public_rs_lead_lag_payload() -> dict[str, Any]:
+    try:
+        payload = load_rs_lead_lag_payload(_RS_LEAD_LAG_ANALYSIS_PATH)
+    except RSLeadLagPayloadError as exc:
+        raise ApiError(503, "invalid_rs_lead_lag_analysis", str(exc)) from exc
+
+    rows = _public_scan_rows_from_snapshot()
+    if not rows:
+        raise ApiError(503, "missing_rs_lead_lag_universe", "public scan universe is unavailable")
+    identity = tradable_core_membership_identity(str(row.get("code") or "") for row in rows)
+    if payload.get("universe_fingerprint") != identity["fingerprint"]:
+        raise ApiError(503, "stale_rs_lead_lag_analysis", "RS lead-lag universe differs from the public scan")
+
+    source_scanned_at = str(payload.get("source_snapshot_scanned_at") or "").strip()
+    observed_scanned_at = {
+        str(row.get("scanned_at") or "").strip()
+        for row in rows
+        if str(row.get("scanned_at") or "").strip()
+    }
+    if source_scanned_at and len(observed_scanned_at) == 1 and source_scanned_at not in observed_scanned_at:
+        raise ApiError(503, "stale_rs_lead_lag_analysis", "RS lead-lag scan timestamp differs from the public scan")
+    return payload
 
 
 def _public_anomaly_summary_payload() -> dict[str, Any]:
@@ -402,7 +490,23 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "rs_value",
     "leader_code",
     "leader_name",
+    "is_leader",
     "is_laggard_candidate",
+    "rs_model_version",
+    "shadow_rs_model_version",
+    "legacy_rs_score",
+    "shadow_rs_score",
+    "rs_industry_key",
+    "rs_industry_label",
+    "industry_momentum_score",
+    "stock_leadership_score",
+    "industry_return_20d",
+    "industry_return_60d",
+    "stock_return_20d",
+    "stock_return_60d",
+    "industry_breadth_20d",
+    "volume_confirmation_score",
+    "leader_confidence",
     "gap20",
     "gap60",
     "ma120",
@@ -428,6 +532,14 @@ _PUBLIC_PRIVATE_ROW_KEYS = {
     "rank",
     "group",
     "pattern",
+    "last_event_summary",
+    "event_direction",
+    "event_severity",
+    "event_signal_level",
+    "event_updated_at",
+    "top_risks",
+    "top_catalysts",
+    "event_payload",
 }
 
 _PUBLIC_PLACEHOLDER_COPY = {
@@ -460,7 +572,13 @@ def _normalize_public_group_key(value: Any) -> str:
     alias = _PUBLIC_GROUP_KEY_ALIASES.get(normalized)
     if alias:
         return alias
-    return normalized.replace(" ", "_")
+    normalized = normalized.replace(" ", "_")
+    # The maximum-safe universe preserves missing classification as an
+    # audit token (`unclassified_<code>`). That token is not an industry and
+    # must never become a public group/RS bucket of its own.
+    if re.fullmatch(r"unclassified_\d{6}", normalized):
+        return "other"
+    return normalized
 
 
 def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None = None) -> str:
@@ -509,11 +627,16 @@ def _strip_private_public_keys(value: Any) -> Any:
     if isinstance(value, tuple):
         return tuple(_strip_private_public_keys(item) for item in value)
     if isinstance(value, dict):
-        return {
-            key: _strip_private_public_keys(item)
-            for key, item in value.items()
-            if str(key) not in _PUBLIC_PRIVATE_ROW_KEYS
-        }
+        cleaned: dict[Any, Any] = {}
+        for key, item in value.items():
+            key_text = str(key)
+            if key_text in _PUBLIC_PRIVATE_ROW_KEYS:
+                continue
+            if key_text == "score_profile_weights" and isinstance(item, dict):
+                cleaned[key] = dict(item)
+            else:
+                cleaned[key] = _strip_private_public_keys(item)
+        return cleaned
     return value
 
 
@@ -1069,7 +1192,8 @@ def _load_static_public_shortterm_simulation_base(
         return None
     if int(meta.get("raw_row_count") or 0) != int(source_meta.get("raw_row_count") or 0):
         return None
-    if int(payload.get("schema_version") or 0) not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
+    source_schema_version = int(payload.get("schema_version") or 0)
+    if source_schema_version not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
         return None
     if not isinstance(payload.get("symbol_meta"), list):
         return None
@@ -1212,7 +1336,8 @@ def _serialize_public_shortterm_simulation_base(
     membership_identity: dict[str, Any],
 ) -> dict[str, Any]:
     """Project the replay cache through an explicit public field allowlist."""
-    if int(payload.get("schema_version") or 0) not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
+    source_schema_version = int(payload.get("schema_version") or 0)
+    if source_schema_version not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
         raise ApiError(503, "invalid_simulation_base", "simulation base schema is unsupported")
     if str(payload.get("max_window") or "") != "1y":
         raise ApiError(503, "invalid_simulation_base", "simulation base window is unsupported")
@@ -1232,14 +1357,18 @@ def _serialize_public_shortterm_simulation_base(
         if not re.fullmatch(r"\d{6}", code) or not name or not group_key or code in symbol_codes:
             raise ApiError(503, "invalid_simulation_base", "simulation base symbol metadata is invalid")
         symbol_codes.add(code)
-        symbols.append(
-            {
-                "code": code,
-                "name": name,
-                "group_key": group_key,
-                "rs_score": round(_public_simulation_base_number(raw.get("rs_score"), field="symbol.rs_score") or 0.0, 4),
-            }
-        )
+        symbol = {
+            "code": code,
+            "name": name,
+            "group_key": group_key,
+            "rs_score": round(_public_simulation_base_number(raw.get("rs_score"), field="symbol.rs_score") or 0.0, 4),
+        }
+        if source_schema_version >= 6:
+            rs_industry_key = str(raw.get("rs_industry_key") or "").strip()
+            if not rs_industry_key:
+                raise ApiError(503, "invalid_simulation_base", "simulation base RS industry is missing")
+            symbol["rs_industry_key"] = rs_industry_key
+        symbols.append(symbol)
 
     replays: list[dict[str, Any]] = []
     replay_codes: set[str] = set()
@@ -1278,7 +1407,27 @@ def _serialize_public_shortterm_simulation_base(
                 "total_score": round(_public_simulation_base_number(raw_row.get("total_score"), field="replay.total_score") or 0.0, 4),
                 "pattern_score": round(_public_simulation_base_number(raw_row.get("pattern_score"), field="replay.pattern_score") or 0.0, 4),
             }
-            for required_raw_field in ("rs_gap", "similarity"):
+            required_raw_fields = (
+                ("rs_gap", "similarity")
+                if source_schema_version == 5
+                else (
+                    "rs_model_version",
+                    "candidate_rs_model_version",
+                    "legacy_rs_score",
+                    "candidate_rs_score",
+                    "rs_industry_key",
+                    "industry_momentum_score",
+                    "stock_leadership_score",
+                    "industry_return_20d",
+                    "industry_return_60d",
+                    "stock_return_20d",
+                    "stock_return_60d",
+                    "industry_breadth_20d",
+                    "volume_confirmation_score",
+                    "leader_confidence",
+                )
+            )
+            for required_raw_field in required_raw_fields:
                 if required_raw_field not in raw_row:
                     raise ApiError(
                         503,
@@ -1296,9 +1445,28 @@ def _serialize_public_shortterm_simulation_base(
                 "vol_ratio",
                 "stop_loss",
                 "target_1",
+                "legacy_rs_score",
+                "candidate_rs_score",
+                "industry_momentum_score",
+                "stock_leadership_score",
+                "industry_return_20d",
+                "industry_return_60d",
+                "stock_return_20d",
+                "stock_return_60d",
+                "industry_breadth_20d",
+                "volume_confirmation_score",
+                "leader_confidence",
             ):
                 numeric = _public_simulation_base_number(raw_row.get(field), field=f"replay.{field}", allow_none=True)
                 row[field] = round(numeric, 4) if numeric is not None else None
+            if source_schema_version >= 6:
+                for field in (
+                    "rs_model_version",
+                    "candidate_rs_model_version",
+                    "rs_industry_key",
+                ):
+                    value = raw_row.get(field)
+                    row[field] = str(value).strip() if value is not None else None
             rows.append(row)
         replays.append({"code": code, "name": name, "rows": rows})
 
@@ -1354,7 +1522,7 @@ def _serialize_public_shortterm_simulation_base(
             "simulation base membership does not match the current public scanner",
         )
     return {
-        "schema_version": _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION,
+        "schema_version": source_schema_version,
         "base_id": str(payload.get("base_id") or ""),
         "max_window": "1y",
         "symbol_meta": symbols,
@@ -1369,6 +1537,9 @@ def _serialize_public_shortterm_simulation_base(
                     "base_id",
                     "simulation_logic_version",
                     "rs_scoring_version",
+                    "candidate_rs_scoring_version",
+                    "formula_fingerprint",
+                    "taxonomy_fingerprint",
                     "universe_id",
                     "universe_count",
                     "membership_fingerprint",
@@ -2315,6 +2486,23 @@ def get_scan_results(
     )
 
 
+@app.get("/api/rs/analysis", summary="Get RS lead-lag analysis")
+def rs_lead_lag_analysis() -> Any:
+    return {
+        "ok": True,
+        "data": rs_lead_lag_manifest(_public_rs_lead_lag_payload()),
+    }
+
+
+@app.get("/api/rs/analysis/{industry_key}", summary="Get one RS lead-lag industry")
+def rs_lead_lag_industry(industry_key: str) -> Any:
+    try:
+        detail = rs_lead_lag_industry_detail(_public_rs_lead_lag_payload(), industry_key)
+    except KeyError as exc:
+        raise ApiError(404, "rs_lead_lag_industry_not_found", "RS lead-lag industry was not found") from exc
+    return {"ok": True, "data": detail}
+
+
 @app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
 def shortterm_simulation_summary(
     window: str = Query("1m"),
@@ -2433,6 +2621,11 @@ def anomaly_summary() -> Any:
 def get_stock(code: str) -> Any:
     repaired = _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
     return _strip_public_placeholder_copy(repaired)
+
+
+@app.get("/api/stocks/{code}/disclosures", summary="Get official stock disclosures")
+def get_stock_disclosures(code: str) -> Any:
+    return {"ok": True, "data": _public_stock_disclosure_payload(code)}
 
 
 @app.get("/api/stocks/{code}/chart", summary="Get stock chart")

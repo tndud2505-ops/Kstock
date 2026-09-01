@@ -41,6 +41,46 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def _fake_disclosure_export(*, scan_path: Path, output_root: Path, **_kwargs) -> dict[str, object]:
+    scan = json.loads(scan_path.read_text(encoding="utf-8"))
+    rows = scan.get("rows") or []
+    updated_at = "2026-08-31T15:00:00+00:00"
+    for index, row in enumerate(rows):
+        code = str(row.get("code") or "")
+        disclosures = []
+        if index == 0:
+            disclosures = [
+                {
+                    "receipt_no": "20260831000001",
+                    "received_at": "2026-08-31",
+                    "category": "정기공시",
+                    "title": "사업보고서",
+                    "source": "OpenDART",
+                    "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260831000001",
+                }
+            ]
+        _write_json(
+            output_root / f"{code}.json",
+            {
+                "code": code,
+                "name": str(row.get("name") or ""),
+                "updated_at": updated_at,
+                "disclosures": disclosures,
+            },
+        )
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "updated_at": updated_at,
+        "source": "OpenDART",
+        "source_row_count": 1,
+        "source_row_counts": {"Y": 1, "K": 1, "N": 1},
+        "symbol_count": len(rows),
+        "disclosure_count": 1,
+    }
+    _write_json(output_root / "manifest.json", manifest)
+    return manifest
+
+
 def _file_descriptor(path: Path, public_path: str) -> dict[str, object]:
     return {
         "path": public_path,
@@ -1256,6 +1296,7 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
             allow_in_place_fallback=False,
             simulation_replay_loader=lambda: simulation_base,
             weight_grid_loader=lambda: research_grid,
+            disclosure_exporter=_fake_disclosure_export,
         )
     finally:
         module._fetch_json = original_fetch
@@ -1269,6 +1310,11 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
         item["path"] == "internal:public_shortterm_simulation_replay_base"
         for item in result["manifest"]["exports"]
     )
+    assert result["manifest"]["disclosures"]["source"] == "OpenDART"
+    assert result["manifest"]["disclosures"]["symbol_count"] == 2
+    assert (
+        tmp_path / "public-web" / "public" / "data" / "disclosures" / "000001.json"
+    ).is_file()
     candidate_policy = result["manifest"]["candidate_weight_policy"]
     assert candidate_policy["meta"]["anomaly_history_mode"] == anomaly_history_mode
     assert candidate_policy["meta"]["universe_count"] == 3
@@ -1629,7 +1675,7 @@ def test_public_refresh_wrapper_only_invokes_the_canonical_python_writer() -> No
     assert "canonical_exporter_path" in run_scan_script
     assert "writer_path" in run_scan_script
 
-def test_linux_export_reuses_existing_public_event_payload_without_detail_refresh(tmp_path: Path) -> None:
+def test_linux_export_drops_existing_public_event_payload_without_detail_refresh(tmp_path: Path) -> None:
     spec = importlib.util.spec_from_file_location("public_static_incremental_detail_test", PYTHON_EXPORT_SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1707,6 +1753,7 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             allow_in_place_fallback=False,
             simulation_replay_loader=lambda: _simulation_base_fixture(scanned_at, codes),
             weight_grid_loader=lambda: _weight_grid_fixture(scanned_at, codes),
+            disclosure_exporter=_fake_disclosure_export,
         )
     finally:
         module._fetch_json = original_fetch
@@ -1717,8 +1764,8 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
     )
     assert detail["total_score"] == 61.0
     assert detail["scanned_at"] == scanned_at
-    assert detail["event_payload"]["direct_events"][0]["title"] == "event-000001"
-    assert detail["top_risks"] == ["risk-000001"]
+    assert "event_payload" not in detail
+    assert "top_risks" not in detail
     assert result["manifest"]["stock_detail_source"]["reused_existing"] == 2
     assert result["manifest"]["stock_detail_source"]["api_refreshed"] == 0
     assert result["manifest"]["stock_detail_limit"] == 2
@@ -2163,7 +2210,7 @@ def test_validator_blocks_embedded_korean_not_ready_phrase(tmp_path: Path) -> No
     assert "prohibited placeholder" in result.stdout + result.stderr
 
 
-def test_validator_allows_legitimate_news_title_containing_preparing_phrase(tmp_path: Path) -> None:
+def test_validator_blocks_retired_public_event_payload(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
     preparing = "".join(chr(codepoint) for codepoint in (0xC900, 0xBE44, 0x20, 0xC911, 0xC778))
@@ -2176,7 +2223,8 @@ def test_validator_allows_legitimate_news_title_containing_preparing_phrase(tmp_
 
     result = _run_validator(data_root)
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1
+    assert "retired public event field" in result.stdout + result.stderr
 
 
 def test_validator_accepts_dynamic_common_count_below_stock_cap(tmp_path: Path) -> None:

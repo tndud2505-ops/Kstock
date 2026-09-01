@@ -111,7 +111,8 @@ function nullableNumber(value: number | null | undefined) {
 }
 
 function normalizeGroupKey(value: string | null | undefined) {
-  return String(value || "other").trim() || "other";
+  const key = String(value || "other").trim() || "other";
+  return /^unclassified_\d{6}$/i.test(key) ? "other" : key;
 }
 
 function toGroupLabel(groupKey: string) {
@@ -385,4 +386,152 @@ export function buildRsLeaderboardModel(rows: RsRowLike[], options: BuildOptions
       averageRsScore,
     },
   };
+}
+
+export type RsMomentumEntry = {
+  code: string;
+  name: string;
+  groupKey: string;
+  groupLabel: string;
+  modelVersion: string | null;
+  isLegacy: boolean;
+  rsScore: number | null;
+  industryMomentumScore: number | null;
+  stockLeadershipScore: number | null;
+  industryReturn20d: number | null;
+  industryReturn60d: number | null;
+  stockReturn20d: number | null;
+  stockReturn60d: number | null;
+  industryBreadth20d: number | null;
+  volumeConfirmationScore: number | null;
+  relativeVolumeRatio: number | null;
+  leaderConfidence: number | null;
+  explicitLeaderCode: string | null;
+  explicitLeaderName: string | null;
+  isLeader: boolean;
+  industryRank: number;
+  scannedAt: string | null;
+};
+
+export type RsMomentumGroup = {
+  groupKey: string;
+  groupLabel: string;
+  modelVersion: string | null;
+  isLegacy: boolean;
+  memberCount: number;
+  leader: RsMomentumEntry;
+  members: RsMomentumEntry[];
+};
+
+function momentumGroupKey(row: PublicSignalRow) {
+  return normalizeGroupKey(row.rs_industry_key || row.group_key);
+}
+
+function momentumGroupLabel(row: PublicSignalRow, groupKey: string) {
+  const explicit = String(row.rs_industry_label || "").trim();
+  return explicit || groupKey;
+}
+
+function hasIndustryMomentumFields(row: PublicSignalRow) {
+  return String(row.rs_model_version || "").trim() === "industry_momentum_leadership_v1"
+    || nullableNumber(row.industry_momentum_score) !== null
+    || nullableNumber(row.stock_leadership_score) !== null;
+}
+
+function compareMomentumMembers(left: RsMomentumEntry, right: RsMomentumEntry) {
+  return (
+    numeric(right.stockLeadershipScore, Number.NEGATIVE_INFINITY)
+    - numeric(left.stockLeadershipScore, Number.NEGATIVE_INFINITY)
+    || numeric(right.rsScore, Number.NEGATIVE_INFINITY)
+    - numeric(left.rsScore, Number.NEGATIVE_INFINITY)
+    || left.name.localeCompare(right.name, "ko")
+    || left.code.localeCompare(right.code, "ko")
+  );
+}
+
+/**
+ * Builds a display-only industry momentum model from stored snapshot fields.
+ * Legacy gap/correlation inputs are deliberately never recomputed here.
+ */
+export function buildRsMomentumGroups(rows: PublicSignalRow[]): RsMomentumGroup[] {
+  const grouped = new Map<string, PublicSignalRow[]>();
+  for (const row of rows) {
+    if (!row.code) continue;
+    const groupKey = momentumGroupKey(row);
+    const bucket = grouped.get(groupKey);
+    if (bucket) bucket.push(row);
+    else grouped.set(groupKey, [row]);
+  }
+
+  const result: RsMomentumGroup[] = [];
+  for (const [groupKey, groupRows] of grouped.entries()) {
+    const explicitLeaderCode = groupRows.find(
+      (row) => row.rs_model_version === "industry_momentum_leadership_v1" && row.leader_code,
+    )?.leader_code || null;
+    const groupIsLegacy = groupRows.every((row) => !hasIndustryMomentumFields(row));
+    const zeroGapLeaderCode = groupRows.find((row) => nullableNumber(row.rs_gap) === 0)?.code || null;
+    const perfectSimilarityRows = groupRows.filter((row) => normalizeSimilarity(row.similarity) === 1);
+    const strongestLegacyReturnCode = [...groupRows]
+      .filter((row) => nullableNumber(row.rs_value) !== null)
+      .sort((left, right) => numeric(right.rs_value) - numeric(left.rs_value) || left.code.localeCompare(right.code, "ko"))[0]?.code || null;
+    const entries = groupRows.map<RsMomentumEntry>((row) => ({
+      code: row.code,
+      name: row.name || row.code,
+      groupKey,
+      groupLabel: momentumGroupLabel(row, groupKey),
+      modelVersion: String(row.rs_model_version || "").trim() || null,
+      isLegacy: !hasIndustryMomentumFields(row),
+      rsScore: nullableNumber(row.rs_score),
+      industryMomentumScore: nullableNumber(row.industry_momentum_score),
+      stockLeadershipScore: nullableNumber(row.stock_leadership_score),
+      industryReturn20d: nullableNumber(row.industry_return_20d),
+      industryReturn60d: nullableNumber(row.industry_return_60d),
+      stockReturn20d: nullableNumber(row.stock_return_20d),
+      stockReturn60d: nullableNumber(row.stock_return_60d),
+      industryBreadth20d: nullableNumber(row.industry_breadth_20d),
+      volumeConfirmationScore: nullableNumber(row.volume_confirmation_score),
+      relativeVolumeRatio: nullableNumber(row.vol_ratio),
+      leaderConfidence: nullableNumber(row.leader_confidence),
+      explicitLeaderCode: row.leader_code || null,
+      explicitLeaderName: row.leader_name || null,
+      isLeader: false,
+      industryRank: 0,
+      scannedAt: row.scanned_at || null,
+    })).sort(compareMomentumMembers);
+    if (!entries.length) continue;
+
+    const resolvedLeaderCode = explicitLeaderCode
+      || (groupIsLegacy ? zeroGapLeaderCode : null)
+      || (groupIsLegacy && perfectSimilarityRows.length === 1 ? perfectSimilarityRows[0].code : null)
+      || (groupIsLegacy ? strongestLegacyReturnCode : null);
+    const resolvedLeaderIndex = resolvedLeaderCode
+      ? entries.findIndex((entry) => entry.code === resolvedLeaderCode)
+      : 0;
+    const leaderIndex = resolvedLeaderIndex >= 0 ? resolvedLeaderIndex : 0;
+    const ranked = entries.map((entry, index) => ({
+      ...entry,
+      isLeader: index === leaderIndex,
+      industryRank: index + 1,
+    }));
+    const leader = ranked[leaderIndex] || ranked[0];
+    const representative = ranked.find((entry) => !entry.isLegacy) || leader;
+
+    result.push({
+      groupKey,
+      groupLabel: representative.groupLabel,
+      modelVersion: representative.modelVersion,
+      isLegacy: ranked.every((entry) => entry.isLegacy),
+      memberCount: ranked.length,
+      leader,
+      members: ranked,
+    });
+  }
+
+  return result.sort((left, right) => (
+    numeric(right.leader.industryMomentumScore, Number.NEGATIVE_INFINITY)
+    - numeric(left.leader.industryMomentumScore, Number.NEGATIVE_INFINITY)
+    || numeric(right.leader.rsScore, Number.NEGATIVE_INFINITY)
+    - numeric(left.leader.rsScore, Number.NEGATIVE_INFINITY)
+    || left.groupLabel.localeCompare(right.groupLabel, "ko")
+  ));
 }

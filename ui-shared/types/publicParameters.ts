@@ -18,9 +18,29 @@ export type PublicParameterDefaults = {
   shortterm: {
     score: {
       rs: {
-        gap_weight: number;
-        similarity_weight: number;
-        score_max: number;
+        model_version: string;
+        comparison_model_version: string;
+        customizable: false;
+        industry_formula: {
+          return_20d_rank_weight: number;
+          return_60d_rank_weight: number;
+          breadth_20d_rank_weight: number;
+        };
+        stock_formula: {
+          return_20d_rank_weight: number;
+          return_60d_rank_weight: number;
+          relative_volume_weight: number;
+          relative_volume_ideal: number;
+        };
+        final_formula: { industry_weight: number; stock_weight: number };
+        legacy_read_only: {
+          gap_weight: number;
+          similarity_weight: number;
+          score_max: number;
+        };
+        gap_weight?: number;
+        similarity_weight?: number;
+        score_max?: number;
       };
       outer: {
         rs: number;

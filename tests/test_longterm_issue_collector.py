@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 from domains.events.watchlist_event_service_application import CallableSearchProvider, GoogleNewsRssProvider
 from domains.longterm.issue_collection_application import LongTermIssueCollector
+from scripts.export_public_stock_disclosures import build_public_disclosure_payload, export_public_stock_disclosures
 
 
 KST = timezone(timedelta(hours=9))
@@ -236,6 +242,152 @@ class LongTermIssueCollectorTest(unittest.TestCase):
         self.assertEqual(rows[0]["source_url"], "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260528000001")
         self.assertEqual(rows[0]["rcept_dt"], "20260528")
         self.assertEqual(rows[0]["corp_name"], "Samsung Electronics")
+
+    def test_open_dart_fetcher_reads_every_page(self) -> None:
+        calls: list[int] = []
+
+        class FakeResponse:
+            def __init__(self, payload: dict) -> None:
+                self.payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps(self.payload).encode("utf-8")
+
+        def fake_urlopen(request, timeout):
+            query = parse_qs(urlparse(request.full_url).query)
+            page_no = int(query["page_no"][0])
+            calls.append(page_no)
+            self.assertNotIn("corp_cls", query)
+            return FakeResponse(
+                {
+                    "status": "000",
+                    "page_no": page_no,
+                    "total_page": 2,
+                    "list": [
+                        {
+                            "stock_code": "005930",
+                            "rcept_no": f"2026052800000{page_no}",
+                            "report_nm": f"Report {page_no}",
+                            "rcept_dt": "20260528",
+                        }
+                    ],
+                }
+            )
+
+        with patch("domains.events.watchlist_event_service_application.urlopen", fake_urlopen):
+            rows = GoogleNewsRssProvider._default_open_dart_fetcher(
+                api_key="demo-key",
+                bgn_de="20260501",
+                end_de="20260528",
+                page_count=100,
+                timeout_sec=1,
+                max_pages=5,
+                raise_on_error=True,
+            )
+
+        self.assertEqual(calls, [1, 2])
+        self.assertEqual([row["report_nm"] for row in rows], ["Report 1", "Report 2"])
+
+    def test_default_stock_disclosure_search_uses_open_dart_corp_code(self) -> None:
+        provider = GoogleNewsRssProvider()
+        provider.opendart_api_key = "demo-key"
+        provider.corp_code_fetcher = lambda **kwargs: {"005930": "00126380"}
+        provider.kind_lookup_fetcher = lambda **kwargs: []
+        disclosure_rows = [
+            {
+                "stock_code": "005930",
+                "rcept_no": "20260528000001",
+                "corp_name": "Samsung Electronics",
+                "report_nm": "Business Report",
+                "rcept_dt": "20260528",
+            }
+        ]
+
+        with patch.object(
+            GoogleNewsRssProvider,
+            "_default_open_dart_fetcher",
+            return_value=disclosure_rows,
+        ) as fetch:
+            rows = provider.search_disclosures(
+                code="005930",
+                name="Samsung Electronics",
+                group_key="semiconductor",
+            )
+
+        self.assertEqual(fetch.call_args.kwargs["corp_code"], "00126380")
+        self.assertEqual(rows[0]["receipt_no"], "20260528000001")
+
+    def test_public_disclosure_payload_is_official_and_stock_scoped(self) -> None:
+        payload = build_public_disclosure_payload(
+            code="005930",
+            name="Samsung Electronics",
+            updated_at="2026-05-28T12:00:00+00:00",
+            rows=[
+                {
+                    "stock_code": "005930",
+                    "rcept_no": "20260528000001",
+                    "report_nm": "Business Report",
+                    "rcept_dt": "20260528",
+                },
+                {
+                    "stock_code": "000660",
+                    "rcept_no": "20260528000002",
+                    "report_nm": "Quarterly Report",
+                    "rcept_dt": "20260528",
+                },
+            ],
+        )
+
+        self.assertEqual(payload["code"], "005930")
+        self.assertEqual(len(payload["disclosures"]), 1)
+        self.assertEqual(payload["disclosures"][0]["category"], "정기공시")
+        self.assertEqual(payload["disclosures"][0]["source"], "OpenDART")
+        self.assertEqual(
+            payload["disclosures"][0]["source_url"],
+            "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260528000001",
+        )
+
+    def test_market_wide_disclosure_export_blocks_when_any_market_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            scan_path = temp_root / "scan-snapshot.json"
+            scan_path.write_text(
+                json.dumps({"rows": [{"code": "005930", "name": "Samsung Electronics"}]}),
+                encoding="utf-8",
+            )
+            market_rows = [
+                [
+                    {
+                        "stock_code": "005930",
+                        "rcept_no": "20260529000001",
+                        "report_nm": "Business Report",
+                        "rcept_dt": "20260529",
+                    }
+                ],
+                [],
+            ]
+            with patch.object(
+                GoogleNewsRssProvider,
+                "_default_open_dart_fetcher",
+                side_effect=market_rows,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "returned no K rows"):
+                    export_public_stock_disclosures(
+                        api_key="test-key",
+                        scan_path=scan_path,
+                        output_root=temp_root / "disclosures",
+                        selected_codes=set(),
+                        days_back=30,
+                        max_items=20,
+                        timeout_sec=1,
+                        max_pages=5,
+                    )
 
     def test_google_news_provider_search_disclosures_includes_kind_rows_from_company_lookup(self) -> None:
         provider = GoogleNewsRssProvider()
