@@ -20,7 +20,10 @@ Use this index before reading individual daily files.
   settings recalculate immediately. Regular stock detail and full-chart now
   expose the identity-checked objective lead/lag inputs before the KSTOCK
   composite scores. Stored scores, autotrade, orders, and risk behavior remain
-  unchanged.
+  unchanged. The follow-up UI pass added per-column resize handles to shared
+  tables, moved stock price beside the title, and closed the mobile undefined
+  rank/console-error regressions; the clean-main browser harness now asserts
+  those behaviors.
 
 - [2026-08-31](2026-08-31.md): Replaced the public RS route with the
   read-only `industry_lead_lag_v1` leader/follower analysis, integrated the RS
