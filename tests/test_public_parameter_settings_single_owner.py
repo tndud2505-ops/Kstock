@@ -64,7 +64,7 @@ def test_rs_route_selects_the_lead_lag_editor_without_mounting_a_duplicate() -> 
     page = _read("public-web/src/pages/public/RsLeaderboardPage.tsx")
     workspace = _read("ui-shared/components/RsLeadLagWorkspace.tsx")
 
-    assert "showLegacyRsFormula={!isRsRoute}" in layout
+    assert "showLegacyRsFormula={false}" in layout
     assert "rsLeadLagDefaults={deployedRsLeadLagSettings}" in layout
     assert "showSettings={false}" in page
     assert "showSettings = true" in workspace

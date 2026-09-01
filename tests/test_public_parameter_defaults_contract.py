@@ -581,7 +581,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "loadStaticParameterDefaults" in app_layout
     assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
     assert "defaults={deployedParameterSettings}" in app_layout
-    assert "showLegacyRsFormula={!isRsRoute}" in app_layout
+    assert "showLegacyRsFormula={false}" in app_layout
     assert "rsLeadLagDefaults={deployedRsLeadLagSettings}" in app_layout
     assert "resetPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
     assert "readPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
@@ -624,6 +624,30 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     ):
         assert token in common_settings
     assert "PARAMETER_SCOPES" not in common_settings
+
+
+def test_public_recommendation_uses_lead_lag_score_and_keeps_legacy_rs_internal() -> None:
+    scanner = (
+        ROOT / "public-web" / "src" / "pages" / "public" / "ScannerPage.tsx"
+    ).read_text(encoding="utf-8")
+    local_scanner = (
+        ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "ScanPage.tsx"
+    ).read_text(encoding="utf-8")
+    layout = (ROOT / "public-web" / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+    score_helper = (ROOT / "ui-shared" / "lib" / "rsLeadLag.ts").read_text(encoding="utf-8")
+    user_score = (ROOT / "ui-shared" / "utils" / "userScore.ts").read_text(encoding="utf-8")
+
+    for source in (scanner, local_scanner):
+        assert "buildRsLeadLagDisplayScoreMap" in source
+        assert "leadLagScoreByCode" in source
+        assert '선후행주 점수' in source
+        for retired_copy in ("저장 RS", "기존 RS 기준", "RS 점수"):
+            assert retired_copy not in source
+    assert "primaryScore" in scanner
+    assert "showLegacyRsFormula={false}" in layout
+    assert "buildRsLeadLagDisplayScoreMap" in score_helper
+    assert "primaryScore" in user_score
+    assert "excludeVolumeConfirmation" in user_score
 
 
 def test_public_parameter_changes_reach_every_affected_screen_and_simulation_query() -> None:

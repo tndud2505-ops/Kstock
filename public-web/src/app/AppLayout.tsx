@@ -124,7 +124,6 @@ export function AppLayout() {
   const isDesktopAdVisible = useDesktopAdFitVisibility();
   const showAd = isAdEligibleRoute(location.pathname);
   const showDesktopAd = showAd && isDesktopAdVisible;
-  const isRsRoute = location.pathname === "/rs" || location.pathname.startsWith("/rs/");
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
     queryFn: loadStaticParameterDefaults,
@@ -140,7 +139,6 @@ export function AppLayout() {
   const rsLeadLagManifestQuery = useQuery({
     queryKey: ["public", "rs", "lead-lag", "manifest"],
     queryFn: fetchRsLeadLagManifest,
-    enabled: isRsRoute,
     staleTime: Infinity,
     retry: false,
   });
@@ -151,10 +149,8 @@ export function AppLayout() {
     [parameterDefaults],
   );
   const deployedRsLeadLagSettings = useMemo(
-    () => isRsRoute
-      ? rsLeadLagSettingsFromWireDefaults(rsLeadLagManifestQuery.data?.default_weights)
-      : null,
-    [isRsRoute, rsLeadLagManifestQuery.data?.default_weights],
+    () => rsLeadLagSettingsFromWireDefaults(rsLeadLagManifestQuery.data?.default_weights),
+    [rsLeadLagManifestQuery.data?.default_weights],
   );
   const parameterProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
@@ -245,7 +241,7 @@ export function AppLayout() {
         <PublicParameterSettings
           defaults={deployedParameterSettings}
           profileFingerprint={parameterProfileFingerprint}
-          showLegacyRsFormula={!isRsRoute}
+          showLegacyRsFormula={false}
           rsLeadLagDefaults={deployedRsLeadLagSettings}
         />
       </header>

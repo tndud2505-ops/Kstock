@@ -100,7 +100,10 @@ const WEIGHT_GROUPS: Array<{
 ];
 
 function RsTermHint({ term, children, focusable = true }: { term: RsLeadLagTermKey; children?: string; focusable?: boolean }) {
-  const content = RS_LEAD_LAG_TERMS[term];
+  const content = RS_LEAD_LAG_TERMS[term] ?? {
+    label: "분석 지표",
+    detail: "이 분석 지표의 설명을 불러오지 못했습니다.",
+  };
   return (
     <PublicInfoHint label={content.label} detail={content.detail} focusable={focusable}>
       <span>{children ?? content.label}</span>
@@ -109,7 +112,10 @@ function RsTermHint({ term, children, focusable = true }: { term: RsLeadLagTermK
 }
 
 function RepeatedTermLabel({ term }: { term: RsLeadLagTermKey }) {
-  const content = RS_LEAD_LAG_TERMS[term];
+  const content = RS_LEAD_LAG_TERMS[term] ?? {
+    label: "분석 지표",
+    detail: "이 분석 지표의 설명을 불러오지 못했습니다.",
+  };
   return <span className="rs-lead-lag-inline-help" title={content.detail}>{content.label}</span>;
 }
 

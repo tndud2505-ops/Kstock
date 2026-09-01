@@ -136,7 +136,7 @@ export function StockDetailPage() {
       <>
         <PageMeta
           title={`${detail?.name || code} (${code}) 풀차트 | K Stock`}
-          description={`${detail?.name || code}(${code})의 장 마감 일봉과 KSTOCK 비교점수, 객관 지표를 한 화면에서 확인합니다.`}
+          description={`${detail?.name || code}(${code})의 장 마감 일봉과 선후행주 점수, 객관 지표를 한 화면에서 확인합니다.`}
           canonicalPath={`/stocks/${code}`}
           robots="noindex,follow"
         />
@@ -160,7 +160,7 @@ export function StockDetailPage() {
     <>
       <PageMeta
         title={`${detail?.name || code} (${code}) 종목정보 | K Stock`}
-        description={`${detail?.name || code}(${code})의 차트, 비교점수, 업종 상대흐름, 선후행 관계, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`}
+        description={`${detail?.name || code}(${code})의 차트, 선후행주 점수, 업종 상대흐름, 선후행 관계, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`}
         canonicalPath={`/stocks/${code}`}
         robots="index,follow"
       />

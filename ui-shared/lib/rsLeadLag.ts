@@ -192,6 +192,37 @@ export function buildRsLeadLagRoleBonusMap(
   return result;
 }
 
+/**
+ * Build the score shown in public recommendation surfaces.
+ *
+ * This is intentionally separate from the role-bonus map: a confirmed
+ * relationship can still be shown as a lead/lag score after its short-term
+ * bonus is no longer eligible (for example, a caught-up follower). Stored
+ * `rs_score` is never used as a fallback here; callers can re-normalize the
+ * other observed recommendation components when this map has no entry.
+ */
+export function buildRsLeadLagDisplayScoreMap(
+  scoreInputs: { leaders: RsLeadLagLeader[]; pairs: Array<RsLeadLagPair | RsLeadLagPairScoreInput> } | null | undefined,
+  settings: RsLeadLagSettings,
+) {
+  const result = new Map<string, number>();
+  for (const leader of scoreInputs?.leaders ?? []) {
+    if (!leader.is_valid) continue;
+    const score = computeRsLeaderScore(leader, settings).leaderScore;
+    if (score === null) continue;
+    const current = result.get(leader.code);
+    if (current === undefined || score > current) result.set(leader.code, score);
+  }
+  for (const pair of scoreInputs?.pairs ?? []) {
+    if (!pair.relation_confirmed) continue;
+    const score = computeRsFollowerScore(pair, settings).followerScore;
+    if (score === null) continue;
+    const current = result.get(pair.follower_code);
+    if (current === undefined || score > current) result.set(pair.follower_code, score);
+  }
+  return result;
+}
+
 export function addRsLeadLagRoleBonus(baseUserScore: number | null | undefined, roleBonus: number | null | undefined) {
   const base = finite(baseUserScore) ?? 0;
   const bonus = Math.min(5, Math.max(0, finite(roleBonus) ?? 0));

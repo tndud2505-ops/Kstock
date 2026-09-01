@@ -42,6 +42,7 @@ import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { computeUserQualityScore, DEFAULT_QUALITY_WEIGHTS } from "@shared/utils/userScore";
 import {
   addRsLeadLagRoleBonus,
+  buildRsLeadLagDisplayScoreMap,
   buildRsLeadLagRoleBonusMap,
   validateRsLeadLagCompatibility,
 } from "@shared/lib/rsLeadLag";
@@ -139,7 +140,7 @@ const eventLabel: Record<string, string> = {
 
 const numericFieldOptions: Array<{ value: NumericField; label: string }> = [
   { value: "pattern_score", label: "패턴 점수" },
-  { value: "rs_score", label: "RS 점수" },
+  { value: "rs_score", label: "선후행주 점수" },
   { value: "similarity", label: "유사도" },
   { value: "gap20", label: "20일선 이격" },
   { value: "gap60", label: "60일선 이격" },
@@ -180,26 +181,34 @@ function formatInteger(value: number | null | undefined) {
 
 function weightedCompositeScore(
   row: SignalRow | WatchlistSignalItem,
-  rsScore: number | null | undefined,
+  leadLagScore: number | null | undefined,
   weights?: { rs: number; pattern: number; quality: number },
   qualityScore = row.quality_score ?? 0,
 ) {
   const rsWeight = Math.max(0, weights?.rs ?? 50);
   const patternWeight = Math.max(0, weights?.pattern ?? 35);
   const qualityWeight = Math.max(0, weights?.quality ?? 15);
-  const totalWeight = rsWeight + patternWeight + qualityWeight;
-  if (totalWeight <= 0) return row.total_score ?? 0;
-  const baseScore = ((rsScore ?? 0) * rsWeight + (row.pattern_score ?? 0) * patternWeight + qualityScore * qualityWeight) / totalWeight;
+  const candidates: Array<[number | null | undefined, number]> = [
+    [leadLagScore, rsWeight],
+    [row.pattern_score, patternWeight],
+    [qualityScore, qualityWeight],
+  ];
+  const observed = candidates.filter(([value, weight]) => (
+    typeof value === "number" && Number.isFinite(value) && Number.isFinite(weight) && weight > 0
+  )) as Array<[number, number]>;
+  const observedWeight = observed.reduce((sum, [, weight]) => sum + weight, 0);
+  if (observedWeight <= 0) return row.total_score ?? 0;
+  const baseScore = observed.reduce((sum, [value, weight]) => sum + value * weight, 0) / observedWeight;
   return Math.round(Math.max(0, baseScore - Math.max(0, row.anomaly_risk_penalty ?? 0)) * 10) / 10;
 }
 
 function rowValue(
   row: SignalRow | WatchlistSignalItem,
   field: NumericField,
-  displayScores?: { rsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
+  displayScores?: { leadLagScoreByCode?: Map<string, number>; legacyRsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
 ) {
   if (field === "rs_score") {
-    const value = displayScores?.rsScoreByCode?.get(row.code) ?? row.rs_score;
+    const value = displayScores?.leadLagScoreByCode?.get(row.code) ?? displayScores?.legacyRsScoreByCode?.get(row.code);
     return typeof value === "number" ? value : null;
   }
   if (field === "total_score") {
@@ -213,7 +222,7 @@ function rowValue(
 function evaluateNumericRule(
   row: SignalRow | WatchlistSignalItem,
   rule: NumericRule | null,
-  displayScores?: { rsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
+  displayScores?: { leadLagScoreByCode?: Map<string, number>; legacyRsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
 ) {
   if (!rule) return true;
   const left = rowValue(row, rule.field, displayScores);
@@ -235,7 +244,7 @@ function evaluateNumericRule(
 function sortRows(
   rows: Array<SignalRow | WatchlistSignalItem>,
   sortBy: string,
-  displayScores?: { rsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
+  displayScores?: { leadLagScoreByCode?: Map<string, number>; legacyRsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
 ) {
   return [...rows].sort((a, b) => {
     if (sortBy === "rs_score" || sortBy === "total_score") {
@@ -338,6 +347,12 @@ export function ScanPage() {
       : new Map(),
     [rsLeadLagActive, rsLeadLagQuery.data, rsLeadLagSettings],
   );
+  const leadLagScoreByCode = useMemo(
+    () => rsLeadLagActive && rsLeadLagQuery.data
+      ? buildRsLeadLagDisplayScoreMap(rsLeadLagQuery.data.score_inputs, rsLeadLagSettings)
+      : new Map<string, number>(),
+    [rsLeadLagActive, rsLeadLagQuery.data, rsLeadLagSettings],
+  );
   const displayTotalScoreByCode = useMemo(
     () =>
       new Map(
@@ -346,7 +361,9 @@ export function ScanPage() {
           addRsLeadLagRoleBonus(
             weightedCompositeScore(
               row,
-              rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
+              rsLeadLagActive
+                ? leadLagScoreByCode.get(row.code)
+                : rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
               snapshotMeta?.weights,
               rsLeadLagActive
                 ? computeUserQualityScore(row as PublicSignalRow, DEFAULT_QUALITY_WEIGHTS, { excludeVolumeConfirmation: true })
@@ -356,7 +373,7 @@ export function ScanPage() {
           ),
         ]),
       ),
-    [allRows, roleBonusByCode, rsDisplayScoreByCode, rsLeadLagActive, snapshotMeta?.weights],
+    [allRows, leadLagScoreByCode, roleBonusByCode, rsDisplayScoreByCode, rsLeadLagActive, snapshotMeta?.weights],
   );
 
   useEffect(() => {
@@ -369,7 +386,10 @@ export function ScanPage() {
   useEffect(() => {
     const syncRsSettings = () => {
       setRsSettings(readPublicParameterSettings().rs);
-      setRsLeadLagSettings(readRsLeadLagSettings(DEFAULT_RS_LEAD_LAG_SETTINGS));
+      const leadLagDefaults = rsLeadLagQuery.data
+        ? rsLeadLagSettingsFromWireDefaults(rsLeadLagQuery.data.default_weights)
+        : DEFAULT_RS_LEAD_LAG_SETTINGS;
+      setRsLeadLagSettings(readRsLeadLagSettings(leadLagDefaults));
     };
     window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncRsSettings);
     window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncRsSettings);
@@ -379,7 +399,7 @@ export function ScanPage() {
       window.removeEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncRsSettings);
       window.removeEventListener("storage", syncRsSettings);
     };
-  }, []);
+  }, [rsLeadLagQuery.data?.formula_fingerprint]);
 
   const watchlistMutation = useMutation({
     mutationFn: async (row: SignalRow | WatchlistSignalItem) => {
@@ -464,14 +484,22 @@ export function ScanPage() {
       if (maState && row.ma_status !== maState) return false;
       if (tradeSetup && row.trade_plan?.trade_setup !== tradeSetup) return false;
       if (executionStatus && row.trade_plan?.execution_status !== executionStatus) return false;
-      if (!evaluateNumericRule(row, metricRule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode })) return false;
+      if (!evaluateNumericRule(row, metricRule, {
+        leadLagScoreByCode: rsLeadLagActive ? leadLagScoreByCode : undefined,
+        legacyRsScoreByCode: rsLeadLagActive ? undefined : rsDisplayScoreByCode,
+        totalScoreByCode: displayTotalScoreByCode,
+      })) return false;
       return true;
     });
-  }, [allRows, deferredSearch, displayTotalScoreByCode, executionStatus, maState, metricRule, pattern, rsDisplayScoreByCode, tab, tradeSetup, watchlistRows]);
+  }, [allRows, deferredSearch, displayTotalScoreByCode, executionStatus, leadLagScoreByCode, maState, metricRule, pattern, rsDisplayScoreByCode, rsLeadLagActive, tab, tradeSetup, watchlistRows]);
 
   const visibleRows = useMemo(
-    () => (metaUnavailable || screenLoading ? [] : sortRows(baseRows, sortBy, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode })),
-    [baseRows, displayTotalScoreByCode, metaUnavailable, rsDisplayScoreByCode, screenLoading, sortBy],
+    () => (metaUnavailable || screenLoading ? [] : sortRows(baseRows, sortBy, {
+      leadLagScoreByCode: rsLeadLagActive ? leadLagScoreByCode : undefined,
+      legacyRsScoreByCode: rsLeadLagActive ? undefined : rsDisplayScoreByCode,
+      totalScoreByCode: displayTotalScoreByCode,
+    })),
+    [baseRows, displayTotalScoreByCode, leadLagScoreByCode, metaUnavailable, rsDisplayScoreByCode, rsLeadLagActive, screenLoading, sortBy],
   );
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -820,6 +848,10 @@ export function ScanPage() {
                 <ScannerResultsTable
                   rows={pagedRows}
                   labels={{ code: "코드", name: "종목명", state: "신호", total: "점수", pattern: "패턴" }}
+                  mobilePrimaryLabel={rsLeadLagActive ? "선후행 기반 추천" : "추천"}
+                  renderMobilePrimaryMetric={(row) => formatNumber(displayTotalScoreByCode.get(row.code), 1)}
+                  mobileSecondaryLabel="선후행주 / 안정성"
+                  renderMobileSecondaryMetric={(row) => `${formatNumber(leadLagScoreByCode.get(row.code), 1)} / ${formatNumber(rsLeadLagActive ? computeUserQualityScore(row as PublicSignalRow, DEFAULT_QUALITY_WEIGHTS, { excludeVolumeConfirmation: true }) : row.quality_score, 1)}`}
                   tableClassName="insight-table scan-result-table"
                   renderNameCell={(row) => (
                     <div className="cell-stack">
@@ -837,8 +869,8 @@ export function ScanPage() {
                   )}
                   renderTotalCell={(row) => (
                     <div className="cell-stack">
-                      <strong className="table-emphasis">{rsLeadLagActive ? "사용자 추천" : "화면 종합"} {formatNumber(displayTotalScoreByCode.get(row.code), 1)}</strong>
-                      <span className="cell-subtle">RS {formatNumber(rsDisplayScoreByCode.get(row.code), 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
+                      <strong className="table-emphasis">{rsLeadLagActive ? "선후행 기반 추천" : "추천"} {formatNumber(displayTotalScoreByCode.get(row.code), 1)}</strong>
+                      <span className="cell-subtle">선후행주 {formatNumber(leadLagScoreByCode.get(row.code), 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
                       {(roleBonusByCode.get(row.code)?.bonus ?? 0) > 0 ? (
                         <span className="cell-subtle">선행·후행 역할 +{formatNumber(roleBonusByCode.get(row.code)?.bonus, 1)}점</span>
                       ) : null}

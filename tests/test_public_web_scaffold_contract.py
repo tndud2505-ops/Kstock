@@ -321,7 +321,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("PublicStockFullChartView", stock_detail_page)
         for token in (
             "일봉 · 장 마감 기준",
-            "현재 비교 점수",
+            "선후행주 점수",
             "객관 지표",
             "공매도·대차 관측",
             "20일선 대비",
@@ -351,11 +351,13 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, role_hook)
         for token in (
-            "저장 RS",
+            "선행주 점수",
             "선후행주",
             "연결 선행 종목",
         ):
             self.assertIn(token, full_chart)
+        self.assertNotIn("저장 RS", full_chart)
+        self.assertNotIn("현재 비교 점수", full_chart)
         lead_lag_terms = (
             ROOT / "ui-shared" / "utils" / "rsLeadLagTerms.ts"
         ).read_text(encoding="utf-8")

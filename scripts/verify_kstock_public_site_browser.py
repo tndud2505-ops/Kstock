@@ -658,14 +658,11 @@ def _verify_rs_lead_lag_surface(
     page.get_by_role("button", name="기준 설정", exact=True).click()
     settings_panel = page.locator('#public-parameter-settings-panel[aria-label="공통 기준 설정"]')
     settings_panel.wait_for(state="visible")
-    lead_lag_group = settings_panel.locator("details.public-parameter-group").filter(
-        has_text="선행·후행 점수"
-    ).first
-    if lead_lag_group.count() != 1:
+    lead_lag_summary = settings_panel.get_by_text("선행·후행 점수", exact=True)
+    if lead_lag_summary.count() != 1:
         raise RuntimeError("RS route does not expose the canonical lead-lag settings group")
-    if settings_panel.locator("details.public-parameter-group").filter(
-        has_text="구형 비교점수(호환용)"
-    ).count() != 0:
+    lead_lag_group = lead_lag_summary.locator("xpath=ancestor::details[1]")
+    if settings_panel.get_by_text("구형 비교점수(호환용)", exact=True).count() != 0:
         raise RuntimeError("RS route still exposes the legacy gap/correlation settings group")
     lead_lag_group.locator("summary").first.click()
     lead_lag_settings_text = lead_lag_group.inner_text()
@@ -754,8 +751,11 @@ def _verify_rs_lead_lag_surface(
             raise RuntimeError("stock full chart is missing its lead-lag follower role summary")
         if "시차상관" not in role_text or "평균 3일 누적초과수익률(CAR)" not in role_text:
             raise RuntimeError("stock full chart is missing objective lead-lag metrics")
-        if "저장 RS" not in page.locator(".stock-full-chart-view").inner_text():
-            raise RuntimeError("stock full chart does not separate stored RS from lead-lag role scores")
+        full_chart_text = page.locator(".stock-full-chart-view").inner_text()
+        if "선후행주 점수" not in full_chart_text:
+            raise RuntimeError("stock full chart does not expose the lead-lag role score")
+        if "저장 RS" in full_chart_text or "현재 비교 점수" in full_chart_text:
+            raise RuntimeError("stock full chart still exposes the retired RS score label")
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
@@ -763,6 +763,9 @@ def _verify_rs_lead_lag_surface(
         page.locator(".rs-lead-lag-mobile-industries").wait_for(state="visible")
         page.locator(".rs-lead-lag-mobile-leaders").wait_for(state="visible")
         page.locator(".rs-lead-lag-mobile-followers").wait_for(state="visible")
+        mobile_rs_text = page.locator(".rs-lead-lag-workspace").inner_text()
+        if "undefined" in mobile_rs_text.lower():
+            raise RuntimeError("RS mobile surface exposes an undefined value")
         mobile_independent = page.evaluate(
             """() => {
               const industries = document.querySelector('.rs-lead-lag-mobile-industries');
@@ -1165,6 +1168,32 @@ def verify_site(
             name_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first
             name_row.wait_for(state="visible")
             checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
+
+            scanner_text = page.locator("body").inner_text()
+            retired_scanner_copy = [
+                label for label in ("RS 점수", "저장 RS", "기존 RS 기준") if label in scanner_text
+            ]
+            if retired_scanner_copy:
+                raise RuntimeError(f"scanner still exposes retired RS labels: {retired_scanner_copy}")
+            scanner_settings_button = page.get_by_role("button", name="기준 설정", exact=True)
+            scanner_settings_button.click()
+            scanner_settings_panel = page.locator(
+                '#public-parameter-settings-panel[aria-label="공통 기준 설정"]'
+            )
+            scanner_settings_panel.wait_for(state="visible")
+            scanner_lead_lag_summary = scanner_settings_panel.get_by_text(
+                "선행·후행 점수", exact=True
+            )
+            if scanner_lead_lag_summary.count() != 1:
+                raise RuntimeError("scanner does not expose the canonical lead-lag settings group")
+            if scanner_settings_panel.get_by_text("구형 비교점수(호환용)", exact=True).count() != 0:
+                raise RuntimeError("scanner still exposes the legacy RS settings group")
+            scanner_settings_panel.get_by_role("button", name="닫기", exact=True).click()
+            checks["scanner_lead_lag_contract"] = {
+                "retired_rs_copy_absent": True,
+                "lead_lag_settings": True,
+                "legacy_settings_absent": True,
+            }
 
             _verify_ui_fast_surfaces(
                 page=page,

@@ -146,7 +146,11 @@ export function PublicStockFullChartView({
   const latestClose = numberValue(latest?.close);
   const movePct = closeMovePct(candles);
   const foreignAverage = pickForeignAverage(chart);
-  const score = numberValue(detail?.total_score);
+  const leadLagScoreCandidates = [
+    numberValue(rsRoleSummary?.leaderScore),
+    numberValue(rsRoleSummary?.followerScore),
+  ].filter((value): value is number => value !== null);
+  const leadLagScore = leadLagScoreCandidates.length ? Math.max(...leadLagScoreCandidates) : null;
   const anomalyPenalty = numberValue(detail?.anomaly_risk_penalty);
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
@@ -336,16 +340,17 @@ export function PublicStockFullChartView({
             <div className="stock-full-chart-section-head">
               <div>
                 <span>KSTOCK</span>
-                <h2>현재 비교 점수</h2>
+                <h2>선후행주 점수</h2>
               </div>
-              <span className={`stock-full-chart-score-value ${scoreTone(score)}`}>
-                {score === null ? "—" : formatNumber(score, 1)}
+              <span className={`stock-full-chart-score-value ${scoreTone(leadLagScore)}`}>
+                {leadLagScore === null ? "미관측" : formatNumber(leadLagScore, 1)}
               </span>
             </div>
-            <p>종목 비교용 점수이며 매수·매도 추천이 아닙니다.</p>
+            <p>업종 내 선행·후행 관계 점수입니다. 매수·매도 추천이 아닙니다.</p>
             <RailRows
               rows={[
-                { label: "저장 RS", value: displayNumber(detail?.rs_score, 1) },
+                { label: "선행주 점수", value: displayNumber(rsRoleSummary?.leaderScore, 1) },
+                { label: "후행주 점수", value: displayNumber(rsRoleSummary?.followerScore, 1) },
                 { label: "차트 유형", value: displayNumber(detail?.pattern_score, 1) },
                 { label: "안정성", value: displayNumber(detail?.quality_score, 1) },
                 { label: "공매도·대차 감점", value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
@@ -357,7 +362,7 @@ export function PublicStockFullChartView({
             <section aria-label="선후행주 역할">
               <div className="stock-full-chart-section-head">
                 <div>
-                  <span>RS ROLE</span>
+                <span>LEAD / LAG</span>
                   <h2>선후행주</h2>
                 </div>
               </div>

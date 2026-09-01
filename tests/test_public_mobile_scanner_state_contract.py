@@ -115,9 +115,9 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             self.assertIn(token, control_shell)
         for token in (
             'mobileSort={mobileSortControls}',
-            'total_score: "비교점수"',
-            'user_score: "사용자 점수"',
-            'rs_score: "기존 RS 점수"',
+            'total_score: "추천점수"',
+            'user_score: "선후행 기반 추천점수"',
+            'rs_score: "선후행주 점수"',
             'quality_score: "안정성"',
             'pattern_score: "차트 유형"',
             'anomaly_penalty: "공매도 감점"',

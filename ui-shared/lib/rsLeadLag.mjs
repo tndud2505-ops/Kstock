@@ -142,6 +142,25 @@ export function buildRsLeadLagRoleBonusMap(scoreInputs, settings) {
   return result;
 }
 
+export function buildRsLeadLagDisplayScoreMap(scoreInputs, settings) {
+  const result = new Map();
+  for (const leader of scoreInputs?.leaders || []) {
+    if (!leader.is_valid) continue;
+    const score = computeRsLeaderScore(leader, settings).leaderScore;
+    if (score === null) continue;
+    const current = result.get(leader.code);
+    if (current === undefined || score > current) result.set(leader.code, score);
+  }
+  for (const pair of scoreInputs?.pairs || []) {
+    if (!pair.relation_confirmed) continue;
+    const score = computeRsFollowerScore(pair, settings).followerScore;
+    if (score === null) continue;
+    const current = result.get(pair.follower_code);
+    if (current === undefined || score > current) result.set(pair.follower_code, score);
+  }
+  return result;
+}
+
 export function addRsLeadLagRoleBonus(baseUserScore, roleBonus) {
   const base = finite(baseUserScore) ?? 0;
   const bonus = Math.min(5, Math.max(0, finite(roleBonus) ?? 0));

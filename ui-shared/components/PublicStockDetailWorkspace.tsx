@@ -264,9 +264,14 @@ export function PublicStockDetailWorkspace({
       topRisks.length ||
       eventGroups.some((group) => group.items.length),
   );
+  const leadLagScoreCandidates = [
+    numberValue(rsLeadLagSummary?.leaderScore),
+    numberValue(rsLeadLagSummary?.followerScore),
+  ].filter((value): value is number => value !== null);
+  const leadLagScore = leadLagScoreCandidates.length ? Math.max(...leadLagScoreCandidates) : null;
   const metricItems: StockDetailMetricItem[] = [];
   if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
-  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
+  if (!publicControls && leadLagScore !== null) metricItems.push({ key: "lead-lag-score", label: "선후행주 점수", value: formatNumber(leadLagScore, 1) });
   if (!publicControls && (numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
     metricItems.push({
       key: "anomaly-risk",
@@ -362,13 +367,13 @@ export function PublicStockDetailWorkspace({
 
   const calculationRows = detail
     ? [
-        numberValue(detail.total_score) !== null || numberValue(detail.rs_score) !== null || numberValue(detail.quality_score) !== null
+        numberValue(detail.total_score) !== null || leadLagScore !== null || numberValue(detail.quality_score) !== null
           ? {
               key: "score",
               label: "종합",
               value: numberValue(detail.total_score) !== null ? formatNumber(detail.total_score, 1) : "—",
               detail: formatDetailMetricParts([
-                  { label: "저장 RS", value: detail.rs_score },
+                  { label: "선후행주 점수", value: leadLagScore },
                 { label: "안정성", value: detail.quality_score },
               ]),
             }
@@ -469,7 +474,7 @@ export function PublicStockDetailWorkspace({
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
                       {publicControls && row.key === "score" ? (
-                        <PublicInfoHint label="종합 점수" detail="저장 RS와 안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="종합 점수" detail="선후행주 점수와 차트·안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "stability" ? (
                         <PublicInfoHint label="안정성" detail="14일 ATR, 거래량 등 공개 가격·거래 지표로 본 변동성 부담입니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "anomaly" ? (

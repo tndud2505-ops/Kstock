@@ -146,7 +146,11 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
         '"stock_chart_role_summary"',
         '"settings_contract"',
         'section[aria-label="선후행주 역할"]',
-        'has_text="선행·후행 점수"',
+        'get_by_text("선행·후행 점수", exact=True)',
+        'retired_scanner_copy =',
+        '"legacy_settings_absent"',
+        'stock full chart does not expose the lead-lag role score',
+        'RS mobile surface exposes an undefined value',
         '".rs-lead-lag-glossary"',
         'detail="RS lead score immediate settings recalculation"',
         '"quick_help_count"',
@@ -169,6 +173,50 @@ def test_site_harness_keeps_the_new_rs_contract_and_blocks_legacy_controls():
         'expected_scanned_at[:10]',
     ):
         assert token in quality_source
+
+
+def test_public_display_score_map_uses_valid_lead_lag_roles_only():
+    script = r'''
+import { buildRsLeadLagDisplayScoreMap } from "./ui-shared/lib/rsLeadLag.mjs";
+const settings = {
+  currentStrengthWeights: { return20Rank: 1, return60Rank: 1, volumeConfirmation: 1 },
+  historicalLeadWeights: { relationshipCoverage: 1, lagCorrelation: 1, directionAsymmetry: 1, meanCar3d: 1, stability: 1 },
+  leaderMixWeights: { currentStrength: 1, historicalLead: 1 },
+  historicalRelationWeights: { lagCorrelation: 1, directionAsymmetry: 1, meanCar3d: 1, positiveCarRatio: 1, stability: 1 },
+  currentResponseWeights: { positiveSpreadOpportunity: 1, volumeConfirmation: 1, shortResponseTurn: 1 },
+  followerMixWeights: { historicalRelation: 1, currentResponse: 1 },
+  leaderBonusCap: 3, followerBonusCap: 3,
+};
+const leaderComponents = {
+  return_20d_rank_score: 100, return_60d_rank_score: 100, volume_confirmation_score: 100,
+  relationship_coverage_score: 100, lag_correlation_score: 100, direction_asymmetry_score: 100,
+  mean_car_3d_score: 100, stability_score: 100,
+};
+const followerComponents = {
+  lag_correlation_score: 50, direction_asymmetry_score: 50, mean_car_3d_score: 50,
+  positive_car_ratio_score: 50, stability_score: 50, positive_spread_opportunity_score: 50,
+  volume_confirmation_score: 50, short_response_turn_score: 50,
+};
+const map = buildRsLeadLagDisplayScoreMap({
+  leaders: [
+    { code: "L", name: "Leader", is_valid: true, components: leaderComponents },
+    { code: "X", name: "Invalid", is_valid: false, components: leaderComponents },
+  ],
+  pairs: [
+    { follower_code: "F", relation_confirmed: true, components: followerComponents },
+    { follower_code: "U", relation_confirmed: false, components: followerComponents },
+  ],
+}, settings);
+if (map.get("L") !== 100 || map.get("F") !== 50 || map.has("X") || map.has("U")) process.exit(1);
+'''
+    result = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_static_quality_rejects_rs_artifacts_from_another_scan_batch(tmp_path):

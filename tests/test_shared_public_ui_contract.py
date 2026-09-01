@@ -1040,7 +1040,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
         self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
         self.assertIn("availableWindows = [60, 120, 240]", shared_stock_workspace)
-        self.assertIn('{ label: "저장 RS", value: detail.rs_score }', shared_stock_workspace)
+        self.assertIn('{ label: "선후행주 점수", value: leadLagScore }', shared_stock_workspace)
         self.assertNotIn('{ label: "리더 추종", value: detail.rs_score }', shared_stock_workspace)
         self.assertNotIn("localChartMaxWindow = 120", operator_stock_page)
 
