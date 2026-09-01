@@ -114,6 +114,18 @@ def build_receipt(
             if str(row.get(f"{kind}_sha256") or "") != _sha256(path):
                 raise RuntimeError(f"static release stock artifact hash mismatch: {relative}")
 
+    disclosure_paths: set[str] = set()
+    disclosure_summary = manifest.get("disclosures")
+    if isinstance(disclosure_summary, dict) and disclosure_summary.get("status") == "available":
+        if int(disclosure_summary.get("symbol_count") or 0) != int(membership["count"]):
+            raise RuntimeError("static release disclosure membership count mismatch")
+        for code in membership["codes"]:
+            relative = f"disclosures/{code}.json"
+            payload = _read_json(root / relative)
+            if not isinstance(payload, dict) or str(payload.get("code") or "") != code:
+                raise RuntimeError(f"static release disclosure identity mismatch: {code}")
+            disclosure_paths.add(relative)
+
     replay = manifest.get("simulation_replay")
     feature_set = manifest.get("simulation_feature_tape_set")
     simulation_paths: set[str] = set()
@@ -168,6 +180,7 @@ def build_receipt(
     for code in membership["codes"]:
         expected_paths.add(f"stocks/{code}.json")
         expected_paths.add(f"stocks/{code}-chart.json")
+    expected_paths.update(disclosure_paths)
     expected_paths.update(simulation_paths)
     if actual_paths != expected_paths:
         unexpected = sorted(actual_paths - expected_paths)

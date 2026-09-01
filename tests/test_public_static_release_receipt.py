@@ -140,6 +140,32 @@ def test_static_release_receipt_accepts_exact_partitioned_simulation_set(
     assert observed["tree_sha256"] == written["tree_sha256"]
 
 
+def test_static_release_receipt_accepts_complete_disclosure_inventory(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _static_tree(source)
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["disclosures"] = {
+        "status": "available",
+        "source": "OpenDART",
+        "symbol_count": 3,
+        "disclosure_count": 1,
+    }
+    _write_json(manifest_path, manifest)
+    for code in ("000001", "000002", "000003"):
+        _write_json(
+            source / "disclosures" / f"{code}.json",
+            {"code": code, "name": code, "updated_at": "2026-09-01T00:00:00Z", "disclosures": []},
+        )
+
+    written = write_receipt(source, receipt)
+    observed = verify_receipt(source, receipt)
+
+    assert written["file_count"] == 20
+    assert observed["tree_sha256"] == written["tree_sha256"]
+
+
 def test_static_release_receipt_rejects_any_file_change_or_membership_drift(tmp_path: Path) -> None:
     source = tmp_path / "source"
     receipt = tmp_path / "receipt.json"
