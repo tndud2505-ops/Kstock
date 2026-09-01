@@ -28,10 +28,10 @@ export const USER_SCORE_PRESETS: Array<{
   weights?: PublicUserScoreWeights;
 }> = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "저장 RS 우선", description: "서버에 저장된 기존 RS 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
+  { value: "rs_focus", label: "선후행주 우선", description: "업종 안에서 선행·후행 관계가 확인된 종목의 점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
   { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
   { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "저장 RS, 차트, 품질 비중을 직접 맞춥니다." },
+  { value: "custom", label: "직접 조정", description: "선후행주, 차트, 품질 비중을 직접 맞춥니다." },
 ];
 
 export function clampScore(value: number, min = 0, max = 100) {
@@ -140,6 +140,8 @@ export type PublicQualityScoreBreakdownItem = {
 
 export type PublicUserScoreOptions = {
   excludeVolumeConfirmation?: boolean;
+  /** Read-only lead/lag replacement for the legacy `rs` component. */
+  leadLagScore?: number | null;
 };
 
 export function qualityScoreBreakdown(
@@ -200,10 +202,28 @@ export function computeUserScore(
 ) {
   const fractions = normalizedWeightFractions(scoring.mainWeights);
   const qualityScore = computeUserQualityScore(row, scoring.qualityWeights, options);
-  const total =
-    (row.rs_score ?? 0) * fractions.rs +
-    (row.pattern_score ?? 0) * fractions.chart +
-    qualityScore * fractions.quality;
+  // `leadLagScore: null` means the analysis is unavailable for this symbol.
+  // Exclude that component and re-normalize the observed weights instead of
+  // turning an unavailable analysis into a zero score. When the option is not
+  // supplied, preserve the old calculation for simulation/rollback callers.
+  const hasLeadLagOverride = Object.prototype.hasOwnProperty.call(options, "leadLagScore");
+  const primaryScore = hasLeadLagOverride ? options.leadLagScore : row.rs_score;
+  const components: Array<[number | null | undefined, number]> = [
+    [primaryScore, scoring.mainWeights.rs],
+    [row.pattern_score, scoring.mainWeights.chart],
+    [qualityScore, scoring.mainWeights.quality],
+  ];
+  const observedWeight = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value) ? sum + Math.max(0, weight) : sum,
+    0,
+  );
+  if (observedWeight <= 0) return 0;
+  const total = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value)
+      ? sum + value * Math.max(0, weight) / observedWeight
+      : sum,
+    0,
+  );
   return Math.round(total * 100) / 100;
 }
 

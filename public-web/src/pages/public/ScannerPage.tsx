@@ -45,6 +45,7 @@ import {
 } from "@shared/utils/publicParameterSettings";
 import {
   addRsLeadLagRoleBonus,
+  buildRsLeadLagScoreMap,
   buildRsLeadLagRoleBonusMap,
   validateRsLeadLagCompatibility,
 } from "@shared/lib/rsLeadLag";
@@ -59,7 +60,7 @@ import {
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
 const INDUSTRY_COLLAPSED_LIMIT = 6;
-const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;
+const PRIMARY_SORT_KEYS = ["total_score", "quality_score", "pattern_score"] as const;
 const DEFAULT_ANOMALY_MAX_PENALTY = 10;
 
 function parameterEvidenceLabel(status?: string | null) {
@@ -125,16 +126,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "기존 RS·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 새 선행·후행 역할 가산은 호환되는 분석이 있을 때 사용자 추천점수에만 더합니다.",
-  },
-  {
-    value: "rs_score",
-    label: "기존 RS 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 60,
-    inputStep: 1,
-    detail: "서버에 보존된 기존 RS 비교점수입니다. 새 선행주·후행주 분석과는 별도이며 자동매매·저장점수 호환을 위해 유지합니다.",
+    detail: "선후행주·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 화면용 0~100점입니다. 매수 신호나 상승확률은 아닙니다.",
   },
   {
     value: "quality_score",
@@ -153,16 +145,6 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultValue: 60,
     inputStep: 1,
     detail: "선택된 차트 유형의 근거가 얼마나 뚜렷한지 나타내는 사이트 내부 0~100점입니다. 60점 이상은 비교적 뚜렷한 후보이며 매수 점수는 아닙니다.",
-  },
-  {
-    value: "similarity",
-    label: "리더 일간수익률 상관",
-    unit: "%",
-    defaultOperator: ">=",
-    defaultValue: 0.5,
-    inputStep: 1,
-    inputScale: 100,
-    detail: "최근 일간수익률이 같은 산업 리더와 비슷하게 움직인 정도입니다. 50%는 상관계수 0.5이며, 70% 이상은 동행성이 강한 편이지만 미래 방향을 보장하지 않습니다.",
   },
   {
     value: "bullish_score",
@@ -376,11 +358,11 @@ const SORT_LABELS: Record<string, string> = {
   bullish_score: "상승 흐름 점수",
   bearish_score: "하락 부담 점수",
   breakdown_score: "하단 이탈 점수",
-  rs_score: "기존 RS 점수",
+  rs_score: "선후행주 점수",
   quality_score: "가격·거래 안정성 점수",
   pattern_score: "차트 유형 점수",
   anomaly_penalty: "공매도·대차 감점",
-  similarity: "리더 일간수익률 상관",
+  similarity: "동시 움직임(참고)",
   gap20: "20일선 거리",
   gap60: "60일선 거리",
   ma120: "120일 평균가격",
@@ -559,12 +541,20 @@ function weightedCompositeScore(
   const rsWeight = Math.max(0, weights.rs);
   const chartWeight = Math.max(0, weights.chart);
   const qualityWeight = Math.max(0, weights.quality);
-  const totalWeight = rsWeight + chartWeight + qualityWeight;
+  const components: Array<[number | null | undefined, number]> = [
+    [rsScore, rsWeight],
+    [row.pattern_score, chartWeight],
+    [qualityScore, qualityWeight],
+  ];
+  const totalWeight = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value) ? sum + weight : sum,
+    0,
+  );
   if (totalWeight <= 0) return row.total_score ?? 0;
-  const score =
-    (rsScore ?? 0) * rsWeight +
-    (row.pattern_score ?? 0) * chartWeight +
-    qualityScore * qualityWeight;
+  const score = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value) ? sum + value * weight : sum,
+    0,
+  );
   const appliedRiskPenalty = anomalyPenalty(displayAnomalyPenalty(row, anomalySettings));
   return Math.round(Math.max(0, score / totalWeight - appliedRiskPenalty) * 10) / 10;
 }
@@ -757,7 +747,7 @@ export function ScannerPage() {
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [nameColumnWidth, setNameColumnWidth] = useState(14);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("rs_score"));
+  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("pattern_score"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
@@ -906,6 +896,12 @@ export function ScannerPage() {
       : new Map(),
     [rsLeadLagActive, rsLeadLagManifest, rsLeadLagSettings],
   );
+  const leadLagScoreByCode = useMemo(
+    () => rsLeadLagActive && rsLeadLagManifest
+      ? buildRsLeadLagScoreMap(rsLeadLagManifest.score_inputs, rsLeadLagSettings)
+      : new Map<string, number>(),
+    [rsLeadLagActive, rsLeadLagManifest, rsLeadLagSettings],
+  );
   const anomalyPenaltyByCode = useMemo(
     () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
     [anomalySettings, rows],
@@ -917,7 +913,9 @@ export function ScannerPage() {
           row.code,
           weightedCompositeScore(
             row,
-            rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
+            rsLeadLagActive
+              ? leadLagScoreByCode.get(row.code) ?? null
+              : rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
             baselineWeights,
             anomalySettings,
             rsLeadLagActive
@@ -926,7 +924,7 @@ export function ScannerPage() {
           ) + (roleBonusByCode.get(row.code)?.bonus ?? 0),
         ]),
       ),
-    [anomalySettings, baselineQualityWeights, baselineWeights, roleBonusByCode, rows, rsDisplayScoreByCode, rsLeadLagActive],
+    [anomalySettings, baselineQualityWeights, baselineWeights, leadLagScoreByCode, roleBonusByCode, rows, rsDisplayScoreByCode, rsLeadLagActive],
   );
   const derivedScoreByCode = useMemo(() => {
     if (!userScore.customActive && !rsLeadLagActive) return new Map<string, number>();
@@ -942,10 +940,15 @@ export function ScannerPage() {
             addRsLeadLagRoleBonus(computeUserScore(
               {
                 ...row,
-                rs_score: rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
+                rs_score: rsLeadLagActive
+                  ? leadLagScoreByCode.get(row.code) ?? null
+                  : rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
               },
               scoring,
-              { excludeVolumeConfirmation: rsLeadLagActive },
+              {
+                excludeVolumeConfirmation: rsLeadLagActive,
+                ...(rsLeadLagActive ? { leadLagScore: leadLagScoreByCode.get(row.code) ?? null } : {}),
+              },
             ) - (
               anomalyPenalty(displayAnomalyPenalty(row, anomalySettings))
             ), roleBonusByCode.get(row.code)?.bonus),
@@ -953,7 +956,7 @@ export function ScannerPage() {
         ) / 10,
       ]),
     );
-  }, [anomalySettings, baselineQualityWeights, baselineWeights, roleBonusByCode, rows, rsDisplayScoreByCode, rsLeadLagActive, userScore]);
+  }, [anomalySettings, baselineQualityWeights, baselineWeights, leadLagScoreByCode, roleBonusByCode, rows, rsDisplayScoreByCode, rsLeadLagActive, userScore]);
   const includeUserScore = userScore.customActive || rsLeadLagActive;
   const currentPrimaryScoreLabel = includeUserScore ? "사용자 추천점수" : "비교점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
@@ -1256,7 +1259,7 @@ export function ScannerPage() {
   const mobileSortLabels: Partial<Record<SortKey, string>> = {
     total_score: "비교점수",
     user_score: "사용자 점수",
-    rs_score: "기존 RS",
+    rs_score: "선후행주 점수",
     quality_score: "안정성",
     pattern_score: "차트 유형",
     anomaly_penalty: "공매도 감점",
@@ -1330,10 +1333,10 @@ export function ScannerPage() {
           meta={(
             <div className="scanner-toolbar-meta" aria-live="polite">
               <PublicInfoHint
-                label="기존 RS 기준"
-                detail="저장점수 호환을 위해 유지하는 기존 격차·동시 상관 설정입니다. 새 선행·후행 분석은 RS 화면에서 별도 계산합니다."
+                label="선후행 분석 기준"
+                detail="업종 안에서 먼저 움직인 종목과 뒤따르는 종목의 관계를 바탕으로 화면용 점수를 계산합니다. 분석이 맞지 않으면 이 점수와 가산을 적용하지 않습니다."
               >
-                <span>{`격차 ${Math.round(rsSettings.gapWeight)} · 동시 상관 ${Math.round(rsSettings.similarityWeight)}`}</span>
+                <span>{rsLeadLagActive ? "분석 적용" : "선후행 분석 미적용"}</span>
               </PublicInfoHint>
               <span>{`${formatInteger(filteredRows.length)}종목 검색 결과`}</span>
               <span>{`${formatInteger(rows.length)}종목 공통 표`}</span>
@@ -1604,7 +1607,7 @@ export function ScannerPage() {
                   <ScannerScoreDetail
                     title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                     rows={[
-                      { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                      { label: "선후행주 점수", value: weightedScoreDetail(rsLeadLagActive ? leadLagScoreByCode.get(row.code) : rsScore, normalizedMainWeights.rs) },
                       { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
                       { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -1682,7 +1685,7 @@ export function ScannerPage() {
           }
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
-              { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
+              { label: "선후행주", value: rsLeadLagActive ? leadLagScoreByCode.get(row.code) : null },
               { label: "차트", value: row.pattern_score },
               { label: "안정성", value: includeUserScore ? computeUserQualityScore(row, activeQualityWeights, { excludeVolumeConfirmation: rsLeadLagActive }) : row.quality_score },
             ])
@@ -1710,7 +1713,7 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={`비교점수 ${formatNumber(finalScore, 1)}`}
                   rows={[
-                    { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                    { label: "선후행주 점수", value: weightedScoreDetail(rsLeadLagActive ? leadLagScoreByCode.get(row.code) : rsScore, normalizedMainWeights.rs) },
                     { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
                     { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -1754,16 +1757,6 @@ export function ScannerPage() {
             </Link>
           )}
           trailingColumns={[
-            {
-              header: renderSortHeader("rs_score", "기존 RS"),
-              dataLabel: "기존 RS",
-              renderCell: (row) => (
-                <div className="cell-stack">
-                  <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
-                  <span className="cell-subtle">저장점수 호환 기준</span>
-                </div>
-              ),
-            },
             {
               header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
               dataLabel: "공매도·대차 감점",

@@ -41,14 +41,6 @@ export function SideNav() {
       tone: "public",
     },
     {
-      key: "simulation",
-      to: "/simulation",
-      label: "시뮬레이션",
-      short: "Y",
-      detail: "추천 검증과 룰 기반 리플레이",
-      tone: "public",
-    },
-    {
       key: "rs",
       to: "/rs",
       label: "선행·후행",

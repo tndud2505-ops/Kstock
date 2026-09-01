@@ -81,6 +81,28 @@ export function computeRsFollowerScore(pair, settings) {
   return { historicalRelationScore, currentResponseScore, followerScore };
 }
 
+// Read-only score map for the public scanner. A symbol without a valid
+// leader or confirmed relation is intentionally absent so its score can be
+// re-normalized against the observed chart and quality components.
+export function buildRsLeadLagScoreMap(scoreInputs, settings) {
+  const scores = new Map();
+  for (const leader of scoreInputs?.leaders || []) {
+    if (!leader.is_valid) continue;
+    const score = computeRsLeaderScore(leader, settings).leaderScore;
+    if (score !== null && (!scores.has(leader.code) || score > (scores.get(leader.code) ?? -1))) {
+      scores.set(leader.code, score);
+    }
+  }
+  for (const pair of scoreInputs?.pairs || []) {
+    if (!pair.relation_confirmed) continue;
+    const score = computeRsFollowerScore(pair, settings).followerScore;
+    if (score !== null && (!scores.has(pair.follower_code) || score > (scores.get(pair.follower_code) ?? -1))) {
+      scores.set(pair.follower_code, score);
+    }
+  }
+  return scores;
+}
+
 export function computeStrongestRoleBonus({
   leaderScore,
   followerScore,

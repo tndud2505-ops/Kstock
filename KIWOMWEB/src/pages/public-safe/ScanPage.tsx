@@ -33,15 +33,18 @@ import {
 } from "@shared/utils/rsScoreSettings";
 import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
 import {
+  DEFAULT_PUBLIC_PARAMETER_SETTINGS,
   PUBLIC_PARAMETER_SETTINGS_EVENT,
   readPublicParameterSettings,
+  type PublicParameterSettings,
 } from "@shared/utils/publicParameterSettings";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 import type { FilterMeta, SignalRow, WatchlistSignalItem } from "../../types/scan";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
-import { computeUserQualityScore, DEFAULT_QUALITY_WEIGHTS } from "@shared/utils/userScore";
+import { computeUserQualityScore } from "@shared/utils/userScore";
 import {
   addRsLeadLagRoleBonus,
+  buildRsLeadLagScoreMap,
   buildRsLeadLagRoleBonusMap,
   validateRsLeadLagCompatibility,
 } from "@shared/lib/rsLeadLag";
@@ -139,8 +142,6 @@ const eventLabel: Record<string, string> = {
 
 const numericFieldOptions: Array<{ value: NumericField; label: string }> = [
   { value: "pattern_score", label: "패턴 점수" },
-  { value: "rs_score", label: "RS 점수" },
-  { value: "similarity", label: "유사도" },
   { value: "gap20", label: "20일선 이격" },
   { value: "gap60", label: "60일선 이격" },
   { value: "pullback20", label: "눌림폭" },
@@ -187,9 +188,20 @@ function weightedCompositeScore(
   const rsWeight = Math.max(0, weights?.rs ?? 50);
   const patternWeight = Math.max(0, weights?.pattern ?? 35);
   const qualityWeight = Math.max(0, weights?.quality ?? 15);
-  const totalWeight = rsWeight + patternWeight + qualityWeight;
+  const components: Array<[number | null | undefined, number]> = [
+    [rsScore, rsWeight],
+    [row.pattern_score, patternWeight],
+    [qualityScore, qualityWeight],
+  ];
+  const totalWeight = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value) ? sum + weight : sum,
+    0,
+  );
   if (totalWeight <= 0) return row.total_score ?? 0;
-  const baseScore = ((rsScore ?? 0) * rsWeight + (row.pattern_score ?? 0) * patternWeight + qualityScore * qualityWeight) / totalWeight;
+  const baseScore = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value) ? sum + value * weight / totalWeight : sum,
+    0,
+  );
   return Math.round(Math.max(0, baseScore - Math.max(0, row.anomaly_risk_penalty ?? 0)) * 10) / 10;
 }
 
@@ -298,6 +310,9 @@ export function ScanPage() {
   const [rsLeadLagSettings, setRsLeadLagSettings] = useState<RsLeadLagSettings>(
     () => readRsLeadLagSettings(DEFAULT_RS_LEAD_LAG_SETTINGS),
   );
+  const [parameterSettings, setParameterSettings] = useState<PublicParameterSettings>(
+    () => readPublicParameterSettings(),
+  );
   const userId = "default";
 
   const snapshotQuery = useQuery({ queryKey: ["scan", "snapshot"], queryFn: fetchSnapshotMeta });
@@ -338,25 +353,38 @@ export function ScanPage() {
       : new Map(),
     [rsLeadLagActive, rsLeadLagQuery.data, rsLeadLagSettings],
   );
+  const leadLagScoreByCode = useMemo(
+    () => rsLeadLagActive && rsLeadLagQuery.data
+      ? buildRsLeadLagScoreMap(rsLeadLagQuery.data.score_inputs, rsLeadLagSettings)
+      : new Map<string, number>(),
+    [rsLeadLagActive, rsLeadLagQuery.data, rsLeadLagSettings],
+  );
   const displayTotalScoreByCode = useMemo(
     () =>
       new Map(
-        allRows.map((row) => [
-          row.code,
-          addRsLeadLagRoleBonus(
-            weightedCompositeScore(
-              row,
-              rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
-              snapshotMeta?.weights,
-              rsLeadLagActive
-                ? computeUserQualityScore(row as PublicSignalRow, DEFAULT_QUALITY_WEIGHTS, { excludeVolumeConfirmation: true })
-                : row.quality_score ?? 0,
+        allRows.map((row) => {
+          const screenWeights = parameterSettings.mainWeights
+            ? { rs: parameterSettings.mainWeights.rs, pattern: parameterSettings.mainWeights.chart, quality: parameterSettings.mainWeights.quality }
+            : snapshotMeta?.weights;
+          return [
+            row.code,
+            addRsLeadLagRoleBonus(
+              weightedCompositeScore(
+                row,
+                rsLeadLagActive
+                  ? leadLagScoreByCode.get(row.code) ?? null
+                  : rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
+                screenWeights,
+                rsLeadLagActive
+                  ? computeUserQualityScore(row as PublicSignalRow, parameterSettings.qualityWeights, { excludeVolumeConfirmation: true })
+                  : computeUserQualityScore(row as PublicSignalRow, parameterSettings.qualityWeights),
+              ),
+              roleBonusByCode.get(row.code)?.bonus,
             ),
-            roleBonusByCode.get(row.code)?.bonus,
-          ),
-        ]),
+          ] as [string, number];
+        }),
       ),
-    [allRows, roleBonusByCode, rsDisplayScoreByCode, rsLeadLagActive, snapshotMeta?.weights],
+    [allRows, leadLagScoreByCode, parameterSettings, roleBonusByCode, rsDisplayScoreByCode, rsLeadLagActive, snapshotMeta?.weights],
   );
 
   useEffect(() => {
@@ -368,7 +396,14 @@ export function ScanPage() {
 
   useEffect(() => {
     const syncRsSettings = () => {
-      setRsSettings(readPublicParameterSettings().rs);
+      const nextSettings = readPublicParameterSettings({
+        ...DEFAULT_PUBLIC_PARAMETER_SETTINGS,
+        mainWeights: snapshotMeta?.weights
+          ? { rs: snapshotMeta.weights.rs, chart: snapshotMeta.weights.pattern, quality: snapshotMeta.weights.quality }
+          : DEFAULT_PUBLIC_PARAMETER_SETTINGS.mainWeights,
+      });
+      setParameterSettings(nextSettings);
+      setRsSettings(nextSettings.rs);
       setRsLeadLagSettings(readRsLeadLagSettings(DEFAULT_RS_LEAD_LAG_SETTINGS));
     };
     window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncRsSettings);
@@ -379,7 +414,7 @@ export function ScanPage() {
       window.removeEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncRsSettings);
       window.removeEventListener("storage", syncRsSettings);
     };
-  }, []);
+  }, [snapshotMeta?.weights]);
 
   const watchlistMutation = useMutation({
     mutationFn: async (row: SignalRow | WatchlistSignalItem) => {
@@ -546,11 +581,6 @@ export function ScanPage() {
             <p className="scan-headline-summary">
               스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · {formatInteger(visibleRows.length)}개 표시 · 관심 {formatInteger(watchlistRows.length)}
             </p>
-            <div className="inline-actions scan-route-shortcuts">
-              <Link to="/simulation" className="soft-button">
-                시뮬레이션
-              </Link>
-            </div>
             {snapshotStale ? (
               <WorkspaceMetaPanel className="scan-toolbar-meta-panel" role="status" ariaLive="polite">
                 <StatusBadge tone="warning">오래된 스냅샷</StatusBadge>
@@ -565,7 +595,9 @@ export function ScanPage() {
                       <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="코드 또는 종목명 검색" />
                     </div>
                     <select className="toolbar-sort-select" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
-                      {(meta.sort_options.length ? meta.sort_options : [{ value: "total_score", label: "종합 점수" }]).map((option) => (
+                      {(meta.sort_options.filter((option) => option.value !== "rs_score" && option.value !== "similarity").length
+                        ? meta.sort_options.filter((option) => option.value !== "rs_score" && option.value !== "similarity")
+                        : [{ value: "total_score", label: "선후행주 중심 종합점수" }]).map((option) => (
                         <option key={option.value} value={option.value}>{option.label}</option>
                       ))}
                     </select>
@@ -838,7 +870,7 @@ export function ScanPage() {
                   renderTotalCell={(row) => (
                     <div className="cell-stack">
                       <strong className="table-emphasis">{rsLeadLagActive ? "사용자 추천" : "화면 종합"} {formatNumber(displayTotalScoreByCode.get(row.code), 1)}</strong>
-                      <span className="cell-subtle">RS {formatNumber(rsDisplayScoreByCode.get(row.code), 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
+                      <span className="cell-subtle">선후행주 {rsLeadLagActive ? formatNumber(leadLagScoreByCode.get(row.code), 1) : "미적용"} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
                       {(roleBonusByCode.get(row.code)?.bonus ?? 0) > 0 ? (
                         <span className="cell-subtle">선행·후행 역할 +{formatNumber(roleBonusByCode.get(row.code)?.bonus, 1)}점</span>
                       ) : null}

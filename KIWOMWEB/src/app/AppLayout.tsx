@@ -56,7 +56,6 @@ export function AppLayout({ children }: PropsWithChildren) {
         </div>
         <nav className="public-nav public-nav-local" aria-label="상단 메뉴">
           <NavLink to="/scanner">종목검색</NavLink>
-          <NavLink to="/simulation">시뮬레이션</NavLink>
           <NavLink to="/rs">선후행주</NavLink>
           <NavLink to="/longterm">산업군</NavLink>
           <NavLink to="/anomaly">공매도</NavLink>
@@ -82,7 +81,7 @@ export function AppLayout({ children }: PropsWithChildren) {
               <span>
                 {isOperatorOnlyRoute
                   ? "공개 웹 쉘과 같은 바깥 구조를 쓰되 계좌, 주문, Gateway 상태와 실행 제어는 이 화면에만 둡니다."
-                  : "종목검색, 시뮬레이션, 선후행주, 산업군, 공매도는 공개 웹과 같은 읽기 흐름을 따릅니다."}
+                  : "종목검색, 선후행주, 산업군, 공매도는 공개 웹과 같은 읽기 흐름을 따릅니다."}
               </span>
             </div>
           ) : null}

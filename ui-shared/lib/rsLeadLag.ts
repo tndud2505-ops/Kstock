@@ -143,6 +143,35 @@ export type RsLeadLagRoleBonus = {
   bonus: number;
 };
 
+/**
+ * Build the read-only lead/lag score used by the public scanner.  The
+ * persisted `rs_score` is deliberately not used here: a symbol receives a
+ * score only when it is a valid leader or belongs to a confirmed relation.
+ * This keeps an unavailable analysis from silently becoming a zero-score
+ * penalty in the user-facing composite.
+ */
+export function buildRsLeadLagScoreMap(
+  scoreInputs: { leaders: RsLeadLagLeader[]; pairs: Array<RsLeadLagPair | RsLeadLagPairScoreInput> } | null | undefined,
+  settings: RsLeadLagSettings,
+) {
+  const scores = new Map<string, number>();
+  for (const leader of scoreInputs?.leaders ?? []) {
+    if (!leader.is_valid) continue;
+    const score = computeRsLeaderScore(leader, settings).leaderScore;
+    if (score !== null && (!scores.has(leader.code) || score > (scores.get(leader.code) ?? -1))) {
+      scores.set(leader.code, score);
+    }
+  }
+  for (const pair of scoreInputs?.pairs ?? []) {
+    if (!pair.relation_confirmed) continue;
+    const score = computeRsFollowerScore(pair, settings).followerScore;
+    if (score !== null && (!scores.has(pair.follower_code) || score > (scores.get(pair.follower_code) ?? -1))) {
+      scores.set(pair.follower_code, score);
+    }
+  }
+  return scores;
+}
+
 export function buildRsLeadLagRoleBonusMap(
   scoreInputs: { leaders: RsLeadLagLeader[]; pairs: Array<RsLeadLagPair | RsLeadLagPairScoreInput> } | null | undefined,
   settings: RsLeadLagSettings,

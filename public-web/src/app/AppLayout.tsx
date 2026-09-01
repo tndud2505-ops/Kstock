@@ -55,7 +55,7 @@ function restoreScrollPositionWhenReady(savedPosition: number) {
   return stop;
 }
 
-const adEligibleRoutes = new Set(["/", "/simulation", "/rs", "/longterm", "/anomaly", "/methodology"]);
+const adEligibleRoutes = new Set(["/", "/rs", "/longterm", "/anomaly"]);
 
 function isAdEligibleRoute(pathname: string) {
   return (
@@ -69,9 +69,7 @@ const primaryNavItems = [
   { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
   { to: "/rs", label: "선후행주", short: "R" },
   { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
-  { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
-  { to: "/methodology", label: "\uC774\uC6A9\uC548\uB0B4", short: "M" },
 ];
 
 const mobilePrimaryNavItems = primaryNavItems.slice(0, 5).map((item) => ({
@@ -82,15 +80,12 @@ const mobilePrimaryNavItems = primaryNavItems.slice(0, 5).map((item) => ({
       ? "선후행"
     : item.to === "/anomaly"
       ? "공매도"
-      : item.to === "/simulation"
-        ? "시뮬"
-        : item.to === "/longterm"
+    : item.to === "/longterm"
           ? "산업"
           : item.label,
 }));
 
 const mobileMoreItems = [
-  { to: "/methodology", label: "이용안내" },
   { to: "/about", label: "소개" },
   { to: "/contact", label: "문의" },
   { to: "/disclaimer", label: "유의" },
@@ -125,6 +120,8 @@ export function AppLayout() {
   const showAd = isAdEligibleRoute(location.pathname);
   const showDesktopAd = showAd && isDesktopAdVisible;
   const isRsRoute = location.pathname === "/rs" || location.pathname.startsWith("/rs/");
+  const isScannerRoute = location.pathname === "/";
+  const isLeadLagSurface = isScannerRoute || isRsRoute;
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
     queryFn: loadStaticParameterDefaults,
@@ -140,7 +137,7 @@ export function AppLayout() {
   const rsLeadLagManifestQuery = useQuery({
     queryKey: ["public", "rs", "lead-lag", "manifest"],
     queryFn: fetchRsLeadLagManifest,
-    enabled: isRsRoute,
+    enabled: isLeadLagSurface,
     staleTime: Infinity,
     retry: false,
   });
@@ -151,16 +148,15 @@ export function AppLayout() {
     [parameterDefaults],
   );
   const deployedRsLeadLagSettings = useMemo(
-    () => isRsRoute
+    () => isLeadLagSurface
       ? rsLeadLagSettingsFromWireDefaults(rsLeadLagManifestQuery.data?.default_weights)
       : null,
-    [isRsRoute, rsLeadLagManifestQuery.data?.default_weights],
+    [isLeadLagSurface, rsLeadLagManifestQuery.data?.default_weights],
   );
   const parameterProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
     parameterDefaults?.config_fingerprint,
   );
-  const isScannerRoute = location.pathname === "/";
   const activeNavItems = primaryNavItems;
   const bodyClassName = [
     "public-body",
@@ -245,7 +241,7 @@ export function AppLayout() {
         <PublicParameterSettings
           defaults={deployedParameterSettings}
           profileFingerprint={parameterProfileFingerprint}
-          showLegacyRsFormula={!isRsRoute}
+          showLegacyRsFormula={location.pathname === "/simulation"}
           rsLeadLagDefaults={deployedRsLeadLagSettings}
         />
       </header>

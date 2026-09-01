@@ -15,10 +15,10 @@ export const DEFAULT_QUALITY_WEIGHTS = {
 
 export const USER_SCORE_PRESETS = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "리더 추종 우선", description: "리더 추종 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
+  { value: "rs_focus", label: "선후행주 우선", description: "업종 안에서 선행·후행 관계가 확인된 종목의 점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
   { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
   { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "리더 추종, 차트, 품질 비중을 직접 맞춥니다." },
+  { value: "custom", label: "직접 조정", description: "선후행주, 차트, 품질 비중을 직접 맞춥니다." },
 ];
 
 export function clampScore(value, min = 0, max = 100) {
@@ -107,12 +107,13 @@ export function qualityComponentScore(row, key) {
   return clampScore((1 - distance / 1.2) * 100);
 }
 
-export function qualityScoreBreakdown(row, weights) {
+export function qualityScoreBreakdown(row, weights, options = {}) {
+  const volumeUsedInLeadership = options.excludeVolumeConfirmation === true;
   const entries = [
     ["atr", row.atr],
     ["gap20", row.gap20],
     ["gap60", row.gap60],
-    ["vol_ratio", row.vol_ratio],
+    ["vol_ratio", volumeUsedInLeadership ? null : row.vol_ratio],
   ];
   const observedWeight = entries.reduce((sum, [key, rawValue]) => (
     typeof rawValue === "number" && Number.isFinite(rawValue)
@@ -139,17 +140,30 @@ export function qualityScoreBreakdown(row, weights) {
   };
 }
 
-export function computeUserQualityScore(row, weights) {
-  return qualityScoreBreakdown(row, weights).totalScore;
+export function computeUserQualityScore(row, weights, options = {}) {
+  return qualityScoreBreakdown(row, weights, options).totalScore;
 }
 
-export function computeUserScore(row, scoring) {
-  const fractions = normalizedWeightFractions(scoring.mainWeights);
-  const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
-  const total =
-    (row.rs_score ?? 0) * fractions.rs +
-    (row.pattern_score ?? 0) * fractions.chart +
-    qualityScore * fractions.quality;
+export function computeUserScore(row, scoring, options = {}) {
+  const hasLeadLagOverride = Object.prototype.hasOwnProperty.call(options, "leadLagScore");
+  const primaryScore = hasLeadLagOverride ? options.leadLagScore : row.rs_score;
+  const qualityScore = computeUserQualityScore(row, scoring.qualityWeights, options);
+  const components = [
+    [primaryScore, scoring.mainWeights.rs],
+    [row.pattern_score, scoring.mainWeights.chart],
+    [qualityScore, scoring.mainWeights.quality],
+  ];
+  const observedWeight = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value) ? sum + Math.max(0, weight) : sum,
+    0,
+  );
+  if (observedWeight <= 0) return 0;
+  const total = components.reduce(
+    (sum, [value, weight]) => typeof value === "number" && Number.isFinite(value)
+      ? sum + value * Math.max(0, weight) / observedWeight
+      : sum,
+    0,
+  );
   return Math.round(total * 100) / 100;
 }
 

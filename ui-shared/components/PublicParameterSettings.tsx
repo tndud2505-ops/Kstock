@@ -29,7 +29,7 @@ type RsLeadLagWeightGroupKey = Exclude<keyof RsLeadLagSettings, "panelOpen" | "l
 const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
-  ["rs", "기존 비교점수(호환용)", "저장 호환을 위해 유지하는 구형 KSTOCK 비교점수가 후보 종합점수에서 차지하는 비중입니다. 표준 상대강도(RS)가 아니며 선행·후행 점수와도 별도입니다."],
+  ["rs", "선후행주 점수", "업종 안에서 먼저 움직인 선행주와 뒤따르는 후행주의 관계 점수가 후보 종합점수에서 차지하는 비중입니다. 저장 키 rs는 기존 사용자 설정과의 호환을 위해 유지됩니다."],
   ["chart", "차트", "차트 유형 점수가 후보 종합점수에서 차지하는 비중입니다."],
   ["quality", "품질", "변동성·이동평균 간격·거래량으로 본 품질 점수의 비중입니다."],
 ];
