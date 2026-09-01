@@ -9669,6 +9669,18 @@ a:focus-visible {
   opacity: 0.42;
 }
 
+/* Keep the drawing tools clear of the selected-candle facts box. */
+.rich-chart.has-selected-candle-left .chart-annotation-toolbar {
+  top: 9.15rem;
+  left: 0.75rem;
+}
+
+.rich-chart.has-selected-candle-right .chart-annotation-toolbar {
+  top: 9.15rem;
+  right: 0.75rem;
+  left: auto;
+}
+
 .chart-annotation-icon {
   display: block;
   width: 1.12rem;
@@ -9705,6 +9717,35 @@ a:focus-visible {
   .chart-annotation-toolbar {
     top: 0.85rem;
     left: 1.25rem;
+  }
+
+  .rich-chart.has-selected-candle-left .chart-annotation-toolbar {
+    top: 0.45rem;
+    left: 0;
+  }
+
+  .rich-chart.has-selected-candle-right .chart-annotation-toolbar {
+    top: 0.45rem;
+    right: 0;
+    left: auto;
+  }
+
+  .rich-chart.has-selected-candle-left .chart-annotation-toolbar,
+  .rich-chart.has-selected-candle-right .chart-annotation-toolbar {
+    display: inline-flex;
+    flex-direction: column;
+    width: 44px;
+  }
+
+  .rich-chart.has-selected-candle-left .chart-annotation-toolbar button,
+  .rich-chart.has-selected-candle-right .chart-annotation-toolbar button {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rich-chart.has-selected-candle-left .chart-annotation-toolbar button:last-child,
+  .rich-chart.has-selected-candle-right .chart-annotation-toolbar button:last-child {
+    border-bottom: 0;
   }
 
   .chart-annotation-toolbar button {

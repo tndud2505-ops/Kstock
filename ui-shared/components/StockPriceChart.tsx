@@ -214,6 +214,10 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
     plotted,
     shownCount: shownCandles.length,
     totalCount: complete.length,
+    dateToX: (date: string) => {
+      const completeIndex = complete.findIndex((candle) => candle.date === date);
+      return completeIndex < 0 ? null : PADDING.left + step * (completeIndex - start + 0.5);
+    },
     priceBottom: PADDING.top + priceHeight,
     volumeBottom,
     volumeTop,
@@ -325,6 +329,10 @@ export function StockPriceChart({
   }, [activePeriod, totalCandles]);
 
   useEffect(() => {
+    setOffsetFromEnd((current) => clamp(current, 0, Math.max(0, totalCandles - visibleCount)));
+  }, [totalCandles, visibleCount]);
+
+  useEffect(() => {
     setAnnotationTool("navigate");
     setDraftLine(null);
     setAnnotations(annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []);
@@ -367,7 +375,9 @@ export function StockPriceChart({
       event.preventDefault();
       event.stopPropagation();
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        const bars = Math.trunc(event.deltaX / 18);
+        const matrix = chartSvgRef.current?.getScreenCTM();
+        const svgDeltaX = matrix?.a ? event.deltaX / Math.abs(matrix.a) : event.deltaX;
+        const bars = Math.trunc(svgDeltaX / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, visibleCount)));
         if (!bars) return;
         setOffsetFromEnd((value) => clamp(value + bars, 0, Math.max(0, totalCandles - visibleCount)));
         return;
@@ -380,12 +390,30 @@ export function StockPriceChart({
     return () => element.removeEventListener("wheel", handleNativeWheel);
   }, [chartDataReady, maxVisible, totalCandles, visibleCount]);
 
-  const annotationAnchorFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!annotationsEnabled || !chartView || !chartSvgRef.current) return null;
-    const rect = chartSvgRef.current.getBoundingClientRect();
+  const svgPointFromClient = (clientX: number, clientY: number) => {
+    const svg = chartSvgRef.current;
+    if (!svg) return null;
+    const matrix = svg.getScreenCTM();
+    if (matrix) {
+      const point = svg.createSVGPoint();
+      point.x = clientX;
+      point.y = clientY;
+      const transformed = point.matrixTransform(matrix.inverse());
+      return { x: transformed.x, y: transformed.y };
+    }
+    const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    const x = ((event.clientX - rect.left) / rect.width) * WIDTH;
-    const y = ((event.clientY - rect.top) / rect.height) * HEIGHT;
+    return {
+      x: ((clientX - rect.left) / rect.width) * WIDTH,
+      y: ((clientY - rect.top) / rect.height) * HEIGHT,
+    };
+  };
+
+  const annotationAnchorFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!annotationsEnabled || !chartView) return null;
+    const localPoint = svgPointFromClient(event.clientX, event.clientY);
+    if (!localPoint) return null;
+    const { x, y } = localPoint;
     if (y < PADDING.top || y > chartView.priceBottom) return null;
     const clampedX = clamp(x, PADDING.left, WIDTH - PADDING.right);
     const candle = chartView.plotted.reduce<PlottedCandle | null>((nearest, candidate) => {
@@ -398,10 +426,10 @@ export function StockPriceChart({
 
   const annotationPoint = (anchor: ChartAnnotationAnchor | null | undefined) => {
     if (!anchor || !chartView) return null;
-    const candle = chartView.plotted.find((item) => item.date === anchor.date);
+    const x = chartView.dateToX(anchor.date);
     const y = chartView.priceY(anchor.price);
-    if (!candle || y === null || y < PADDING.top || y > chartView.priceBottom) return null;
-    return { x: candle.x, y };
+    if (x === null || y === null) return null;
+    return { x, y };
   };
 
   const appendAnnotation = (annotation: ChartAnnotation) => {
@@ -425,7 +453,8 @@ export function StockPriceChart({
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
-    dragStartRef.current = { x: event.clientX, offset: offsetFromEnd };
+    const localPoint = svgPointFromClient(event.clientX, event.clientY);
+    dragStartRef.current = { x: localPoint?.x ?? event.clientX, offset: offsetFromEnd };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -437,8 +466,10 @@ export function StockPriceChart({
     }
     const dragStart = dragStartRef.current;
     if (!dragStart || !chartView) return;
-    if (Math.abs(dragStart.x - event.clientX) > DRAG_THRESHOLD_PX) dragMovedRef.current = true;
-    const bars = Math.round((dragStart.x - event.clientX) / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, chartView.shownCount)));
+    const localPoint = svgPointFromClient(event.clientX, event.clientY);
+    const currentX = localPoint?.x ?? event.clientX;
+    if (Math.abs(dragStart.x - currentX) > DRAG_THRESHOLD_PX) dragMovedRef.current = true;
+    const bars = Math.round((dragStart.x - currentX) / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, chartView.shownCount)));
     setOffsetFromEnd(clamp(dragStart.offset + bars, 0, chartView.maxOffset));
   };
 
@@ -678,7 +709,7 @@ export function StockPriceChart({
 
       <div
         ref={chartContainerRef}
-        className={`chart-stage rich-chart${annotationsEnabled ? " has-chart-annotations" : ""}${annotationTool !== "navigate" ? " is-drawing" : ""}`}
+        className={`chart-stage rich-chart${annotationsEnabled ? " has-chart-annotations" : ""}${annotationTool !== "navigate" ? " is-drawing" : ""}${selectedCandle ? (selectedCandle.x >= WIDTH / 2 ? " has-selected-candle-right" : " has-selected-candle-left") : ""}`}
         onPointerDownCapture={() => {
           pointerCandleDateRef.current = null;
           dragMovedRef.current = false;

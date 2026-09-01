@@ -30,9 +30,13 @@ class ChartAnnotationsContractTest(unittest.TestCase):
             'aria-label="그리기 되돌리기"',
             'aria-label="그리기 전체 지우기"',
             "chartView.priceFromY(y)",
+            "chartView.dateToX(anchor.date)",
             "handleCandleKeyDown",
             "annotations.map",
             "touch-action: none",
+            "has-selected-candle-left",
+            "has-selected-candle-right",
+            "flex-direction: column",
         ):
             self.assertIn(token, chart + "\n" + css)
         self.assertIn("stockCode={code}", full_chart)
