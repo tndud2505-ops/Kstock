@@ -989,8 +989,6 @@ def _validate_simulation(
     anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
     if not anomaly_scoring_version:
         raise QualityError("simulation.meta.anomaly_scoring_version is missing")
-    if anomaly_scoring_version != ANOMALY_PRODUCTION_RISK_POLICY_VERSION:
-        raise QualityError("simulation.meta.anomaly_scoring_version is not the production version")
     anomaly_history_row_count = meta.get("anomaly_history_row_count")
     if (
         isinstance(anomaly_history_row_count, bool)
@@ -1000,6 +998,19 @@ def _validate_simulation(
         != (anomaly_history_row_count > 0)
     ):
         raise QualityError("simulation.meta.anomaly_history_row_count mismatch")
+    if anomaly_scoring_version != ANOMALY_PRODUCTION_RISK_POLICY_VERSION:
+        legacy_unscored_replay = (
+            anomaly_scoring_version == "short-loan-composite-risk-v2"
+            and anomaly_history_mode == "unavailable_not_scored"
+            and anomaly_history_row_count == 0
+        )
+        if not legacy_unscored_replay:
+            raise QualityError(
+                "simulation.meta.anomaly_scoring_version is not the production version"
+            )
+        warnings.append(
+            "public simulation retains a legacy anomaly version because historical anomaly scoring was not applied"
+        )
     expected_meta = {
         "universe_id": "public_scan_common_equity_v1",
         "membership_mode": "current_core_replayed",
