@@ -785,6 +785,7 @@ export function SimulationPage() {
       <PageMeta
         title="종목검색 시뮬레이션 | K Stock"
         description="종가 선별 조건을 다음 거래일 시가에 적용한 과거 재생 결과를 비교합니다."
+        robots="noindex,follow"
       />
       <div className="simulation-page simulation-v2-page">
         <header className="simulation-v2-header">

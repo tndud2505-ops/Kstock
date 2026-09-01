@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
-import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { StockDetailChartWorkspace } from "@shared/components/StockDetailChartWorkspace";
+import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
 import { useStockRsLeadLagRole } from "../../hooks/useStockRsLeadLagRole";
 import {
   addWatchlistItem,
@@ -10,15 +11,26 @@ import {
   fetchWatchlist,
   removeWatchlistItem,
 } from "../../api/scanApi";
-import { fetchStockChart, fetchStockDetail } from "../../api/stockApi";
+import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stockApi";
+import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [period, setPeriod] = useState(120);
   const queryClient = useQueryClient();
   const { setSelectedStock } = useSelectedStockStore();
   const userId = "default";
+  const hasLegacyChartQuery = new URLSearchParams(location.search).get("view") === "chart";
+
+  useEffect(() => {
+    if (!hasLegacyChartQuery) return;
+    const search = new URLSearchParams(location.search);
+    search.delete("view");
+    navigate({ pathname: location.pathname, search: search.toString() ? `?${search.toString()}` : "" }, { replace: true, state: location.state });
+  }, [hasLegacyChartQuery, location.pathname, location.search, location.state, navigate]);
 
   const detailQuery = useQuery({
     queryKey: ["stock", "detail", code],
@@ -29,6 +41,18 @@ export function StockDetailPage() {
     queryKey: ["stock", "chart", code, period],
     queryFn: () => fetchStockChart(code, period),
     enabled: Boolean(code),
+  });
+  const disclosureQuery = useQuery({
+    queryKey: ["stock", "disclosures", code],
+    queryFn: () => fetchStockDisclosures(code),
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
+  });
+  const anomalyQuery = useQuery({
+    queryKey: ["stock", "anomaly", "summary"],
+    queryFn: fetchAnomalySummary,
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
   });
   const watchlistQuery = useQuery({
     queryKey: ["scan", "watchlist", userId],
@@ -72,21 +96,24 @@ export function StockDetailPage() {
     },
   });
 
+  const exitDetail = () => navigate("/scanner");
+  const stockDetail = detail as unknown as PublicStockDetail | null | undefined;
+  const stockChart = chartQuery.data as unknown as PublicStockChart | null | undefined;
+
   return (
-    <PublicStockDetailWorkspace
+    <StockDetailChartWorkspace
       code={code}
-      detailData={detailQuery.data}
+      detailData={stockDetail}
       detailError={detailQuery.isError}
-      chart={chartQuery.data}
+      chart={stockChart}
+      disclosures={disclosureQuery.data?.disclosures || []}
+      anomalySummary={anomalyQuery.data}
+      rsRoleSummary={rsRoleSummary}
       activePeriod={period}
       onPeriodChange={setPeriod}
-      showEventEvidence
-      rsLeadLagSummary={rsRoleSummary}
+      onExit={exitDetail}
       actions={
         <div className="inline-actions">
-          <Link to="/scanner" className="soft-button">
-            스캔으로
-          </Link>
           <button
             type="button"
             className={`star-button${inWatchlist ? " is-active" : ""}`}
@@ -97,6 +124,7 @@ export function StockDetailPage() {
           >
             *
           </button>
+          <Link to="/scanner" className="soft-button">검색으로</Link>
         </div>
       }
     />

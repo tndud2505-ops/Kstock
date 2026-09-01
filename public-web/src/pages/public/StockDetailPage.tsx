@@ -1,21 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { StockDetailChartWorkspace } from "@shared/components/StockDetailChartWorkspace";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
-import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
 import { useStockRsLeadLagRole } from "../../hooks/useStockRsLeadLagRole";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchRsLeadLagIndustry, fetchRsLeadLagManifest } from "../../api/signalsApi";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
-import { PublicStockFullChartView } from "./PublicStockFullChartView";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
   const [period, setPeriod] = useState(120);
-  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
+  const hasLegacyChartQuery = new URLSearchParams(location.search).get("view") === "chart";
+
+  useEffect(() => {
+    if (!hasLegacyChartQuery) return;
+    const search = new URLSearchParams(location.search);
+    search.delete("view");
+    navigate({ pathname: location.pathname, search: search.toString() ? `?${search.toString()}` : "" }, { replace: true, state: location.state });
+  }, [hasLegacyChartQuery, location.pathname, location.search, location.state, navigate]);
+
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
@@ -35,7 +42,8 @@ export function StockDetailPage() {
   const anomalyQuery = useQuery({
     queryKey: ["public", "anomaly", "summary"],
     queryFn: fetchAnomalySummary,
-    enabled: Boolean(code) && isFullChart,
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
   });
   const stockSnapshot = detailQuery.data as unknown as { scanned_at?: unknown } | undefined;
   const stockScannedAt = typeof stockSnapshot?.scanned_at === "string" ? stockSnapshot.scanned_at : null;
@@ -52,129 +60,33 @@ export function StockDetailPage() {
   const routeState = location.state as { from?: unknown } | null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
-  const returnAction = (
-    <div className="stock-detail-actions">
-      <Link
-        className="table-action-link stock-detail-chart-action"
-        to={{ pathname: location.pathname, search: "?view=chart" }}
-        state={location.state}
-      >
-        풀차트 분석
-      </Link>
-      <Link
-        className="table-action-link"
-        to={returnTo}
-        onClick={(event) => {
-          if (!hasReturnLocation) return;
-          event.preventDefault();
-          navigate(-1);
-        }}
-      >
-        목록으로
-      </Link>
-    </div>
-  );
-
-  const exitFullChart = () => {
-    const search = new URLSearchParams(location.search);
-    search.delete("view");
-    navigate({ pathname: location.pathname, search: search.toString() ? `?${search.toString()}` : "" }, { replace: true, state: location.state });
+  const exitDetail = () => {
+    if (hasReturnLocation) {
+      navigate(-1);
+      return;
+    }
+    navigate(returnTo);
   };
-
-  if (!code) {
-    return (
-      <>
-        <PageMeta
-          title="종목 상세 | K Stock"
-          description="선택한 종목의 공개 차트 요약과 필터값을 확인합니다."
-          canonicalPath="/stocks"
-          robots="noindex,nofollow"
-        />
-        <PublicStockDetailWorkspace
-          code={code}
-          detailData={detailQuery.data}
-          detailError={detailQuery.isError}
-          chart={chartQuery.data}
-          disclosures={disclosureQuery.data}
-          activePeriod={period}
-          onPeriodChange={setPeriod}
-          publicControls
-          rsLeadLagSummary={rsRoleSummary}
-          actions={returnAction}
-        />
-      </>
-    );
-  }
-
-  if (detailQuery.isError) {
-    return (
-      <>
-        <PageMeta
-          title={`${code} 종목 상세 | K Stock`}
-          description="종목 상세를 불러오지 못했습니다."
-          canonicalPath={`/stocks/${code}`}
-          robots="noindex,nofollow"
-        />
-        <PublicStockDetailWorkspace
-          code={code}
-          detailData={detailQuery.data}
-          detailError={detailQuery.isError}
-          chart={chartQuery.data}
-          disclosures={disclosureQuery.data}
-          activePeriod={period}
-          onPeriodChange={setPeriod}
-          publicControls
-          rsLeadLagSummary={rsRoleSummary}
-          actions={returnAction}
-        />
-      </>
-    );
-  }
-
-  if (isFullChart) {
-    return (
-      <>
-        <PageMeta
-          title={`${detail?.name || code} (${code}) 풀차트 | K Stock`}
-          description={`${detail?.name || code}(${code})의 장 마감 일봉과 KSTOCK 비교점수, 객관 지표를 한 화면에서 확인합니다.`}
-          canonicalPath={`/stocks/${code}`}
-          robots="noindex,follow"
-        />
-        <PublicStockFullChartView
-          code={code}
-          detailData={detailQuery.data}
-          detailError={detailQuery.isError}
-          chart={chartQuery.data}
-          disclosureDates={(disclosureQuery.data?.disclosures || []).map((item) => item.received_at)}
-          anomalySummary={anomalyQuery.data}
-          rsRoleSummary={rsRoleSummary}
-          activePeriod={period}
-          onPeriodChange={setPeriod}
-          onExit={exitFullChart}
-        />
-      </>
-    );
-  }
 
   return (
     <>
       <PageMeta
-        title={`${detail?.name || code} (${code}) 종목정보 | K Stock`}
-        description={`${detail?.name || code}(${code})의 차트, 비교점수, 업종 상대흐름, 선후행 관계, 품질, 패턴 정보를 공개 데이터 기준으로 확인합니다.`}
-        canonicalPath={`/stocks/${code}`}
-        robots="index,follow"
+        title={code ? `${detail?.name || code} (${code}) 종목 상세 | K Stock` : "종목 상세 | K Stock"}
+        description={`${detail?.name || code || "선택한 종목"}의 차트, 산업군 흐름, 선후행 관계, 공매도·대차 관측, 최근 공시를 한 화면에서 확인합니다.`}
+        canonicalPath={code ? `/stocks/${code}` : "/stocks"}
+        robots={code ? "index,follow" : "noindex,nofollow"}
       />
-      <PublicStockDetailWorkspace
+      <StockDetailChartWorkspace
         code={code}
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
-        disclosures={disclosureQuery.data}
+        disclosures={disclosureQuery.data?.disclosures || []}
+        anomalySummary={anomalyQuery.data}
+        rsRoleSummary={rsRoleSummary}
         activePeriod={period}
         onPeriodChange={setPeriod}
-        publicControls
-        rsLeadLagSummary={rsRoleSummary}
-        actions={returnAction}
+        onExit={exitDetail}
       />
     </>
   );

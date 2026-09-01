@@ -2247,6 +2247,7 @@ export function MethodologyPage() {
       <PageMeta
         title="이용안내 | K Stock"
         description="K Stock 종목검색, RS, 공매도, 시뮬레이션, 산업군 이용안내."
+        robots="noindex,follow"
       />
 
       <section className="page-intro methodology-intro">

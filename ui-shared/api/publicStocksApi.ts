@@ -1,4 +1,4 @@
-import type { PublicStockChart, PublicStockDetail } from "../types/publicStocks";
+import type { PublicStockChart, PublicStockDetail, PublicStockDisclosurePayload } from "../types/publicStocks";
 import type { ApiRequestFn } from "./request";
 
 export function createPublicStocksApi(apiRequest: ApiRequestFn) {
@@ -8,6 +8,9 @@ export function createPublicStocksApi(apiRequest: ApiRequestFn) {
     },
     fetchStockChart(code: string, period = 180) {
       return apiRequest<PublicStockChart>(`/api/stocks/${encodeURIComponent(code)}/chart?period=${period}`);
+    },
+    fetchStockDisclosures(code: string) {
+      return apiRequest<PublicStockDisclosurePayload>(`/api/stocks/${encodeURIComponent(code)}/disclosures`);
     },
   };
 }
