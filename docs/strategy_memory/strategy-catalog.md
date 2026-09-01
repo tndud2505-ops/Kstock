@@ -1181,9 +1181,9 @@ need post-market review evidence.
   - the three-stage industry -> leader -> follower flow changes presentation
     only; all component and mix weights remain unchanged
   - `/rs` edits these weights in the shared `선행·후행 점수` panel and applies
-    browser score changes immediately; the legacy
-    gap/same-day-correlation controls remain separately named and functional
-    only for their existing scanner/simulation consumers
+    browser score changes immediately. The legacy gap/same-day-correlation
+    controls remain in compatibility code for simulation/rollback only and
+    are not exposed by the normal scanner/settings surfaces
   - regular stock detail and full-chart detail show the same identity-checked
     lead/follower evidence. The regular detail leads with objective inputs:
     20/60-session industry-adjusted return, 5/20-session relative volume,
@@ -1240,3 +1240,24 @@ need post-market review evidence.
   - `shared/models/rs_lead_lag.py`
   - `ui-shared/components/RsLeadLagWorkspace.tsx`
   - `scripts/verify_kstock_public_site_browser.py`
+
+## Read-only surface integration (2026-09-01)
+
+- Public and local scanner rows now use the browser-calculated `선후행주 점수`
+  in the former RS component position. The persisted `rs_score`, `total_score`,
+  preclose, candidate, order, risk, and autotrade paths are unchanged; the
+  legacy `mainWeights.rs` key is retained only as a storage alias.
+- Anomaly/short-sale ranking remains its original risk score. Lead/lag role and
+  role score are secondary evidence and are never added to anomaly risk.
+- `/stocks/:code` is chart-first for both read surfaces. Industry identity and
+  aggregate 20/60-session flow are shown beside stock-relative flow and
+  lead/follower evidence. Recent official disclosures (up to eight) use
+  OpenDART-only links and keep disclosure-date chart markers.
+- `/simulation` and `/methodology` remain addressable for validation and
+  rollback, but normal navigation, mobile menus, quick links, footer/sitemap,
+  and ad eligibility omit them; direct pages are `noindex` where supported.
+- Promotion boundary is unchanged: the lead/lag model remains read-only until
+  sealed point-in-time validation and performance gates are approved. To
+  rollback the presentation, restore the prior read-only bundle or isolate
+  `cache/latest_rs_analysis.json`/static `data/rs-analysis*`; never alter the
+  saved recommendation or execution artifacts as a UI rollback.

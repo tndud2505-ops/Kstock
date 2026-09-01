@@ -20,8 +20,8 @@ export function NotFoundPage() {
         <Link className="text-link-button" to="/longterm">
           산업군
         </Link>
-        <Link className="text-link-button" to="/methodology">
-          이용안내
+        <Link className="text-link-button" to="/rs">
+          선후행주 분석
         </Link>
       </div>
     </div>

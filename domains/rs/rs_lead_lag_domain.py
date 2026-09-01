@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping
 
 import numpy as np
@@ -188,6 +188,25 @@ def _window_sum_percent(series: pd.Series, window: int, ratio: float) -> float |
     if len(values) < window or int(values.notna().sum()) < math.ceil(window * ratio):
         return None
     return _rounded(float(values.sum(skipna=True) * 100.0))
+
+
+def _window_compound_percent(series: pd.Series, window: int, ratio: float) -> float | None:
+    """Return a compounded return percentage for a complete PIT window.
+
+    Industry flow is based on the daily median return series, so compounding
+    that series keeps the displayed aggregate consistent with the same
+    industry-adjustment benchmark used by the lead/lag calculation.  Missing
+    observations use the existing 95% observation contract and never get
+    silently filled with future data.
+    """
+    values = series.tail(window)
+    if len(values) < window or int(values.notna().sum()) < math.ceil(window * ratio):
+        return None
+    observed = values.dropna().to_numpy(dtype=float, copy=False)
+    if observed.size == 0 or not np.isfinite(observed).all():
+        return None
+    compounded = float(np.prod(1.0 + observed) - 1.0)
+    return _rounded(compounded * 100.0)
 
 
 def _relative_volume_ratio(
@@ -737,6 +756,9 @@ def _follower_rows(
                     optimal_lag=None,
                     relationship_strength=None,
                     status="insufficient_sample" if not member.eligible else "relationship_unconfirmed",
+                    adjusted_return_20d=member.adjusted_return_20d,
+                    adjusted_return_60d=member.adjusted_return_60d,
+                    volume_ratio_5_20=member.volume_ratio_5_20,
                 )
             )
             continue
@@ -752,9 +774,58 @@ def _follower_rows(
                 relationship_strength=primary.historical_relation_score,
                 status=primary.status,
                 alternative_leader_codes=tuple(pair.leader_code for pair in alternatives),
+                adjusted_return_20d=member.adjusted_return_20d,
+                adjusted_return_60d=member.adjusted_return_60d,
+                volume_ratio_5_20=member.volume_ratio_5_20,
             )
         )
     return tuple(rows)
+
+
+def _industry_flow_metrics(
+    returns: pd.DataFrame,
+    industry_median: pd.Series,
+    members: list[_MemberData],
+    *,
+    config: RsLeadLagConfig,
+) -> tuple[float | None, float | None, float | None]:
+    """Build the aggregate industry-flow observations for the read-only API.
+
+    The aggregate return is the compounded daily median return of the
+    industry members.  Breadth is the percentage of eligible members whose
+    own compounded 20-session return is positive.  Both values are derived
+    only from the already PIT-trimmed calendar and use the same observation
+    threshold as the rest of this model.
+    """
+    eligible_codes = [member.code for member in members if member.eligible]
+    if not eligible_codes:
+        return None, None, None
+
+    industry_return_20d = _window_compound_percent(
+        industry_median,
+        20,
+        config.minimum_observation_ratio,
+    )
+    industry_return_60d = _window_compound_percent(
+        industry_median,
+        60,
+        config.minimum_observation_ratio,
+    )
+    member_returns_20d = [
+        _window_compound_percent(
+            returns[code],
+            20,
+            config.minimum_observation_ratio,
+        )
+        for code in eligible_codes
+    ]
+    observed_returns = [value for value in member_returns_20d if value is not None]
+    breadth = (
+        round(sum(value > 0 for value in observed_returns) / len(observed_returns) * 100.0, 4)
+        if observed_returns
+        else None
+    )
+    return industry_return_20d, industry_return_60d, breadth
 
 
 def rs_lead_lag_formula_fingerprint(config: RsLeadLagConfig | None = None) -> str:
@@ -765,6 +836,8 @@ def rs_lead_lag_formula_fingerprint(config: RsLeadLagConfig | None = None) -> st
         "weights": DEFAULT_RS_LEAD_LAG_WEIGHTS,
         "contracts": {
             "industry_adjustment": "daily_return_minus_industry_median",
+            "industry_return": "compounded_daily_industry_median_return",
+            "industry_momentum": "industry_return_20d_rank_50_industry_return_60d_rank_30_breadth_20",
             "event_volume": "same_day_volume_over_prior_20_session_mean",
             "spread": "current_excluded_prior_120_population_zscore",
             "tie_break": "shortest_lag",
@@ -910,6 +983,16 @@ def compute_industry_lead_lag(
             for pair in pairs
             if pair.leader_code in {leader.code for leader in selected} and pair.relation_confirmed
         }
+        (
+            industry_return_20d,
+            industry_return_60d,
+            breadth_positive_20d,
+        ) = _industry_flow_metrics(
+            returns,
+            industry_median,
+            members,
+            config=resolved,
+        )
         summary = RsLeadLagIndustrySummary(
             industry_key=industry_key,
             industry_label=industry_label,
@@ -917,6 +1000,9 @@ def compute_industry_lead_lag(
             eligible_member_count=sum(member.eligible for member in members),
             leaders=tuple(selected),
             confirmed_follower_count=len(confirmed_follower_codes),
+            industry_return_20d_pct=industry_return_20d,
+            industry_return_60d_pct=industry_return_60d,
+            breadth_positive_20d_pct=breadth_positive_20d,
         )
         detail = RsLeadLagIndustryAnalysis(
             industry_key=industry_key,
@@ -926,11 +1012,59 @@ def compute_industry_lead_lag(
             leaders=tuple(selected),
             followers=followers,
             pairs=tuple(pairs),
+            industry_return_20d_pct=industry_return_20d,
+            industry_return_60d_pct=industry_return_60d,
+            breadth_positive_20d_pct=breadth_positive_20d,
         )
         all_summaries.append(summary)
         all_leaders.extend(leaders)
         all_pairs.extend(pairs)
         details.append(detail)
+
+    # Industry momentum ranks are cross-industry values.  Build these only
+    # after every PIT-trimmed industry has been evaluated so that one industry
+    # cannot influence its own rank through a partial, future-looking sample.
+    momentum_20_scores = _percentile_scores(
+        {
+            summary.industry_key: summary.industry_return_20d_pct
+            for summary in all_summaries
+        }
+    )
+    momentum_60_scores = _percentile_scores(
+        {
+            summary.industry_key: summary.industry_return_60d_pct
+            for summary in all_summaries
+        }
+    )
+    updated_summaries: list[RsLeadLagIndustrySummary] = []
+    updated_details: list[RsLeadLagIndustryAnalysis] = []
+    for summary, detail in zip(all_summaries, details):
+        rank_20 = momentum_20_scores.get(summary.industry_key)
+        rank_60 = momentum_60_scores.get(summary.industry_key)
+        momentum_score = None
+        if (
+            rank_20 is not None
+            and rank_60 is not None
+            and summary.breadth_positive_20d_pct is not None
+        ):
+            # Fixed v1 formula: 20-session industry-return rank 50%,
+            # 60-session rank 30%, and positive breadth 20%.
+            momentum_score = _rounded(
+                _clamp_score(
+                    float(rank_20) * 0.50
+                    + float(rank_60) * 0.30
+                    + float(summary.breadth_positive_20d_pct) * 0.20
+                ),
+                2,
+            )
+        updated_summaries.append(
+            replace(summary, industry_momentum_score=momentum_score)
+        )
+        updated_details.append(
+            replace(detail, industry_momentum_score=momentum_score)
+        )
+    all_summaries = updated_summaries
+    details = updated_details
 
     ready = any(summary.eligible_member_count >= 2 for summary in all_summaries)
     return RsLeadLagAnalysisResult(

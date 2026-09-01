@@ -4,6 +4,10 @@ export type RsLeadLagTermKey =
   | "industry"
   | "memberCount"
   | "eligibleCount"
+  | "industryMomentum"
+  | "industryReturn20"
+  | "industryReturn60"
+  | "positiveBreadth"
   | "leaderCount"
   | "confirmedFollowerCount"
   | "leader"
@@ -48,6 +52,22 @@ export const RS_LEAD_LAG_TERMS: Record<RsLeadLagTermKey, { label: string; detail
   eligibleCount: {
     label: "분석 가능",
     detail: "최소 141거래일과 가격·거래량 관측률 95% 조건을 충족한 종목 수입니다.",
+  },
+  industryMomentum: {
+    label: "업종 모멘텀",
+    detail: "업종의 20·60거래일 수익률 순위와 20일 상승 종목 비율을 합친 0~100점 흐름 지표입니다. 종목의 매수·매도 신호가 아닙니다.",
+  },
+  industryReturn20: {
+    label: "20일 업종수익률",
+    detail: "최근 20거래일 동안 업종 구성 종목의 일간수익률 중앙값을 복리로 누적한 값입니다.",
+  },
+  industryReturn60: {
+    label: "60일 업종수익률",
+    detail: "최근 60거래일 동안 업종 구성 종목의 일간수익률 중앙값을 복리로 누적한 값입니다.",
+  },
+  positiveBreadth: {
+    label: "상승종목비율",
+    detail: "분석 가능한 업종 구성 종목 중 최근 20거래일 수익률이 양수인 종목의 비율입니다.",
   },
   leaderCount: {
     label: "선행 종목 수",

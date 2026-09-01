@@ -123,6 +123,62 @@ def test_two_session_lead_is_confirmed_and_scored() -> None:
     assert len(result.pairs) == 5 * 4
 
 
+def test_industry_flow_and_follower_observations_are_serialized() -> None:
+    leader, events = _signal(seed=9)
+    follower = _lag(leader, 2, seed=10)
+    result = _analysis({"LEAD": (leader, events), "FOLLOW": (follower, set())})
+
+    summary = result.industries[0]
+    detail = result.industry_details[0]
+    assert summary.industry_return_20d_pct is not None
+    assert summary.industry_return_60d_pct is not None
+    assert summary.breadth_positive_20d_pct is not None
+    assert 0.0 <= summary.breadth_positive_20d_pct <= 100.0
+    assert summary.industry_momentum_score is not None
+    assert 0.0 <= summary.industry_momentum_score <= 100.0
+    assert detail.industry_return_20d_pct == summary.industry_return_20d_pct
+    assert detail.industry_return_60d_pct == summary.industry_return_60d_pct
+    assert detail.breadth_positive_20d_pct == summary.breadth_positive_20d_pct
+    assert detail.industry_momentum_score == summary.industry_momentum_score
+
+    follower_row = next(
+        row for row in detail.followers if row.code == "FOLLOW"
+    )
+    assert follower_row.adjusted_return_20d is not None
+    assert follower_row.adjusted_return_60d is not None
+    assert follower_row.volume_ratio_5_20 is not None
+
+
+def test_industry_flow_is_point_in_time_stable() -> None:
+    leader, events = _signal(seed=12)
+    follower = _lag(leader, 2, seed=13)
+    frames = {
+        "LEAD": _frame(leader, event_indices=events),
+        "FOLLOW": _frame(follower),
+        "N1": _frame(np.zeros(len(leader))),
+        "N2": _frame(np.zeros(len(leader))),
+        "N3": _frame(np.zeros(len(leader))),
+    }
+    cutoff = frames["LEAD"]["date"].iloc[-15]
+    assignments = {code: ("chips", "반도체") for code in frames}
+    full = compute_industry_lead_lag(
+        frames,
+        names={code: code for code in frames},
+        assignments=assignments,
+        as_of_date=cutoff,
+    )
+    truncated = compute_industry_lead_lag(
+        {
+            code: frame[frame["date"] <= cutoff].copy()
+            for code, frame in frames.items()
+        },
+        names={code: code for code in frames},
+        assignments=assignments,
+        as_of_date=cutoff,
+    )
+    assert asdict(full.industries[0]) == asdict(truncated.industries[0])
+
+
 def test_same_day_only_is_reference_correlation_not_a_confirmed_relation() -> None:
     leader, events = _signal(seed=11)
     result = _analysis({"A": (leader, events), "B": (leader.copy(), set())})

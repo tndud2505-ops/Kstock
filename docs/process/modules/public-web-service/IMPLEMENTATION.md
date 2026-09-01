@@ -28,10 +28,11 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Short-selling/anomaly: REST-backed lending and short-sale summary at `/anomaly`.
 - Stock detail: chart snapshot, score breakdown, same-group comparison.
-- Stock detail may open the same route with `?view=chart` as a full-screen
-  chart workspace. This mode reuses the existing detail and daily-chart
-  payloads, keeps the standard detail as the default, and must not imply
-  realtime, intraday-bar, order, broker, or execution capability.
+- Stock detail is chart-first at the canonical `/stocks/:code` route. The old
+  `?view=chart` query remains a compatibility alias and is replaced with the
+  canonical URL. Public and local read-only surfaces use the shared chart
+  workspace; it must not imply realtime, intraday-bar, order, broker, or
+  execution capability.
 - The full-chart `gap20` and `gap60` values are signed percentages calculated
   as `(current price / moving average - 1) * 100`. Render them as
   `20일선 대비 +2.67%` and `60일선 대비 -1.25%`; never omit the sign meaning
@@ -517,10 +518,35 @@ account go-live until the AWS/Docker/real-account smoke is completed.
 - Static fallback sanitizes older scan, chart, and long-term JSON that lacks
   those method identifiers. Missing or legacy values remain unavailable until
   the next verified export.
-- Public RS wording describes the leader-follow comparison formula (20-session
-  return gap plus daily-return correlation), and public short-sale/lending
-  wording describes an observation score rather than relative strength or a
-  decline probability.
+- Public lead/lag wording describes the point-in-time `industry_lead_lag_v1`
+  evidence: industry-adjusted 20/60-session returns, lagged correlation,
+  cumulative abnormal return (CAR), relative volume, and relationship state.
+  The visible scanner component is named `선후행주 점수`; stored `rs_score`
+  remains a compatibility field and is not shown as the public model. The
+  short-sale/lending score remains a separate observation risk score and is
+  never blended with lead/lag. Simulation and methodology routes stay
+  addressable for validation/legacy links but are removed from normal
+  navigation and marked `noindex`.
+
+## Lead/lag-centered read surfaces
+
+- The scanner replaces the visible legacy RS filter, sort, and column with the
+  browser-calculated lead/lag component while retaining `mainWeights.rs` as a
+  storage alias. `kiwom.rsLeadLagSettings.v1` is the only user-facing source
+  for lead/lag detail weights and role-bonus caps; it changes display ranking
+  only, never saved recommendation values or execution candidates.
+- Stock detail shows the official `rs_industry_key`/industry label, stock
+  industry-relative flow, aggregate industry flow (20/60-session return and
+  positive breadth), selected lead/follower role, chart state, and the
+  unchanged anomaly risk observations in one chart-first view.
+- Up to eight recent official OpenDART disclosures are shown in the same
+  detail page. Only `https://dart.fss.or.kr` links are accepted; disclosures
+  are factual context and not recommendation or order signals. Disclosure
+  dates remain chart markers.
+- `/simulation` and `/methodology` source, API, replay, and direct routes are
+  retained for internal verification and rollback, but normal header/sidebar,
+  mobile, footer, quick-link, sitemap, and ad eligibility surfaces do not link
+  to them.
 
 ## Validation Entry
 

@@ -16,6 +16,9 @@ const FIXED_ROUTES = [
   "/terms",
   "/disclaimer",
 ];
+// Keep legacy routes addressable for old links and verification, but do not
+// expose them through navigation or search indexing.
+const HIDDEN_COMPAT_ROUTES = new Set(["/simulation", "/methodology"]);
 const FIXED_ROUTE_METADATA = {
   "/": {
     title: "한국 주식 종목 검색·비교 | K Stock",
@@ -341,7 +344,11 @@ async function main() {
   const longtermLastmod = normalizeLastmod(manifest.data_as_of?.longterm) || scannerLastmod;
   await writeFile(indexPath, addRouteMeta(baseShell, "/", "index,follow", FIXED_ROUTE_METADATA["/"]), "utf8");
   const routeShells = [
-    ...FIXED_ROUTES.map((route) => ({ route, robots: "index,follow", metadata: FIXED_ROUTE_METADATA[route] })),
+    ...FIXED_ROUTES.map((route) => ({
+      route,
+      robots: HIDDEN_COMPAT_ROUTES.has(route) ? "noindex,nofollow" : "index,follow",
+      metadata: FIXED_ROUTE_METADATA[route],
+    })),
     ...industryKeys.map((industry) => {
       const label = formatIndustryLabel(industry);
       return {
@@ -371,7 +378,9 @@ async function main() {
 
   const sitemapEntries = [
     { route: "/", lastmod: scannerLastmod },
-    ...FIXED_ROUTES.map((route) => ({ route, lastmod: route.startsWith("/longterm") ? longtermLastmod : scannerLastmod })),
+    ...FIXED_ROUTES
+      .filter((route) => !HIDDEN_COMPAT_ROUTES.has(route))
+      .map((route) => ({ route, lastmod: route.startsWith("/longterm") ? longtermLastmod : scannerLastmod })),
     ...industryKeys.map((industry) => ({ route: `/longterm/${industry}`, lastmod: longtermLastmod })),
     ...stockCodes.map((code) => ({ route: `/stocks/${code}`, lastmod: normalizeLastmod(scanRowByCode.get(code)?.scanned_at) || scannerLastmod })),
   ];

@@ -42,6 +42,8 @@ export type StockRsLeadLagFollowerEvidence = {
   sampleCount: number;
   spreadZscore: number | null;
   volumeRatio5d20d: number | null;
+  adjustedReturn20d: number | null;
+  adjustedReturn60d: number | null;
   status: RsLeadLagPairStatus;
   relationConfirmed: boolean;
 };
@@ -59,6 +61,10 @@ export type StockRsLeadLagRoleSummary = {
   status: RsLeadLagPairStatus | null;
   roleBonus: number;
   bonusRole: "leader" | "follower" | null;
+  industryReturn20d: number | null;
+  industryReturn60d: number | null;
+  breadthPositive20d: number | null;
+  industryMomentumScore: number | null;
 };
 
 export function isStockRsLeadLagSourceCompatible(
@@ -193,6 +199,8 @@ export function buildStockRsLeadLagRoleSummary({
       sampleCount: pair.sample_count,
       spreadZscore: finite(pair.spread_zscore),
       volumeRatio5d20d: finite(pair.follower_volume_ratio_5_20),
+      adjustedReturn20d: finite(detail.followers.find((item) => item.code === code)?.adjusted_return_20d),
+      adjustedReturn60d: finite(detail.followers.find((item) => item.code === code)?.adjusted_return_60d),
       status: pair.status,
       relationConfirmed: pair.relation_confirmed,
     } : null,
@@ -203,5 +211,9 @@ export function buildStockRsLeadLagRoleSummary({
     status: pair?.status ?? null,
     roleBonus: roleBonus.bonus,
     bonusRole: roleBonus.role,
+    industryReturn20d: finite(detail.industry_return_20d_pct),
+    industryReturn60d: finite(detail.industry_return_60d_pct),
+    breadthPositive20d: finite(detail.breadth_positive_20d_pct),
+    industryMomentumScore: finite(detail.industry_momentum_score),
   };
 }

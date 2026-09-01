@@ -133,6 +133,9 @@ export type RsLeadLagFollower = {
   relationship_strength?: number | null;
   status?: RsLeadLagPairStatus;
   alternative_leader_codes?: string[];
+  adjusted_return_20d?: number | null;
+  adjusted_return_60d?: number | null;
+  volume_ratio_5_20?: number | null;
 };
 
 export type RsLeadLagIndustrySummary = {
@@ -142,6 +145,10 @@ export type RsLeadLagIndustrySummary = {
   eligible_member_count: number;
   leaders: RsLeadLagLeader[];
   confirmed_follower_count: number;
+  industry_return_20d_pct?: number | null;
+  industry_return_60d_pct?: number | null;
+  breadth_positive_20d_pct?: number | null;
+  industry_momentum_score?: number | null;
 };
 
 export type RsLeadLagArtifactIdentity = {
@@ -201,4 +208,8 @@ export type RsLeadLagIndustryDetail = RsLeadLagArtifactIdentity & {
   leaders: RsLeadLagLeader[];
   followers: RsLeadLagFollower[];
   pairs: RsLeadLagPair[];
+  industry_return_20d_pct?: number | null;
+  industry_return_60d_pct?: number | null;
+  breadth_positive_20d_pct?: number | null;
+  industry_momentum_score?: number | null;
 };

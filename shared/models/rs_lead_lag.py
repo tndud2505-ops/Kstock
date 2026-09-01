@@ -142,6 +142,11 @@ class RsLeadLagFollowerRow:
     relationship_strength: float | None
     status: RsLeadLagPairStatus
     alternative_leader_codes: tuple[str, ...] = ()
+    # Point-in-time follower observations used by the read-only stock detail.
+    # These are optional so older saved analysis payloads remain readable.
+    adjusted_return_20d: float | None = None
+    adjusted_return_60d: float | None = None
+    volume_ratio_5_20: float | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +157,10 @@ class RsLeadLagIndustrySummary:
     eligible_member_count: int
     leaders: tuple[RsLeadLagLeader, ...] = ()
     confirmed_follower_count: int = 0
+    industry_return_20d_pct: float | None = None
+    industry_return_60d_pct: float | None = None
+    breadth_positive_20d_pct: float | None = None
+    industry_momentum_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -163,6 +172,10 @@ class RsLeadLagIndustryAnalysis:
     leaders: tuple[RsLeadLagLeader, ...]
     followers: tuple[RsLeadLagFollowerRow, ...]
     pairs: tuple[RsLeadLagPair, ...]
+    industry_return_20d_pct: float | None = None
+    industry_return_60d_pct: float | None = None
+    breadth_positive_20d_pct: float | None = None
+    industry_momentum_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -219,6 +232,10 @@ class RsLeadLagIndustryDetail:
     leaders: tuple[RsLeadLagLeader, ...]
     followers: tuple[RsLeadLagFollowerRow, ...]
     pairs: tuple[RsLeadLagPair, ...]
+    industry_return_20d_pct: float | None = None
+    industry_return_60d_pct: float | None = None
+    breadth_positive_20d_pct: float | None = None
+    industry_momentum_score: float | None = None
 
 
 def rs_lead_lag_default_weights() -> dict[str, dict[str, float]]:

@@ -85,9 +85,21 @@ workspace components.
 7. `/autotrade` should inherit the public-web page rhythm first: intro band,
    hero stats, open section bands, and quiet `table-shell` surfaces.
 8. Keep inactive AI Lab routes out of active local and public contracts.
-9. For public or public-safe read pages whose main job is one ranking table,
+9. The public-safe scanner presents `선후행주 점수` in the former RS position;
+   the legacy `rs_score` key may remain in read models for compatibility but is
+   not a visible filter, sort, or explanatory label. Short-sale risk remains a
+   separate score and is only accompanied by lead/lag role metadata.
+10. `/stocks/:code` is the shared chart-first detail route for public and local
+    read surfaces. It includes industry identity/relative flow, lead/lag role
+    evidence, official disclosures (up to eight, OpenDART-only links), and
+    chart disclosure markers. The former summary/full-chart split is
+    compatibility code only.
+11. Simulation and methodology code/routes remain for validation and rollback,
+    but normal local navigation omits them; direct pages use `noindex` where
+    applicable. Never remove these compatibility paths as part of UI cleanup.
+12. For public or public-safe read pages whose main job is one ranking table,
    avoid duplicating the route name in a second large panel heading.
-10. When a ranking or ledger table is the main interaction surface, prefer
+13. When a ranking or ledger table is the main interaction surface, prefer
     internal vertical scrolling with sticky headers inside the table shell
     before adding extra helper copy, summary cards, or stacked title bands.
 

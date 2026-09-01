@@ -75,6 +75,17 @@ export type PublicStockDetail = {
   code: string;
   name: string;
   group_key?: string | null;
+  rs_industry_key?: string | null;
+  industry_label?: string | null;
+  industry_return_20d_pct?: number | null;
+  industry_return_60d_pct?: number | null;
+  breadth_positive_20d_pct?: number | null;
+  industry_momentum_score?: number | null;
+  industry_adjusted_return_20d_pct?: number | null;
+  industry_adjusted_return_60d_pct?: number | null;
+  lead_lag_role?: "leader" | "follower" | "both" | "none" | null;
+  lead_lag_score?: number | null;
+  lead_lag_status?: string | null;
   signal_state?: string | null;
   ma_status?: string | null;
   pattern_name?: string | null;

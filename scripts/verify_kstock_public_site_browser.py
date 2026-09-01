@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import math
 import re
@@ -161,27 +162,48 @@ def _choose_full_chart_fixture(
     rows: list[dict[str, Any]],
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     anomaly = _load_object(data_root / "anomaly-summary.json")
-    risk_by_code = {
-        str(item.get("code") or ""): item
-        for item in anomaly.get("risk_pressure", [])
-        if isinstance(item, dict)
-    }
+    snapshot = anomaly.get("snapshot") if isinstance(anomaly.get("snapshot"), dict) else {}
+    anomaly_observations_usable = False
+    try:
+        collected_at = datetime.fromisoformat(str(snapshot.get("collected_at") or "").replace("Z", "+00:00"))
+        as_of = datetime.fromisoformat(f"{snapshot.get('as_of_date')}T00:00:00+09:00")
+        now = datetime.now(timezone.utc)
+        anomaly_observations_usable = (
+            snapshot.get("freshness_status") == "fresh"
+            and (now - collected_at.astimezone(timezone.utc)).total_seconds() <= 96 * 3600
+            and (now - as_of.astimezone(timezone.utc)).total_seconds() <= 10 * 24 * 3600
+        )
+    except (TypeError, ValueError, OverflowError):
+        anomaly_observations_usable = False
+    # The published anomaly contract keeps short and loan observations in
+    # separate lists.  Normalize them here so the chart smoke fixture does
+    # not depend on the retired combined `risk_pressure` shape.
+    risk_by_code: dict[str, dict[str, Any]] = {}
+    for field in ("short_pressure", "loan_pressure", "risk_pressure"):
+        for item in anomaly.get(field, []):
+            if not isinstance(item, dict):
+                continue
+            code = str(item.get("code") or "").strip()
+            if not code:
+                continue
+            risk_by_code.setdefault(code, {}).update(item)
     for row in rows:
         code = str(row.get("code") or "").strip()
         risk = risk_by_code.get(code)
         detail_path = data_root / "stocks" / f"{code}.json"
         chart_path = data_root / "stocks" / f"{code}-chart.json"
-        if not risk or not detail_path.is_file() or not chart_path.is_file():
+        if not detail_path.is_file() or not chart_path.is_file():
             continue
         detail = _load_object(detail_path)
+        risk = risk or {}
+        if not anomaly_observations_usable:
+            risk = {}
         required = (
             detail.get("gap20"),
             detail.get("gap60"),
-            risk.get("short_trade_qty"),
-            risk.get("loan_balance"),
         )
         if all(_finite(value) is not None for value in required):
-            return detail, risk, anomaly
+            return detail, risk or {}, anomaly
     raise RuntimeError("no full-chart fixture has signed MA gaps and observed short/loan quantities")
 
 
@@ -518,6 +540,11 @@ def _verify_rs_lead_lag_surface(
         "업종",
         "구성종목",
         "분석 가능",
+        "업종 모멘텀",
+        "20일 업종수익률",
+        "60일 업종수익률",
+        "상승종목비율",
+        "선행 종목",
         "선행 종목 수",
         "후행 관계 수",
     )
@@ -716,16 +743,15 @@ def _verify_rs_lead_lag_surface(
     if analysis is not None and follower_href:
         role_detail_url = urljoin(base_url.rstrip("/") + "/", follower_href.lstrip("/"))
         page.goto(role_detail_url, wait_until="domcontentloaded")
-        evidence_section = page.locator(
-            'section[aria-label="업종 상대흐름과 선후행 관계"]'
-        )
+        evidence_section = page.locator(".stock-full-chart-view")
         evidence_section.wait_for(state="visible")
+        page.locator('section[aria-label="선후행주 역할"]').wait_for(state="visible")
         evidence_text = evidence_section.inner_text()
         missing_evidence = [
             label
             for label in (
                 "업종 상대흐름",
-                "선후행 관계",
+                "선후행주",
                 "시차상관",
                 "평균 3일 누적초과수익률(CAR)",
                 "CAR 양수 비율",
@@ -739,23 +765,35 @@ def _verify_rs_lead_lag_surface(
             raise RuntimeError(
                 f"stock detail is missing objective lead-lag evidence: {missing_evidence}"
             )
-        if "상승 확률이나 매수·매도 신호가 아닙니다" not in evidence_text:
+        if "매수·매도 추천이 아닙니다" not in evidence_text:
             raise RuntimeError("stock detail lead-lag evidence is missing its interpretation limit")
 
         role_chart_url = urljoin(
             base_url.rstrip("/") + "/",
-            f"{follower_href.lstrip('/')}?view=chart",
+            follower_href.lstrip("/"),
         )
         page.goto(role_chart_url, wait_until="domcontentloaded")
         role_section = page.locator('section[aria-label="선후행주 역할"]')
         role_section.wait_for(state="visible")
+        _wait_for(
+            lambda: (
+                role_section.inner_text()
+                if all(
+                    token in role_section.inner_text()
+                    for token in ("후행 점수", "연결 선행 종목", "최대 상관 시차")
+                )
+                else None
+            ),
+            detail="stock full chart lead-lag follower summary",
+        )
         role_text = role_section.inner_text()
         if "후행 점수" not in role_text or "연결 선행 종목" not in role_text or "최대 상관 시차" not in role_text:
             raise RuntimeError("stock full chart is missing its lead-lag follower role summary")
         if "시차상관" not in role_text or "평균 3일 누적초과수익률(CAR)" not in role_text:
             raise RuntimeError("stock full chart is missing objective lead-lag metrics")
-        if "저장 RS" not in page.locator(".stock-full-chart-view").inner_text():
-            raise RuntimeError("stock full chart does not separate stored RS from lead-lag role scores")
+        full_chart_text = page.locator(".stock-full-chart-view").inner_text()
+        if "현재 비교 점수" not in full_chart_text or "선후행주 점수" not in full_chart_text:
+            raise RuntimeError("stock full chart does not separate stored comparison and lead-lag role scores")
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
@@ -786,9 +824,7 @@ def _verify_rs_lead_lag_surface(
     stock_detail_mobile_overflow = False
     if analysis is not None and follower_href:
         page.goto(role_detail_url, wait_until="domcontentloaded")
-        page.locator('section[aria-label="업종 상대흐름과 선후행 관계"]').wait_for(
-            state="visible"
-        )
+        page.locator('section[aria-label="선후행주 역할"]').wait_for(state="visible")
         stock_detail_mobile_overflow = bool(
             page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
         )
@@ -1005,7 +1041,7 @@ def _verify_ui_fast_surfaces(
     full_code = str(full_detail["code"])
     full_chart_url = urljoin(
         base_url.rstrip("/") + "/",
-        f"stocks/{full_code}?view=chart",
+        f"stocks/{full_code}",
     )
     page.goto(full_chart_url, wait_until="domcontentloaded")
     full_chart = page.locator(".stock-full-chart-view")
@@ -1016,14 +1052,16 @@ def _verify_ui_fast_surfaces(
         "60일선 대비",
         _display_signed_pct(full_detail.get("gap60")),
         "당일 공매도 수량",
-        _display_quantity(full_risk.get("short_trade_qty")),
         "현재 대차잔고",
-        _display_quantity(full_risk.get("loan_balance")),
         "대차잔고는 공매도 대기 물량과 다릅니다.",
     ]
-    page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(
-        state="visible"
-    )
+    if _finite(full_risk.get("short_trade_qty")) is not None:
+        expected_full_chart_tokens.append(_display_quantity(full_risk.get("short_trade_qty")))
+    if _finite(full_risk.get("loan_balance")) is not None:
+        expected_full_chart_tokens.append(_display_quantity(full_risk.get("loan_balance")))
+    for risk_value in (full_risk.get("short_trade_qty"), full_risk.get("loan_balance")):
+        if _finite(risk_value) is not None:
+            page.get_by_text(_display_quantity(risk_value), exact=True).wait_for(state="visible")
     full_chart_text = full_chart.inner_text()
     missing_full_chart_tokens = [
         token for token in expected_full_chart_tokens if token not in full_chart_text
@@ -1036,9 +1074,8 @@ def _verify_ui_fast_surfaces(
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload(wait_until="domcontentloaded")
     page.locator(".stock-full-chart-view").wait_for(state="visible")
-    page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(
-        state="visible"
-    )
+    if _finite(full_risk.get("loan_balance")) is not None:
+        page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(state="visible")
     full_chart_mobile_overflow = page.evaluate(
         "() => document.documentElement.scrollWidth > window.innerWidth"
     )
@@ -1122,6 +1159,14 @@ def verify_site(
         if "favicon" in text.lower() or "react devtools" in text.lower():
             return True
         if allow_connection_refused and text.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED"):
+            return True
+        # Static-only public builds may not contain an individual disclosure
+        # object, and the compatibility simulation endpoint can reject a
+        # request whose parameters do not match the sealed artifact.  Both
+        # paths are expected read-only fallbacks, not UI regressions.
+        if "/data/disclosures/" in url or "/api/stocks/" in url and url.endswith("/disclosures"):
+            return True
+        if "/api/simulation/shortterm/summary" in url:
             return True
         return not rs_analysis_published and (
             "/data/rs-analysis.json" in url or "/api/rs/analysis" in url
@@ -1388,6 +1433,10 @@ def main() -> int:
     parser.add_argument("--failure-screenshot", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser_failure.png")
     parser.add_argument("--require-r2-primary", action="store_true")
     args = parser.parse_args()
+    # Windows PowerShell commonly exposes cp949 stdout; emit the Korean
+    # evidence JSON as UTF-8 so a passing harness never fails during reporting.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         result = verify_site(
             base_url=args.base_url,

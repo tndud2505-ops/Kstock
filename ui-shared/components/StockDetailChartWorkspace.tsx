@@ -170,7 +170,9 @@ export function StockDetailChartWorkspace({
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
   const disclosureRows = disclosures.slice(0, 8);
-  const industryKey = (detail as (PublicStockDetail & { rs_industry_key?: string | null }) | null)?.rs_industry_key;
+  const industryKey = (detail as (PublicStockDetail & { rs_industry_key?: string | null }) | null)?.rs_industry_key
+    || rsRoleSummary?.industryKey
+    || null;
   const industryLabel = (detail as (PublicStockDetail & { industry_label?: string | null }) | null)?.industry_label
     || rsRoleSummary?.industryLabel
     || (detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : null);
@@ -178,6 +180,16 @@ export function StockDetailChartWorkspace({
   const industryReturn60d = numberValue(rsRoleSummary?.industryReturn60d ?? detail?.industry_return_60d_pct);
   const breadthPositive20d = numberValue(rsRoleSummary?.breadthPositive20d ?? detail?.breadth_positive_20d_pct);
   const industryMomentumScore = numberValue(rsRoleSummary?.industryMomentumScore ?? detail?.industry_momentum_score);
+  const adjustedReturn20d = numberValue(
+    rsRoleSummary?.leader?.adjustedReturn20d
+      ?? rsRoleSummary?.follower?.adjustedReturn20d
+      ?? detail?.industry_adjusted_return_20d_pct,
+  );
+  const adjustedReturn60d = numberValue(
+    rsRoleSummary?.leader?.adjustedReturn60d
+      ?? rsRoleSummary?.follower?.adjustedReturn60d
+      ?? detail?.industry_adjusted_return_60d_pct,
+  );
   const leadLagScore = numberValue(detail?.lead_lag_score ?? (rsRoleSummary ? Math.max(rsRoleSummary.leaderScore ?? 0, rsRoleSummary.followerScore ?? 0) : null));
   const riskRow = (anomalySummary?.risk_pressure || []).find((row) => row.code === code);
   const shortRow = (anomalySummary?.short_pressure || []).find((row) => row.code === code);
@@ -372,8 +384,8 @@ export function StockDetailChartWorkspace({
                 { label: "산업군", value: industryLabel || "미분류" },
                 { label: "20일 업종 수익률", value: displaySignedPercent(industryReturn20d), muted: industryReturn20d === null },
                 { label: "60일 업종 수익률", value: displaySignedPercent(industryReturn60d), muted: industryReturn60d === null },
-                { label: "종목-업종 상대흐름(20일)", value: displaySignedPercent(detail?.industry_adjusted_return_20d_pct), muted: numberValue(detail?.industry_adjusted_return_20d_pct) === null },
-                { label: "종목-업종 상대흐름(60일)", value: displaySignedPercent(detail?.industry_adjusted_return_60d_pct), muted: numberValue(detail?.industry_adjusted_return_60d_pct) === null },
+                { label: "종목-업종 상대흐름(20일)", value: displaySignedPercent(adjustedReturn20d), muted: adjustedReturn20d === null },
+                { label: "종목-업종 상대흐름(60일)", value: displaySignedPercent(adjustedReturn60d), muted: adjustedReturn60d === null },
                 { label: "상승 종목 비율", value: breadthPositive20d === null ? "미관측" : `${formatNumber(breadthPositive20d, 1)}%`, muted: breadthPositive20d === null },
                 { label: "업종 모멘텀", value: displayNumber(industryMomentumScore, 1), muted: industryMomentumScore === null },
               ]}

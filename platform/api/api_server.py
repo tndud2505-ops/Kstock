@@ -1161,6 +1161,61 @@ def _operator_rs_lead_lag_payload() -> dict[str, Any]:
     return payload
 
 
+def _stock_lead_lag_read_fields(code: str) -> dict[str, Any]:
+    """Return optional, identity-checked lead/lag fields for stock detail.
+
+    This is a read-only projection.  A stale or unavailable analysis must not
+    make the ordinary stock-detail endpoint fail, so the helper returns an
+    empty mapping and leaves the existing detail payload untouched.
+    """
+    try:
+        payload = _operator_rs_lead_lag_payload()
+    except (ApiError, RSLeadLagPayloadError, OSError, ValueError):
+        return {}
+    target = str(code or "").strip().upper()
+    details = payload.get("industry_details")
+    if not target or not isinstance(details, dict):
+        return {}
+    for industry_key, detail in details.items():
+        if not isinstance(detail, dict):
+            continue
+        leaders = detail.get("leaders") if isinstance(detail.get("leaders"), list) else []
+        followers = detail.get("followers") if isinstance(detail.get("followers"), list) else []
+        leader = next((item for item in leaders if isinstance(item, dict) and str(item.get("code") or "").upper() == target), None)
+        follower = next((item for item in followers if isinstance(item, dict) and str(item.get("code") or "").upper() == target), None)
+        if leader is None and follower is None:
+            continue
+        fields: dict[str, Any] = {
+            "rs_industry_key": str(industry_key),
+            "industry_label": detail.get("industry_label"),
+            "industry_return_20d_pct": detail.get("industry_return_20d_pct"),
+            "industry_return_60d_pct": detail.get("industry_return_60d_pct"),
+            "breadth_positive_20d_pct": detail.get("breadth_positive_20d_pct"),
+            "industry_momentum_score": detail.get("industry_momentum_score"),
+        }
+        if leader is not None:
+            fields.update({
+                "industry_adjusted_return_20d_pct": leader.get("adjusted_return_20d"),
+                "industry_adjusted_return_60d_pct": leader.get("adjusted_return_60d"),
+                "lead_lag_role": "leader",
+                "lead_lag_score": leader.get("leader_score"),
+                "lead_lag_status": "confirmed",
+            })
+        if follower is not None:
+            fields.update({
+                "industry_adjusted_return_20d_pct": follower.get("adjusted_return_20d"),
+                "industry_adjusted_return_60d_pct": follower.get("adjusted_return_60d"),
+                "lead_lag_role": "both" if leader is not None else "follower",
+                "lead_lag_score": follower.get("follower_score") if leader is None else max(
+                    float(leader.get("leader_score") or 0.0),
+                    float(follower.get("follower_score") or 0.0),
+                ),
+                "lead_lag_status": follower.get("status"),
+            })
+        return fields
+    return {}
+
+
 @app.exception_handler(ApiError)
 async def api_error_handler(_, exc: ApiError):
     return JSONResponse(
@@ -7692,6 +7747,7 @@ def get_stock(code: str):
     if row is None:
         raise _err(404, "NOT_FOUND", "??リ턁???嶺뚢돦堉??????怨룸????덈펲.")
     payload = _row_to_dict(row)
+    payload.update(_stock_lead_lag_read_fields(str(row.code or code).upper()))
     event_payload = build_stock_event_payload_from_provider(
         StockEventRequest(
             code=str(row.code or "").upper(),

@@ -184,6 +184,11 @@ function bonusLabel(value: number) {
   return value > 0 ? `+${formatNumber(value, 1)}점` : "0.0점";
 }
 
+function leaderNamesLabel(leaders: RsLeadLagLeaderView[]) {
+  if (!leaders.length) return "—";
+  return leaders.map((leader) => leader.name).join(" · ");
+}
+
 function leaderBonus(leader: RsLeadLagLeaderView, settings: RsLeadLagSettings) {
   return computeStrongestRoleBonus({
     leaderScore: leader.displayScores.leaderScore,
@@ -692,6 +697,11 @@ export function RsLeadLagWorkspace({
               <th><RsTermHint term="industry" /></th>
               <th><RsTermHint term="memberCount" /></th>
               <th><RsTermHint term="eligibleCount" /></th>
+              <th><RsTermHint term="industryMomentum" /></th>
+              <th><RsTermHint term="industryReturn20" /></th>
+              <th><RsTermHint term="industryReturn60" /></th>
+              <th><RsTermHint term="positiveBreadth" /></th>
+              <th><RsTermHint term="leader" /></th>
               <th><RsTermHint term="leaderCount" /></th>
               <th><RsTermHint term="confirmedFollowerCount" /></th>
             </tr>
@@ -714,6 +724,11 @@ export function RsLeadLagWorkspace({
                   </td>
                   <td>{industry.member_count}</td>
                   <td>{industry.eligible_member_count}</td>
+                  <td>{scoreLabel(industry.industry_momentum_score)}</td>
+                  <td>{percentLabel(industry.industry_return_20d_pct)}</td>
+                  <td>{percentLabel(industry.industry_return_60d_pct)}</td>
+                  <td>{percentLabel(industry.breadth_positive_20d_pct)}</td>
+                  <td className="rs-lead-lag-industry-leaders" title={leaderNamesLabel(leaders)}>{leaderNamesLabel(leaders)}</td>
                   <td>{leaders.length || "—"}</td>
                   <td>{industry.confirmed_follower_count}</td>
                 </tr>
@@ -735,8 +750,11 @@ export function RsLeadLagWorkspace({
               aria-controls="rs-lead-lag-leader-selector"
               onClick={() => selectIndustry(industry.industry_key, leaders)}
             >
-              <span><strong>{industry.industry_label}</strong><small>{`구성 ${industry.member_count} · 분석 가능 ${industry.eligible_member_count}`}</small></span>
-              <small>{`선행 종목 ${leaders.length} · 후행 관계 ${industry.confirmed_follower_count}`}</small>
+              <span>
+                <strong>{industry.industry_label}</strong>
+                <small>{`모멘텀 ${scoreLabel(industry.industry_momentum_score)} · 20일 ${percentLabel(industry.industry_return_20d_pct)} · 60일 ${percentLabel(industry.industry_return_60d_pct)}`}</small>
+              </span>
+              <small>{`선행주 ${leaders.length} · 후행 후보 ${industry.confirmed_follower_count} · 상승 ${percentLabel(industry.breadth_positive_20d_pct)}`}</small>
             </button>
           );
         })}

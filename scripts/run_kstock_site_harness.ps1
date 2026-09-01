@@ -242,9 +242,9 @@ if ($UseSealedDist.IsPresent) {
     }
 }
 $verifiedRoutes = if ($BrowserProfile -eq "full") {
-    @($Route, "/simulation", "/methodology?view=simulation", "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode", "/stocks/${fixtureCode}?view=chart")
+    @($Route, "/simulation", "/methodology?view=simulation", "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode")
 } elseif ($BrowserProfile -eq "ui-fast") {
-    @($Route, "/rs", "/anomaly", "/stocks/$fixtureCode", "/stocks/${fixtureCode}?view=chart")
+    @($Route, "/rs", "/anomaly", "/stocks/$fixtureCode")
 } else {
     @($Route)
 }

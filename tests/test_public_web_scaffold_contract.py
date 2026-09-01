@@ -99,18 +99,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
             '{ to: "/rs", label: "선후행주"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
-            '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
-            '{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"',
         ]
         nav_positions = [layout_content.index(token) for token in nav_order]
         self.assertEqual(nav_positions, sorted(nav_positions))
-        self.assertLess(layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
         primary_nav = layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")]
-        for retired_path in ('"/news"', '"/scanner"', '"/manual"'):
+        for retired_path in ('"/news"', '"/scanner"', '"/manual"', '"/simulation"', '"/methodology"'):
             self.assertNotIn(retired_path, primary_nav)
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
-        self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "M"'))
         self.assertIn('short: "A"', layout_content)
         for retired_shortcut in ('short: "N"',):
             self.assertNotIn(retired_shortcut, layout_content)
@@ -124,7 +120,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, not_found_page)
         self.assertNotIn("EmptyState", not_found_page)
         self.assertNotIn('to="/news"', not_found_page)
-        self.assertIn('to="/methodology"', not_found_page)
+        self.assertIn('to="/rs"', not_found_page)
+        self.assertNotIn('to="/methodology"', not_found_page)
 
         contact_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ContactPage.tsx").read_text(encoding="utf-8")
         self.assertIn("support@allrightsoftware.com", contact_page)
@@ -157,11 +154,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             sitemap_urls,
             {
                 "https://kstockclock.com/",
-                "https://kstockclock.com/simulation",
                 "https://kstockclock.com/rs",
                 "https://kstockclock.com/longterm",
                 "https://kstockclock.com/anomaly",
-                "https://kstockclock.com/methodology",
                 "https://kstockclock.com/about",
                 "https://kstockclock.com/contact",
                 "https://kstockclock.com/privacy",
@@ -186,9 +181,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, page_meta)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn('robots="index,follow"', stock_detail_page)
-        self.assertIn('robots="noindex,nofollow"', stock_detail_page)
-        self.assertIn("canonicalPath={`/stocks/${code}`}", stock_detail_page)
+        self.assertIn('robots={code ? "index,follow" : "noindex,nofollow"}', stock_detail_page)
+        self.assertIn("canonicalPath={code ? `/stocks/${code}` : \"/stocks\"}", stock_detail_page)
 
         static_404 = (PUBLIC_WEB / "public" / "404.html").read_text(encoding="utf-8")
         self.assertIn('<meta name="robots" content="noindex,nofollow"', static_404)
@@ -299,13 +293,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         stock_detail_page = (
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx"
         ).read_text(encoding="utf-8")
-        full_chart = (
-            PUBLIC_WEB
-            / "src"
-            / "pages"
-            / "public"
-            / "PublicStockFullChartView.tsx"
-        ).read_text(encoding="utf-8")
+        full_chart = (UI_SHARED / "components" / "StockDetailChartWorkspace.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(
             encoding="utf-8"
         )
@@ -317,11 +305,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn('get("view") === "chart"', stock_detail_page)
-        self.assertIn("풀차트 분석", stock_detail_page)
-        self.assertIn("PublicStockFullChartView", stock_detail_page)
+        self.assertIn("StockDetailChartWorkspace", stock_detail_page)
+        self.assertIn("canonicalPath={code ? `/stocks/${code}` : \"/stocks\"}", stock_detail_page)
         for token in (
             "일봉 · 장 마감 기준",
-            "현재 비교 점수",
+            "선후행주 점수",
             "객관 지표",
             "공매도·대차 관측",
             "20일선 대비",
@@ -333,6 +321,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "workspaceMode",
         ):
             self.assertIn(token, full_chart)
+        self.assertNotIn("저장 RS", full_chart)
         self.assertIn("fetchAnomalySummary", stock_detail_page)
         for token in (
             "fetchRsLeadLagManifest",
@@ -351,7 +340,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, role_hook)
         for token in (
-            "저장 RS",
+            "선후행주 점수",
             "선후행주",
             "연결 선행 종목",
         ):
@@ -520,8 +509,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in (
             'label: "120일 평균가격"',
             'unit: "원"',
-            'value: "similarity"',
-            "inputScale: 100",
             "numericRuleDisplayValue",
             "numericRuleInternalValue",
             "기준값 (${metricDraftConfig.unit})",
@@ -533,6 +520,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, scanner_page)
 
+        self.assertNotIn('value: "similarity"', scanner_page)
+        self.assertNotIn('value: "rs_score"', scanner_page[scanner_page.index("const NUMERIC_FIELD_OPTIONS"):scanner_page.index("const NUMERIC_FIELD_CONFIG")])
         self.assertNotIn('label: "120일선 거리"', scanner_page)
 
     def test_public_web_simulation_route_and_nav_contract(self) -> None:
@@ -546,11 +535,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("MethodologyPage", app_content)
         self.assertNotIn('path="/manual"', app_content)
         self.assertNotIn("ManualPage", app_content)
-        self.assertIn('to: "/simulation"', layout_content)
-        self.assertIn('to: "/methodology"', layout_content)
-        self.assertIn('short: "Y"', layout_content)
-        self.assertIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
-        self.assertIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
+        self.assertNotIn('to: "/simulation"', layout_content)
+        self.assertNotIn('to: "/methodology"', layout_content)
+        self.assertNotIn('short: "Y"', layout_content)
+        self.assertNotIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
+        self.assertNotIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
         self.assertIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
         self.assertIn('to: "/anomaly"', layout_content)
         self.assertIn('short: "A"', layout_content)
@@ -590,6 +579,17 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn('aria-label={`빠른 탐색 ${isQuickExploreOpen ? "접기" : "펼치기"}`}', scanner_page)
         self.assertNotIn("scan-route-shortcuts", scanner_page)
         self.assertNotIn("시뮬레이션", scanner_page)
+
+        not_found_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NotFoundPage.tsx").read_text(encoding="utf-8")
+        static_404 = (PUBLIC_WEB / "public" / "404.html").read_text(encoding="utf-8")
+        sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
+        self.assertNotIn('to="/methodology"', not_found_page)
+        self.assertNotIn('href="/methodology"', static_404)
+        self.assertNotIn("https://kstockclock.com/methodology", sitemap)
+        self.assertNotIn("https://kstockclock.com/simulation", sitemap)
+        route_shell_generator = (PUBLIC_WEB / "scripts" / "generate-route-shells.mjs").read_text(encoding="utf-8")
+        self.assertIn("HIDDEN_COMPAT_ROUTES", route_shell_generator)
+        self.assertIn('"noindex,nofollow"', route_shell_generator)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")

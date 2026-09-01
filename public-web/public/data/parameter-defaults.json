@@ -1,14 +1,17 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "100f1939c404de8fde980ea2bcf9109fc687a6d5e5559757d7f4266d73528fa5",
+  "config_fingerprint": "949c4b5ee08bb487ab937a88be2c108f08cfa5fe695b8a7a2428f20819f0ef86",
   "mode": "research_default",
   "selection": {
-    "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",
-    "effective_profile_id": "weekly-validated-daily-selected-parameters-v3",
+    "requested_profile_id": "weekly-validated-daily-selected-parameters-v3:short:default",
+    "effective_profile_id": "0e35dde0a18a2e57445b0281b9f7f65d9d2212d1034e68dca514b8014db9c866",
+    "shortterm_profile_fingerprint": "788f0c2882a01034a2709d370fbd0a5debcb75f3ea53b37efb55ceb5ea30c427",
+    "evidence_fingerprint": null,
+    "weekly_search_date": "",
     "status": "checked_in_fallback_automatically_applied",
     "fallback_profile_id": "weekly-validated-daily-selected-parameters-v3",
-    "source": "config/premarket_parameter_policy.json"
+    "source": "automatic_premarket_runtime_profile"
   },
   "shortterm": {
     "score": {
@@ -36,7 +39,7 @@
           "WEAK_MIXED": -10,
           "EXTENDED": -20,
           "NONE": -15,
-          "MA_MIXED": -3
+          "MA_MIXED": -3.0
         },
         "ranges": {
           "slope20_cap": 0.2,
@@ -65,8 +68,8 @@
         "component_weights": {
           "atr": 25,
           "gap20": 25,
-          "gap60": 25,
-          "volume": 25
+          "gap60": 30,
+          "volume": 20
         },
         "ranges": {
           "atr_min": 0.0,
@@ -86,8 +89,8 @@
         }
       },
       "outer": {
-        "rs": 50.0,
-        "pattern": 35.0,
+        "rs": 45.0,
+        "pattern": 40.0,
         "quality": 15.0
       },
       "anomaly_max_penalty": 10.0
@@ -96,15 +99,15 @@
       "minimum_total_score": 55,
       "minimum_risk_reward": 1.5,
       "wait_now_tolerance_pct": 0.0,
-      "maximum_positions": 12,
-      "maximum_new_buys_per_day": 8,
-      "maximum_new_buys_per_cycle": 4
+      "maximum_positions": 4,
+      "maximum_new_buys_per_day": 1,
+      "maximum_new_buys_per_cycle": 1
     },
     "deployment": {
       "target_exposure_ratio": 0.15,
       "share_ratio": 0.35,
       "ramp_sessions": 60,
-      "daily_hard_buy_ratio": 0.0025,
+      "daily_hard_buy_ratio": 0.01,
       "rolling_20_buy_ratio": 0.04
     }
   },
