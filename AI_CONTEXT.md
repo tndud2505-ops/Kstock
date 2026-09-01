@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-08-31
+Last updated: 2026-09-01
 
 ## Purpose
 
@@ -53,6 +53,22 @@ Code and explicit user-approved decisions win when a document disagrees.
   remain unchanged. The `seed_50m` capital profile preserves the existing
   `seed_15m_fast` defensive six-position overlay; it does not extend that
   overlay to non-seed profiles.
+- Short-term entry execution is candidate-first and sequential. When the full
+  calculated quantity can be split without weakening either tranche's minimum
+  notional, the engine submits about half first, waits for exact full-fill
+  reconciliation tied to the current live account, order number, and quantity,
+  then rechecks the same candidate's live price and every
+  normal cash, risk, group, daily/rolling budget, and order-authority gate before
+  one optional second tranche in the same KST session. Any working BUY pauses
+  further candidate submits; a terminal reject or cancel lets the ranked loop
+  consider the next candidate. The ordinary one-buy-per-symbol limit remains
+  intact except for this exact stage-2 context, which is hard-capped at two
+  same-session BUYs. Each stage has a stable same-session idempotency identity,
+  so rejection or cancellation cannot resubmit that stage. If the second
+  preflight reduces quantity, that reduced completed quantity becomes the final
+  staged target. Stage 2 preserves
+  the original ATR/setup/stop/targets/trailing anchor. Preclose keeps its
+  existing single 50% scale; SELL, risk, and position-exit semantics are unchanged.
 - The default private Linux execution composition is
   `kiwoom_rest_live_general`. The one-symbol/one-share REST pilot and Windows
   OpenAPI Gateway are rollback/diagnostic lanes, not the normal provider story.

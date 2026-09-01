@@ -384,6 +384,20 @@ need post-market review evidence.
     `0/2/4` daily BUY opportunities while retaining one BUY per cycle. A newly
     strong session begins at three under the existing one-step daily increase
     guard and reaches four only on the next compatible strong session.
+  - Entry allocation is candidate-first and sequential. When both parts satisfy
+    the effective minimum order notional, stage 1 submits about half and stage 2
+    is eligible only after exact full-fill reconciliation tied to the current
+    live account, order number, and quantity in the same KST session.
+    Stage 2 rechecks the candidate and all live price, risk, cash, group,
+    daily/rolling budget, and authority gates. Any working BUY pauses further
+    candidate submits; a terminal reject/cancel permits the next ranked
+    candidate. The ordinary per-symbol daily cap remains one except for this
+    exact stage-2 context, which is capped at two buys. Each stage is sealed by
+    a stable same-session idempotency key after one attempt. A reduced stage-2
+    quantity becomes the completed final target rather than opening a third
+    order. Stage 2 preserves
+    the original ATR/setup/stop/target/trailing context; preclose retains its
+    existing single 50% scale. Staged entry is not yet proven alpha.
   - Short-term BUY, reconciled fill, position, and position-driven SELL rows
     retain `strategy_scope=shortterm`, so shared daily and rolling caps charge
     the short-term lane correctly. Legacy unscoped `rule_engine_buy` rows with

@@ -144,6 +144,26 @@ caps instead of treating the lane as unused. Position-driven SELL rows retain
 the same scope for next-session recycling, but SELL decisions and exit
 semantics are unchanged.
 
+Candidate entry is sequential rather than a simultaneous order ladder. If the
+calculated target quantity can be split while both parts remain at or above the
+effective minimum order notional, stage 1 submits roughly half. A working BUY
+pauses all further candidate submissions. Only after exact full-fill
+reconciliation tied to the current live account, order number, and quantity may
+the same candidate receive one stage-2 evaluation in the
+same KST session; live price, entry range, target proximity, cash, risk, group,
+daily/rolling budget, and order authority are all recomputed. A terminal reject
+or cancel leaves no reservation and the ranked loop may try the next candidate.
+The ordinary one-BUY-per-symbol rule is relaxed only for the verified stage-2
+context and remains hard-capped at two same-session BUYs. If either tranche
+would fall below the minimum order notional, the engine keeps the original
+single-order plan instead of weakening that minimum. Each stage uses one stable
+same-session idempotency identity and cannot be retried after a terminal reject
+or cancel. If the new preflight reduces stage-2 quantity, that exact completed
+quantity seals the final staged target; no third order fills the old remainder.
+Stage 2 preserves the stage-1 ATR, setup, stop, targets, and trailing
+anchor. The existing preclose entry remains one 50% scaled order and is not
+split again.
+
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
 The Linux scheduler now seals the exact current-session `profile_fingerprint`
@@ -700,15 +720,16 @@ Risk preflight can block new buys for:
 Normal BUY loop:
 
 1. Engine must be active
-2. No existing position in the symbol
-3. No pending BUY in the symbol
-4. Symbol day-buy limit not exceeded
+2. No working BUY exists anywhere in the candidate submit lane
+3. No existing position in the symbol, except one verified same-session stage-2 entry
+4. Symbol day-buy limit not exceeded; only that stage-2 context may use the second slot
 5. Current price must be inside `entry_min ~ entry_max`
    - unless preclose pullback exception is active
 6. Price must not already be too close to `target_1`
 7. Risk preflight must pass
 8. Order size is computed
 9. `BrokerClient.place_buy()` is called
+10. After one accepted, pending, or filled result, the ranked candidate scan stops for that cycle
 
 ### Order Size Calculation
 
@@ -732,6 +753,13 @@ Inputs that can reduce size:
 - capital profile
 - regime daily cash cap and remaining shared BUY budget
 - regime target exposure / target position count
+
+If a two-part entry is valid, stage 1 is approximately 50% of this fully
+calculated quantity. Stage 2 is never a blind remainder order: it is capped by
+the saved target remainder and a newly calculated order plan. The count limit
+is therefore a safety ceiling, while candidate rank and KRW/risk capacity own
+normal allocation. This is an execution-risk distribution rule, not proven
+alpha and not a promise that both tranches will trade.
 
 ### Fixed Strategy Planning Capital
 
@@ -775,6 +803,8 @@ and overrides these target/cap amounts.
   long-term strategy scopes.
 - Working BUY orders reserve notional. Final rejection or cancellation releases
   only the unfilled portion.
+- A working BUY also blocks another candidate submission until reconciliation,
+  so the same cash cannot fund simultaneous candidate orders.
 - Same-day SELL does not replenish consumed BUY budget.
 - `700,000` is only the fixed-fallback good-regime soft target, not the active
   continuous profile's minimum. Do not weaken score, RR, CTX, price, loss, or

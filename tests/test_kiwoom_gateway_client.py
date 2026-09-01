@@ -237,6 +237,28 @@ class KiwoomGatewayClientTests(unittest.TestCase):
         self.assertEqual(transport.requests[-1]["gateway_session_id"], "gateway-session-1")
         self.assertTrue(transport.requests[-1]["idempotency_key"])
 
+    def test_gateway_client_uses_explicit_request_name_as_order_idempotency_key(self) -> None:
+        transport = FakeTransport(
+            [
+                {"ok": True, "connected": True, "session_id": "gateway-session-1"},
+                {"ok": False, "status": "NOT_IMPLEMENTED", "accepted": False, "submitted": False},
+            ]
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        client.submit_stock_order(
+            account_no="0000009999",
+            code="005930",
+            side="buy",
+            qty=1,
+            rqname="sequential-buy-20260828-005930-stage-1",
+        )
+
+        self.assertEqual(
+            transport.requests[-1]["idempotency_key"],
+            "sequential-buy-20260828-005930-stage-1",
+        )
+
     def test_gateway_client_get_current_price_surfaces_gateway_request_errors(self) -> None:
         transport = FakeTransport({"ok": False, "error": "gateway_request_queue_full"})
         client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)

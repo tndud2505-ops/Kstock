@@ -130,7 +130,17 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
 
             self.assertTrue(regular["ok"])
             self.assertTrue(preclose["ok"])
-            self.assertLess(preclose["qty"], regular["qty"])
+            self.assertEqual(
+                preclose["qty"],
+                max(
+                    1,
+                    int(
+                        preclose["order_plan"]["preclose_original_qty"]
+                        * preclose_service.config.preclose_entry_position_scale
+                    ),
+                ),
+            )
+            self.assertNotIn("entry_staging_policy", preclose["order_plan"])
             self.assertTrue(preclose.get("preclose_entry"))
             journal_row = preclose_service.order_store.list_recent(1)[0]
             self.assertEqual(journal_row["strategy_scope"], "shortterm")
