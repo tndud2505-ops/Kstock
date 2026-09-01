@@ -8,6 +8,7 @@ import { fetchLongTermBoard } from "../../api/longtermApi";
 import { fetchLongTermEngineState, runLongTermCloseCycle, runLongTermNextSessionOrders, startLongTermEngine, stopLongTermEngine } from "../../api/longtermApi";
 import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
 import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
+import { ResizableTable } from "@shared/components/ResizableTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
 import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
 import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
@@ -3600,7 +3601,7 @@ export function AutoTradePage() {
                   }
                 />
                 <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
-                  <table className="data-table autotrade-engine-table" aria-label="운용 준비 상태">
+                  <ResizableTable className="data-table autotrade-engine-table" aria-label="운용 준비 상태">
                     <thead>
                       <tr>
                         <th>항목</th>
@@ -3630,7 +3631,7 @@ export function AutoTradePage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </ResizableTable>
                 </div>
               </section>
 
@@ -3647,7 +3648,7 @@ export function AutoTradePage() {
                     }
                   />
                   <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
-                    <table className="data-table autotrade-engine-table autotrade-engine-table-actions">
+                    <ResizableTable className="data-table autotrade-engine-table autotrade-engine-table-actions">
                       <thead>
                         <tr>
                           <th>작업</th>
@@ -3681,7 +3682,7 @@ export function AutoTradePage() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </ResizableTable>
                   </div>
                 </section>
               ) : null}
@@ -3702,7 +3703,7 @@ export function AutoTradePage() {
                 />
 
                 <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
-                  <table className="data-table autotrade-engine-table autotrade-engine-detail-table">
+                  <ResizableTable className="data-table autotrade-engine-table autotrade-engine-detail-table">
                     <thead>
                       <tr>
                         <th>항목</th>
@@ -3725,7 +3726,7 @@ export function AutoTradePage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </ResizableTable>
                 </div>
 
                 {showDetailSafetyPanel ? (

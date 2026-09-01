@@ -269,6 +269,10 @@ export type RsLeadLagFollowerView = {
   code: string;
   name: string;
   followerScore: number | null;
+  adjustedReturn20d: number | null;
+  adjustedReturn60d: number | null;
+  volumeRatio5d20d: number | null;
+  industryRank20d: number | null;
   status: RsLeadLagPairStatus;
   primaryPair: RsLeadLagPairView | null;
   alternativePairs: RsLeadLagPairView[];
@@ -302,7 +306,7 @@ export function buildRsLeadLagIndustryView(
   const excludedLeaderCodes = selectedLeaderCode
     ? new Set([selectedLeaderCode])
     : new Set(detail.leaders.filter((leader) => leader.is_valid).map((leader) => leader.code));
-  const followers = [...followersByCode.values()]
+  const followerRows = [...followersByCode.values()]
     .filter((follower) => !excludedLeaderCodes.has(follower.code))
     .map((follower) => {
       const relatedPairs = detail.pairs
@@ -322,6 +326,9 @@ export function buildRsLeadLagIndustryView(
       return {
         code: follower.code,
         name: follower.name,
+        adjustedReturn20d: finite(follower.adjusted_return_20d),
+        adjustedReturn60d: finite(follower.adjusted_return_60d),
+        volumeRatio5d20d: finite(follower.volume_ratio_5_20),
         primaryPair,
         alternativePairs,
         followerScore: primaryPair?.displayScores.followerScore
@@ -330,6 +337,18 @@ export function buildRsLeadLagIndustryView(
           ?? (selectedLeaderCode ? "relationship_unconfirmed" : follower.status ?? "relationship_unconfirmed"),
       };
     });
+
+  const rankableFollowers = followerRows
+    .filter((follower) => follower.adjustedReturn20d !== null)
+    .sort((left, right) => (
+      (right.adjustedReturn20d ?? -Infinity) - (left.adjustedReturn20d ?? -Infinity)
+      || left.code.localeCompare(right.code)
+    ));
+  const rankByCode = new Map(rankableFollowers.map((follower, index) => [follower.code, index + 1]));
+  const followers = followerRows.map((follower) => ({
+    ...follower,
+    industryRank20d: rankByCode.get(follower.code) ?? null,
+  }));
 
   return { leaders, followers };
 }

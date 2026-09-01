@@ -19,8 +19,9 @@
 }
 
 .stock-full-chart-header {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(15rem, 1fr) auto minmax(10rem, auto) auto;
+  grid-template-columns: minmax(15rem, 1fr) minmax(10rem, auto) auto;
   align-items: center;
   min-height: 4.4rem;
   padding: 0.6rem 1rem;
@@ -40,6 +41,8 @@
 .stock-full-chart-identity { gap: 0.7rem; }
 .stock-full-chart-identity > div,
 .stock-full-chart-session { display: flex; flex-direction: column; align-items: flex-start; gap: 0.12rem; }
+.stock-full-chart-title-copy { min-width: 0; }
+.stock-full-chart-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; min-width: 0; }
 .stock-full-chart-identity strong,
 .stock-full-chart-quote strong { overflow: hidden; font-size: 1rem; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .stock-full-chart-identity span,
@@ -47,7 +50,7 @@
 .stock-full-chart-mark { display: grid; flex: 0 0 2rem; place-items: center; width: 2rem; height: 2rem; border-radius: 7px; background: var(--text); color: #fff !important; font-size: 0.82rem !important; font-weight: 900 !important; }
 .stock-full-chart-exit { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2.3rem; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; font-weight: 800; cursor: pointer; }
 .stock-full-chart-exit:hover { border-color: var(--line-strong); background: var(--surface-soft); }
-.stock-full-chart-quote { justify-content: center; gap: 0.65rem; font-variant-numeric: tabular-nums; }
+.stock-full-chart-quote { justify-content: flex-start; gap: 0.45rem; font-variant-numeric: tabular-nums; }
 .stock-full-chart-quote strong { font-size: 1.18rem; }
 .stock-full-chart-quote span { font-size: 0.82rem; font-weight: 850; }
 .stock-full-chart-quote .is-positive { color: #c43e4f; }
@@ -103,9 +106,9 @@
 
 @media (max-width: 900px) {
   .stock-full-chart-view { overflow-y: auto; }
-  .stock-full-chart-header { position: sticky; top: 0; z-index: 2; grid-template-columns: minmax(0, 1fr) auto auto; min-height: 4rem; }
+  .stock-full-chart-header { position: sticky; top: 0; z-index: 2; grid-template-columns: minmax(0, 1fr) auto; min-height: 4rem; }
   .stock-full-chart-session { display: none; }
-  .stock-full-chart-quote { justify-content: flex-end; }
+  .stock-full-chart-quote { justify-content: flex-start; }
   .stock-full-chart-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(28rem, 62dvh) auto; overflow: visible; }
   .stock-full-chart-canvas { border-right: 0; border-bottom: 1px solid var(--line); }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar { flex-direction: row; align-items: center; }
@@ -120,9 +123,10 @@
   .stock-full-chart-exit { padding-inline: 0.55rem; }
   .stock-full-chart-identity { gap: 0.5rem; }
   .stock-full-chart-identity strong { max-width: 8.5rem; font-size: 0.9rem; }
-  .stock-full-chart-quote { display: grid; justify-items: end; gap: 0.05rem; }
+  .stock-full-chart-title-row { gap: 0.15rem 0.4rem; }
+  .stock-full-chart-quote { display: inline-flex; gap: 0.35rem; }
   .stock-full-chart-quote strong { font-size: 0.96rem; }
-  .stock-full-chart-actions { position: absolute; right: 0.6rem; bottom: -2.8rem; }
+  .stock-full-chart-actions { position: static; grid-column: 1 / -1; justify-content: flex-start; padding-top: 0.2rem; }
   .stock-full-chart-layout { grid-template-rows: minmax(22rem, 58dvh) auto; }
   .stock-full-chart-canvas .stock-price-chart-workspace { gap: 0.45rem; padding: 0.55rem; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls { align-items: stretch; }

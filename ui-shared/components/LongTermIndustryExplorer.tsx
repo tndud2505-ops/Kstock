@@ -11,6 +11,7 @@ import {
 import { buildWeightedHorizonXPositions } from "../utils/industryReturnSpacing";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
+import { ResizableTable } from "./ResizableTable";
 
 export type IndustryHelperRow = {
   groupKey: string;
@@ -909,7 +910,7 @@ export function LongTermIndustryExplorer({
         <div className="industry-helper-grid industry-selection-grid">
           {rows.length ? (
             <div className="table-shell industry-selection-shell">
-              <table className="data-table industry-selection-table">
+              <ResizableTable className="data-table industry-selection-table">
                 <thead>
                   <tr>
                     <th>산업군</th>
@@ -962,7 +963,7 @@ export function LongTermIndustryExplorer({
                     );
                   })}
                 </tbody>
-              </table>
+              </ResizableTable>
               <div className="industry-helper-list">{renderMobileRows()}</div>
               {industryPages.length > 1 ? (
                 <div className="industry-list-page-footer longterm-stock-page-footer" role="navigation" aria-label="산업군 목록 목차">

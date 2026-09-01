@@ -1,6 +1,7 @@
 import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
 import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
+import { ResizableTable } from "@shared/components/ResizableTable";
 import { EmptyState } from "../../components/common/EmptyState";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import type {
@@ -370,7 +371,7 @@ export function LongTermEnginePanel({
           </WorkspaceMetaPanel>
         ) : allocationRows.length ? (
           <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-longterm-table-shell">
-            <table className="data-table autotrade-longterm-table" aria-label="장기 리밸런싱 대상">
+            <ResizableTable className="data-table autotrade-longterm-table" aria-label="장기 리밸런싱 대상">
               <thead>
                 <tr>
                   <th>산업군</th>
@@ -418,7 +419,7 @@ export function LongTermEnginePanel({
                   );
                 })}
               </tbody>
-            </table>
+            </ResizableTable>
           </div>
         ) : (
           <div className="autotrade-longterm-empty-shell">
@@ -444,7 +445,7 @@ export function LongTermEnginePanel({
 
         {deltaRows.length ? (
           <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-longterm-table-shell">
-            <table className="data-table autotrade-longterm-table autotrade-longterm-table-compact" aria-label="장기 검토 변화">
+            <ResizableTable className="data-table autotrade-longterm-table autotrade-longterm-table-compact" aria-label="장기 검토 변화">
               <thead>
                 <tr>
                   <th>변화</th>
@@ -481,7 +482,7 @@ export function LongTermEnginePanel({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResizableTable>
           </div>
         ) : (
           <div className="autotrade-longterm-empty-shell">

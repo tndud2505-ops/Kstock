@@ -413,6 +413,9 @@ def _verify_central_anomaly_route_propagation(
         )
     anomaly_meta_locator = page.locator(".anomaly-toolbar-meta").first
     anomaly_meta_locator.wait_for(state="visible")
+    anomaly_table = page.locator(".anomaly-hub-table").first
+    if anomaly_table.count() == 0 or anomaly_table.locator(".table-column-resizer").count() < 6:
+        raise RuntimeError("short-sale table does not expose per-column resize handles")
     observed_penalties = page.locator(
         ".anomaly-hub-table tbody td.is-emphasis:not(.is-unavailable)"
     )
@@ -559,6 +562,10 @@ def _verify_rs_lead_lag_surface(
     expected_follower_headers = (
         "후행 후보",
         "후행 점수",
+        "20일 업종조정 수익률",
+        "60일 업종조정 수익률",
+        "상대거래량",
+        "업종 내 순위",
         "최대 상관 시차",
         "후행 관계 점수",
         "관계 상태",
@@ -574,6 +581,8 @@ def _verify_rs_lead_lag_surface(
         missing_headers = [label for label in expected_industry_headers if label not in header_text]
         if missing_headers:
             raise RuntimeError(f"RS industry table headers are missing: {missing_headers}")
+        if table.locator(".table-column-resizer").count() < len(expected_industry_headers):
+            raise RuntimeError("RS industry table does not expose a resize handle for every column")
         industry_buttons = table.locator('tbody .rs-lead-lag-industry-choice[aria-pressed]')
         industry_button_count = industry_buttons.count()
         if industry_button_count == 0:
@@ -598,6 +607,8 @@ def _verify_rs_lead_lag_surface(
         ]
         if missing_leader_headers:
             raise RuntimeError(f"RS leader selector headers are missing: {missing_leader_headers}")
+        if leader_table.locator(".table-column-resizer").count() < len(expected_leader_headers):
+            raise RuntimeError("RS leader table does not expose a resize handle for every column")
         leader_buttons = leader_table.locator('tbody .rs-lead-lag-leader-choice[aria-pressed]')
         leader_button_count = leader_buttons.count()
         if leader_button_count == 0:
@@ -640,6 +651,8 @@ def _verify_rs_lead_lag_surface(
         ]
         if missing_follower_headers:
             raise RuntimeError(f"RS follower table headers are missing: {missing_follower_headers}")
+        if follower_table.locator(".table-column-resizer").count() < len(expected_follower_headers):
+            raise RuntimeError("RS follower table does not expose a resize handle for every column")
         first_follower_header = follower_table.locator("thead th").first.inner_text().strip()
         if first_follower_header != "후행 후보":
             raise RuntimeError("RS follower stock name is not the first table column")
@@ -767,6 +780,8 @@ def _verify_rs_lead_lag_surface(
             )
         if "매수·매도 추천이 아닙니다" not in evidence_text:
             raise RuntimeError("stock detail lead-lag evidence is missing its interpretation limit")
+        if page.locator(".stock-full-chart-title-row .stock-full-chart-quote").count() != 1:
+            raise RuntimeError("stock detail price is not adjacent to the stock title")
 
         role_chart_url = urljoin(
             base_url.rstrip("/") + "/",

@@ -18,6 +18,7 @@ import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
 import { PublicControlShell } from "./PublicControlShell";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { ResizableTable } from "./ResizableTable";
 
 type RsDisplayRow = RsFollowerEntry & {
   groupLabel: string;
@@ -518,7 +519,7 @@ export function RsLeaderboardWorkspace({
               <span>업종 리더와 최고 추종 종목</span>
             </div>
             <div className="rs-table-shell rs-table-shell-top">
-              <table className="rs-table">
+              <ResizableTable className="rs-table">
                 <thead>
                   <tr>
                     <th><RsTableSortButton label="업종" active={groupSortKey === "industry"} direction={groupSortDirection} onClick={() => handleGroupSort("industry")} /></th>
@@ -593,7 +594,7 @@ export function RsLeaderboardWorkspace({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ResizableTable>
             </div>
             <div className="rs-mobile-list rs-mobile-group-list" role="list" aria-label="업종별 RS 요약">
               {filteredGroups.map((item) => (
@@ -653,7 +654,7 @@ export function RsLeaderboardWorkspace({
                   <span>{selectedGroup.groupLabel}</span>
                 </div>
                 <div className="rs-table-shell rs-table-shell-bottom">
-                  <table className="rs-table rs-member-table">
+                  <ResizableTable className="rs-table rs-member-table">
                     <thead>
                       <tr>
                         <th>순위</th>
@@ -685,7 +686,7 @@ export function RsLeaderboardWorkspace({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </ResizableTable>
                 </div>
                 {!publicControls ? <div className="rs-mobile-list rs-mobile-member-list" role="list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
                   {selectedMembers.map((item, index) => (

@@ -1102,6 +1102,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'className="stock-full-chart-view"',
             "stock-full-chart-header",
+            "stock-full-chart-title-row",
+            "stock-full-chart-quote",
             "stock-full-chart-rail",
             "stock-full-chart-disclosure-list",
             "최근 공시",
@@ -1155,6 +1157,28 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("overflow-wrap: anywhere", global_css)
         self.assertIn("import.meta.env.DEV ? detectLocalPreviewApiBase() : \"\"", public_api_client)
         self.assertIn("SHOULD_USE_STATIC_FIRST", public_api_client)
+
+    def test_shared_tables_have_session_scoped_column_resize_contract(self) -> None:
+        resizable_table = (UI_SHARED / "components" / "ResizableTable.tsx").read_text(encoding="utf-8")
+        rs_workspace = (UI_SHARED / "components" / "RsLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
+        rs_css = (UI_SHARED / "styles" / "rs-lead-lag.css").read_text(encoding="utf-8")
+
+        for token in (
+            "data-resizable-table",
+            "data-resizable-columns",
+            "table-column-resizer",
+            "pointerdown",
+            "ArrowLeft",
+            "ArrowRight",
+            "MIN_COLUMN_WIDTH",
+        ):
+            self.assertIn(token, resizable_table)
+        for component in (rs_workspace, anomaly_workspace, scanner_table):
+            self.assertIn("ResizableTable", component)
+        for token in (".table-column-resizer", "cursor: col-resize", "touch-action: none"):
+            self.assertIn(token, rs_css)
 
     def test_public_stock_detail_keeps_event_evidence_operator_only(self) -> None:
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")

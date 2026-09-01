@@ -25,6 +25,7 @@ export type RsLeadLagTermKey =
   | "return20Rank"
   | "return60Rank"
   | "relativeVolume"
+  | "industryRank"
   | "relationshipCoverage"
   | "lagCorrelation"
   | "reverseLagCorrelation"
@@ -136,6 +137,10 @@ export const RS_LEAD_LAG_TERMS: Record<RsLeadLagTermKey, { label: string; detail
   relativeVolume: {
     label: "상대거래량",
     detail: "최근 5거래일 평균 거래량을 최근 20거래일 평균으로 나눈 비율입니다. 1.2배는 최근 거래량이 20일 평균보다 20% 많다는 뜻입니다.",
+  },
+  industryRank: {
+    label: "업종 내 순위",
+    detail: "분석 가능한 같은 업종 종목을 20일 업종조정 수익률이 높은 순서로 정렬한 현재 순위입니다. 동률이면 종목 코드 순서를 사용합니다.",
   },
   relationshipCoverage: {
     label: "후행 확인 비율",

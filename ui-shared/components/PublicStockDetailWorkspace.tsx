@@ -8,6 +8,7 @@ import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSign
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { ResizableTable } from "./ResizableTable";
 import { StatusBadge } from "./StatusBadge";
 import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
@@ -551,7 +552,7 @@ export function PublicStockDetailWorkspace({
                   <a href="https://dart.fss.or.kr/dsab007/main.do" target="_blank" rel="noreferrer">DART 공시검색</a>
                 </div>
                 <div className="stock-detail-disclosures-table-shell">
-                  <table className="stock-detail-disclosures-table" aria-labelledby="stock-detail-disclosures-title">
+                  <ResizableTable className="stock-detail-disclosures-table" aria-labelledby="stock-detail-disclosures-title">
                     <thead>
                       <tr>
                         <th scope="col">접수일</th>
@@ -576,7 +577,7 @@ export function PublicStockDetailWorkspace({
                         );
                       })}
                     </tbody>
-                  </table>
+                  </ResizableTable>
                 </div>
                 <p className="stock-detail-disclosures-boundary">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
               </section>

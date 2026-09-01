@@ -5,6 +5,7 @@ import type {
 } from "../types/publicAnomaly";
 import { PublicControlShell } from "./PublicControlShell";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { ResizableTable } from "./ResizableTable";
 import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -802,7 +803,7 @@ export function PublicAnomalyWorkspace({
       ) : (
         <>
           <div className="anomaly-hub-table-shell" tabIndex={0} role="region" aria-label="공매도·대차 전 종목">
-            <table className="anomaly-hub-table">
+            <ResizableTable className="anomaly-hub-table">
               <thead>
                 <tr className="anomaly-table-group-head">
                   <th scope="col" rowSpan={2} className="is-rank">순위</th>
@@ -879,7 +880,7 @@ export function PublicAnomalyWorkspace({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResizableTable>
           </div>
           <div className="anomaly-mobile-list" role="list" aria-label="공매도·대차 모바일 종목 목록">
             {visibleRows.map(({ row, penalty }, index) => (

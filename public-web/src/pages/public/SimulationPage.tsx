@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { EmptyState } from "@shared/components/EmptyState";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { ResizableTable } from "@shared/components/ResizableTable";
 import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScoreWeights } from "@shared/types/publicSignals";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type {
@@ -333,7 +334,7 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
         </label>
       </div>
       <div className="simulation-v2-table-wrap">
-      <table className="simulation-v2-table">
+        <ResizableTable className="simulation-v2-table">
         <thead>
           <tr>
             <th className="col-symbol">종목</th>
@@ -386,8 +387,8 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
             );
           })}
         </tbody>
-      </table>
-    </div>
+        </ResizableTable>
+      </div>
     </>
   );
 }

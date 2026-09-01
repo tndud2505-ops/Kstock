@@ -652,7 +652,8 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         )
         common_settings = (UI_SHARED / "components" / "PublicParameterSettings.tsx").read_text(encoding="utf-8")
 
-        self.assertIn("<table", workspace)
+        self.assertIn("<ResizableTable", workspace)
+        self.assertIn('from "./ResizableTable"', workspace)
         self.assertIn("workspace-context-stamp", public_css)
         self.assertIn("workspace-context-stamp", local_css)
         self.assertNotIn("anomaly-hub-meta-rail", public_css)

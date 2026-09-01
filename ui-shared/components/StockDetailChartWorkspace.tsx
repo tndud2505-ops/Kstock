@@ -78,7 +78,9 @@ function scoreTone(value: number | null) {
 }
 
 function completeCandles(chart: PublicStockChart | null | undefined) {
-  return (chart?.candles || []).filter((candle) => numberValue(candle.close) !== null);
+  return (chart?.candles || [])
+    .filter((candle) => numberValue(candle.close) !== null)
+    .sort((left, right) => String(left.date || "").localeCompare(String(right.date || "")));
 }
 
 function closeMovePct(candles: PublicStockCandle[]) {
@@ -123,8 +125,13 @@ function RailRows({
 }
 
 function officialDisclosureUrl(value: unknown) {
-  if (typeof value !== "string" || !value.startsWith("https://dart.fss.or.kr")) return null;
-  return value;
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "dart.fss.or.kr" ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function disclosureDate(value: string | null | undefined) {
@@ -169,7 +176,13 @@ export function StockDetailChartWorkspace({
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
-  const disclosureRows = disclosures.slice(0, 8);
+  const disclosureRows = [...disclosures]
+    .filter((item) => item && item.title)
+    .sort((left, right) => (
+      String(right.received_at || "").localeCompare(String(left.received_at || ""))
+      || String(right.receipt_no || "").localeCompare(String(left.receipt_no || ""))
+    ))
+    .slice(0, 8);
   const industryKey = (detail as (PublicStockDetail & { rs_industry_key?: string | null }) | null)?.rs_industry_key
     || rsRoleSummary?.industryKey
     || null;
@@ -331,18 +344,20 @@ export function StockDetailChartWorkspace({
             목록
           </button>
           <span className="stock-full-chart-mark" aria-hidden="true">K</span>
-          <div>
-            <strong>{detail?.name || chart?.name || code}</strong>
-            <span>{detail?.code || chart?.code || code}</span>
+          <div className="stock-full-chart-title-copy">
+            <div className="stock-full-chart-title-row">
+              <strong>{detail?.name || chart?.name || code}</strong>
+              <span>{detail?.code || chart?.code || code}</span>
+              <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
+                <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
+                {movePct !== null ? (
+                  <span className={movePct >= 0 ? "is-positive" : "is-negative"}>
+                    {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
+                  </span>
+                ) : null}
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
-          <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
-          {movePct !== null ? (
-            <span className={movePct >= 0 ? "is-positive" : "is-negative"}>
-              {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
-            </span>
-          ) : null}
         </div>
         <div className="stock-full-chart-session">
           <strong>일봉 · 장 마감 기준</strong>

@@ -1,4 +1,62 @@
 /* RS lead/lag analysis keeps the ranking table as the primary surface. */
+.is-column-resizable {
+  --table-resizer-width: 0.56rem;
+}
+
+.is-column-resizable > colgroup[data-resizable-columns] col {
+  min-width: 0;
+}
+
+.is-column-resizable th.is-resizable-column {
+  position: sticky;
+  overflow: visible;
+}
+
+.table-column-resizer {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--table-resizer-width);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid transparent;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.table-column-resizer::after {
+  position: absolute;
+  top: 22%;
+  right: 0.18rem;
+  bottom: 22%;
+  width: 1px;
+  background: var(--line-strong);
+  content: "";
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.is-resizable-column:hover .table-column-resizer::after,
+.is-resizable-column:focus-within .table-column-resizer::after,
+.table-column-resizer:focus-visible::after {
+  opacity: 0.85;
+}
+
+.table-column-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.is-column-resizing,
+.is-column-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 .rs-lead-lag-workspace {
   min-width: 0;
 }
@@ -185,7 +243,7 @@
 }
 
 .rs-lead-lag-table {
-  min-width: 46rem;
+  min-width: 68rem;
 }
 
 .rs-lead-lag-leader-table {
@@ -193,7 +251,7 @@
 }
 
 .rs-lead-lag-follower-table {
-  min-width: 72rem;
+  min-width: 94rem;
 }
 
 .rs-lead-lag-table th,
@@ -332,6 +390,33 @@
   background: var(--surface);
 }
 
+.rs-lead-lag-table th:first-child,
+.rs-lead-lag-table td:first-child {
+  min-width: 11rem;
+}
+
+.rs-lead-lag-table th:nth-child(8),
+.rs-lead-lag-table td:nth-child(8) {
+  min-width: 17rem;
+}
+
+.rs-lead-lag-industry-leaders {
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rs-lead-lag-follower-table th:first-child,
+.rs-lead-lag-follower-table td:first-child {
+  min-width: 13rem;
+}
+
+.rs-lead-lag-follower-table th:last-child,
+.rs-lead-lag-follower-table td:last-child {
+  min-width: 22rem;
+}
+
 .rs-lead-lag-follower-table a,
 .rs-lead-lag-mobile-follower a {
   color: var(--text);
@@ -466,6 +551,10 @@
 
   .rs-lead-lag-table-shell,
   .rs-lead-lag-leader-table-shell {
+    display: none;
+  }
+
+  .table-column-resizer {
     display: none;
   }
 

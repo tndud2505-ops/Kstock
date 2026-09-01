@@ -15448,6 +15448,123 @@ a.anomaly-hub-stock-link:hover strong {
   display: none;
 }
 
+/* Keep the operator anomaly screen aligned with the public mobile pattern. */
+@media (max-width: 720px) {
+  .anomaly-hub-table-shell {
+    display: none;
+  }
+
+  .anomaly-mobile-list {
+    display: grid;
+    gap: 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .anomaly-mobile-row {
+    display: grid;
+    gap: 0.72rem;
+    min-width: 0;
+    padding: 0.85rem 0.1rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .anomaly-mobile-row:last-child {
+    border-bottom: 0;
+  }
+
+  .anomaly-mobile-row-head {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .anomaly-mobile-rank {
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .anomaly-mobile-data-status,
+  .anomaly-mobile-penalty {
+    max-width: 7.5rem;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 750;
+    line-height: 1.35;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .anomaly-mobile-penalty {
+    color: var(--text);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 850;
+  }
+
+  .anomaly-mobile-observation-grid,
+  .anomaly-mobile-risk-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+  }
+
+  .anomaly-mobile-observation-grid {
+    border-top: 1px solid var(--line);
+  }
+
+  .anomaly-mobile-observation-grid > div,
+  .anomaly-mobile-risk-summary > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.12rem 0.45rem;
+    min-width: 0;
+    padding: 0.52rem 0.55rem;
+    border-bottom: 1px solid rgba(124, 141, 166, 0.14);
+  }
+
+  .anomaly-mobile-observation-grid > div:nth-child(even),
+  .anomaly-mobile-risk-summary > div:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+
+  .anomaly-mobile-observation-grid dt,
+  .anomaly-mobile-observation-grid dd,
+  .anomaly-mobile-observation-grid small,
+  .anomaly-mobile-risk-summary dt,
+  .anomaly-mobile-risk-summary dd {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .anomaly-mobile-observation-grid dt,
+  .anomaly-mobile-observation-grid small,
+  .anomaly-mobile-risk-summary dt {
+    color: var(--muted);
+    font-size: 0.66rem;
+    line-height: 1.35;
+  }
+
+  .anomaly-mobile-observation-grid dd,
+  .anomaly-mobile-risk-summary dd {
+    color: var(--text);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 850;
+    text-align: right;
+  }
+
+  .anomaly-mobile-observation-grid small {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+}
+
 .longterm-stock-mobile-toolbar,
 .anomaly-mobile-row,
 .anomaly-collection-status {

@@ -4,6 +4,7 @@ import type { PublicSignalRow } from "../types/publicSignals";
 import { formatNumber } from "../utils/formatters";
 import { ScoreBar } from "./ScoreBar";
 import { StatusBadge } from "./StatusBadge";
+import { ResizableTable } from "./ResizableTable";
 
 type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">;
 
@@ -192,7 +193,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
           );
         })}
       </div> : null}
-      <table className={tableClassName} style={tableStyle}>
+      <ResizableTable className={tableClassName} style={tableStyle}>
         <thead>
           <tr>
             {showCodeColumn ? <th>{labels.code}</th> : null}
@@ -248,7 +249,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
             );
           })}
         </tbody>
-      </table>
+      </ResizableTable>
     </div>
   );
 }
