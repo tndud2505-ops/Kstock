@@ -1,0 +1,232 @@
+const MODEL_VERSION = "industry_lead_lag_v1";
+const BONUS_FOLLOWER_STATUSES = new Set(["waiting", "reaction_start"]);
+
+function finite(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+export function clampRsLeadLagScore(value) {
+  const numeric = finite(value);
+  return numeric === null ? 0 : Math.min(100, Math.max(0, numeric));
+}
+
+function rounded(value, digits = 2) {
+  const unit = 10 ** digits;
+  return Math.round(value * unit) / unit;
+}
+
+function weightedScore(entries) {
+  const observed = entries.filter(([score, weight]) => finite(score) !== null && finite(weight) !== null && weight >= 0);
+  const totalWeight = observed.reduce((sum, [, weight]) => sum + weight, 0);
+  if (totalWeight <= 0) return 0;
+  return rounded(observed.reduce(
+    (sum, [score, weight]) => sum + clampRsLeadLagScore(score) * weight / totalWeight,
+    0,
+  ));
+}
+
+export function computeRsLeaderScore(leader, settings) {
+  if (!leader?.components) {
+    return {
+      currentStrengthScore: finite(leader?.current_strength_score),
+      historicalLeadScore: finite(leader?.historical_lead_score),
+      leaderScore: finite(leader?.leader_score),
+    };
+  }
+  const components = leader.components;
+  const currentStrengthScore = weightedScore([
+    [components.return_20d_rank_score, settings.currentStrengthWeights.return20Rank],
+    [components.return_60d_rank_score, settings.currentStrengthWeights.return60Rank],
+    [components.volume_confirmation_score, settings.currentStrengthWeights.volumeConfirmation],
+  ]);
+  const historicalLeadScore = weightedScore([
+    [components.relationship_coverage_score, settings.historicalLeadWeights.relationshipCoverage],
+    [components.lag_correlation_score, settings.historicalLeadWeights.lagCorrelation],
+    [components.direction_asymmetry_score, settings.historicalLeadWeights.directionAsymmetry],
+    [components.mean_car_3d_score, settings.historicalLeadWeights.meanCar3d],
+    [components.stability_score, settings.historicalLeadWeights.stability],
+  ]);
+  const leaderScore = weightedScore([
+    [currentStrengthScore, settings.leaderMixWeights.currentStrength],
+    [historicalLeadScore, settings.leaderMixWeights.historicalLead],
+  ]);
+  return { currentStrengthScore, historicalLeadScore, leaderScore };
+}
+
+export function computeRsFollowerScore(pair, settings) {
+  if (!pair?.components) {
+    return {
+      historicalRelationScore: finite(pair?.historical_relation_score),
+      currentResponseScore: finite(pair?.current_response_score),
+      followerScore: finite(pair?.follower_score),
+    };
+  }
+  const components = pair.components;
+  const historicalRelationScore = weightedScore([
+    [components.lag_correlation_score, settings.historicalRelationWeights.lagCorrelation],
+    [components.direction_asymmetry_score, settings.historicalRelationWeights.directionAsymmetry],
+    [components.mean_car_3d_score, settings.historicalRelationWeights.meanCar3d],
+    [components.positive_car_ratio_score, settings.historicalRelationWeights.positiveCarRatio],
+    [components.stability_score, settings.historicalRelationWeights.stability],
+  ]);
+  const currentResponseScore = weightedScore([
+    [components.positive_spread_opportunity_score, settings.currentResponseWeights.positiveSpreadOpportunity],
+    [components.volume_confirmation_score, settings.currentResponseWeights.volumeConfirmation],
+    [components.short_response_turn_score, settings.currentResponseWeights.shortResponseTurn],
+  ]);
+  const followerScore = weightedScore([
+    [historicalRelationScore, settings.followerMixWeights.historicalRelation],
+    [currentResponseScore, settings.followerMixWeights.currentResponse],
+  ]);
+  return { historicalRelationScore, currentResponseScore, followerScore };
+}
+
+export function computeStrongestRoleBonus({
+  leaderScore,
+  followerScore,
+  followerStatus,
+  relationConfirmed,
+  settings,
+}) {
+  const leaderBonus = rounded(clampRsLeadLagScore(leaderScore) / 100 * Math.min(5, Math.max(0, finite(settings?.leaderBonusCap) ?? 0)));
+  const followerBonus = relationConfirmed && BONUS_FOLLOWER_STATUSES.has(followerStatus)
+    ? rounded(clampRsLeadLagScore(followerScore) / 100 * Math.min(5, Math.max(0, finite(settings?.followerBonusCap) ?? 0)))
+    : 0;
+  const bonus = Math.min(5, Math.max(leaderBonus, followerBonus));
+  if (bonus <= 0) return { role: null, bonus: 0 };
+  return {
+    role: leaderBonus >= followerBonus ? "leader" : "follower",
+    bonus: rounded(bonus),
+  };
+}
+
+export function buildRsLeadLagRoleBonusMap(scoreInputs, settings) {
+  const leaders = new Map();
+  for (const leader of scoreInputs?.leaders || []) {
+    if (!leader.is_valid) continue;
+    const score = computeRsLeaderScore(leader, settings).leaderScore;
+    const current = leaders.get(leader.code);
+    if (score !== null && (current === undefined || score > current)) leaders.set(leader.code, score);
+  }
+  const followers = new Map();
+  for (const pair of scoreInputs?.pairs || []) {
+    const score = computeRsFollowerScore(pair, settings).followerScore;
+    const current = followers.get(pair.follower_code);
+    if (!current || (score ?? -1) > (current.score ?? -1)) {
+      followers.set(pair.follower_code, {
+        score,
+        status: pair.status,
+        relationConfirmed: pair.relation_confirmed,
+      });
+    }
+  }
+  const result = new Map();
+  const codes = new Set([...leaders.keys(), ...followers.keys()]);
+  for (const code of codes) {
+    const follower = followers.get(code);
+    const bonus = computeStrongestRoleBonus({
+      leaderScore: leaders.get(code),
+      followerScore: follower?.score,
+      followerStatus: follower?.status,
+      relationConfirmed: follower?.relationConfirmed,
+      settings,
+    });
+    result.set(code, {
+      leaderScore: leaders.get(code) ?? null,
+      followerScore: follower?.score ?? null,
+      followerStatus: follower?.status ?? null,
+      ...bonus,
+    });
+  }
+  return result;
+}
+
+export function addRsLeadLagRoleBonus(baseUserScore, roleBonus) {
+  const base = finite(baseUserScore) ?? 0;
+  const bonus = Math.min(5, Math.max(0, finite(roleBonus) ?? 0));
+  return rounded(base + bonus);
+}
+
+export function rsLeadLagStatusLabel(status) {
+  return ({
+    insufficient_sample: "표본 부족",
+    relationship_unconfirmed: "관계 미확인",
+    relationship_departed: "관계 이탈",
+    waiting: "후행 대기",
+    reaction_start: "반응 시작",
+    caught_up: "추종 반영",
+  })[status] || "관계 미확인";
+}
+
+export function validateRsLeadLagCompatibility(manifest, companions = [], expected = {}) {
+  if (!manifest || manifest.analysis_model_version !== MODEL_VERSION || manifest.status !== "ready") {
+    return { compatible: false, reason: "analysis_unavailable" };
+  }
+  if (expected.asOfDate && manifest.as_of_date !== expected.asOfDate) {
+    return { compatible: false, reason: "as_of_date_mismatch" };
+  }
+  if (expected.universeFingerprint && manifest.universe_fingerprint !== expected.universeFingerprint) {
+    return { compatible: false, reason: "universe_fingerprint_mismatch" };
+  }
+  if (expected.formulaFingerprint && manifest.formula_fingerprint !== expected.formulaFingerprint) {
+    return { compatible: false, reason: "formula_fingerprint_mismatch" };
+  }
+  for (const artifact of companions.filter(Boolean)) {
+    if (
+      artifact.analysis_model_version !== manifest.analysis_model_version
+      || artifact.as_of_date !== manifest.as_of_date
+      || artifact.universe_fingerprint !== manifest.universe_fingerprint
+      || artifact.formula_fingerprint !== manifest.formula_fingerprint
+    ) {
+      return { compatible: false, reason: "artifact_identity_mismatch" };
+    }
+  }
+  return { compatible: true, reason: null };
+}
+
+function pairScore(pair, settings) {
+  return computeRsFollowerScore(pair, settings).followerScore ?? -1;
+}
+
+export function buildRsLeadLagIndustryView(detail, settings) {
+  const leaders = detail.leaders
+    .filter((leader) => leader.is_valid)
+    .map((leader) => ({ ...leader, displayScores: computeRsLeaderScore(leader, settings) }))
+    .sort((left, right) => (
+      (right.displayScores.leaderScore ?? -1) - (left.displayScores.leaderScore ?? -1)
+      || left.code.localeCompare(right.code)
+    ))
+    .slice(0, 3);
+
+  const followersByCode = new Map();
+  for (const follower of detail.followers || []) {
+    if (!followersByCode.has(follower.code)) followersByCode.set(follower.code, follower);
+  }
+  for (const pair of detail.pairs || []) {
+    if (!followersByCode.has(pair.follower_code)) {
+      followersByCode.set(pair.follower_code, { code: pair.follower_code, name: pair.follower_name });
+    }
+  }
+  const selectedLeaderCodes = new Set(leaders.map((leader) => leader.code));
+  const followers = [...followersByCode.values()]
+    .filter((follower) => !selectedLeaderCodes.has(follower.code))
+    .map((follower) => {
+      const relatedPairs = (detail.pairs || [])
+        .filter((pair) => pair.follower_code === follower.code)
+        .map((pair) => ({ ...pair, displayScores: computeRsFollowerScore(pair, settings) }))
+        .sort((left, right) => (
+          (right.displayScores.followerScore ?? -1) - (left.displayScores.followerScore ?? -1)
+          || left.leader_code.localeCompare(right.leader_code)
+        ));
+      const [primaryPair, ...alternativePairs] = relatedPairs;
+      return {
+        ...follower,
+        primaryPair: primaryPair ?? null,
+        alternativePairs,
+        followerScore: primaryPair?.displayScores.followerScore ?? finite(follower.follower_score),
+        status: primaryPair?.status ?? follower.status ?? "relationship_unconfirmed",
+      };
+    });
+
+  return { leaders, followers };
+}

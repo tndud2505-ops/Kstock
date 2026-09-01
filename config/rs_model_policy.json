@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "active_model": "group-laggard-follow-pit-v1",
+  "shadow_model": "industry_momentum_leadership_v1",
+  "promotion_status": "pending_evidence",
+  "approved_fingerprints": null,
+  "activation_requirements": {
+    "taxonomy_coverage_ratio": 1.0,
+    "minimum_walk_forward_folds": 3,
+    "minimum_improved_folds": 2,
+    "browser_backend_max_score_delta": 0.01,
+    "maximum_drawdown_relative_tolerance_pct": 5.0,
+    "requires_costs_and_slippage": true
+  }
+}
