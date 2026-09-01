@@ -119,6 +119,14 @@ def build_receipt(
     if isinstance(disclosure_summary, dict) and disclosure_summary.get("status") == "available":
         if int(disclosure_summary.get("symbol_count") or 0) != int(membership["count"]):
             raise RuntimeError("static release disclosure membership count mismatch")
+        disclosure_manifest = _read_json(root / "disclosures" / "manifest.json")
+        if (
+            not isinstance(disclosure_manifest, dict)
+            or disclosure_manifest.get("source") != "OpenDART"
+            or int(disclosure_manifest.get("symbol_count") or 0) != int(membership["count"])
+        ):
+            raise RuntimeError("static release disclosure manifest mismatch")
+        disclosure_paths.add("disclosures/manifest.json")
         for code in membership["codes"]:
             relative = f"disclosures/{code}.json"
             payload = _read_json(root / relative)

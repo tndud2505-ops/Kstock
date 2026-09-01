@@ -158,11 +158,15 @@ def test_static_release_receipt_accepts_complete_disclosure_inventory(tmp_path: 
             source / "disclosures" / f"{code}.json",
             {"code": code, "name": code, "updated_at": "2026-09-01T00:00:00Z", "disclosures": []},
         )
+    _write_json(
+        source / "disclosures" / "manifest.json",
+        {"schema_version": 1, "source": "OpenDART", "symbol_count": 3, "disclosure_count": 0},
+    )
 
     written = write_receipt(source, receipt)
     observed = verify_receipt(source, receipt)
 
-    assert written["file_count"] == 20
+    assert written["file_count"] == 21
     assert observed["tree_sha256"] == written["tree_sha256"]
 
 
