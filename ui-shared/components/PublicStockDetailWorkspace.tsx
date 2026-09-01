@@ -342,7 +342,17 @@ export function PublicStockDetailWorkspace({
                 </div>
               </section>
             ) : null}
-            {chartDataReady ? <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} /> : null}
+            {chartDataReady ? (
+              <StockPriceChart
+                key={`stock-chart-${code}`}
+                chart={chart}
+                stockCode={code}
+                annotationsEnabled={publicControls}
+                activePeriod={activePeriod}
+                onPeriodChange={onPeriodChange}
+                availableWindows={availableWindows}
+              />
+            ) : null}
             <div className="stock-detail-desktop-extra">
               <div className="stock-detail-subrail">
                 {subrailItems.map((item) => <span key={item}>{item}</span>)}
