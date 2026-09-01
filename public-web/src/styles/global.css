@@ -9622,17 +9622,52 @@ a:focus-visible {
   touch-action: none;
 }
 
-.chart-annotation-toolbar {
+.chart-overlay {
   position: absolute;
   z-index: 4;
   top: 2.55rem;
   left: 3.2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  pointer-events: none;
+}
+
+.chart-overlay.has-selected-candle-left,
+.chart-overlay.has-selected-candle-right {
+  top: 0.75rem;
+  width: min(24rem, calc(100% - 1.5rem));
+}
+
+.chart-overlay.has-selected-candle-left {
+  right: 0.75rem;
+  left: auto;
+}
+
+.chart-overlay.has-selected-candle-right {
+  right: auto;
+  left: 0.75rem;
+}
+
+.chart-overlay .chart-selected-candle,
+.chart-overlay .chart-selected-candle.is-left,
+.chart-overlay .chart-selected-candle.is-right {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.chart-annotation-toolbar {
+  position: relative;
   display: inline-flex;
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 8px 20px rgba(24, 33, 43, 0.12);
+  pointer-events: auto;
 }
 
 .chart-annotation-toolbar button {
@@ -9669,18 +9704,6 @@ a:focus-visible {
   opacity: 0.42;
 }
 
-/* Keep the drawing tools clear of the selected-candle facts box. */
-.rich-chart.has-selected-candle-left .chart-annotation-toolbar {
-  top: 9.15rem;
-  left: 0.75rem;
-}
-
-.rich-chart.has-selected-candle-right .chart-annotation-toolbar {
-  top: 9.15rem;
-  right: 0.75rem;
-  left: auto;
-}
-
 .chart-annotation-icon {
   display: block;
   width: 1.12rem;
@@ -9714,44 +9737,73 @@ a:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .chart-annotation-toolbar {
+  .chart-overlay {
     top: 0.85rem;
     left: 1.25rem;
   }
 
-  .rich-chart.has-selected-candle-left .chart-annotation-toolbar {
+  .chart-overlay.has-selected-candle-left,
+  .chart-overlay.has-selected-candle-right {
     top: 0.45rem;
-    left: 0;
+    width: min(19rem, calc(100% - 0.9rem));
   }
 
-  .rich-chart.has-selected-candle-right .chart-annotation-toolbar {
-    top: 0.45rem;
-    right: 0;
+  .chart-overlay.has-selected-candle-left {
+    right: 0.45rem;
     left: auto;
   }
 
-  .rich-chart.has-selected-candle-left .chart-annotation-toolbar,
-  .rich-chart.has-selected-candle-right .chart-annotation-toolbar {
+  .chart-overlay.has-selected-candle-right {
+    right: auto;
+    left: 0.45rem;
+  }
+
+  .rich-chart.has-selected-candle-left,
+  .rich-chart.has-selected-candle-right {
+    padding-bottom: 4.5rem;
+  }
+
+  .chart-overlay:not(.has-selected-candle-left):not(.has-selected-candle-right) {
+    right: auto;
+    width: auto;
+  }
+
+  .chart-overlay .chart-selected-candle,
+  .chart-overlay .chart-selected-candle.is-left,
+  .chart-overlay .chart-selected-candle.is-right {
+    top: auto;
+    right: auto;
+    left: auto;
+  }
+
+  .chart-overlay .chart-annotation-toolbar {
     display: inline-flex;
-    flex-direction: column;
-    width: 44px;
+    flex-direction: row;
+    width: auto;
   }
 
-  .rich-chart.has-selected-candle-left .chart-annotation-toolbar button,
-  .rich-chart.has-selected-candle-right .chart-annotation-toolbar button {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .rich-chart.has-selected-candle-left .chart-annotation-toolbar button:last-child,
-  .rich-chart.has-selected-candle-right .chart-annotation-toolbar button:last-child {
+  .chart-overlay .chart-annotation-toolbar button {
+    border-right: 1px solid var(--line);
     border-bottom: 0;
   }
 
-  .chart-annotation-toolbar button {
+  .chart-overlay .chart-annotation-toolbar button:last-child {
+    border-right: 0;
+  }
+
+  .chart-overlay .chart-annotation-toolbar button {
     width: 44px;
     height: 44px;
   }
+
+  .chart-overlay .chart-annotation-toolbar {
+    align-self: flex-start;
+  }
+
+  .chart-overlay.has-selected-candle-left .chart-annotation-toolbar {
+    align-self: flex-end;
+  }
+
 }
 
 .rich-chart:active {
@@ -16525,7 +16577,7 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(28rem, 62dvh) auto;
+    grid-template-rows: minmax(32.5rem, calc(62dvh + 4.5rem)) auto;
     overflow: visible;
   }
 
@@ -16596,7 +16648,7 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-layout {
-    grid-template-rows: minmax(22rem, 58dvh) auto;
+    grid-template-rows: minmax(26.5rem, calc(58dvh + 4.5rem)) auto;
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace {

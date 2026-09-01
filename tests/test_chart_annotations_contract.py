@@ -34,6 +34,7 @@ class ChartAnnotationsContractTest(unittest.TestCase):
             "handleCandleKeyDown",
             "annotations.map",
             "touch-action: none",
+            "chart-overlay",
             "has-selected-candle-left",
             "has-selected-candle-right",
             "flex-direction: column",
@@ -42,6 +43,7 @@ class ChartAnnotationsContractTest(unittest.TestCase):
         self.assertIn("stockCode={code}", full_chart)
         self.assertIn("annotationsEnabled", full_chart)
         self.assertIn("stockCode={code}", workspace)
+        self.assertNotIn('legend-swatch is-candle', chart)
 
 
 if __name__ == "__main__":
