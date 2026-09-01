@@ -744,6 +744,8 @@ def _verify_rs_lead_lag_surface(
     settings_panel.get_by_role("button", name="닫기", exact=True).click()
 
     rendered_text = page.locator("body").inner_text()
+    if re.search(r"\bundefined\b", rendered_text, flags=re.IGNORECASE):
+        raise RuntimeError("RS surface rendered an undefined value")
     forbidden_legacy_copy = (
         "리더 대비 20일 수익률 격차",
         "리더와 일간수익률 상관",
