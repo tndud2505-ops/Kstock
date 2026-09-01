@@ -535,8 +535,11 @@ export function PublicStockDetailWorkspace({
             ) : null}
             {chartDataReady ? (
               <StockPriceChart
+                key={`stock-chart-${code}`}
                 chart={chart}
                 disclosureDates={disclosureRows.map((item) => item.received_at)}
+                stockCode={code}
+                annotationsEnabled={publicControls}
                 activePeriod={activePeriod}
                 onPeriodChange={onPeriodChange}
                 availableWindows={availableWindows}
