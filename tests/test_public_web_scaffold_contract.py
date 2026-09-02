@@ -309,6 +309,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(
             encoding="utf-8"
         )
+        industry_component = (UI_SHARED / "components" / "StockIndustryPerformance.tsx").read_text(
+            encoding="utf-8"
+        )
+        industry_model = (UI_SHARED / "utils" / "stockIndustryPerformance.ts").read_text(
+            encoding="utf-8"
+        )
 
         self.assertIn('get("view") === "chart"', stock_detail_page)
         self.assertIn("풀차트 분석", stock_detail_page)
@@ -317,10 +323,18 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "일봉 · 장 마감 기준",
             "현재 비교 점수",
             "객관 지표",
+            "INDUSTRY PERFORMANCE",
             "공매도·대차 관측",
             "workspaceMode",
         ):
-            self.assertIn(token, full_chart)
+            self.assertIn(token, full_chart + industry_component)
+        self.assertIn("enabled: Boolean(code) && isFullChart", stock_detail_page)
+        self.assertEqual(stock_detail_page.count("industryPerformance={industryPerformance}"), 1)
+        self.assertLess(full_chart.index("stock-full-chart-section-market"), full_chart.index("<StockIndustryPerformance"))
+        self.assertLess(full_chart.index("<StockIndustryPerformance"), full_chart.index("stock-full-chart-section-risk"))
+        self.assertIn("stockReturn - industryReturn", industry_model)
+        self.assertIn("종목 절대 수익률은 배당 제외 가격 기준", industry_component)
+        self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
         for forbidden in ("실시간", "분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)

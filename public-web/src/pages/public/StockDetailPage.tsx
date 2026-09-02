@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
+import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import { PageMeta } from "../../app/PageMeta";
+import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 
@@ -12,6 +14,7 @@ export function StockDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [period, setPeriod] = useState(120);
+  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
@@ -28,9 +31,28 @@ export function StockDetailPage() {
     enabled: Boolean(code),
     staleTime: 5 * 60 * 1000,
   });
+  const longTermBoardQuery = useQuery({
+    queryKey: ["public", "longterm", "summary"],
+    queryFn: fetchLongTermBoard,
+    enabled: Boolean(code) && isFullChart,
+    staleTime: 5 * 60 * 1000,
+  });
+  const longTermTaxonomyQuery = useQuery({
+    queryKey: ["public", "longterm", "taxonomy"],
+    queryFn: fetchLongTermTaxonomy,
+    enabled: Boolean(code) && isFullChart,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
-  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
+  const industryPerformance = useMemo(() => {
+    if (!isFullChart) return null;
+    return buildPublicStockIndustryPerformance({
+      code,
+      board: normalizePublicLongTermBoard(longTermBoardQuery.data),
+      taxonomy: normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data),
+    });
+  }, [code, isFullChart, longTermBoardQuery.data, longTermTaxonomyQuery.data]);
   const routeState = location.state as { from?: unknown } | null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
@@ -126,6 +148,7 @@ export function StockDetailPage() {
           detailError={detailQuery.isError}
           chart={chartQuery.data}
           disclosures={disclosureQuery.data}
+          industryPerformance={industryPerformance}
           activePeriod={period}
           onPeriodChange={setPeriod}
           onExit={exitFullChart}

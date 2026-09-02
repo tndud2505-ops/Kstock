@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-30
+Last updated: 2026-09-02
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-02](2026-09-02.md): Restored the public scanner's filter labels,
+  contextual help, and display units without changing calculation or URL
+  contracts; consolidated full-chart color controls into one local-only
+  popover; and added a full-chart-only industry-performance rail from existing
+  public long-term data. No deployment, broker, order, engine, or autotrade
+  behavior changed.
 
 - [2026-08-30](2026-08-30.md): Added an isolated KSTOCK full-chart mode at
   `/stocks/:code?view=chart` using the existing completed daily-bar and stock

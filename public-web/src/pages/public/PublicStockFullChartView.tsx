@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
-import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail } from "@shared/types/publicStocks";
+import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
@@ -107,6 +108,7 @@ export function PublicStockFullChartView({
   detailError,
   chart,
   disclosures,
+  industryPerformance,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -116,6 +118,7 @@ export function PublicStockFullChartView({
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
   disclosures?: PublicStockDisclosurePayload | null;
+  industryPerformance?: PublicStockIndustryPerformance | null;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -338,6 +341,8 @@ export function PublicStockFullChartView({
             />
             {foreignAverage ? <p className="stock-full-chart-footnote">기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.</p> : null}
           </section>
+
+          <StockIndustryPerformance performance={industryPerformance} />
 
           <section className="stock-full-chart-section stock-full-chart-section-risk">
             <div className="stock-full-chart-section-head">
