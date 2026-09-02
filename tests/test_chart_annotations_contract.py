@@ -38,6 +38,9 @@ class ChartAnnotationsContractTest(unittest.TestCase):
         self.assertIn("stockCode={code}", full_chart)
         self.assertIn("annotationsEnabled", full_chart)
         self.assertIn("stockCode={code}", workspace)
+        self.assertIn("stock-full-chart-rail-body", full_chart)
+        self.assertIn("aria-expanded={infoOpen}", full_chart)
+        self.assertIn("grid-template-columns: minmax(0, 1fr) minmax(19rem, 21rem)", css)
 
 
 if __name__ == "__main__":

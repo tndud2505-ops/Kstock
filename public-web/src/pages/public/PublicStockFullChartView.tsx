@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
 import type { PublicStockChart, PublicStockCandle, PublicStockDetail } from "@shared/types/publicStocks";
@@ -118,6 +118,7 @@ export function PublicStockFullChartView({
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
+  const [infoOpen, setInfoOpen] = useState(true);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -161,7 +162,7 @@ export function PublicStockFullChartView({
         </div>
       </header>
 
-      <div className="stock-full-chart-layout">
+      <div className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}`}>
         <section className="stock-full-chart-canvas" aria-label="가격 차트">
           {chartReady ? (
             <StockPriceChart
@@ -181,7 +182,26 @@ export function PublicStockFullChartView({
           )}
         </section>
 
-        <aside className="stock-full-chart-rail" aria-label="KSTOCK 점수와 객관 지표">
+        <aside className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="KSTOCK 점수와 객관 지표">
+          <div className="stock-full-chart-rail-header">
+            <div className="stock-full-chart-rail-title">
+              <span>INFO</span>
+              <strong>종목 정보</strong>
+            </div>
+            <button
+              type="button"
+              className="stock-full-chart-rail-toggle"
+              aria-expanded={infoOpen}
+              aria-controls="stock-full-chart-rail-body"
+              title={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
+              onClick={() => setInfoOpen((open) => !open)}
+            >
+              <span aria-hidden="true">{infoOpen ? "→" : "←"}</span>
+              <span className="stock-full-chart-rail-toggle-label">{infoOpen ? "접기" : "펼치기"}</span>
+            </button>
+          </div>
+
+          {infoOpen ? <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
           <section className="stock-full-chart-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -260,6 +280,7 @@ export function PublicStockFullChartView({
             />
             <p className="stock-full-chart-footnote">미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.</p>
           </section>
+          </div> : null}
         </aside>
       </div>
     </div>
