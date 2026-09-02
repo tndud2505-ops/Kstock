@@ -278,7 +278,7 @@ export function PublicStockFullChartView({
           </div>
 
           {infoOpen ? <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
-          <section className="stock-full-chart-score">
+          <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>KSTOCK</span>
@@ -299,7 +299,7 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <section>
+          <section className="stock-full-chart-section stock-full-chart-section-chart">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>CHART</span>
@@ -318,7 +318,7 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <section>
+          <section className="stock-full-chart-section stock-full-chart-section-market">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>MARKET DATA</span>
@@ -339,7 +339,7 @@ export function PublicStockFullChartView({
             {foreignAverage ? <p className="stock-full-chart-footnote">기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.</p> : null}
           </section>
 
-          <section>
+          <section className="stock-full-chart-section stock-full-chart-section-risk">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>RISK</span>
@@ -357,7 +357,7 @@ export function PublicStockFullChartView({
             <p className="stock-full-chart-footnote">미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.</p>
           </section>
 
-          <section className="stock-full-chart-disclosures" aria-label="최근 공시">
+          <section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>DISCLOSURES</span>
