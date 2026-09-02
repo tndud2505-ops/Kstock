@@ -35,7 +35,7 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         self.assertIn("DRAG_THRESHOLD_PX", source)
         self.assertIn("dragMovedRef.current", source)
         self.assertIn("pointerCandleDateRef.current", source)
-        self.assertIn('event.key === "Enter" || event.key === " "', source)
+        self.assertIn('event.key !== "Enter" && event.key !== " "', source)
         self.assertIn('event.key !== "Escape"', source)
         self.assertIn('aria-label="일봉 정보 닫기"', source)
         self.assertIn("else setSelectedCandleDate(null)", source)

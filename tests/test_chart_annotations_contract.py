@@ -17,6 +17,26 @@ class ChartAnnotationsContractTest(unittest.TestCase):
         self.assertIn("chartAnnotationStorageKey(stockCode: string)", content)
         self.assertIn("window.localStorage.getItem", content)
         self.assertIn("window.localStorage.setItem", content)
+        self.assertIn("color?: string;", content)
+        self.assertIn("isAnnotationColor", content)
+
+    def test_full_chart_uses_one_color_picker_for_lines_and_new_drawings(self) -> None:
+        chart = CHART.read_text(encoding="utf-8")
+        css = CSS.read_text(encoding="utf-8")
+
+        for token in (
+            'const CHART_LINE_COLORS_STORAGE_KEY = "kstock.chart.line-colors.v1"',
+            'value: "drawing", label: "그리기 도형"',
+            'className="chart-color-picker-trigger"',
+            'id="chart-color-popover"',
+            "color: lineColors.drawing",
+            "style={annotation.color ? { stroke: annotation.color } : undefined}",
+            "style={annotation.color ? { fill: annotation.color } : undefined}",
+        ):
+            self.assertIn(token, chart)
+
+        self.assertNotIn("chart-legend-color-control", chart)
+        self.assertIn(".chart-color-popover", css)
 
     def test_full_chart_exposes_tools_and_coordinate_rendering(self) -> None:
         chart = CHART.read_text(encoding="utf-8")
@@ -40,7 +60,7 @@ class ChartAnnotationsContractTest(unittest.TestCase):
         self.assertIn("stockCode={code}", workspace)
         self.assertIn("stock-full-chart-rail-body", full_chart)
         self.assertIn("aria-expanded={infoOpen}", full_chart)
-        self.assertIn("grid-template-columns: minmax(0, 1fr) minmax(19rem, 21rem)", css)
+        self.assertIn("grid-template-columns: minmax(0, 1fr) 0.7rem var(--stock-full-chart-rail-width, 24rem)", css)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ import { formatNumber } from "../utils/formatters";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
+type ChartColorTargetKey = IndicatorToggleKey | "drawing";
 type AnnotationTool = "navigate" | "line" | "point";
 type PlottedCandle = PublicStockCandle & {
   x: number;
@@ -48,10 +49,43 @@ const DEFAULT_INDICATOR_TOGGLES: Record<IndicatorToggleKey, boolean> = {
   boxUpper: true,
   boxLower: true,
 };
+const CHART_LINE_COLORS_STORAGE_KEY = "kstock.chart.line-colors.v1";
+const DEFAULT_LINE_COLORS: Record<ChartColorTargetKey, string> = {
+  ma5: "#286fd9",
+  ma20: "#16825f",
+  ma60: "#c07716",
+  ma120: "#7c4bd1",
+  foreignAvg: "#0f766e",
+  boxUpper: "#1857c7",
+  boxLower: "#b94f55",
+  drawing: "#286fd9",
+};
 const MAX_CHART_ANNOTATIONS = 120;
 
 function numberOrNull(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function isHexColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+function readChartLineColors() {
+  const defaults = { ...DEFAULT_LINE_COLORS };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = window.localStorage.getItem(CHART_LINE_COLORS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
+    const stored = parsed as Record<string, unknown>;
+    (Object.keys(defaults) as ChartColorTargetKey[]).forEach((key) => {
+      if (isHexColor(stored[key])) defaults[key] = stored[key].toLowerCase();
+    });
+  } catch {
+    return defaults;
+  }
+  return defaults;
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -259,6 +293,11 @@ export function StockPriceChart({
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
+  const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
+    () => (workspaceMode ? readChartLineColors() : { ...DEFAULT_LINE_COLORS }),
+  );
+  const [colorPopoverOpen, setColorPopoverOpen] = useState(false);
+  const [colorTarget, setColorTarget] = useState<ChartColorTargetKey>("ma5");
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
   const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
@@ -327,6 +366,7 @@ export function StockPriceChart({
   useEffect(() => {
     setAnnotationTool("navigate");
     setDraftLine(null);
+    setColorPopoverOpen(false);
     setAnnotations(annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []);
   }, [annotationsEnabled, stockCode]);
 
@@ -334,6 +374,15 @@ export function StockPriceChart({
     if (!annotationsEnabled || !stockCode) return;
     writeChartAnnotations(stockCode, annotations);
   }, [annotations, annotationsEnabled, stockCode]);
+
+  useEffect(() => {
+    if (!workspaceMode) return;
+    try {
+      window.localStorage.setItem(CHART_LINE_COLORS_STORAGE_KEY, JSON.stringify(lineColors));
+    } catch {
+      // 색상 저장소를 사용할 수 없어도 차트 표시 자체는 계속 동작한다.
+    }
+  }, [lineColors, workspaceMode]);
 
   useEffect(() => {
     setSelectedCandleDate((current) => {
@@ -418,10 +467,10 @@ export function StockPriceChart({
       if (!anchor) return;
       event.preventDefault();
       if (annotationTool === "point") {
-        appendAnnotation({ id: annotationId(), type: "point", point: anchor });
+        appendAnnotation({ id: annotationId(), type: "point", point: anchor, ...(workspaceMode ? { color: lineColors.drawing } : {}) });
         return;
       }
-      setDraftLine({ id: annotationId(), type: "line", start: anchor, end: anchor });
+      setDraftLine({ id: annotationId(), type: "line", start: anchor, end: anchor, ...(workspaceMode ? { color: lineColors.drawing } : {}) });
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
@@ -499,11 +548,11 @@ export function StockPriceChart({
     if (price === null) return;
     const anchor = { date: candle.date, price } satisfies ChartAnnotationAnchor;
     if (annotationTool === "point") {
-      appendAnnotation({ id: annotationId(), type: "point", point: anchor });
+      appendAnnotation({ id: annotationId(), type: "point", point: anchor, ...(workspaceMode ? { color: lineColors.drawing } : {}) });
       return;
     }
     if (!draftLine) {
-      setDraftLine({ id: annotationId(), type: "line", start: anchor, end: anchor });
+      setDraftLine({ id: annotationId(), type: "line", start: anchor, end: anchor, ...(workspaceMode ? { color: lineColors.drawing } : {}) });
       return;
     }
     const startPoint = annotationPoint(draftLine.start);
@@ -516,6 +565,11 @@ export function StockPriceChart({
 
   const toggleIndicator = (key: IndicatorToggleKey) => {
     setIndicatorToggles((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const updateLineColor = (key: ChartColorTargetKey, value: string) => {
+    if (!workspaceMode || !isHexColor(value)) return;
+    setLineColors((prev) => ({ ...prev, [key]: value.toLowerCase() }));
   };
 
   const zoomStep = Math.max(6, Math.round(maxVisible / 8));
@@ -597,6 +651,16 @@ export function StockPriceChart({
       available: chartView?.boxLowerY != null,
     },
   ];
+  const colorTargetOptions: Array<{ value: ChartColorTargetKey; label: string }> = [
+    { value: "ma5", label: "MA5" },
+    { value: "ma20", label: "MA20" },
+    { value: "ma60", label: "MA60" },
+    { value: "ma120", label: "MA120" },
+    { value: "foreignAvg", label: "외국인 평균선" },
+    { value: "boxUpper", label: "박스 상단" },
+    { value: "boxLower", label: "박스 하단" },
+    { value: "drawing", label: "그리기 도형" },
+  ];
 
   return (
     <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}`}>
@@ -677,10 +741,21 @@ export function StockPriceChart({
                 onClick={() => toggleIndicator(item.key)}
                 aria-pressed={item.active}
               >
-                <i className={item.swatchClassName} />
+                <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
                 <span>{item.label}</span>
               </button>
             ))}
+          {workspaceMode ? (
+            <button
+              type="button"
+              className="chart-color-picker-trigger"
+              aria-expanded={colorPopoverOpen}
+              aria-controls="chart-color-popover"
+              onClick={() => setColorPopoverOpen((current) => !current)}
+            >
+              색상
+            </button>
+          ) : null}
           {annotationsEnabled ? (
             <div
               className="chart-annotation-toolbar"
@@ -729,6 +804,37 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
+        </div>
+      ) : null}
+      {workspaceMode && colorPopoverOpen ? (
+        <div
+          id="chart-color-popover"
+          className="chart-color-popover"
+          role="dialog"
+          aria-label="차트 색상 설정"
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setColorPopoverOpen(false);
+          }}
+        >
+          <label>
+            <span>대상</span>
+            <select value={colorTarget} onChange={(event) => setColorTarget(event.target.value as ChartColorTargetKey)}>
+              {colorTargetOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>색상</span>
+            <input
+              type="color"
+              value={lineColors[colorTarget]}
+              aria-label={`${colorTargetOptions.find((option) => option.value === colorTarget)?.label || "차트"} 색상 선택`}
+              onChange={(event) => updateLineColor(colorTarget, event.target.value)}
+            />
+          </label>
+          <button type="button" className="chart-color-popover-close" onClick={() => setColorPopoverOpen(false)}>닫기</button>
         </div>
       ) : null}
 
@@ -794,9 +900,9 @@ export function StockPriceChart({
             aria-label={`${chart?.code || "종목"} 캔들 차트`}
           >
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
-            {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
-            {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
-            {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}
+            {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
+            {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
+            {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}
             {selectedCandle ? <line className="chart-selection-guide" x1={selectedCandle.x} y1={PADDING.top} x2={selectedCandle.x} y2={chartView.volumeBottom} /> : null}
             {visibleDisclosureMarkers.map((marker) => {
               const markerLabel = marker.dates.length === 1
@@ -836,25 +942,25 @@ export function StockPriceChart({
                 </g>
               );
             })}
-            {indicatorToggles.ma5 && maPaths.ma5 ? <path className="ma-line ma5" d={maPaths.ma5} /> : null}
-            {indicatorToggles.ma20 && maPaths.ma20 ? <path className="ma-line ma20" d={maPaths.ma20} /> : null}
-            {indicatorToggles.ma60 && maPaths.ma60 ? <path className="ma-line ma60" d={maPaths.ma60} /> : null}
-            {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" d={maPaths.ma120} /> : null}
+            {indicatorToggles.ma5 && maPaths.ma5 ? <path className="ma-line ma5" style={workspaceMode ? { stroke: lineColors.ma5 } : undefined} d={maPaths.ma5} /> : null}
+            {indicatorToggles.ma20 && maPaths.ma20 ? <path className="ma-line ma20" style={workspaceMode ? { stroke: lineColors.ma20 } : undefined} d={maPaths.ma20} /> : null}
+            {indicatorToggles.ma60 && maPaths.ma60 ? <path className="ma-line ma60" style={workspaceMode ? { stroke: lineColors.ma60 } : undefined} d={maPaths.ma60} /> : null}
+            {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" style={workspaceMode ? { stroke: lineColors.ma120 } : undefined} d={maPaths.ma120} /> : null}
             {annotations.map((annotation) => {
               if (annotation.type === "point") {
                 const point = annotationPoint(annotation.point);
-                return point ? <circle key={annotation.id} className="chart-annotation-point" cx={point.x} cy={point.y} r="5" /> : null;
+                return point ? <circle key={annotation.id} className="chart-annotation-point" style={annotation.color ? { fill: annotation.color } : undefined} cx={point.x} cy={point.y} r="5" /> : null;
               }
               const start = annotationPoint(annotation.start);
               const end = annotationPoint(annotation.end);
               return start && end ? (
-                <line key={annotation.id} className="chart-annotation-line" x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
+                <line key={annotation.id} className="chart-annotation-line" style={annotation.color ? { stroke: annotation.color } : undefined} x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
               ) : null;
             })}
             {draftLine ? (() => {
               const start = annotationPoint(draftLine.start);
               const end = annotationPoint(draftLine.end);
-              return start && end ? <line className="chart-annotation-line is-draft" x1={start.x} y1={start.y} x2={end.x} y2={end.y} /> : null;
+              return start && end ? <line className="chart-annotation-line is-draft" style={draftLine.color ? { stroke: draftLine.color } : undefined} x1={start.x} y1={start.y} x2={end.x} y2={end.y} /> : null;
             })() : null}
             <text className="chart-axis-label" x="8" y="18">
               {formatNumber(chartView.maxPrice, 0)}

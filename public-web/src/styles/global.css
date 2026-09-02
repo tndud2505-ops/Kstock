@@ -9651,6 +9651,97 @@ a:focus-visible {
   background: rgba(24, 33, 43, 0.04);
 }
 
+.stock-price-chart-workspace {
+  position: relative;
+}
+
+.chart-color-picker-trigger {
+  flex: 0 0 auto;
+  min-height: 2rem;
+  padding: 0.34rem 0.62rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chart-color-picker-trigger:hover,
+.chart-color-picker-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: rgba(40, 111, 217, 0.08);
+}
+
+.chart-color-popover {
+  position: absolute;
+  z-index: 12;
+  top: 5.5rem;
+  right: 0.8rem;
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 1fr) auto auto;
+  gap: 0.55rem;
+  align-items: end;
+  min-width: 19rem;
+  padding: 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 10px 28px rgba(24, 33, 43, 0.14);
+}
+
+.chart-color-popover label {
+  display: grid;
+  gap: 0.28rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.chart-color-popover select,
+.chart-color-popover input {
+  height: 2.1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.chart-color-popover select {
+  min-width: 8.5rem;
+  padding: 0.22rem 0.4rem;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.chart-color-popover input {
+  width: 2.7rem;
+  padding: 0.12rem;
+  cursor: pointer;
+}
+
+.chart-color-popover-close {
+  min-height: 2.1rem;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.chart-color-popover-close:hover {
+  color: var(--text);
+  background: var(--surface-soft);
+}
+
 .chart-stage {
   padding: 0.35rem 0;
   overscroll-behavior: contain;
@@ -9754,6 +9845,13 @@ a:focus-visible {
 }
 
 @media (max-width: 720px) {
+  .stock-full-chart-canvas .chart-color-popover {
+    top: 5.1rem;
+    right: 0.55rem;
+    grid-template-columns: minmax(7.5rem, 1fr) auto auto;
+    min-width: 16.5rem;
+  }
+
   .chart-annotation-toolbar button {
     width: 44px;
     height: 44px;

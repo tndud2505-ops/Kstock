@@ -7,6 +7,7 @@ export type ChartPointAnnotation = {
   id: string;
   type: "point";
   point: ChartAnnotationAnchor;
+  color?: string;
 };
 
 export type ChartLineAnnotation = {
@@ -14,6 +15,7 @@ export type ChartLineAnnotation = {
   type: "line";
   start: ChartAnnotationAnchor;
   end: ChartAnnotationAnchor;
+  color?: string;
 };
 
 export type ChartAnnotation = ChartPointAnnotation | ChartLineAnnotation;
@@ -33,12 +35,16 @@ function isAnchor(value: unknown): value is ChartAnnotationAnchor {
     && anchor.price > 0;
 }
 
+function isAnnotationColor(value: unknown) {
+  return value === undefined || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
+}
+
 function isAnnotation(value: unknown): value is ChartAnnotation {
   if (!value || typeof value !== "object") return false;
   const annotation = value as Partial<ChartAnnotation> & Record<string, unknown>;
   if (typeof annotation.id !== "string" || !annotation.id || annotation.id.length > 80) return false;
-  if (annotation.type === "point") return isAnchor(annotation.point);
-  if (annotation.type === "line") return isAnchor(annotation.start) && isAnchor(annotation.end);
+  if (annotation.type === "point") return isAnchor(annotation.point) && isAnnotationColor(annotation.color);
+  if (annotation.type === "line") return isAnchor(annotation.start) && isAnchor(annotation.end) && isAnnotationColor(annotation.color);
   return false;
 }
 
