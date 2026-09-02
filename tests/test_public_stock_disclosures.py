@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_exporter():
+    path = ROOT / "scripts" / "export_public_stock_disclosures.py"
+    spec = importlib.util.spec_from_file_location("public_stock_disclosures_exporter", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"unable to load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PublicStockDisclosureTests(unittest.TestCase):
+    def test_payload_keeps_only_official_rows_and_builds_dart_viewer_url(self) -> None:
+        exporter = load_exporter()
+        payload = exporter.build_public_disclosure_payload(
+            code="005930",
+            name="삼성전자",
+            updated_at="2026-09-02T00:00:00+00:00",
+            rows=[
+                {
+                    "stock_code": "005930",
+                    "rcept_no": "20260901000001",
+                    "report_nm": "분기보고서",
+                    "rcept_dt": "20260901",
+                },
+                {
+                    "stock_code": "000660",
+                    "rcept_no": "20260901000002",
+                    "report_nm": "사업보고서",
+                    "rcept_dt": "20260901",
+                },
+            ],
+        )
+
+        self.assertEqual(payload["code"], "005930")
+        self.assertEqual(len(payload["disclosures"]), 1)
+        self.assertEqual(payload["disclosures"][0]["category"], "정기공시")
+        self.assertEqual(payload["disclosures"][0]["source"], "OpenDART")
+        self.assertEqual(
+            payload["disclosures"][0]["source_url"],
+            "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260901000001",
+        )
+
+    def test_public_chart_has_disclosure_rail_and_link_contract(self) -> None:
+        page = (ROOT / "public-web" / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        chart = (ROOT / "public-web" / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        price_chart = (ROOT / "ui-shared" / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
+
+        self.assertIn("fetchStockDisclosures", page)
+        self.assertIn("stock-full-chart-disclosures", chart)
+        self.assertIn("officialDisclosureUrl", chart)
+        self.assertIn("disclosureDates", price_chart)
+        self.assertIn("chart-disclosure-marker", price_chart)
+
+    def test_public_api_declares_official_disclosure_validation(self) -> None:
+        source = (ROOT / "platform" / "api" / "public_api.py").read_text(encoding="utf-8")
+
+        self.assertIn("_PUBLIC_DISCLOSURE_DATA_DIR", source)
+        self.assertIn("_public_stock_disclosure_payload", source)
+        self.assertIn('source_url != dart_url', source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
-import type { PublicStockChart, PublicStockCandle, PublicStockDetail } from "@shared/types/publicStocks";
+import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 
@@ -25,6 +25,25 @@ function displayDate(value: string | null | undefined) {
   if (!value) return "기준일 미관측";
   if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
   return value;
+}
+
+function disclosureDateKey(value: string | null | undefined) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 8 ? digits.slice(0, 8) : "";
+}
+
+function formatDisclosureDate(value: string | null | undefined) {
+  const key = disclosureDateKey(value);
+  return key ? `${key.slice(0, 4)}.${key.slice(4, 6)}.${key.slice(6, 8)}` : "—";
+}
+
+function officialDisclosureUrl(value: string | null | undefined) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" && url.hostname.toLowerCase() === "dart.fss.or.kr" ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function labelForSignalState(value: string | null | undefined) {
@@ -95,6 +114,7 @@ export function PublicStockFullChartView({
   detailData,
   detailError,
   chart,
+  disclosures,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -103,6 +123,7 @@ export function PublicStockFullChartView({
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  disclosures?: PublicStockDisclosurePayload | null;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -118,6 +139,10 @@ export function PublicStockFullChartView({
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
+  const disclosureRows = [...(disclosures?.disclosures || [])]
+    .filter((item) => Boolean(String(item?.title || "").trim()))
+    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
+    .slice(0, 8);
   const [infoOpen, setInfoOpen] = useState(true);
 
   useEffect(() => {
@@ -167,6 +192,7 @@ export function PublicStockFullChartView({
           {chartReady ? (
             <StockPriceChart
               chart={chart}
+              disclosureDates={disclosureRows.map((item) => item.received_at)}
               stockCode={code}
               annotationsEnabled
               activePeriod={activePeriod}
@@ -280,7 +306,37 @@ export function PublicStockFullChartView({
             />
             <p className="stock-full-chart-footnote">미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.</p>
           </section>
-          </div> : null}
+
+          <section className="stock-full-chart-disclosures" aria-label="최근 공시">
+            <div className="stock-full-chart-section-head">
+              <div>
+                <span>DISCLOSURES</span>
+                <h2>최근 공시</h2>
+              </div>
+              <span>{disclosureRows.length ? `${disclosureRows.length}건` : "미관측"}</span>
+            </div>
+            {disclosureRows.length ? (
+              <ul className="stock-full-chart-disclosure-list">
+                {disclosureRows.map((item, index) => {
+                  const sourceUrl = officialDisclosureUrl(item.source_url);
+                  return (
+                    <li key={item.receipt_no || `${item.received_at}-${item.title}-${index}`}>
+                      <span>{formatDisclosureDate(item.received_at)}</span>
+                      {sourceUrl ? (
+                        <a href={sourceUrl} target="_blank" rel="noreferrer">{item.title || "공시 원문"}</a>
+                      ) : (
+                        <strong>{item.title || "공시"}</strong>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="stock-full-chart-footnote">공시 자료를 불러오지 못했거나 최근 공시가 없습니다.</p>
+            )}
+            <p className="stock-full-chart-footnote">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
+          </section>
+        </div> : null}
         </aside>
       </div>
     </div>
