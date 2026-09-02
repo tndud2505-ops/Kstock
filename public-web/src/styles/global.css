@@ -16372,7 +16372,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace {
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 0.65rem;
   height: 100%;
   margin: 0;
@@ -16381,8 +16381,12 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  justify-content: initial;
+  gap: 0.8rem;
   min-height: 2.35rem;
-  justify-content: flex-end;
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-summary,
@@ -16390,17 +16394,40 @@ a.anomaly-hub-stock-link:hover strong {
   display: none;
 }
 
-.stock-full-chart-canvas .stock-price-chart-workspace .chart-legend {
-  flex-wrap: nowrap;
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar-legend {
   min-width: 0;
+  flex-wrap: nowrap;
   overflow-x: auto;
-  padding-bottom: 0.1rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
   scrollbar-width: thin;
 }
 
-.stock-full-chart-canvas .stock-price-chart-workspace .chart-legend > span,
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar-legend > span,
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-legend-button {
   flex: 0 0 auto;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar-legend::-webkit-scrollbar {
+  height: 4px;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar-legend::-webkit-scrollbar-thumb {
+  background: rgba(24, 33, 43, 0.18);
+  border-radius: 999px;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-annotation-toolbar {
+  flex: 0 0 auto;
+  justify-self: start;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
+  min-width: max-content;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-stage {
@@ -16587,15 +16614,27 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar {
-    flex-direction: row;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
   }
 
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar-legend {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-annotation-toolbar {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
-    width: 100%;
+    grid-column: 2;
+    grid-row: 2;
+    width: auto;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
   .stock-full-chart-rail {
@@ -16657,7 +16696,16 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
     align-items: stretch;
+    justify-content: space-between;
+  }
+
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-annotation-toolbar {
+    grid-column: 1;
+    grid-row: 2;
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace .segmented-control {
@@ -16673,7 +16721,7 @@ a.anomaly-hub-stock-link:hover strong {
     display: none;
   }
 
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-legend {
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar-legend {
     font-size: 0.75rem;
   }
 

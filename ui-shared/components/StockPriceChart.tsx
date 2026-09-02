@@ -519,8 +519,58 @@ export function StockPriceChart({
     setAnnotations([]);
   };
 
+  const annotationToolbar = annotationsEnabled ? (
+    <div
+      className="chart-annotation-toolbar"
+      role="toolbar"
+      aria-label="차트 그리기 도구"
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerMove={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+    >
+      <button
+        type="button"
+        className={annotationTool === "line" ? "is-active" : ""}
+        aria-label="직선 그리기"
+        aria-pressed={annotationTool === "line"}
+        title="직선 그리기"
+        onClick={() => toggleAnnotationTool("line")}
+      >
+        <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 18 19 6" />
+          <path d="M14 6h5v5" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className={annotationTool === "point" ? "is-active" : ""}
+        aria-label="점 찍기"
+        aria-pressed={annotationTool === "point"}
+        title="점 찍기"
+        onClick={() => toggleAnnotationTool("point")}
+      >
+        <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="5" />
+        </svg>
+      </button>
+      <button type="button" aria-label="그리기 되돌리기" title="되돌리기" onClick={undoAnnotation} disabled={!annotations.length}>
+        <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 7 5 11l4 4" />
+          <path d="M6 11h7a5 5 0 0 1 5 5" />
+        </svg>
+      </button>
+      <button type="button" aria-label="그리기 전체 지우기" title="전체 지우기" onClick={clearAnnotations} disabled={!annotations.length}>
+        <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 8h10l-1 11H8L7 8Z" />
+          <path d="M9 8V5h6v3M5 8h14" />
+        </svg>
+      </button>
+    </div>
+  ) : null;
+
   const handleCandleKeyDown = (event: ReactKeyboardEvent<SVGGElement>, candle: PlottedCandle) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    const isSelectionKey = event.key === "Enter" || event.key === " ";
+    if (!isSelectionKey) return;
     event.preventDefault();
     if (!annotationsEnabled || annotationTool === "navigate") {
       toggleSelectedCandle(candle.date);
@@ -639,6 +689,28 @@ export function StockPriceChart({
           {latestMovePct !== null ? <span>{`당일 ${formatNumber(latestMovePct, 2)}%`}</span> : null}
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
         </div>
+        {workspaceMode && chartDataReady ? (
+          <div className="chart-legend chart-toolbar-legend" aria-label="차트 표시값">
+            {disclosureDateKeys.size ? (
+              <span className="chart-disclosure-legend"><i>D</i> 공시</span>
+            ) : null}
+            {legendItems
+              .filter((item) => item.available)
+              .map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`chart-legend-button${item.active ? " is-active" : ""}`}
+                  onClick={() => toggleIndicator(item.key)}
+                  aria-pressed={item.active}
+                >
+                  <i className={item.swatchClassName} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+          </div>
+        ) : null}
+        {workspaceMode ? annotationToolbar : null}
         <div className="chart-controls">
           <div className="segmented-control" role="tablist" aria-label="차트 구간">
             {supportedWindows.map((period) => (
@@ -667,10 +739,11 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
-          {chartView && (visibleCount < maxVisible || offsetFromEnd > 0) ? (
+          {chartView ? (
             <button
               type="button"
               className="chart-reset-button"
+              disabled={visibleCount >= maxVisible && offsetFromEnd === 0}
               onClick={() => {
                 setVisibleCount(maxVisible);
                 setOffsetFromEnd(0);
@@ -682,7 +755,7 @@ export function StockPriceChart({
         </div>
       </div>
 
-      {chartDataReady ? (
+      {!workspaceMode && chartDataReady ? (
         <div className="chart-legend" aria-label="차트 표시값">
           {disclosureDateKeys.size ? (
             <span className="chart-disclosure-legend"><i>D</i> 공시</span>
@@ -757,54 +830,6 @@ export function StockPriceChart({
               {numberOrNull(selectedCandle.volume) !== null ? <div><span>거래량</span><strong>{displayPrice(selectedCandle.volume)}</strong></div> : null}
             </div>
             </section>
-          ) : null}
-          {annotationsEnabled ? (
-            <div
-              className="chart-annotation-toolbar"
-              role="toolbar"
-              aria-label="차트 그리기 도구"
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerMove={(event) => event.stopPropagation()}
-              onPointerUp={(event) => event.stopPropagation()}
-            >
-              <button
-                type="button"
-                className={annotationTool === "line" ? "is-active" : ""}
-                aria-label="직선 그리기"
-                aria-pressed={annotationTool === "line"}
-                title="직선 그리기"
-                onClick={() => toggleAnnotationTool("line")}
-              >
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M5 18 19 6" />
-                  <path d="M14 6h5v5" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className={annotationTool === "point" ? "is-active" : ""}
-                aria-label="점 찍기"
-                aria-pressed={annotationTool === "point"}
-                title="점 찍기"
-                onClick={() => toggleAnnotationTool("point")}
-              >
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="5" />
-                </svg>
-              </button>
-              <button type="button" aria-label="그리기 되돌리기" title="되돌리기" onClick={undoAnnotation} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 7 5 11l4 4" />
-                  <path d="M6 11h7a5 5 0 0 1 5 5" />
-                </svg>
-              </button>
-              <button type="button" aria-label="그리기 전체 지우기" title="전체 지우기" onClick={clearAnnotations} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M7 8h10l-1 11H8L7 8Z" />
-                  <path d="M9 8V5h6v3M5 8h14" />
-                </svg>
-              </button>
-            </div>
           ) : null}
         </div>
 
