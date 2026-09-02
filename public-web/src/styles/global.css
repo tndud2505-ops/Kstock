@@ -16236,7 +16236,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace {
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 0.65rem;
   height: 100%;
   margin: 0;
@@ -16245,8 +16245,10 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar {
+  min-width: 0;
   min-height: 2.35rem;
-  justify-content: flex-end;
+  gap: 0.75rem;
+  justify-content: space-between;
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-summary,
@@ -16255,6 +16257,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-legend {
+  flex: 1 1 auto;
   flex-wrap: nowrap;
   min-width: 0;
   overflow-x: auto;
@@ -16265,6 +16268,23 @@ a.anomaly-hub-stock-link:hover strong {
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-legend > span,
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-legend-button {
   flex: 0 0 auto;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: max-content;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-quick-actions {
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+}
+
+.stock-full-chart-canvas .stock-price-chart-workspace .chart-annotation-toolbar {
+  margin-left: 0.1rem;
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-stage {
@@ -16721,10 +16741,11 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
-    width: 100%;
+    width: auto;
+    flex: 0 0 auto;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
   .stock-full-chart-rail {
@@ -16809,12 +16830,7 @@ a.anomaly-hub-stock-link:hover strong {
     align-items: stretch;
   }
 
-  .stock-full-chart-canvas .stock-price-chart-workspace .segmented-control {
-    flex: 1 1 auto;
-  }
-
   .stock-full-chart-canvas .stock-price-chart-workspace .segmented-control button {
-    flex: 1 1 auto;
     min-width: 2.7rem;
   }
 
@@ -16824,6 +16840,14 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-legend {
     font-size: 0.75rem;
+  }
+
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar {
+    gap: 0.45rem;
+  }
+
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
+    gap: 0.25rem;
   }
 
   .stock-full-chart-rail-body > section {
