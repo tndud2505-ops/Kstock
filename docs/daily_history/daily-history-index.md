@@ -11,7 +11,9 @@ Use this index before reading individual daily files.
   disclosure titles and official DART viewer links, and added a DART search
   link. The 288–576px desktop rail range, mobile stacking, disclosure markers,
   sealed build, browser interaction, and live Cloudflare Pages checks passed;
-  AWS engine, orders, and autotrade remained unchanged.
+  AWS engine, orders, and autotrade remained unchanged. The same day's follow-up
+  also refined the rail's section rhythm, score emphasis, row spacing, and
+  disclosure readability in a UI-only release.
 
 - [2026-09-01](2026-09-01.md): Completed the v3 short-sale and lending
   objective-metric contract across collection, scoring, public list/detail UI,
