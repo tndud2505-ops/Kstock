@@ -16005,15 +16005,17 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(19rem, 21rem);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(28rem, 64dvh) auto;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .stock-full-chart-canvas {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 
@@ -16077,21 +16079,22 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   min-width: 0;
-  overflow-y: auto;
+  overflow: visible;
   background: #fbfcfd;
-  scrollbar-width: thin;
 }
 
 .stock-full-chart-rail > section {
   display: grid;
   gap: 0.8rem;
   padding: 1rem;
-  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
 }
 
 .stock-full-chart-rail > section:last-child {
-  border-bottom: 0;
+  border-right: 0;
 }
 
 .stock-full-chart-section-head {
@@ -16245,11 +16248,18 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow: visible;
   }
 
   .stock-full-chart-rail > section {
     padding: 1rem 1.1rem;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .stock-full-chart-rail > section:nth-child(2n) {
+    border-right: 0;
   }
 }
 
@@ -16297,6 +16307,10 @@ a.anomaly-hub-stock-link:hover strong {
     grid-template-rows: minmax(22rem, 58dvh) auto;
   }
 
+  .stock-full-chart-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .stock-full-chart-canvas .stock-price-chart-workspace {
     gap: 0.45rem;
     padding: 0.55rem;
@@ -16325,5 +16339,11 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-rail > section {
     padding: 0.9rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .stock-full-chart-rail > section:last-child {
+    border-bottom: 0;
   }
 }
