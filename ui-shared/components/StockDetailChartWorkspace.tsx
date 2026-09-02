@@ -371,6 +371,7 @@ export function StockDetailChartWorkspace({
           {chartReady ? (
             <StockPriceChart
               chart={chart}
+              stockCode={code}
               disclosureDates={disclosureRows.map((item) => item.received_at)}
               activePeriod={activePeriod}
               onPeriodChange={onPeriodChange}
