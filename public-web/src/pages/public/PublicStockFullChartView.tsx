@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
-import type { PublicStockChart, PublicStockCandle, PublicStockDetail } from "@shared/types/publicStocks";
+import type { PublicStockChart, PublicStockCandle, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
-import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { rsLeadLagStatusLabel } from "@shared/lib/rsLeadLag";
 import { RS_LEAD_LAG_STATUS_HELP, RS_LEAD_LAG_TERMS } from "@shared/utils/rsLeadLagTerms";
 import type { StockRsLeadLagRoleSummary } from "./stockRsLeadLagRole";
@@ -125,6 +126,7 @@ export function PublicStockFullChartView({
   disclosureDates = [],
   anomalySummary,
   rsRoleSummary,
+  industryPerformance,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -136,6 +138,7 @@ export function PublicStockFullChartView({
   disclosureDates?: string[];
   anomalySummary: PublicAnomalySummary | null | undefined;
   rsRoleSummary: StockRsLeadLagRoleSummary | null | undefined;
+  industryPerformance?: PublicStockIndustryPerformance | null;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -335,7 +338,7 @@ export function PublicStockFullChartView({
           )}
         </section>
 
-        <aside className="stock-full-chart-rail" aria-label="KSTOCK 점수와 객관 지표">
+        <aside className="stock-full-chart-rail" aria-label="KSTOCK 점수와 산업군·객관 지표">
           <section className="stock-full-chart-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -369,6 +372,8 @@ export function PublicStockFullChartView({
               <RailRows rows={rsRoleRows} />
             </section>
           ) : null}
+
+          {industryPerformance ? <StockIndustryPerformance performance={industryPerformance} compact /> : null}
 
           <section>
             <div className="stock-full-chart-section-head">
@@ -435,7 +440,6 @@ export function PublicStockFullChartView({
                 { label: "현재 대차잔고", value: displayQuantity(loanBalance), muted: numberValue(loanBalance) === null },
                 { label: <span title="공식 보고 순보유잔고 자료는 아직 연결하지 않았습니다.">공매도 순보유잔고 비중</span>, value: "미수집", muted: true },
                 { label: <span title="KRX 공매도 과열종목 지정 자료는 아직 연결하지 않았습니다.">공매도 과열종목 지정</span>, value: "미수집", muted: true },
-                { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
               ]}
             />
             <p className="stock-full-chart-footnote">거래량·거래대금은 당일 체결 흐름이며 남아 있는 공매도 잔고가 아닙니다. 대차잔고는 공매도 대기 물량과 다릅니다.</p>

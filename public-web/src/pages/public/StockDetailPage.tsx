@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
+import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import { useStockRsLeadLagRole } from "../../hooks/useStockRsLeadLagRole";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
+import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchRsLeadLagIndustry, fetchRsLeadLagManifest } from "../../api/signalsApi";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
@@ -32,6 +34,18 @@ export function StockDetailPage() {
     enabled: Boolean(code),
     staleTime: 5 * 60 * 1000,
   });
+  const longTermBoardQuery = useQuery({
+    queryKey: ["public", "longterm", "summary"],
+    queryFn: fetchLongTermBoard,
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
+  });
+  const longTermTaxonomyQuery = useQuery({
+    queryKey: ["public", "longterm", "taxonomy"],
+    queryFn: fetchLongTermTaxonomy,
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
+  });
   const anomalyQuery = useQuery({
     queryKey: ["public", "anomaly", "summary"],
     queryFn: fetchAnomalySummary,
@@ -49,6 +63,11 @@ export function StockDetailPage() {
   });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const industryPerformance = useMemo(() => buildPublicStockIndustryPerformance({
+    code,
+    board: normalizePublicLongTermBoard(longTermBoardQuery.data),
+    taxonomy: normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data),
+  }), [code, longTermBoardQuery.data, longTermTaxonomyQuery.data]);
   const routeState = location.state as { from?: unknown } | null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
@@ -148,6 +167,7 @@ export function StockDetailPage() {
           disclosureDates={(disclosureQuery.data?.disclosures || []).map((item) => item.received_at)}
           anomalySummary={anomalyQuery.data}
           rsRoleSummary={rsRoleSummary}
+          industryPerformance={industryPerformance}
           activePeriod={period}
           onPeriodChange={setPeriod}
           onExit={exitFullChart}
@@ -174,6 +194,7 @@ export function StockDetailPage() {
         onPeriodChange={setPeriod}
         publicControls
         rsLeadLagSummary={rsRoleSummary}
+        industryPerformance={industryPerformance}
         actions={returnAction}
       />
     </>

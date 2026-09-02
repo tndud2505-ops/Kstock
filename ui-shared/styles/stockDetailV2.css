@@ -182,3 +182,351 @@
     font-size: 0.8rem;
   }
 }
+
+.stock-detail-industry-performance {
+  min-width: 0;
+  margin: 1rem 0 1.15rem;
+  padding: 1rem 0 0.9rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.stock-detail-industry-performance.is-compact {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.stock-detail-industry-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.stock-detail-industry-head > div {
+  display: grid;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.stock-detail-industry-head > div > span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+}
+
+.stock-detail-industry-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
+.stock-detail-industry-head p {
+  margin: 0.12rem 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.stock-detail-industry-head > a {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 850;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.stock-detail-industry-head > a:hover {
+  text-decoration: underline;
+}
+
+.stock-detail-industry-visual {
+  margin-top: 0.7rem;
+}
+
+.stock-detail-industry-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.stock-detail-industry-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.stock-detail-industry-legend i {
+  display: inline-block;
+  width: 1rem;
+  height: 0.18rem;
+  border-radius: 999px;
+}
+
+.stock-detail-industry-legend i.is-stock {
+  background: #176b63;
+}
+
+.stock-detail-industry-legend i.is-industry {
+  background: #b7791f;
+}
+
+.stock-detail-industry-visual svg {
+  display: block;
+  width: 100%;
+  min-height: 6.8rem;
+  margin-top: 0.2rem;
+  overflow: visible;
+}
+
+.stock-detail-industry-zero {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.stock-detail-industry-stock-line,
+.stock-detail-industry-industry-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+  vector-effect: non-scaling-stroke;
+}
+
+.stock-detail-industry-stock-line {
+  stroke: #176b63;
+}
+
+.stock-detail-industry-industry-line {
+  stroke: #b7791f;
+  stroke-dasharray: 5 4;
+}
+
+.stock-detail-industry-stock-dot {
+  fill: #176b63;
+}
+
+.stock-detail-industry-industry-dot {
+  fill: #fff;
+  stroke: #b7791f;
+  stroke-width: 2;
+}
+
+.stock-detail-industry-axis-label {
+  fill: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.stock-detail-industry-table-shell {
+  max-width: 100%;
+  margin-top: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.stock-detail-industry-table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-detail-industry-table th,
+.stock-detail-industry-table td {
+  padding: 0.52rem 0.45rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
+  text-align: right;
+  vertical-align: middle;
+}
+
+.stock-detail-industry-table thead th {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.stock-detail-industry-table th:first-child,
+.stock-detail-industry-table td:first-child {
+  width: 10.8rem;
+  text-align: left;
+}
+
+.stock-detail-industry-table tbody th {
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.stock-detail-industry-table tbody th span,
+.stock-detail-industry-table tbody th small {
+  display: block;
+}
+
+.stock-detail-industry-table tbody th small {
+  margin-top: 0.08rem;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 650;
+}
+
+.stock-detail-industry-table td {
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 850;
+}
+
+.stock-detail-industry-table td.is-positive {
+  color: #176b63;
+}
+
+.stock-detail-industry-table td.is-negative {
+  color: #bd4b45;
+}
+
+.stock-detail-industry-table td.is-flat {
+  color: var(--muted);
+}
+
+.stock-detail-industry-note {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+  font-size: 0.69rem;
+  line-height: 1.5;
+}
+
+.stock-detail-industry-compact-list {
+  display: grid;
+  margin-top: 0.25rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-detail-industry-compact-row {
+  display: grid;
+  grid-template-columns: 2.5rem repeat(3, minmax(0, 1fr));
+  gap: 0.2rem;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0.48rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
+}
+
+.stock-detail-industry-compact-row > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.stock-detail-industry-compact-row > :first-child {
+  text-align: left;
+}
+
+.stock-detail-industry-compact-row.is-head {
+  padding-block: 0.22rem 0.38rem;
+  border-bottom: 0;
+}
+
+.stock-detail-industry-compact-row.is-head > span {
+  color: var(--muted);
+  font-size: 0.61rem;
+  font-weight: 850;
+}
+
+.stock-detail-industry-compact-row > strong,
+.stock-detail-industry-compact-row > span:not(.is-positive):not(.is-negative):not(.is-flat) {
+  color: var(--text);
+  font-size: 0.67rem;
+  font-weight: 800;
+}
+
+.stock-detail-industry-compact-row > span.is-positive {
+  color: #176b63;
+  font-size: 0.67rem;
+  font-weight: 850;
+}
+
+.stock-detail-industry-compact-row > span.is-negative {
+  color: #bd4b45;
+  font-size: 0.67rem;
+  font-weight: 850;
+}
+
+.stock-detail-industry-compact-row > span.is-flat {
+  color: var(--muted);
+  font-size: 0.67rem;
+  font-weight: 800;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-head h2 {
+  font-size: 0.92rem;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table {
+  min-width: 0;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table th:first-child,
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table td:first-child {
+  width: 7.8rem;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table th,
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table td {
+  padding: 0.42rem 0.18rem;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table thead th,
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table td {
+  font-size: 0.62rem;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table tbody th {
+  font-size: 0.67rem;
+}
+
+.stock-full-chart-rail > .stock-detail-industry-performance.is-compact .stock-detail-industry-table tbody th small {
+  font-size: 0.55rem;
+}
+
+@media (max-width: 720px) {
+  .stock-detail-industry-head {
+    gap: 0.55rem;
+  }
+
+  .stock-detail-industry-head > a {
+    font-size: 0.7rem;
+  }
+
+  .stock-detail-industry-table {
+    min-width: 34rem;
+  }
+
+  .stock-detail-industry-table th:first-child,
+  .stock-detail-industry-table td:first-child {
+    width: 9.2rem;
+  }
+
+  .stock-full-chart-rail > .stock-detail-industry-performance.is-compact {
+    padding: 0.9rem;
+  }
+}

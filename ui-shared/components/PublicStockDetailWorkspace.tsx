@@ -11,6 +11,7 @@ import { PublicInfoHint } from "./PublicInfoHint";
 import { StatusBadge } from "./StatusBadge";
 import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
+import { StockIndustryPerformance } from "./StockIndustryPerformance";
 import { StockPriceChart } from "./StockPriceChart";
 import { StockRsLeadLagEvidence } from "./StockRsLeadLagEvidence";
 
@@ -212,6 +213,7 @@ export function PublicStockDetailWorkspace({
   showEventEvidence = false,
   publicControls = false,
   rsLeadLagSummary,
+  industryPerformance,
   actions,
 }: {
   code: string;
@@ -225,6 +227,7 @@ export function PublicStockDetailWorkspace({
   showEventEvidence?: boolean;
   publicControls?: boolean;
   rsLeadLagSummary?: StockRsLeadLagRoleSummary | null;
+  industryPerformance?: Parameters<typeof StockIndustryPerformance>[0]["performance"];
   actions?: ReactNode;
 }) {
   const detail = normalizePublicStockDetail(detailData);
@@ -463,6 +466,7 @@ export function PublicStockDetailWorkspace({
         ) : (
           <>
             <StockDetailMetricsGrid items={metricItems} />
+            {publicControls ? <StockIndustryPerformance performance={industryPerformance} /> : null}
             <StockRsLeadLagEvidence summary={rsLeadLagSummary} />
             {publicControls && (calculationRows.length || publicReasons.length) ? (
               <details className="stock-detail-calculation-panel stock-detail-public-evidence">
