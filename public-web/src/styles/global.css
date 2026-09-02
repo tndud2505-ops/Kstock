@@ -16349,8 +16349,7 @@ a.anomaly-hub-stock-link:hover strong {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-left: 1px solid rgba(24, 33, 43, 0.05);
-  background: #f6f8f9;
+  background: #fff;
   scrollbar-width: thin;
 }
 
@@ -16360,10 +16359,10 @@ a.anomaly-hub-stock-link:hover strong {
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
-  min-height: 4.2rem;
+  min-height: 3.9rem;
   padding: 0.8rem 1rem;
   border-bottom: 1px solid rgba(24, 33, 43, 0.09);
-  background: #fff;
+  background: #f8fafb;
 }
 
 .stock-full-chart-rail-title {
@@ -16392,11 +16391,12 @@ a.anomaly-hub-stock-link:hover strong {
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  min-height: 2rem;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--surface);
+  min-height: 1.9rem;
+  padding: 0.28rem 0.2rem;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
   color: var(--muted);
   font-size: 0.74rem;
   font-weight: 800;
@@ -16404,7 +16404,8 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-rail-toggle:hover {
-  border-color: var(--line-strong);
+  border-bottom-color: var(--accent);
+  background: transparent;
   color: var(--text);
 }
 
@@ -16417,6 +16418,7 @@ a.anomaly-hub-stock-link:hover strong {
 .stock-full-chart-rail-body {
   min-height: 0;
   overflow-y: auto;
+  background: #fff;
   scrollbar-width: thin;
 }
 
@@ -16432,12 +16434,12 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-rail-body > section.stock-full-chart-section-score {
-  margin: 0.8rem 0.75rem 0.7rem;
-  padding: 1rem 1rem 1.05rem;
-  border: 1px solid rgba(23, 107, 99, 0.18);
-  border-left: 3px solid #176b63;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.9);
+  margin: 0;
+  padding: 1.05rem 1rem 1.1rem;
+  border: 0;
+  border-bottom: 1px solid rgba(24, 33, 43, 0.09);
+  border-radius: 0;
+  background: #f8fafb;
 }
 
 .stock-full-chart-rail-body > section.stock-full-chart-section-score + section {
@@ -16482,22 +16484,6 @@ a.anomaly-hub-stock-link:hover strong {
   min-width: 0;
 }
 
-.stock-full-chart-section:not(.stock-full-chart-section-score) .stock-full-chart-section-head > div:first-child {
-  position: relative;
-  padding-left: 0.7rem;
-}
-
-.stock-full-chart-section:not(.stock-full-chart-section-score) .stock-full-chart-section-head > div:first-child::before {
-  position: absolute;
-  top: 0.16rem;
-  bottom: 0.16rem;
-  left: 0;
-  width: 2px;
-  border-radius: 999px;
-  background: rgba(23, 107, 99, 0.58);
-  content: "";
-}
-
 .stock-full-chart-section-head h2,
 .stock-full-chart-section-head span,
 .stock-full-chart-score p,
@@ -16507,19 +16493,26 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-section-head h2 {
   overflow: hidden;
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   letter-spacing: -0.02em;
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.stock-full-chart-section-head > div > span,
+.stock-full-chart-section-head > div > span {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+}
+
 .stock-full-chart-section-head > span {
   color: var(--muted);
-  font-size: 0.66rem;
-  font-weight: 850;
-  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0;
+  text-align: right;
 }
 
 .stock-full-chart-score-value {
@@ -16544,6 +16537,7 @@ a.anomaly-hub-stock-link:hover strong {
   color: var(--muted);
   font-size: 0.71rem;
   line-height: 1.45;
+  max-width: 28rem;
 }
 
 .stock-full-chart-state {
@@ -16556,7 +16550,7 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-disclosures {
   gap: 0.8rem !important;
-  background: rgba(255, 255, 255, 0.46);
+  background: #fff;
 }
 
 .stock-full-chart-disclosure-meta {
@@ -16653,7 +16647,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-rows > div + div {
-  border-top: 1px solid rgba(24, 33, 43, 0.055);
+  border-top: 1px solid rgba(24, 33, 43, 0.045);
 }
 
 .stock-full-chart-rows dt,
@@ -16753,7 +16747,7 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-rail-body > section.stock-full-chart-section-score {
-    margin: 0.75rem 0.9rem 0.65rem;
+    margin: 0;
     padding: 1rem 1.1rem 1.05rem;
   }
 }
@@ -16835,7 +16829,7 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-rail-body > section.stock-full-chart-section-score {
-    margin: 0.65rem 0.7rem 0.55rem;
+    margin: 0;
     padding: 0.95rem 0.9rem 1rem;
   }
 }
