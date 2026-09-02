@@ -17,12 +17,6 @@ class _NoNetworkSession:
 
 
 class SymbolExclusionPolicyTest(unittest.TestCase):
-    def test_delisted_symbol_is_removed_from_public_data_and_blocked_from_entries(self) -> None:
-        self.assertIn("269620", public_data_exclusion_codes())
-        self.assertIn("269620", autotrade_blocked_codes())
-        self.assertEqual(filter_public_codes(["005930", "269620"]), ["005930"])
-        self.assertTrue(is_autotrade_entry_blocked("A269620"))
-
     def test_configured_symbol_stays_public_but_is_blocked_from_autotrade_entries(self) -> None:
         self.assertNotIn("012510", public_data_exclusion_codes())
         self.assertIn("012510", autotrade_blocked_codes())

@@ -67,7 +67,6 @@ REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_ACCESS_TOKEN", "KIWOM_REST_ACCESS_TOKEN"),
 )
 PARTITIONED_FEATURE_TAPE_DAILY_BUILD_POLICY = "incremental"
-PARTIAL_TAPE_REUSE_EVENTS = frozenset({"morning", "post_close"})
 PARTITIONED_TAPE_CALENDAR_MISMATCH_EXIT_CODE = 42
 PARTITIONED_HEAVY_WORK_LOCK_NAME = "partitioned_heavy_work.lock"
 LINUX_MORNING_PIPELINE_LOCK_NAME = "linux_morning_pipeline.lock"
@@ -1433,11 +1432,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     active_codes: list[str] = []
     active_universe_path = active_reference_path
-    if (
-        not args.reuse_current_cache
-        and not resume_after_collection
-        and source_scan_count > 1000
-    ):
+    if not args.reuse_current_cache and source_scan_count > 1000:
         active_codes = filter_public_codes(
             load_tradable_core_reference_codes(active_reference_path)
         )
@@ -1573,7 +1568,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 attempt = None
             maximum_partial_lag = max(20, int(expected_scan_count * 0.01))
             if not (
-                args.event in PARTIAL_TAPE_REUSE_EVENTS
+                args.event == "post_close"
                 and name == "public_partitioned_feature_tape"
                 and exc.returncode == PARTITIONED_TAPE_CALENDAR_MISMATCH_EXIT_CODE
                 and isinstance(attempt, dict)

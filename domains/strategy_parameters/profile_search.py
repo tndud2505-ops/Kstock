@@ -1007,14 +1007,6 @@ def build_shortterm_coordinate_profiles(
                             10.0 + (40.0 - 10.0) * value,
                             6,
                         ),
-                        "short_value_ratio_risk_full_pct": round(
-                            10.0 + (40.0 - 10.0) * value,
-                            6,
-                        ),
-                        "short_value_multiple_risk_full": round(
-                            2.0 + (6.0 - 2.0) * value,
-                            6,
-                        ),
                         "loan_change_risk_full_pct": round(
                             10.0 + (50.0 - 10.0) * value,
                             6,
@@ -1312,14 +1304,6 @@ def build_longterm_coordinate_profiles(
                     {
                         "short_ratio_risk_full_pct": round(
                             10.0 + (40.0 - 10.0) * value,
-                            6,
-                        ),
-                        "short_value_ratio_risk_full_pct": round(
-                            10.0 + (40.0 - 10.0) * value,
-                            6,
-                        ),
-                        "short_value_multiple_risk_full": round(
-                            2.0 + (6.0 - 2.0) * value,
                             6,
                         ),
                         "loan_change_risk_full_pct": round(

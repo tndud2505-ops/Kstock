@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-09-01
+Last rechecked: 2026-08-24
 
 This folder holds human-facing communication artifacts for KIWOM.
 
@@ -50,10 +50,6 @@ These are the current operator-facing communication entrypoints:
 - `kiwom-trading-review-agent-guide.html`
   - audience: operator / reviewer
   - role: current trading-review workflow explainer
-- `kiwom-rs-lead-lag-operator-guide.html`
-  - audience: operator / reviewer
-  - role: public lead/follower calculation, standard-term glossary, browser-only score/bonus,
-    identity gate, performance block, and rollback guide
 - `kiwom-shortterm-autotrade-strategy-operator-guide.html`
   - audience: operator
   - role: current short-term autotrade operating guide
@@ -77,8 +73,6 @@ These are the current operator-facing communication entrypoints:
   `internal-canary-operations.html`
 - Trading-result, loss, recommendation, and replay review:
   `kiwom-trading-review-agent-guide.html`
-- RS leader/follower meaning, identity checks, public-only role bonus, and
-  rollback: `kiwom-rs-lead-lag-operator-guide.html`
 - Public/local/private UI and service ownership:
   `kiwom-public-local-ui-boundary-reveal.html`
 - One-share rollback or REST connection diagnostics only:
@@ -99,7 +93,6 @@ confirmed from the latest runtime audit and daily-history evidence.
 | `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Latest-63-session 37-profile short outer-weight selection, strict objective improvement over the checked-in 45/40/15 fallback even when both results are negative, exact selected/runtime/consumer deployment parity, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
 | `internal-canary-operations.html` | current canary guide | Complete 10-point outer grid, sealed relative-baseline comparison, bounded one-new-BUY canary, and fail-closed fallback. |
 | `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow, bounded runtime-event search, and safe audit tools. |
-| `kiwom-rs-lead-lag-operator-guide.html` | current RS guide | `industry_lead_lag_v1` calculation, public-browser boundary, canonical `main` baseline, harness rollback guard, and failed server-promotion gate. |
 | `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |
 | `kiwom-loss-reassessment-trading-logic-guide.html` | historical change deck | Preserve the 2026-06-06 loss-reassessment design context. |
 | `kiwom-public-web-ux-comparison-board.html` | historical concept board | Compare earlier UI directions; do not use as route or runtime truth. |

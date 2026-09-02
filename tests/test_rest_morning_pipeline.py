@@ -55,7 +55,6 @@ class RestMorningPipelineTest(unittest.TestCase):
                 "rest_daily_core",
                 "rest_anomaly_core",
                 "rest_scan_core",
-                "rs_lead_lag_analysis",
                 "longterm_research",
                 "public_api_ready",
                 "public_bundle",
@@ -147,7 +146,7 @@ class RestMorningPipelineTest(unittest.TestCase):
             self.assertEqual(payload["failed_stage"], "rest_anomaly_core")
             self.assertEqual(
                 [item["status"] for item in payload["stages"]],
-                ["ok", "failed", "pending", "pending", "pending", "pending", "pending", "pending", "pending"],
+                ["ok", "failed", "pending", "pending", "pending", "pending", "pending", "pending"],
             )
             serialized = json.dumps(payload, ensure_ascii=False)
             self.assertNotIn("test-app-key", serialized)
@@ -214,7 +213,6 @@ class RestMorningPipelineTest(unittest.TestCase):
                 "rest_daily_core",
                 "rest_anomaly_core",
                 "rest_scan_core",
-                "rs_lead_lag_analysis",
                 "longterm_research",
                 "public_api_ready",
                 "public_bundle",

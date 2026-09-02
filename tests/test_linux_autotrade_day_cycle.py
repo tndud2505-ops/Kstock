@@ -11,11 +11,6 @@ from pathlib import Path
 from unittest import mock
 
 from domains.anomaly.premarket_readiness import write_anomaly_premarket_receipt
-from domains.anomaly.rest_snapshot_application import (
-    CALCULATION_VERSION,
-    RISK_POLICY_VERSION,
-    SOURCE_API_IDS,
-)
 from scripts import run_linux_autotrade_scheduler as scheduler_module
 from scripts.market_data_lifecycle import latest_completed_session_date
 
@@ -96,8 +91,8 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
         encoding="utf-8",
     )
     fingerprint = hashlib.sha256("\n".join(sorted(active_codes)).encode("ascii")).hexdigest()
-    snapshot_id = "test-anomaly-v3"
-    policy_version = RISK_POLICY_VERSION
+    snapshot_id = "test-anomaly-v2"
+    policy_version = "short-loan-composite-risk-v2"
     code = active_codes[0]
     completed_session = datetime.strptime(
         latest_completed_session_date(finished_at), "%Y%m%d"
@@ -107,9 +102,9 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
         "collected_at": finished_at.isoformat(),
         "source_note": "test fixture",
         "source": "kiwoom_rest",
-        "source_api_ids": list(SOURCE_API_IDS),
+        "source_api_ids": ["ka90012", "ka20068", "ka10014"],
         "freshness_status": "fresh",
-        "calculation_version": CALCULATION_VERSION,
+        "calculation_version": "kiwoom-rest-anomaly-v2",
         "universe_count": len(active_codes),
         "collected_count": len(active_codes),
         "excluded_count": 0,
@@ -127,7 +122,6 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
                 "status": "observed",
                 "summary_line": "Verified test lending observation",
                 "risk_policy_version": policy_version,
-                "net_short_component_status": "not_collected",
             }
         ],
         "short_pressure": [
@@ -135,20 +129,10 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
                 "code": code,
                 "name": "Test stock",
                 "short_trade_qty": 100,
-                "short_trade_qty_5d": 500,
-                "short_trade_qty_20d": 2000,
                 "short_trade_ratio": 4.0,
-                "short_trade_ratio_5d": 3.5,
-                "short_trade_ratio_20d": 3.0,
-                "short_trade_value_krw": None,
-                "short_trade_value_ratio": None,
-                "short_trade_value_40d_avg_krw": None,
-                "short_trade_value_40d_multiple": None,
-                "short_avg_price_krw": None,
                 "status": "observed",
                 "summary_line": "Verified test short-sale observation",
                 "risk_policy_version": policy_version,
-                "net_short_component_status": "not_collected",
             }
         ],
         "risk_pressure": [
@@ -163,13 +147,6 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
                 "short_trade_ratio_5d": 3.5,
                 "short_trade_ratio_20d": 3.0,
                 "short_trade_qty": 100,
-                "short_trade_qty_5d": 500,
-                "short_trade_qty_20d": 2000,
-                "short_trade_value_krw": None,
-                "short_trade_value_ratio": None,
-                "short_trade_value_40d_avg_krw": None,
-                "short_trade_value_40d_multiple": None,
-                "short_avg_price_krw": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
@@ -199,18 +176,9 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
                 "short_trade_ratio": 4.0,
                 "short_trade_ratio_5d": 3.5,
                 "short_trade_ratio_20d": 3.0,
-                "short_trade_qty": 100,
-                "short_trade_qty_5d": 500,
-                "short_trade_qty_20d": 2000,
-                "short_trade_value_krw": None,
-                "short_trade_value_ratio": None,
-                "short_trade_value_40d_avg_krw": None,
-                "short_trade_value_40d_multiple": None,
-                "short_avg_price_krw": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_as_of_date": None,
-                "loan_balance": 1000,
                 "loan_change_5d_pct": 5.0,
                 "anomaly_risk_score": 25.0,
                 "anomaly_risk_coverage_ratio": 1.0,

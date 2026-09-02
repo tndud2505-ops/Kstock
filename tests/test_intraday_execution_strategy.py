@@ -41,7 +41,6 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
                 stop_loss=92.0,
                 target_1=110.0,
                 target_2=130.0,
-                strategy_scope="shortterm",
             )
             service.position_service.merge_strategy_contexts(
                 {
@@ -62,10 +61,6 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
             self.assertEqual(actions[0]["action"], "SELL_ALL")
             self.assertEqual(actions[0]["reason"], "trailing_stop")
             self.assertIsNone(service.position_service.get_position("108320"))
-            self.assertEqual(
-                service.order_store.list_recent(1)[0]["strategy_scope"],
-                "shortterm",
-            )
 
     def test_preclose_pullback_entry_allows_discounted_half_size_buy(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -130,29 +125,12 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
 
             self.assertTrue(regular["ok"])
             self.assertTrue(preclose["ok"])
-            self.assertEqual(
-                preclose["qty"],
-                max(
-                    1,
-                    int(
-                        preclose["order_plan"]["preclose_original_qty"]
-                        * preclose_service.config.preclose_entry_position_scale
-                    ),
-                ),
-            )
-            self.assertNotIn("entry_staging_policy", preclose["order_plan"])
+            self.assertLess(preclose["qty"], regular["qty"])
             self.assertTrue(preclose.get("preclose_entry"))
             journal_row = preclose_service.order_store.list_recent(1)[0]
-            self.assertEqual(journal_row["strategy_scope"], "shortterm")
             self.assertEqual(journal_row["entry_reason"], "preclose_current_price_rerank")
             self.assertEqual(journal_row["preclose_decision_id"], "pcr_test")
             self.assertEqual(journal_row["preclose_rank"], 1)
-            self.assertEqual(
-                preclose_service.position_service.get_position("005850")[
-                    "strategy_scope"
-                ],
-                "shortterm",
-            )
 
     def test_buy_window_closes_at_1520_boundary(self) -> None:
         service = RiskService()

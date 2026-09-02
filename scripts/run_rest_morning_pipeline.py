@@ -426,19 +426,6 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
             common_timeout,
         ),
         PipelineStage(
-            "rs_lead_lag_analysis",
-            (
-                python,
-                str(root / "scripts" / "build_rs_lead_lag_analysis.py"),
-                "--snapshot",
-                str(scan_snapshot_path),
-                "--output",
-                str(root / "cache" / "latest_rs_analysis.json"),
-            ),
-            root,
-            common_timeout,
-        ),
-        PipelineStage(
             "longterm_research",
             (
                 python,

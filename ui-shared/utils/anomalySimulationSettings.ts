@@ -3,8 +3,7 @@ import type { PublicAnomalyScoreParameters, PublicAnomalyRiskWeights } from "../
 export const ANOMALY_MAX_PENALTY_STORAGE_KEY = "kstock.public.anomalyMaxPenalty.v1";
 export const LEGACY_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v1";
 export const LEGACY_V2_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v2";
-export const LEGACY_V3_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v3";
-export const ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v4";
+export const ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v3";
 
 export type PublicAnomalySimulationSettings = {
   panelOpen: boolean;
@@ -14,9 +13,6 @@ export type PublicAnomalySimulationSettings = {
   shortTodayWeight: number;
   shortFiveDayWeight: number;
   shortTwentyDayWeight: number;
-  shortVolumeFlowWeight: number;
-  shortValueRatioWeight: number;
-  shortValueSpikeWeight: number;
   riskRangeScale: 0.8 | 1 | 1.2;
 };
 
@@ -33,9 +29,6 @@ export const DEFAULT_ANOMALY_SIMULATION_SETTINGS: PublicAnomalySimulationSetting
   shortTodayWeight: 50,
   shortFiveDayWeight: 30,
   shortTwentyDayWeight: 20,
-  shortVolumeFlowWeight: 70,
-  shortValueRatioWeight: 15,
-  shortValueSpikeWeight: 15,
   riskRangeScale: 1,
 };
 
@@ -77,9 +70,6 @@ export function normalizeAnomalySimulationSettings(
   const shortTodayWeight = clamp(finiteNumber(value?.shortTodayWeight, fallback.shortTodayWeight), 0, 100);
   const shortFiveDayWeight = clamp(finiteNumber(value?.shortFiveDayWeight, fallback.shortFiveDayWeight), 0, 100);
   const shortTwentyDayWeight = clamp(finiteNumber(value?.shortTwentyDayWeight, fallback.shortTwentyDayWeight), 0, 100);
-  const shortVolumeFlowWeight = clamp(finiteNumber(value?.shortVolumeFlowWeight, fallback.shortVolumeFlowWeight), 0, 100);
-  const shortValueRatioWeight = clamp(finiteNumber(value?.shortValueRatioWeight, fallback.shortValueRatioWeight), 0, 100);
-  const shortValueSpikeWeight = clamp(finiteNumber(value?.shortValueSpikeWeight, fallback.shortValueSpikeWeight), 0, 100);
   const riskRangeScale = nearestAllowed(
     finiteNumber(value?.riskRangeScale, fallback.riskRangeScale),
     [0.8, 1, 1.2],
@@ -92,9 +82,6 @@ export function normalizeAnomalySimulationSettings(
     shortTodayWeight,
     shortFiveDayWeight,
     shortTwentyDayWeight,
-    shortVolumeFlowWeight,
-    shortValueRatioWeight,
-    shortValueSpikeWeight,
     riskRangeScale,
   };
 }
@@ -113,15 +100,6 @@ export function normalizeAnomalyCompositeWeights(settings: PublicAnomalySimulati
   return normalizeWeights({
     short_flow: normalized.shortFlowWeight,
     loan_balance: normalized.loanBalanceWeight,
-  });
-}
-
-export function normalizeAnomalyShortEvidenceWeights(settings: PublicAnomalySimulationSettings) {
-  const normalized = normalizeAnomalySimulationSettings(settings);
-  return normalizeWeights({
-    volume_ratio_flow: normalized.shortVolumeFlowWeight,
-    trade_value_ratio: normalized.shortValueRatioWeight,
-    trade_value_spike: normalized.shortValueSpikeWeight,
   });
 }
 
@@ -149,12 +127,9 @@ export function anomalySettingsFromScoreParameters(
     short_5d_weight: number;
     short_20d_weight?: number;
     short_flow_weight: number;
-    short_value_ratio_weight?: number;
-    short_value_spike_weight?: number;
     risk_range_scale: number;
   } | null | undefined,
   maxPenalty = DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
-  riskScoringVersion?: string | null,
 ): PublicAnomalySimulationSettings {
   if (!parameters) {
     return normalizeAnomalySimulationSettings({
@@ -162,8 +137,6 @@ export function anomalySettingsFromScoreParameters(
       maxPenalty,
     });
   }
-  const sourceVersion = String(riskScoringVersion || "").trim();
-  const usesValueEvidence = sourceVersion === "short-value-loan-composite-risk-v3";
   const settings = "short_today_weight" in parameters
     ? {
         shortFlowWeight: parameters.short_flow_weight,
@@ -172,17 +145,6 @@ export function anomalySettingsFromScoreParameters(
         shortFiveDayWeight: parameters.short_5d_weight,
         shortTwentyDayWeight: parameters.short_20d_weight
           ?? 100 - parameters.short_today_weight - parameters.short_5d_weight,
-        shortVolumeFlowWeight: usesValueEvidence
-          ? 100
-            - (parameters.short_value_ratio_weight ?? 15)
-            - (parameters.short_value_spike_weight ?? 15)
-          : 100,
-        shortValueRatioWeight: usesValueEvidence
-          ? parameters.short_value_ratio_weight ?? 15
-          : 0,
-        shortValueSpikeWeight: usesValueEvidence
-          ? parameters.short_value_spike_weight ?? 15
-          : 0,
         riskRangeScale: parameters.risk_range_scale as 0.8 | 1 | 1.2,
       }
     : {
@@ -191,15 +153,6 @@ export function anomalySettingsFromScoreParameters(
         shortTodayWeight: parameters.short_window_weights.short_today,
         shortFiveDayWeight: parameters.short_window_weights.short_5d,
         shortTwentyDayWeight: parameters.short_window_weights.short_20d,
-        shortVolumeFlowWeight: usesValueEvidence
-          ? parameters.short_evidence_weights?.volume_ratio_flow ?? 70
-          : 100,
-        shortValueRatioWeight: usesValueEvidence
-          ? parameters.short_evidence_weights?.trade_value_ratio ?? 15
-          : 0,
-        shortValueSpikeWeight: usesValueEvidence
-          ? parameters.short_evidence_weights?.trade_value_spike ?? 15
-          : 0,
         riskRangeScale: (
           (parameters.short_ratio_risk_full_pct - parameters.short_ratio_risk_start_pct) / 30
         ) as 0.8 | 1 | 1.2,
@@ -217,17 +170,11 @@ export function anomalySimulationScoreParameters(
   const normalized = normalizeAnomalySimulationSettings(settings);
   const periodWeights = normalizeAnomalyPeriodWeights(normalized);
   const compositeWeights = normalizeAnomalyCompositeWeights(normalized);
-  const evidenceWeights = normalizeAnomalyShortEvidenceWeights(normalized);
   return {
     short_window_weights: periodWeights,
     composite_weights: compositeWeights,
-    short_evidence_weights: evidenceWeights,
     short_ratio_risk_start_pct: 10,
     short_ratio_risk_full_pct: 10 + 30 * normalized.riskRangeScale,
-    short_value_ratio_risk_start_pct: 10,
-    short_value_ratio_risk_full_pct: 10 + 30 * normalized.riskRangeScale,
-    short_value_multiple_risk_start: 2,
-    short_value_multiple_risk_full: 2 + 4 * normalized.riskRangeScale,
     loan_change_risk_start_pct: 10,
     loan_change_risk_full_pct: 10 + 40 * normalized.riskRangeScale,
     loan_requires_short_confirmation: true,
@@ -245,10 +192,6 @@ export type PublicAnomalyScoreObservation = {
   short_trade_ratio?: number | null;
   short_trade_ratio_5d?: number | null;
   short_trade_ratio_20d?: number | null;
-  short_trade_value_ratio?: number | null;
-  short_trade_value_40d_multiple?: number | null;
-  risk_policy_version?: string | null;
-  anomaly_risk_scoring_version?: string | null;
   loan_change_5d_pct?: number | null;
 };
 
@@ -277,10 +220,6 @@ export function computePublicAnomalyPenaltyMetrics(
   const shortFull = profile.short_ratio_risk_full_pct;
   const loanStart = profile.loan_change_risk_start_pct;
   const loanFull = profile.loan_change_risk_full_pct;
-  const valueRatioStart = profile.short_value_ratio_risk_start_pct ?? shortStart;
-  const valueRatioFull = profile.short_value_ratio_risk_full_pct ?? shortFull;
-  const valueStart = profile.short_value_multiple_risk_start ?? 2;
-  const valueFull = profile.short_value_multiple_risk_full ?? 6;
   const values = {
     short_today: finiteNumber(observation.short_trade_ratio, Number.NaN),
     short_5d: finiteNumber(observation.short_trade_ratio_5d, Number.NaN),
@@ -299,34 +238,8 @@ export function computePublicAnomalyPenaltyMetrics(
   const composite = profile.composite_weights;
   const loanValue = finiteNumber(observation.loan_change_5d_pct, Number.NaN);
   const loanObserved = Number.isFinite(loanValue);
-  const valueRatio = finiteNumber(observation.short_trade_value_ratio, Number.NaN);
-  const valueRatioPressure = Number.isFinite(valueRatio)
-    ? linearPressure(valueRatio, valueRatioStart, valueRatioFull)
-    : null;
-  const valueMultiple = finiteNumber(observation.short_trade_value_40d_multiple, Number.NaN);
-  const valueSpike = Number.isFinite(valueMultiple)
-    ? linearPressure(valueMultiple, valueStart, valueFull)
-    : null;
-  const configuredEvidence = profile.short_evidence_weights ?? {
-    volume_ratio_flow: 70,
-    trade_value_ratio: 15,
-    trade_value_spike: 15,
-  };
-  const sourceVersion = String(
-    observation.risk_policy_version
-    || observation.anomaly_risk_scoring_version
-    || "",
-  ).trim();
-  const evidence = sourceVersion === "short-value-loan-composite-risk-v3"
-    ? configuredEvidence
-    : { volume_ratio_flow: 100, trade_value_ratio: 0, trade_value_spike: 0 };
-  const shortEvidenceCoverage = (
-    (observedWeight / 100) * evidence.volume_ratio_flow
-    + (valueRatioPressure === null ? 0 : evidence.trade_value_ratio)
-    + (valueSpike === null ? 0 : evidence.trade_value_spike)
-  ) / 100;
   const coverageRatio = rounded(clamp(
-    (shortEvidenceCoverage * composite.short_flow + (loanObserved ? composite.loan_balance : 0)) / 100,
+    ((observedWeight / 100) * composite.short_flow + (loanObserved ? composite.loan_balance : 0)) / 100,
     0,
     1,
   ), 4);
@@ -339,20 +252,11 @@ export function computePublicAnomalyPenaltyMetrics(
       0,
     ) / 100,
   );
-  const shortActivity = rounded(clamp(
-    (
-      shortFlow * evidence.volume_ratio_flow
-      + (valueRatioPressure ?? 0) * evidence.trade_value_ratio
-      + (valueSpike ?? 0) * evidence.trade_value_spike
-    ) / 100,
-    0,
-    100,
-  ));
   const loanPressure = loanObserved
-    ? rounded(linearPressure(loanValue, loanStart, loanFull) * (shortActivity / 100))
+    ? rounded(linearPressure(loanValue, loanStart, loanFull) * (shortFlow / 100))
     : null;
   const combinedPressure = rounded(clamp(
-    (shortActivity * composite.short_flow + (loanPressure ?? 0) * composite.loan_balance) / 100,
+    (shortFlow * composite.short_flow + (loanPressure ?? 0) * composite.loan_balance) / 100,
     0,
     100,
   ));
@@ -372,7 +276,7 @@ export function computePublicAnomalyPenalty(
 }
 
 type StoredAnomalySimulationSettings = {
-  schemaVersion: 4;
+  schemaVersion: 3;
   profileFingerprint: string | null;
   customActive?: boolean;
   settings: PublicAnomalySimulationSettings;
@@ -385,7 +289,7 @@ function writeStoredSettings(
 ) {
   const normalized = normalizeAnomalySimulationSettings(settings);
   const stored: StoredAnomalySimulationSettings = {
-    schemaVersion: 4,
+    schemaVersion: 3,
     profileFingerprint: profileFingerprint || null,
     customActive,
     settings: normalized,
@@ -404,50 +308,19 @@ export function readAnomalySimulationSettings(
   try {
     const raw = window.localStorage.getItem(ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) as Partial<StoredAnomalySimulationSettings> : null;
-    if (parsed?.schemaVersion === 4 && parsed.settings) {
+    if (parsed?.schemaVersion === 3 && parsed.settings) {
       if (parsed.customActive === true) {
         return normalizeAnomalySimulationSettings(parsed.settings, normalizedFallback);
       }
       return normalizedFallback;
     }
 
-    const legacyV3Raw = window.localStorage.getItem(LEGACY_V3_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
-    const legacyV3Parsed = legacyV3Raw
-      ? JSON.parse(legacyV3Raw) as {
-        schemaVersion?: number;
-        profileFingerprint?: string | null;
-        customActive?: boolean;
-        settings?: Partial<PublicAnomalySimulationSettings>;
-      }
-      : null;
-    if (
-      legacyV3Parsed?.schemaVersion === 3
-      && legacyV3Parsed.customActive === true
-      && legacyV3Parsed.settings
-    ) {
-      const migrated = normalizeAnomalySimulationSettings(
-        legacyV3Parsed.settings,
-        {
-          ...normalizedFallback,
-          shortVolumeFlowWeight: 70,
-          shortValueRatioWeight: 15,
-          shortValueSpikeWeight: 15,
-        },
-      );
-      writeStoredSettings(
-        migrated,
-        profileFingerprint || legacyV3Parsed.profileFingerprint || undefined,
-        true,
-      );
-      return migrated;
-    }
     const legacyV2Raw = window.localStorage.getItem(LEGACY_V2_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
     const legacyV2Parsed = legacyV2Raw
       ? JSON.parse(legacyV2Raw) as { schemaVersion?: number; settings?: Partial<PublicAnomalySimulationSettings> }
       : null;
     const legacyRaw = window.localStorage.getItem(LEGACY_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY);
-    const legacyParsed = legacyV2Parsed?.settings
-      ?? (legacyRaw ? JSON.parse(legacyRaw) : parsed?.settings);
+    const legacyParsed = legacyV2Parsed?.settings ?? (legacyRaw ? JSON.parse(legacyRaw) : parsed?.settings);
     const legacyPenaltyRaw = window.localStorage.getItem(ANOMALY_MAX_PENALTY_STORAGE_KEY);
     const legacyPenalty = legacyPenaltyRaw === null || legacyPenaltyRaw.trim() === ""
       ? Number.NaN

@@ -21,18 +21,9 @@ export type PublicSignalRow = {
   short_trade_ratio?: number | null;
   short_trade_ratio_5d?: number | null;
   short_trade_ratio_20d?: number | null;
-  short_trade_qty?: number | null;
-  short_trade_qty_5d?: number | null;
-  short_trade_qty_20d?: number | null;
-  short_trade_value_krw?: number | null;
-  short_trade_value_ratio?: number | null;
-  short_trade_value_40d_avg_krw?: number | null;
-  short_trade_value_40d_multiple?: number | null;
-  short_avg_price_krw?: number | null;
   net_short_balance_ratio?: number | null;
   net_short_balance_change_5d_pct?: number | null;
   net_short_as_of_date?: string | null;
-  loan_balance?: number | null;
   loan_change_5d_pct?: number | null;
   short_component_status?: string | null;
   net_short_component_status?: string | null;
@@ -74,8 +65,6 @@ export type PublicFilterOption = {
 
 export type PublicSnapshotMeta = {
   scanned_at?: string | null;
-  membership_fingerprint?: string | null;
-  universe_fingerprint?: string | null;
   total_scanned?: number | null;
   signal_counts?: Record<string, number>;
   universe_total?: number | null;

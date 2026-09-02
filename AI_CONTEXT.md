@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-01
+Last updated: 2026-08-24
 
 ## Purpose
 
@@ -53,22 +53,6 @@ Code and explicit user-approved decisions win when a document disagrees.
   remain unchanged. The `seed_50m` capital profile preserves the existing
   `seed_15m_fast` defensive six-position overlay; it does not extend that
   overlay to non-seed profiles.
-- Short-term entry execution is candidate-first and sequential. When the full
-  calculated quantity can be split without weakening either tranche's minimum
-  notional, the engine submits about half first, waits for exact full-fill
-  reconciliation tied to the current live account, order number, and quantity,
-  then rechecks the same candidate's live price and every
-  normal cash, risk, group, daily/rolling budget, and order-authority gate before
-  one optional second tranche in the same KST session. Any working BUY pauses
-  further candidate submits; a terminal reject or cancel lets the ranked loop
-  consider the next candidate. The ordinary one-buy-per-symbol limit remains
-  intact except for this exact stage-2 context, which is hard-capped at two
-  same-session BUYs. Each stage has a stable same-session idempotency identity,
-  so rejection or cancellation cannot resubmit that stage. If the second
-  preflight reduces quantity, that reduced completed quantity becomes the final
-  staged target. Stage 2 preserves
-  the original ATR/setup/stop/targets/trailing anchor. Preclose keeps its
-  existing single 50% scale; SELL, risk, and position-exit semantics are unchanged.
 - The default private Linux execution composition is
   `kiwoom_rest_live_general`. The one-symbol/one-share REST pilot and Windows
   OpenAPI Gateway are rollback/diagnostic lanes, not the normal provider story.
@@ -110,14 +94,10 @@ Code and explicit user-approved decisions win when a document disagrees.
   20%, stale/tampered evidence, low host memory, worker RSS above 700 MiB, or
   any runtime-profile mismatch rejects the candidate. A valid
   candidate is prepared at 08:20 with base canary limits of four total
-  positions, one daily research anchor, and one new BUY per cycle. The
-  operational daily market overlay
-  maps weak/neutral/strong markets to zero/two/four short-term BUY
-  opportunities per day. A newly relaxed strong band starts at three because
-  the existing daily increase guard permits only one additional opportunity,
-  then reaches four on the next compatible strong session. The checked-in
-  strong threshold is 80; the per-cycle limit remains one. A weekly
-  activity-only replay compares exactly 27 combinations
+  positions, one new BUY per day, and one per cycle. The existing daily market
+  overlay maps weak/neutral/strong markets to zero/one/two effective short-term
+  BUYs per day. The checked-in strong threshold is 80; the per-cycle limit
+  remains one. A weekly activity-only replay compares exactly 27 combinations
   of strong threshold 70/80/90, minimum score 53/55/57, and minimum
   risk/reward 1.5/1.8/2.0 without adding a scheduler. Historical market
   strength uses the sealed session gap20 breadth proxy because intraday cycle
@@ -178,56 +158,27 @@ Code and explicit user-approved decisions win when a document disagrees.
 
 ## Short-Sale And Lending Contract
 
-- Current calculation/scoring versions are `kiwoom-rest-anomaly-v3` and
-  `short-value-loan-composite-risk-v3`. Readers remain compatible with v1/v2
-  artifacts; those artifacts keep their legacy short-ratio/lending meaning and
-  do not synthesize v3 value evidence.
-- Kiwoom `ka10014` supplies short-sale trade quantity, trade value, and average
-  price. `ka10015` supplies the same-day total trade value denominator. The
-  current short-value ratio is short trade value divided by total trade value.
-- The 5-session and 20-session short ratios are averages of exactly 5 and 20
-  observed trading days. The value-spike input compares today's short trade
-  value with the average of the prior 40 observed days. That 40-day comparison
-  is a KSTOCK internal metric, not an official KRX 40-day ratio.
-- Default short evidence is quantity-ratio flow 70%, current value ratio 15%,
-  and the prior-40-day value spike 15%. The final mix is short evidence 85% and
-  five-session lending-balance change 15%; lending contributes only after
-  observed short evidence confirms pressure.
-- Missing windows or evidence keep their fixed denominator share; weights are
-  not reallocated. The defensive deduction remains capped at 10 points.
-- Reported net short balance and KRX short-sale-overheat designation are
-  uncollected and excluded. Executed short flow and lending balance are not
-  remaining net short positions.
-- Public research screens expose browser-local window, short-evidence,
-  short/loan, conversion-range, and maximum-deduction candidates. The deployed
-  profile supplies reset values, but these research controls never mutate it.
+- Scoring consumer version: `short-loan-composite-risk-v2`.
+- Short-sale windows: today 50%, trailing 5 sessions 30%, trailing 20 sessions
+  20%.
+- Final mix: short flow 85%, lending-balance change 15%.
+- Lending contributes only when observed short flow confirms pressure.
+- Reported net short balance is excluded until a verified collection path
+  exists.
+- Public research screens expose browser-local window, short-flow/lending,
+  conversion-range, and maximum-deduction candidates. The active deployed
+  profile supplies their starting values; `needs_evidence` keeps the checked-in
+  50/30/20, 85/15, range-scale 1.0, and maximum-deduction 10 fallback.
 - These browser controls recompute public comparison and simulation results
   only. They do not alter the approved runtime profile, broker configuration,
   order authority, or live scoring contract.
 - The result is a defensive recommendation/research deduction. It is not a
   direct BUY block, SELL trigger, forecast, or proven alpha source.
-- Current v3 requires one `risk_pressure` row per common-universe code; TOP20
+- Public v2 requires one `risk_pressure` row per common-universe code; TOP20
   arrays are compatibility projections only.
-
-## Public Disclosure Contract
-
-- Stock-detail disclosures come only from the official OpenDART disclosure
-  search API and link to the official DART viewer by 14-digit receipt number.
-- `OPENDART_API_KEY` is a server-side collection secret. It belongs in the
-  protected AWS `public_pipeline.env`; it must never enter Git, a browser
-  bundle, a `VITE_*` variable, or a Cloudflare Pages environment value.
-- Static export writes `data/disclosures/<code>.json` only when the complete
-  active-universe export validates. Missing credentials or an OpenDART failure
-  quarantines disclosure files without blocking the rest of the public bundle.
-- The stock-detail list and chart `D` marker are factual context only. They do
-  not change recommendation scores, autotrade candidates, orders, or risk.
-- OpenDART is the collected source. KIND may be used for manual exchange-event
-  verification, but the UI must not claim KIND ingestion unless a separate
-  collector and receipt are implemented.
-- Historical production evidence from 2026-08-02 is v2: short-flow coverage
-  903/946 and lending coverage 946/946 for the observed dynamic membership.
-  Cloudflare deployment `55335620-9f02-437d-a389-95829109cf10` published
-  artifact hash
+- The 2026-08-02 production artifact is v2: short-flow coverage 903/946 and
+  lending coverage 946/946 for the observed dynamic membership. Cloudflare
+  deployment `55335620-9f02-437d-a389-95829109cf10` published artifact hash
   `d4161e8208dd4f2ea85f63d927626bcb83e7c918ab817538fcdaab6d6db65917`.
 
 Detailed ownership belongs in:

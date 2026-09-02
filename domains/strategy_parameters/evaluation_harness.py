@@ -767,20 +767,11 @@ def _anomaly_score(
         )
     from domains.anomaly.scoring_policy import compute_anomaly_risk_score
 
-    source_policy_version = str(
-        row.get("anomaly_scoring_version")
-        or row.get("risk_policy_version")
-        or ""
-    ).strip()
-
     result = compute_anomaly_risk_score(
         short_trade_ratio=row.get("short_trade_ratio"),
         short_trade_ratio_5d=row.get("short_trade_ratio_5d"),
         short_trade_ratio_20d=row.get("short_trade_ratio_20d"),
-        short_trade_value_ratio=row.get("short_trade_value_ratio"),
-        short_trade_value_40d_multiple=row.get("short_trade_value_40d_multiple"),
         loan_change_5d_pct=row.get("loan_change_5d_pct"),
-        risk_policy_version=source_policy_version,
         parameters=profile.get("anomaly_parameters"),
     )
     return max(

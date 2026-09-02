@@ -73,8 +73,6 @@ export type PublicParameterDefaults = {
       short_today_weight: number;
       short_5d_weight: number;
       short_flow_weight: number;
-      short_value_ratio_weight?: number;
-      short_value_spike_weight?: number;
       risk_range_scale: number;
     };
     public_fields: string[];

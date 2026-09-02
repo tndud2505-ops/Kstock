@@ -140,7 +140,6 @@ export function publicParameterSettingsFromDefaults(
     anomaly: anomalySettingsFromScoreParameters(
       value.anomaly.score_parameters,
       value.anomaly.max_penalty ?? value.shortterm.score.anomaly_max_penalty,
-      value.anomaly.risk_scoring_version,
     ),
     customActive: DEFAULT_OVERRIDE_STATE,
   };
@@ -176,21 +175,6 @@ function rebalancePatchedWeights<T extends Record<string, number>>(
     (next, [key, value]) => rebalanceWeightMap(next, key, value),
     current,
   );
-}
-
-function applyWeightPatch<T extends Record<string, number>>(
-  current: T,
-  patch: Partial<T> | undefined,
-): T {
-  const numericPatch = Object.fromEntries(
-    Object.entries(patch || {}).filter(([, value]) => (
-      typeof value === "number" && Number.isFinite(value)
-    )),
-  ) as Partial<T>;
-  if (Object.keys(numericPatch).length === Object.keys(current).length) {
-    return normalizeWeightMap({ ...current, ...numericPatch }) as T;
-  }
-  return rebalancePatchedWeights(current, numericPatch);
 }
 
 export function updatePublicParameterSettings(
@@ -234,18 +218,6 @@ export function updatePublicParameterSettings(
       loanBalanceWeight: patch.anomaly?.loanBalanceWeight,
     },
   );
-  const nextEvidenceWeights = applyWeightPatch(
-    {
-      shortVolumeFlowWeight: currentSettings.anomaly.shortVolumeFlowWeight,
-      shortValueRatioWeight: currentSettings.anomaly.shortValueRatioWeight,
-      shortValueSpikeWeight: currentSettings.anomaly.shortValueSpikeWeight,
-    },
-    {
-      shortVolumeFlowWeight: patch.anomaly?.shortVolumeFlowWeight,
-      shortValueRatioWeight: patch.anomaly?.shortValueRatioWeight,
-      shortValueSpikeWeight: patch.anomaly?.shortValueSpikeWeight,
-    },
-  );
   try {
     if (patch.rs) {
       writeSharedRsScoreSettings({
@@ -269,7 +241,6 @@ export function updatePublicParameterSettings(
         ...patch.anomaly,
         ...nextPeriodWeights,
         ...nextCompositeWeights,
-        ...nextEvidenceWeights,
       }, profileFingerprint, true);
     }
     writeStoredOverrideState({

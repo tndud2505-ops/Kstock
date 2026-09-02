@@ -111,82 +111,6 @@ def _global_data_fingerprint(
     return digest.hexdigest(), count
 
 
-def _homogeneous_feature_tape_schema(
-    manifests: Sequence[Mapping[str, Any]],
-) -> str:
-    schema_versions = {
-        str(manifest.get("schema_version") or "") for manifest in manifests
-    }
-    if len(schema_versions) != 1:
-        raise ValueError("feature tape set child schema versions are mixed")
-    return next(iter(schema_versions))
-
-
-def _validated_partition_manifests(
-    manifest_path: Path,
-    payload: Mapping[str, Any],
-) -> tuple[list[Path], list[dict[str, Any]], str]:
-    root = Path(manifest_path).resolve().parent
-    roots: list[Path] = []
-    manifests: list[dict[str, Any]] = []
-    observed_codes: list[str] = []
-    global_identity = payload["global_base_identity"]
-    global_meta = payload["global_simulation_meta"]
-    expected_sessions = list(payload["sessions"])
-    expected_blocks = [
-        (int(row["index"]), list(row["sessions"]))
-        for row in payload["blocks"]
-    ]
-    for descriptor in payload["partitions"]:
-        child = (root / str(descriptor["path"])).resolve()
-        if root not in child.parents or child.is_symlink():
-            raise ValueError("feature tape set partition path is unsafe")
-        child_manifest = read_feature_tape_manifest(
-            child,
-            expected_tape_id=str(descriptor["tape_id"]),
-        )
-        child_codes = list(child_manifest["codes"])
-        child_blocks = [
-            (int(row["index"]), list(row["sessions"]))
-            for row in child_manifest["blocks"]
-        ]
-        if (
-            int(descriptor["universe_count"])
-            != int(child_manifest["universe_count"])
-            or descriptor["ordered_codes_sha256"]
-            != child_manifest["ordered_codes_sha256"]
-            or int(descriptor["row_count"])
-            != sum(int(block["row_count"]) for block in child_manifest["blocks"])
-            or list(child_manifest["sessions"]) != expected_sessions
-            or child_blocks != expected_blocks
-        ):
-            raise ValueError("feature tape set child descriptor mismatch")
-        for field in _SHARED_META_FIELDS:
-            if child_manifest["simulation_meta"].get(field) != global_meta.get(field):
-                raise ValueError("feature tape set child simulation contract mismatch")
-        for field in (
-            "schema_version",
-            "simulation_logic_version",
-            "rs_scoring_version",
-            "universe_id",
-        ):
-            if child_manifest["base_identity"].get(field) != global_identity.get(field):
-                raise ValueError("feature tape set child base contract mismatch")
-        if set(observed_codes).intersection(child_codes):
-            raise ValueError("feature tape set child membership overlaps")
-        observed_codes.extend(child_codes)
-        roots.append(child)
-        manifests.append(child_manifest)
-    global_codes = [str(row["code"]) for row in payload["global_symbol_meta"]]
-    if sorted(observed_codes) != global_codes:
-        raise ValueError("feature tape set child membership mismatch")
-    schema_version = _homogeneous_feature_tape_schema(manifests)
-    declared_schema = payload.get("feature_tape_schema_version")
-    if declared_schema is not None and str(declared_schema) != schema_version:
-        raise ValueError("feature tape set child schema version mismatch")
-    return roots, manifests, schema_version
-
-
 def write_feature_tape_set_manifest(
     destination: Path,
     *,
@@ -204,7 +128,6 @@ def write_feature_tape_set_manifest(
         raise ValueError("feature tape set partition count is invalid")
 
     manifests = [read_feature_tape_manifest(path) for path in roots]
-    feature_tape_schema_version = _homogeneous_feature_tape_schema(manifests)
     identity = _validate_identity(global_base_identity)
     meta = _validate_simulation_meta(
         global_simulation_meta,
@@ -292,7 +215,6 @@ def write_feature_tape_set_manifest(
         raise ValueError("feature tape set global replay row count mismatch")
     body = {
         "schema_version": SCHEMA_VERSION,
-        "feature_tape_schema_version": feature_tape_schema_version,
         "authority_contract": AUTHORITY_CONTRACT,
         "research_only": True,
         "live_authority": False,
@@ -327,11 +249,11 @@ def write_feature_tape_set_manifest(
     return payload
 
 
-def _read_validated_feature_tape_set(
+def read_feature_tape_set_manifest(
     source: Path,
     *,
     expected_set_id: str | None = None,
-) -> tuple[dict[str, Any], list[Path], list[dict[str, Any]]]:
+) -> dict[str, Any]:
     source = Path(source)
     if (
         not source.is_file()
@@ -436,22 +358,6 @@ def _read_validated_feature_tape_set(
         or [session for row in blocks for session in row["sessions"]] != sessions
     ):
         raise ValueError("feature tape set global block geometry is invalid")
-    roots, manifests, _schema_version = _validated_partition_manifests(
-        source,
-        payload,
-    )
-    return payload, roots, manifests
-
-
-def read_feature_tape_set_manifest(
-    source: Path,
-    *,
-    expected_set_id: str | None = None,
-) -> dict[str, Any]:
-    payload, _roots, _manifests = _read_validated_feature_tape_set(
-        source,
-        expected_set_id=expected_set_id,
-    )
     return payload
 
 
@@ -461,10 +367,31 @@ def iter_feature_tape_set_rows(
     expected_set_id: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     manifest_path = Path(source).resolve()
-    payload, roots, manifests = _read_validated_feature_tape_set(
+    payload = read_feature_tape_set_manifest(
         manifest_path,
         expected_set_id=expected_set_id,
     )
+    root = manifest_path.parent
+    roots: list[Path] = []
+    manifests: list[dict[str, Any]] = []
+    for partition in payload["partitions"]:
+        child = (root / str(partition["path"])).resolve()
+        if root not in child.parents or child.is_symlink():
+            raise ValueError("feature tape set partition path is unsafe")
+        child_manifest = read_feature_tape_manifest(
+            child,
+            expected_tape_id=str(partition["tape_id"]),
+        )
+        if (
+            int(partition["universe_count"]) != int(child_manifest["universe_count"])
+            or partition["ordered_codes_sha256"]
+            != child_manifest["ordered_codes_sha256"]
+            or int(partition["row_count"])
+            != sum(int(block["row_count"]) for block in child_manifest["blocks"])
+        ):
+            raise ValueError("feature tape set child descriptor mismatch")
+        roots.append(child)
+        manifests.append(child_manifest)
 
     digest = hashlib.sha256()
     count = 0

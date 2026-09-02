@@ -44,7 +44,6 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 REPLAY_PATH_PATTERN = re.compile(
     r"^data/simulation/shortterm-replay-[0-9a-f]{16}\.json(?:\.gz)?$"
 )
-SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS = {5, 6}
 BUCKET_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 
 
@@ -293,8 +292,7 @@ def _row_map(
 
 
 def _validated_base(payload: dict[str, Any], descriptor: dict[str, Any]) -> dict[str, Any]:
-    schema_version = payload.get("schema_version")
-    if schema_version not in SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS or payload.get("max_window") != "1y":
+    if payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
         raise RuntimeError("sealed replay schema/window is unsupported")
     base_id = _required_sha256(payload.get("base_id"), "replay base_id")
     meta = payload.get("meta")
@@ -330,7 +328,7 @@ def _validated_base(payload: dict[str, Any], descriptor: dict[str, Any]) -> dict
         raise RuntimeError("replay membership_fingerprint does not match symbol_meta")
 
     expected_descriptor = {
-        "schema_version": schema_version,
+        "schema_version": 5,
         "base_id": base_id,
         "membership_fingerprint": membership_fingerprint,
         "universe_count": universe_count,
@@ -340,7 +338,7 @@ def _validated_base(payload: dict[str, Any], descriptor: dict[str, Any]) -> dict
         if field in descriptor and descriptor.get(field) != expected:
             raise RuntimeError(f"replay descriptor metadata mismatch: {field}")
     return {
-        "schema_version": schema_version,
+        "schema_version": 5,
         "max_window": "1y",
         "base_id": base_id,
         "membership_fingerprint": membership_fingerprint,
@@ -1151,10 +1149,7 @@ def _verify_local_session_release(
     base = receipt.get("base")
     if not isinstance(base, dict):
         raise RuntimeError("R2 session release base is invalid")
-    if (
-        base.get("schema_version") not in SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS
-        or base.get("max_window") != "1y"
-    ):
+    if base.get("schema_version") != 5 or base.get("max_window") != "1y":
         raise RuntimeError("R2 session release base schema/window is invalid")
     base_meta = base.get("meta")
     if not isinstance(base_meta, dict):
@@ -1429,10 +1424,7 @@ def verify_local_release(*, release_root: Path, receipt_path: Path) -> dict[str,
         raise RuntimeError("R2 release_id does not match the sealed receipt identity")
 
     base = receipt["base"]
-    if (
-        base.get("schema_version") not in SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS
-        or base.get("max_window") != "1y"
-    ):
+    if base.get("schema_version") != 5 or base.get("max_window") != "1y":
         raise RuntimeError("R2 release base schema/window is invalid")
     base_meta = base.get("meta")
     if not isinstance(base_meta, dict):

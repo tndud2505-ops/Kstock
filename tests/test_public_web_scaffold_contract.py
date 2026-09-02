@@ -66,7 +66,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
         ]
 
@@ -97,7 +96,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("메인", layout_content)
         nav_order = [
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
-            '{ to: "/rs", label: "선후행주"',
+            '{ to: "/rs", label: "RS"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
             '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
@@ -295,100 +294,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=0", deployment_env_example)
         self.assertNotIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deployment_env_example)
 
-    def test_stock_detail_full_chart_is_daily_snapshot_only(self) -> None:
-        stock_detail_page = (
-            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx"
-        ).read_text(encoding="utf-8")
-        full_chart = (
-            PUBLIC_WEB
-            / "src"
-            / "pages"
-            / "public"
-            / "PublicStockFullChartView.tsx"
-        ).read_text(encoding="utf-8")
-        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(
-            encoding="utf-8"
-        )
-        role_hook = (
-            PUBLIC_WEB / "src" / "hooks" / "useStockRsLeadLagRole.ts"
-        ).read_text(encoding="utf-8")
-        role_evidence = (
-            ROOT / "ui-shared" / "components" / "StockRsLeadLagEvidence.tsx"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn('get("view") === "chart"', stock_detail_page)
-        self.assertIn("풀차트 분석", stock_detail_page)
-        self.assertIn("PublicStockFullChartView", stock_detail_page)
-        for token in (
-            "일봉 · 장 마감 기준",
-            "선후행주 점수",
-            "객관 지표",
-            "공매도·대차 관측",
-            "20일선 대비",
-            "60일선 대비",
-            "당일 공매도 수량",
-            "현재 대차잔고",
-            "대차잔고는 공매도 대기 물량과 다릅니다.",
-            "displaySignedPercent",
-            "workspaceMode",
-        ):
-            self.assertIn(token, full_chart)
-        self.assertIn("fetchAnomalySummary", stock_detail_page)
-        for token in (
-            "fetchRsLeadLagManifest",
-            "fetchRsLeadLagIndustry",
-            "useStockRsLeadLagRole",
-            "enabled: Boolean(code)",
-            "stockScannedAt",
-        ):
-            self.assertIn(token, stock_detail_page)
-        for token in (
-            "RS_LEAD_LAG_SETTINGS_EVENT",
-            "window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT",
-            "selectStockRsLeadLagRoleCandidate",
-            "buildStockRsLeadLagRoleSummary",
-            "isStockRsLeadLagSourceCompatible",
-        ):
-            self.assertIn(token, role_hook)
-        for token in (
-            "선행주 점수",
-            "선후행주",
-            "연결 선행 종목",
-        ):
-            self.assertIn(token, full_chart)
-        self.assertNotIn("저장 RS", full_chart)
-        self.assertNotIn("현재 비교 점수", full_chart)
-        lead_lag_terms = (
-            ROOT / "ui-shared" / "utils" / "rsLeadLagTerms.ts"
-        ).read_text(encoding="utf-8")
-        for token in ("선행 점수", "후행 점수", "최대 상관 시차", "관계 상태", "추천 가산"):
-            self.assertIn(token, lead_lag_terms)
-        self.assertNotIn('label: "리더 추종"', full_chart)
-        role_helper = (
-            ROOT / "ui-shared" / "utils" / "stockRsLeadLagRole.ts"
-        ).read_text(encoding="utf-8")
-        self.assertIn("validateRsLeadLagCompatibility(manifest, [detail])", role_helper)
-        self.assertIn('detail.status !== "ready"', role_helper)
-        self.assertIn("manifest.source_snapshot_scanned_at === stockScannedAt", role_helper)
-        for legacy_field in ("rs_gap", "similarity", "is_laggard_candidate"):
-            self.assertNotIn(legacy_field, role_helper)
-        for token in (
-            "업종 상대흐름",
-            "선후행 관계",
-            "RS_LEAD_LAG_TERMS.adjustedReturn20",
-            "RS_LEAD_LAG_TERMS.adjustedReturn60",
-            "후행 종목 상대거래량",
-            "상승 확률이나 매수·매도 신호가 아닙니다",
-        ):
-            self.assertIn(token, role_evidence)
-        for token in ("20일 업종조정 수익률", "60일 업종조정 수익률"):
-            self.assertIn(token, lead_lag_terms)
-        for forbidden in ("실시간", "분봉", "주문하기"):
-            self.assertNotIn(forbidden, full_chart)
-        self.assertIn(".stock-full-chart-view", global_css)
-        self.assertIn("position: fixed", global_css)
-        self.assertIn("@media (max-width: 600px)", global_css)
-
     def test_static_simulation_fallback_requires_matching_anomaly_profile(self) -> None:
         static_fallback_path = PUBLIC_WEB / "src" / "api" / "staticFallback.ts"
         typescript_path = PUBLIC_WEB / "node_modules" / "typescript" / "lib" / "typescript.js"
@@ -500,43 +405,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
 
-    def test_scanner_filter_vocabulary_and_numeric_input_contract(self) -> None:
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(
-            encoding="utf-8"
-        )
-        public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
-
-        for label in (
-            "최근 20일 고점 근처",
-            "단기 흐름 회복 후보",
-            "눌림목 후보",
-            "20·60일선 상승 흐름",
-            "방향성 혼조",
-            "이평선에서 멀어짐",
-            "최근 거래량 증가",
-            "최근 가격 변동폭 큼",
-            "40일 박스 상단 근처",
-        ):
-            self.assertIn(label, scanner_page + public_labels)
-
-        for token in (
-            'label: "120일 평균가격"',
-            'unit: "원"',
-            'value: "similarity"',
-            "inputScale: 100",
-            "numericRuleDisplayValue",
-            "numericRuleInternalValue",
-            "기준값 (${metricDraftConfig.unit})",
-            '">=": "이상"',
-            '">": "초과"',
-            '"<=": "이하"',
-            '"<": "미만"',
-            "touchEnabled={false}",
-        ):
-            self.assertIn(token, scanner_page)
-
-        self.assertNotIn('label: "120일선 거리"', scanner_page)
-
     def test_public_web_simulation_route_and_nav_contract(self) -> None:
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
@@ -621,9 +489,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn("PUBLIC_SCAN_SNAPSHOT_QUERY_KEY", page_content)
 
         rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("RsLeadLagWorkspace", rs_page)
-        self.assertIn("fetchRsLeadLagManifest", rs_page)
-        self.assertIn("expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}", rs_page)
+        self.assertIn("showSnapshotTimestamp={false}", rs_page)
         self.assertIn("showSnapshotTimestamp={false}", longterm_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:

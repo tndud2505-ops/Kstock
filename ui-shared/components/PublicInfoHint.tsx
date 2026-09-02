@@ -5,8 +5,6 @@ type PublicInfoHintProps = {
   label: string;
   detail: ReactNode;
   children: ReactNode;
-  focusable?: boolean;
-  touchEnabled?: boolean;
 };
 
 type ActivePublicInfoHint = {
@@ -68,7 +66,7 @@ function tooltipPosition(point: { x: number; y: number }) {
  * Public-only progressive help: no permanent info icon, just a tooltip while
  * the unfamiliar term is being inspected.
  */
-export function PublicInfoHint({ label, detail, children, focusable = true, touchEnabled = true }: PublicInfoHintProps) {
+export function PublicInfoHint({ label, detail, children }: PublicInfoHintProps) {
   const tooltipId = useId();
   const hintId = useId();
   const hintRef = useRef<HTMLSpanElement>(null);
@@ -84,12 +82,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
     setPoint({ x, y });
     openPublicInfoHint(hintId, hintRef, hide);
   };
-  const isCoarsePointer = () => typeof window !== "undefined"
-    && window.matchMedia("(hover: none), (pointer: coarse), (max-width: 720px)").matches;
-  const updateFromMouse = (event: ReactMouseEvent<HTMLSpanElement>) => {
-    if (!touchEnabled && isCoarsePointer()) return;
-    showAt(event.clientX, event.clientY);
-  };
+  const updateFromMouse = (event: ReactMouseEvent<HTMLSpanElement>) => showAt(event.clientX, event.clientY);
   const showFromElement = (element: HTMLSpanElement) => {
     const rect = element.getBoundingClientRect();
     showAt(rect.left + Math.min(rect.width / 2, 120), rect.bottom);
@@ -98,7 +91,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
     return () => closePublicInfoHint(hintId);
   }, [hintId]);
   const handlePointerDown = (event: ReactPointerEvent<HTMLSpanElement>) => {
-    if (!touchEnabled || event.pointerType !== "touch") return;
+    if (event.pointerType !== "touch") return;
     if (touchPinned) {
       hide();
       return;
@@ -127,17 +120,14 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
       <span
         ref={hintRef}
         className="public-info-hint"
-        tabIndex={focusable ? 0 : undefined}
-        aria-label={focusable ? `${label} help` : undefined}
+        tabIndex={0}
+        aria-label={`${label} help`}
         aria-describedby={point ? tooltipId : undefined}
         onMouseEnter={updateFromMouse}
         onMouseMove={updateFromMouse}
         onMouseLeave={hide}
         onPointerDown={handlePointerDown}
-        onFocus={(event) => {
-          if (!touchEnabled && isCoarsePointer()) return;
-          showFromElement(event.currentTarget);
-        }}
+        onFocus={(event) => showFromElement(event.currentTarget)}
         onBlur={hide}
       >
         {children}

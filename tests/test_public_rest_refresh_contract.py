@@ -711,7 +711,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                     {
                         "ok": True,
                         "insufficient_history": [
-                            {"code": "057050", "public_chart_fallback": True},
+                            {"code": "269620", "public_chart_fallback": True},
                             {"code": "999999", "public_chart_fallback": False},
                         ],
                     }

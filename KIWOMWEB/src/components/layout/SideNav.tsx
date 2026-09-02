@@ -51,9 +51,9 @@ export function SideNav() {
     {
       key: "rs",
       to: "/rs",
-      label: "선행·후행",
+      label: "RS",
       short: "R",
-      detail: "업종 선행주와 후행 관계 분석",
+      detail: "업종 리더와 후발 후보 구조",
       tone: "public",
     },
     {

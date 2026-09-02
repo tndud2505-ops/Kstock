@@ -146,15 +146,6 @@ class PublicApiContractTest(unittest.TestCase):
                 "leader_code": "000660",
                 "leader_name": "SK hynix",
                 "leader_rs_value": 30.75,
-                "short_trade_qty": 123456,
-                "short_trade_qty_5d": 543210,
-                "short_trade_qty_20d": 987654,
-                "short_trade_value_krw": 1234567890,
-                "short_trade_value_ratio": 18.4,
-                "short_trade_value_40d_avg_krw": 800000000,
-                "short_trade_value_40d_multiple": 1.54,
-                "short_avg_price_krw": 142300,
-                "loan_balance": 7654321,
                 "account_id": "must-not-leak",
             }
         )
@@ -162,19 +153,6 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["leader_code"], "000660")
         self.assertEqual(row["leader_name"], "SK hynix")
         self.assertEqual(row["leader_rs_value"], 30.75)
-        self.assertEqual(row["short_trade_qty"], 123456)
-        self.assertEqual(row["short_trade_qty_5d"], 543210)
-        self.assertEqual(row["short_trade_qty_20d"], 987654)
-        self.assertEqual(row["short_trade_value_krw"], 1234567890)
-        self.assertEqual(row["short_trade_value_ratio"], 18.4)
-        self.assertEqual(row["short_trade_value_40d_avg_krw"], 800000000)
-        self.assertEqual(row["short_trade_value_40d_multiple"], 1.54)
-        self.assertEqual(row["short_avg_price_krw"], 142300)
-        self.assertEqual(row["loan_balance"], 7654321)
-        self.assertEqual(row["short_overheat_component_status"], "not_collected")
-        self.assertIsNone(row["short_overheat_designated"])
-        self.assertIsNone(row["short_overheat_restriction_start_date"])
-        self.assertIsNone(row["short_overheat_restriction_end_date"])
         self.assertNotIn("account_id", row)
 
     def test_public_scan_snapshot_meta_uses_one_sealed_row_timestamp(self) -> None:
@@ -263,8 +241,6 @@ class PublicApiContractTest(unittest.TestCase):
             anomaly_short_today_weight=60,
             anomaly_short_5d_weight=30,
             anomaly_short_flow_weight=90,
-            anomaly_short_value_ratio_weight=None,
-            anomaly_short_value_spike_weight=None,
             anomaly_risk_range_scale=1.2,
         )
 
@@ -297,17 +273,8 @@ class PublicApiContractTest(unittest.TestCase):
                         "short_flow": 90.0,
                         "loan_balance": 10.0,
                     },
-                    "short_evidence_weights": {
-                        "volume_ratio_flow": 70.0,
-                        "trade_value_ratio": 15.0,
-                        "trade_value_spike": 15.0,
-                    },
                     "short_ratio_risk_start_pct": 10.0,
                     "short_ratio_risk_full_pct": 46.0,
-                    "short_value_ratio_risk_start_pct": 10.0,
-                    "short_value_ratio_risk_full_pct": 46.0,
-                    "short_value_multiple_risk_start": 2.0,
-                    "short_value_multiple_risk_full": 6.8,
                     "loan_change_risk_start_pct": 10.0,
                     "loan_change_risk_full_pct": 58.0,
                     "loan_requires_short_confirmation": True,
@@ -466,11 +433,9 @@ class PublicApiContractTest(unittest.TestCase):
             load_daily_df,
             max_window,
             anomaly_history_by_code=None,
-            anomaly_scoring_version="",
         ):
             captured["max_window"] = max_window
             captured["anomaly_history_by_code"] = anomaly_history_by_code
-            captured["anomaly_scoring_version"] = anomaly_scoring_version
             identity = module._public_simulation_membership_identity(snapshot_rows)
             return {
                 "schema_version": 5,
@@ -510,7 +475,6 @@ class PublicApiContractTest(unittest.TestCase):
         )
 
         self.assertEqual(captured["max_window"], "1m")
-        self.assertEqual(captured["anomaly_scoring_version"], "short-loan-composite-risk-v2")
         self.assertEqual(payload["filters"]["window"], "1m")
 
     def test_public_simulation_base_rejects_empty_replay_membership(self) -> None:
@@ -646,7 +610,6 @@ class PublicApiContractTest(unittest.TestCase):
                 "meta",
             },
         )
-        self.assertEqual(projected["schema_version"], 6)
         self.assertNotIn("account_id", projected["symbol_meta"][0])
         self.assertNotIn("order_id", projected["replays"][0]["rows"][0])
         self.assertNotIn("private_token", projected["meta"])
@@ -654,24 +617,6 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(len(projected["symbol_meta"]), projected["meta"]["included_row_count"])
         self.assertEqual(len(projected["replays"]), projected["meta"]["included_row_count"])
         self.assertEqual(projected["meta"]["included_bullish_count"], 1)
-
-        payload["schema_version"] = 6
-        projected_v6 = module._serialize_public_shortterm_simulation_base(
-            payload,
-            scanned_at="2025-07-01T18:00:00+09:00",
-            source_meta=source_meta,
-            membership_identity=membership_identity,
-        )
-        self.assertEqual(projected_v6["schema_version"], 6)
-
-        payload["schema_version"] = 7
-        with self.assertRaises(module.ApiError):
-            module._serialize_public_shortterm_simulation_base(
-                payload,
-                scanned_at="2025-07-01T18:00:00+09:00",
-                source_meta=source_meta,
-                membership_identity=membership_identity,
-            )
 
     def test_public_simulation_base_rejects_same_count_different_membership(
         self,
@@ -1093,18 +1038,9 @@ class PublicApiContractTest(unittest.TestCase):
                 "short_trade_ratio",
                 "short_trade_ratio_5d",
                 "short_trade_ratio_20d",
-                "short_trade_qty",
-                "short_trade_qty_5d",
-                "short_trade_qty_20d",
-                "short_trade_value_krw",
-                "short_trade_value_ratio",
-                "short_trade_value_40d_avg_krw",
-                "short_trade_value_40d_multiple",
-                "short_avg_price_krw",
                 "net_short_balance_ratio",
                 "net_short_balance_change_5d_pct",
                 "net_short_as_of_date",
-                "loan_balance",
                 "loan_change_5d_pct",
                 "anomaly_as_of_date",
                 "anomaly_risk_scoring_version",
@@ -2254,10 +2190,6 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(data["event_payload"]["direct_events"][0]["signal_level"], "actionable")
         self.assertEqual(data["event_payload"]["direct_events"][0]["source"], "disclosure")
         self.assertEqual(data["event_payload"]["total_events"], 1)
-        self.assertEqual(data["short_overheat_component_status"], "not_collected")
-        self.assertIsNone(data["short_overheat_designated"])
-        self.assertIsNone(data["short_overheat_restriction_start_date"])
-        self.assertIsNone(data["short_overheat_restriction_end_date"])
 
     def test_public_stock_detail_removes_only_generic_event_summary_copy(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_generic_event_copy", PUBLIC_API_PATH)

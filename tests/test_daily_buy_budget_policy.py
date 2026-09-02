@@ -157,53 +157,6 @@ def test_good_budget_is_a_target_not_a_forced_minimum() -> None:
     assert not hasattr(regime, "minimum_daily_spend_krw")
 
 
-def test_legacy_unscoped_rule_engine_buy_counts_toward_shortterm_lane() -> None:
-    rows = [
-        {
-            "ts": "2026-07-30T09:20:00+09:00",
-            "action": "BUY",
-            "reason": "rule_engine_buy",
-            "qty": 10,
-            "filled_qty": 10,
-            "fill_price": 100_000,
-            "status": "FILLED",
-        },
-        {
-            "ts": "2026-07-30T09:30:00+09:00",
-            "action": "BUY",
-            "reason": "manual_buy",
-            "qty": 1,
-            "filled_qty": 1,
-            "fill_price": 100_000,
-            "status": "FILLED",
-        },
-        {
-            "ts": "2026-07-30T09:40:00+09:00",
-            "action": "BUY",
-            "reason": "rule_engine_buy",
-            "engine_id": "longterm",
-            "qty": 1,
-            "filled_qty": 1,
-            "fill_price": 100_000,
-            "status": "FILLED",
-        },
-    ]
-
-    limits = shared_buy_budget_limits(
-        rows,
-        daily_cap_krw=2_000_000,
-        now=NOW,
-        strategy_scope="shortterm",
-        strategy_share_ratio=0.6,
-    )
-
-    daily = limits["periods"]["daily"]
-    assert daily["total_committed_krw"] == 1_200_000.0
-    assert daily["lane_committed_krw"] == 1_000_000.0
-    assert daily["lane_remaining_krw"] == 200_000.0
-    assert limits["effective_remaining_krw"] == 200_000.0
-
-
 def test_filled_sell_releases_rolling_budget_from_the_next_session_only() -> None:
     rows = [
         {

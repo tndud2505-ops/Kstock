@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-08-31
+Last updated: 2026-08-13
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -93,26 +93,19 @@ need post-market review evidence.
     coverage status, point-in-time history, exact universe fingerprint, and
     paired snapshot ID.
   - A fresh exact-core private snapshot with at least 90% short-sale coverage
-    applies `short-value-loan-composite-risk-v3` to short-term recommendation/
-    live-candidate scores and long-term research scores. `ka10014` supplies
-    short trade quantity, value, ratio, and average price; `ka10015` supplies
-    the total trade value denominator.
-  - Quantity-ratio flow uses current/exact 5-day/exact 20-day averages at
-    50/30/20. Short evidence then uses quantity-ratio flow/current value ratio/
-    prior-40-day value spike at 70/15/15, followed by short evidence/lending at
-    85/15. The 40-day comparison is KSTOCK-internal, not an official KRX ratio.
-  - Lending is gated by observed short evidence and cannot create a risk score
-    alone. Missing windows or evidence retain their fixed denominator shares;
-    weights are not redistributed. The deduction remains capped at 10 points.
-  - Public research surfaces expose browser-local candidates for the period,
-    short-evidence, short/loan, range-scale, and maximum-deduction settings. The
+    applies `short-loan-composite-risk-v2` to short-term recommendation/live-
+    candidate scores and long-term research scores. The default
+    current/5-session/20-session short-flow mix is 50/30/20; the integrated
+    default is short flow 85 and lending change 15. Public research surfaces
+    expose browser-local candidates for the three short-flow windows, the
+    short-flow/lending mix, range scale, and maximum deduction (0..10). The
     deployed profile supplies reset values, but browser candidates never become
     runtime-profile, broker, or order settings.
-  - v1/v2 artifacts remain readable with their legacy short-ratio/lending
-    semantics; readers do not synthesize v3 value evidence.
-  - Reported net short balance and KRX short-sale-overheat designation are
-    uncollected and excluded. Executed short flow and lending balance are not
-    remaining net short positions.
+  - Lending is gated by observed short-flow confirmation and cannot create a
+    risk score alone. Missing components are not redistributed.
+  - Reported net short balance is excluded from calculation and controls because
+    the verified Kiwoom REST adapter does not expose it. Missing periods retain
+    their fixed denominator share instead of inflating observed inputs.
   - The collector retains date-local short-flow/lending history and dynamic
     simulation can apply the normalized candidate profile before TOP-N
     selection. The history is currently `derived_unverified_scored`, not
@@ -140,9 +133,8 @@ need post-market review evidence.
   - Unbiased performance after historical constituent changes, delistings,
     fees, tax, slippage, and opening gaps.
   - Predictive value from adding short-sale metrics to recommendation scores.
-  - Historical publication availability for the new anomaly history and
-    verified official ingestion paths for reported net short balance or KRX
-    short-sale-overheat designation.
+  - Historical publication availability for the new anomaly history and a
+    verified official reported-net-short-balance ingestion path.
   - Runtime duration on the production host. The local compatible 64-bit
     runtime completed the cold 946-symbol one-month replay in 237.376 seconds;
     a new process reused the cache in 1.295 seconds.
@@ -380,29 +372,6 @@ need post-market review evidence.
     audit.
   - Existing positions above target stop new-BUY capacity; market strength,
     target gaps, and anomaly never force a SELL.
-  - The short-term operating count overlay maps weak/neutral/strong markets to
-    `0/2/4` daily BUY opportunities while retaining one BUY per cycle. A newly
-    strong session begins at three under the existing one-step daily increase
-    guard and reaches four only on the next compatible strong session.
-  - Entry allocation is candidate-first and sequential. When both parts satisfy
-    the effective minimum order notional, stage 1 submits about half and stage 2
-    is eligible only after exact full-fill reconciliation tied to the current
-    live account, order number, and quantity in the same KST session.
-    Stage 2 rechecks the candidate and all live price, risk, cash, group,
-    daily/rolling budget, and authority gates. Any working BUY pauses further
-    candidate submits; a terminal reject/cancel permits the next ranked
-    candidate. The ordinary per-symbol daily cap remains one except for this
-    exact stage-2 context, which is capped at two buys. Each stage is sealed by
-    a stable same-session idempotency key after one attempt. A reduced stage-2
-    quantity becomes the completed final target rather than opening a third
-    order. Stage 2 preserves
-    the original ATR/setup/stop/target/trailing context; preclose retains its
-    existing single 50% scale. Staged entry is not yet proven alpha.
-  - Short-term BUY, reconciled fill, position, and position-driven SELL rows
-    retain `strategy_scope=shortterm`, so shared daily and rolling caps charge
-    the short-term lane correctly. Legacy unscoped `rule_engine_buy` rows with
-    no other engine/scenario identity receive the same narrow interpretation;
-    this metadata does not change SELL rules.
   - Long-term target/rank/sector exclusion becomes `HOLD_NO_ADD`; only explicit
     `trim_hold` or `exit` may produce SELL.
 - Current evidence:
@@ -1065,10 +1034,8 @@ need post-market review evidence.
   - the default shadow lane remains fail-closed and no artifact authorizes orders
 - Runtime bounds:
   - maximum positions `4`
-  - weekly/canary daily research anchor `1`
+  - maximum new BUYs per day `1`
   - maximum new BUYs per cycle `1`
-  - operational weak/neutral/strong daily opportunities `0/2/4`; a newly
-    strong session starts at `3` under the existing +1 daily relaxation guard
   - no change to SELL, order type, price, account, allowlist, or broker gates
   - these are learned base-profile bounds; `seed_15m_fast` may override only
     effective position/cycle capacity up to `12/3`, while the dated daily
@@ -1139,104 +1106,3 @@ need post-market review evidence.
   - `scripts/collect_shadow_universe_sources.py`
   - `scripts/run_linux_autotrade_scheduler.py`
   - `domains/strategy_parameters/partitioned_shortterm_evaluator.py`
-
-## Strategy: Public RS Lead-Lag Overlay
-
-- Model: `industry_lead_lag_v1`.
-- Status: `implemented_public_read_only`; public analysis and browser-only role
-  bonus are allowed, but server recommendation, autotrade, order, risk, and
-  deployment promotion remain blocked.
-- Canonical integration baseline: `main`, protected by the sealed release
-  receipt and RS browser contract. Historical feature branches are recovery
-  references only and are not valid public-deployment baselines.
-- Meaning:
-  - industry-adjusted daily return is stock return minus the RS-industry median
-  - lead direction compares leader `t` with follower `t+1..t+5` over 120
-    sessions; same-day correlation is reference-only
-  - event CAR sums the follower's industry-adjusted return from the next
-    session through session three
-  - up to three validated leaders per industry remain the published promotion
-    and browser-role-bonus contract; this cap is not expanded by UI selection
-  - the industry table selects only an industry, a separate leader table selects
-    one published leader, and the independent lower follower table shows that leader
-    against every other industry member exactly once, including another
-    published leader when it is the follower in that directional pair
-  - the lower table begins with the follower stock name; leader context stays
-    in the section heading instead of repeating `leader -> follower` in every row
-  - public labels use standard market/statistical terms for raw measures:
-    lagged correlation, relative volume, cumulative abnormal return (CAR), and
-    Z-score; every KSTOCK weighted composite is explicitly named a `score`
-  - `current strength score` is the 20-session industry-relative return rank
-    60, 60-session rank 25, and 5/20-session relative-volume confirmation 15;
-    `lead-relation score` is coverage 30, lagged correlation 25, direction
-    difference 20, mean CAR 15, and stability 10; `leader score` mixes those
-    two 50/50, and `follower score` mixes follower-relation score 70 with
-    recent-response score 30
-  - `current strength score` is not presented as standard relative strength
-    (RS), RSI, a probability, or a prediction; it does not rename, overwrite,
-    or redefine the stored `rs_score`
-- Browser boundary:
-  - the backend owns raw values and 0..100 components
-  - `kiwom.rsLeadLagSettings.v1` changes only browser weighted sums
-  - the three-stage industry -> leader -> follower flow changes presentation
-    only; all component and mix weights remain unchanged
-  - `/rs` edits these weights in the shared `선행·후행 점수` panel and applies
-    browser score changes immediately; the legacy
-    gap/same-day-correlation controls remain separately named and functional
-    only for their existing scanner/simulation consumers
-  - regular stock detail and full-chart detail show the same identity-checked
-    lead/follower evidence. The regular detail leads with objective inputs:
-    20/60-session industry-adjusted return, 5/20-session relative volume,
-    lagged correlation, three-session CAR, positive-CAR ratio, event/sample
-    count, spread Z-score, and direction difference. Browser-weighted KSTOCK
-    leader/follower scores remain secondary; legacy `leader_code`, `rs_gap`,
-    and `similarity` stock fields are never reused for this evidence
-  - only the strongest eligible leader/follower role bonus is applied, at most
-    five points
-  - stored `rs_score`, `total_score`, preclose, autotrade candidates, orders,
-    risk, and `group_key` are unchanged
-- Data-integrity gate:
-  - source snapshot timestamp and date, model, formula, and universe
-    fingerprints must match the active scan; a same-day artifact from an older
-    scan batch is not accepted
-  - official industries come from scanner `rs_group_key` metadata first and
-    KRX KIND company-list metadata for missing codes; `group_key` is untouched
-  - the public classifier uses 17 broad buckets, requires at least five stocks
-    per bucket, and requires at least 95% classification coverage; exclusions
-    must be explicit and reconcile exactly to the active scan count
-  - missing or unsafe analysis keeps the new lead-lag route in an explicit
-    unavailable state; it never reactivates the legacy
-    gap/same-day-correlation page
-  - stale or partial static artifacts are not published
-  - every pre-deploy preview must match the current sealed release marker and
-    asset hashes; a KSTOCK preview from another worktree on the same port is
-    rejected before browser verification
-  - production upload also requires the sealed browser receipt to prove
-    `industry_lead_lag_v1`, the industry -> separate leader -> follower-name-first
-    interaction, absence of the legacy RS copy on `/rs`, and no 390px page
-    overflow; missing proof fails before Cloudflare upload
-  - the UI keeps an explicit unavailable state for diagnostics, but production
-    upload now requires analysis status `ready`; an unavailable bundle is not a
-    valid public replacement for the complete 1,983-stock analysis
-- Performance gate: the sealed three-fold replay improved one of three folds,
-  so server/autotrade promotion failed and must not be inferred from feature or
-  UI completion.
-- Current public-analysis evidence (2026-08-28): 1,983/1,983 stocks classified,
-  zero exclusions, 17 broad industries, minimum observed bucket 12, 1,679
-  history-eligible stocks, 50 displayed leaders, 221 confirmed follower
-  relations, and 5,884 public score pairs. This repairs public analysis
-  availability; it does not override the failed server/autotrade performance
-  gate.
-- Rollback: isolate `cache/latest_rs_analysis.json` and static
-  `data/rs-analysis*`; the existing stored recommendation and execution paths
-  remain intact. A layout rollback may restore the last accepted lead-lag
-  presentation, but must not restore the retired gap/same-day-correlation RS
-  model.
-- Main code paths:
-  - `domains/rs/rs_lead_lag_domain.py`
-  - `domains/rs/rs_lead_lag_service.py`
-  - `data/rs_industry_reference_kr.json`
-  - `scripts/build_rs_industry_reference.py`
-  - `shared/models/rs_lead_lag.py`
-  - `ui-shared/components/RsLeadLagWorkspace.tsx`
-  - `scripts/verify_kstock_public_site_browser.py`

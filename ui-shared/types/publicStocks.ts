@@ -55,22 +55,6 @@ export type PublicStockEventPayload = {
   total_events?: number | null;
 };
 
-export type PublicStockDisclosureItem = {
-  receipt_no: string;
-  received_at: string;
-  category: string;
-  title: string;
-  source: "OpenDART";
-  source_url: string;
-};
-
-export type PublicStockDisclosurePayload = {
-  code: string;
-  name?: string | null;
-  updated_at?: string | null;
-  disclosures: PublicStockDisclosureItem[];
-};
-
 export type PublicStockDetail = {
   code: string;
   name: string;
@@ -94,25 +78,12 @@ export type PublicStockDetail = {
   short_trade_ratio?: number | null;
   short_trade_ratio_5d?: number | null;
   short_trade_ratio_20d?: number | null;
-  short_trade_qty?: number | null;
-  short_trade_qty_5d?: number | null;
-  short_trade_qty_20d?: number | null;
-  short_trade_value_krw?: number | null;
-  short_trade_value_ratio?: number | null;
-  short_trade_value_40d_avg_krw?: number | null;
-  short_trade_value_40d_multiple?: number | null;
-  short_avg_price_krw?: number | null;
   net_short_balance_ratio?: number | null;
   net_short_balance_change_5d_pct?: number | null;
   net_short_as_of_date?: string | null;
-  loan_balance?: number | null;
   loan_change_5d_pct?: number | null;
   short_component_status?: string | null;
   net_short_component_status?: string | null;
-  short_overheat_component_status?: "observed" | "missing" | "not_collected" | null;
-  short_overheat_designated?: boolean | null;
-  short_overheat_restriction_start_date?: string | null;
-  short_overheat_restriction_end_date?: string | null;
   loan_component_status?: string | null;
   anomaly_as_of_date?: string | null;
   anomaly_risk_scoring_version?: string | null;

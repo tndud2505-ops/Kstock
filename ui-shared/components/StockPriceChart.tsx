@@ -1,24 +1,9 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { PublicStockCandle, PublicStockChart } from "../types/publicStocks";
-import {
-  readChartAnnotations,
-  writeChartAnnotations,
-  type ChartAnnotation,
-  type ChartAnnotationAnchor,
-  type ChartLineAnnotation,
-} from "../utils/chartAnnotations";
 import { formatNumber } from "../utils/formatters";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
-type AnnotationTool = "navigate" | "line" | "point";
 type PlottedCandle = PublicStockCandle & {
   x: number;
   openY: number;
@@ -48,7 +33,6 @@ const DEFAULT_INDICATOR_TOGGLES: Record<IndicatorToggleKey, boolean> = {
   boxUpper: true,
   boxLower: true,
 };
-const MAX_CHART_ANNOTATIONS = 120;
 
 function numberOrNull(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -89,11 +73,6 @@ function dateLabel(value: string | null | undefined) {
   if (!value) return "-";
   if (/^\d{8}$/.test(value)) return `${value.slice(2, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
   return value;
-}
-
-function disclosureDateKey(value: string | null | undefined) {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits.length >= 8 ? digits.slice(0, 8) : "";
 }
 
 function buildPath(points: Array<{ x: number; y: number | null }>) {
@@ -153,20 +132,22 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const plotWidth = WIDTH - PADDING.left - PADDING.right;
   const step = plotWidth / Math.max(shownCandles.length, 1);
   const candleBodyWidth = Math.max(4, Math.min(13, step * 0.58));
+  const maKeys: MaKey[] = ["ma5", "ma20", "ma60", "ma120"];
+  const foreignAvgValues =
+    chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
+      ? Object.values(normalizeForeignAvgLevels(chart?.foreign_avg)).filter((value): value is number => value !== null)
+      : [];
+
   const priceValues = shownCandles.flatMap((candle) => {
     const high = numberOrNull(candle.high) ?? numberOrNull(candle.close);
     const low = numberOrNull(candle.low) ?? numberOrNull(candle.close);
-    return [high, low].filter((value): value is number => value !== null);
+    const maValues = maKeys.map((key) => numberOrNull(candle[key])).filter((value): value is number => value !== null);
+    return [high, low, ...maValues].filter((value): value is number => value !== null);
   });
   const boxUpper = numberOrNull(chart?.box_upper);
   const boxLower = numberOrNull(chart?.box_lower);
-  const highPrice = Math.max(...priceValues);
-  const lowPrice = Math.min(...priceValues);
-  const pricePadding = highPrice === lowPrice
-    ? Math.max(Math.abs(highPrice) * 0.01, 1)
-    : Math.max((highPrice - lowPrice) * 0.04, 1);
-  const maxPrice = highPrice + pricePadding;
-  const minPrice = lowPrice - pricePadding;
+  const maxPrice = Math.max(...priceValues, ...foreignAvgValues, boxUpper ?? Number.NEGATIVE_INFINITY);
+  const minPrice = Math.min(...priceValues, ...foreignAvgValues, boxLower ?? Number.POSITIVE_INFINITY);
   const priceRange = Math.max(maxPrice - minPrice, 1);
   const maxVolume = Math.max(...shownCandles.map((candle) => numberOrNull(candle.volume) ?? 0), 1);
 
@@ -205,27 +186,16 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
     candleBodyWidth,
     candleHitWidth: step,
     firstDate: shownCandles[0]?.date ?? "",
-    highPrice,
     lastDate: shownCandles[shownCandles.length - 1]?.date ?? "",
-    lowPrice,
     maxOffset,
     maxPrice,
     minPrice,
     plotted,
     shownCount: shownCandles.length,
     totalCount: complete.length,
-    dateToX: (date: string) => {
-      const completeIndex = complete.findIndex((candle) => candle.date === date);
-      return completeIndex < 0 ? null : PADDING.left + step * (completeIndex - start + 0.5);
-    },
-    priceBottom: PADDING.top + priceHeight,
     volumeBottom,
     volumeTop,
     priceY,
-    priceFromY: (rawY: number) => {
-      const y = clamp(rawY, PADDING.top, PADDING.top + priceHeight);
-      return maxPrice - ((y - PADDING.top) / priceHeight) * priceRange;
-    },
     boxUpperY: priceY(boxUpper),
     boxLowerY: priceY(boxLower),
     maPath: (key: MaKey) => buildPath(plotted.map((candle) => ({ x: candle.x, y: candle.maY[key] }))),
@@ -234,22 +204,14 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
 
 export function StockPriceChart({
   chart,
-  disclosureDates = [],
-  stockCode,
-  annotationsEnabled = false,
   activePeriod,
   onPeriodChange,
   availableWindows = DEFAULT_AVAILABLE_WINDOWS,
-  workspaceMode = false,
 }: {
   chart: PublicStockChart | null | undefined;
-  disclosureDates?: string[];
-  stockCode?: string;
-  annotationsEnabled?: boolean;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
-  workspaceMode?: boolean;
 }) {
   const candles = chart?.candles || [];
   const totalCandles = completeCandles(candles).length;
@@ -264,32 +226,11 @@ export function StockPriceChart({
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
-  const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
-  const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
-    annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []
-  ));
-  const [draftLine, setDraftLine] = useState<ChartLineAnnotation | null>(null);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const chartSvgRef = useRef<SVGSVGElement | null>(null);
   const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd), [candles, chart, offsetFromEnd, visibleCount]);
-  const disclosureDateKeys = useMemo(
-    () => new Set(disclosureDates.map(disclosureDateKey).filter(Boolean)),
-    [disclosureDates],
-  );
-  const visibleDisclosureMarkers = (chartView?.plotted || [])
-    .filter((candle) => disclosureDateKeys.has(disclosureDateKey(candle.date)))
-    .reduce<Array<{ x: number; dates: string[] }>>((markers, candle) => {
-      const previous = markers[markers.length - 1];
-      if (previous && candle.x - previous.x <= 18) {
-        const dates = [...previous.dates, candle.date];
-        const x = ((previous.x * previous.dates.length) + candle.x) / dates.length;
-        return [...markers.slice(0, -1), { x, dates }];
-      }
-      return [...markers, { x: candle.x, dates: [candle.date] }];
-    }, []);
   const selectedCandle = chartView?.plotted.find((candle) => candle.date === selectedCandleDate) ?? null;
   const selectedMovePct = closeMovePct(selectedCandle);
   const selectedPreviousCloseMovePct = previousCloseMovePct(selectedCandle);
@@ -309,9 +250,6 @@ export function StockPriceChart({
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
   const allIndicatorsHidden = Object.values(indicatorToggles).every((value) => !value);
-  const chartInteractionLabel = annotationsEnabled
-    ? "캔들 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 차트 위 그리기 도구로 표시할 수 있습니다."
-    : "캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.";
   const maPaths = useMemo(
     () => ({
       ma5: chartView?.maPath("ma5") ?? "",
@@ -325,23 +263,7 @@ export function StockPriceChart({
   useEffect(() => {
     setVisibleCount(Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE)));
     setOffsetFromEnd(0);
-    setDraftLine(null);
   }, [activePeriod, totalCandles]);
-
-  useEffect(() => {
-    setOffsetFromEnd((current) => clamp(current, 0, Math.max(0, totalCandles - visibleCount)));
-  }, [totalCandles, visibleCount]);
-
-  useEffect(() => {
-    setAnnotationTool("navigate");
-    setDraftLine(null);
-    setAnnotations(annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []);
-  }, [annotationsEnabled, stockCode]);
-
-  useEffect(() => {
-    if (!annotationsEnabled || !stockCode) return;
-    writeChartAnnotations(stockCode, annotations);
-  }, [annotations, annotationsEnabled, stockCode]);
 
   useEffect(() => {
     setSelectedCandleDate((current) => {
@@ -375,9 +297,7 @@ export function StockPriceChart({
       event.preventDefault();
       event.stopPropagation();
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        const matrix = chartSvgRef.current?.getScreenCTM();
-        const svgDeltaX = matrix?.a ? event.deltaX / Math.abs(matrix.a) : event.deltaX;
-        const bars = Math.trunc(svgDeltaX / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, visibleCount)));
+        const bars = Math.trunc(event.deltaX / 18);
         if (!bars) return;
         setOffsetFromEnd((value) => clamp(value + bars, 0, Math.max(0, totalCandles - visibleCount)));
         return;
@@ -390,86 +310,17 @@ export function StockPriceChart({
     return () => element.removeEventListener("wheel", handleNativeWheel);
   }, [chartDataReady, maxVisible, totalCandles, visibleCount]);
 
-  const svgPointFromClient = (clientX: number, clientY: number) => {
-    const svg = chartSvgRef.current;
-    if (!svg) return null;
-    const matrix = svg.getScreenCTM();
-    if (matrix) {
-      const point = svg.createSVGPoint();
-      point.x = clientX;
-      point.y = clientY;
-      const transformed = point.matrixTransform(matrix.inverse());
-      return { x: transformed.x, y: transformed.y };
-    }
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    return {
-      x: ((clientX - rect.left) / rect.width) * WIDTH,
-      y: ((clientY - rect.top) / rect.height) * HEIGHT,
-    };
-  };
-
-  const annotationAnchorFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!annotationsEnabled || !chartView) return null;
-    const localPoint = svgPointFromClient(event.clientX, event.clientY);
-    if (!localPoint) return null;
-    const { x, y } = localPoint;
-    if (y < PADDING.top || y > chartView.priceBottom) return null;
-    const clampedX = clamp(x, PADDING.left, WIDTH - PADDING.right);
-    const candle = chartView.plotted.reduce<PlottedCandle | null>((nearest, candidate) => {
-      if (!nearest) return candidate;
-      return Math.abs(candidate.x - clampedX) < Math.abs(nearest.x - clampedX) ? candidate : nearest;
-    }, null);
-    if (!candle) return null;
-    return { date: candle.date, price: chartView.priceFromY(y) } satisfies ChartAnnotationAnchor;
-  };
-
-  const annotationPoint = (anchor: ChartAnnotationAnchor | null | undefined) => {
-    if (!anchor || !chartView) return null;
-    const x = chartView.dateToX(anchor.date);
-    const y = chartView.priceY(anchor.price);
-    if (x === null || y === null) return null;
-    return { x, y };
-  };
-
-  const appendAnnotation = (annotation: ChartAnnotation) => {
-    setAnnotations((current) => [...current, annotation].slice(-MAX_CHART_ANNOTATIONS));
-  };
-
-  const annotationId = () => `chart-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!chartView) return;
-    if (annotationsEnabled && annotationTool !== "navigate") {
-      const anchor = annotationAnchorFromPointer(event);
-      dragStartRef.current = null;
-      if (!anchor) return;
-      event.preventDefault();
-      if (annotationTool === "point") {
-        appendAnnotation({ id: annotationId(), type: "point", point: anchor });
-        return;
-      }
-      setDraftLine({ id: annotationId(), type: "line", start: anchor, end: anchor });
-      event.currentTarget.setPointerCapture(event.pointerId);
-      return;
-    }
-    const localPoint = svgPointFromClient(event.clientX, event.clientY);
-    dragStartRef.current = { x: localPoint?.x ?? event.clientX, offset: offsetFromEnd };
+    dragStartRef.current = { x: event.clientX, offset: offsetFromEnd };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (draftLine) {
-      const anchor = annotationAnchorFromPointer(event);
-      if (anchor) setDraftLine((current) => current ? { ...current, end: anchor } : null);
-      return;
-    }
     const dragStart = dragStartRef.current;
     if (!dragStart || !chartView) return;
-    const localPoint = svgPointFromClient(event.clientX, event.clientY);
-    const currentX = localPoint?.x ?? event.clientX;
-    if (Math.abs(dragStart.x - currentX) > DRAG_THRESHOLD_PX) dragMovedRef.current = true;
-    const bars = Math.round((dragStart.x - currentX) / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, chartView.shownCount)));
+    if (Math.abs(dragStart.x - event.clientX) > DRAG_THRESHOLD_PX) dragMovedRef.current = true;
+    const bars = Math.round((dragStart.x - event.clientX) / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, chartView.shownCount)));
     setOffsetFromEnd(clamp(dragStart.offset + bars, 0, chartView.maxOffset));
   };
 
@@ -477,17 +328,7 @@ export function StockPriceChart({
     setSelectedCandleDate((current) => current === date ? null : date);
   };
 
-  const stopDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (draftLine) {
-      const end = annotationAnchorFromPointer(event) || draftLine.end;
-      const startPoint = annotationPoint(draftLine.start);
-      const endPoint = annotationPoint(end);
-      if (startPoint && endPoint && Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y) >= 4) {
-        appendAnnotation({ ...draftLine, end });
-      }
-      setDraftLine(null);
-      return;
-    }
+  const stopDrag = () => {
     if (!dragMovedRef.current) {
       if (pointerCandleDateRef.current) toggleSelectedCandle(pointerCandleDateRef.current);
       else setSelectedCandleDate(null);
@@ -501,48 +342,6 @@ export function StockPriceChart({
     pointerCandleDateRef.current = null;
     dragMovedRef.current = false;
     dragStartRef.current = null;
-    setDraftLine(null);
-  };
-
-  const toggleAnnotationTool = (tool: Exclude<AnnotationTool, "navigate">) => {
-    setAnnotationTool((current) => current === tool ? "navigate" : tool);
-    setDraftLine(null);
-  };
-
-  const undoAnnotation = () => {
-    setDraftLine(null);
-    setAnnotations((current) => current.slice(0, -1));
-  };
-
-  const clearAnnotations = () => {
-    setDraftLine(null);
-    setAnnotations([]);
-  };
-
-  const handleCandleKeyDown = (event: ReactKeyboardEvent<SVGGElement>, candle: PlottedCandle) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    if (!annotationsEnabled || annotationTool === "navigate") {
-      toggleSelectedCandle(candle.date);
-      return;
-    }
-    const price = numberOrNull(candle.close);
-    if (price === null) return;
-    const anchor = { date: candle.date, price } satisfies ChartAnnotationAnchor;
-    if (annotationTool === "point") {
-      appendAnnotation({ id: annotationId(), type: "point", point: anchor });
-      return;
-    }
-    if (!draftLine) {
-      setDraftLine({ id: annotationId(), type: "line", start: anchor, end: anchor });
-      return;
-    }
-    const startPoint = annotationPoint(draftLine.start);
-    const endPoint = annotationPoint(anchor);
-    if (startPoint && endPoint && Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y) >= 4) {
-      appendAnnotation({ ...draftLine, end: anchor });
-    }
-    setDraftLine(null);
   };
 
   const toggleIndicator = (key: IndicatorToggleKey) => {
@@ -630,7 +429,7 @@ export function StockPriceChart({
   ];
 
   return (
-    <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}`}>
+    <section className="chart-shell">
       <div className="chart-toolbar">
         <div className="chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
@@ -684,9 +483,9 @@ export function StockPriceChart({
 
       {chartDataReady ? (
         <div className="chart-legend" aria-label="차트 표시값">
-          {disclosureDateKeys.size ? (
-            <span className="chart-disclosure-legend"><i>D</i> 공시</span>
-          ) : null}
+          <span>
+            <i className="legend-swatch is-candle" /> 캔들
+          </span>
           {legendItems
             .filter((item) => item.available)
             .map((item) => (
@@ -706,7 +505,7 @@ export function StockPriceChart({
 
       <div
         ref={chartContainerRef}
-        className={`chart-stage rich-chart${annotationsEnabled ? " has-chart-annotations" : ""}${annotationTool !== "navigate" ? " is-drawing" : ""}${selectedCandle ? (selectedCandle.x >= WIDTH / 2 ? " has-selected-candle-right" : " has-selected-candle-left") : ""}`}
+        className="chart-stage rich-chart"
         onPointerDownCapture={() => {
           pointerCandleDateRef.current = null;
           dragMovedRef.current = false;
@@ -715,24 +514,14 @@ export function StockPriceChart({
         onPointerMove={handlePointerMove}
         onPointerUp={stopDrag}
         onPointerCancel={cancelDrag}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && annotationsEnabled) {
-            event.preventDefault();
-            setAnnotationTool("navigate");
-            setDraftLine(null);
-          }
-        }}
-        aria-label={chartInteractionLabel}
+        aria-label="캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다."
       >
-        <div
-          className={`chart-overlay${selectedCandle ? (selectedCandle.x >= WIDTH / 2 ? " has-selected-candle-right" : " has-selected-candle-left") : ""}`}
-        >
-          {selectedCandle ? (
-            <section
-              className={`chart-selected-candle ${selectedCandle.x >= WIDTH / 2 ? "is-left" : "is-right"}`}
-              aria-live="polite"
-              aria-label="선택한 캔들 상세정보"
-            >
+        {selectedCandle ? (
+          <section
+            className={`chart-selected-candle ${selectedCandle.x >= WIDTH / 2 ? "is-left" : "is-right"}`}
+            aria-live="polite"
+            aria-label="선택한 캔들 상세정보"
+          >
             <div className="chart-selected-candle-heading">
               <strong>{dateLabel(selectedCandle.date)}</strong>
               <button
@@ -756,85 +545,16 @@ export function StockPriceChart({
               <div><span>시가 대비</span><strong className={selectedMovePct === null ? "" : selectedMovePct >= 0 ? "is-positive" : "is-negative"}>{signedPct(selectedMovePct)}</strong></div>
               {numberOrNull(selectedCandle.volume) !== null ? <div><span>거래량</span><strong>{displayPrice(selectedCandle.volume)}</strong></div> : null}
             </div>
-            </section>
-          ) : null}
-          {annotationsEnabled ? (
-            <div
-              className="chart-annotation-toolbar"
-              role="toolbar"
-              aria-label="차트 그리기 도구"
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerMove={(event) => event.stopPropagation()}
-              onPointerUp={(event) => event.stopPropagation()}
-            >
-              <button
-                type="button"
-                className={annotationTool === "line" ? "is-active" : ""}
-                aria-label="직선 그리기"
-                aria-pressed={annotationTool === "line"}
-                title="직선 그리기"
-                onClick={() => toggleAnnotationTool("line")}
-              >
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M5 18 19 6" />
-                  <path d="M14 6h5v5" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className={annotationTool === "point" ? "is-active" : ""}
-                aria-label="점 찍기"
-                aria-pressed={annotationTool === "point"}
-                title="점 찍기"
-                onClick={() => toggleAnnotationTool("point")}
-              >
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="5" />
-                </svg>
-              </button>
-              <button type="button" aria-label="그리기 되돌리기" title="되돌리기" onClick={undoAnnotation} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 7 5 11l4 4" />
-                  <path d="M6 11h7a5 5 0 0 1 5 5" />
-                </svg>
-              </button>
-              <button type="button" aria-label="그리기 전체 지우기" title="전체 지우기" onClick={clearAnnotations} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M7 8h10l-1 11H8L7 8Z" />
-                  <path d="M9 8V5h6v3M5 8h14" />
-                </svg>
-              </button>
-            </div>
-          ) : null}
-        </div>
+          </section>
+        ) : null}
 
         {chartView ? (
-          <svg
-            ref={chartSvgRef}
-            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            preserveAspectRatio={workspaceMode ? "none" : undefined}
-            className="chart-svg"
-            role="img"
-            aria-label={`${chart?.code || "종목"} 캔들 차트`}
-          >
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="chart-svg" role="img" aria-label={`${chart?.code || "종목"} 캔들 차트`}>
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}
             {selectedCandle ? <line className="chart-selection-guide" x1={selectedCandle.x} y1={PADDING.top} x2={selectedCandle.x} y2={chartView.volumeBottom} /> : null}
-            {visibleDisclosureMarkers.map((marker) => {
-              const markerLabel = marker.dates.length === 1
-                ? `${dateLabel(marker.dates[0])} 공시`
-                : `${dateLabel(marker.dates[0])} - ${dateLabel(marker.dates[marker.dates.length - 1])} 공시 ${marker.dates.length}일`;
-              return (
-                <g key={`disclosure-${marker.dates.join("-")}`} className="chart-disclosure-marker" aria-label={markerLabel}>
-                  <title>{markerLabel}</title>
-                  <line x1={marker.x} y1={PADDING.top + 19} x2={marker.x} y2={chartView.priceY(chartView.lowPrice) ?? chartView.volumeTop} />
-                  <rect x={marker.x - 8} y={PADDING.top + 1} width="16" height="16" rx="3" />
-                  <text x={marker.x} y={PADDING.top + 13}>D</text>
-                </g>
-              );
-            })}
             {chartView.plotted.map((candle) => {
               const open = numberOrNull(candle.open) ?? numberOrNull(candle.close) ?? 0;
               const close = numberOrNull(candle.close) ?? open;
@@ -849,9 +569,14 @@ export function StockPriceChart({
                   tabIndex={0}
                   aria-label={`${dateLabel(candle.date)} 캔들 선택`}
                   onPointerDown={() => {
-                    if (annotationTool === "navigate") pointerCandleDateRef.current = candle.date;
+                    pointerCandleDateRef.current = candle.date;
                   }}
-                  onKeyDown={(event) => handleCandleKeyDown(event, candle)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      toggleSelectedCandle(candle.date);
+                    }
+                  }}
                 >
                   <rect className="candle-hit-area" x={candle.x - chartView.candleHitWidth / 2} y={PADDING.top} width={chartView.candleHitWidth} height={chartView.volumeBottom - PADDING.top} />
                   <line className={`candle-wick ${rising ? "candle-up" : "candle-down"}`} x1={candle.x} y1={candle.highY} x2={candle.x} y2={candle.lowY} />
@@ -864,22 +589,6 @@ export function StockPriceChart({
             {indicatorToggles.ma20 && maPaths.ma20 ? <path className="ma-line ma20" d={maPaths.ma20} /> : null}
             {indicatorToggles.ma60 && maPaths.ma60 ? <path className="ma-line ma60" d={maPaths.ma60} /> : null}
             {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" d={maPaths.ma120} /> : null}
-            {annotations.map((annotation) => {
-              if (annotation.type === "point") {
-                const point = annotationPoint(annotation.point);
-                return point ? <circle key={annotation.id} className="chart-annotation-point" cx={point.x} cy={point.y} r="5" /> : null;
-              }
-              const start = annotationPoint(annotation.start);
-              const end = annotationPoint(annotation.end);
-              return start && end ? (
-                <line key={annotation.id} className="chart-annotation-line" x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
-              ) : null;
-            })}
-            {draftLine ? (() => {
-              const start = annotationPoint(draftLine.start);
-              const end = annotationPoint(draftLine.end);
-              return start && end ? <line className="chart-annotation-line is-draft" x1={start.x} y1={start.y} x2={end.x} y2={end.y} /> : null;
-            })() : null}
             <text className="chart-axis-label" x="8" y="18">
               {formatNumber(chartView.maxPrice, 0)}
             </text>
@@ -897,11 +606,11 @@ export function StockPriceChart({
         <div className="chart-stats chart-stats-wide">
           <div>
             <span>고가</span>
-            <strong>{formatNumber(chartView.highPrice, 0)}</strong>
+            <strong>{formatNumber(chartView.maxPrice, 0)}</strong>
           </div>
           <div>
             <span>저가</span>
-            <strong>{formatNumber(chartView.lowPrice, 0)}</strong>
+            <strong>{formatNumber(chartView.minPrice, 0)}</strong>
           </div>
           {numberOrNull(latestCandle?.volume) !== null ? (
             <div>

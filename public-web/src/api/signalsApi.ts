@@ -8,5 +8,3 @@ export const PUBLIC_SCAN_SNAPSHOT_QUERY_KEY = ["public", "scan", "snapshot"] as 
 export const fetchScannerSnapshot = publicSignalsApi.fetchScannerSnapshot;
 export const fetchFilterMeta = publicSignalsApi.fetchFilterMeta;
 export const fetchSignals = publicSignalsApi.fetchScanResults;
-export const fetchRsLeadLagManifest = publicSignalsApi.fetchRsLeadLagManifest;
-export const fetchRsLeadLagIndustry = publicSignalsApi.fetchRsLeadLagIndustry;

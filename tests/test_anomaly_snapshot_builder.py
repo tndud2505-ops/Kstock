@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import json
 import sys
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -50,22 +50,12 @@ class _FakeAnomalyClient:
 
     def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
         return [
-            {"dt": "20260714", "close_pric": "12000", "trde_qty": "2000", "shrts_qty": "240", "trde_wght": "12.0", "shrts_trde_prica": "2880", "shrts_avg_pric": "12000"},
-            {"dt": "20260713", "close_pric": "11800", "trde_qty": "1000", "shrts_qty": "50", "trde_wght": "5.0", "shrts_trde_prica": "590", "shrts_avg_pric": "11800"},
-            {"dt": "20260710", "close_pric": "11600", "trde_qty": "1000", "shrts_qty": "40", "trde_wght": "4.0", "shrts_trde_prica": "464", "shrts_avg_pric": "11600"},
-            {"dt": "20260709", "close_pric": "11400", "trde_qty": "1000", "shrts_qty": "30", "trde_wght": "3.0", "shrts_trde_prica": "342", "shrts_avg_pric": "11400"},
-            {"dt": "20260708", "close_pric": "11200", "trde_qty": "1000", "shrts_qty": "20", "trde_wght": "2.0", "shrts_trde_prica": "224", "shrts_avg_pric": "11200"},
-            {"dt": "20260707", "close_pric": "11000", "trde_qty": "1000", "shrts_qty": "10", "trde_wght": "1.0", "shrts_trde_prica": "110", "shrts_avg_pric": "11000"},
-        ]
-
-    def get_daily_trade_details(self, code: str, base_date: str) -> list[dict]:
-        return [
-            {"dt": "20260714", "trde_prica": "24"},
-            {"dt": "20260713", "trde_prica": "12"},
-            {"dt": "20260710", "trde_prica": "12"},
-            {"dt": "20260709", "trde_prica": "11"},
-            {"dt": "20260708", "trde_prica": "11"},
-            {"dt": "20260707", "trde_prica": "11"},
+            {"dt": "20260714", "close_pric": "12000", "trde_qty": "2000", "shrts_qty": "240", "trde_wght": "12.0"},
+            {"dt": "20260713", "close_pric": "11800", "trde_qty": "1000", "shrts_qty": "50", "trde_wght": "5.0"},
+            {"dt": "20260710", "close_pric": "11600", "trde_qty": "1000", "shrts_qty": "40", "trde_wght": "4.0"},
+            {"dt": "20260709", "close_pric": "11400", "trde_qty": "1000", "shrts_qty": "30", "trde_wght": "3.0"},
+            {"dt": "20260708", "close_pric": "11200", "trde_qty": "1000", "shrts_qty": "20", "trde_wght": "2.0"},
+            {"dt": "20260707", "close_pric": "11000", "trde_qty": "1000", "shrts_qty": "10", "trde_wght": "1.0"},
         ]
 
 
@@ -233,35 +223,6 @@ def _valid_summary_payload() -> dict:
 
 
 class RestAnomalySummaryTest(unittest.TestCase):
-    def test_short_history_derives_value_ratio_prior_40_day_multiple_and_average_price(self) -> None:
-        first = date(2026, 5, 1)
-        rows = []
-        total_trade_values: dict[str, int] = {}
-        for index in range(41):
-            compact = (first + timedelta(days=index)).strftime("%Y%m%d")
-            current = index == 40
-            rows.append(
-                {
-                    "dt": compact,
-                    "shrts_qty": "30" if current else "10",
-                    "trde_wght": "30" if current else "10",
-                    "shrts_trde_prica": "300" if current else "100",
-                    "shrts_avg_pric": "12000" if current else "10000",
-                }
-            )
-            total_trade_values[compact] = 1_000_000
-
-        latest = _short_history_payload(
-            rows,
-            total_trade_values_by_date=total_trade_values,
-        )[-1]
-
-        self.assertEqual(latest["short_trade_value_krw"], 300_000)
-        self.assertEqual(latest["short_trade_value_ratio"], 30.0)
-        self.assertEqual(latest["short_trade_value_40d_avg_krw"], 100_000)
-        self.assertEqual(latest["short_trade_value_40d_multiple"], 3.0)
-        self.assertEqual(latest["short_avg_price_krw"], 12_000)
-
     def test_short_history_sums_complete_five_and_twenty_session_quantities(self) -> None:
         rows = [
             {
@@ -302,11 +263,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
 
         self.assertEqual(summary["snapshot"]["as_of_date"], "2026-07-14")
         self.assertEqual(summary["snapshot"]["source"], "kiwoom_rest")
-        self.assertEqual(
-            summary["snapshot"]["source_api_ids"],
-            ["ka90012", "ka20068", "ka10014", "ka10015"],
-        )
-        self.assertEqual(summary["snapshot"]["calculation_version"], "kiwoom-rest-anomaly-v3")
+        self.assertEqual(summary["snapshot"]["source_api_ids"], ["ka90012", "ka20068", "ka10014"])
         self.assertEqual(summary["snapshot"]["freshness_status"], "fresh")
         self.assertEqual(summary["snapshot"]["universe_count"], 2)
         self.assertEqual(len(summary["loan_pressure"]), 2)
@@ -321,84 +278,14 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertAlmostEqual(summary["short_pressure"][0]["short_trade_ratio"], 12.0)
         self.assertAlmostEqual(summary["short_pressure"][0]["short_trade_ratio_5d"], 5.2)
         self.assertIsNone(summary["short_pressure"][0]["short_trade_ratio_20d"])
-        self.assertEqual(summary["short_pressure"][0]["short_trade_value_krw"], 2_880_000)
-        self.assertEqual(summary["short_pressure"][0]["short_trade_value_ratio"], 12.0)
-        self.assertIsNone(summary["short_pressure"][0]["short_trade_value_40d_avg_krw"])
-        self.assertIsNone(summary["short_pressure"][0]["short_trade_value_40d_multiple"])
-        self.assertEqual(summary["short_pressure"][0]["short_avg_price_krw"], 12_000)
         self.assertEqual(
             summary["short_pressure"][0]["risk_policy_version"],
-            "short-value-loan-composite-risk-v3",
+            "short-loan-composite-risk-v2",
         )
         self.assertIsNotNone(summary["short_pressure"][0]["anomaly_risk_score"])
         self.assertAlmostEqual(summary["short_pressure"][0]["volume_ratio"], 2.0)
         self.assertAlmostEqual(summary["short_pressure"][0]["price_change_5d_pct"], 9.09, places=2)
         self.assertNotIn("숏커버", summary["short_pressure"][0]["summary_line"])
-
-    def test_validators_reject_cross_version_policy_and_fabricated_net_short(self) -> None:
-        symbols = [SymbolMeta(code="000000", name="테스트0", market="KOSPI")]
-        scoring_snapshots: list[dict] = []
-        summary = build_rest_anomaly_summary(
-            _FakeAnomalyClient(),
-            symbols,
-            end_date="20260715",
-            policy=_policy(1),
-            scoring_snapshot_callback=scoring_snapshots.append,
-        )
-
-        cross_version_summary = json.loads(json.dumps(summary))
-        cross_version_summary["snapshot"]["calculation_version"] = "kiwoom-rest-anomaly-v2"
-        cross_version_summary["snapshot"]["source_api_ids"] = ["ka90012", "ka20068", "ka10014"]
-        with self.assertRaisesRegex(ValueError, "risk policy does not match calculation version"):
-            validate_anomaly_summary(cross_version_summary)
-
-        v1_with_v3_policy = _valid_summary_payload()
-        v1_with_v3_policy["short_pressure"][0].update(
-            {
-                "risk_policy_version": "short-value-loan-composite-risk-v3",
-                "short_trade_value_ratio": 25.0,
-            }
-        )
-        with self.assertRaisesRegex(ValueError, "v1 risk policy is invalid"):
-            validate_anomaly_summary(v1_with_v3_policy)
-
-        fabricated_summary = json.loads(json.dumps(summary))
-        fabricated_summary["risk_pressure"][0]["net_short_component_status"] = "observed"
-        fabricated_summary["risk_pressure"][0]["net_short_balance_ratio"] = 0.25
-        with self.assertRaisesRegex(ValueError, "net short component must be not_collected"):
-            validate_anomaly_summary(fabricated_summary)
-
-        scoring = scoring_snapshots[0]
-        cross_version_scoring = json.loads(json.dumps(scoring))
-        cross_version_scoring["snapshot"]["calculation_version"] = "kiwoom-rest-anomaly-v2"
-        cross_version_scoring["snapshot"]["source_api_ids"] = ["ka90012", "ka20068", "ka10014"]
-        with self.assertRaisesRegex(ValueError, "risk policy does not match calculation version"):
-            validate_anomaly_scoring_snapshot(cross_version_scoring)
-
-        v1_with_v3_scoring = json.loads(json.dumps(scoring))
-        v1_with_v3_scoring["snapshot"]["calculation_version"] = "kiwoom-rest-anomaly-v1"
-        v1_with_v3_scoring["snapshot"]["source_api_ids"] = ["ka90012", "ka20068", "ka10014"]
-        with self.assertRaisesRegex(ValueError, "v1 risk policy is invalid"):
-            validate_anomaly_scoring_snapshot(v1_with_v3_scoring)
-
-        fabricated_scoring = json.loads(json.dumps(scoring))
-        fabricated_scoring["rows"][0]["net_short_component_status"] = "observed"
-        fabricated_scoring["rows"][0]["net_short_balance_ratio"] = 0.25
-        fabricated_scoring["rows"][0]["net_short_as_of_date"] = "2026-07-14"
-        with self.assertRaisesRegex(ValueError, "net short component must be not_collected"):
-            validate_anomaly_scoring_snapshot(fabricated_scoring)
-
-        fabricated_history = json.loads(json.dumps(scoring))
-        fabricated_history["rows"][0]["history"][0]["net_short_balance_ratio"] = 0.25
-        fabricated_history["rows"][0]["history"][0]["net_short_as_of_date"] = "2026-07-14"
-        with self.assertRaisesRegex(ValueError, "history net short values must be null"):
-            validate_anomaly_scoring_snapshot(fabricated_history)
-
-        unsupported_history = json.loads(json.dumps(scoring))
-        unsupported_history["rows"][0]["history"][0]["short_overheat_designated"] = True
-        unsupported_history["rows"][0]["history"][0]["short_overheat_component_status"] = "observed"
-        with self.assertRaisesRegex(ValueError, "history contains unsupported fields"):
-            validate_anomaly_scoring_snapshot(unsupported_history)
 
     def test_unadjusted_four_digit_price_change_is_published_as_missing(self) -> None:
         symbols = [SymbolMeta(code="000000", name="Corporate action", market="KOSPI")]
@@ -442,7 +329,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertEqual(len(scoring_snapshots), 1)
         self.assertEqual(len(scoring_snapshots[0]["rows"]), 2)
         scoring_row = scoring_snapshots[0]["rows"][0]
-        self.assertEqual(scoring_row["risk_policy_version"], "short-value-loan-composite-risk-v3")
+        self.assertEqual(scoring_row["risk_policy_version"], "short-loan-composite-risk-v2")
         self.assertAlmostEqual(scoring_row["short_trade_ratio_5d"], 5.2)
         self.assertIsNone(scoring_row["short_trade_ratio_20d"])
         self.assertEqual(scoring_row["net_short_component_status"], "not_collected")
@@ -466,11 +353,11 @@ class RestAnomalySummaryTest(unittest.TestCase):
         )
         self.assertEqual(
             runtime_risk[scoring_row["code"]]["anomaly_source_risk_policy_version"],
-            "short-value-loan-composite-risk-v3",
+            "short-loan-composite-risk-v2",
         )
         self.assertEqual(
             runtime_risk[scoring_row["code"]]["risk_policy_version"],
-            "short-value-loan-composite-risk-v3",
+            "short-loan-composite-risk-v2",
         )
         self.assertNotEqual(
             runtime_risk[scoring_row["code"]]["anomaly_risk_confidence"],

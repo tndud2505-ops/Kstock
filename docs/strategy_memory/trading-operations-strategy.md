@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-08-31
+Last updated: 2026-08-25
 
 ## Meaning
 
@@ -248,25 +248,20 @@ CTX is a defensive brake, not a tomorrow-price predictor.
 
 - RS/chart/quality remain a 100-point alpha score. Short-sale/lending is a
   separate risk deduction, not a fourth positive weight.
-- `short-value-loan-composite-risk-v3` produces one 0-100 risk score. Kiwoom
-  `ka10014` supplies short-sale trade quantity, value, ratio, and average price;
-  `ka10015` supplies the same-day total trade value denominator.
-- Quantity-ratio flow combines the current ratio with exact 5-day and 20-day
-  observed-day averages at `50:30:20`. Short evidence then combines quantity-
-  ratio flow `70`, current short-value ratio `15`, and current short value versus
-  the prior 40 observed days `15`.
-- The prior-40-day comparison excludes today and is a KSTOCK internal metric,
-  not an official KRX 40-day ratio. The final mix is short evidence `85` and
-  five-session lending-balance change `15`.
-- Missing periods or evidence keep their fixed denominator share and are never
-  redistributed into observed components.
+- `short-loan-composite-risk-v2` produces one 0-100 risk score. Current,
+  trailing 5-session, and trailing 20-session short-sale ratios form one
+  short-flow component with `50:30:20` default proportions.
+- The integrated default mix is short flow `85` and five-session
+  lending-balance change `15`.
+- Missing periods keep their fixed denominator share and are never
+  redistributed into stronger observed components.
 - Lending is supporting evidence, not proof of short selling. Its component is
-  multiplied by observed short-evidence confirmation, so lending alone cannot
-  create the composite risk score.
+  multiplied by observed short-flow confirmation, so lending alone cannot
+  create a short-flow risk score.
 - The score maps linearly to a capped recommendation deduction:
-  `risk score / 100 * max_penalty`, with `max_penalty: 0..10`.
-- Public research users can adjust browser-local period, short-evidence,
-  short/loan, range-scale, and maximum-deduction candidates. Those values
+  `risk score / 100 * max_penalty`.
+- Public research users can adjust browser-local short-flow window weights,
+  short-flow/lending mix, range scale, and `max_penalty: 0..10`. Those values
   recompute the public scanner, anomaly table, and simulation only.
 - The effective deployed profile supplies the browser reset values. A browser
   change never writes the runtime profile, changes operator/live settings, or
@@ -278,15 +273,13 @@ CTX is a defensive brake, not a tomorrow-price predictor.
   read-only fields. Private scoring remains a separate exact-universe artifact
   with per-code component coverage, point-in-time history, and a paired
   snapshot ID.
-- v1/v2 artifacts remain readable for backward compatibility and keep their
-  legacy short-ratio/lending meaning; readers never invent v3 value evidence.
 - Missing or stale evidence is unknown/neutral, not proof of low risk.
 - Short-sale/lending alone never creates a SELL.
-- Reported net short balance and KRX short-sale-overheat designation are
-  uncollected and excluded from scoring and controls. Executed short flow and
-  lending balance describe activity or lending inventory; neither is the
-  remaining net short position.
-- Internal weights and conversion ranges remain research candidates. Until
+- Kiwoom REST currently supplies short-sale flow and lending data but no
+  verified reported-net-short-balance collector. Reported net short balance is
+  excluded from scoring and controls until an official source adapter is added.
+- Internal weights and conversion ranges are weekly research candidates, but
+  the UI exposes only integrated risk and the maximum deduction. Until
   point-in-time publication history is verified, automatic promotion remains
   blocked.
 - Official interpretation references:

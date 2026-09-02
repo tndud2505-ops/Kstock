@@ -13,14 +13,14 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         self.assertIn("selectedMembers.map", source)
         self.assertIn("rs-mobile-inline-member-line", source)
         self.assertIn("· 상관", source)
-        self.assertIn("aria-label={`후발연동 점수 ${formatNumber(member.rsScore, 1)}`}", source)
+        self.assertIn("aria-label={`추종점수 ${formatNumber(member.rsScore, 1)}`}", source)
 
-    def test_anomaly_uses_two_by_three_observation_grid(self) -> None:
+    def test_anomaly_uses_one_inline_observation_strip(self) -> None:
         source = (ROOT / "ui-shared/components/PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
-        self.assertIn("anomaly-mobile-observation-grid", source)
-        self.assertNotIn("anomaly-mobile-observation-strip", source)
-        for label in ("당일 거래량", "5일 평균", "20일 평균", "거래대금 비중", "40일 대비", "대차잔고 5일"):
-            self.assertIn(f"<dt>{label}</dt>", source)
+        self.assertIn("anomaly-mobile-observation-strip", source)
+        self.assertIn('<i aria-hidden="true">·</i>', source)
+        for label in ("당일", "5일", "20일", "대차"):
+            self.assertIn(f"<small>{label}</small>", source)
 
     def test_industry_rows_use_discrete_period_bars(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
@@ -47,7 +47,7 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         for token in (
             "2026-08-13 mobile list release",
             ".rs-mobile-inline-member-line",
-            ".anomaly-mobile-observation-grid",
+            ".anomaly-mobile-observation-strip",
             ".longterm-mobile-industry-chart",
             ".longterm-mobile-candidate-row.is-compact",
         ):

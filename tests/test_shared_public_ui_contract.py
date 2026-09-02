@@ -973,7 +973,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "종목검색",
             "시뮬레이션",
-            'label: "선행·후행"',
+            'label: "RS"',
             'label: "산업군"',
             "자동매매",
             'to: "/scanner"',
@@ -1040,8 +1040,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
         self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
         self.assertIn("availableWindows = [60, 120, 240]", shared_stock_workspace)
-        self.assertIn('{ label: "선후행주 점수", value: leadLagScore }', shared_stock_workspace)
-        self.assertNotIn('{ label: "리더 추종", value: detail.rs_score }', shared_stock_workspace)
         self.assertNotIn("localChartMaxWindow = 120", operator_stock_page)
 
         self.assertIn("Record<string, number | null>", public_stock_types)
@@ -1060,29 +1058,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             static_fallback,
         )
         self.assertIn("longterm-summary.json", static_fallback)
-
-    def test_public_chart_price_domain_uses_candles_not_overlay_values(self) -> None:
-        shared_price_chart = (UI_SHARED / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
-        public_styles = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-        price_domain_block = shared_price_chart.split(
-            "const priceValues = shownCandles.flatMap", 1
-        )[1].split("const priceRange", 1)[0]
-        chart_svg_rule = public_styles.split(".chart-svg {", 1)[1].split("}", 1)[0]
-
-        self.assertIn("candle.high", price_domain_block)
-        self.assertIn("candle.low", price_domain_block)
-        self.assertNotIn("maKeys.map", price_domain_block)
-        self.assertNotIn("foreignAvgValues", price_domain_block)
-        self.assertNotIn("boxUpper ??", price_domain_block)
-        self.assertNotIn("boxLower ??", price_domain_block)
-        self.assertIn("const highPrice = Math.max(...priceValues);", price_domain_block)
-        self.assertIn("const lowPrice = Math.min(...priceValues);", price_domain_block)
-        self.assertIn("const pricePadding = highPrice === lowPrice", price_domain_block)
-        self.assertIn("const maxPrice = highPrice + pricePadding;", price_domain_block)
-        self.assertIn("const minPrice = lowPrice - pricePadding;", price_domain_block)
-        self.assertIn("formatNumber(chartView.highPrice, 0)", shared_price_chart)
-        self.assertIn("formatNumber(chartView.lowPrice, 0)", shared_price_chart)
-        self.assertIn("overflow: hidden", chart_svg_rule)
 
     def test_public_stock_detail_has_mobile_compact_contract(self) -> None:
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
@@ -1168,10 +1143,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("showEventEvidence && Boolean(", shared_stock_workspace)
         self.assertNotIn("showEventEvidence", public_stock_page)
         self.assertIn("showEventEvidence", operator_stock_page)
-        for page in (public_stock_page, operator_stock_page):
-            self.assertIn("useStockRsLeadLagRole", page)
-            self.assertIn("rsLeadLagSummary={rsRoleSummary}", page)
-        self.assertIn("StockRsLeadLagEvidence", shared_stock_workspace)
 
     def test_public_scanner_uses_numbered_pagination_for_large_result_sets(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -1318,7 +1289,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'dataLabel: "가격·거래 안정성"',
             'function formatMetricParts(',
             'function qualityDetailRows(',
-            'qualityScoreBreakdown(row, weights, { excludeVolumeConfirmation }).items.map',
+            'qualityScoreBreakdown(row, weights).items.map',
             '`${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 × ${formatNumber(item.weight, 0)}% = ${formatNumber(item.contribution, 1)}점`',
             '<ScannerScoreDetail',
             '{ label: "14일 ATR(%)", value: row.atr, digits: 2 }',
@@ -1412,7 +1383,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         signal_strip = (UI_SHARED / "components" / "SignalSnapshotStrip.tsx").read_text(encoding="utf-8")
         longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
         anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
-        rs_workspace = (UI_SHARED / "components" / "RsLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        rs_workspace = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
         public_simulation = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
         local_simulation = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
@@ -1429,8 +1400,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('className="scanner-result-meta-status"', signal_strip)
         self.assertIn('className="workspace-context-stamp"', longterm_workspace)
         self.assertNotIn('className="workspace-context-stamp"', anomaly_workspace)
-        self.assertIn('`기준일 ${manifest.as_of_date}`', rs_workspace)
-        self.assertIn('`업종 ${industries.length}개`', rs_workspace)
+        self.assertIn("formatDateTime(scannedAt)", rs_workspace)
+        self.assertIn('`스캔 ${scannedAtLabel}`', rs_workspace)
         self.assertNotIn('toLocaleString("ko-KR")', rs_workspace)
         for removed_label in ("대표 후보", "장기 리서치", "갱신 기준 7일", "연구용 · 주문 없음"):
             self.assertNotIn(removed_label, signal_strip + longterm_workspace + anomaly_workspace)
@@ -1474,7 +1445,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
         anomaly_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx").read_text(encoding="utf-8")
-        rs_workspace = (UI_SHARED / "components" / "RsLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        rs_workspace = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
         anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
@@ -1484,20 +1455,19 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("settings", shell)
         self.assertIn("PublicControlShell", scanner)
         self.assertIn('className="scanner-public-control-shell"', scanner)
-        self.assertIn('className="rs-page-panel rs-lead-lag-workspace"', rs_workspace)
+        self.assertIn('className="rs-public-control-shell"', rs_workspace)
         self.assertIn('className="anomaly-public-control-shell"', anomaly_workspace)
-        self.assertIn("RsLeadLagWorkspace", rs_page)
-        self.assertIn("fetchRsLeadLagManifest", rs_page)
+        self.assertIn("publicControls", rs_page)
         self.assertIn("publicControls", anomaly_page)
-        self.assertIn("WeightSettings", rs_workspace)
-        self.assertIn("readRsLeadLagSettings", rs_workspace)
+        self.assertIn("const rsDataStatus", rs_workspace)
+        self.assertIn("notices={rsDataStatus}", rs_workspace)
         self.assertNotIn("const anomalyCollectionNotes", anomaly_workspace)
         self.assertNotIn("notices={anomalyCollectionNotes}", anomaly_workspace)
         for token in (".public-control-shell", ".public-control-header", ".public-control-notices"):
             self.assertIn(token, public_css)
         self.assertNotIn(".public-control-settings", public_css)
         self.assertEqual(layout.count("<PublicParameterSettings"), 1)
-        self.assertIn("settings={settings}", rs_workspace)
+        self.assertNotIn("settings={", rs_workspace)
         self.assertNotIn("settings={", anomaly_workspace)
 
     def test_public_policy_copy_and_adsense_recheck_contract(self) -> None:
@@ -1635,16 +1605,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'title="구형 비교점수(호환용)"',
-            'title="선행·후행 점수"',
-            'title="구성 지표 비중"',
-            'title="KSTOCK 연구용 위험 감점"',
-            'label="당일 거래량 비중"',
-            'label="5일 평균 거래량 비중"',
-            'label="20일 평균 거래량 비중"',
+            'title="RS 산식"',
+            'title="공매도·대차 감점"',
+            'label="당일 공매도"',
+            'label="최근 5거래일 공매도"',
+            'label="최근 20거래일 공매도"',
             'label="최대 감점"',
-            'label="감점 민감도"',
-            "저장점수·자동매매·주문은 바뀌지 않습니다.",
+            'label="위험범위 배율"',
+            "실매매·주문에는 적용하지 않습니다.",
         ):
             self.assertIn(token, settings)
         self.assertNotIn("public-parameter-scope-marks", settings)

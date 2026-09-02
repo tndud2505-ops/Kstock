@@ -253,7 +253,7 @@ def _anomaly_artifacts_ready(
         return False, str(exc)[:500]
     return (
         True,
-        "matching v3 anomaly receipt is ready for completed KRX session "
+        "matching v2 anomaly receipt is ready for completed KRX session "
         f"{ready['as_of_date']} with bounded provider lag={ready['session_lag']}",
     )
 
@@ -791,64 +791,6 @@ class LinuxAutotradeScheduler:
     def _partitioned_research_status_path(self) -> Path:
         return self.root / "tmp" / "partitioned_research.last.json"
 
-    def _partitioned_research_failure_snapshot(
-        self,
-    ) -> tuple[str, dict[str, Any]] | None:
-        path = Path(self.args.partitioned_research_root) / "last-failed.json"
-        try:
-            raw = path.read_bytes()
-            if len(raw) > 16 * 1024:
-                return None
-            payload = json.loads(raw.decode("utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            return None
-        if not isinstance(payload, dict):
-            return None
-        return hashlib.sha256(raw).hexdigest(), payload
-
-    def _partitioned_research_failure_fingerprint(self) -> str | None:
-        snapshot = self._partitioned_research_failure_snapshot()
-        return snapshot[0] if snapshot is not None else None
-
-    def _partitioned_research_attempt_id(self, now: datetime) -> str:
-        raw = f"{now.astimezone(KST).isoformat()}:{os.getpid()}:{time.time_ns()}"
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-    def _partitioned_research_failure_detail(
-        self,
-        *,
-        previous_fingerprint: str | None,
-        expected_attempt_id: str,
-    ) -> dict[str, str] | None:
-        snapshot = self._partitioned_research_failure_snapshot()
-        if snapshot is None:
-            return None
-        current_fingerprint, payload = snapshot
-        if current_fingerprint is None or current_fingerprint == previous_fingerprint:
-            return None
-        if (
-            payload.get("schema_version")
-            != "maximum-safe-partitioned-research-run-v1"
-            or payload.get("status") != "failed"
-            or payload.get("attempt_id") != expected_attempt_id
-            or payload.get("research_only") is not True
-            or payload.get("live_apply_allowed") is not False
-            or payload.get("orders_authorized") is not False
-        ):
-            return None
-        detail: dict[str, str] = {}
-        for key, limit in (
-            ("error_type", 100),
-            ("error_code", 100),
-            ("error_summary", 300),
-        ):
-            value = payload.get(key)
-            if isinstance(value, str):
-                bounded = " ".join(value.split())[:limit]
-                if bounded:
-                    detail[key] = bounded
-        return detail or None
-
     def _partitioned_research_marker(self, now: datetime) -> Path:
         return self.root / "tmp" / (
             f"partitioned_research_{now.astimezone(KST):%Y-%m-%d}.done"
@@ -929,19 +871,13 @@ class LinuxAutotradeScheduler:
             "--window-sessions",
             str(self.args.partitioned_research_window_sessions),
         ]
-        previous_failure_fingerprint = (
-            self._partitioned_research_failure_fingerprint()
-        )
-        attempt_id = self._partitioned_research_attempt_id(now)
-        child_environment = self._partitioned_research_environment()
-        child_environment["KSTOCK_PARTITIONED_RESEARCH_ATTEMPT_ID"] = attempt_id
         process: subprocess.Popen[str] | None = None
         peak_rss_mib = 0.0
         try:
             process = subprocess.Popen(
                 command,
                 cwd=str(self.root),
-                env=child_environment,
+                env=self._partitioned_research_environment(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -988,7 +924,7 @@ class LinuxAutotradeScheduler:
                             }
             stderr_hash = hashlib.sha256(stderr.encode("utf-8")).hexdigest()
             if process.returncode != 0:
-                result: dict[str, Any] = {
+                return {
                     "ok": False,
                     "status": "failed",
                     "exit_code": process.returncode,
@@ -996,13 +932,6 @@ class LinuxAutotradeScheduler:
                     "orders_authorized": False,
                     "peak_rss_mib": round(peak_rss_mib, 2),
                 }
-                failure_detail = self._partitioned_research_failure_detail(
-                    previous_fingerprint=previous_failure_fingerprint,
-                    expected_attempt_id=attempt_id,
-                )
-                if failure_detail is not None:
-                    result["failure_detail"] = failure_detail
-                return result
             payload: dict[str, Any] | None = None
             for line in reversed(stdout.splitlines()):
                 try:
@@ -1017,7 +946,6 @@ class LinuxAutotradeScheduler:
                 or payload.get("schema_version")
                 != "maximum-safe-partitioned-research-run-v1"
                 or payload.get("status") != "complete"
-                or payload.get("attempt_id") != attempt_id
                 or payload.get("research_only") is not True
                 or payload.get("live_apply_allowed") is not False
                 or payload.get("promotion_allowed") is not False

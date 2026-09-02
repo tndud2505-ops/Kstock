@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { normalizePublicStockDetail } from "../adapters/publicReadModels";
-import type { PublicStockChart, PublicStockDisclosurePayload, PublicStockEventItem } from "../types/publicStocks";
-import type { StockRsLeadLagRoleSummary } from "../utils/stockRsLeadLagRole";
+import type { PublicStockChart, PublicStockEventItem } from "../types/publicStocks";
 import { labelForEventSignalLevel, toneForEventSignalLevel } from "../utils/eventSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
@@ -12,7 +11,6 @@ import { StatusBadge } from "./StatusBadge";
 import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
 import { StockPriceChart } from "./StockPriceChart";
-import { StockRsLeadLagEvidence } from "./StockRsLeadLagEvidence";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const TRUSTED_FOREIGN_AVG_SOURCES = new Set(["scan_snapshot"]);
@@ -90,25 +88,6 @@ function formatEventTimestamp(value: string | null | undefined) {
   return parsed.toLocaleString("ko-KR");
 }
 
-function disclosureDateKey(value: string | null | undefined) {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits.length >= 8 ? digits.slice(0, 8) : "";
-}
-
-function formatDisclosureDate(value: string | null | undefined) {
-  const key = disclosureDateKey(value);
-  return key ? `${key.slice(0, 4)}.${key.slice(4, 6)}.${key.slice(6, 8)}` : "—";
-}
-
-function officialDisclosureUrl(value: string | null | undefined) {
-  try {
-    const url = new URL(String(value || ""));
-    return url.protocol === "https:" && url.hostname.toLowerCase() === "dart.fss.or.kr" ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 function looksBrokenText(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return false;
@@ -130,32 +109,6 @@ function formatDetailMetricParts(parts: Array<{ label: string; value: number | n
     numberValue(value) === null ? [] : [`${label} ${formatNumber(value, digits)}`],
   );
   return visibleParts.length ? visibleParts.join(" · ") : null;
-}
-
-function percentDetailLabel(value: number | null | undefined, digits = 2) {
-  return numberValue(value) === null ? "미관측" : `${formatNumber(value, digits)}%`;
-}
-
-function quantityDetailLabel(value: number | null | undefined) {
-  return numberValue(value) === null ? "수량 미집계" : `${formatInteger(value)}주`;
-}
-
-function tradeValueDetailLabel(value: number | null | undefined) {
-  if (numberValue(value) === null) return "금액 미집계";
-  if (Math.abs(value as number) >= 100_000_000) return `${formatNumber((value as number) / 100_000_000, 1)}억원`;
-  if (Math.abs(value as number) >= 10_000) return `${formatNumber((value as number) / 10_000, 0)}만원`;
-  return `${formatInteger(value)}원`;
-}
-
-function multipleDetailLabel(value: number | null | undefined) {
-  if (numberValue(value) === null || (value as number) >= 999_999) return "미관측";
-  return `${formatNumber(value, 2)}배`;
-}
-
-function componentStateLabel(status: string | null | undefined, observed: boolean) {
-  if (status === "not_collected" || !status) return "미수집";
-  if (status === "missing") return "미관측";
-  return observed ? null : "미관측";
 }
 
 function EventGroupSection({
@@ -205,36 +158,28 @@ export function PublicStockDetailWorkspace({
   detailData,
   detailError,
   chart,
-  disclosures,
   activePeriod,
   onPeriodChange,
   availableWindows = [60, 120, 240],
   showEventEvidence = false,
   publicControls = false,
-  rsLeadLagSummary,
   actions,
 }: {
   code: string;
   detailData: Parameters<typeof normalizePublicStockDetail>[0];
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
-  disclosures?: PublicStockDisclosurePayload | null;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
   showEventEvidence?: boolean;
   publicControls?: boolean;
-  rsLeadLagSummary?: StockRsLeadLagRoleSummary | null;
   actions?: ReactNode;
 }) {
   const detail = normalizePublicStockDetail(detailData);
   const candles = chart?.candles || [];
   const completeCandles = candles.filter((candle) => typeof candle?.close === "number" && Number.isFinite(candle.close));
   const chartDataReady = completeCandles.length >= MIN_RENDERABLE_CANDLES;
-  const disclosureRows = [...(disclosures?.disclosures || [])]
-    .filter((item) => Boolean(String(item?.title || "").trim()))
-    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
-    .slice(0, 8);
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || [])
     .map(formatPublicSignalReason)
@@ -264,18 +209,13 @@ export function PublicStockDetailWorkspace({
       topRisks.length ||
       eventGroups.some((group) => group.items.length),
   );
-  const leadLagScoreCandidates = [
-    numberValue(rsLeadLagSummary?.leaderScore),
-    numberValue(rsLeadLagSummary?.followerScore),
-  ].filter((value): value is number => value !== null);
-  const leadLagScore = leadLagScoreCandidates.length ? Math.max(...leadLagScoreCandidates) : null;
   const metricItems: StockDetailMetricItem[] = [];
   if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
-  if (!publicControls && leadLagScore !== null) metricItems.push({ key: "lead-lag-score", label: "선후행주 점수", value: formatNumber(leadLagScore, 1) });
+  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
   if (!publicControls && (numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
     metricItems.push({
       key: "anomaly-risk",
-      label: "KSTOCK 연구용 위험 감점",
+      label: "공매도·대차 감점",
       value: `-${formatNumber(detail?.anomaly_risk_penalty, 1)}`,
     });
   }
@@ -297,83 +237,15 @@ export function PublicStockDetailWorkspace({
     if (chartDataReady) subrailItems.push(`가격 자료 ${formatInteger(completeCandles.length)}개`);
   }
 
-  const anomalyEvidenceRows = detail
-    ? [
-        {
-          key: "short-today",
-          label: "당일 공매도 거래량 비중",
-          value: percentDetailLabel(detail.short_trade_ratio),
-          note: quantityDetailLabel(detail.short_trade_qty),
-        },
-        {
-          key: "short-5d",
-          label: "5일 평균 공매도 거래량 비중",
-          value: percentDetailLabel(detail.short_trade_ratio_5d),
-          note: `5개 관측 모두 있을 때 · ${quantityDetailLabel(detail.short_trade_qty_5d)}`,
-        },
-        {
-          key: "short-20d",
-          label: "20일 평균 공매도 거래량 비중",
-          value: percentDetailLabel(detail.short_trade_ratio_20d),
-          note: `20개 관측 모두 있을 때 · ${quantityDetailLabel(detail.short_trade_qty_20d)}`,
-        },
-        {
-          key: "short-value-ratio",
-          label: "공매도 거래대금 비중",
-          value: percentDetailLabel(detail.short_trade_value_ratio),
-          note: tradeValueDetailLabel(detail.short_trade_value_krw),
-        },
-        {
-          key: "short-value-multiple",
-          label: "거래대금 40일 대비",
-          value: multipleDetailLabel(detail.short_trade_value_40d_multiple),
-          note: numberValue(detail.short_trade_value_40d_avg_krw) === null
-            ? "40일 평균 미집계"
-            : `40일 평균 ${tradeValueDetailLabel(detail.short_trade_value_40d_avg_krw)}`,
-        },
-        {
-          key: "short-average-price",
-          label: "당일 공매도 평균 체결가",
-          value: numberValue(detail.short_avg_price_krw) === null ? "미관측" : `${formatInteger(detail.short_avg_price_krw)}원`,
-          note: "남은 포지션 평단 아님",
-        },
-        {
-          key: "loan-5d",
-          label: "대차잔고 5일 변화",
-          value: percentDetailLabel(detail.loan_change_5d_pct),
-          note: numberValue(detail.loan_balance) === null ? "현재 잔고 미집계" : `현재 ${formatInteger(detail.loan_balance)}주`,
-        },
-        {
-          key: "net-short",
-          label: "공매도 순보유잔고 비중",
-          value: componentStateLabel(detail.net_short_component_status, numberValue(detail.net_short_balance_ratio) !== null)
-            || percentDetailLabel(detail.net_short_balance_ratio, 4),
-          note: detail.net_short_as_of_date ? `기준일 ${detail.net_short_as_of_date}` : "공식 잔고 자료 미연결",
-        },
-        {
-          key: "short-overheat",
-          label: "공매도 과열종목 지정",
-          value: componentStateLabel(detail.short_overheat_component_status, typeof detail.short_overheat_designated === "boolean")
-            || (detail.short_overheat_designated ? "지정" : "해당 없음"),
-          note: detail.short_overheat_designated && detail.short_overheat_restriction_end_date
-            ? `거래 제한 ${detail.short_overheat_restriction_start_date || "지정일"}~${detail.short_overheat_restriction_end_date}`
-            : "KRX 지정 자료 미연결",
-        },
-      ]
-    : [];
-  const hasAnomalyEvidence = anomalyEvidenceRows.some((row) => !["미관측", "미수집"].includes(row.value))
-    || detail?.net_short_component_status === "not_collected"
-    || detail?.short_overheat_component_status === "not_collected";
-
   const calculationRows = detail
     ? [
-        numberValue(detail.total_score) !== null || leadLagScore !== null || numberValue(detail.quality_score) !== null
+        numberValue(detail.total_score) !== null || numberValue(detail.rs_score) !== null || numberValue(detail.quality_score) !== null
           ? {
               key: "score",
               label: "종합",
               value: numberValue(detail.total_score) !== null ? formatNumber(detail.total_score, 1) : "—",
               detail: formatDetailMetricParts([
-                  { label: "선후행주 점수", value: leadLagScore },
+                  { label: "리더 추종", value: detail.rs_score },
                 { label: "안정성", value: detail.quality_score },
               ]),
             }
@@ -414,16 +286,16 @@ export function PublicStockDetailWorkspace({
               ].filter(Boolean).join(" · ") || "추가 안정성 자료 미관측",
             }
           : null,
-        numberValue(detail.anomaly_risk_penalty) !== null || hasAnomalyEvidence
+        numberValue(detail.anomaly_risk_penalty) !== null
           ? {
               key: "anomaly",
-              label: "KSTOCK 연구용 위험 감점",
+              label: "공매도·대차",
               value: numberValue(detail.anomaly_risk_penalty) !== null
-                ? ((numberValue(detail.anomaly_risk_penalty) ?? 0) > 0 ? `-${formatNumber(detail.anomaly_risk_penalty, 1)}점` : "0.0점")
-                : "미적용",
-              detail: numberValue(detail.anomaly_risk_penalty) !== null
-                ? `적용 감점 ${(numberValue(detail.anomaly_risk_penalty) ?? 0) > 0 ? `-${formatNumber(detail.anomaly_risk_penalty, 1)}점` : "0.0점"}${detail.anomaly_as_of_date ? ` · 기준일 ${detail.anomaly_as_of_date}` : ""}`
-                : "공개 원자료가 없거나 계산 대상이 아니어서 감점을 적용하지 않았습니다.",
+                ? `-${formatNumber(detail.anomaly_risk_penalty, 1)}점`
+                : "미관측",
+              detail: (numberValue(detail.anomaly_risk_penalty) ?? 0) > 0
+                ? `적용 감점 -${formatNumber(detail.anomaly_risk_penalty, 1)}점${detail.anomaly_as_of_date ? ` · 기준일 ${detail.anomaly_as_of_date}` : ""}`
+                : "원자료 미관측 · 감점 미적용",
             }
           : null,
       ].filter((row): row is { key: string; label: string; value: string; detail: string | null } => Boolean(row))
@@ -463,7 +335,6 @@ export function PublicStockDetailWorkspace({
         ) : (
           <>
             <StockDetailMetricsGrid items={metricItems} />
-            <StockRsLeadLagEvidence summary={rsLeadLagSummary} />
             {publicControls && (calculationRows.length || publicReasons.length) ? (
               <details className="stock-detail-calculation-panel stock-detail-public-evidence">
                 <summary className="stock-detail-calculation-head">
@@ -474,44 +345,17 @@ export function PublicStockDetailWorkspace({
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
                       {publicControls && row.key === "score" ? (
-                        <PublicInfoHint label="종합 점수" detail="선후행주 점수와 차트·안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="종합 점수" detail="리더 추종과 안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "stability" ? (
                         <PublicInfoHint label="안정성" detail="14일 ATR, 거래량 등 공개 가격·거래 지표로 본 변동성 부담입니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "anomaly" ? (
-                        <PublicInfoHint label="KSTOCK 연구용 위험 감점" detail="공매도 거래량·거래대금 흐름과 대차잔고 변화를 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호나 하락 확률이 아닙니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="공매도·대차" detail="공매도 거래비중과 대차잔고 변화로 계산한 연구용 감점입니다. 실매매에는 적용하지 않습니다."><strong>{row.label}</strong></PublicInfoHint>
                       ) : (
                         <strong>{row.label}</strong>
                       )}
                       <div>
                         <strong className="stock-detail-calculation-value">{row.value}</strong>
                         {row.detail ? <p>{row.detail}</p> : null}
-                        {row.key === "anomaly" ? (
-                          <dl className="stock-detail-anomaly-evidence">
-                            {anomalyEvidenceRows.map((evidence) => (
-                              <div key={evidence.key}>
-                                <dt>
-                                  {evidence.key === "short-average-price" ? (
-                                    <PublicInfoHint
-                                      label="당일 공매도 평균 체결가"
-                                      detail="당일 공매도 체결금액÷체결수량으로 계산된 평균가이며 남은 공매도 포지션의 평단이 아닙니다."
-                                    >
-                                      <span>{evidence.label}</span>
-                                    </PublicInfoHint>
-                                  ) : evidence.key === "short-value-multiple" ? (
-                                    <PublicInfoHint
-                                      label="거래대금 40일 대비"
-                                      detail="당일 공매도 거래대금을 키움 KRX 관측 40일 평균으로 나눈 내부 계산값입니다. 공식 KRX 공매도 거래대금 증가배율(공매도 가능일·KRX+NXT 합산)과 동일함을 보장하지 않습니다."
-                                    >
-                                      <span>{evidence.label}</span>
-                                    </PublicInfoHint>
-                                  ) : evidence.label}
-                                </dt>
-                                <dd>{evidence.value}</dd>
-                                <small>{evidence.note}</small>
-                              </div>
-                            ))}
-                          </dl>
-                        ) : null}
                       </div>
                     </div>
                   ))}
@@ -537,58 +381,7 @@ export function PublicStockDetailWorkspace({
                 </div>
               </section>
             ) : null}
-            {chartDataReady ? (
-              <StockPriceChart
-                key={`stock-chart-${code}`}
-                chart={chart}
-                disclosureDates={disclosureRows.map((item) => item.received_at)}
-                stockCode={code}
-                annotationsEnabled={publicControls}
-                activePeriod={activePeriod}
-                onPeriodChange={onPeriodChange}
-                availableWindows={availableWindows}
-              />
-            ) : null}
-            {publicControls && disclosureRows.length ? (
-              <section className="stock-detail-disclosures" aria-labelledby="stock-detail-disclosures-title">
-                <div className="stock-detail-disclosures-head">
-                  <div>
-                    <h2 id="stock-detail-disclosures-title">최근 공시</h2>
-                    <span>{`${disclosureRows.length}건 표시`}</span>
-                  </div>
-                  <a href="https://dart.fss.or.kr/dsab007/main.do" target="_blank" rel="noreferrer">DART 공시검색</a>
-                </div>
-                <div className="stock-detail-disclosures-table-shell">
-                  <table className="stock-detail-disclosures-table" aria-labelledby="stock-detail-disclosures-title">
-                    <thead>
-                      <tr>
-                        <th scope="col">접수일</th>
-                        <th scope="col">구분</th>
-                        <th scope="col">공시명</th>
-                        <th scope="col">출처</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {disclosureRows.map((item, index) => {
-                        const sourceUrl = officialDisclosureUrl(item.source_url);
-                        return (
-                          <tr key={item.receipt_no || `${item.received_at}-${item.title}-${index}`}>
-                            <td>{formatDisclosureDate(item.received_at)}</td>
-                            <td>{item.category || "공시"}</td>
-                            <td>{item.title}</td>
-                            <td>
-                              <span>OpenDART</span>
-                              {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">원문</a> : null}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="stock-detail-disclosures-boundary">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
-              </section>
-            ) : null}
+            {chartDataReady ? <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} /> : null}
             <div className="stock-detail-desktop-extra">
               {!publicControls ? (
                 <div className="stock-detail-subrail">

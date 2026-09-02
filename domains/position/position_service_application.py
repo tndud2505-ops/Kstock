@@ -36,15 +36,6 @@ class PositionService:
         engine_id: str | None = None,
         scenario_id: str | None = None,
         target_weight_pct: float | None = None,
-        entry_staging_policy: str | None = None,
-        entry_staging_session: str | None = None,
-        entry_stage: int | None = None,
-        entry_target_qty: int | None = None,
-        entry_initial_qty: int | None = None,
-        entry_target_notional_krw: float | None = None,
-        entry_stage_confirmed: bool | None = None,
-        entry_stage_confirmed_qty: int | None = None,
-        entry_stage_order_no: str | None = None,
     ) -> None:
         db = self._store.load()
         positions = db.setdefault("positions", {})
@@ -52,11 +43,6 @@ class PositionService:
         now = datetime.now(_KST).isoformat(timespec="seconds")
         if key in positions:
             prev = positions[key]
-            is_sequential_follow_up = bool(
-                str(entry_staging_policy or "").strip()
-                == "candidate-sequential-two-tranche-v1"
-                and int(entry_stage or 0) == 2
-            )
             prev_qty = int(prev.get("qty", 0))
             prev_avg = float(prev.get("avg_price", 0.0))
             new_qty = prev_qty + int(qty)
@@ -73,9 +59,9 @@ class PositionService:
                     "opened_at": str(prev.get("opened_at") or now),
                 }
             )
-            if atr is not None and not is_sequential_follow_up:
+            if atr is not None:
                 prev["atr"] = float(atr)
-            if trade_setup and not is_sequential_follow_up:
+            if trade_setup:
                 prev["trade_setup"] = str(trade_setup)
             if strategy_scope:
                 prev["strategy_scope"] = str(strategy_scope)
@@ -85,29 +71,11 @@ class PositionService:
                 prev["scenario_id"] = str(scenario_id)
             if target_weight_pct is not None:
                 prev["target_weight_pct"] = float(target_weight_pct)
-            if entry_staging_policy:
-                prev["entry_staging_policy"] = str(entry_staging_policy)
-            if entry_staging_session:
-                prev["entry_staging_session"] = str(entry_staging_session)
-            if entry_stage is not None:
-                prev["entry_stage"] = int(entry_stage)
-            if entry_target_qty is not None:
-                prev["entry_target_qty"] = int(entry_target_qty)
-            if entry_initial_qty is not None:
-                prev["entry_initial_qty"] = int(entry_initial_qty)
-            if entry_target_notional_krw is not None:
-                prev["entry_target_notional_krw"] = float(entry_target_notional_krw)
-            if entry_stage_confirmed is not None:
-                prev["entry_stage_confirmed"] = bool(entry_stage_confirmed)
-            if entry_stage_confirmed_qty is not None:
-                prev["entry_stage_confirmed_qty"] = int(entry_stage_confirmed_qty)
-            if entry_stage_order_no:
-                prev["entry_stage_order_no"] = str(entry_stage_order_no)
-            if not is_sequential_follow_up and float(price) > float(prev.get("highest_price") or 0.0):
+            if float(price) > float(prev.get("highest_price") or 0.0):
                 prev["highest_price"] = float(price)
                 prev["highest_price_at"] = now
         else:
-            new_position = {
+            positions[key] = {
                 "code": key,
                 "name": name,
                 "group_key": group_key,
@@ -133,25 +101,6 @@ class PositionService:
                 "highest_price": float(price),
                 "highest_price_at": now,
             }
-            optional_staging_values = {
-                "entry_staging_policy": str(entry_staging_policy or "") or None,
-                "entry_staging_session": str(entry_staging_session or "") or None,
-                "entry_stage": int(entry_stage) if entry_stage is not None else None,
-                "entry_target_qty": int(entry_target_qty) if entry_target_qty is not None else None,
-                "entry_initial_qty": int(entry_initial_qty) if entry_initial_qty is not None else None,
-                "entry_target_notional_krw": float(entry_target_notional_krw) if entry_target_notional_krw is not None else None,
-                "entry_stage_confirmed": bool(entry_stage_confirmed) if entry_stage_confirmed is not None else None,
-                "entry_stage_confirmed_qty": int(entry_stage_confirmed_qty) if entry_stage_confirmed_qty is not None else None,
-                "entry_stage_order_no": str(entry_stage_order_no or "") or None,
-            }
-            new_position.update(
-                {
-                    key: value
-                    for key, value in optional_staging_values.items()
-                    if value is not None
-                }
-            )
-            positions[key] = new_position
         self._store.save(db)
 
     def reduce_or_close(self, *, code: str, qty: int, price: float, reason: str) -> dict[str, Any] | None:
@@ -268,15 +217,14 @@ class PositionService:
                 continue
 
             prev = existing.get(code, {})
-            previous_peak_qty = int(prev.get("peak_qty") or qty)
-            peak_qty = max(previous_peak_qty, qty)
+            peak_qty = int(prev.get("peak_qty") or qty)
             avg_price = float(row.get("avg_price") or prev.get("avg_price") or 0.0)
             current_price = row.get("current_price")
             unrealized_pct = row.get("unrealized_pct")
             if unrealized_pct is None and current_price is not None and avg_price > 0:
                 unrealized_pct = round(compute_unrealized_pct(avg_price, float(current_price)), 4)
             partial_taken = bool(prev.get("partial_taken", row.get("partial_taken", False)))
-            if not partial_taken and previous_peak_qty > qty:
+            if not partial_taken and peak_qty > qty:
                 partial_taken = True
 
             synced[code] = {
@@ -324,15 +272,6 @@ class PositionService:
                 "exit_reprice_original_order_no",
                 "exit_reprice_attempt_count",
                 "exit_reprice_requested_at",
-                "entry_staging_policy",
-                "entry_staging_session",
-                "entry_stage",
-                "entry_target_qty",
-                "entry_initial_qty",
-                "entry_target_notional_krw",
-                "entry_stage_confirmed",
-                "entry_stage_confirmed_qty",
-                "entry_stage_order_no",
             ):
                 if row.get(key) is not None:
                     synced[code][key] = row.get(key)
@@ -358,7 +297,7 @@ class PositionService:
                 continue
             pos = positions[code]
             changed = False
-            for key in ("group_key", "stop_loss", "target_1", "target_2", "atr", "trade_setup", "highest_price", "strategy_scope", "engine_id", "scenario_id", "target_weight_pct", "entry_staging_policy", "entry_staging_session", "entry_stage", "entry_target_qty", "entry_initial_qty", "entry_target_notional_krw", "entry_stage_confirmed", "entry_stage_confirmed_qty", "entry_stage_order_no"):
+            for key in ("group_key", "stop_loss", "target_1", "target_2", "atr", "trade_setup", "highest_price", "strategy_scope", "engine_id", "scenario_id", "target_weight_pct"):
                 value = strategy.get(key)
                 if key == "group_key":
                     if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
@@ -371,28 +310,6 @@ class PositionService:
                 elif key in {"strategy_scope", "engine_id", "scenario_id"}:
                     if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
                         pos[key] = str(value).strip()
-                        changed = True
-                elif key == "entry_stage":
-                    if value is not None and int(value) > int(pos.get(key) or 0):
-                        pos[key] = int(value)
-                        changed = True
-                elif key in {
-                    "entry_stage_confirmed",
-                    "entry_stage_confirmed_qty",
-                    "entry_stage_order_no",
-                }:
-                    if value is not None and pos.get(key) != value:
-                        pos[key] = value
-                        changed = True
-                elif key in {
-                    "entry_staging_policy",
-                    "entry_staging_session",
-                    "entry_target_qty",
-                    "entry_initial_qty",
-                    "entry_target_notional_krw",
-                }:
-                    if value is not None and pos.get(key) in (None, ""):
-                        pos[key] = value
                         changed = True
                 elif value is not None and pos.get(key) is None:
                     pos[key] = value

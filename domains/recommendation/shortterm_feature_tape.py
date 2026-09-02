@@ -15,32 +15,18 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, Mapping
 
 
-LEGACY_SCHEMA_VERSION = "shortterm-feature-tape-v1"
-SCHEMA_VERSION = "shortterm-feature-tape-v2"
-SUPPORTED_SCHEMA_VERSIONS = {LEGACY_SCHEMA_VERSION, SCHEMA_VERSION}
-BLOCK_MAGIC_BY_SCHEMA = {
-    LEGACY_SCHEMA_VERSION: b"KSTFTB1\0",
-    SCHEMA_VERSION: b"KSTFTB2\0",
-}
-BLOCK_MAGIC = BLOCK_MAGIC_BY_SCHEMA[SCHEMA_VERSION]
+SCHEMA_VERSION = "shortterm-feature-tape-v1"
+BLOCK_MAGIC = b"KSTFTB1\0"
 MAX_TAPE_UNIVERSE_COUNT = 2_500
 MAX_TAPE_SESSION_COUNT = 252
 MAX_BLOCK_COMPRESSED_BYTES = 32 * 1024 * 1024
 MAX_BLOCK_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 DEFAULT_BLOCK_SESSION_COUNT = 21
-LEGACY_ANOMALY_RAW_COLUMNS = (
-    "short_trade_ratio",
-    "short_trade_ratio_5d",
-    "short_trade_ratio_20d",
-    "loan_change_5d_pct",
-)
 ANOMALY_RAW_COLUMNS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
     "short_trade_ratio_20d",
-    "short_trade_value_ratio",
-    "short_trade_value_40d_multiple",
     "loan_change_5d_pct",
 )
 
@@ -52,7 +38,7 @@ REQUIRED_FLOAT_COLUMNS = (
     "total_score",
     "pattern_score",
 )
-LEGACY_NULLABLE_FLOAT_COLUMNS = (
+NULLABLE_FLOAT_COLUMNS = (
     "rs_score",
     "rs_gap",
     "similarity",
@@ -67,12 +53,6 @@ LEGACY_NULLABLE_FLOAT_COLUMNS = (
     "short_trade_ratio_5d",
     "short_trade_ratio_20d",
     "loan_change_5d_pct",
-)
-NULLABLE_FLOAT_COLUMNS = (
-    *LEGACY_NULLABLE_FLOAT_COLUMNS[:-1],
-    "short_trade_value_ratio",
-    "short_trade_value_40d_multiple",
-    LEGACY_NULLABLE_FLOAT_COLUMNS[-1],
 )
 ENUM_COLUMNS = {
     "trade_setup": {
@@ -255,10 +235,9 @@ class _BlockBuffer:
         ):
             raise ValueError("unavailable anomaly rows must not carry raw values")
         if anomaly_status == "point_in_time_verified" and any(
-            nullable_values[column] is None
-            for column in LEGACY_ANOMALY_RAW_COLUMNS
+            value is None for value in anomaly_values
         ):
-            raise ValueError("point-in-time anomaly rows require every core raw value")
+            raise ValueError("point-in-time anomaly rows require every raw value")
         if anomaly_status == "derived_unverified" and all(
             value is None for value in anomaly_values
         ):
@@ -296,36 +275,10 @@ class _BlockBuffer:
         return bytes(output)
 
 
-def _nullable_columns_for_schema(schema_version: str) -> tuple[str, ...]:
-    if schema_version == LEGACY_SCHEMA_VERSION:
-        return LEGACY_NULLABLE_FLOAT_COLUMNS
-    if schema_version == SCHEMA_VERSION:
-        return NULLABLE_FLOAT_COLUMNS
-    raise ValueError("feature tape schema is invalid")
-
-
-def _anomaly_columns_for_schema(schema_version: str) -> tuple[str, ...]:
-    if schema_version == LEGACY_SCHEMA_VERSION:
-        return LEGACY_ANOMALY_RAW_COLUMNS
-    if schema_version == SCHEMA_VERSION:
-        return ANOMALY_RAW_COLUMNS
-    raise ValueError("feature tape schema is invalid")
-
-
-def _anomaly_contract(schema_version: str) -> dict[str, Any]:
-    return {
-        "raw_components": list(_anomaly_columns_for_schema(schema_version)),
-        "availability_status_required": True,
-        "point_in_time_status": "point_in_time_verified",
-        "derived_status": "derived_unverified",
-    }
-
-
-def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
-    nullable_columns = _nullable_columns_for_schema(schema_version)
+def _column_contract() -> dict[str, Any]:
     return {
         "block_layout": {
-            "magic_hex": BLOCK_MAGIC_BY_SCHEMA[schema_version].hex(),
+            "magic_hex": BLOCK_MAGIC.hex(),
             "header_length": "uint32-le",
             "header": "canonical-json-utf8",
             "columns": "contiguous-in-physical_column_order",
@@ -335,13 +288,13 @@ def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
             "session_index",
             "symbol_index",
             *REQUIRED_FLOAT_COLUMNS,
-            *nullable_columns,
+            *NULLABLE_FLOAT_COLUMNS,
             *ENUM_COLUMNS,
         ],
         "session_index": "uint16-le-block-local",
         "symbol_index": "uint32-le",
         "required_float64": list(REQUIRED_FLOAT_COLUMNS),
-        "nullable_float64": list(nullable_columns),
+        "nullable_float64": list(NULLABLE_FLOAT_COLUMNS),
         "null_encoding": "validity-bitmap-lsb-first",
         "float_rounding": "none_raw_float64",
         "enum_uint8": {
@@ -671,7 +624,17 @@ def write_feature_tape(
             "session_count": len(ordered_sessions),
             "warmup_bars": 120,
             "buffer_bars": 16,
-            "anomaly_contract": _anomaly_contract(SCHEMA_VERSION),
+            "anomaly_contract": {
+                "raw_components": [
+                    "short_trade_ratio",
+                    "short_trade_ratio_5d",
+                    "short_trade_ratio_20d",
+                    "loan_change_5d_pct",
+                ],
+                "availability_status_required": True,
+                "point_in_time_status": "point_in_time_verified",
+                "derived_status": "derived_unverified",
+            },
             "block_session_count": block_session_count,
             "column_contract": _column_contract(),
             "blocks": manifests,
@@ -703,18 +666,10 @@ def _read_capped_gzip(path: Path, *, expected_bytes: int) -> bytes:
     return payload
 
 
-def _decode_block(
-    payload: bytes,
-    *,
-    expected: Mapping[str, Any],
-    expected_schema: str,
-) -> Iterator[dict[str, Any]]:
-    if len(payload) < 12:
+def _decode_block(payload: bytes, *, expected: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    if not payload.startswith(BLOCK_MAGIC) or len(payload) < len(BLOCK_MAGIC) + 4:
         raise ValueError("feature tape block magic is invalid")
-    raw_magic = payload[:8]
-    if raw_magic not in BLOCK_MAGIC_BY_SCHEMA.values():
-        raise ValueError("feature tape block magic is invalid")
-    cursor = 8
+    cursor = len(BLOCK_MAGIC)
     header_size = struct.unpack_from("<I", payload, cursor)[0]
     cursor += 4
     header_end = cursor + header_size
@@ -723,20 +678,13 @@ def _decode_block(
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("feature tape block header is invalid") from exc
     cursor = header_end
-    if (
-        not isinstance(header, dict)
-        or header.get("schema_version") != expected_schema
-        or expected_schema not in SUPPORTED_SCHEMA_VERSIONS
-        or raw_magic != BLOCK_MAGIC_BY_SCHEMA[expected_schema]
-    ):
+    if not isinstance(header, dict) or header.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("feature tape block schema is invalid")
-    nullable_columns = _nullable_columns_for_schema(expected_schema)
-    anomaly_columns = _anomaly_columns_for_schema(expected_schema)
     if header.get("block_index") != expected.get("index") or header.get(
         "sessions"
     ) != expected.get("sessions"):
         raise ValueError("feature tape block identity mismatch")
-    if header.get("column_contract") != _column_contract(expected_schema):
+    if header.get("column_contract") != _column_contract():
         raise ValueError("feature tape block column contract mismatch")
     row_count = int(header.get("row_count") or 0)
     if row_count != int(expected.get("row_count") or 0):
@@ -763,7 +711,7 @@ def _decode_block(
     }
     nullable: dict[str, list[float | None]] = {}
     bitmap_size = (row_count + 7) // 8
-    for column in nullable_columns:
+    for column in NULLABLE_FLOAT_COLUMNS:
         bitmap = take(bitmap_size)
         if row_count % 8 and bitmap and bitmap[-1] & ~((1 << (row_count % 8)) - 1):
             raise ValueError("feature tape validity bitmap padding is invalid")
@@ -814,14 +762,14 @@ def _decode_block(
             if encoded not in reverse_enums[column]:
                 raise ValueError("feature tape enum value is invalid")
             row[column] = reverse_enums[column][encoded]
-        anomaly_values = [row[column] for column in anomaly_columns]
+        anomaly_values = [row[column] for column in ANOMALY_RAW_COLUMNS]
         anomaly_status = row["anomaly_availability_status"]
         if anomaly_status == "unavailable" and any(
             value is not None for value in anomaly_values
         ):
             raise ValueError("feature tape decoded unavailable anomaly row has raw values")
         if anomaly_status == "point_in_time_verified" and any(
-            row[column] is None for column in LEGACY_ANOMALY_RAW_COLUMNS
+            value is None for value in anomaly_values
         ):
             raise ValueError("feature tape decoded point-in-time anomaly row is incomplete")
         if anomaly_status == "derived_unverified" and all(
@@ -853,10 +801,7 @@ def read_feature_tape_manifest(
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("feature tape manifest is unreadable") from exc
-    if not isinstance(payload, dict):
-        raise ValueError("feature tape manifest schema is invalid")
-    schema_version = str(payload.get("schema_version") or "")
-    if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+    if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("feature tape manifest schema is invalid")
     tape_id = str(payload.get("tape_id") or "")
     identity_payload = payload.get("manifest_identity_payload")
@@ -951,9 +896,19 @@ def read_feature_tape_manifest(
         raise ValueError("feature tape manifest symbol metadata is invalid")
     if payload.get("warmup_bars") != 120 or payload.get("buffer_bars") != 16:
         raise ValueError("feature tape manifest history geometry is invalid")
-    if payload.get("anomaly_contract") != _anomaly_contract(schema_version):
+    if payload.get("anomaly_contract") != {
+        "raw_components": [
+            "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
+            "loan_change_5d_pct",
+        ],
+        "availability_status_required": True,
+        "point_in_time_status": "point_in_time_verified",
+        "derived_status": "derived_unverified",
+    }:
         raise ValueError("feature tape anomaly contract is invalid")
-    if payload.get("column_contract") != _column_contract(schema_version):
+    if payload.get("column_contract") != _column_contract():
         raise ValueError("feature tape manifest column contract mismatch")
     block_session_count = int(payload.get("block_session_count") or 0)
     if block_session_count < 1 or block_session_count > DEFAULT_BLOCK_SESSION_COUNT:
@@ -1040,11 +995,7 @@ def iter_feature_tape_rows(
         )
         if _sha256(raw) != str(block.get("uncompressed_sha256") or ""):
             raise ValueError("feature tape uncompressed block mismatch")
-        for row in _decode_block(
-            raw,
-            expected=block,
-            expected_schema=str(manifest.get("schema_version") or ""),
-        ):
+        for row in _decode_block(raw, expected=block):
             symbol_index = int(row.pop("symbol_index"))
             if symbol_index < 0 or symbol_index >= len(codes):
                 raise ValueError("feature tape symbol index is invalid")
@@ -1061,14 +1012,10 @@ def iter_feature_tape_rows(
 
 
 __all__ = [
-    "ANOMALY_RAW_COLUMNS",
     "DEFAULT_BLOCK_SESSION_COUNT",
-    "LEGACY_ANOMALY_RAW_COLUMNS",
-    "LEGACY_SCHEMA_VERSION",
     "MAX_TAPE_SESSION_COUNT",
     "MAX_TAPE_UNIVERSE_COUNT",
     "SCHEMA_VERSION",
-    "SUPPORTED_SCHEMA_VERSIONS",
     "iter_feature_tape_rows",
     "read_feature_tape_manifest",
     "write_feature_tape",

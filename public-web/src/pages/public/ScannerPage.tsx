@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSPropert
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
-import { fetchRsLeadLagManifest, fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { Panel } from "@shared/components/Panel";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
@@ -43,19 +43,6 @@ import {
   readPublicParameterSettings,
   type PublicParameterSettings,
 } from "@shared/utils/publicParameterSettings";
-import {
-  addRsLeadLagRoleBonus,
-  buildRsLeadLagDisplayScoreMap,
-  buildRsLeadLagRoleBonusMap,
-  validateRsLeadLagCompatibility,
-} from "@shared/lib/rsLeadLag";
-import {
-  DEFAULT_RS_LEAD_LAG_SETTINGS,
-  RS_LEAD_LAG_SETTINGS_EVENT,
-  readRsLeadLagSettings,
-  rsLeadLagSettingsFromWireDefaults,
-  type RsLeadLagSettings,
-} from "@shared/utils/rsLeadLagSettings";
 
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
@@ -94,17 +81,6 @@ type NumericRule = {
   value: number;
 };
 
-type NumericFieldOption = {
-  value: NumericField;
-  label: string;
-  unit: "점" | "%" | "배" | "원";
-  defaultOperator: RuleOperator;
-  defaultValue: number;
-  inputStep: number;
-  inputScale?: number;
-  detail: string;
-};
-
 type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
@@ -118,151 +94,23 @@ type ScannerRouteState = {
   currentPage: number;
 };
 
-const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
-  {
-    value: "total_score",
-    label: "종합 비교점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 50,
-    inputStep: 1,
-    detail: "선후행주·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 분석 자료가 없는 종목은 관측 가능한 항목만으로 다시 계산합니다.",
-  },
-  {
-    value: "rs_score",
-    label: "선후행주 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 60,
-    inputStep: 1,
-    detail: "업종 안에서 먼저 움직인 선행주와 뒤따를 관계가 확인된 후행주의 0~100점입니다. 관계 미확인 종목은 이 항목이 미관측으로 표시됩니다.",
-  },
-  {
-    value: "quality_score",
-    label: "가격·거래 안정성 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 50,
-    inputStep: 1,
-    detail: "14일 ATR, 20·60일선 거리, 거래량 비율이 사이트 기준에 얼마나 가까운지 계산한 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격한 시작값입니다.",
-  },
-  {
-    value: "pattern_score",
-    label: "차트 유형 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 60,
-    inputStep: 1,
-    detail: "선택된 차트 유형의 근거가 얼마나 뚜렷한지 나타내는 사이트 내부 0~100점입니다. 60점 이상은 비교적 뚜렷한 후보이며 매수 점수는 아닙니다.",
-  },
-  {
-    value: "similarity",
-    label: "리더 일간수익률 상관",
-    unit: "%",
-    defaultOperator: ">=",
-    defaultValue: 0.5,
-    inputStep: 1,
-    inputScale: 100,
-    detail: "최근 일간수익률이 같은 산업 리더와 비슷하게 움직인 정도입니다. 50%는 상관계수 0.5이며, 70% 이상은 동행성이 강한 편이지만 미래 방향을 보장하지 않습니다.",
-  },
-  {
-    value: "bullish_score",
-    label: "상승 흐름 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 45,
-    inputStep: 1,
-    detail: "차트 유형 점수에 이동평균선 상승 상태를 더한 사이트 내부 0~100점입니다. 45점 이상부터 상승 후보로 분류하지만 상승확률은 아닙니다.",
-  },
-  {
-    value: "bearish_score",
-    label: "하락 부담 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 40,
-    inputStep: 1,
-    detail: "하락 기울기, 이동평균선 아래 위치, 큰 낙폭과 변동성을 합친 0~100점입니다. 40점 이상은 하락 주의 후보이며, 제외하려면 40점 미만으로 설정합니다.",
-  },
-  {
-    value: "breakdown_score",
-    label: "하단 이탈 점수",
-    unit: "점",
-    defaultOperator: ">=",
-    defaultValue: 35,
-    inputStep: 1,
-    detail: "40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 0~100점입니다. 35점 이상은 하단 이탈 후보이며, 제외하려면 35점 미만으로 설정합니다.",
-  },
-  {
-    value: "gap20",
-    label: "20일선 거리",
-    unit: "%",
-    defaultOperator: "<=",
-    defaultValue: 3,
-    inputStep: 0.1,
-    detail: "현재가가 20일 이동평균선에서 떨어진 거리입니다. +3%는 선보다 3% 위, -2%는 2% 아래이며, 근처 후보는 -2% 이상과 +3% 이하를 함께 추가합니다.",
-  },
-  {
-    value: "gap60",
-    label: "60일선 거리",
-    unit: "%",
-    defaultOperator: ">=",
-    defaultValue: 0,
-    inputStep: 0.1,
-    detail: "현재가가 60일 이동평균선에서 떨어진 거리입니다. 0% 이상은 60일선 위, 0% 미만은 60일선 아래라는 뜻입니다.",
-  },
-  {
-    value: "ma120",
-    label: "120일 평균가격",
-    unit: "원",
-    defaultOperator: ">=",
-    defaultValue: 10000,
-    inputStep: 100,
-    detail: "최근 120거래일 종가의 평균가격 자체입니다. 10,000원 이상은 평균가격대를 거르는 조건이며, 현재가가 120일선 위인지 아래인지는 뜻하지 않습니다.",
-  },
-  {
-    value: "pullback20",
-    label: "최근 고점 대비 조정폭",
-    unit: "%",
-    defaultOperator: ">=",
-    defaultValue: 3,
-    inputStep: 0.1,
-    detail: "현재가가 최근 20일 고점보다 얼마나 낮은지 나타냅니다. 0%는 고점 부근이며, 눌림 후보는 3% 이상과 12% 이하를 함께 추가합니다.",
-  },
-  {
-    value: "rebound20",
-    label: "최근 저점 대비 반등폭",
-    unit: "%",
-    defaultOperator: ">=",
-    defaultValue: 5,
-    inputStep: 0.1,
-    detail: "현재가가 최근 20일 저점보다 얼마나 올라왔는지 나타냅니다. 5% 이상은 저점에서 5% 이상 반등한 후보입니다.",
-  },
-  {
-    value: "vol_ratio",
-    label: "최근 거래량 비율",
-    unit: "배",
-    defaultOperator: ">=",
-    defaultValue: 1.2,
-    inputStep: 0.1,
-    detail: "최근 5일 평균 거래량을 20일 평균으로 나눈 값입니다. 1배는 비슷함, 1.2배는 20% 증가, 1.5배는 50% 증가입니다.",
-  },
-  {
-    value: "atr",
-    label: "14일 평균 변동폭",
-    unit: "%",
-    defaultOperator: "<=",
-    defaultValue: 4,
-    inputStep: 0.1,
-    detail: "최근 14일의 하루 가격 변동폭을 현재가 대비 비율로 나타낸 ATR입니다. 낮을수록 비교적 조용하고, 5% 이상이면 흔들림이 큰 편입니다.",
-  },
+const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
+  { value: "total_score", label: "종합 필터값" },
+  { value: "rs_score", label: "리더 후발연동 점수" },
+  { value: "quality_score", label: "가격·거래 안정성" },
+  { value: "pattern_score", label: "차트 유형 점수" },
+  { value: "similarity", label: "리더 일간수익률 상관" },
+  { value: "bullish_score", label: "상단 비교값" },
+  { value: "bearish_score", label: "하단 비교값" },
+  { value: "breakdown_score", label: "범위 밖 값" },
+  { value: "gap20", label: "20일선 거리" },
+  { value: "gap60", label: "60일선 거리" },
+  { value: "ma120", label: "120일선" },
+  { value: "pullback20", label: "눌림폭" },
+  { value: "rebound20", label: "반등폭" },
+  { value: "vol_ratio", label: "거래량 비율" },
+  { value: "atr", label: "14일 ATR(%)" },
 ];
-
-const NUMERIC_FIELD_CONFIG = Object.fromEntries(
-  NUMERIC_FIELD_OPTIONS.map((option) => [option.value, option]),
-) as Record<NumericField, NumericFieldOption>;
-// Keep the legacy field parser for old URLs, but do not offer the obsolete
-// same-day RS correlation as a new user-facing filter.
-const VISIBLE_NUMERIC_FIELD_OPTIONS = NUMERIC_FIELD_OPTIONS.filter((option) => option.value !== "similarity");
 
 const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   total_score: (row) => row.total_score ?? Number.NEGATIVE_INFINITY,
@@ -284,28 +132,13 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
 };
 
 const PATTERN_LABELS: Record<string, string> = {
-  BREAKOUT_READY: "최근 20일 고점 근처",
-  EARLY_TURN: "단기 흐름 회복 후보",
-  TIGHT_BASE: "눌림목 후보",
-  UP_CHANNEL: "20·60일선 상승 흐름",
-  WEAK_MIXED: "방향성 혼조",
-  EXTENDED: "이평선에서 멀어짐",
+  BREAKOUT_READY: "저항대 근접",
+  EARLY_TURN: "추세전환 시도",
+  TIGHT_BASE: "눌림목",
+  UP_CHANNEL: "상승 추세 채널",
+  WEAK_MIXED: "박스권/횡보",
+  EXTENDED: "이격도 확대",
   NONE: "차트 상태 미분류",
-};
-
-const PATTERN_HELP: Record<string, string> = {
-  BREAKOUT_READY: "최근 20일 고점에서 4% 이내인 후보입니다. 고점 돌파 확정은 아닙니다.",
-  EARLY_TURN: "이평선 혼조 상태에서 20일선 기울기와 최근 반등이 개선된 후보입니다. 추세전환 확정은 아닙니다.",
-  TIGHT_BASE: "20일선 부근에서 최근 고점 대비 3~12% 조정된 후보입니다. 지지·반등 확정은 아닙니다.",
-  UP_CHANNEL: "20·60일선 기울기가 함께 오르는 후보입니다. 실제 가격 채널선을 계산한 값은 아닙니다.",
-  WEAK_MIXED: "이동평균선 배열이 섞여 방향이 뚜렷하지 않은 후보입니다. 실제 박스권 판정은 아닙니다.",
-};
-
-const CHART_CONDITION_HELP: Record<string, string> = {
-  EXTENDED: "20일선보다 10% 초과 또는 60일선보다 18% 초과 높은 후보입니다. 과열 여부 확인용입니다.",
-  VOLUME_EXPANSION: "최근 5일 평균 거래량이 20일 평균의 1.5배 이상인 후보입니다. 상승 방향을 뜻하지는 않습니다.",
-  VOLATILITY_EXPANSION: "14일 ATR이 현재가의 3.5% 이상인 후보입니다. 가격 흔들림이 큰 종목을 따로 봅니다.",
-  BOX_TOP_NEAR: "최근 40일 가격 범위의 상단 부근에 있는 후보입니다. 상단 돌파 확정은 아닙니다.",
 };
 
 const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL", "WEAK_MIXED"];
@@ -376,29 +209,29 @@ const PUBLIC_INDUSTRY_OVERRIDES_BY_CODE: Record<string, string> = {
 };
 
 const SORT_LABELS: Record<string, string> = {
-  total_score: "종합 비교점수",
-  bullish_score: "상승 흐름 점수",
-  bearish_score: "하락 부담 점수",
-  breakdown_score: "하단 이탈 점수",
-  rs_score: "선후행주 점수",
-  quality_score: "가격·거래 안정성 점수",
+  total_score: "종합 필터값",
+  bullish_score: "상단 비교값",
+  bearish_score: "하단 비교값",
+  breakdown_score: "범위 밖 값",
+  rs_score: "리더 후발연동 점수",
+  quality_score: "가격·거래 안정성",
   pattern_score: "차트 유형 점수",
   anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
   gap20: "20일선 거리",
   gap60: "60일선 거리",
-  ma120: "120일 평균가격",
-  atr: "14일 평균 변동폭",
-  vol_ratio: "최근 거래량 비율",
-  pullback20: "최근 고점 대비 조정폭",
-  rebound20: "최근 저점 대비 반등폭",
+  ma120: "120일선",
+  atr: "14일 ATR(%)",
+  vol_ratio: "거래량 비율",
+  pullback20: "눌림폭",
+  rebound20: "반등폭",
 };
 
 const OPERATOR_LABELS: Record<RuleOperator, string> = {
-  ">=": "이상",
-  ">": "초과",
-  "<=": "이하",
-  "<": "미만",
+  ">=": ">=",
+  ">": ">",
+  "<=": "<=",
+  "<": "<",
 };
 
 const RULE_OPERATORS = new Set<RuleOperator>([">=", ">", "<=", "<"]);
@@ -484,9 +317,8 @@ function formatPatternLabel(value: string | null | undefined) {
 
 function formatCompactPatternLabel(value: string | null | undefined) {
   const label = formatPatternLabel(value);
-  if (label === "최근 20일 고점 근처") return "20일 고점 근처";
-  if (label === "단기 흐름 회복 후보") return "흐름 회복 후보";
-  if (label === "20·60일선 상승 흐름") return "이평선 상승 흐름";
+  if (label === "상승 추세 채널") return "상승 채널";
+  if (label === "추세전환 시도") return "추세전환";
   return label;
 }
 
@@ -509,6 +341,7 @@ function chartConditionsForRow(row: PublicSignalRow) {
   if ((row.gap20 ?? 0) > 10 || (row.gap60 ?? 0) > 18) conditions.add("EXTENDED");
   if ((row.vol_ratio ?? 0) >= 1.5) conditions.add("VOLUME_EXPANSION");
   if ((row.atr ?? 0) >= 3.5) conditions.add("VOLATILITY_EXPANSION");
+  if ((row.pullback20 ?? 99) <= 3 && (row.gap20 ?? -99) >= -1) conditions.add("BOX_TOP_NEAR");
   return Array.from(conditions);
 }
 
@@ -528,57 +361,28 @@ function numericFieldLabel(value: NumericField) {
   return NUMERIC_FIELD_OPTIONS.find((item) => item.value === value)?.label || value;
 }
 
-function defaultNumericRule(field: NumericField): NumericRule {
-  const config = NUMERIC_FIELD_CONFIG[field];
-  return { field, operator: config.defaultOperator, value: config.defaultValue };
-}
-
-function numericRuleDisplayValue(field: NumericField, value: number) {
-  return value * (NUMERIC_FIELD_CONFIG[field].inputScale ?? 1);
-}
-
-function numericRuleInternalValue(field: NumericField, value: number) {
-  return value / (NUMERIC_FIELD_CONFIG[field].inputScale ?? 1);
-}
-
-function numericRuleValueLabel(field: NumericField, value: number) {
-  const config = NUMERIC_FIELD_CONFIG[field];
-  const displayValue = numericRuleDisplayValue(field, value);
-  const digits = Number.isInteger(displayValue) ? 0 : config.unit === "배" ? 2 : 1;
-  return `${formatNumber(displayValue, digits)}${config.unit}`;
-}
-
 type DisplayScoreContext = {
-  leadLagScoreByCode?: Map<string, number>;
-  legacyRsScoreByCode?: Map<string, number>;
+  rsScoreByCode?: Map<string, number>;
   totalScoreByCode?: Map<string, number>;
 };
 
 function weightedCompositeScore(
   row: PublicSignalRow,
-  leadLagScore: number | null | undefined,
+  rsScore: number | null | undefined,
   weights: PublicUserScoreWeights,
   anomalySettings: PublicAnomalySimulationSettings,
-  qualityScore = row.quality_score ?? 0,
 ) {
   const rsWeight = Math.max(0, weights.rs);
   const chartWeight = Math.max(0, weights.chart);
   const qualityWeight = Math.max(0, weights.quality);
   const totalWeight = rsWeight + chartWeight + qualityWeight;
   if (totalWeight <= 0) return row.total_score ?? 0;
-  const candidates: Array<[number | null | undefined, number]> = [
-    [leadLagScore, rsWeight],
-    [row.pattern_score, chartWeight],
-    [qualityScore, qualityWeight],
-  ];
-  const observed = candidates.filter(([value, weight]) => (
-    typeof value === "number" && Number.isFinite(value) && Number.isFinite(weight) && weight > 0
-  )) as Array<[number, number]>;
-  const observedWeight = observed.reduce((sum, [, weight]) => sum + weight, 0);
-  if (observedWeight <= 0) return row.total_score ?? 0;
-  const score = observed.reduce((sum, [value, weight]) => sum + value * weight, 0);
+  const score =
+    (rsScore ?? 0) * rsWeight +
+    (row.pattern_score ?? 0) * chartWeight +
+    (row.quality_score ?? 0) * qualityWeight;
   const appliedRiskPenalty = anomalyPenalty(displayAnomalyPenalty(row, anomalySettings));
-  return Math.round(Math.max(0, score / observedWeight - appliedRiskPenalty) * 10) / 10;
+  return Math.round(Math.max(0, score / totalWeight - appliedRiskPenalty) * 10) / 10;
 }
 
 function displayAnomalyPenalty(row: PublicSignalRow, settings: PublicAnomalySimulationSettings) {
@@ -598,8 +402,7 @@ function anomalyPenaltyTone(penalty: number | null | undefined, maxPenalty: numb
 
 function numericValue(row: PublicSignalRow, field: NumericField, displayScores?: DisplayScoreContext) {
   if (field === "rs_score") {
-    const value = displayScores?.leadLagScoreByCode?.get(row.code)
-      ?? displayScores?.legacyRsScoreByCode?.get(row.code);
+    const value = displayScores?.rsScoreByCode?.get(row.code) ?? row.rs_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "total_score") {
@@ -645,22 +448,16 @@ function qualityRawValueLabel(key: keyof PublicQualityDetailWeights, value: numb
   return `${formatNumber(value, 2)}배`;
 }
 
-function qualityDetailRows(
-  row: PublicSignalRow,
-  weights: PublicQualityDetailWeights,
-  excludeVolumeConfirmation = false,
-): ScannerScoreDetailRow[] {
+function qualityDetailRows(row: PublicSignalRow, weights: PublicQualityDetailWeights): ScannerScoreDetailRow[] {
   const labels: Record<keyof PublicQualityDetailWeights, string> = {
     atr: "14일 ATR(%)",
     gap20: "20일선 거리",
     gap60: "60일선 거리",
     vol_ratio: "거래량",
   };
-  return qualityScoreBreakdown(row, weights, { excludeVolumeConfirmation }).items.map((item) => ({
+  return qualityScoreBreakdown(row, weights).items.map((item) => ({
     label: labels[item.key],
-    value: excludeVolumeConfirmation && item.key === "vol_ratio"
-      ? "선행·후행 역할 점수에서 반영"
-      : item.rawValue === null || item.componentScore === null || item.contribution === null
+    value: item.rawValue === null || item.componentScore === null || item.contribution === null
       ? "미관측"
       : `${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 × ${formatNumber(item.weight, 0)}% = ${formatNumber(item.contribution, 1)}점`,
   }));
@@ -686,7 +483,7 @@ function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, dis
 }
 
 function metricChipLabel(rule: NumericRule) {
-  return `${numericFieldLabel(rule.field)} ${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
+  return `${numericFieldLabel(rule.field)} ${rule.operator} ${formatNumber(rule.value, 2)}`;
 }
 
 function formatSimilarityPercent(value: number) {
@@ -770,18 +567,17 @@ export function ScannerPage() {
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [nameColumnWidth, setNameColumnWidth] = useState(14);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("rs_score"));
-  const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
+  const [metricDraft, setMetricDraft] = useState<NumericRule>({ field: "rs_score", operator: ">=", value: 60 });
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [userScore, setUserScore] = useState<PublicUserScoreState>(
     () => userScoreStateFromPublicSettings(initialParameterSettingsRef.current),
   );
+  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(
+    () => initialParameterSettingsRef.current.rs,
+  );
   const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
     () => initialParameterSettingsRef.current.anomaly,
-  );
-  const [rsLeadLagSettings, setRsLeadLagSettings] = useState<RsLeadLagSettings>(
-    () => readRsLeadLagSettings(DEFAULT_RS_LEAD_LAG_SETTINGS),
   );
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const compactQuery = useMemo(() => normalizeSearchToken(deferredQuery), [deferredQuery]);
@@ -790,11 +586,6 @@ export function ScannerPage() {
   const snapshotQuery = useQuery({
     queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
     queryFn: fetchScannerSnapshot,
-  });
-  const rsLeadLagQuery = useQuery({
-    queryKey: ["public", "rs", "lead-lag", "manifest"],
-    queryFn: fetchRsLeadLagManifest,
-    retry: false,
   });
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
@@ -807,7 +598,6 @@ export function ScannerPage() {
   const snapshotMeta = snapshotQuery.data?.snapshot;
   const filters = snapshotQuery.data?.filters;
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
-  const rsLeadLagManifest = rsLeadLagQuery.data ?? null;
   const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const hasDataConnectionIssue = snapshotQuery.isError && rows.length === 0;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
@@ -854,19 +644,12 @@ export function ScannerPage() {
       parameterDefaults?.shortterm.score.rs?.score_max,
     ],
   );
-  // Compatibility-only map used when the new manifest is unavailable. It is
-  // never shown as RS in the UI and is not used when lead/lag analysis is active.
-  const legacyRsScoreByCode = useMemo(
-    () => buildRsDisplayScoreMap(rows, baselineRsSettings),
-    [baselineRsSettings, rows],
-  );
   const baselineAnomalySettings = useMemo<PublicAnomalySimulationSettings>(
     () => anomalySettingsFromScoreParameters(
       parameterDefaults?.anomaly.score_parameters,
       parameterDefaults?.anomaly.max_penalty ?? DEFAULT_ANOMALY_MAX_PENALTY,
-      parameterDefaults?.anomaly.risk_scoring_version,
     ),
-    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
+    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.score_parameters],
   );
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
@@ -887,48 +670,19 @@ export function ScannerPage() {
         anomalyProfileFingerprint,
       );
       setUserScore((previous) => userScoreStateFromPublicSettings(sharedSettings, previous));
+      setRsSettings(sharedSettings.rs);
       setAnomalySettings(sharedSettings.anomaly);
-      const leadLagDefaults = rsLeadLagManifest
-        ? rsLeadLagSettingsFromWireDefaults(rsLeadLagManifest.default_weights)
-        : DEFAULT_RS_LEAD_LAG_SETTINGS;
-      setRsLeadLagSettings(readRsLeadLagSettings(leadLagDefaults));
     };
     syncSharedParameterSettings();
     window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
-    window.addEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncSharedParameterSettings);
     window.addEventListener("storage", syncSharedParameterSettings);
     return () => {
       window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
-      window.removeEventListener(RS_LEAD_LAG_SETTINGS_EVENT, syncSharedParameterSettings);
       window.removeEventListener("storage", syncSharedParameterSettings);
     };
-  }, [anomalyProfileFingerprint, deployedParameterSettings, rsLeadLagManifest]);
+  }, [anomalyProfileFingerprint, deployedParameterSettings]);
 
-  useEffect(() => {
-    if (!rsLeadLagManifest) return;
-    setRsLeadLagSettings(readRsLeadLagSettings(
-      rsLeadLagSettingsFromWireDefaults(rsLeadLagManifest.default_weights),
-    ));
-  }, [rsLeadLagManifest?.formula_fingerprint]);
-
-  const rsLeadLagActive = validateRsLeadLagCompatibility(rsLeadLagManifest, [], {
-    asOfDate: String(snapshotMeta?.scanned_at || "").slice(0, 10) || undefined,
-    universeFingerprint: snapshotMeta?.membership_fingerprint
-      || snapshotMeta?.universe_fingerprint
-      || undefined,
-  }).compatible;
-  const roleBonusByCode = useMemo(
-    () => rsLeadLagActive && rsLeadLagManifest
-      ? buildRsLeadLagRoleBonusMap(rsLeadLagManifest.score_inputs, rsLeadLagSettings)
-      : new Map(),
-    [rsLeadLagActive, rsLeadLagManifest, rsLeadLagSettings],
-  );
-  const leadLagScoreByCode = useMemo(
-    () => rsLeadLagActive && rsLeadLagManifest
-      ? buildRsLeadLagDisplayScoreMap(rsLeadLagManifest.score_inputs, rsLeadLagSettings)
-      : new Map<string, number>(),
-    [rsLeadLagActive, rsLeadLagManifest, rsLeadLagSettings],
-  );
+  const rsDisplayScoreByCode = useMemo(() => buildRsDisplayScoreMap(rows, rsSettings), [rows, rsSettings]);
   const anomalyPenaltyByCode = useMemo(
     () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
     [anomalySettings, rows],
@@ -940,68 +694,54 @@ export function ScannerPage() {
           row.code,
           weightedCompositeScore(
             row,
-            rsLeadLagActive
-              ? leadLagScoreByCode.get(row.code)
-              : legacyRsScoreByCode.get(row.code) ?? row.rs_score,
+            rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
             baselineWeights,
             anomalySettings,
-            rsLeadLagActive
-              ? computeUserQualityScore(row, baselineQualityWeights, { excludeVolumeConfirmation: true })
-              : row.quality_score ?? 0,
-          ) + (roleBonusByCode.get(row.code)?.bonus ?? 0),
+          ),
         ]),
       ),
-    [anomalySettings, baselineQualityWeights, baselineWeights, leadLagScoreByCode, legacyRsScoreByCode, roleBonusByCode, rows, rsLeadLagActive],
+    [anomalySettings, baselineWeights, rows, rsDisplayScoreByCode],
   );
   const derivedScoreByCode = useMemo(() => {
-    if (!userScore.customActive && !rsLeadLagActive) return new Map<string, number>();
-    const scoring = userScore.customActive
-      ? userScore
-      : { mainWeights: baselineWeights, qualityWeights: baselineQualityWeights };
+    if (!userScore.customActive) return new Map<string, number>();
     return new Map(
       rows.map((row) => [
         row.code,
         Math.round(
           Math.max(
             0,
-            addRsLeadLagRoleBonus(computeUserScore(
+            computeUserScore(
               {
                 ...row,
-                rs_score: rsLeadLagActive
-                  ? row.rs_score
-                  : legacyRsScoreByCode.get(row.code) ?? row.rs_score,
+                rs_score: rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
               },
-              scoring,
-              {
-                excludeVolumeConfirmation: rsLeadLagActive,
-                ...(rsLeadLagActive ? { primaryScore: leadLagScoreByCode.get(row.code) ?? null } : {}),
-              },
+              userScore,
             ) - (
               anomalyPenalty(displayAnomalyPenalty(row, anomalySettings))
-            ), roleBonusByCode.get(row.code)?.bonus),
+            ),
           ) * 10,
         ) / 10,
       ]),
     );
-  }, [anomalySettings, baselineQualityWeights, baselineWeights, leadLagScoreByCode, legacyRsScoreByCode, roleBonusByCode, rows, rsLeadLagActive, userScore]);
-  const includeUserScore = userScore.customActive || rsLeadLagActive;
-  const currentPrimaryScoreLabel = rsLeadLagActive ? "선후행주 기반 추천점수" : "추천점수";
+  }, [anomalySettings, rows, rsDisplayScoreByCode, userScore]);
+  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
+  const includeUserScore = userScore.customActive;
   const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty"] as SortKey[], [includeUserScore]);
 
   useEffect(() => {
     // Keep the default scanner order aligned with the active score basis.
-    if (includeUserScore && sortBy === "total_score") {
+    if (userScore.customActive && sortBy === "total_score") {
       setSortBy("user_score");
       setSortDirection("desc");
       return;
     }
-    if (!includeUserScore && sortBy === "user_score") {
+    if (!userScore.customActive && sortBy === "user_score") {
       setSortBy("total_score");
       setSortDirection("desc");
     }
-  }, [includeUserScore, sortBy]);
+  }, [sortBy, userScore.customActive]);
 
   useEffect(() => {
     const currentSearch = searchParams.toString();
@@ -1076,11 +816,7 @@ export function ScannerPage() {
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
         }
         if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
-        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, {
-          leadLagScoreByCode: rsLeadLagActive ? leadLagScoreByCode : undefined,
-          legacyRsScoreByCode: rsLeadLagActive ? undefined : legacyRsScoreByCode,
-          totalScoreByCode: displayTotalScoreByCode,
-        }))) return false;
+        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode }))) return false;
         return true;
       })
       .sort((left, right) => {
@@ -1106,17 +842,13 @@ export function ScannerPage() {
         }
         const rightValue =
           sortBy === "rs_score"
-            ? (rsLeadLagActive
-              ? leadLagScoreByCode.get(right.code)
-              : legacyRsScoreByCode.get(right.code) ?? right.rs_score) ?? Number.NEGATIVE_INFINITY
+            ? rsDisplayScoreByCode.get(right.code) ?? SORT_ACCESSORS.rs_score(right)
             : sortBy === "total_score"
               ? displayTotalScoreByCode.get(right.code) ?? SORT_ACCESSORS.total_score(right)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(right);
         const leftValue =
           sortBy === "rs_score"
-            ? (rsLeadLagActive
-              ? leadLagScoreByCode.get(left.code)
-              : legacyRsScoreByCode.get(left.code) ?? left.rs_score) ?? Number.NEGATIVE_INFINITY
+            ? rsDisplayScoreByCode.get(left.code) ?? SORT_ACCESSORS.rs_score(left)
             : sortBy === "total_score"
               ? displayTotalScoreByCode.get(left.code) ?? SORT_ACCESSORS.total_score(left)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
@@ -1125,7 +857,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyPenaltyByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, leadLagScoreByCode, legacyRsScoreByCode, metricRules, patternName, queryVariants, rows, rsLeadLagActive, selectedChartConditions, sortBy, sortDirection]);
+  }, [anomalyPenaltyByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1137,7 +869,7 @@ export function ScannerPage() {
         metricRules,
         sortBy,
         sortDirection,
-        rsLeadLagSettings,
+        rsSettings,
         userScore: userScore.customActive
           ? {
               preset: userScore.preset,
@@ -1146,7 +878,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [deferredQuery, groupKey, metricRules, patternName, rsLeadLagSettings, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [deferredQuery, groupKey, metricRules, patternName, rsSettings, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1292,15 +1024,15 @@ export function ScannerPage() {
   };
 
   const mobileSortLabels: Partial<Record<SortKey, string>> = {
-    total_score: "추천점수",
-    user_score: "선후행 기반 추천점수",
-    rs_score: "선후행주 점수",
+    total_score: "비교점수",
+    user_score: "사용자 점수",
+    rs_score: "후발연동",
     quality_score: "안정성",
     pattern_score: "차트 유형",
     anomaly_penalty: "공매도 감점",
   };
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
-    includeUserScore ? key !== "total_score" : key !== "user_score"
+    userScore.customActive ? key !== "total_score" : key !== "user_score"
   ));
   const mobileSortControls = (
     <div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
@@ -1368,10 +1100,10 @@ export function ScannerPage() {
           meta={(
             <div className="scanner-toolbar-meta" aria-live="polite">
               <PublicInfoHint
-                label="선후행주 기준"
-                detail="업종 내 선행·후행 관계 점수를 우선 사용합니다. 관계가 확인되지 않은 종목은 차트·안정성 점수만으로 순위를 계산합니다."
+                label="리더 추종 기준"
+                detail="리더 대비 20일 수익률 격차와 일간수익률 상관을 함께 반영합니다. 시장 대비 상대강도나 상승확률은 아닙니다."
               >
-                <span>{rsLeadLagActive ? "분석 적용" : "분석 미적용"}</span>
+                <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)} · 일간 상관 ${Math.round(rsSettings.similarityWeight)}`}</span>
               </PublicInfoHint>
               <span>{`${formatInteger(filteredRows.length)}종목 검색 결과`}</span>
               <span>{`${formatInteger(rows.length)}종목 공통 표`}</span>
@@ -1456,36 +1188,15 @@ export function ScannerPage() {
                   </PublicInfoHint>
                 </div>
                 <div className="scanner-condition-buttons">
-                  <PublicInfoHint
-                    label="전체 종목"
-                    detail="차트 유형을 제한하지 않고 모든 종목을 표시합니다."
-                    focusable={false}
-                    touchEnabled={false}
-                  >
-                    <button
-                      type="button"
-                      aria-label="전체 종목. 차트 유형을 제한하지 않고 모든 종목을 표시합니다."
-                      className={!patternName ? "is-active" : ""}
-                      onClick={() => setPatternName("")}
-                    >
-                      전체 종목
-                    </button>
-                  </PublicInfoHint>
+                  <button type="button" className={!patternName ? "is-active" : ""} onClick={() => setPatternName("")}>
+                    전체
+                  </button>
                   {chartTypeOptions.map((pattern) => {
                     const active = patternName === pattern;
-                    const label = formatPatternLabel(pattern);
-                    const detail = PATTERN_HELP[pattern] || "최근 가격 흐름을 분류한 후보입니다. 매수 신호나 확정 예측은 아닙니다.";
                     return (
-                      <PublicInfoHint key={pattern} label={label} detail={detail} focusable={false} touchEnabled={false}>
-                        <button
-                          type="button"
-                          aria-label={`${label}. ${detail}`}
-                          className={active ? "is-active" : ""}
-                          onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}
-                        >
-                          {label}
-                        </button>
-                      </PublicInfoHint>
+                      <button key={pattern} type="button" className={active ? "is-active" : ""} onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}>
+                        {formatPatternLabel(pattern)}
+                      </button>
                     );
                   })}
                 </div>
@@ -1500,23 +1211,19 @@ export function ScannerPage() {
                 <div className="scanner-condition-buttons">
                   {chartConditionOptions.map((condition) => {
                     const active = selectedChartConditions.includes(condition);
-                    const label = formatPublicChartCondition(condition);
-                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
                     return (
-                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
-                        <button
-                          type="button"
-                          aria-label={`${label}. ${detail}`}
-                          className={active ? "is-active" : ""}
-                          onClick={() =>
-                            setSelectedChartConditions((prev) =>
-                              prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
-                            )
-                          }
-                        >
-                          {label}
-                        </button>
-                      </PublicInfoHint>
+                      <button
+                        key={condition}
+                        type="button"
+                        className={active ? "is-active" : ""}
+                        onClick={() =>
+                          setSelectedChartConditions((prev) =>
+                            prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
+                          )
+                        }
+                      >
+                        {formatPublicChartCondition(condition)}
+                      </button>
                     );
                   })}
                 </div>
@@ -1531,26 +1238,13 @@ export function ScannerPage() {
                 <div className="scanner-rule-builder">
                   <label className="field-block">
                     <span>항목</span>
-                    <div className="scanner-rule-field-hint">
-                      <PublicInfoHint
-                        label={metricDraftConfig.label}
-                        detail={metricDraftConfig.detail}
-                        focusable={false}
-                        touchEnabled={false}
-                      >
-                        <select
-                          value={metricDraft.field}
-                          aria-label={`수치 조건 항목. 현재 ${metricDraftConfig.label}. ${metricDraftConfig.detail}`}
-                          onChange={(event) => setMetricDraft(defaultNumericRule(event.target.value as NumericField))}
-                        >
-                          {VISIBLE_NUMERIC_FIELD_OPTIONS.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.label}
-                            </option>
-                          ))}
-                        </select>
-                      </PublicInfoHint>
-                    </div>
+                    <select value={metricDraft.field} onChange={(event) => setMetricDraft((prev) => ({ ...prev, field: event.target.value as NumericField }))}>
+                      {NUMERIC_FIELD_OPTIONS.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label className="field-block">
                     <span>조건</span>
@@ -1563,23 +1257,11 @@ export function ScannerPage() {
                     </select>
                   </label>
                   <label className="field-block">
-                    <span>{`기준값 (${metricDraftConfig.unit})`}</span>
-                    <div className="scanner-rule-value-control">
-                      <input
-                        type="number"
-                        step={metricDraftConfig.inputStep}
-                        value={numericRuleDisplayValue(metricDraft.field, metricDraft.value)}
-                        aria-label={`${metricDraftConfig.label} 기준값 ${metricDraftConfig.unit}`}
-                        onChange={(event) => setMetricDraft((prev) => ({
-                          ...prev,
-                          value: numericRuleInternalValue(prev.field, Number(event.target.value || 0)),
-                        }))}
-                      />
-                      <span aria-hidden="true">{metricDraftConfig.unit}</span>
-                    </div>
+                    <span>값</span>
+                    <input type="number" step="0.1" value={metricDraft.value} onChange={(event) => setMetricDraft((prev) => ({ ...prev, value: Number(event.target.value || 0) }))} />
                   </label>
                   <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, metricDraft])}>
-                    조건 적용
+                    추가
                   </button>
                 </div>
             </section>
@@ -1611,7 +1293,7 @@ export function ScannerPage() {
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           onNameColumnResizeStart={handleNameColumnResizeStart}
-          renderTotalHeader={renderSortHeader(includeUserScore ? "user_score" : "total_score", currentPrimaryScoreLabel)}
+          renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
           renderPatternHeader={renderSortHeader("pattern_score", "차트 유형")}
           renderCodeCell={(row) => <Link to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
           renderNameCell={(row) => (
@@ -1621,19 +1303,17 @@ export function ScannerPage() {
             </div>
           )}
           renderTotalCell={(row) => {
-            const finalScore = includeUserScore
+            const finalScore = userScore.customActive
               ? derivedScoreByCode.get(row.code)
               : displayTotalScoreByCode.get(row.code);
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
-            const roleInfo = roleBonusByCode.get(row.code);
-            const roleBonus = roleInfo?.bonus ?? 0;
             const baseRecommendationScore = finalScore != null
-              ? finalScore + appliedDeduction - roleBonus
+              ? finalScore + appliedDeduction
               : null;
             const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
-            const leadLagScore = leadLagScoreByCode.get(row.code);
-            const qualityScore = includeUserScore
-              ? computeUserQualityScore(row, activeQualityWeights, { excludeVolumeConfirmation: rsLeadLagActive })
+            const rsScore = rsDisplayScoreByCode.get(row.code);
+            const qualityScore = userScore.customActive
+              ? computeUserQualityScore(row, activeQualityWeights)
               : row.quality_score;
             return (
               <ScannerHoverHint
@@ -1642,21 +1322,22 @@ export function ScannerPage() {
                   <ScannerScoreDetail
                     title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                     rows={[
-                      { label: "선후행주 점수", value: weightedScoreDetail(leadLagScore, normalizedMainWeights.rs) },
+                      { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
                       { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
                       { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
-                      { label: "선행·후행 역할", value: roleBonus > 0 ? `+${formatNumber(roleBonus, 1)}점 · ${roleInfo?.role === "leader" ? "선행주" : "후행주"}` : "가산 없음" },
                     ]}
                     footer={baseRecommendationScore != null
-                      ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} + 역할 ${formatNumber(roleBonus, 1)} = 최종 ${formatNumber(finalScore, 1)}`
+                      ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
                       : undefined}
                   />
                 )}
               >
                 <div className="cell-stack">
                   <strong className="table-emphasis">
-                    {`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
+                    {userScore.customActive
+                      ? `사용자 점수 ${formatNumber(finalScore, 1)}`
+                      : `${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                   </strong>
                 </div>
               </ScannerHoverHint>
@@ -1714,30 +1395,29 @@ export function ScannerPage() {
             );
           }}
           renderMobilePrimaryMetric={(row) =>
-            includeUserScore
+            userScore.customActive
               ? formatNumber(derivedScoreByCode.get(row.code), 1)
               : formatNumber(displayTotalScoreByCode.get(row.code), 1)
           }
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
-              { label: "선후행주", value: leadLagScoreByCode.get(row.code) },
+              { label: "후발연동", value: rsDisplayScoreByCode.get(row.code) },
               { label: "차트", value: row.pattern_score },
-              { label: "안정성", value: includeUserScore ? computeUserQualityScore(row, activeQualityWeights, { excludeVolumeConfirmation: rsLeadLagActive }) : row.quality_score },
+              { label: "안정성", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
             ])
           }
           renderMobileExplanation={(row) => {
-            const finalScore = includeUserScore
+            const finalScore = userScore.customActive
               ? derivedScoreByCode.get(row.code)
               : displayTotalScoreByCode.get(row.code);
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
-            const roleBonus = roleBonusByCode.get(row.code)?.bonus ?? 0;
             const baseRecommendationScore = finalScore != null
-              ? finalScore + appliedDeduction - roleBonus
+              ? finalScore + appliedDeduction
               : null;
             const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
-            const leadLagScore = leadLagScoreByCode.get(row.code);
-            const qualityScore = includeUserScore
-              ? computeUserQualityScore(row, activeQualityWeights, { excludeVolumeConfirmation: rsLeadLagActive })
+            const rsScore = rsDisplayScoreByCode.get(row.code);
+            const qualityScore = userScore.customActive
+              ? computeUserQualityScore(row, activeQualityWeights)
               : row.quality_score;
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
@@ -1748,14 +1428,13 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={`비교점수 ${formatNumber(finalScore, 1)}`}
                   rows={[
-                    { label: "선후행주 점수", value: weightedScoreDetail(leadLagScore, normalizedMainWeights.rs) },
+                    { label: "후발연동", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
                     { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
                     { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
-                    { label: "선행·후행 역할", value: roleBonus > 0 ? `+${formatNumber(roleBonus, 1)}점` : "가산 없음" },
                   ]}
                   footer={baseRecommendationScore != null
-                    ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} + 역할 ${formatNumber(roleBonus, 1)} = 최종 ${formatNumber(finalScore, 1)}`
+                    ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
                     : undefined}
                 />
                 <ScannerScoreDetail
@@ -1768,13 +1447,13 @@ export function ScannerPage() {
                 />
                 <ScannerScoreDetail
                   title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}
-                  rows={qualityDetailRows(row, activeQualityWeights, rsLeadLagActive)}
+                  rows={qualityDetailRows(row, activeQualityWeights)}
                   footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                 />
               </>
             );
           }}
-          mobilePrimaryLabel={rsLeadLagActive ? "선후행주 기반 추천점수" : "추천점수"}
+          mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "비교점수"}
           mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
           renderMobileTitleLink={(href, _row, _normalized, children) => (
@@ -1793,12 +1472,12 @@ export function ScannerPage() {
           )}
           trailingColumns={[
             {
-              header: renderSortHeader("rs_score", "선후행주 점수"),
-              dataLabel: "선후행주 점수",
+              header: renderSortHeader("rs_score", "후발연동"),
+              dataLabel: "후발연동",
               renderCell: (row) => (
                 <div className="cell-stack">
-                  <strong>{formatNumber(leadLagScoreByCode.get(row.code), 1)}</strong>
-                  <span className="cell-subtle">관계 확인 점수</span>
+                  <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
+                  <span className="cell-subtle">20일 격차+일간 상관</span>
                 </div>
               ),
             },
@@ -1827,8 +1506,8 @@ export function ScannerPage() {
               header: renderSortHeader("quality_score", "가격·거래 안정성"),
               dataLabel: "가격·거래 안정성",
               renderCell: (row) => {
-                const qualityScore = includeUserScore
-                  ? computeUserQualityScore(row, activeQualityWeights, { excludeVolumeConfirmation: rsLeadLagActive })
+                const qualityScore = userScore.customActive
+                  ? computeUserQualityScore(row, activeQualityWeights)
                   : row.quality_score;
                 const stabilityMetrics = formatMetricParts([
                   { label: "14일 ATR(%)", value: row.atr, digits: 2 },
@@ -1840,7 +1519,7 @@ export function ScannerPage() {
                     detail={(
                       <ScannerScoreDetail
                         title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}
-                        rows={qualityDetailRows(row, activeQualityWeights, rsLeadLagActive)}
+                        rows={qualityDetailRows(row, activeQualityWeights)}
                         footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                       />
                     )}

@@ -25,7 +25,6 @@ LEGACY_REGIME_STRENGTH = {
     "neutral": 50.0,
     "good": 100.0,
 }
-_SHORTTERM_BUY_COUNT_POLICY_VERSION = "operational-weak-0-neutral-2-strong-4-v2"
 
 
 def _finite_number(value: Any, *, field: str) -> float:
@@ -332,14 +331,7 @@ def shortterm_buy_count_limits(
     base_daily_limit: int,
     base_cycle_limit: int,
 ) -> tuple[int, int]:
-    """Return weak/neutral/strong operational BUY limits from the canary anchor.
-
-    The weekly canary keeps one order per cycle.  The configured multiplier is
-    applied once per operational band: canary anchor -> neutral -> strong.
-    This gives a healthy session two independent review opportunities and a
-    strong session up to four, while never forcing an order or raising the
-    cycle cap.
-    """
+    """Return the shared weak/neutral/strong 0/1/2 BUY limits."""
 
     strength = max(0.0, min(100.0, float(market_strength)))
     neutral = max(0.0, min(100.0, float(neutral_market_strength)))
@@ -347,18 +339,14 @@ def shortterm_buy_count_limits(
     positions = max(0, int(maximum_positions))
     daily_anchor = max(0, int(base_daily_limit))
     cycle_anchor = max(0, int(base_cycle_limit))
-    neutral_daily = int(
-        math.floor(daily_anchor * float(maximum_multiplier) + 1e-9)
-    )
-    strong_daily = int(
-        math.floor(neutral_daily * float(maximum_multiplier) + 1e-9)
-    )
     if strength < neutral:
         daily = 0
     elif strength < strong:
-        daily = neutral_daily
+        daily = daily_anchor
     else:
-        daily = strong_daily
+        daily = int(
+            math.floor(daily_anchor * float(maximum_multiplier) + 1e-9)
+        )
     daily = min(positions, daily)
     return daily, min(daily, cycle_anchor)
 
@@ -462,32 +450,22 @@ def load_premarket_parameter_config_from_payload(
         shortterm["scoring"]["quality"]["defaults"]["component_weights"],
         field="shortterm.scoring.quality.defaults.component_weights",
     )
-    normalized_anomaly_parameters = normalize_anomaly_score_parameters(
-        anomaly["defaults"]
-    )
-    anomaly_defaults = normalized["anomaly"]["defaults"]
     _sum_to_100(
-        normalized_anomaly_parameters["short_window_weights"],
+        anomaly["defaults"]["short_window_weights"],
         field="anomaly.defaults.short_window_weights",
     )
     _sum_to_100(
-        normalized_anomaly_parameters["composite_weights"],
+        anomaly["defaults"]["composite_weights"],
         field="anomaly.defaults.composite_weights",
     )
-    _sum_to_100(
-        normalized_anomaly_parameters["short_evidence_weights"],
-        field="anomaly.defaults.short_evidence_weights",
-    )
-    if bool(normalized_anomaly_parameters.get("net_short_balance_enabled")):
+    if bool(anomaly["defaults"].get("net_short_balance_enabled")):
         raise ValueError("anomaly net short balance must remain disabled.")
-    if not bool(
-        normalized_anomaly_parameters.get("loan_requires_short_confirmation")
-    ):
+    if not bool(anomaly["defaults"].get("loan_requires_short_confirmation")):
         raise ValueError("anomaly loan balance must require short confirmation.")
-    if bool(anomaly_defaults.get("direct_sell_enabled")):
+    if bool(anomaly["defaults"].get("direct_sell_enabled")):
         raise ValueError("anomaly direct sell must remain disabled.")
     normalized["anomaly"]["defaults"]["max_penalty"] = (
-        normalize_anomaly_risk_weights(anomaly_defaults)["max_penalty"]
+        normalize_anomaly_risk_weights(anomaly["defaults"])["max_penalty"]
     )
 
     market_strength_config = allocation.get("market_strength")
@@ -1223,7 +1201,6 @@ def _apply_daily_market_overlay(
     anchors = {
         "shortterm": short_anchor,
         "longterm": long_anchor,
-        "shortterm_buy_count_policy_version": _SHORTTERM_BUY_COUNT_POLICY_VERSION,
     }
     anchor_fingerprint = _payload_fingerprint(anchors)
     current_session_date = str(runtime_profile.get("session_date") or "")
@@ -1323,10 +1300,6 @@ def _apply_daily_market_overlay(
         base_cycle_limit=short_anchor["maximum_new_buys_per_cycle"],
     )
     base_day_count = max(0, int(short_anchor["maximum_new_buys_per_day"]))
-    operational_day_anchor = min(
-        int(short_anchor["maximum_positions"]),
-        int(math.floor(base_day_count * maximum_multiplier + 1e-9)),
-    )
     count_multiplier = (
         float(target_day_count) / float(base_day_count)
         if base_day_count > 0
@@ -1346,7 +1319,7 @@ def _apply_daily_market_overlay(
             ),
         )
         if prior_compatible
-        else operational_day_anchor
+        else short_anchor["maximum_new_buys_per_day"]
     )
     previous_cycle_count = (
         max(
@@ -2073,10 +2046,7 @@ def build_public_anomaly_score_parameters(
     normalized = normalize_anomaly_score_parameters(parameters)
     windows = normalized["short_window_weights"]
     composite = normalized["composite_weights"]
-    evidence = normalized["short_evidence_weights"]
     short_start = float(normalized["short_ratio_risk_start_pct"])
-    value_ratio_start = float(normalized["short_value_ratio_risk_start_pct"])
-    value_start = float(normalized["short_value_multiple_risk_start"])
     loan_start = float(normalized["loan_change_risk_start_pct"])
     if not math.isclose(short_start, 10.0, abs_tol=0.001) or not math.isclose(
         loan_start,
@@ -2090,21 +2060,7 @@ def build_public_anomaly_score_parameters(
     loan_scale = (
         float(normalized["loan_change_risk_full_pct"]) - loan_start
     ) / 40.0
-    value_scale = (
-        float(normalized["short_value_multiple_risk_full"]) - value_start
-    ) / 4.0
-    value_ratio_scale = (
-        float(normalized["short_value_ratio_risk_full_pct"]) - value_ratio_start
-    ) / 30.0
-    if not math.isclose(value_ratio_start, 10.0, abs_tol=0.001):
-        raise ValueError("public short-value ratio range requires a fixed 10 percent start.")
-    if not math.isclose(value_start, 2.0, abs_tol=0.001):
-        raise ValueError("public short-value multiple range requires a fixed 2x start.")
-    if not (
-        math.isclose(short_scale, loan_scale, abs_tol=0.001)
-        and math.isclose(short_scale, value_ratio_scale, abs_tol=0.001)
-        and math.isclose(short_scale, value_scale, abs_tol=0.001)
-    ):
+    if not math.isclose(short_scale, loan_scale, abs_tol=0.001):
         raise ValueError("public anomaly risk ranges must use one shared scale.")
     allowed_scales = (0.8, 1.0, 1.2)
     scale = next(
@@ -2121,8 +2077,6 @@ def build_public_anomaly_score_parameters(
         "short_today_weight": round(float(windows["short_today"]), 4),
         "short_5d_weight": round(float(windows["short_5d"]), 4),
         "short_flow_weight": round(float(composite["short_flow"]), 4),
-        "short_value_ratio_weight": round(float(evidence["trade_value_ratio"]), 4),
-        "short_value_spike_weight": round(float(evidence["trade_value_spike"]), 4),
         "risk_range_scale": scale,
     }
 
@@ -2174,7 +2128,7 @@ def build_public_parameter_defaults(
             },
         },
         "anomaly": {
-            "risk_scoring_version": "short-value-loan-composite-risk-v3",
+            "risk_scoring_version": "short-loan-composite-risk-v2",
             "max_penalty": policy["anomaly_risk_weights"]["max_penalty"],
             "score_parameters": build_public_anomaly_score_parameters(
                 policy["anomaly"]["defaults"]

@@ -124,8 +124,6 @@ _ANOMALY_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
     "short_trade_ratio_20d",
-    "short_trade_value_ratio",
-    "short_trade_value_40d_multiple",
     "loan_change_5d_pct",
 )
 

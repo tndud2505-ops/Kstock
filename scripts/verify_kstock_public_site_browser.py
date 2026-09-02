@@ -136,6 +136,24 @@ def _choose_search_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
     raise RuntimeError("scan snapshot has no searchable stock row")
 
 
+def _choose_rs_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    candidates: list[tuple[float, dict[str, Any]]] = []
+    for row in rows:
+        gap = _finite(row.get("rs_gap"))
+        similarity = _finite(row.get("similarity"))
+        if gap is None or similarity is None:
+            continue
+        gap_component = min(100.0, max(0.0, gap))
+        similarity_component = min(100.0, max(0.0, similarity * 100 if abs(similarity) <= 1 else similarity))
+        candidates.append((abs(gap_component - similarity_component), row))
+    if not candidates:
+        raise RuntimeError("scan snapshot has no row with both rs_gap and similarity")
+    difference, selected = max(candidates, key=lambda item: item[0])
+    if difference < 0.2:
+        raise RuntimeError("RS raw components do not provide an observable weight-change candidate")
+    return selected
+
+
 def _choose_chart_fixture(data_root: Path, rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     for row in rows:
         code = str(row.get("code") or "").strip()
@@ -154,35 +172,6 @@ def _choose_chart_fixture(data_root: Path, rows: list[dict[str, Any]]) -> tuple[
         if len(candles) >= 3 and directions == {"up", "down"}:
             return row, chart
     raise RuntimeError("no stock chart fixture contains both rising and falling candles")
-
-
-def _choose_full_chart_fixture(
-    data_root: Path,
-    rows: list[dict[str, Any]],
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    anomaly = _load_object(data_root / "anomaly-summary.json")
-    risk_by_code = {
-        str(item.get("code") or ""): item
-        for item in anomaly.get("risk_pressure", [])
-        if isinstance(item, dict)
-    }
-    for row in rows:
-        code = str(row.get("code") or "").strip()
-        risk = risk_by_code.get(code)
-        detail_path = data_root / "stocks" / f"{code}.json"
-        chart_path = data_root / "stocks" / f"{code}-chart.json"
-        if not risk or not detail_path.is_file() or not chart_path.is_file():
-            continue
-        detail = _load_object(detail_path)
-        required = (
-            detail.get("gap20"),
-            detail.get("gap60"),
-            risk.get("short_trade_qty"),
-            risk.get("loan_balance"),
-        )
-        if all(_finite(value) is not None for value in required):
-            return detail, risk, anomaly
-    raise RuntimeError("no full-chart fixture has signed MA gaps and observed short/loan quantities")
 
 
 def _chart_date_label(value: Any) -> str:
@@ -209,19 +198,13 @@ def _chart_signed_pct(close_value: Any, base_value: Any) -> str:
     return f"{prefix}{value:,.2f}%"
 
 
-def _display_signed_pct(value: Any) -> str:
-    numeric = _finite(value)
-    if numeric is None:
-        return "미관측"
-    prefix = "+" if numeric > 0 else ""
-    return f"{prefix}{numeric:,.2f}%"
-
-
-def _display_quantity(value: Any) -> str:
-    numeric = _finite(value)
-    if numeric is None:
-        return "미관측"
-    return f"{numeric:,.0f}주"
+def _score_component(row: dict[str, Any], key: str) -> float:
+    value = _finite(row.get(key))
+    if value is None:
+        raise RuntimeError(f"RS component is missing: {key}")
+    if key == "similarity" and abs(value) <= 1:
+        value *= 100
+    return round(min(100.0, max(0.0, value)) + 1e-9, 1)
 
 
 def _wait_for(
@@ -238,6 +221,13 @@ def _wait_for(
             return last_value
         time.sleep(0.1)
     raise RuntimeError(f"timed out waiting for {detail}; last={last_value!r}")
+
+
+def _number_from_text(value: str) -> float:
+    match = NUMBER_PATTERN.search(value.replace(",", ""))
+    if not match:
+        raise RuntimeError(f"numeric display was not found: {value!r}")
+    return float(match.group(0))
 
 
 def _set_range(locator: Any, value: float) -> None:
@@ -346,7 +336,7 @@ def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
     page.get_by_role("button", name="기준 설정", exact=True).click()
     panel = page.locator("#public-parameter-settings-panel")
     panel.wait_for(state="visible")
-    anomaly_group = panel.locator("details.public-parameter-group", has_text="KSTOCK 연구용 위험 감점")
+    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차 감점")
     if anomaly_group.get_attribute("open") is None:
         anomaly_group.locator("summary").click()
     max_penalty = anomaly_group.locator('input[aria-label="최대 감점"]')
@@ -374,7 +364,7 @@ def _verify_central_anomaly_route_propagation(
     )
     panel, max_penalty = _open_central_anomaly_settings(page)
     anomaly_group = panel.locator(
-        "details.public-parameter-group", has_text="KSTOCK 연구용 위험 감점"
+        "details.public-parameter-group", has_text="공매도·대차 감점"
     )
     editable_slider_count = anomaly_group.locator('input[type="range"]').count()
     if editable_slider_count < 7:
@@ -465,365 +455,6 @@ def _verify_central_anomaly_route_propagation(
     }
 
 
-def _verify_rs_lead_lag_surface(
-    *,
-    page: Any,
-    base_url: str,
-    data_root: Path,
-    checks: dict[str, Any],
-) -> None:
-    scan = _load_object(data_root / "scan-snapshot.json")
-    scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
-    analysis_path = data_root / "rs-analysis.json"
-    analysis = _load_object(analysis_path) if analysis_path.is_file() else None
-    industries: list[dict[str, Any]] = []
-    if analysis is not None:
-        industries = [item for item in analysis.get("industries", []) if isinstance(item, dict)]
-        if analysis.get("analysis_model_version") != "industry_lead_lag_v1":
-            raise RuntimeError("RS analysis is not the canonical industry_lead_lag_v1 model")
-        if analysis.get("status") != "ready" or not industries:
-            raise RuntimeError("RS lead-lag manifest is not ready or has no industries")
-
-        scanned_at = str(scan_meta.get("scanned_at") or "")
-        expected_date = scanned_at[:10]
-        expected_fingerprint = str(
-            scan_meta.get("membership_fingerprint")
-            or scan_meta.get("universe_fingerprint")
-            or ""
-        )
-        if str(analysis.get("as_of_date") or "") != expected_date:
-            raise RuntimeError("RS analysis date differs from the public scanner snapshot")
-        if not scanned_at or str(analysis.get("source_snapshot_scanned_at") or "") != scanned_at:
-            raise RuntimeError("RS analysis source snapshot timestamp differs from the public scanner snapshot")
-        if not expected_fingerprint or str(analysis.get("universe_fingerprint") or "") != expected_fingerprint:
-            raise RuntimeError("RS analysis universe fingerprint differs from the public scanner snapshot")
-
-        first_industry_key = str(industries[0].get("industry_key") or "")
-        if not re.fullmatch(r"[a-z0-9_]+", first_industry_key):
-            raise RuntimeError("RS analysis contains an unsafe industry key")
-        detail = _load_object(data_root / "rs-analysis" / f"{first_industry_key}.json")
-        for key in (
-            "analysis_model_version",
-            "as_of_date",
-            "source_snapshot_scanned_at",
-            "universe_fingerprint",
-            "formula_fingerprint",
-        ):
-            if detail.get(key) != analysis.get(key):
-                raise RuntimeError(f"RS detail identity differs from manifest: {key}")
-
-    page.set_viewport_size({"width": 1440, "height": 1000})
-    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
-    expected_industry_headers = (
-        "업종",
-        "구성종목",
-        "분석 가능",
-        "선행 종목 수",
-        "후행 관계 수",
-    )
-    expected_leader_headers = (
-        "선행 종목",
-        "선행 점수",
-        "현재 강도 점수",
-        "선행 관계 점수",
-        "후행 관계 수",
-        "추천 가산",
-    )
-    expected_follower_headers = (
-        "후행 후보",
-        "후행 점수",
-        "최대 상관 시차",
-        "후행 관계 점수",
-        "관계 상태",
-        "추천 가산",
-        "관계 지표",
-    )
-    if analysis is not None:
-        workspace = page.locator(".rs-lead-lag-workspace")
-        workspace.wait_for(state="visible")
-        table = page.locator(".rs-lead-lag-table")
-        table.wait_for(state="visible")
-        header_text = table.locator("thead").inner_text()
-        missing_headers = [label for label in expected_industry_headers if label not in header_text]
-        if missing_headers:
-            raise RuntimeError(f"RS industry table headers are missing: {missing_headers}")
-        industry_buttons = table.locator('tbody .rs-lead-lag-industry-choice[aria-pressed]')
-        industry_button_count = industry_buttons.count()
-        if industry_button_count == 0:
-            raise RuntimeError("RS industry table has no selectable industry button")
-        selected_industry_button = industry_buttons.first
-        for index in range(industry_button_count):
-            candidate = industry_buttons.nth(index)
-            if candidate.get_attribute("aria-pressed") != "true":
-                selected_industry_button = candidate
-                break
-        selected_industry_button.click()
-        _wait_for(
-            lambda: True if selected_industry_button.get_attribute("aria-pressed") == "true" else None,
-            detail="RS industry selection state",
-        )
-
-        leader_table = page.locator(".rs-lead-lag-leader-table")
-        leader_table.wait_for(state="visible")
-        leader_header_text = leader_table.locator("thead").inner_text()
-        missing_leader_headers = [
-            label for label in expected_leader_headers if label not in leader_header_text
-        ]
-        if missing_leader_headers:
-            raise RuntimeError(f"RS leader selector headers are missing: {missing_leader_headers}")
-        leader_buttons = leader_table.locator('tbody .rs-lead-lag-leader-choice[aria-pressed]')
-        leader_button_count = leader_buttons.count()
-        if leader_button_count == 0:
-            raise RuntimeError("RS separate leader selector has no selectable leader button")
-        selected_button = leader_buttons.first
-        for index in range(leader_button_count):
-            candidate = leader_buttons.nth(index)
-            if candidate.get_attribute("aria-pressed") != "true":
-                selected_button = candidate
-                break
-        selected_button.click()
-        _wait_for(
-            lambda: True if selected_button.get_attribute("aria-pressed") == "true" else None,
-            detail="RS leader selection state",
-        )
-        follower_table = page.locator(".rs-lead-lag-follower-table").first
-        follower_table.wait_for(state="visible")
-        independent_lower_table = page.evaluate(
-            """() => {
-              const top = document.querySelector('.rs-lead-lag-table');
-              const leaders = document.querySelector('.rs-lead-lag-leader-table');
-              const lower = document.querySelector('.rs-lead-lag-follower-table');
-              return Boolean(
-                top && leaders && lower
-                && !top.contains(leaders)
-                && !top.contains(lower)
-                && !leaders.contains(lower)
-              );
-            }"""
-        )
-        if not independent_lower_table:
-            raise RuntimeError("RS industry, leader selector, and follower tables are not independent")
-        if page.locator(".rs-lead-lag-detail-row").count() != 0:
-            raise RuntimeError("RS industry table still contains inline follower rows")
-        if page.get_by_role("button", name="펼치기", exact=True).count() != 0:
-            raise RuntimeError("RS industry table still exposes the retired inline accordion")
-        follower_header_text = follower_table.locator("thead").inner_text()
-        missing_follower_headers = [
-            label for label in expected_follower_headers if label not in follower_header_text
-        ]
-        if missing_follower_headers:
-            raise RuntimeError(f"RS follower table headers are missing: {missing_follower_headers}")
-        first_follower_header = follower_table.locator("thead th").first.inner_text().strip()
-        if first_follower_header != "후행 후보":
-            raise RuntimeError("RS follower stock name is not the first table column")
-        if "선행주→후행주" in follower_table.inner_text():
-            raise RuntimeError("RS follower table returned the retired repeated arrow label")
-
-        glossary = page.locator(".rs-lead-lag-glossary")
-        if glossary.count() != 1:
-            raise RuntimeError("RS route does not expose one canonical term glossary")
-        glossary.locator("summary").click()
-        glossary_text = glossary.inner_text()
-        missing_glossary_terms = [
-            label for label in (
-                "시차상관",
-                "상대거래량",
-                "평균 3일 누적초과수익률(CAR)",
-                "20일 수익률 격차 Z점수",
-                "관계 확인·미반응",
-                "수익률 격차 해소",
-            )
-            if label not in glossary_text
-        ]
-        if missing_glossary_terms:
-            raise RuntimeError(f"RS term glossary is incomplete: {missing_glossary_terms}")
-        glossary.locator("summary").click()
-        info_hint_count = workspace.locator(".public-info-hint").count()
-        if info_hint_count < 10 or info_hint_count > 100:
-            raise RuntimeError(f"RS quick-help count is outside the usable range: {info_hint_count}")
-
-        follower_link = follower_table.locator("tbody tr td:first-child a").first
-        follower_href = follower_link.get_attribute("href") if follower_link.count() else None
-        if not follower_href:
-            raise RuntimeError("RS follower name does not link to stock detail")
-    else:
-        follower_href = None
-        info_hint_count = 0
-        page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
-    if page.locator(".public-control-settings").count() != 0:
-        raise RuntimeError("RS page still renders a page-level settings slot")
-    if page.locator(".rs-lead-lag-settings").count() != 0:
-        raise RuntimeError("RS page duplicates the lead-lag settings inside the workspace")
-
-    page.get_by_role("button", name="기준 설정", exact=True).click()
-    settings_panel = page.locator('#public-parameter-settings-panel[aria-label="공통 기준 설정"]')
-    settings_panel.wait_for(state="visible")
-    lead_lag_summary = settings_panel.get_by_text("선행·후행 점수", exact=True)
-    if lead_lag_summary.count() != 1:
-        raise RuntimeError("RS route does not expose the canonical lead-lag settings group")
-    lead_lag_group = lead_lag_summary.locator("xpath=ancestor::details[1]")
-    if settings_panel.get_by_text("구형 비교점수(호환용)", exact=True).count() != 0:
-        raise RuntimeError("RS route still exposes the legacy gap/correlation settings group")
-    lead_lag_group.locator("summary").first.click()
-    lead_lag_settings_text = lead_lag_group.inner_text()
-    missing_settings = [
-        label for label in ("선행 점수", "후행 점수", "사용자 추천점수 가산", "구성 지표 비중")
-        if label not in lead_lag_settings_text
-    ]
-    if missing_settings:
-        raise RuntimeError(f"RS lead-lag settings are missing controls: {missing_settings}")
-    if analysis is not None:
-        selected_leader_button = leader_table.locator(
-            'tbody .rs-lead-lag-leader-choice[aria-pressed="true"]'
-        ).first
-        selected_leader_code = selected_leader_button.locator("small").inner_text().strip()
-        selected_leader_row = leader_table.locator("tbody tr").filter(
-            has_text=selected_leader_code
-        ).first
-        leader_score_cell = selected_leader_row.locator("td").nth(1)
-        leader_score_before = leader_score_cell.inner_text().strip()
-        current_strength_slider = lead_lag_group.get_by_role(
-            "slider", name="현재 강도 점수", exact=True
-        )
-        current_strength_slider.press("End")
-        _wait_for(
-            lambda: True
-            if current_strength_slider.input_value() == "100"
-            and leader_score_cell.inner_text().strip() != leader_score_before
-            else None,
-            detail="RS lead score immediate settings recalculation",
-        )
-        leader_score_after = leader_score_cell.inner_text().strip()
-        settings_panel.get_by_role("button", name="기본값으로 초기화", exact=True).click()
-    else:
-        leader_score_before = None
-        leader_score_after = None
-    settings_panel.get_by_role("button", name="닫기", exact=True).click()
-
-    rendered_text = page.locator("body").inner_text()
-    forbidden_legacy_copy = (
-        "리더 대비 20일 수익률 격차",
-        "리더와 일간수익률 상관",
-        "후발연동 점수",
-    )
-    leaked_copy = [label for label in forbidden_legacy_copy if label in rendered_text]
-    if leaked_copy:
-        raise RuntimeError(f"legacy RS UI copy returned: {leaked_copy}")
-
-    if analysis is not None and follower_href:
-        role_detail_url = urljoin(base_url.rstrip("/") + "/", follower_href.lstrip("/"))
-        page.goto(role_detail_url, wait_until="domcontentloaded")
-        evidence_section = page.locator(
-            'section[aria-label="업종 상대흐름과 선후행 관계"]'
-        )
-        evidence_section.wait_for(state="visible")
-        evidence_text = evidence_section.inner_text()
-        missing_evidence = [
-            label
-            for label in (
-                "업종 상대흐름",
-                "선후행 관계",
-                "시차상관",
-                "평균 3일 누적초과수익률(CAR)",
-                "CAR 양수 비율",
-                "분석 이벤트 수",
-                "후행 종목 상대거래량",
-                "20일 수익률 격차 Z점수",
-            )
-            if label not in evidence_text
-        ]
-        if missing_evidence:
-            raise RuntimeError(
-                f"stock detail is missing objective lead-lag evidence: {missing_evidence}"
-            )
-        if "상승 확률이나 매수·매도 신호가 아닙니다" not in evidence_text:
-            raise RuntimeError("stock detail lead-lag evidence is missing its interpretation limit")
-
-        role_chart_url = urljoin(
-            base_url.rstrip("/") + "/",
-            f"{follower_href.lstrip('/')}?view=chart",
-        )
-        page.goto(role_chart_url, wait_until="domcontentloaded")
-        role_section = page.locator('section[aria-label="선후행주 역할"]')
-        role_section.wait_for(state="visible")
-        role_text = role_section.inner_text()
-        if "후행 점수" not in role_text or "연결 선행 종목" not in role_text or "최대 상관 시차" not in role_text:
-            raise RuntimeError("stock full chart is missing its lead-lag follower role summary")
-        if "시차상관" not in role_text or "평균 3일 누적초과수익률(CAR)" not in role_text:
-            raise RuntimeError("stock full chart is missing objective lead-lag metrics")
-        full_chart_text = page.locator(".stock-full-chart-view").inner_text()
-        if "선후행주 점수" not in full_chart_text:
-            raise RuntimeError("stock full chart does not expose the lead-lag role score")
-        if "저장 RS" in full_chart_text or "현재 비교 점수" in full_chart_text:
-            raise RuntimeError("stock full chart still exposes the retired RS score label")
-
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
-    if analysis is not None:
-        page.locator(".rs-lead-lag-mobile-industries").wait_for(state="visible")
-        page.locator(".rs-lead-lag-mobile-leaders").wait_for(state="visible")
-        page.locator(".rs-lead-lag-mobile-followers").wait_for(state="visible")
-        mobile_rs_text = page.locator(".rs-lead-lag-workspace").inner_text()
-        if "undefined" in mobile_rs_text.lower():
-            raise RuntimeError("RS mobile surface exposes an undefined value")
-        mobile_independent = page.evaluate(
-            """() => {
-              const industries = document.querySelector('.rs-lead-lag-mobile-industries');
-              const leaders = document.querySelector('.rs-lead-lag-mobile-leaders');
-              const followers = document.querySelector('.rs-lead-lag-mobile-followers');
-              return Boolean(
-                industries && leaders && followers
-                && !industries.contains(leaders)
-                && !industries.contains(followers)
-                && !leaders.contains(followers)
-              );
-            }"""
-        )
-        if not mobile_independent:
-            raise RuntimeError("RS mobile industry, leader, and follower lists are not independent")
-    else:
-        page.get_by_text("선후행주 분석 데이터가 없습니다", exact=True).wait_for(state="visible")
-    overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
-    if overflow:
-        raise RuntimeError("RS lead-lag surface creates page-level horizontal overflow at 390px")
-    stock_detail_mobile_overflow = False
-    if analysis is not None and follower_href:
-        page.goto(role_detail_url, wait_until="domcontentloaded")
-        page.locator('section[aria-label="업종 상대흐름과 선후행 관계"]').wait_for(
-            state="visible"
-        )
-        stock_detail_mobile_overflow = bool(
-            page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
-        )
-        if stock_detail_mobile_overflow:
-            raise RuntimeError("stock detail lead-lag evidence overflows at 390px")
-    checks["rs_lead_lag_surface"] = {
-        "model": analysis["analysis_model_version"] if analysis else "industry_lead_lag_v1",
-        "status": analysis["status"] if analysis else "analysis_unavailable",
-        "as_of_date": analysis["as_of_date"] if analysis else None,
-        "source_snapshot_scanned_at": analysis["source_snapshot_scanned_at"] if analysis else None,
-        "universe_fingerprint": analysis["universe_fingerprint"] if analysis else None,
-        "industry_count": len(industries),
-        "industry_headers": list(expected_industry_headers),
-        "leader_headers": list(expected_leader_headers),
-        "follower_headers": list(expected_follower_headers),
-        "industry_selection": "aria-pressed",
-        "leader_selection": "separate_table_aria-pressed",
-        "independent_lower_table": bool(analysis),
-        "follower_name_first": bool(analysis),
-        "stock_chart_role_summary": bool(analysis),
-        "stock_detail_objective_evidence": bool(analysis),
-        "stock_detail_mobile_overflow": stock_detail_mobile_overflow,
-        "term_glossary": bool(analysis),
-        "quick_help_count": info_hint_count,
-        "settings_score_before": leader_score_before,
-        "settings_score_after": leader_score_after,
-        "settings_contract": "shared_panel",
-        "legacy_copy_absent": True,
-        "mobile_overflow": False,
-    }
-
-
 def _verify_ui_fast_surfaces(
     *,
     page: Any,
@@ -896,17 +527,10 @@ def _verify_ui_fast_surfaces(
     falling_volume_style = page.locator(".volume-bar.candle-down").first.evaluate(
         "element => ({ fill: getComputedStyle(element).fill, stroke: getComputedStyle(element).stroke })"
     )
-    if rising_style["fill"] == falling_style["fill"]:
-        raise RuntimeError("up/down candle directions are not visually distinguishable")
-    if (
-        rising_volume_style["fill"] != rising_style["fill"]
-        or falling_volume_style["fill"] != falling_style["fill"]
-    ):
-        raise RuntimeError("volume colors do not match candle direction")
     if "217, 75, 75" not in rising_style["fill"] or "53, 111, 212" not in falling_style["fill"]:
-        checks.setdefault("warnings", []).append(
-            f"candle palette differs from the Korean red/blue convention: up={rising_style['fill']} down={falling_style['fill']}"
-        )
+        raise RuntimeError(f"Korean candle colors are incorrect: up={rising_style} down={falling_style}")
+    if "217, 75, 75" not in rising_volume_style["fill"] or "53, 111, 212" not in falling_volume_style["fill"]:
+        raise RuntimeError("volume colors do not match candle direction")
 
     falling_button = candle_button(falling[1])
     falling_button.click()
@@ -1004,66 +628,47 @@ def _verify_ui_fast_surfaces(
     }
 
     page.set_viewport_size({"width": 1440, "height": 1000})
-    full_detail, full_risk, anomaly = _choose_full_chart_fixture(data_root, rows)
-    full_code = str(full_detail["code"])
-    full_chart_url = urljoin(
-        base_url.rstrip("/") + "/",
-        f"stocks/{full_code}?view=chart",
-    )
-    page.goto(full_chart_url, wait_until="domcontentloaded")
-    full_chart = page.locator(".stock-full-chart-view")
-    full_chart.wait_for(state="visible")
-    expected_full_chart_tokens = [
-        "20일선 대비",
-        _display_signed_pct(full_detail.get("gap20")),
-        "60일선 대비",
-        _display_signed_pct(full_detail.get("gap60")),
-        "당일 공매도 수량",
-        _display_quantity(full_risk.get("short_trade_qty")),
-        "현재 대차잔고",
-        _display_quantity(full_risk.get("loan_balance")),
-        "대차잔고는 공매도 대기 물량과 다릅니다.",
-    ]
-    page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(
-        state="visible"
-    )
-    full_chart_text = full_chart.inner_text()
-    missing_full_chart_tokens = [
-        token for token in expected_full_chart_tokens if token not in full_chart_text
-    ]
-    if missing_full_chart_tokens:
-        raise RuntimeError(
-            "full chart is missing signed units or observed quantities: "
-            f"{missing_full_chart_tokens}"
-        )
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.reload(wait_until="domcontentloaded")
-    page.locator(".stock-full-chart-view").wait_for(state="visible")
-    page.get_by_text(_display_quantity(full_risk.get("loan_balance")), exact=True).wait_for(
-        state="visible"
-    )
-    full_chart_mobile_overflow = page.evaluate(
-        "() => document.documentElement.scrollWidth > window.innerWidth"
-    )
-    if full_chart_mobile_overflow:
-        raise RuntimeError("full chart creates page-level horizontal overflow at 390px")
-    checks["stock_full_chart_metrics"] = {
-        "code": full_code,
-        "as_of_date": (anomaly.get("snapshot") or {}).get("as_of_date"),
-        "gap20": _display_signed_pct(full_detail.get("gap20")),
-        "gap60": _display_signed_pct(full_detail.get("gap60")),
-        "short_trade_qty": _display_quantity(full_risk.get("short_trade_qty")),
-        "loan_balance": _display_quantity(full_risk.get("loan_balance")),
-        "desktop_and_mobile": True,
-        "mobile_overflow": False,
-    }
-
-    _verify_rs_lead_lag_surface(
-        page=page,
-        base_url=base_url,
-        data_root=data_root,
-        checks=checks,
-    )
+    page.goto(urljoin(base_url.rstrip("/") + "/", "rs"), wait_until="domcontentloaded")
+    rs_table = page.locator(".rs-table").first
+    rs_table.wait_for(state="visible")
+    rs_text = rs_table.locator("thead").inner_text()
+    for label in (
+        "리더종목",
+        "최고 추종 종목",
+        "리더 대비 20일 수익률 격차",
+        "리더와 일간수익률 상관",
+    ):
+        if label not in rs_text:
+            raise RuntimeError(f"RS table is missing explicit leader-relative label: {label}")
+    if page.locator(".public-control-settings").count() != 0:
+        raise RuntimeError("RS page still renders a page-level settings slot")
+    explicit_pair = None
+    for table_row in rs_table.locator("tbody tr").all():
+        cells = table_row.locator("td")
+        if cells.count() < 3:
+            continue
+        leader_cell = cells.nth(1).inner_text()
+        follower_cell = cells.nth(2).inner_text()
+        leader_code_match = re.search(r"\b(\d{6})\b", leader_cell)
+        follower_code_match = re.search(r"\b(\d{6})\b", follower_cell)
+        if not leader_code_match or not follower_code_match:
+            continue
+        leader_code = leader_code_match.group(1)
+        follower_code = follower_code_match.group(1)
+        if leader_code == follower_code:
+            continue
+        by_code = {str(row.get("code") or ""): row for row in rows}
+        leader_row = by_code.get(leader_code) or {}
+        follower_row = by_code.get(follower_code) or {}
+        if str(leader_row.get("leader_code") or "") != leader_code:
+            continue
+        if str(follower_row.get("leader_code") or "") != leader_code:
+            continue
+        explicit_pair = {"leader_code": leader_code, "follower_code": follower_code}
+        break
+    if explicit_pair is None:
+        raise RuntimeError("RS summary has no explicit leader / different best-follower pair")
+    checks["rs_leader_copy"] = {"headers": rs_text.splitlines(), **explicit_pair}
 
 def verify_site(
     *,
@@ -1113,22 +718,11 @@ def verify_site(
     initialized_type = "initialized-preview" if partitioned else "initialized"
 
     search_row = _choose_search_row(rows)
+    rs_row = _choose_rs_row(rows)
     requests: list[str] = []
     failed_requests: list[str] = []
-    console_errors: list[dict[str, str]] = []
+    console_errors: list[str] = []
     checks: dict[str, Any] = {"warnings": warnings}
-    rs_analysis_published = (data_root / "rs-analysis.json").is_file()
-
-    def is_ignorable_console_error(item: dict[str, str], *, allow_connection_refused: bool) -> bool:
-        text = item["text"]
-        url = item["url"]
-        if "favicon" in text.lower() or "react devtools" in text.lower():
-            return True
-        if allow_connection_refused and text.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED"):
-            return True
-        return not rs_analysis_published and (
-            "/data/rs-analysis.json" in url or "/api/rs/analysis" in url
-        )
 
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
@@ -1140,10 +734,7 @@ def verify_site(
         page.on("requestfailed", lambda request: failed_requests.append(request.url))
         page.on(
             "console",
-            lambda message: console_errors.append({
-                "text": message.text,
-                "url": str(message.location.get("url") or ""),
-            })
+            lambda message: console_errors.append(message.text)
             if message.type == "error"
             else None,
         )
@@ -1169,39 +760,62 @@ def verify_site(
             name_row.wait_for(state="visible")
             checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
 
-            scanner_text = page.locator("body").inner_text()
-            retired_scanner_copy = [
-                label for label in ("RS 점수", "저장 RS", "기존 RS 기준") if label in scanner_text
-            ]
-            if retired_scanner_copy:
-                raise RuntimeError(f"scanner still exposes retired RS labels: {retired_scanner_copy}")
-            scanner_settings_button = page.get_by_role("button", name="기준 설정", exact=True)
-            scanner_settings_button.click()
-            scanner_settings_panel = page.locator(
-                '#public-parameter-settings-panel[aria-label="공통 기준 설정"]'
-            )
-            scanner_settings_panel.wait_for(state="visible")
-            scanner_lead_lag_summary = scanner_settings_panel.get_by_text(
-                "선행·후행 점수", exact=True
-            )
-            if scanner_lead_lag_summary.count() != 1:
-                raise RuntimeError("scanner does not expose the canonical lead-lag settings group")
-            if scanner_settings_panel.get_by_text("구형 비교점수(호환용)", exact=True).count() != 0:
-                raise RuntimeError("scanner still exposes the legacy RS settings group")
-            scanner_settings_panel.get_by_role("button", name="닫기", exact=True).click()
-            checks["scanner_lead_lag_contract"] = {
-                "retired_rs_copy_absent": True,
-                "lead_lag_settings": True,
-                "legacy_settings_absent": True,
-            }
+            search.fill(str(rs_row["code"]))
+            # The fifth desktop column is the RS-derived comparison score. Keep
+            # this interaction check independent from user-facing label wording.
+            rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
+                "td:nth-child(5) strong"
+            ).first
+            rs_display.wait_for(state="visible")
+            initial_rs = _number_from_text(rs_display.inner_text())
 
-            _verify_ui_fast_surfaces(
-                page=page,
-                base_url=base_url,
-                data_root=data_root,
-                rows=rows,
-                checks=checks,
+            page.get_by_role("button", name="기준 설정").click()
+            page.locator("details.public-parameter-group", has_text="RS 산식").locator("summary").click()
+            gap_control = page.locator('input[aria-label="20일 수익률 격차"]')
+            similarity_control = page.locator('input[aria-label="일간수익률 상관"]')
+            gap_control.wait_for(state="visible")
+            _set_range(gap_control, 100)
+            _set_range(similarity_control, 0)
+            expected_gap_score = _score_component(rs_row, "rs_gap")
+            gap_only_score = _wait_for(
+                lambda: (
+                    value
+                    if abs((value := _number_from_text(rs_display.inner_text())) - expected_gap_score) <= 0.11
+                    else None
+                ),
+                detail="gap-only RS score",
             )
+            _set_range(gap_control, 0)
+            _set_range(similarity_control, 100)
+            expected_similarity_score = _score_component(rs_row, "similarity")
+            similarity_only_score = _wait_for(
+                lambda: (
+                    value
+                    if abs((value := _number_from_text(rs_display.inner_text())) - expected_similarity_score) <= 0.11
+                    else None
+                ),
+                detail="similarity-only RS score",
+            )
+            if abs(gap_only_score - similarity_only_score) < 0.1:
+                raise RuntimeError("RS controls did not produce an observable score change")
+            checks["rs_parameter_recompute"] = {
+                "code": rs_row["code"],
+                "initial": initial_rs,
+                "gap_only": gap_only_score,
+                "similarity_only": similarity_only_score,
+                "raw_rs_gap": rs_row["rs_gap"],
+                "raw_similarity": rs_row["similarity"],
+            }
+            page.get_by_role("button", name="기본값으로 초기화").click()
+
+            if profile == "ui-fast" or not simulation_ready:
+                _verify_ui_fast_surfaces(
+                    page=page,
+                    base_url=base_url,
+                    data_root=data_root,
+                    rows=rows,
+                    checks=checks,
+                )
             _verify_central_anomaly_route_propagation(
                 page=page,
                 base_url=base_url,
@@ -1209,9 +823,11 @@ def verify_site(
             )
             if profile == "ui-fast" or not simulation_ready:
                 severe_console_errors = [
-                    item
-                    for item in console_errors
-                    if not is_ignorable_console_error(item, allow_connection_refused=True)
+                    message
+                    for message in console_errors
+                    if "favicon" not in message.lower()
+                    and "react devtools" not in message.lower()
+                    and not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
                 ]
                 if severe_console_errors:
                     raise RuntimeError(f"browser console errors: {severe_console_errors}")
@@ -1335,7 +951,7 @@ def verify_site(
 
             page.get_by_role("button", name="기준 설정").click()
             anomaly_group = page.locator(
-                "details.public-parameter-group", has_text="KSTOCK 연구용 위험 감점"
+                "details.public-parameter-group", has_text="공매도·대차 감점"
             )
             anomaly_group.locator("summary").click()
             anomaly_group.locator('input[aria-label*="최대 감점"]').wait_for(state="visible")
@@ -1371,9 +987,9 @@ def verify_site(
             )
 
             severe_console_errors = [
-                item
-                for item in console_errors
-                if not is_ignorable_console_error(item, allow_connection_refused=False)
+                message
+                for message in console_errors
+                if "favicon" not in message.lower() and "react devtools" not in message.lower()
             ]
             local_scan_fallback_failure = any(
                 "/api/scan/snapshot" in url and ("127.0.0.1:8100" in url or "localhost:8100" in url)
@@ -1381,9 +997,9 @@ def verify_site(
             )
             if local_scan_fallback_failure:
                 severe_console_errors = [
-                    item
-                    for item in severe_console_errors
-                    if not item["text"].startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
+                    message
+                    for message in severe_console_errors
+                    if not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
                 ]
             if severe_console_errors:
                 raise RuntimeError(f"browser console errors: {severe_console_errors}")

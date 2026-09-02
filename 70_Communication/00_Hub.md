@@ -16,7 +16,6 @@ source_paths:
   - project-communication/kiwom-public-local-ui-boundary-reveal.html
   - project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html
   - project-communication/kiwom-trading-review-agent-guide.html
-  - project-communication/kiwom-rs-lead-lag-operator-guide.html
 related_data_paths: []
 ---
 
@@ -35,7 +34,6 @@ Current operator guides:
 - [project-communication/kiwom-public-local-ui-boundary-reveal.html](../project-communication/kiwom-public-local-ui-boundary-reveal.html)
 - [project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html](../project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html)
 - [project-communication/kiwom-trading-review-agent-guide.html](../project-communication/kiwom-trading-review-agent-guide.html)
-- [project-communication/kiwom-rs-lead-lag-operator-guide.html](../project-communication/kiwom-rs-lead-lag-operator-guide.html) — 선행주·후행주 계산, 브라우저 전용 가산, 지문 검증, 성과 승격 차단과 롤백 기준
 
 Rollback and diagnostic guides:
 

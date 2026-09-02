@@ -422,26 +422,11 @@ def load_shortterm_public_base_observations(
                     "short_trade_ratio",
                     "short_trade_ratio_5d",
                     "short_trade_ratio_20d",
-                    "short_trade_value_ratio",
-                    "short_trade_value_40d_multiple",
                     "loan_change_5d_pct",
                 )
             }
-            anomaly_core_fields = (
-                "short_trade_ratio",
-                "short_trade_ratio_5d",
-                "short_trade_ratio_20d",
-                "loan_change_5d_pct",
-            )
             anomaly_complete = all(
-                anomaly_values[field] is not None for field in anomaly_core_fields
-            )
-            anomaly_value_evidence_complete = all(
-                anomaly_values[field] is not None
-                for field in (
-                    "short_trade_value_ratio",
-                    "short_trade_value_40d_multiple",
-                )
+                value is not None for value in anomaly_values.values()
             )
             anomaly_usable = anomaly_values["short_trade_ratio"] is not None
             anomaly_available = anomaly_complete
@@ -497,7 +482,6 @@ def load_shortterm_public_base_observations(
                     "anomaly_raw_components_available": anomaly_available,
                     "anomaly_raw_components_usable": anomaly_usable,
                     "anomaly_raw_components_complete": anomaly_complete,
-                    "anomaly_value_evidence_complete": anomaly_value_evidence_complete,
                     "anomaly_point_in_time_verified": (
                         anomaly_point_in_time_verified
                     ),

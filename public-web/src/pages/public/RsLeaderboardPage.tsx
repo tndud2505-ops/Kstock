@@ -1,66 +1,60 @@
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
+import { loadStaticParameterDefaults } from "../../api/staticFallback";
+import { RsLeaderboardWorkspace } from "@shared/components/RsLeaderboardWorkspace";
 import {
-  fetchRsLeadLagIndustry,
-  fetchRsLeadLagManifest,
-  fetchScannerSnapshot,
-  PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
-} from "../../api/signalsApi";
-import { RsLeadLagWorkspace } from "@shared/components/RsLeadLagWorkspace";
-import type { RsLeadLagIndustryDetail } from "@shared/types/rsLeadLag";
+  DEFAULT_RS_SCORE_SETTINGS,
+  normalizeRsScoreSettings,
+} from "@shared/utils/rsScoreSettings";
 
 export function RsLeaderboardPage() {
-  const queryClient = useQueryClient();
-  const [industryDetails, setIndustryDetails] = useState<Record<string, RsLeadLagIndustryDetail>>({});
-  const [loadingIndustryKey, setLoadingIndustryKey] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const initialSearch = String(searchParams.get("q") || "").trim();
   const snapshotQuery = useQuery({
     queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
     queryFn: fetchScannerSnapshot,
   });
-  const manifestQuery = useQuery({
-    queryKey: ["public", "rs", "lead-lag", "manifest"],
-    queryFn: fetchRsLeadLagManifest,
+  const parameterDefaultsQuery = useQuery({
+    queryKey: ["public", "parameter-defaults"],
+    queryFn: loadStaticParameterDefaults,
+    staleTime: Infinity,
     retry: false,
   });
-
-  async function requestIndustryDetail(industryKey: string) {
-    if (industryDetails[industryKey] || loadingIndustryKey === industryKey) return;
-    setLoadingIndustryKey(industryKey);
-    try {
-      const detail = await queryClient.fetchQuery({
-        queryKey: ["public", "rs", "lead-lag", "industry", industryKey],
-        queryFn: () => fetchRsLeadLagIndustry(industryKey),
-        staleTime: Infinity,
-      });
-      setIndustryDetails((current) => ({ ...current, [industryKey]: detail }));
-    } finally {
-      setLoadingIndustryKey((current) => current === industryKey ? null : current);
-    }
-  }
-
-  const snapshotMeta = snapshotQuery.data?.snapshot;
-  const snapshotAsOfDate = String(snapshotMeta?.scanned_at || "").slice(0, 10) || undefined;
-  const universeFingerprint = snapshotMeta?.membership_fingerprint
-    || snapshotMeta?.universe_fingerprint
-    || undefined;
+  const deployedRsDefaults = useMemo(
+    () => normalizeRsScoreSettings({
+      gapWeight: parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight
+        ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
+      similarityWeight: parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight
+        ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
+      scoreMax: parameterDefaultsQuery.data?.shortterm.score.rs?.score_max
+        ?? DEFAULT_RS_SCORE_SETTINGS.scoreMax,
+    }),
+    [
+      parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight,
+      parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight,
+      parameterDefaultsQuery.data?.shortterm.score.rs?.score_max,
+    ],
+  );
 
   return (
     <div className="page-grid">
       <PageMeta
-        title="선후행주 분석 | K Stock"
-        description="업종 안에서 시차상관과 3일 누적초과수익률(CAR)이 반복된 선행 종목과 후행 후보를 비교합니다."
+        title="업종 리더보드 | K Stock"
+        description="업종별 리더와 20일 수익률 격차, 리더 일간수익률 상관을 한 화면에서 확인합니다."
       />
-      <h1 className="rs-mobile-page-title">선후행주 분석</h1>
-      <RsLeadLagWorkspace
-        manifest={manifestQuery.data ?? null}
-        industryDetails={industryDetails}
-        isLoading={manifestQuery.isLoading || snapshotQuery.isLoading}
-        loadingIndustryKey={loadingIndustryKey}
-        expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}
-        detailHrefBuilder={(code) => `/stocks/${code}`}
-        onRequestIndustryDetail={(industryKey) => void requestIndustryDetail(industryKey)}
-        showSettings={false}
+      <RsLeaderboardWorkspace
+        rows={snapshotQuery.data?.rows ?? []}
+        snapshotMeta={snapshotQuery.data?.snapshot ?? null}
+        isLoading={snapshotQuery.isLoading}
+        initialSearch={initialSearch}
+        defaultRsSettings={deployedRsDefaults}
+        detailHrefBuilder={(row) => `/stocks/${row.code}`}
+        scannerHrefBuilder={(groupKey) => `/?industry=${encodeURIComponent(groupKey)}&sort=rs_score`}
+        showSnapshotTimestamp={false}
+        publicControls
       />
     </div>
   );

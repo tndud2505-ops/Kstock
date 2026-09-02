@@ -40,9 +40,8 @@ export function AnomalyPage() {
     () => anomalySettingsFromScoreParameters(
       parameterDefaults?.anomaly.score_parameters,
       parameterDefaults?.anomaly.max_penalty,
-      parameterDefaults?.anomaly.risk_scoring_version,
     ),
-    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
+    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.score_parameters],
   );
   const detailCodes = new Set((scannerQuery.data?.rows || []).map((row) => row.code));
 

@@ -2,14 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
-import { useStockRsLeadLagRole } from "../../hooks/useStockRsLeadLagRole";
-import {
-  addWatchlistItem,
-  fetchRsLeadLagIndustry,
-  fetchRsLeadLagManifest,
-  fetchWatchlist,
-  removeWatchlistItem,
-} from "../../api/scanApi";
+import { addWatchlistItem, fetchWatchlist, removeWatchlistItem } from "../../api/scanApi";
 import { fetchStockChart, fetchStockDetail } from "../../api/stockApi";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 
@@ -36,16 +29,6 @@ export function StockDetailPage() {
   });
 
   const detail = detailQuery.data;
-  const stockSnapshot = detailQuery.data as unknown as { scanned_at?: unknown } | undefined;
-  const stockScannedAt = typeof stockSnapshot?.scanned_at === "string" ? stockSnapshot.scanned_at : null;
-  const { summary: rsRoleSummary } = useStockRsLeadLagRole({
-    code,
-    stockScannedAt,
-    fetchManifest: fetchRsLeadLagManifest,
-    fetchIndustry: fetchRsLeadLagIndustry,
-    enabled: Boolean(code),
-    queryScope: "operator-public-safe",
-  });
   const watchlistCodes = useMemo(
     () => new Set((watchlistQuery.data?.items ?? []).map((item) => item.code)),
     [watchlistQuery.data],
@@ -81,7 +64,6 @@ export function StockDetailPage() {
       activePeriod={period}
       onPeriodChange={setPeriod}
       showEventEvidence
-      rsLeadLagSummary={rsRoleSummary}
       actions={
         <div className="inline-actions">
           <Link to="/scanner" className="soft-button">

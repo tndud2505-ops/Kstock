@@ -19,11 +19,10 @@ def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade()
     workspace = _read("ui-shared/components/PublicAnomalyWorkspace.tsx")
 
     assert "ANOMALY_MAX_PENALTY_STORAGE_KEY" in settings
-    assert 'ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v4"' in settings
+    assert 'ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v3"' in settings
     assert 'LEGACY_V2_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v2"' in settings
-    assert 'LEGACY_V3_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v3"' in settings
     assert "profileFingerprint" in settings
-    assert "schemaVersion: 4" in settings
+    assert "schemaVersion: 3" in settings
     assert "legacyPenaltyRaw === null" in settings
     assert "computePublicAnomalyPenalty" in settings
     assert "shortTwentyDayWeight" in settings
@@ -37,8 +36,6 @@ def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade()
         "anomaly_short_today_weight",
         "anomaly_short_5d_weight",
         "anomaly_short_flow_weight",
-        "anomaly_short_value_ratio_weight",
-        "anomaly_short_value_spike_weight",
         "anomaly_risk_range_scale",
     ):
         assert query_key in simulation_api
@@ -62,13 +59,8 @@ api.fetchShorttermSimulationSummary({{
   anomaly_score_parameters: {{
     short_window_weights: {{ short_today: 50, short_5d: 30, short_20d: 20 }},
     composite_weights: {{ short_flow: 85, loan_balance: 15 }},
-    short_evidence_weights: {{ volume_ratio_flow: 70, trade_value_ratio: 15, trade_value_spike: 15 }},
     short_ratio_risk_start_pct: 10,
     short_ratio_risk_full_pct: 46,
-    short_value_ratio_risk_start_pct: 10,
-    short_value_ratio_risk_full_pct: 46,
-    short_value_multiple_risk_start: 2,
-    short_value_multiple_risk_full: 6.8,
     loan_change_risk_start_pct: 10,
     loan_change_risk_full_pct: 58,
     loan_requires_short_confirmation: true,
@@ -77,114 +69,6 @@ api.fetchShorttermSimulationSummary({{
 }});
 if (!requestedPath.includes("anomaly_risk_range_scale=1.2")) {{
   throw new Error(`risk range was not serialized: ${{requestedPath}}`);
-}}
-if (!requestedPath.includes("anomaly_short_value_ratio_weight=15") || !requestedPath.includes("anomaly_short_value_spike_weight=15")) {{
-  throw new Error(`short value weights were not serialized: ${{requestedPath}}`);
-}}
-"""
-    completed = subprocess.run(
-        ["node", "-e", script],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr or completed.stdout
-
-
-def test_explicit_v3_browser_settings_migrate_to_v4_without_losing_user_choices() -> None:
-    settings_path = ROOT / "ui-shared" / "utils" / "anomalySimulationSettings.ts"
-    typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
-    script = f"""
-const fs = require("fs");
-const ts = require({json.dumps(str(typescript_path))});
-const source = fs.readFileSync({json.dumps(str(settings_path))}, "utf8");
-const compiled = ts.transpileModule(source, {{
-  compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
-}}).outputText;
-const moduleValue = {{ exports: {{}} }};
-const values = new Map();
-global.window = {{ localStorage: {{
-  getItem: (key) => values.has(key) ? values.get(key) : null,
-  setItem: (key, value) => values.set(key, String(value)),
-  removeItem: (key) => values.delete(key),
-}} }};
-new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
-const api = moduleValue.exports;
-values.set(api.LEGACY_V3_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY, JSON.stringify({{
-  schemaVersion: 3,
-  profileFingerprint: "old-profile",
-  customActive: true,
-  settings: {{
-    panelOpen: true,
-    maxPenalty: 7,
-    shortFlowWeight: 80,
-    loanBalanceWeight: 20,
-    shortTodayWeight: 60,
-    shortFiveDayWeight: 25,
-    shortTwentyDayWeight: 15,
-    riskRangeScale: 1.2,
-  }},
-}}));
-const migrated = api.readAnomalySimulationSettings(api.DEFAULT_ANOMALY_SIMULATION_SETTINGS, "new-profile");
-if (migrated.maxPenalty !== 7 || migrated.shortTodayWeight !== 60 || migrated.shortFlowWeight !== 80) {{
-  throw new Error(`explicit v3 choices were lost: ${{JSON.stringify(migrated)}}`);
-}}
-if (migrated.shortVolumeFlowWeight !== 70 || migrated.shortValueRatioWeight !== 15 || migrated.shortValueSpikeWeight !== 15) {{
-  throw new Error(`v4 evidence defaults were not applied: ${{JSON.stringify(migrated)}}`);
-}}
-const stored = JSON.parse(values.get(api.ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY));
-if (stored.schemaVersion !== 4 || stored.customActive !== true || stored.profileFingerprint !== "new-profile") {{
-  throw new Error(`v4 migration was not persisted: ${{JSON.stringify(stored)}}`);
-}}
-"""
-    completed = subprocess.run(
-        ["node", "-e", script],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr or completed.stdout
-
-
-def test_value_evidence_weights_require_the_exact_v3_scoring_version() -> None:
-    settings_path = ROOT / "ui-shared" / "utils" / "anomalySimulationSettings.ts"
-    typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
-    script = f"""
-const fs = require("fs");
-const ts = require({json.dumps(str(typescript_path))});
-const source = fs.readFileSync({json.dumps(str(settings_path))}, "utf8");
-const compiled = ts.transpileModule(source, {{
-  compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
-}}).outputText;
-const moduleValue = {{ exports: {{}} }};
-new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
-const api = moduleValue.exports;
-const parameters = {{
-  short_window_weights: {{ short_today: 50, short_5d: 30, short_20d: 20 }},
-  composite_weights: {{ short_flow: 85, loan_balance: 15 }},
-  short_evidence_weights: {{ volume_ratio_flow: 70, trade_value_ratio: 15, trade_value_spike: 15 }},
-  short_ratio_risk_start_pct: 10,
-  short_ratio_risk_full_pct: 40,
-  short_value_ratio_risk_start_pct: 10,
-  short_value_ratio_risk_full_pct: 40,
-  short_value_multiple_risk_start: 2,
-  short_value_multiple_risk_full: 6,
-  loan_change_risk_start_pct: 10,
-  loan_change_risk_full_pct: 50,
-  loan_requires_short_confirmation: true,
-  net_short_balance_enabled: false,
-}};
-for (const version of [undefined, "", "unknown-policy-v9", "short-loan-composite-risk-v2"]) {{
-  const settings = api.anomalySettingsFromScoreParameters(parameters, 10, version);
-  if (settings.shortVolumeFlowWeight !== 100 || settings.shortValueRatioWeight !== 0 || settings.shortValueSpikeWeight !== 0) {{
-    throw new Error(`non-v3 source enabled value evidence (${{String(version)}}): ${{JSON.stringify(settings)}}`);
-  }}
-}}
-const v3 = api.anomalySettingsFromScoreParameters(parameters, 10, "short-value-loan-composite-risk-v3");
-if (v3.shortVolumeFlowWeight !== 70 || v3.shortValueRatioWeight !== 15 || v3.shortValueSpikeWeight !== 15) {{
-  throw new Error(`v3 source did not enable value evidence: ${{JSON.stringify(v3)}}`);
 }}
 """
     completed = subprocess.run(
@@ -220,10 +104,8 @@ for (const [key, value] of [["shortTodayWeight", 70], ["shortFiveDayWeight", 50]
 const parameters = toParameters({{ ...defaults, shortTodayWeight: 60, shortFiveDayWeight: 60, shortTwentyDayWeight: 60, shortFlowWeight: 40, loanBalanceWeight: 60 }});
 const periodTotal = Object.values(parameters.short_window_weights).reduce((sum, value) => sum + value, 0);
 const compositeTotal = Object.values(parameters.composite_weights).reduce((sum, value) => sum + value, 0);
-const evidenceTotal = Object.values(parameters.short_evidence_weights).reduce((sum, value) => sum + value, 0);
 if (Math.abs(periodTotal - 100) > 0.001) throw new Error(`period total was ${{periodTotal}}`);
 if (Math.abs(compositeTotal - 100) > 0.001) throw new Error(`composite total was ${{compositeTotal}}`);
-if (Math.abs(evidenceTotal - 100) > 0.001) throw new Error(`evidence total was ${{evidenceTotal}}`);
 const appliedPenalty = penalty({{ short_trade_ratio: 40, short_trade_ratio_5d: 40, short_trade_ratio_20d: 40, loan_change_5d_pct: 50 }}, {{ ...defaults, maxPenalty: 2 }});
 if (appliedPenalty !== 2) throw new Error(`penalty was ${{appliedPenalty}}`);
 const missingPenalty = penalty({{}}, {{ ...defaults, maxPenalty: 2 }});

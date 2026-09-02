@@ -88,8 +88,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         chart = STOCK_PRICE_CHART.read_text(encoding="utf-8")
 
         self.assertNotIn('role="application"', chart)
-        self.assertIn('className="chart-svg"', chart)
-        self.assertIn('role="img"', chart)
+        self.assertIn('className="chart-svg" role="img"', chart)
 
     def test_navigation_detail_mobile_reveals_selected_methodology_content(self) -> None:
         methodology = METHODOLOGY_PAGE.read_text(encoding="utf-8")
@@ -115,13 +114,13 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             self.assertIn(token, control_shell)
         for token in (
             'mobileSort={mobileSortControls}',
-            'total_score: "추천점수"',
-            'user_score: "선후행 기반 추천점수"',
-            'rs_score: "선후행주 점수"',
+            'total_score: "비교점수"',
+            'user_score: "사용자 점수"',
+            'rs_score: "후발연동"',
             'quality_score: "안정성"',
             'pattern_score: "차트 유형"',
             'anomaly_penalty: "공매도 감점"',
-            'includeUserScore ? key !== "total_score" : key !== "user_score"',
+            'userScore.customActive ? key !== "total_score" : key !== "user_score"',
             'mobileVariant="decision"',
             "mobileRankOffset={pageStart}",
             "summaryRows={filteredRows}",
@@ -144,7 +143,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         layout = APP_LAYOUT.read_text(encoding="utf-8")
         css = GLOBAL_CSS.read_text(encoding="utf-8")
 
-        for label in ("검색", "선후행", "공매도", "시뮬", "산업", "더보기"):
+        for label in ("검색", "RS", "공매도", "시뮬", "산업", "더보기"):
             self.assertIn(label, layout)
         for token in (
             "isMobileMoreOpen",

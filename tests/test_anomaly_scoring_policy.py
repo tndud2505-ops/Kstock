@@ -81,7 +81,7 @@ def test_anomaly_overlay_penalty_is_shared_with_recommendation_score() -> None:
         today=date(2026, 7, 27),
     )
     risk = risk_by_code["000001"]
-    assert risk["anomaly_risk_scoring_version"] == "short-loan-risk-overlay-v2"
+    assert risk["anomaly_risk_scoring_version"] == ANOMALY_RISK_SCORING_VERSION
     assert risk["anomaly_source_risk_policy_version"] == "short-flow-risk-score-v3"
     assert risk["anomaly_risk_penalty"] == 10.0
     assert risk["anomaly_component_weights"] == {
@@ -112,119 +112,6 @@ def test_anomaly_overlay_penalty_is_shared_with_recommendation_score() -> None:
     assert adjusted.anomaly_risk_penalty == 10.0
     assert adjusted.short_sale_risk_score == 100.0
     assert adjusted.loan_risk_score == 100.0
-
-
-def test_metadata_less_summary_cannot_enable_value_or_net_short_evidence() -> None:
-    payload = _payload(universe_count=1)
-    payload["short_pressure"][0].update(
-        {
-            "risk_policy_version": ANOMALY_RISK_SCORING_VERSION,
-            "short_trade_value_krw": 9_000_000_000,
-            "short_trade_value_ratio": 80.0,
-            "short_trade_value_40d_avg_krw": 1_000_000,
-            "short_trade_value_40d_multiple": 9000.0,
-            "short_avg_price_krw": 100_000,
-            "net_short_balance_ratio": 12.5,
-            "net_short_balance_change_5d_pct": 40.0,
-            "net_short_as_of_date": "2026-07-27",
-            "net_short_component_status": "observed",
-        }
-    )
-
-    risk = build_anomaly_risk_by_code(
-        payload,
-        expected_codes={"000001"},
-        today=date(2026, 7, 27),
-    )["000001"]
-
-    assert risk["anomaly_risk_scoring_version"] == "short-loan-risk-overlay-v2"
-    assert risk["anomaly_short_evidence_weights"] == {
-        "volume_ratio_flow": 100.0,
-        "trade_value_ratio": 0.0,
-        "trade_value_spike": 0.0,
-    }
-    assert "short_trade_value_ratio_pressure" not in risk["anomaly_risk_flags"]
-    assert "short_trade_value_spike" not in risk["anomaly_risk_flags"]
-    assert risk["short_trade_value_ratio"] is None
-    assert risk["short_trade_value_40d_multiple"] is None
-    assert risk["net_short_balance_ratio"] is None
-    assert risk["net_short_balance_change_5d_pct"] is None
-    assert risk["net_short_as_of_date"] is None
-    assert risk["net_short_component_status"] == "not_collected"
-
-
-def test_summary_consumer_rejects_cross_version_v3_policy_label() -> None:
-    codes = {"000001"}
-    payload = {
-        "snapshot": {
-            "as_of_date": "2026-07-27",
-            "collected_at": "2026-07-27T18:00:00+09:00",
-            "source_note": "test",
-            "source": "kiwoom_rest",
-            "source_api_ids": ["ka90012", "ka20068", "ka10014"],
-            "freshness_status": "fresh",
-            "universe_count": 1,
-            "collected_count": 1,
-            "excluded_count": 0,
-            "calculation_version": "kiwoom-rest-anomaly-v2",
-            "universe_fingerprint": hashlib.sha256(b"000001").hexdigest(),
-        },
-        "loan_pressure": [
-            {
-                "code": "000001",
-                "name": "Test",
-                "loan_balance": 1000,
-                "loan_change_5d_pct": 50.0,
-                "status": "observed",
-                "summary_line": "test",
-                "risk_policy_version": "short-value-loan-composite-risk-v3",
-                "net_short_component_status": "not_collected",
-            }
-        ],
-        "short_pressure": [
-            {
-                "code": "000001",
-                "name": "Test",
-                "short_trade_qty": 100,
-                "short_trade_ratio": 40.0,
-                "short_trade_value_ratio": 40.0,
-                "short_trade_value_40d_multiple": 6.0,
-                "status": "observed",
-                "summary_line": "test",
-                "risk_policy_version": "short-value-loan-composite-risk-v3",
-                "net_short_component_status": "not_collected",
-            }
-        ],
-        "risk_pressure": [
-            {
-                "code": "000001",
-                "name": "Test",
-                "anomaly_risk_score": 100.0,
-                "anomaly_risk_coverage_ratio": 1.0,
-                "anomaly_risk_confidence": "high",
-                "short_component_status": "observed",
-                "short_trade_ratio": 40.0,
-                "short_trade_ratio_5d": 40.0,
-                "short_trade_ratio_20d": 40.0,
-                "short_trade_qty": 100,
-                "net_short_balance_ratio": None,
-                "net_short_balance_change_5d_pct": None,
-                "net_short_component_status": "not_collected",
-                "loan_component_status": "observed",
-                "loan_balance": 1000,
-                "loan_change_5d_pct": 50.0,
-                "risk_policy_version": "short-value-loan-composite-risk-v3",
-                "status": "observed",
-                "summary_line": "test",
-            }
-        ],
-    }
-
-    assert build_anomaly_risk_by_code(
-        payload,
-        expected_codes=codes,
-        today=date(2026, 7, 27),
-    ) == {}
 
 
 def test_legacy_strength_is_rejected_instead_of_silently_changing_max_penalty() -> None:
@@ -296,9 +183,9 @@ def test_one_day_short_spike_cannot_consume_the_full_penalty_budget() -> None:
         loan_change_5d_pct=None,
     )
 
-    assert risk["anomaly_risk_score"] == 29.75
-    assert risk["anomaly_risk_penalty_base"] == 2.98
-    assert risk["anomaly_risk_coverage_ratio"] == 0.2975
+    assert risk["anomaly_risk_score"] == 42.5
+    assert risk["anomaly_risk_penalty_base"] == 4.25
+    assert risk["anomaly_risk_coverage_ratio"] == 0.425
 
 
 def test_loan_confirmation_uses_integrated_short_flow_not_single_window_max() -> None:
@@ -306,8 +193,6 @@ def test_loan_confirmation_uses_integrated_short_flow_not_single_window_max() ->
         short_trade_ratio=40.0,
         short_trade_ratio_5d=10.0,
         short_trade_ratio_20d=10.0,
-        short_trade_value_ratio=25.0,
-        short_trade_value_40d_multiple=4.0,
         loan_change_5d_pct=50.0,
     )
 
@@ -355,16 +240,12 @@ def test_persistent_short_flow_raises_final_risk_score_without_net_short_balance
         short_trade_ratio=30.0,
         short_trade_ratio_5d=5.0,
         short_trade_ratio_20d=5.0,
-        short_trade_value_ratio=10.0,
-        short_trade_value_40d_multiple=2.0,
         loan_change_5d_pct=30.0,
     )
     persistent = compute_anomaly_risk_score(
         short_trade_ratio=30.0,
         short_trade_ratio_5d=28.0,
         short_trade_ratio_20d=25.0,
-        short_trade_value_ratio=10.0,
-        short_trade_value_40d_multiple=2.0,
         loan_change_5d_pct=30.0,
     )
 
@@ -372,63 +253,6 @@ def test_persistent_short_flow_raises_final_risk_score_without_net_short_balance
     assert persistent["anomaly_risk_coverage_ratio"] == 1.0
     assert persistent["anomaly_risk_confidence"] == "high"
     assert set(persistent["anomaly_component_scores"]) == {"short_flow", "loan_balance"}
-
-
-@pytest.mark.parametrize(
-    "risk_policy_version",
-    ["short-loan-composite-risk-v2", "", "unknown-policy"],
-)
-def test_legacy_or_unknown_policy_keeps_volume_only_evidence_weights(
-    risk_policy_version: str,
-) -> None:
-    risk = compute_anomaly_risk_score(
-        short_trade_ratio=40.0,
-        short_trade_ratio_5d=10.0,
-        short_trade_ratio_20d=10.0,
-        short_trade_value_ratio=None,
-        short_trade_value_40d_multiple=None,
-        loan_change_5d_pct=50.0,
-        risk_policy_version=risk_policy_version,
-    )
-
-    assert risk["anomaly_short_evidence_weights"] == {
-        "volume_ratio_flow": 100.0,
-        "trade_value_ratio": 0.0,
-        "trade_value_spike": 0.0,
-    }
-    assert risk["anomaly_risk_score"] == 50.0
-    assert risk["anomaly_risk_coverage_ratio"] == 1.0
-
-
-def test_v3_uses_value_ratio_and_forty_day_multiple_without_reallocating_missing_weight() -> None:
-    complete = compute_anomaly_risk_score(
-        short_trade_ratio=40.0,
-        short_trade_ratio_5d=10.0,
-        short_trade_ratio_20d=10.0,
-        short_trade_value_ratio=40.0,
-        short_trade_value_40d_multiple=6.0,
-        loan_change_5d_pct=50.0,
-        risk_policy_version=ANOMALY_RISK_SCORING_VERSION,
-    )
-    missing_value_evidence = compute_anomaly_risk_score(
-        short_trade_ratio=40.0,
-        short_trade_ratio_5d=10.0,
-        short_trade_ratio_20d=10.0,
-        short_trade_value_ratio=None,
-        short_trade_value_40d_multiple=None,
-        loan_change_5d_pct=50.0,
-        risk_policy_version=ANOMALY_RISK_SCORING_VERSION,
-    )
-
-    assert complete["anomaly_short_evidence_weights"] == {
-        "volume_ratio_flow": 70.0,
-        "trade_value_ratio": 15.0,
-        "trade_value_spike": 15.0,
-    }
-    assert complete["anomaly_risk_score"] == 65.0
-    assert complete["anomaly_risk_coverage_ratio"] == 1.0
-    assert missing_value_evidence["anomaly_risk_score"] == 35.0
-    assert missing_value_evidence["anomaly_risk_coverage_ratio"] == 0.745
 
 
 def test_private_full_universe_rows_score_a_stock_outside_public_top_lists() -> None:

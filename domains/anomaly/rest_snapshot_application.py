@@ -16,57 +16,18 @@ if TYPE_CHECKING:
 
 
 KST = timezone(timedelta(hours=9))
-CALCULATION_VERSION = "kiwoom-rest-anomaly-v3"
+CALCULATION_VERSION = "kiwoom-rest-anomaly-v2"
 SUPPORTED_CALCULATION_VERSIONS = {
     "kiwoom-rest-anomaly-v1",
-    "kiwoom-rest-anomaly-v2",
     CALCULATION_VERSION,
 }
-RISK_POLICY_VERSION = "short-value-loan-composite-risk-v3"
+RISK_POLICY_VERSION = "short-loan-composite-risk-v2"
 SUPPORTED_RISK_POLICY_VERSIONS = {
     "short-flow-risk-score-v3",
     "short-loan-composite-risk-v1",
-    "short-loan-composite-risk-v2",
     RISK_POLICY_VERSION,
 }
-RISK_POLICY_BY_CALCULATION_VERSION = {
-    "kiwoom-rest-anomaly-v2": "short-loan-composite-risk-v2",
-    CALCULATION_VERSION: RISK_POLICY_VERSION,
-}
-LEGACY_V1_RISK_POLICY_VERSIONS = {
-    "",
-    "short-flow-risk-score-v3",
-    "short-loan-composite-risk-v1",
-}
-SHORT_VALUE_EVIDENCE_FIELDS = (
-    "short_trade_value_krw",
-    "short_trade_value_ratio",
-    "short_trade_value_40d_avg_krw",
-    "short_trade_value_40d_multiple",
-    "short_avg_price_krw",
-)
-ANOMALY_HISTORY_BASE_FIELDS = {
-    "date",
-    "short_trade_ratio",
-    "short_trade_ratio_5d",
-    "short_trade_ratio_20d",
-    "short_trade_qty",
-    "short_trade_qty_5d",
-    "short_trade_qty_20d",
-    "loan_change_5d_pct",
-    "net_short_balance_ratio",
-    "net_short_balance_change_5d_pct",
-    "net_short_as_of_date",
-    "availability_status",
-}
-SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014", "ka10015"]
-SOURCE_API_IDS_BY_CALCULATION_VERSION = {
-    "kiwoom-rest-anomaly-v1": ["ka90012", "ka20068", "ka10014"],
-    "kiwoom-rest-anomaly-v2": ["ka90012", "ka20068", "ka10014"],
-    CALCULATION_VERSION: SOURCE_API_IDS,
-}
-KIWOOM_SHORT_TRADE_VALUE_UNIT_KRW = 1_000
-KIWOOM_TOTAL_TRADE_VALUE_UNIT_KRW = 1_000_000
+SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"]
 MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO = 0.90
 
 
@@ -224,148 +185,34 @@ def _rolling_quantity_sum(
     return sum(int(value) for value in observed if value is not None)
 
 
-def _prior_window_average(
-    values: list[int | None],
-    index: int,
-    *,
-    window: int,
-) -> int | None:
-    start = max(0, index - window)
-    observed = values[start:index]
-    if len(observed) < window or any(value is None for value in observed):
-        return None
-    return int(round(mean(int(value) for value in observed if value is not None)))
-
-
-def _short_trade_value_krw(value: Any) -> int | None:
-    """Convert ka10014 short trade value (KRW thousands) to won."""
-
-    parsed = _integer(value, absolute=True)
-    return parsed * KIWOOM_SHORT_TRADE_VALUE_UNIT_KRW if parsed is not None else None
-
-
-def _total_trade_value_krw(value: Any) -> int | None:
-    """Convert ka10015 total trade value (KRW millions) to won."""
-
-    parsed = _integer(value, absolute=True)
-    return parsed * KIWOOM_TOTAL_TRADE_VALUE_UNIT_KRW if parsed is not None else None
-
-
-def _multiple(current: int | None, baseline: int | None) -> float | None:
-    if current is None or baseline is None or baseline <= 0:
-        return None
-    return _round(current / baseline)
-
-
-def _validate_optional_numeric_field(
-    row: dict[str, Any],
-    field_name: str,
-    *,
-    context: str,
-    minimum: float | None = None,
-    maximum: float | None = None,
-) -> None:
-    value = row.get(field_name)
-    if value is None:
-        return
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{context}.{field_name} must be numeric or null")
-    parsed = float(value)
-    if not math.isfinite(parsed):
-        raise ValueError(f"{context}.{field_name} must be finite")
-    if minimum is not None and parsed < minimum:
-        raise ValueError(f"{context}.{field_name} must be at least {minimum:g}")
-    if maximum is not None and parsed > maximum:
-        raise ValueError(f"{context}.{field_name} must be at most {maximum:g}")
-
-
-def _daily_total_trade_values_by_date(
-    client: Any,
-    code: str,
-    as_of_date: str,
-    *,
-    minimum_date: str,
-) -> dict[str, int]:
-    """Read same-symbol daily total trade values from official TR ka10015.
-
-    Failure stays local to this optional ratio series; verified ka10014
-    quantity and value observations remain publishable.
-    """
-
-    getter = getattr(client, "get_daily_trade_details", None)
-    if not callable(getter):
-        return {}
-    try:
-        rows = list(getter(code, as_of_date) or [])
-    except Exception:
-        return {}
-    result: dict[str, int] = {}
-    for row in rows:
-        date = str(row.get("dt") or "").strip().replace("-", "")
-        total_trade_value = _total_trade_value_krw(row.get("trde_prica"))
-        if (
-            _parse_compact_date(date) is not None
-            and minimum_date <= date <= as_of_date
-            and total_trade_value is not None
-        ):
-            result[date] = total_trade_value
-    return result
-
-
-def _short_history_payload(
-    rows: Iterable[dict[str, Any]],
-    *,
-    total_trade_values_by_date: dict[str, int] | None = None,
-) -> list[dict[str, Any]]:
+def _short_history_payload(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     dated = _dated_rows_ascending(rows)
     ratios = [_number(row.get("trde_wght"), absolute=True) for row in dated]
     quantities = [_integer(row.get("shrts_qty"), absolute=True) for row in dated]
-    trade_values = [_short_trade_value_krw(row.get("shrts_trde_prica")) for row in dated]
-    average_prices = [_integer(row.get("shrts_avg_pric"), absolute=True) for row in dated]
-    total_trade_values = total_trade_values_by_date or {}
     payload: list[dict[str, Any]] = []
     for index, row in enumerate(dated):
         ratio = ratios[index]
         if ratio is None:
             continue
-        prior_40d_value = _prior_window_average(trade_values, index, window=40)
-        compact_date = str(row.get("dt") or "")
-        short_trade_value = trade_values[index]
-        total_trade_value = total_trade_values.get(compact_date)
-        short_trade_value_ratio = (
-            _round(short_trade_value / total_trade_value * 100.0)
-            if short_trade_value is not None
-            and total_trade_value is not None
-            and total_trade_value > 0
-            else None
-        )
         payload.append(
             {
-                "date": _iso_date(compact_date),
+                "date": _iso_date(str(row.get("dt") or "")),
                 "short_trade_ratio": _round(ratio),
                 "short_trade_ratio_5d": _rolling_average(
                     ratios,
                     index,
                     window=5,
-                    minimum_observations=5,
+                    minimum_observations=4,
                 ),
                 "short_trade_ratio_20d": _rolling_average(
                     ratios,
                     index,
                     window=20,
-                    minimum_observations=20,
+                    minimum_observations=15,
                 ),
                 "short_trade_qty": quantities[index],
                 "short_trade_qty_5d": _rolling_quantity_sum(quantities, index, window=5),
                 "short_trade_qty_20d": _rolling_quantity_sum(quantities, index, window=20),
-                "short_trade_value_krw": short_trade_value,
-                "short_trade_value_ratio": short_trade_value_ratio,
-                "short_trade_value_40d_avg_krw": prior_40d_value,
-                "short_trade_value_40d_multiple": _multiple(
-                    trade_values[index],
-                    prior_40d_value,
-                ),
-                "short_avg_price_krw": average_prices[index],
                 "loan_change_5d_pct": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
@@ -590,19 +437,8 @@ def build_rest_anomaly_summary(
             short_trade_qty = _integer(latest.get("shrts_qty"), absolute=True)
             if short_trade_qty is None or trade_ratio is None:
                 raise _FinalShortDataFailure("invalid_short_metrics")
-            total_trade_values_by_date = _daily_total_trade_values_by_date(
-                client,
-                code,
-                as_of_compact,
-                minimum_date=start_date,
-            )
-            short_history = _short_history_payload(
-                history,
-                total_trade_values_by_date=total_trade_values_by_date,
-            )
+            short_history = _short_history_payload(history)
             latest_history = short_history[-1] if short_history else {}
-            short_trade_value_krw = latest_history.get("short_trade_value_krw")
-            short_trade_value_ratio = latest_history.get("short_trade_value_ratio")
             metrics = {
                 "price_change_5d_pct": price_change,
                 "short_trade_qty": short_trade_qty,
@@ -611,15 +447,6 @@ def build_rest_anomaly_summary(
                 "short_trade_ratio": _round(trade_ratio),
                 "short_trade_ratio_5d": latest_history.get("short_trade_ratio_5d"),
                 "short_trade_ratio_20d": latest_history.get("short_trade_ratio_20d"),
-                "short_trade_value_krw": short_trade_value_krw,
-                "short_trade_value_ratio": short_trade_value_ratio,
-                "short_trade_value_40d_avg_krw": latest_history.get(
-                    "short_trade_value_40d_avg_krw"
-                ),
-                "short_trade_value_40d_multiple": latest_history.get(
-                    "short_trade_value_40d_multiple"
-                ),
-                "short_avg_price_krw": latest_history.get("short_avg_price_krw"),
                 "volume_ratio": _round(volume_ratio),
             }
             short_metrics_by_code[code] = metrics
@@ -629,10 +456,6 @@ def build_rest_anomaly_summary(
                 summary_parts.append(f"공매도 {short_trade_qty:,}주")
             if trade_ratio is not None:
                 summary_parts.append(f"거래 비중 {trade_ratio:.1f}%")
-            if latest_history.get("short_trade_value_40d_multiple") is not None:
-                summary_parts.append(
-                    f"거래대금 40일 대비 {float(latest_history['short_trade_value_40d_multiple']):.1f}배"
-                )
             if volume_ratio is not None:
                 summary_parts.append(f"거래배수 {volume_ratio:.1f}")
             short_rows.append(
@@ -645,15 +468,6 @@ def build_rest_anomaly_summary(
                     "short_trade_ratio": _round(trade_ratio),
                     "short_trade_ratio_5d": latest_history.get("short_trade_ratio_5d"),
                     "short_trade_ratio_20d": latest_history.get("short_trade_ratio_20d"),
-                    "short_trade_value_krw": short_trade_value_krw,
-                    "short_trade_value_ratio": short_trade_value_ratio,
-                    "short_trade_value_40d_avg_krw": latest_history.get(
-                        "short_trade_value_40d_avg_krw"
-                    ),
-                    "short_trade_value_40d_multiple": latest_history.get(
-                        "short_trade_value_40d_multiple"
-                    ),
-                    "short_avg_price_krw": latest_history.get("short_avg_price_krw"),
                     "volume_ratio": _round(volume_ratio),
                     "price_change_5d_pct": price_change,
                     "status": _short_status(trade_ratio),
@@ -776,10 +590,6 @@ def build_rest_anomaly_summary(
             short_trade_ratio=short_row.get("short_trade_ratio"),
             short_trade_ratio_5d=short_row.get("short_trade_ratio_5d"),
             short_trade_ratio_20d=short_row.get("short_trade_ratio_20d"),
-            short_trade_value_ratio=short_row.get("short_trade_value_ratio"),
-            short_trade_value_40d_multiple=short_row.get(
-                "short_trade_value_40d_multiple"
-            ),
             loan_change_5d_pct=loan_row.get("loan_change_5d_pct"),
         )
         display_fields = {
@@ -806,15 +616,6 @@ def build_rest_anomaly_summary(
                 "short_trade_qty": short_row.get("short_trade_qty"),
                 "short_trade_qty_5d": short_row.get("short_trade_qty_5d"),
                 "short_trade_qty_20d": short_row.get("short_trade_qty_20d"),
-                "short_trade_value_krw": short_row.get("short_trade_value_krw"),
-                "short_trade_value_ratio": short_row.get("short_trade_value_ratio"),
-                "short_trade_value_40d_avg_krw": short_row.get(
-                    "short_trade_value_40d_avg_krw"
-                ),
-                "short_trade_value_40d_multiple": short_row.get(
-                    "short_trade_value_40d_multiple"
-                ),
-                "short_avg_price_krw": short_row.get("short_avg_price_krw"),
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
@@ -839,7 +640,6 @@ def build_rest_anomaly_summary(
             short_trade_ratio=None,
             short_trade_ratio_5d=None,
             short_trade_ratio_20d=None,
-            short_trade_value_40d_multiple=None,
             loan_change_5d_pct=loan_row.get("loan_change_5d_pct"),
         )
         loan_row.update(
@@ -893,11 +693,6 @@ def build_rest_anomaly_summary(
         "short_trade_qty",
         "short_trade_qty_5d",
         "short_trade_qty_20d",
-        "short_trade_value_krw",
-        "short_trade_value_ratio",
-        "short_trade_value_40d_avg_krw",
-        "short_trade_value_40d_multiple",
-        "short_avg_price_krw",
         "net_short_balance_ratio",
         "net_short_balance_change_5d_pct",
         "net_short_component_status",
@@ -922,7 +717,6 @@ def build_rest_anomaly_summary(
             short_trade_ratio=None,
             short_trade_ratio_5d=None,
             short_trade_ratio_20d=None,
-            short_trade_value_40d_multiple=None,
             loan_change_5d_pct=loan_row.get("loan_change_5d_pct"),
         )
         public_risk_rows.append(
@@ -939,11 +733,6 @@ def build_rest_anomaly_summary(
                 "short_trade_qty": None,
                 "short_trade_qty_5d": None,
                 "short_trade_qty_20d": None,
-                "short_trade_value_krw": None,
-                "short_trade_value_ratio": None,
-                "short_trade_value_40d_avg_krw": None,
-                "short_trade_value_40d_multiple": None,
-                "short_avg_price_krw": None,
                 "net_short_balance_ratio": None,
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
@@ -1012,10 +801,6 @@ def build_rest_anomaly_summary(
                 short_trade_ratio=short_metrics.get("short_trade_ratio"),
                 short_trade_ratio_5d=short_metrics.get("short_trade_ratio_5d"),
                 short_trade_ratio_20d=short_metrics.get("short_trade_ratio_20d"),
-                short_trade_value_ratio=short_metrics.get("short_trade_value_ratio"),
-                short_trade_value_40d_multiple=short_metrics.get(
-                    "short_trade_value_40d_multiple"
-                ),
                 loan_change_5d_pct=loan_metrics.get("loan_change_5d_pct"),
             )
             scoring_rows.append(
@@ -1029,22 +814,9 @@ def build_rest_anomaly_summary(
                     "short_trade_ratio": short_metrics.get("short_trade_ratio"),
                     "short_trade_ratio_5d": short_metrics.get("short_trade_ratio_5d"),
                     "short_trade_ratio_20d": short_metrics.get("short_trade_ratio_20d"),
-                    "short_trade_qty": short_metrics.get("short_trade_qty"),
-                    "short_trade_qty_5d": short_metrics.get("short_trade_qty_5d"),
-                    "short_trade_qty_20d": short_metrics.get("short_trade_qty_20d"),
-                    "short_trade_value_krw": short_metrics.get("short_trade_value_krw"),
-                    "short_trade_value_ratio": short_metrics.get("short_trade_value_ratio"),
-                    "short_trade_value_40d_avg_krw": short_metrics.get(
-                        "short_trade_value_40d_avg_krw"
-                    ),
-                    "short_trade_value_40d_multiple": short_metrics.get(
-                        "short_trade_value_40d_multiple"
-                    ),
-                    "short_avg_price_krw": short_metrics.get("short_avg_price_krw"),
                     "net_short_balance_ratio": None,
                     "net_short_balance_change_5d_pct": None,
                     "net_short_as_of_date": None,
-                    "loan_balance": loan_metrics.get("loan_balance"),
                     "loan_change_5d_pct": loan_metrics.get("loan_change_5d_pct"),
                     "anomaly_risk_score": integrated.get("anomaly_risk_score"),
                     "anomaly_risk_coverage_ratio": integrated.get("anomaly_risk_coverage_ratio"),
@@ -1099,16 +871,11 @@ def validate_anomaly_scoring_snapshot(
     missing = sorted(required_snapshot_fields.difference(snapshot))
     if missing:
         raise ValueError(f"anomaly scoring snapshot is missing fields: {', '.join(missing)}")
-    calculation_version = str(snapshot.get("calculation_version") or "")
-    expected_source_api_ids = SOURCE_API_IDS_BY_CALCULATION_VERSION.get(
-        calculation_version
-    )
     if (
         snapshot.get("source") != "kiwoom_rest"
-        or expected_source_api_ids is None
-        or snapshot.get("source_api_ids") != expected_source_api_ids
+        or snapshot.get("source_api_ids") != SOURCE_API_IDS
         or snapshot.get("freshness_status") != "fresh"
-        or calculation_version not in SUPPORTED_CALCULATION_VERSIONS
+        or snapshot.get("calculation_version") not in SUPPORTED_CALCULATION_VERSIONS
     ):
         raise ValueError("anomaly scoring snapshot provenance is invalid")
     codes = [str(row.get("code") or "") for row in rows if isinstance(row, dict)]
@@ -1126,13 +893,7 @@ def validate_anomaly_scoring_snapshot(
     if expected_codes is not None and set(codes) != expected_codes:
         raise ValueError("anomaly scoring snapshot universe membership is inconsistent")
     allowed_statuses = {"observed", "missing", "not_collected"}
-    has_full_history = calculation_version in {
-        "kiwoom-rest-anomaly-v2",
-        CALCULATION_VERSION,
-    }
-    is_v3 = calculation_version == CALCULATION_VERSION
-    is_v1 = calculation_version == "kiwoom-rest-anomaly-v1"
-    expected_risk_policy = RISK_POLICY_BY_CALCULATION_VERSION.get(calculation_version)
+    is_v2 = snapshot.get("calculation_version") == CALCULATION_VERSION
     for row in rows:
         if set(row).difference(
             {
@@ -1145,18 +906,9 @@ def validate_anomaly_scoring_snapshot(
                 "short_trade_ratio",
                 "short_trade_ratio_5d",
                 "short_trade_ratio_20d",
-                "short_trade_qty",
-                "short_trade_qty_5d",
-                "short_trade_qty_20d",
-                "short_trade_value_krw",
-                "short_trade_value_ratio",
-                "short_trade_value_40d_avg_krw",
-                "short_trade_value_40d_multiple",
-                "short_avg_price_krw",
                 "net_short_balance_ratio",
                 "net_short_balance_change_5d_pct",
                 "net_short_as_of_date",
-                "loan_balance",
                 "loan_change_5d_pct",
                 "anomaly_risk_score",
                 "anomaly_risk_coverage_ratio",
@@ -1165,87 +917,6 @@ def validate_anomaly_scoring_snapshot(
             }
         ):
             raise ValueError("anomaly scoring snapshot row contains unsupported fields")
-        if is_v3:
-            required_value_fields = {
-                "short_trade_qty",
-                "short_trade_qty_5d",
-                "short_trade_qty_20d",
-                "short_trade_value_krw",
-                "short_trade_value_ratio",
-                "short_trade_value_40d_avg_krw",
-                "short_trade_value_40d_multiple",
-                "short_avg_price_krw",
-                "loan_balance",
-            }
-            missing_value_fields = sorted(required_value_fields.difference(row))
-            if missing_value_fields:
-                raise ValueError(
-                    "anomaly scoring snapshot v3 row is missing fields: "
-                    + ", ".join(missing_value_fields)
-                )
-            if row.get("risk_policy_version") != RISK_POLICY_VERSION:
-                raise ValueError("anomaly scoring snapshot v3 risk policy version is invalid")
-        if is_v1:
-            source_policy = str(row.get("risk_policy_version") or "")
-            if source_policy not in LEGACY_V1_RISK_POLICY_VERSIONS:
-                raise ValueError("anomaly scoring snapshot v1 risk policy is invalid")
-            if any(field_name in row for field_name in SHORT_VALUE_EVIDENCE_FIELDS):
-                raise ValueError("anomaly scoring snapshot v1 must not contain short value evidence")
-            if row.get("net_short_component_status") not in {None, "", "not_collected"}:
-                raise ValueError("anomaly scoring snapshot v1 net short component is invalid")
-            if any(
-                row.get(field_name) is not None
-                for field_name in (
-                    "net_short_balance_ratio",
-                    "net_short_balance_change_5d_pct",
-                    "net_short_as_of_date",
-                )
-            ):
-                raise ValueError("anomaly scoring snapshot v1 net short values must be null")
-        for field_name in (
-            "short_trade_qty",
-            "short_trade_qty_5d",
-            "short_trade_qty_20d",
-            "short_trade_value_krw",
-            "short_trade_value_40d_avg_krw",
-            "short_trade_value_40d_multiple",
-            "short_avg_price_krw",
-            "loan_balance",
-        ):
-            _validate_optional_numeric_field(
-                row,
-                field_name,
-                context="anomaly scoring snapshot row",
-                minimum=0.0,
-            )
-        for field_name in (
-            "short_trade_ratio",
-            "short_trade_ratio_5d",
-            "short_trade_ratio_20d",
-            "short_trade_value_ratio",
-            "net_short_balance_ratio",
-        ):
-            _validate_optional_numeric_field(
-                row,
-                field_name,
-                context="anomaly scoring snapshot row",
-                minimum=0.0,
-                maximum=100.0,
-            )
-        _validate_optional_numeric_field(
-            row,
-            "anomaly_risk_score",
-            context="anomaly scoring snapshot row",
-            minimum=0.0,
-            maximum=100.0,
-        )
-        _validate_optional_numeric_field(
-            row,
-            "anomaly_risk_coverage_ratio",
-            context="anomaly scoring snapshot row",
-            minimum=0.0,
-            maximum=1.0,
-        )
         if row.get("short_component_status") not in allowed_statuses:
             raise ValueError("anomaly scoring snapshot short component status is invalid")
         if row.get("loan_component_status") not in allowed_statuses:
@@ -1257,92 +928,15 @@ def validate_anomaly_scoring_snapshot(
             raise ValueError(
                 "anomaly scoring snapshot unavailable loan component must not contain five-day change"
             )
-        if has_full_history and row.get("net_short_component_status") != "not_collected":
-            raise ValueError("anomaly scoring snapshot net short component must be not_collected")
-        if has_full_history and any(
-            row.get(field_name) is not None
-            for field_name in (
-                "net_short_balance_ratio",
-                "net_short_balance_change_5d_pct",
-                "net_short_as_of_date",
-            )
-        ):
-            raise ValueError("anomaly scoring snapshot uncollected net short values must be null")
-        if has_full_history and row.get("risk_policy_version") != expected_risk_policy:
-            raise ValueError(
-                "anomaly scoring snapshot risk policy does not match calculation version"
-            )
+        if is_v2 and row.get("net_short_component_status") not in allowed_statuses:
+            raise ValueError("anomaly scoring snapshot net short component status is invalid")
+        if is_v2 and row.get("risk_policy_version") not in SUPPORTED_RISK_POLICY_VERSIONS:
+            raise ValueError("anomaly scoring snapshot risk policy version is invalid")
         history = row.get("history")
-        if has_full_history and not isinstance(history, list):
+        if is_v2 and not isinstance(history, list):
             raise ValueError("anomaly scoring snapshot history must be a list")
         if history is None:
             continue
-        for item in history:
-            if not isinstance(item, dict):
-                raise ValueError("anomaly scoring snapshot history rows must be objects")
-            allowed_history_fields = set(ANOMALY_HISTORY_BASE_FIELDS)
-            if is_v3:
-                allowed_history_fields.update(SHORT_VALUE_EVIDENCE_FIELDS)
-            unsupported_history_fields = sorted(set(item).difference(allowed_history_fields))
-            if unsupported_history_fields:
-                raise ValueError(
-                    "anomaly scoring snapshot history contains unsupported fields: "
-                    + ", ".join(unsupported_history_fields)
-                )
-            if any(
-                item.get(field_name) is not None
-                for field_name in (
-                    "net_short_balance_ratio",
-                    "net_short_balance_change_5d_pct",
-                    "net_short_as_of_date",
-                )
-            ):
-                raise ValueError("anomaly scoring snapshot history net short values must be null")
-            if is_v3:
-                missing_history_fields = sorted(
-                    {
-                        "short_trade_value_krw",
-                        "short_trade_value_ratio",
-                        "short_trade_value_40d_avg_krw",
-                        "short_trade_value_40d_multiple",
-                        "short_avg_price_krw",
-                    }.difference(item)
-                )
-                if missing_history_fields:
-                    raise ValueError(
-                        "anomaly scoring snapshot v3 history is missing fields: "
-                        + ", ".join(missing_history_fields)
-                    )
-            if is_v1 and any(field_name in item for field_name in SHORT_VALUE_EVIDENCE_FIELDS):
-                raise ValueError("anomaly scoring snapshot v1 history must not contain short value evidence")
-            for field_name in (
-                "short_trade_qty",
-                "short_trade_qty_5d",
-                "short_trade_qty_20d",
-                "short_trade_value_krw",
-                "short_trade_value_40d_avg_krw",
-                "short_trade_value_40d_multiple",
-                "short_avg_price_krw",
-            ):
-                _validate_optional_numeric_field(
-                    item,
-                    field_name,
-                    context="anomaly scoring snapshot history",
-                    minimum=0.0,
-                )
-            for field_name in (
-                "short_trade_ratio",
-                "short_trade_ratio_5d",
-                "short_trade_ratio_20d",
-                "short_trade_value_ratio",
-            ):
-                _validate_optional_numeric_field(
-                    item,
-                    field_name,
-                    context="anomaly scoring snapshot history",
-                    minimum=0.0,
-                    maximum=100.0,
-                )
         history_dates = [
             str(item.get("date") or "")
             for item in history
@@ -1405,25 +999,13 @@ def validate_anomaly_summary(
         )
     if snapshot.get("source") != "kiwoom_rest" or snapshot.get("freshness_status") != "fresh":
         raise ValueError("anomaly snapshot must be a fresh kiwoom_rest payload")
-    calculation_version = str(snapshot.get("calculation_version") or "")
-    expected_source_api_ids = SOURCE_API_IDS_BY_CALCULATION_VERSION.get(
-        calculation_version
-    )
-    if expected_source_api_ids is None or snapshot.get("source_api_ids") != expected_source_api_ids:
+    if snapshot.get("source_api_ids") != SOURCE_API_IDS:
         raise ValueError("anomaly snapshot source_api_ids do not match the verified collector")
-    if calculation_version not in SUPPORTED_CALCULATION_VERSIONS:
+    if snapshot.get("calculation_version") not in SUPPORTED_CALCULATION_VERSIONS:
         raise ValueError("anomaly snapshot calculation_version is unsupported")
-    has_full_risk = calculation_version in {
-        "kiwoom-rest-anomaly-v2",
-        CALCULATION_VERSION,
-    }
-    is_v3 = calculation_version == CALCULATION_VERSION
-    is_v1 = calculation_version == "kiwoom-rest-anomaly-v1"
-    expected_risk_policy = RISK_POLICY_BY_CALCULATION_VERSION.get(calculation_version)
-    if has_full_risk and "risk_pressure" not in payload:
-        raise ValueError("anomaly summary requires full-universe risk_pressure")
-    if is_v1 and "risk_pressure" in payload:
-        raise ValueError("anomaly summary v1 must not contain risk_pressure")
+    is_v2 = snapshot.get("calculation_version") == CALCULATION_VERSION
+    if is_v2 and "risk_pressure" not in payload:
+        raise ValueError("anomaly v2 summary requires full-universe risk_pressure")
     try:
         datetime.strptime(str(snapshot.get("as_of_date")), "%Y-%m-%d")
         collected_at = datetime.fromisoformat(str(snapshot.get("collected_at")))
@@ -1473,11 +1055,6 @@ def validate_anomaly_summary(
             "short_trade_ratio",
             "short_trade_ratio_5d",
             "short_trade_ratio_20d",
-            "short_trade_value_krw",
-            "short_trade_value_ratio",
-            "short_trade_value_40d_avg_krw",
-            "short_trade_value_40d_multiple",
-            "short_avg_price_krw",
             "volume_ratio",
             "price_change_5d_pct",
             "status",
@@ -1501,11 +1078,6 @@ def validate_anomaly_summary(
             "short_trade_qty",
             "short_trade_qty_5d",
             "short_trade_qty_20d",
-            "short_trade_value_krw",
-            "short_trade_value_ratio",
-            "short_trade_value_40d_avg_krw",
-            "short_trade_value_40d_multiple",
-            "short_avg_price_krw",
             "net_short_balance_ratio",
             "net_short_balance_change_5d_pct",
             "net_short_component_status",
@@ -1539,11 +1111,6 @@ def validate_anomaly_summary(
             "short_trade_ratio",
             "short_trade_ratio_5d",
             "short_trade_ratio_20d",
-            "short_trade_value_krw",
-            "short_trade_value_ratio",
-            "short_trade_value_40d_avg_krw",
-            "short_trade_value_40d_multiple",
-            "short_avg_price_krw",
             "volume_ratio",
             "price_change_5d_pct",
             "anomaly_risk_score",
@@ -1558,11 +1125,6 @@ def validate_anomaly_summary(
             "short_trade_qty",
             "short_trade_qty_5d",
             "short_trade_qty_20d",
-            "short_trade_value_krw",
-            "short_trade_value_ratio",
-            "short_trade_value_40d_avg_krw",
-            "short_trade_value_40d_multiple",
-            "short_avg_price_krw",
             "net_short_balance_ratio",
             "net_short_balance_change_5d_pct",
             "loan_balance",
@@ -1596,78 +1158,15 @@ def validate_anomaly_summary(
             missing_row_fields = sorted(required_row_fields[section].difference(row))
             if missing_row_fields:
                 raise ValueError(f"anomaly summary {section} is missing fields: {', '.join(missing_row_fields)}")
-            if has_full_risk and row.get("risk_policy_version") != expected_risk_policy:
-                raise ValueError(
-                    f"anomaly summary {section} risk policy does not match calculation version"
-                )
-            if has_full_risk and row.get("net_short_component_status") != "not_collected":
-                raise ValueError(
-                    f"anomaly summary {section} net short component must be not_collected"
-                )
-            if is_v1:
-                source_policy = str(row.get("risk_policy_version") or "")
-                if source_policy not in LEGACY_V1_RISK_POLICY_VERSIONS:
-                    raise ValueError(f"anomaly summary {section} v1 risk policy is invalid")
-                if row.get("net_short_component_status") not in {None, "", "not_collected"}:
-                    raise ValueError(f"anomaly summary {section} v1 net short component is invalid")
-                if section == "short_pressure" and any(
-                    field_name in row for field_name in SHORT_VALUE_EVIDENCE_FIELDS
-                ):
-                    raise ValueError("anomaly summary v1 must not contain short value evidence")
             for field_name in numeric_fields[section]:
                 value = row.get(field_name)
                 if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
                     raise ValueError(f"anomaly summary {section}.{field_name} must be numeric or null")
                 if value is not None and not math.isfinite(float(value)):
                     raise ValueError(f"anomaly summary {section}.{field_name} must be finite")
-            for field_name in (
-                "short_trade_value_krw",
-                "short_trade_value_40d_avg_krw",
-                "short_trade_value_40d_multiple",
-                "short_avg_price_krw",
-            ):
-                _validate_optional_numeric_field(
-                    row,
-                    field_name,
-                    context=f"anomaly summary {section}",
-                    minimum=0.0,
-                )
-            for field_name in (
-                "short_trade_ratio",
-                "short_trade_ratio_5d",
-                "short_trade_ratio_20d",
-                "short_trade_value_ratio",
-                "net_short_balance_ratio",
-            ):
-                _validate_optional_numeric_field(
-                    row,
-                    field_name,
-                    context=f"anomaly summary {section}",
-                    minimum=0.0,
-                    maximum=100.0,
-                )
             if section == "loan_pressure" and (row.get("loan_balance") is None or row["loan_balance"] < 0):
                 raise ValueError("anomaly summary loan_balance must be non-negative")
             if section == "short_pressure":
-                if is_v3:
-                    missing_value_fields = sorted(
-                        {
-                            "short_trade_value_krw",
-                            "short_trade_value_ratio",
-                            "short_trade_value_40d_avg_krw",
-                            "short_trade_value_40d_multiple",
-                            "short_avg_price_krw",
-                        }.difference(row)
-                    )
-                    if missing_value_fields:
-                        raise ValueError(
-                            "anomaly summary v3 short_pressure is missing fields: "
-                            + ", ".join(missing_value_fields)
-                        )
-                    if row.get("risk_policy_version") != RISK_POLICY_VERSION:
-                        raise ValueError(
-                            "anomaly summary v3 short_pressure risk policy version is invalid"
-                        )
                 if row.get("short_trade_qty") is None or row["short_trade_qty"] < 0:
                     raise ValueError("anomaly summary short_trade_qty must be non-negative")
                 if row.get("short_trade_ratio") is None or not 0 <= row["short_trade_ratio"] <= 100:
@@ -1679,8 +1178,8 @@ def validate_anomaly_summary(
                     raise ValueError("anomaly summary anomaly_risk_score must be between 0 and 100")
                 if coverage is None or not 0 <= coverage <= 1:
                     raise ValueError("anomaly summary anomaly_risk_coverage_ratio must be between 0 and 1")
-                if has_full_risk:
-                    full_risk_required_fields = {
+                if is_v2:
+                    v2_required_fields = {
                         "short_component_status",
                         "short_trade_ratio",
                         "short_trade_ratio_5d",
@@ -1694,23 +1193,11 @@ def validate_anomaly_summary(
                         "loan_change_5d_pct",
                         "risk_policy_version",
                     }
-                    if is_v3:
-                        full_risk_required_fields.update(
-                            {
-                                "short_trade_value_krw",
-                                "short_trade_value_ratio",
-                                "short_trade_value_40d_avg_krw",
-                                "short_trade_value_40d_multiple",
-                                "short_avg_price_krw",
-                            }
-                        )
-                    missing_full_risk_fields = sorted(
-                        full_risk_required_fields.difference(row)
-                    )
-                    if missing_full_risk_fields:
+                    missing_v2_fields = sorted(v2_required_fields.difference(row))
+                    if missing_v2_fields:
                         raise ValueError(
-                            "anomaly risk_pressure is missing fields: "
-                            + ", ".join(missing_full_risk_fields)
+                            "anomaly v2 risk_pressure is missing fields: "
+                            + ", ".join(missing_v2_fields)
                         )
                     short_status = row.get("short_component_status")
                     loan_status = row.get("loan_component_status")
@@ -1719,11 +1206,11 @@ def validate_anomaly_summary(
                         raise ValueError("anomaly summary short component status is invalid")
                     if loan_status not in {"observed", "not_collected"}:
                         raise ValueError("anomaly summary loan component status is invalid")
-                    if net_status != "not_collected":
-                        raise ValueError("anomaly summary net short component must be not_collected")
+                    if net_status not in {"observed", "not_collected"}:
+                        raise ValueError("anomaly summary net short component status is invalid")
                     if (risk_score is None) != (short_status == "missing"):
                         raise ValueError("anomaly summary null score must match missing short component")
-                    if (
+                    if net_status == "not_collected" and (
                         row.get("net_short_balance_ratio") is not None
                         or row.get("net_short_balance_change_5d_pct") is not None
                     ):
@@ -1744,16 +1231,16 @@ def validate_anomaly_summary(
                 raise ValueError(f"anomaly summary {section} contains an unsupported interpretation")
     if empty_sections:
         raise ValueError(f"anomaly summary sections must contain real rows: {', '.join(empty_sections)}")
-    if has_full_risk:
+    if is_v2:
         risk_rows = payload.get("risk_pressure")
         if not isinstance(risk_rows, list) or len(risk_rows) != snapshot["universe_count"]:
-            raise ValueError("anomaly risk_pressure must match the full universe count")
+            raise ValueError("anomaly v2 risk_pressure must match the full universe count")
         risk_codes = sorted(str(row.get("code") or "") for row in risk_rows)
         fingerprint = hashlib.sha256("\n".join(risk_codes).encode("ascii")).hexdigest()
         if not str(snapshot.get("universe_fingerprint") or ""):
-            raise ValueError("anomaly snapshot requires universe_fingerprint")
+            raise ValueError("anomaly v2 snapshot requires universe_fingerprint")
         if snapshot.get("universe_fingerprint") != fingerprint:
-            raise ValueError("anomaly risk_pressure universe fingerprint is invalid")
+            raise ValueError("anomaly v2 risk_pressure universe fingerprint is invalid")
 
 
 def write_anomaly_summary_atomic(path: Path, payload: dict[str, Any]) -> Path:

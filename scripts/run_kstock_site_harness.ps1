@@ -222,13 +222,14 @@ if (-not (Test-KStockPreview -Url $previewUrl)) {
     throw "KSTOCK preview identity check failed: $previewUrl"
 }
 
-& $pythonPath $previewMarkerVerifyScript `
-    --base-url $previewUrl `
-    --receipt $releaseReceiptPath
-$previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-if ($previewMarkerExitCode -ne 0) {
-    $previewReuseDetail = if ($reusedPreview) { " A stale preview already owns port $Port; stop it or choose another port." } else { "" }
-    throw "KSTOCK served preview does not match the current sealed build. exit_code=$previewMarkerExitCode$previewReuseDetail"
+if ($UseSealedDist.IsPresent) {
+    & $pythonPath $previewMarkerVerifyScript `
+        --base-url $previewUrl `
+        --receipt $releaseReceiptPath
+    $previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($previewMarkerExitCode -ne 0) {
+        throw "KSTOCK served preview does not match the sealed dist. exit_code=$previewMarkerExitCode"
+    }
 }
 
 $reviewUrl = "$previewUrl$Route"
@@ -242,9 +243,9 @@ if ($UseSealedDist.IsPresent) {
     }
 }
 $verifiedRoutes = if ($BrowserProfile -eq "full") {
-    @($Route, "/simulation", "/methodology?view=simulation", "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode", "/stocks/${fixtureCode}?view=chart")
+    @($Route, "/simulation", "/methodology?view=simulation", "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode")
 } elseif ($BrowserProfile -eq "ui-fast") {
-    @($Route, "/rs", "/anomaly", "/stocks/$fixtureCode", "/stocks/${fixtureCode}?view=chart")
+    @($Route, "/rs", "/anomaly", "/stocks/$fixtureCode")
 } else {
     @($Route)
 }

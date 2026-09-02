@@ -128,20 +128,13 @@ def _anomaly_fixture(
             "short_trade_ratio_5d": 6.0,
             "short_trade_ratio_20d": 5.0,
             "short_trade_qty": 300,
-            "short_trade_qty_5d": 1_400,
-            "short_trade_qty_20d": 5_800,
-            "short_trade_value_krw": 3_000_000,
-            "short_trade_value_ratio": 7.5,
-            "short_trade_value_40d_avg_krw": 2_000_000,
-            "short_trade_value_40d_multiple": 1.5,
-            "short_avg_price_krw": 10_000,
             "net_short_balance_ratio": None,
             "net_short_balance_change_5d_pct": None,
             "loan_component_status": "not_collected",
             "net_short_component_status": "not_collected",
             "loan_balance": None,
             "loan_change_5d_pct": None,
-            "risk_policy_version": "short-value-loan-composite-risk-v3",
+            "risk_policy_version": "short-loan-composite-risk-v2",
             "status": "short trading observed",
             "summary_line": "integrated short-sale risk score",
         }
@@ -153,12 +146,12 @@ def _anomaly_fixture(
             "collected_at": collected_at,
             "source_note": "Kiwoom REST previous-close snapshot",
             "source": "kiwoom_rest",
-            "source_api_ids": ["ka90012", "ka20068", "ka10014", "ka10015"],
+            "source_api_ids": ["ka90012", "ka20068", "ka10014"],
             "freshness_status": "fresh",
             "universe_count": universe_count,
             "collected_count": universe_count,
             "excluded_count": 0,
-            "calculation_version": "kiwoom-rest-anomaly-v3",
+            "calculation_version": "kiwoom-rest-anomaly-v2",
             "snapshot_id": hashlib.sha256(
                 f"{as_of_date}:{universe_fingerprint}:{collected_at}".encode("utf-8")
             ).hexdigest(),
@@ -172,7 +165,7 @@ def _anomaly_fixture(
                 "loan_change_5d_pct": 4.2,
                 "loan_repayment_qty": 50,
                 "price_change_5d_pct": 1.3,
-                "risk_policy_version": "short-value-loan-composite-risk-v3",
+                "risk_policy_version": "short-loan-composite-risk-v2",
                 "anomaly_risk_score": 50.0,
                 "anomaly_risk_coverage_ratio": 1.0,
                 "anomaly_risk_confidence": "high",
@@ -189,16 +182,9 @@ def _anomaly_fixture(
                 "short_trade_ratio": 7.5,
                 "short_trade_ratio_5d": 6.0,
                 "short_trade_ratio_20d": 5.0,
-                "short_trade_qty_5d": 1_400,
-                "short_trade_qty_20d": 5_800,
-                "short_trade_value_krw": 3_000_000,
-                "short_trade_value_ratio": 7.5,
-                "short_trade_value_40d_avg_krw": 2_000_000,
-                "short_trade_value_40d_multiple": 1.5,
-                "short_avg_price_krw": 10_000,
                 "volume_ratio": 1.4,
                 "price_change_5d_pct": -0.8,
-                "risk_policy_version": "short-value-loan-composite-risk-v3",
+                "risk_policy_version": "short-loan-composite-risk-v2",
                 "anomaly_risk_score": 50.0,
                 "anomaly_risk_coverage_ratio": 1.0,
                 "anomaly_risk_confidence": "high",
@@ -232,7 +218,7 @@ def _simulation_summary_fixture(
         "signal_price_cutoff": "close",
         "execution_price_basis": "next_session_open",
         "anomaly_history_mode": anomaly_history_mode,
-        "anomaly_scoring_version": "short-value-loan-composite-risk-v3",
+        "anomaly_scoring_version": "short-loan-composite-risk-v2",
         "anomaly_history_row_count": (
             12 if anomaly_history_mode == "derived_unverified_scored" else 0
         ),
@@ -540,7 +526,6 @@ def _write_static_fixture(
     scanner_as_of = (now - timedelta(hours=scanner_age_hours)).isoformat()
     longterm_as_of = (now - timedelta(days=longterm_age_days)).isoformat()
     codes = ("000001", "000002")
-    anomaly_payload = _anomaly_fixture(universe_count=len(codes))
     parameter_defaults = build_public_parameter_defaults()
     candidate_weight_policy = _candidate_weight_policy_fixture(
         scanner_as_of,
@@ -579,43 +564,6 @@ def _write_static_fixture(
         }
         for index, code in enumerate(codes, start=1)
     ]
-    risk_by_code = {
-        str(row["code"]): row
-        for row in anomaly_payload["risk_pressure"]
-    }
-    projected_fields = (
-        "anomaly_risk_score",
-        "anomaly_risk_coverage_ratio",
-        "anomaly_risk_confidence",
-        "short_trade_ratio",
-        "short_trade_ratio_5d",
-        "short_trade_ratio_20d",
-        "short_trade_qty",
-        "short_trade_qty_5d",
-        "short_trade_qty_20d",
-        "short_trade_value_krw",
-        "short_trade_value_ratio",
-        "short_trade_value_40d_avg_krw",
-        "short_trade_value_40d_multiple",
-        "short_avg_price_krw",
-        "net_short_balance_ratio",
-        "net_short_balance_change_5d_pct",
-        "loan_balance",
-        "loan_change_5d_pct",
-        "short_component_status",
-        "net_short_component_status",
-        "loan_component_status",
-    )
-    for row in rows:
-        risk = risk_by_code[str(row["code"])]
-        row.update({field: risk.get(field) for field in projected_fields})
-        row["net_short_as_of_date"] = None
-        row["short_overheat_component_status"] = "not_collected"
-        row["short_overheat_designated"] = None
-        row["short_overheat_restriction_start_date"] = None
-        row["short_overheat_restriction_end_date"] = None
-        row["anomaly_as_of_date"] = anomaly_payload["snapshot"]["as_of_date"]
-        row["anomaly_risk_scoring_version"] = risk["risk_policy_version"]
     rows.sort(key=lambda row: float(row["total_score"]), reverse=True)
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
@@ -681,7 +629,7 @@ def _write_static_fixture(
     )
     simulation_meta = simulation_summary["meta"]
     _write_json(data_root / "shortterm-simulation-summary.json", simulation_summary)
-    _write_json(data_root / "anomaly-summary.json", anomaly_payload)
+    _write_json(data_root / "anomaly-summary.json", _anomaly_fixture())
     _write_json(data_root / "candidate-weight-policy.json", candidate_weight_policy)
     _write_json(
         data_root / "parameter-defaults.json",
@@ -692,13 +640,12 @@ def _write_static_fixture(
         codes,
         anomaly_history_mode=anomaly_history_mode,
     )
-    simulation_base["schema_version"] = 6
     replay_public_path = f"data/simulation/shortterm-replay-{str(simulation_meta['base_id'])[:16]}.json"
     replay_path = data_root / replay_public_path.removeprefix("data/")
     _write_json(replay_path, simulation_base)
     replay_descriptor = {
         **_file_descriptor(replay_path, replay_public_path),
-        "schema_version": 6,
+        "schema_version": 5,
         "base_id": simulation_meta["base_id"],
         "membership_fingerprint": simulation_meta["membership_fingerprint"],
         "universe_count": len(codes),
@@ -2066,42 +2013,6 @@ def test_validator_accepts_complete_fresh_contract_and_normal_double_hyphen(tmp_
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_validator_blocks_missing_v3_anomaly_projection_field(tmp_path: Path) -> None:
-    data_root = tmp_path / "data"
-    _write_static_fixture(data_root)
-    scan_path = data_root / "scan-snapshot.json"
-    scan = json.loads(scan_path.read_text(encoding="utf-8"))
-    del scan["rows"][0]["short_trade_value_ratio"]
-    _write_json(scan_path, scan)
-    _refresh_manifest_hashes(data_root)
-
-    result = _run_validator(data_root)
-
-    assert result.returncode == 1
-    assert "missing v3 anomaly fields: short_trade_value_ratio" in result.stdout + result.stderr
-
-
-def test_validator_blocks_fabricated_short_overheat_projection(tmp_path: Path) -> None:
-    data_root = tmp_path / "data"
-    _write_static_fixture(data_root)
-    scan_path = data_root / "scan-snapshot.json"
-    detail_path = data_root / "stocks" / "000001.json"
-    scan = json.loads(scan_path.read_text(encoding="utf-8"))
-    detail = json.loads(detail_path.read_text(encoding="utf-8"))
-    scan["rows"][0]["short_overheat_component_status"] = "observed"
-    scan["rows"][0]["short_overheat_designated"] = True
-    detail["short_overheat_component_status"] = "observed"
-    detail["short_overheat_designated"] = True
-    _write_json(scan_path, scan)
-    _write_json(detail_path, detail)
-    _refresh_manifest_hashes(data_root)
-
-    result = _run_validator(data_root)
-
-    assert result.returncode == 1
-    assert "v3 anomaly projection mismatch: short_overheat_component_status" in result.stdout + result.stderr
-
-
 def test_validator_quarantines_one_bad_stock_when_coverage_floor_is_met(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
@@ -2615,56 +2526,6 @@ def test_simulation_quality_accepts_reused_tape_for_same_latest_session() -> Non
     )
 
 
-def test_simulation_quality_allows_legacy_version_only_when_anomaly_history_is_unscored() -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location(
-        "legacy_unscored_simulation_quality_test",
-        validator_path,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    codes = ("000001", "000002")
-    payload = _simulation_summary_fixture(
-        "2026-07-02T16:00:00+09:00",
-        codes,
-    )
-    payload["meta"]["anomaly_scoring_version"] = "short-loan-composite-risk-v2"
-
-    warnings = module._validate_simulation(
-        payload,
-        strict_freshness=True,
-        expected_universe_codes=set(codes),
-        expected_snapshot_scanned_at="2026-07-03T09:00:00+09:00",
-        expected_latest_session=date(2026, 7, 2),
-        expected_weights=_checked_in_score_weights(),
-    )
-
-    assert warnings == [
-        "public simulation retains a legacy anomaly version because historical anomaly scoring was not applied"
-    ]
-
-    payload["meta"].update(
-        {
-            "anomaly_history_mode": "derived_unverified_scored",
-            "anomaly_history_row_count": 1,
-        }
-    )
-    payload["methodology"]["anomaly_history_mode"] = "derived_unverified_scored"
-    with pytest.raises(
-        module.QualityError,
-        match="simulation.meta.anomaly_scoring_version is not the production version",
-    ):
-        module._validate_simulation(
-            payload,
-            strict_freshness=True,
-            expected_universe_codes=set(codes),
-            expected_snapshot_scanned_at="2026-07-03T09:00:00+09:00",
-            expected_latest_session=date(2026, 7, 2),
-            expected_weights=_checked_in_score_weights(),
-        )
-
-
 def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances() -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
@@ -2988,37 +2849,3 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         assert (target / "manifest.json").read_bytes() == installed_manifest
     finally:
         module._download = original_download
-
-
-def test_local_bundle_download_retries_transient_timeout(monkeypatch) -> None:
-    sync_path = ROOT / "scripts" / "sync_kstock_public_bundle.py"
-    spec = importlib.util.spec_from_file_location("local_public_bundle_download_retry_test", sync_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    attempts = 0
-
-    class Response:
-        status = 200
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def read(self) -> bytes:
-            return b"ok"
-
-    def flaky_urlopen(*_args, **_kwargs):
-        nonlocal attempts
-        attempts += 1
-        if attempts < 3:
-            raise TimeoutError("timed out")
-        return Response()
-
-    monkeypatch.setattr(module, "urlopen", flaky_urlopen)
-    monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
-
-    assert module._download("https://bundle.test", "data/manifest.json", 10) == b"ok"
-    assert attempts == 3

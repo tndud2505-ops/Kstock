@@ -421,7 +421,6 @@ export function SimulationPage() {
     parameterDefaults?.anomaly.max_penalty
       ?? parameterDefaults?.shortterm.score.anomaly_max_penalty
       ?? DEFAULT_ANOMALY_SIMULATION_SETTINGS.maxPenalty,
-    parameterDefaults?.anomaly.risk_scoring_version,
   );
   const deployedParameterSettings = useMemo(
     () => publicParameterSettingsFromDefaults(parameterDefaults),

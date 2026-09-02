@@ -92,10 +92,6 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     }
     shortterm["anomaly_parameters"]["short_ratio_risk_start_pct"] = 10
     shortterm["anomaly_parameters"]["short_ratio_risk_full_pct"] = 46
-    shortterm["anomaly_parameters"]["short_value_ratio_risk_start_pct"] = 10
-    shortterm["anomaly_parameters"]["short_value_ratio_risk_full_pct"] = 46
-    shortterm["anomaly_parameters"]["short_value_multiple_risk_start"] = 2
-    shortterm["anomaly_parameters"]["short_value_multiple_risk_full"] = 6.8
     shortterm["anomaly_parameters"]["loan_change_risk_start_pct"] = 10
     shortterm["anomaly_parameters"]["loan_change_risk_full_pct"] = 58
     longterm["profile_id"] = "test-longterm-runtime"
@@ -174,8 +170,6 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
         "short_today_weight": 60.0,
         "short_5d_weight": 30.0,
         "short_flow_weight": 90.0,
-        "short_value_ratio_weight": 15.0,
-        "short_value_spike_weight": 15.0,
         "risk_range_scale": 1.2,
     }
     assert set(exported["anomaly"]) == {
@@ -490,8 +484,6 @@ def test_exported_artifact_matches_safe_automatic_fallback_default(
         "short_today_weight": 50.0,
         "short_5d_weight": 30.0,
         "short_flow_weight": 85.0,
-        "short_value_ratio_weight": 15.0,
-        "short_value_spike_weight": 15.0,
         "risk_range_scale": 1.0,
     }
 
@@ -534,7 +526,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
         ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
     ).read_text(encoding="utf-8")
     rs_workspace = (
-        ROOT / "ui-shared" / "components" / "RsLeadLagWorkspace.tsx"
+        ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
     ).read_text(encoding="utf-8")
     app_layout = (
         ROOT / "public-web" / "src" / "app" / "AppLayout.tsx"
@@ -565,28 +557,22 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "validated_runtime_profile_automatically_applied" in public_parameter_types
     assert "gap_weight: number;" in public_parameter_types
     assert "similarity_weight: number;" in public_parameter_types
-    assert "fetchRsLeadLagManifest" in rs_page
-    assert "fetchRsLeadLagIndustry" in rs_page
-    assert "expectedIdentity={{ asOfDate: snapshotAsOfDate, universeFingerprint }}" in rs_page
-    assert "showSettings={false}" in rs_page
-    assert "loadStaticParameterDefaults" not in rs_page
-    assert "rsLeadLagSettingsFromWireDefaults" in rs_workspace
-    assert "readRsLeadLagSettings" in rs_workspace
-    assert "RS_LEAD_LAG_SETTINGS_EVENT" in rs_workspace
-    assert "WeightSettings" in rs_workspace
-    assert "리더 대비 20일 수익률 격차" not in rs_workspace
-    assert "일간수익률 상관" not in rs_workspace
+    assert "loadStaticParameterDefaults" in rs_page
+    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight" in rs_page
+    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
+    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.score_max" in rs_page
+    assert "defaultRsSettings={deployedRsDefaults}" in rs_page
+    assert "const canAdjustRsFormula = rsRawComponentCount > 0" in rs_workspace
+    assert "PublicInfoHint" in rs_workspace
+    assert "배포 기본값: 20일 수익률 격차" not in rs_workspace
+    assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner
     assert "?? snapshotMeta?.weights?.rs ?? 50" in scanner
     assert "loadStaticParameterDefaults" in app_layout
     assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
     assert "defaults={deployedParameterSettings}" in app_layout
-    assert "showLegacyRsFormula={false}" in app_layout
-    assert "rsLeadLagDefaults={deployedRsLeadLagSettings}" in app_layout
     assert "resetPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
     assert "readPublicParameterSettings(deployedDefaults, profileFingerprint)" in common_settings
-    assert "writeRsLeadLagSettings" in common_settings
-    assert "RS_LEAD_LAG_SETTINGS_EVENT" in common_settings
     assert "publicParameterSettingsFromDefaults" in common_settings_store
 
 
@@ -598,10 +584,8 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     group_titles = [
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
-        'title="구형 비교점수(호환용)"',
-        'title="선행·후행 점수"',
-        'title="구성 지표 비중"',
-        'title="KSTOCK 연구용 위험 감점"',
+        'title="RS 산식"',
+        'title="공매도·대차 감점"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
     assert positions == sorted(positions)
@@ -612,42 +596,13 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
 
     for token in (
         "PublicInfoHint",
-        "표준 상대강도(RS)가 아니며 선후행주 분석과도 별도입니다.",
-        '<ParameterGroup title="구성 지표 비중"',
-        "RS_LEAD_LAG_PRIMARY_WEIGHT_GROUP_KEYS",
-        "선행·후행 점수는 즉시 재계산됩니다.",
-        "가산 한도는 표 점수가 아니라 사용자 추천점수에만 적용됩니다.",
-        "저장점수·자동매매·주문은 바뀌지 않습니다.",
-        "미관측 값은 0으로 보지 않고 감점 범위를 줄입니다.",
-        "순보유잔고 비중·과열종목 지정은 현재 미수집",
+        "RS 원자료가 있으면 재계산하고",
+        "공매도·대차 관측값이 없으면 감점하지 않습니다.",
+        "실매매·주문에는 적용하지 않습니다.",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
         assert token in common_settings
     assert "PARAMETER_SCOPES" not in common_settings
-
-
-def test_public_recommendation_uses_lead_lag_score_and_keeps_legacy_rs_internal() -> None:
-    scanner = (
-        ROOT / "public-web" / "src" / "pages" / "public" / "ScannerPage.tsx"
-    ).read_text(encoding="utf-8")
-    local_scanner = (
-        ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "ScanPage.tsx"
-    ).read_text(encoding="utf-8")
-    layout = (ROOT / "public-web" / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-    score_helper = (ROOT / "ui-shared" / "lib" / "rsLeadLag.ts").read_text(encoding="utf-8")
-    user_score = (ROOT / "ui-shared" / "utils" / "userScore.ts").read_text(encoding="utf-8")
-
-    for source in (scanner, local_scanner):
-        assert "buildRsLeadLagDisplayScoreMap" in source
-        assert "leadLagScoreByCode" in source
-        assert '선후행주 점수' in source
-        for retired_copy in ("저장 RS", "기존 RS 기준", "RS 점수"):
-            assert retired_copy not in source
-    assert "primaryScore" in scanner
-    assert "showLegacyRsFormula={false}" in layout
-    assert "buildRsLeadLagDisplayScoreMap" in score_helper
-    assert "primaryScore" in user_score
-    assert "excludeVolumeConfirmation" in user_score
 
 
 def test_public_parameter_changes_reach_every_affected_screen_and_simulation_query() -> None:
@@ -739,10 +694,10 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "stockRecovery: 25" in longterm
     assert "liquidityStability: 15" in longterm
     assert "stockRecovery: 45" not in longterm
-    assert "KSTOCK 연구용 위험 감점" in anomaly
+    assert "공매도·대차 감점" in anomaly
     assert "수급 관찰점수" not in anomaly
-    assert "감점 적용" in anomaly
-    assert 'title="KSTOCK 연구용 위험 감점"' in common_settings
+    assert "적용 감점" in anomaly
+    assert 'title="공매도·대차 감점"' in common_settings
     assert 'label="최대 감점"' in common_settings
     assert 'label="오늘"' not in anomaly
     assert 'label="대차잔고"' not in anomaly

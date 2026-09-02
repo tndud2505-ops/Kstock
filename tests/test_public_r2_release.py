@@ -128,12 +128,11 @@ def _write_replay_fixture(
     codes: list[str] | None = None,
     encoding: str = "identity",
     anomaly_codes: list[str] | None = None,
-    schema_version: int = 5,
 ) -> tuple[Path, dict[str, object], dict[str, object]]:
     selected_codes = codes or ["000001", "000002", "000003", "000004", "000005"]
     base_id = "a" * 64
     payload: dict[str, object] = {
-        "schema_version": schema_version,
+        "schema_version": 5,
         "max_window": "1y",
         "base_id": base_id,
         "symbol_meta": [
@@ -181,7 +180,7 @@ def _write_replay_fixture(
         "bytes": len(stored),
         "sha256": _sha256_bytes(stored),
         "encoding": encoding,
-        "schema_version": schema_version,
+        "schema_version": 5,
         "base_id": base_id,
         "membership_fingerprint": payload["meta"]["membership_fingerprint"],  # type: ignore[index]
         "universe_count": len(selected_codes),
@@ -193,44 +192,6 @@ def _write_replay_fixture(
 
 
 class PublicR2ReleaseTest(unittest.TestCase):
-    def test_prepare_preserves_supported_replay_schema_and_rejects_next_unknown_schema(self) -> None:
-        for schema_version in (5, 6):
-            with self.subTest(schema_version=schema_version), tempfile.TemporaryDirectory() as temp_dir:
-                root = Path(temp_dir)
-                _, descriptor, _ = _write_replay_fixture(
-                    root,
-                    schema_version=schema_version,
-                )
-
-                prepared = public_r2_release.prepare_release(
-                    data_root=root,
-                    descriptor=descriptor,
-                    shard_symbol_count=2,
-                )
-                release_root = root / "r2"
-                receipt_path = public_r2_release.materialize_release(prepared, release_root)
-                verified = public_r2_release.verify_local_release(
-                    release_root=release_root,
-                    receipt_path=receipt_path,
-                )
-
-                self.assertEqual(prepared.receipt["base"]["schema_version"], schema_version)
-                self.assertEqual(verified["base"]["schema_version"], schema_version)
-                for item in prepared.objects:
-                    shard = json.loads(gzip.decompress(item.content))
-                    self.assertEqual(shard["source_schema_version"], schema_version)
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            _, descriptor, _ = _write_replay_fixture(root, schema_version=7)
-
-            with self.assertRaisesRegex(RuntimeError, "schema/window is unsupported"):
-                public_r2_release.prepare_release(
-                    data_root=root,
-                    descriptor=descriptor,
-                    shard_symbol_count=2,
-                )
-
     def test_activate_manifest_embeds_only_a_matching_verified_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

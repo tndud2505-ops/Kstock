@@ -61,17 +61,8 @@ export type PublicAnomalyScoreParameters = {
     short_flow: number;
     loan_balance: number;
   };
-  short_evidence_weights?: {
-    volume_ratio_flow: number;
-    trade_value_ratio: number;
-    trade_value_spike: number;
-  };
   short_ratio_risk_start_pct: number;
   short_ratio_risk_full_pct: number;
-  short_value_ratio_risk_start_pct?: number;
-  short_value_ratio_risk_full_pct?: number;
-  short_value_multiple_risk_start?: number;
-  short_value_multiple_risk_full?: number;
   loan_change_risk_start_pct: number;
   loan_change_risk_full_pct: number;
   loan_requires_short_confirmation: true;
@@ -267,8 +258,6 @@ export type PublicShorttermSimulationBase = {
       short_trade_ratio: number | null;
       short_trade_ratio_5d: number | null;
       short_trade_ratio_20d: number | null;
-      short_trade_value_ratio: number | null;
-      short_trade_value_40d_multiple: number | null;
       net_short_balance_ratio: number | null;
       net_short_balance_change_5d_pct: number | null;
       net_short_as_of_date: string | null;

@@ -14,37 +14,20 @@ def _read(relative: str) -> str:
 
 def test_common_settings_are_the_only_public_parameter_editor() -> None:
     common_settings = _read("ui-shared/components/PublicParameterSettings.tsx")
-    lead_lag_terms = _read("ui-shared/utils/rsLeadLagTerms.ts")
     anomaly_workspace = _read("ui-shared/components/PublicAnomalyWorkspace.tsx")
     control_shell = _read("ui-shared/components/PublicControlShell.tsx")
 
     for label in (
-        "당일 거래량 비중",
-        "5일 평균 거래량 비중",
-        "20일 평균 거래량 비중",
-        "공매도 거래량 흐름",
-        "공매도 거래대금 비중",
-        "거래대금 40일 대비",
-        "공매도 근거",
-        "대차잔고 변화",
+        "당일 공매도",
+        "최근 5거래일 공매도",
+        "최근 20거래일 공매도",
+        "공매도 반영",
+        "대차 반영",
         "최대 감점",
-        "감점 민감도",
+        "위험범위 배율",
     ):
         assert label in common_settings
     assert "riskRangeScale" in common_settings
-
-    for label in (
-        "구형 비교점수(호환용)",
-        "선행·후행 점수",
-        "구성 지표 비중",
-        "선행 가산 한도",
-        "후행 가산 한도",
-    ):
-        assert label in common_settings
-    for label in ("선행 점수", "후행 점수"):
-        assert label in lead_lag_terms
-    assert "RS_LEAD_LAG_SETTINGS_EVENT" in common_settings
-    assert "writeRsLeadLagSettings" in common_settings
     assert "anomalySettingsPanel" not in anomaly_workspace
     assert "settings={" not in anomaly_workspace
     assert "settings?: ReactNode" not in control_shell
@@ -57,18 +40,6 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
         assert "anomaly-score-settings" not in stylesheet
         assert "anomaly-formula-editor" not in stylesheet
         assert "anomaly-weight-controls" not in stylesheet
-
-
-def test_rs_route_selects_the_lead_lag_editor_without_mounting_a_duplicate() -> None:
-    layout = _read("public-web/src/app/AppLayout.tsx")
-    page = _read("public-web/src/pages/public/RsLeaderboardPage.tsx")
-    workspace = _read("ui-shared/components/RsLeadLagWorkspace.tsx")
-
-    assert "showLegacyRsFormula={false}" in layout
-    assert "rsLeadLagDefaults={deployedRsLeadLagSettings}" in layout
-    assert "showSettings={false}" in page
-    assert "showSettings = true" in workspace
-    assert "showSettings ? <WeightSettings" in workspace
 
 
 def test_public_pages_read_the_central_contract_without_mount_writes() -> None:
@@ -218,28 +189,14 @@ if (initial.rs.gapWeight !== 60 || initial.rs.similarityWeight !== 40 || initial
 }}
 const changed = commit({{
   rs: {{ gapWeight: 70, similarityWeight: 30 }},
-  anomaly: {{
-    ...initial.anomaly,
-    shortTodayWeight: 60,
-    shortFiveDayWeight: 25,
-    shortTwentyDayWeight: 15,
-    shortVolumeFlowWeight: 60,
-    shortValueRatioWeight: 20,
-    shortValueSpikeWeight: 20,
-  }},
+  anomaly: {{ ...initial.anomaly, shortTodayWeight: 60, shortFiveDayWeight: 25, shortTwentyDayWeight: 15 }},
 }}, defaults, "profile-new");
 if (events !== 1) throw new Error(`expected one change event, received ${{events}}`);
 const explicit = read(defaults, "profile-later");
 if (explicit.rs.gapWeight !== 70 || explicit.rs.similarityWeight !== 30 || explicit.rs.scoreMax !== 80) {{
   throw new Error("explicit RS override or deployed score_max was not preserved");
 }}
-if (
-  explicit.anomaly.shortTodayWeight !== 60
-  || explicit.anomaly.shortVolumeFlowWeight !== 60
-  || explicit.anomaly.shortValueRatioWeight !== 20
-  || explicit.anomaly.shortValueSpikeWeight !== 20
-  || !changed.customActive.anomaly
-) {{
+if (explicit.anomaly.shortTodayWeight !== 60 || !changed.customActive.anomaly) {{
   throw new Error("explicit anomaly override was not propagated");
 }}
 restore(initial, "profile-new");

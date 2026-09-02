@@ -29,11 +29,9 @@ account, order, Gateway, risk, autotrade, or AI Lab controls.
 - User-facing explanation pages for how to read the service
 - Cloudflare Pages static bundle and public API handoff
 
-The anomaly route is enabled only for a fresh, validated Kiwoom REST snapshot;
-current v3 uses `ka90012`, `ka20068`, `ka10014`, and `ka10015`. It shows lending
-and executed short-sale activity, neither of which is a remaining net short
-position. Reported net short balance and KRX short-sale-overheat designation
-remain uncollected and excluded.
+The anomaly route is enabled only for a fresh, validated Kiwoom REST snapshot
+from `ka90012`, `ka20068`, and `ka10014`. It shows lending and executed
+short-sale activity without claiming short-position balance or price direction.
 The news route remains disabled until it is complete enough for independent
 review.
 

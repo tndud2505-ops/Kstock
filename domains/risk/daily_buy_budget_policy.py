@@ -62,25 +62,11 @@ def _price(row: dict[str, Any], *keys: str) -> float:
 
 def _strategy_scope(row: dict[str, Any]) -> str:
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
-    explicit = str(
+    return str(
         row.get("strategy_scope")
         or metadata.get("strategy_scope")
         or ""
     ).strip().lower()
-    if explicit:
-        return explicit
-    reason = str(
-        row.get("reason") or metadata.get("reason") or ""
-    ).strip().lower()
-    engine_id = str(
-        row.get("engine_id") or metadata.get("engine_id") or ""
-    ).strip()
-    scenario_id = str(
-        row.get("scenario_id") or metadata.get("scenario_id") or ""
-    ).strip()
-    if reason == "rule_engine_buy" and not engine_id and not scenario_id:
-        return "shortterm"
-    return ""
 
 
 def _recent_business_session_dates(

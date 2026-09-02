@@ -74,8 +74,6 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn('[Alias("SkipBuild")]', harness)
         self.assertIn("UseSealedDist", harness)
         self.assertIn("kstock_sealed_dist_smoke_receipt.json", harness)
-        self.assertIn('"/stocks/${fixtureCode}?view=chart"', harness)
-        self.assertIn("stock_full_chart_metrics", browser)
 
     def test_dist_seal_detects_post_build_mutation(self) -> None:
         script = ROOT / "scripts" / "seal_public_pages_dist.py"
@@ -204,16 +202,6 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn('if ($DeploymentMode -eq "production") { "main" } else { $currentBranch }', deploy)
         self.assertIn("validation profile was promoted from ui-fast to full", deploy)
         self.assertIn("rebuild with full validation before deploy", deploy)
-        self.assertIn("industry_lead_lag_v1", deploy)
-        self.assertIn("rs_lead_lag_surface", deploy)
-        self.assertIn("industry_selection", deploy)
-        self.assertIn("separate_table_aria-pressed", deploy)
-        self.assertIn("follower_name_first", deploy)
-        self.assertIn("stock_chart_role_summary", deploy)
-        self.assertIn("settings_contract", deploy)
-        self.assertIn("legacy_copy_absent", deploy)
-        self.assertIn("mobile_overflow", deploy)
-        self.assertIn("Re-run the sealed-dist site harness", deploy)
         self.assertNotIn("& powershell -NoProfile -ExecutionPolicy Bypass -File $publicWebValidatorScript", deploy)
 
     def test_build_runs_exactly_one_quality_process(self) -> None:
@@ -475,11 +463,6 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         verify_at = harness.index("verify_sealed_public_preview.py")
         receipt_at = harness.index("kstock_sealed_dist_smoke_receipt.json")
         self.assertLess(verify_at, receipt_at)
-        self.assertIn("does not match the current sealed build", harness)
-        self.assertNotIn(
-            'if ($UseSealedDist.IsPresent) {\n    & $pythonPath $previewMarkerVerifyScript',
-            harness,
-        )
 
     def test_browser_smoke_waits_for_simulation_surface_not_optional_meta(self) -> None:
         browser_smoke = self._read("scripts/verify_kstock_public_site_browser.py")

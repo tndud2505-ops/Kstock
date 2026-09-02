@@ -14,12 +14,12 @@ def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _fixture(tmp_path: Path, schema_version: int = 5) -> tuple[Path, dict[str, object]]:
+def _fixture(tmp_path: Path) -> tuple[Path, dict[str, object]]:
     codes = ["000001", "000002", "000003"]
     sessions = [f"2026{month:02d}{day:02d}" for month in (1, 2) for day in range(1, 26)]
     membership = _sha256("\n".join(codes).encode("ascii"))
     payload = {
-        "schema_version": schema_version,
+        "schema_version": 5,
         "max_window": "1y",
         "base_id": "a" * 64,
         "symbol_meta": [
@@ -65,8 +65,6 @@ def _fixture(tmp_path: Path, schema_version: int = 5) -> tuple[Path, dict[str, o
                         "short_trade_ratio": 5,
                         "short_trade_ratio_5d": 5,
                         "short_trade_ratio_20d": 5,
-                        "short_trade_value_ratio": 2,
-                        "short_trade_value_40d_multiple": 1,
                         "loan_change_5d_pct": 0,
                     }
                     for session in sessions
@@ -94,7 +92,7 @@ def _fixture(tmp_path: Path, schema_version: int = 5) -> tuple[Path, dict[str, o
         "sha256": _sha256(stored),
         "encoding": "gzip",
         "uncompressed_bytes": len(raw),
-        "schema_version": schema_version,
+        "schema_version": 5,
         "base_id": "a" * 64,
         "membership_fingerprint": membership,
         "universe_count": len(codes),
@@ -122,12 +120,8 @@ def _rewrite_source(
     descriptor["uncompressed_bytes"] = len(raw)
 
 
-@pytest.mark.parametrize("schema_version", [5, 6])
-def test_session_release_uses_all_symbols_in_21_session_blocks(
-    tmp_path: Path,
-    schema_version: int,
-) -> None:
-    data_root, descriptor = _fixture(tmp_path, schema_version)
+def test_session_release_uses_all_symbols_in_21_session_blocks(tmp_path: Path) -> None:
+    data_root, descriptor = _fixture(tmp_path)
 
     prepared = public_r2_release.prepare_session_block_release(
         data_root=data_root,
@@ -155,12 +149,8 @@ def test_session_release_uses_all_symbols_in_21_session_blocks(
         )
 
 
-@pytest.mark.parametrize("schema_version", [5, 6])
-def test_session_release_materializes_and_verifies_exact_contract(
-    tmp_path: Path,
-    schema_version: int,
-) -> None:
-    data_root, descriptor = _fixture(tmp_path, schema_version)
+def test_session_release_materializes_and_verifies_exact_contract(tmp_path: Path) -> None:
+    data_root, descriptor = _fixture(tmp_path)
     prepared = public_r2_release.prepare_session_block_release(
         data_root=data_root,
         descriptor=descriptor,
@@ -173,16 +163,6 @@ def test_session_release_materializes_and_verifies_exact_contract(
         release_root=release_root,
         receipt_path=receipt_path,
     ) == prepared.receipt
-
-
-def test_session_release_rejects_unknown_future_schema(tmp_path: Path) -> None:
-    data_root, descriptor = _fixture(tmp_path, 7)
-
-    with pytest.raises(RuntimeError, match="schema/window is unsupported"):
-        public_r2_release.prepare_session_block_release(
-            data_root=data_root,
-            descriptor=descriptor,
-        )
 
 
 @pytest.mark.parametrize("mutation", ["duplicate", "out_of_order"])

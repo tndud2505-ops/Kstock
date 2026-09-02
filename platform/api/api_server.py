@@ -92,12 +92,6 @@ from domains.strategy_parameters.runtime_profile import (
     lane_profile,
     load_runtime_profile,
 )
-from domains.rs.rs_lead_lag_store import (
-    RSLeadLagPayloadError,
-    load_rs_lead_lag_payload,
-    rs_lead_lag_industry_detail,
-    rs_lead_lag_manifest,
-)
 from domains.universe.tradable_core import (
     TRADABLE_CORE_ID,
     load_tradable_core_reference_rows,
@@ -140,7 +134,6 @@ _LONGTERM_EVIDENCE_PATH = Path("config/longterm_research_evidence.json")
 _LONGTERM_ISSUE_QUEUE_PATH = Path("cache/longterm_issue_queue.json")
 _LONGTERM_SHARED_GROUPS_PATH = Path("cache/longterm_shared_groups.json")
 _LONGTERM_THEME_MAP_PATH = Path("cache/longterm_theme_map.json")
-_RS_LEAD_LAG_ANALYSIS_PATH = Path("cache/latest_rs_analysis.json")
 _LONGTERM_THEME_AUDIT_PATH = Path("output/longterm_theme_audit.json")
 _DAILY_CACHE_DIR = Path("cache/daily")
 _DAILY_LONGTERM_ENTRY_FIELDS = (
@@ -1043,18 +1036,9 @@ def _row_to_dict(row) -> dict:
         "short_trade_ratio": _safe(getattr(row, "short_trade_ratio", None)),
         "short_trade_ratio_5d": _safe(getattr(row, "short_trade_ratio_5d", None)),
         "short_trade_ratio_20d": _safe(getattr(row, "short_trade_ratio_20d", None)),
-        "short_trade_qty": getattr(row, "short_trade_qty", None),
-        "short_trade_qty_5d": getattr(row, "short_trade_qty_5d", None),
-        "short_trade_qty_20d": getattr(row, "short_trade_qty_20d", None),
-        "short_trade_value_krw": _safe(getattr(row, "short_trade_value_krw", None)),
-        "short_trade_value_ratio": _safe(getattr(row, "short_trade_value_ratio", None)),
-        "short_trade_value_40d_avg_krw": _safe(getattr(row, "short_trade_value_40d_avg_krw", None)),
-        "short_trade_value_40d_multiple": _safe(getattr(row, "short_trade_value_40d_multiple", None)),
-        "short_avg_price_krw": _safe(getattr(row, "short_avg_price_krw", None)),
         "net_short_balance_ratio": _safe(getattr(row, "net_short_balance_ratio", None)),
         "net_short_balance_change_5d_pct": _safe(getattr(row, "net_short_balance_change_5d_pct", None)),
         "net_short_as_of_date": getattr(row, "net_short_as_of_date", None),
-        "loan_balance": getattr(row, "loan_balance", None),
         "loan_change_5d_pct": _safe(getattr(row, "loan_change_5d_pct", None)),
         "short_component_status": getattr(row, "short_component_status", None),
         "net_short_component_status": getattr(row, "net_short_component_status", None),
@@ -1135,30 +1119,6 @@ class ApiError(Exception):
 
 def _err(status: int, error: str, message: str) -> ApiError:
     return ApiError(status, error, message)
-
-
-def _operator_rs_lead_lag_payload() -> dict[str, Any]:
-    try:
-        payload = load_rs_lead_lag_payload(_RS_LEAD_LAG_ANALYSIS_PATH)
-    except RSLeadLagPayloadError as exc:
-        raise _err(503, "INVALID_RS_LEAD_LAG_ANALYSIS", str(exc)) from exc
-
-    snapshot_meta = get_snapshot_meta(path=DEFAULT_SNAPSHOT_PATH)
-    if payload.get("universe_fingerprint") != snapshot_meta.get("universe_fingerprint"):
-        raise _err(
-            503,
-            "STALE_RS_LEAD_LAG_ANALYSIS",
-            "RS lead-lag universe differs from the active scan snapshot.",
-        )
-    source_scanned_at = str(payload.get("source_snapshot_scanned_at") or "").strip()
-    active_scanned_at = str(snapshot_meta.get("scanned_at") or "").strip()
-    if source_scanned_at and source_scanned_at != active_scanned_at:
-        raise _err(
-            503,
-            "STALE_RS_LEAD_LAG_ANALYSIS",
-            "RS lead-lag analysis date differs from the active scan snapshot.",
-        )
-    return payload
 
 
 @app.exception_handler(ApiError)
@@ -7398,18 +7358,9 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
         row.short_trade_ratio = anomaly_risk.get("short_trade_ratio")
         row.short_trade_ratio_5d = anomaly_risk.get("short_trade_ratio_5d")
         row.short_trade_ratio_20d = anomaly_risk.get("short_trade_ratio_20d")
-        row.short_trade_qty = anomaly_risk.get("short_trade_qty")
-        row.short_trade_qty_5d = anomaly_risk.get("short_trade_qty_5d")
-        row.short_trade_qty_20d = anomaly_risk.get("short_trade_qty_20d")
-        row.short_trade_value_krw = anomaly_risk.get("short_trade_value_krw")
-        row.short_trade_value_ratio = anomaly_risk.get("short_trade_value_ratio")
-        row.short_trade_value_40d_avg_krw = anomaly_risk.get("short_trade_value_40d_avg_krw")
-        row.short_trade_value_40d_multiple = anomaly_risk.get("short_trade_value_40d_multiple")
-        row.short_avg_price_krw = anomaly_risk.get("short_avg_price_krw")
         row.net_short_balance_ratio = anomaly_risk.get("net_short_balance_ratio")
         row.net_short_balance_change_5d_pct = anomaly_risk.get("net_short_balance_change_5d_pct")
         row.net_short_as_of_date = anomaly_risk.get("net_short_as_of_date")
-        row.loan_balance = anomaly_risk.get("loan_balance")
         row.loan_change_5d_pct = anomaly_risk.get("loan_change_5d_pct")
         row.short_component_status = anomaly_risk.get("short_component_status")
         row.net_short_component_status = anomaly_risk.get("net_short_component_status")
@@ -7612,21 +7563,6 @@ def get_scan_results(
     rows.sort(key=_sort_key, reverse=True)
     payload = [_main_row_to_dict(row, snapshot_lookup[row.code]) for row in rows if row.code in snapshot_lookup]
     return _ok(payload, total=len(payload))
-
-
-@app.get("/api/rs/analysis", summary="Get RS lead-lag analysis manifest")
-def get_rs_lead_lag_analysis():
-    return _ok(rs_lead_lag_manifest(_operator_rs_lead_lag_payload()))
-
-
-@app.get("/api/rs/analysis/{industry_key}", summary="Get RS lead-lag industry detail")
-def get_rs_lead_lag_industry(industry_key: str):
-    payload = _operator_rs_lead_lag_payload()
-    try:
-        detail = rs_lead_lag_industry_detail(payload, industry_key)
-    except KeyError as exc:
-        raise _err(404, "RS_LEAD_LAG_INDUSTRY_NOT_FOUND", "RS lead-lag industry was not found.") from exc
-    return _ok(detail)
 
 
 @app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")

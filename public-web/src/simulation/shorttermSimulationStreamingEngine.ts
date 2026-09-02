@@ -37,23 +37,13 @@ const DEFAULT_ANOMALY_RISK_WEIGHTS: PublicAnomalyRiskWeights = { max_penalty: 10
 const DEFAULT_ANOMALY_SCORE_PARAMETERS: PublicAnomalyScoreParameters = {
   short_window_weights: { short_today: 50, short_5d: 30, short_20d: 20 },
   composite_weights: { short_flow: 85, loan_balance: 15 },
-  short_evidence_weights: {
-    volume_ratio_flow: 70,
-    trade_value_ratio: 15,
-    trade_value_spike: 15,
-  },
   short_ratio_risk_start_pct: 10,
   short_ratio_risk_full_pct: 40,
-  short_value_ratio_risk_start_pct: 10,
-  short_value_ratio_risk_full_pct: 40,
-  short_value_multiple_risk_start: 2,
-  short_value_multiple_risk_full: 6,
   loan_change_risk_start_pct: 10,
   loan_change_risk_full_pct: 50,
   loan_requires_short_confirmation: true,
   net_short_balance_enabled: false,
 };
-const ANOMALY_VALUE_SCORING_VERSION = "short-value-loan-composite-risk-v3";
 const ACTIONABLE_SETUPS = new Set(["pullback", "breakout", "rebound"]);
 const DEFAULT_TOP_N = 5;
 const TOP_N_MIN = 1;
@@ -68,8 +58,6 @@ export type CanonicalSimulationAnomalyObservation = {
   short_trade_ratio: number | null;
   short_trade_ratio_5d: number | null;
   short_trade_ratio_20d: number | null;
-  short_trade_value_ratio: number | null;
-  short_trade_value_40d_multiple: number | null;
   loan_change_5d_pct: number | null;
   availability_status: string;
 };
@@ -351,17 +339,8 @@ function normalizedAnomalyProfile(query: PublicSimulationQuery) {
       short_flow: Math.max(0, raw.composite_weights?.short_flow ?? 85),
       loan_balance: Math.max(0, raw.composite_weights?.loan_balance ?? 15),
     }),
-    evidence: normalizeWeights({
-      volume_ratio_flow: Math.max(0, raw.short_evidence_weights?.volume_ratio_flow ?? 70),
-      trade_value_ratio: Math.max(0, raw.short_evidence_weights?.trade_value_ratio ?? 15),
-      trade_value_spike: Math.max(0, raw.short_evidence_weights?.trade_value_spike ?? 15),
-    }),
     shortStart: finiteOrNull(raw.short_ratio_risk_start_pct) ?? 10,
     shortFull: finiteOrNull(raw.short_ratio_risk_full_pct) ?? 40,
-    valueRatioStart: finiteOrNull(raw.short_value_ratio_risk_start_pct) ?? 10,
-    valueRatioFull: finiteOrNull(raw.short_value_ratio_risk_full_pct) ?? 40,
-    valueMultipleStart: finiteOrNull(raw.short_value_multiple_risk_start) ?? 2,
-    valueMultipleFull: finiteOrNull(raw.short_value_multiple_risk_full) ?? 6,
     loanStart: finiteOrNull(raw.loan_change_risk_start_pct) ?? 10,
     loanFull: finiteOrNull(raw.loan_change_risk_full_pct) ?? 50,
     maxPenalty: clampScore(
@@ -381,7 +360,6 @@ function linearRisk(value: unknown, start: number, full: number) {
 function anomalyPenalty(
   observation: CanonicalSimulationAnomalyObservation | null,
   query: PublicSimulationQuery,
-  anomalyScoringVersion: string,
 ) {
   if (!observation) return 0;
   const profile = normalizedAnomalyProfile(query);
@@ -397,30 +375,10 @@ function anomalyPenalty(
       0,
     ) / 100,
   ), 2);
-  const effectiveEvidence = anomalyScoringVersion === ANOMALY_VALUE_SCORING_VERSION
-    ? profile.evidence
-    : { volume_ratio_flow: 100, trade_value_ratio: 0, trade_value_spike: 0 };
-  const valueRatio = linearRisk(
-    observation.short_trade_value_ratio,
-    profile.valueRatioStart,
-    profile.valueRatioFull,
-  );
-  const valueSpike = linearRisk(
-    observation.short_trade_value_40d_multiple,
-    profile.valueMultipleStart,
-    profile.valueMultipleFull,
-  );
-  const shortActivity = roundHalfEven(clamp(
-    (
-      shortFlow * effectiveEvidence.volume_ratio_flow
-      + (valueRatio ?? 0) * effectiveEvidence.trade_value_ratio
-      + (valueSpike ?? 0) * effectiveEvidence.trade_value_spike
-    ) / 100,
-  ), 2);
   const rawLoan = linearRisk(observation.loan_change_5d_pct, profile.loanStart, profile.loanFull);
-  const confirmedLoan = rawLoan === null ? null : roundHalfEven(rawLoan * (shortActivity / 100), 2);
+  const confirmedLoan = rawLoan === null ? null : roundHalfEven(rawLoan * (shortFlow / 100), 2);
   const integrated = roundHalfEven(clamp(
-    (shortActivity * profile.composite.short_flow + (confirmedLoan ?? 0) * profile.composite.loan_balance) / 100,
+    (shortFlow * profile.composite.short_flow + (confirmedLoan ?? 0) * profile.composite.loan_balance) / 100,
   ), 2);
   return roundHalfEven(clamp(integrated / 100 * profile.maxPenalty, 0, profile.maxPenalty), 2);
 }
@@ -513,7 +471,6 @@ function selectCandidates(
   minScore: number,
   config: ScoreConfig,
   query: PublicSimulationQuery,
-  anomalyScoringVersion: string,
 ) {
   const candidates = new Map<string, Candidate>();
   for (const item of rowsToday) {
@@ -525,11 +482,7 @@ function selectCandidates(
       || row.trade_side !== "long"
       || !ACTIONABLE_SETUPS.has(row.trade_setup)
     ) continue;
-    const score = roundHalfEven(entryScore(row, config) - anomalyPenalty(
-      item.anomaly,
-      query,
-      anomalyScoringVersion,
-    ));
+    const score = roundHalfEven(entryScore(row, config) - anomalyPenalty(item.anomaly, query));
     if (score < minScore) continue;
     candidates.set(item.code, {
       code: item.code,
@@ -736,7 +689,7 @@ async function checkpoint(hooks: StreamingSimulationHooks) {
 
 function validatedMetadata(metadata: CanonicalSimulationStreamMetadata) {
   if (
-    !new Set([5, 6]).has(metadata.schema_version)
+    metadata.schema_version !== 5
     || metadata.max_window !== "1y"
     || !/^[0-9a-f]{64}$/.test(metadata.base_id)
     || !Array.isArray(metadata.symbol_meta)
@@ -878,7 +831,6 @@ export async function summarizeShorttermSimulationStream(
         minScore,
         scoreConfig,
         query,
-        String(metadata.meta.anomaly_scoring_version || "").trim(),
       );
       advanceModel(lifecycle, session, dateIndex, rowsToday, selected);
       advanceModel(planGuard, session, dateIndex, rowsToday, selected);
@@ -925,13 +877,8 @@ export async function summarizeShorttermSimulationStream(
   const anomalyScoreParameters: PublicAnomalyScoreParameters = {
     short_window_weights: anomalyProfile.windows,
     composite_weights: anomalyProfile.composite,
-    short_evidence_weights: anomalyProfile.evidence,
     short_ratio_risk_start_pct: anomalyProfile.shortStart,
     short_ratio_risk_full_pct: anomalyProfile.shortFull,
-    short_value_ratio_risk_start_pct: anomalyProfile.valueRatioStart,
-    short_value_ratio_risk_full_pct: anomalyProfile.valueRatioFull,
-    short_value_multiple_risk_start: anomalyProfile.valueMultipleStart,
-    short_value_multiple_risk_full: anomalyProfile.valueMultipleFull,
     loan_change_risk_start_pct: anomalyProfile.loanStart,
     loan_change_risk_full_pct: anomalyProfile.loanFull,
     loan_requires_short_confirmation: true,

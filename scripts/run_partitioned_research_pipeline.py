@@ -91,70 +91,6 @@ def _sha256(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _partitioned_research_attempt_id() -> str:
-    configured = str(
-        os.environ.get("KSTOCK_PARTITIONED_RESEARCH_ATTEMPT_ID") or ""
-    ).strip()
-    if configured:
-        if re.fullmatch(r"[0-9a-f]{64}", configured) is None:
-            raise ValueError("partitioned research attempt id is invalid")
-        return configured
-    return _sha256(
-        {
-            "pid": os.getpid(),
-            "time_ns": time.time_ns(),
-        }
-    )
-
-
-def _partitioned_research_failure_fields(exc: Exception) -> dict[str, str]:
-    message = str(exc)
-    classifications = (
-        (
-            "partitioned research live tape evidence mismatch",
-            "live_tape_evidence_mismatch",
-            "The sealed live feature tape does not match this research run.",
-        ),
-        (
-            "partitioned research requires a sealed live tape",
-            "sealed_live_tape_required",
-            "A sealed live feature tape is required.",
-        ),
-        (
-            "partitioned research scan snapshot is stale or from the future",
-            "scan_snapshot_not_fresh",
-            "The research scan snapshot is not fresh.",
-        ),
-        (
-            "partitioned research live tape pointer path is unsafe",
-            "unsafe_live_tape_pointer",
-            "The sealed live feature tape pointer is unsafe.",
-        ),
-        (
-            "partitioned research live tape root is unsafe",
-            "unsafe_live_tape_root",
-            "The sealed live feature tape root is unsafe.",
-        ),
-        (
-            "partitioned research run lock exists",
-            "research_lock_exists",
-            "Another partitioned research run owns the research lock.",
-        ),
-    )
-    error_code = "unclassified_research_failure"
-    error_summary = "Partitioned research failed without a classified reason."
-    for marker, classified_code, classified_summary in classifications:
-        if marker in message:
-            error_code = classified_code
-            error_summary = classified_summary
-            break
-    return {
-        "error_type": type(exc).__name__[:100],
-        "error_code": error_code,
-        "error_summary": error_summary,
-    }
-
-
 def _load_json(path: Path) -> Any:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -360,7 +296,6 @@ def run_partitioned_research(
     research.mkdir(parents=True, exist_ok=True)
     _assert_no_link_chain(research_lexical)
     current = now.astimezone(KST)
-    attempt_id = _partitioned_research_attempt_id()
     session = str(selection_session or resolve_selection_session(scan_path, now=current))
     try:
         parsed_session = datetime.strptime(session, "%Y%m%d")
@@ -464,7 +399,6 @@ def run_partitioned_research(
         receipt: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "status": "complete",
-            "attempt_id": attempt_id,
             "generated_at": current.isoformat(timespec="seconds"),
             "selection_session": session,
             "official_source_as_of": as_of,
@@ -501,10 +435,10 @@ def run_partitioned_research(
         failure = {
             "schema_version": SCHEMA_VERSION,
             "status": "failed",
-            "attempt_id": attempt_id,
             "generated_at": current.isoformat(timespec="seconds"),
             "selection_session": session,
-            **_partitioned_research_failure_fields(exc),
+            "error_type": type(exc).__name__,
+            "error": str(exc)[:500],
             "research_only": True,
             "live_apply_allowed": False,
             "orders_authorized": False,

@@ -434,10 +434,6 @@ def _shortterm_input_coverage(
             "short_trade_ratio_20d",
             "loan_change_5d_pct",
         ),
-        "anomaly_value_evidence": (
-            "short_trade_value_ratio",
-            "short_trade_value_40d_multiple",
-        ),
         "wait_distance": ("wait_distance_pct",),
     }
     return {

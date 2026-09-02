@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
 import sys
 import unittest
 import warnings
@@ -809,7 +808,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         )
 
         first_rows = {item["code"]: item["rows"][0] for item in base["replays"]}
-        self.assertEqual(base["schema_version"], 6)
+        self.assertEqual(base["schema_version"], 5)
         self.assertEqual(first_rows["SIM001"]["rs_gap"], 80.0)
         self.assertEqual(first_rows["SIM002"]["similarity"], 0.9)
         self.assertEqual(baseline["trade_rows"][0]["code"], "SIM001")
@@ -960,7 +959,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(base["schema_version"], 6)
+        self.assertEqual(base["schema_version"], 5)
         self.assertEqual(base["meta"]["anomaly_history_mode"], "derived_unverified_scored")
         self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
         self.assertEqual(
@@ -975,86 +974,6 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(
             custom_summary["filters"]["anomaly_score_parameters"]["short_ratio_risk_full_pct"],
             32.0,
-        )
-
-    def test_v3_short_value_history_survives_base_and_changes_replay_penalty(self) -> None:
-        replay = ReplayResult(
-            code="SIM001",
-            name="Value Evidence Candidate",
-            rows=[
-                _row(
-                    "20250101",
-                    100.0,
-                    signal_state="BULLISH_CANDIDATE",
-                    setup="breakout",
-                    total_score=60.0,
-                    group_key="semiconductor",
-                    rs_score=60.0,
-                    pattern_score=60.0,
-                    quality_score=60.0,
-                ),
-                _row(
-                    "20250102",
-                    101.0,
-                    signal_state="NEUTRAL",
-                    setup="none",
-                    total_score=30.0,
-                    group_key="semiconductor",
-                ),
-            ],
-        )
-        anomaly_history = {
-            "SIM001": [
-                {
-                    "date": "2025-01-01",
-                    "short_trade_ratio": 0.0,
-                    "short_trade_ratio_5d": 0.0,
-                    "short_trade_ratio_20d": 0.0,
-                    "short_trade_value_ratio": 40.0,
-                    "short_trade_value_40d_multiple": 6.0,
-                    "loan_change_5d_pct": None,
-                    "availability_status": "derived_unverified",
-                }
-            ]
-        }
-
-        with patch("domains.recommendation.simulation_service.replay_dataframe", return_value=replay):
-            base = build_shortterm_simulation_base(
-                snapshot_rows=[
-                    {
-                        "code": "SIM001",
-                        "name": "Value Evidence Candidate",
-                        "group_key": "semiconductor",
-                    }
-                ],
-                load_daily_df=lambda code: _df(),
-                max_window="3m",
-                anomaly_history_by_code=anomaly_history,
-                anomaly_scoring_version="short-value-loan-composite-risk-v3",
-            )
-
-        history_row = base["anomaly_history"][0]["rows"][0]
-        self.assertEqual(history_row["short_trade_value_ratio"], 40.0)
-        self.assertEqual(history_row["short_trade_value_40d_multiple"], 6.0)
-        v3_summary = summarize_shortterm_simulation_base(
-            base,
-            window="3m",
-            top_n=1,
-            min_total_score=0.0,
-        )
-        legacy_base = deepcopy(base)
-        legacy_base["meta"]["anomaly_scoring_version"] = "short-loan-composite-risk-v2"
-        legacy_summary = summarize_shortterm_simulation_base(
-            legacy_base,
-            window="3m",
-            top_n=1,
-            min_total_score=0.0,
-        )
-
-        self.assertTrue(v3_summary["trade_rows"])
-        self.assertLess(
-            v3_summary["trade_rows"][0]["entry_score"],
-            legacy_summary["trade_rows"][0]["entry_score"],
         )
 
 

@@ -1,43 +1,7 @@
 import { createPublicStocksApi } from "@shared/api/publicStocksApi";
-import type { PublicStockDisclosurePayload } from "@shared/types/publicStocks";
 import { apiRequest } from "./client";
 
 const publicStocksApi = createPublicStocksApi(apiRequest);
 
 export const fetchStockDetail = publicStocksApi.fetchStockDetail;
 export const fetchStockChart = publicStocksApi.fetchStockChart;
-
-function normalizedCode(value: string) {
-  return String(value || "").trim().toUpperCase().replace(/^A/, "");
-}
-
-function validDisclosurePayload(value: unknown, code: string): value is PublicStockDisclosurePayload {
-  if (!value || typeof value !== "object") return false;
-  const payload = value as Partial<PublicStockDisclosurePayload>;
-  return normalizedCode(payload.code || "") === normalizedCode(code) && Array.isArray(payload.disclosures);
-}
-
-async function fetchStaticDisclosures(code: string) {
-  try {
-    const response = await fetch(`/data/disclosures/${encodeURIComponent(normalizedCode(code))}.json`, {
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) return null;
-    const text = (await response.text()).replace(/^\uFEFF/, "");
-    const payload = JSON.parse(text) as unknown;
-    return validDisclosurePayload(payload, code) ? payload : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchStockDisclosures(code: string): Promise<PublicStockDisclosurePayload | null> {
-  const staticPayload = await fetchStaticDisclosures(code);
-  if (staticPayload) return staticPayload;
-  try {
-    const payload = await apiRequest<PublicStockDisclosurePayload>(`/api/stocks/${encodeURIComponent(code)}/disclosures`);
-    return validDisclosurePayload(payload, code) ? payload : null;
-  } catch {
-    return null;
-  }
-}

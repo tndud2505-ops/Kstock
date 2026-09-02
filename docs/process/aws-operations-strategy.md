@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-31
+Last updated: 2026-08-13
 
 ## Purpose
 
@@ -9,14 +9,6 @@ rollback policy. Trading meaning and strategy clocks belong in
 `docs/strategy_memory/trading-operations-strategy.md`.
 
 ## Runtime Ownership
-
-The active production runtime host is the Ubuntu Lightsail instance at
-`13.125.31.116`. The former host at `3.38.107.221` is retained only as
-recoverable evidence: its KSTOCK timer and pipeline are disabled/inactive and
-Docker, its socket, and containerd are masked/inactive. Do not re-enable the
-former host without first engaging all BUY brakes on the active host and
-performing a reviewed rollback cutover; two runtime owners must never be live
-at the same time.
 
 | Owner | Responsibility | Must not do |
 |---|---|---|
@@ -176,11 +168,8 @@ refreshes use their own cooldown and do not consume the engine-start retry.
   static scan, cache scan, anomaly public/private snapshots, and the execution
   allowlist must have exact code membership and fingerprint parity; no fixed
   count is a deployment contract.
-- Current anomaly publication is a paired public/private contract. v3 carries
-  the `ka10014` short trade fields plus the `ka10015` total-value denominator;
-  v1/v2 remain readable compatibility artifacts with legacy short-ratio/lending
-  meaning.
-  A partial public/private write is not usable and keeps automatic BUY blocked.
+- Anomaly v2 publication is a paired contract. A partial public/private write
+  is not usable and keeps automatic BUY blocked.
 - Kiwoom `ka90012` lending data can publish one completed KRX session behind
   the daily/scan close. The `post_close` public pipeline may publish that exact
   paired snapshot only when the lag is at most one KRX session and the receipt
@@ -711,13 +700,10 @@ an operational trial, not a claim that the learned profile is profitable.
   ordinary shadow CLI still leaves that OOS unopened.
 - Monday/first session 08:20 KST: a fresh valid canary report is preferred over
   the shadow-only outer report. The runtime profile is bounded to four total
-  positions, one daily research anchor, and one new BUY per cycle. The
-  operational daily market overlay
-  maps weak/neutral/strong markets to zero/two/four short-term BUY
-  opportunities per day, with checked-in strong threshold 80, but never raises
-  the per-cycle limit above one. The existing one-step daily relaxation guard
-  starts a newly strong session at three and permits four on the next
-  compatible strong session. The same weekly harness evaluates the exact
+  positions with a base limit of one new BUY per day/cycle. The existing daily
+  market overlay maps weak/neutral/strong markets to zero/one/two effective
+  short-term BUYs per day, with checked-in strong threshold 80, but never raises
+  the per-cycle limit above one. The same weekly harness evaluates the exact
   27-case activity grid (strong threshold 70/80/90, score 53/55/57, risk/reward
   1.5/1.8/2.0) after the existing outer-weight grid. The historical activity
   replay uses sealed gap20 breadth as a market-strength proxy and does not claim

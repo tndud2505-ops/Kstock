@@ -1,12 +1,11 @@
 # Strategy Review Index
 
-Generated at: 2026-08-31T00:00:00+09:00
+Generated at: 2026-08-10T12:20:00+09:00
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
 
 | date | real trade | engine started | deployed ratio | PnL | core cause | confirmed bug | unverified hypothesis | next-live gate | evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-08-31 | no | no change | public overlay only | replay relative-only | industry lead-lag meaning and role bonus | legacy RS browser contract could reactivate old UI | daily PIT relationship stability | require 2/3 fold improvement, total net return at least baseline, and MDD within 5%p before any promotion | docs/strategy_reviews/2026-08-31-rs-lead-lag-review.md |
 | 2026-08-11 | no deployment order | no | pending | relative-only | asymmetric 5-point grid and baseline-losing v1 canary | quality capped at 30; v1 ignored baseline comparison | fresh v2 946 winner | deploy behind brakes, run exact v2 canary, apply only a strict relative winner | docs/strategy_reviews/2026-08-11-relative-winner-grid-review.md |
 | 2026-08-10 | capacity only | no live change | n/a | synthetic only | partitioned 1,985/2,000 research capacity | global reducer and browser path remained bounded | PIT membership and physical Android safety | keep production 946 until remaining gates pass | docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md |
 | 2026-08-10 | no broker submission | yes | 0% new BUY | realized 0 | old filled test order remained unresolved in the durable authorizer journal | exact terminal broker row was ignored; active engine was hidden while public pipeline ran | next actionable signal submits once | deploy equal fallback, then verify exact broker submission/fill journal | docs/strategy_reviews/2026-08-10-live-order-journal-and-fallback-review.md |

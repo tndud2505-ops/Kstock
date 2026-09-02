@@ -351,13 +351,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             "        minimum_scan_rows = expected_scan_count\n"
         )
         self.assertIn(expected, resume_block)
-        self.assertIn(
-            "        and not resume_after_collection\n",
-            source.split("    active_codes: list[str] = []\n", 1)[1].split(
-                "    if args.reuse_current_cache:\n",
-                1,
-            )[0],
-        )
 
     def test_collection_resume_uses_bounded_age_across_kst_midnight(self) -> None:
         previous = pipeline._validate_collection_resume_started_at(
@@ -397,10 +390,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         self.assertEqual(
             pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME,
             "linux_morning_pipeline.lock",
-        )
-        self.assertEqual(
-            pipeline.PARTIAL_TAPE_REUSE_EVENTS,
-            frozenset({"morning", "post_close"}),
         )
 
     def test_post_close_can_reuse_only_a_recent_exact_public_simulation_tape(self) -> None:

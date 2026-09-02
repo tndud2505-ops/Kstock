@@ -6,7 +6,6 @@ import hashlib
 import json
 import shutil
 import subprocess
-from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -19,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_WEB = ROOT / "public-web"
 
 
-def _base_fixture(schema_version: int = 5) -> dict[str, object]:
+def _base_fixture() -> dict[str, object]:
     codes = ("000001", "000002")
     membership_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
     symbol_meta = [
@@ -64,8 +63,6 @@ def _base_fixture(schema_version: int = 5) -> dict[str, object]:
                     "short_trade_ratio": 38.0 if code_index == 0 else 5.0,
                     "short_trade_ratio_5d": 35.0 if code_index == 0 else 5.0,
                     "short_trade_ratio_20d": 30.0 if code_index == 0 else 5.0,
-                    "short_trade_value_ratio": 80.0 if code_index == 0 else 0.0,
-                    "short_trade_value_40d_multiple": 10.0 if code_index == 0 else 1.0,
                     "loan_change_5d_pct": 40.0 if code_index == 0 else 0.0,
                     "availability_status": "derived_unverified",
                 }
@@ -73,7 +70,7 @@ def _base_fixture(schema_version: int = 5) -> dict[str, object]:
         replays.append({"code": code, "name": symbol_meta[code_index]["name"], "rows": rows})
         anomaly_history.append({"code": code, "rows": anomaly_rows})
     return {
-        "schema_version": schema_version,
+        "schema_version": 5,
         "base_id": "a" * 64,
         "max_window": "1y",
         "symbol_meta": symbol_meta,
@@ -152,24 +149,8 @@ def _browser_summary(tmp_path: Path, base: dict[str, object], query: dict[str, o
     return _browser_summaries(tmp_path, base, [query])[0]
 
 
-def _assert_browser_python_core_equal(
-    browser: dict[str, object],
-    python: dict[str, object],
-) -> None:
-    browser_filters = browser["filters"]
-    python_filters = python["filters"]
-    assert isinstance(browser_filters, dict)
-    assert isinstance(python_filters, dict)
-    assert {
-        key: browser_filters[key]
-        for key in python_filters
-    } == python_filters
-    for field in ("coverage", "models", "trade_rows", "methodology"):
-        assert browser[field] == python[field]
-
-
-def _r2_worker_fixture(tmp_path: Path, schema_version: int = 5) -> dict[str, object]:
-    base = _base_fixture(schema_version)
+def _r2_worker_fixture(tmp_path: Path) -> dict[str, object]:
+    base = _base_fixture()
     data_root = tmp_path / "data"
     replay_relative = "simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
     replay_path = data_root / replay_relative
@@ -181,7 +162,7 @@ def _r2_worker_fixture(tmp_path: Path, schema_version: int = 5) -> dict[str, obj
         "path": f"data/{replay_relative}",
         "bytes": len(compressed),
         "sha256": hashlib.sha256(compressed).hexdigest(),
-        "schema_version": schema_version,
+        "schema_version": 5,
         "base_id": base["base_id"],
         "membership_fingerprint": base["meta"]["membership_fingerprint"],  # type: ignore[index]
         "universe_count": 2,
@@ -210,11 +191,8 @@ def _r2_worker_fixture(tmp_path: Path, schema_version: int = 5) -> dict[str, obj
     }
 
 
-def _r2_session_worker_fixture(
-    tmp_path: Path,
-    schema_version: int = 5,
-) -> dict[str, object]:
-    base = _base_fixture(schema_version)
+def _r2_session_worker_fixture(tmp_path: Path) -> dict[str, object]:
+    base = _base_fixture()
     data_root = tmp_path / "data"
     replay_relative = "simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
     replay_path = data_root / replay_relative
@@ -226,7 +204,7 @@ def _r2_session_worker_fixture(
         "path": f"data/{replay_relative}",
         "bytes": len(compressed),
         "sha256": hashlib.sha256(compressed).hexdigest(),
-        "schema_version": schema_version,
+        "schema_version": 5,
         "base_id": base["base_id"],
         "membership_fingerprint": base["meta"]["membership_fingerprint"],  # type: ignore[index]
         "universe_count": 2,
@@ -253,10 +231,10 @@ def _r2_session_worker_fixture(
     }
 
 
-def _browser_r2_worker_runs(tmp_path: Path, schema_version: int = 5) -> dict[str, object]:
+def _browser_r2_worker_runs(tmp_path: Path) -> dict[str, object]:
     if not shutil.which("node"):
         pytest.skip("node is unavailable")
-    fixture = _r2_worker_fixture(tmp_path, schema_version)
+    fixture = _r2_worker_fixture(tmp_path)
     output = tmp_path / "compiled-r2"
     subprocess.run(
         [
@@ -300,7 +278,6 @@ globalThis.fetch = async (rawUrl) => {
     const manifest = structuredClone(input.manifest);
     if (mode === 'invalid-descriptor') manifest.simulation_replay.r2.release_id = '0'.repeat(64);
     if (mode === 'mutated-meta') manifest.simulation_replay.r2.base.meta.simulation_logic_version = 'tampered';
-    if (mode === 'unsupported-schema') manifest.simulation_replay.schema_version = 7;
     return new Response(JSON.stringify(manifest), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (url === input.pages_path) {
@@ -334,7 +311,6 @@ async function run(nextMode) {
   const base = source ? await replayWorker.decodeReplaySource(source) : null;
   return {
     delivery: source?.delivery ?? null,
-    schema: base?.schema_version ?? null,
     codes: base?.symbol_meta?.map((row) => row.code) ?? [],
     r2Fetches,
     pagesFetches,
@@ -342,39 +318,11 @@ async function run(nextMode) {
   };
 }
 
-async function workerRejectsSchema7() {
-  const payload = structuredClone(input.base);
-  payload.schema_version = 7;
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  try {
-    await replayWorker.decodeReplaySource({
-      delivery: 'pages-single-v1',
-      schema_version: 7,
-      base_id: payload.base_id,
-      membership_fingerprint: payload.meta.membership_fingerprint,
-      universe_count: payload.meta.universe_count,
-      replay_count: payload.replays.length,
-      snapshot_scanned_at: payload.meta.snapshot_scanned_at,
-      encoding: 'identity',
-      artifact_encoding: 'identity',
-      transport_decoded: false,
-      bytes: bytes.buffer,
-      compressed_bytes: bytes.byteLength,
-      uncompressed_bytes: bytes.byteLength,
-    });
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 process.stdout.write(JSON.stringify({
   valid: await run('valid'),
   corruptR2: await run('corrupt-r2'),
   invalidDescriptor: await run('invalid-descriptor'),
   mutatedMeta: await run('mutated-meta'),
-  unsupportedSchema: await run('unsupported-schema'),
-  workerRejectsSchema7: await workerRejectsSchema7(),
 }));
 """
     completed = subprocess.run(
@@ -399,13 +347,10 @@ process.stdout.write(JSON.stringify({
     return json.loads(completed.stdout)
 
 
-def _browser_r2_session_worker_runs(
-    tmp_path: Path,
-    schema_version: int,
-) -> dict[str, object]:
+def _browser_r2_session_worker_runs(tmp_path: Path) -> dict[str, object]:
     if not shutil.which("node"):
         pytest.skip("node is unavailable")
-    fixture = _r2_session_worker_fixture(tmp_path, schema_version)
+    fixture = _r2_session_worker_fixture(tmp_path)
     output = tmp_path / "compiled-r2-session"
     subprocess.run(
         [
@@ -435,9 +380,6 @@ def _browser_r2_session_worker_runs(
     script = r"""
 import fs from 'node:fs';
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-if (input.mode === 'unsupported') {
-  input.manifest.simulation_replay.schema_version = 7;
-}
 const staticReplay = await import(process.argv[1]);
 const replayWorker = await import(process.argv[2]);
 let r2Fetches = 0;
@@ -475,7 +417,6 @@ const rowCount = (base) => base?.replays?.reduce((sum, replay) => sum + replay.r
 
 process.stdout.write(JSON.stringify({
   delivery: source?.delivery ?? null,
-  schema: full?.schema_version ?? null,
   oneMonthRows: rowCount(oneMonth),
   fullRows: rowCount(full),
   afterOneMonthFetches,
@@ -484,7 +425,7 @@ process.stdout.write(JSON.stringify({
 }));
 """
     observed: dict[str, object] = {}
-    for mode in ("valid", "corrupt", "unsupported"):
+    for mode in ("valid", "corrupt"):
         completed = subprocess.run(
             [
                 "node",
@@ -653,107 +594,9 @@ def test_browser_worker_matches_canonical_python_simulation(tmp_path: Path) -> N
         anomaly_risk_weights=query["anomaly_risk_weights"],
     )
     observed = _browser_summary(tmp_path, base, query)
-    _assert_browser_python_core_equal(observed, expected)
-    assert observed["filters"]["symbol_codes"] == []
-    assert {
-        option["key"] for option in observed["filters"]["symbol_options"]
-    } == {"000001", "000002"}
-    assert observed["coverage"]["excluded_symbols"] == 0
-
-
-def test_browser_v3_keeps_missing_value_evidence_weight_unallocated(
-    tmp_path: Path,
-) -> None:
-    base = _base_fixture()
-    base["meta"]["anomaly_scoring_version"] = (  # type: ignore[index]
-        "short-value-loan-composite-risk-v3"
-    )
-    for row in base["replays"][0]["rows"]:  # type: ignore[index]
-        row["pattern_score"] = 100.0
-    for row in base["anomaly_history"][0]["rows"]:  # type: ignore[index]
-        row["short_trade_value_ratio"] = None
-        row["short_trade_value_40d_multiple"] = None
-    query = {
-        "window": "1m",
-        "top_n": 2,
-        "min_total_score": 50.0,
-        "score_preset": "custom",
-        "score_weights": {"rs": 0.0, "chart": 100.0, "quality": 0.0},
-        "anomaly_risk_weights": {"max_penalty": 10.0},
-        "anomaly_score_parameters": {
-            "short_window_weights": {
-                "short_today": 50.0,
-                "short_5d": 30.0,
-                "short_20d": 20.0,
-            },
-            "composite_weights": {"short_flow": 85.0, "loan_balance": 15.0},
-            "short_evidence_weights": {
-                "volume_ratio_flow": 70.0,
-                "trade_value_ratio": 15.0,
-                "trade_value_spike": 15.0,
-            },
-            "short_ratio_risk_start_pct": 10.0,
-            "short_ratio_risk_full_pct": 40.0,
-            "short_value_ratio_risk_start_pct": 10.0,
-            "short_value_ratio_risk_full_pct": 40.0,
-            "short_value_multiple_risk_start": 2.0,
-            "short_value_multiple_risk_full": 6.0,
-            "loan_change_risk_start_pct": 10.0,
-            "loan_change_risk_full_pct": 50.0,
-            "loan_requires_short_confirmation": True,
-            "net_short_balance_enabled": False,
-        },
-    }
-    expected = summarize_shortterm_simulation_base(
-        base,
-        window="1m",
-        top_n=2,
-        min_total_score=50.0,
-        score_preset="custom",
-        score_weights=query["score_weights"],
-        anomaly_risk_weights=query["anomaly_risk_weights"],
-        anomaly_score_parameters=query["anomaly_score_parameters"],
-    )
-    legacy = deepcopy(base)
-    legacy["meta"]["anomaly_scoring_version"] = "short-loan-composite-risk-v2"
-    legacy_expected = summarize_shortterm_simulation_base(
-        legacy,
-        window="1m",
-        top_n=2,
-        min_total_score=50.0,
-        score_preset="custom",
-        score_weights=query["score_weights"],
-        anomaly_risk_weights=query["anomaly_risk_weights"],
-        anomaly_score_parameters=query["anomaly_score_parameters"],
-    )
-    observed = _browser_summary(tmp_path, base, query)
-
-    assert (
-        observed["filters"]["anomaly_score_parameters"]
-        == expected["filters"]["anomaly_score_parameters"]
-    )
-    for field in ("coverage", "models", "trade_rows", "methodology"):
+    for field in ("filters", "coverage", "models", "trade_rows", "methodology"):
         assert observed[field] == expected[field]
-    v3_entry = next(row for row in expected["trade_rows"] if row["code"] == "000001")
-    legacy_entry = next(
-        row for row in legacy_expected["trade_rows"] if row["code"] == "000001"
-    )
-    assert v3_entry["entry_score"] > legacy_entry["entry_score"]
-    blank = deepcopy(base)
-    blank["meta"]["anomaly_scoring_version"] = ""
-    blank_expected = summarize_shortterm_simulation_base(
-        blank,
-        window="1m",
-        top_n=2,
-        min_total_score=50.0,
-        score_preset="custom",
-        score_weights=query["score_weights"],
-        anomaly_risk_weights=query["anomaly_risk_weights"],
-        anomaly_score_parameters=query["anomaly_score_parameters"],
-    )
-    blank_observed = _browser_summary(tmp_path / "blank", blank, query)
-    assert blank_observed["trade_rows"] == blank_expected["trade_rows"]
-    assert blank_observed["trade_rows"] == legacy_expected["trade_rows"]
+    assert observed["coverage"]["excluded_symbols"] == 0
 
 
 def test_browser_worker_recomputes_when_rs_weight_changes(tmp_path: Path) -> None:
@@ -832,7 +675,8 @@ def test_browser_and_python_match_each_quality_component_axis(tmp_path: Path) ->
     observed = _browser_summaries(tmp_path, base, queries)
 
     for browser, python in zip(observed, expected):
-        _assert_browser_python_core_equal(browser, python)
+        for field in ("filters", "coverage", "models", "trade_rows", "methodology"):
+            assert browser[field] == python[field]
     assert [summary["trade_rows"][0]["code"] for summary in observed] == [
         "000001",
         "000001",
@@ -891,20 +735,16 @@ def test_browser_and_python_match_all_anomaly_internal_axes(tmp_path: Path) -> N
     observed = _browser_summaries(tmp_path, base, queries)
 
     for browser, python in zip(observed, expected):
-        _assert_browser_python_core_equal(browser, python)
+        for field in ("filters", "coverage", "models", "trade_rows", "methodology"):
+            assert browser[field] == python[field]
     assert len({json.dumps(summary["trade_rows"], sort_keys=True) for summary in observed}) == 5
 
 
-@pytest.mark.parametrize("schema_version", (5, 6))
-def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(
-    tmp_path: Path,
-    schema_version: int,
-) -> None:
-    observed = _browser_r2_worker_runs(tmp_path, schema_version)
+def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(tmp_path: Path) -> None:
+    observed = _browser_r2_worker_runs(tmp_path)
 
     assert observed["valid"] == {
         "delivery": "r2-sharded-v1",
-        "schema": schema_version,
         "codes": ["000001", "000002"],
         "r2Fetches": 2,
         "pagesFetches": 0,
@@ -912,7 +752,6 @@ def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(
     }
     assert observed["corruptR2"] == {
         "delivery": "r2-sharded-v1",
-        "schema": schema_version,
         "codes": ["000001", "000002"],
         "r2Fetches": 2,
         "pagesFetches": 1,
@@ -920,7 +759,6 @@ def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(
     }
     assert observed["invalidDescriptor"] == {
         "delivery": "pages-single-v1",
-        "schema": schema_version,
         "codes": ["000001", "000002"],
         "r2Fetches": 0,
         "pagesFetches": 1,
@@ -928,33 +766,18 @@ def test_browser_worker_loads_r2_shards_sequentially_and_falls_back_to_pages(
     }
     assert observed["mutatedMeta"] == {
         "delivery": "pages-single-v1",
-        "schema": schema_version,
         "codes": ["000001", "000002"],
         "r2Fetches": 0,
         "pagesFetches": 1,
         "maxActiveR2": 0,
     }
-    assert observed["unsupportedSchema"] == {
-        "delivery": None,
-        "schema": None,
-        "codes": [],
-        "r2Fetches": 0,
-        "pagesFetches": 0,
-        "maxActiveR2": 0,
-    }
-    assert observed["workerRejectsSchema7"] is True
 
 
-@pytest.mark.parametrize("schema_version", (5, 6))
-def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(
-    tmp_path: Path,
-    schema_version: int,
-) -> None:
-    observed = _browser_r2_session_worker_runs(tmp_path, schema_version)
+def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(tmp_path: Path) -> None:
+    observed = _browser_r2_session_worker_runs(tmp_path)
 
     assert observed["valid"] == {
         "delivery": "r2-session-blocks-v2",
-        "schema": schema_version,
         "oneMonthRows": 42,
         "fullRows": 50,
         "afterOneMonthFetches": 2,
@@ -963,21 +786,11 @@ def test_browser_worker_loads_only_requested_session_blocks_and_reuses_cache(
     }
     assert observed["corrupt"] == {
         "delivery": "r2-session-blocks-v2",
-        "schema": schema_version,
         "oneMonthRows": 50,
         "fullRows": 50,
         "afterOneMonthFetches": 2,
         "finalFetches": 2,
         "pagesFetches": 1,
-    }
-    assert observed["unsupported"] == {
-        "delivery": None,
-        "schema": None,
-        "oneMonthRows": 0,
-        "fullRows": 0,
-        "afterOneMonthFetches": 0,
-        "finalFetches": 0,
-        "pagesFetches": 0,
     }
 
 

@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-08-31
+Last updated: 2026-08-13
 
 ## Scope
 
@@ -123,46 +123,15 @@ while the engine is stopped or stages it for the next cycle boundary. Missing,
 stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
 complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 `RS 45 / pattern 40 / quality 15`, RS internals `70/30`, and quality internals
-`25/25/30/20`. The current AWS execution universe contains 1,983 symbols,
+`25/25/30/20`. The current AWS execution universe contains 1,984 symbols,
 while internal-weight learning continues on one sealed sample of at most 1,000
 symbols; the current sample contains 946. Applying the learned profile never
 expands the execution universe by itself. The learned base limits remain
-`4 positions / 1 daily research anchor / 1 per cycle`. The operational daily
-overlay maps weak, neutral,
-and strong markets to `0 / 2 / 4` daily BUY opportunities. A newly relaxed
-strong band starts at `3` because the existing daily increase guard permits
-only one additional opportunity, then reaches `4` on the next compatible
-strong session. The separately selected `seed_15m_fast` deployment overlay can raise only
+`4 positions / 1 per cycle`; the daily overlay can raise the daily BUY cap to
+`2`. The separately selected `seed_15m_fast` deployment overlay can raise only
 the effective position/cycle targets described below, without rewriting the
 learned profile. A cache built against an earlier fallback is
 rejected by config fingerprint and cannot become the active profile.
-
-Every short-term BUY order and resulting position is stored with
-`strategy_scope=shortterm`; reconciled fills retain that field. This lets the
-shared account ledger enforce the short-term share of daily and rolling BUY
-caps instead of treating the lane as unused. Position-driven SELL rows retain
-the same scope for next-session recycling, but SELL decisions and exit
-semantics are unchanged.
-
-Candidate entry is sequential rather than a simultaneous order ladder. If the
-calculated target quantity can be split while both parts remain at or above the
-effective minimum order notional, stage 1 submits roughly half. A working BUY
-pauses all further candidate submissions. Only after exact full-fill
-reconciliation tied to the current live account, order number, and quantity may
-the same candidate receive one stage-2 evaluation in the
-same KST session; live price, entry range, target proximity, cash, risk, group,
-daily/rolling budget, and order authority are all recomputed. A terminal reject
-or cancel leaves no reservation and the ranked loop may try the next candidate.
-The ordinary one-BUY-per-symbol rule is relaxed only for the verified stage-2
-context and remains hard-capped at two same-session BUYs. If either tranche
-would fall below the minimum order notional, the engine keeps the original
-single-order plan instead of weakening that minimum. Each stage uses one stable
-same-session idempotency identity and cannot be retried after a terminal reject
-or cancel. If the new preflight reduces stage-2 quantity, that exact completed
-quantity seals the final staged target; no third order fills the old remainder.
-Stage 2 preserves the stage-1 ATR, setup, stop, targets, and trailing
-anchor. The existing preclose entry remains one 50% scaled order and is not
-split again.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
@@ -720,16 +689,15 @@ Risk preflight can block new buys for:
 Normal BUY loop:
 
 1. Engine must be active
-2. No working BUY exists anywhere in the candidate submit lane
-3. No existing position in the symbol, except one verified same-session stage-2 entry
-4. Symbol day-buy limit not exceeded; only that stage-2 context may use the second slot
+2. No existing position in the symbol
+3. No pending BUY in the symbol
+4. Symbol day-buy limit not exceeded
 5. Current price must be inside `entry_min ~ entry_max`
    - unless preclose pullback exception is active
 6. Price must not already be too close to `target_1`
 7. Risk preflight must pass
 8. Order size is computed
 9. `BrokerClient.place_buy()` is called
-10. After one accepted, pending, or filled result, the ranked candidate scan stops for that cycle
 
 ### Order Size Calculation
 
@@ -753,13 +721,6 @@ Inputs that can reduce size:
 - capital profile
 - regime daily cash cap and remaining shared BUY budget
 - regime target exposure / target position count
-
-If a two-part entry is valid, stage 1 is approximately 50% of this fully
-calculated quantity. Stage 2 is never a blind remainder order: it is capped by
-the saved target remainder and a newly calculated order plan. The count limit
-is therefore a safety ceiling, while candidate rank and KRW/risk capacity own
-normal allocation. This is an execution-risk distribution rule, not proven
-alpha and not a promise that both tranches will trade.
 
 ### Fixed Strategy Planning Capital
 
@@ -803,8 +764,6 @@ and overrides these target/cap amounts.
   long-term strategy scopes.
 - Working BUY orders reserve notional. Final rejection or cancellation releases
   only the unfilled portion.
-- A working BUY also blocks another candidate submission until reconciliation,
-  so the same cash cannot fund simultaneous candidate orders.
 - Same-day SELL does not replenish consumed BUY budget.
 - `700,000` is only the fixed-fallback good-regime soft target, not the active
   continuous profile's minimum. Do not weaken score, RR, CTX, price, loss, or
@@ -818,24 +777,14 @@ and overrides these target/cap amounts.
 
 ### Short-Sale / Lending Composite Risk
 
-- Runtime consumes the server-computed `short-value-loan-composite-risk-v3`
-  score. `ka10014` supplies short trade quantity, value, ratio, and average
-  price; `ka10015` supplies the same-day total trade value denominator.
-- Quantity-ratio flow uses current/exact 5-day/exact 20-day observed averages at
-  50/30/20. Short evidence uses quantity flow/current value ratio/prior-40-day
-  value spike at 70/15/15, then combines short evidence/lending at 85/15. The
-  40-day comparison is KSTOCK-internal, not an official KRX ratio.
-- Missing evidence retains its fixed denominator share and is not reallocated.
-  Candidate refresh applies `risk_score / 100 * max_penalty`, capped by
-  `max_penalty: 0..10`, to short- and long-term ranking.
-- Public settings for periods, evidence, short/loan mix, ranges, and maximum
-  deduction are browser-local research controls. Browser recomputation changes
-  public scanner/anomaly/simulation comparison only, never the runtime profile.
-- Lending requires observed short-evidence confirmation. Reported net short
-  balance and KRX short-sale-overheat designation are uncollected and excluded;
-  executed short flow and lending balance are not remaining net short positions.
-- v1/v2 artifacts remain backward-readable with legacy short-ratio/lending
-  meaning and do not gain synthetic v3 value evidence.
+- Runtime consumes the server-computed `short-loan-composite-risk-v2` score;
+  the browser never recalculates it.
+- Checked-in internals are short-flow windows 50/30/20 and final short
+  flow/lending 85/15. They are research parameters, not UI controls.
+- The only operator/public control is `max_penalty: 0..10`; candidate refresh
+  applies `risk_score / 100 * max_penalty` to short- and long-term ranking.
+- Lending requires observed short-flow confirmation, reported net short is
+  excluded, and missing/stale evidence remains visible and neutral.
 - The public anomaly view is one searchable/sortable full-common-universe
   table. Private scoring retains additional history and coverage evidence.
 - The deduction can change rank or eligibility but cannot directly create a

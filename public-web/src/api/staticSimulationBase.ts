@@ -212,8 +212,6 @@ function positiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
-const SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS = new Set([5, 6]);
-
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
@@ -238,8 +236,7 @@ function parsePagesDescriptor(descriptor: StaticManifest["simulation_replay"]): 
     || !REPLAY_PATH.test(path)
     || !descriptor?.sha256
     || !SHA256.test(descriptor.sha256)
-    || typeof descriptor.schema_version !== "number"
-    || !SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS.has(descriptor.schema_version)
+    || descriptor.schema_version !== 5
     || typeof descriptor.base_id !== "string"
     || !SHA256.test(descriptor.base_id)
     || typeof descriptor.membership_fingerprint !== "string"
@@ -601,7 +598,7 @@ export function isStaticReplayBase(value: unknown): value is PublicShorttermSimu
   if (!value || typeof value !== "object") return false;
   const base = value as Partial<PublicShorttermSimulationBase>;
   return (
-    SUPPORTED_REPLAY_BASE_SCHEMA_VERSIONS.has(Number(base.schema_version))
+    base.schema_version === 5
     && base.max_window === "1y"
     && typeof base.base_id === "string"
     && SHA256.test(base.base_id)

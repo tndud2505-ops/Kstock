@@ -52,10 +52,6 @@ _NON_COUNTING_TRADE_STATUSES = {
     "REJECTED",
     "RISK_BLOCKED",
 }
-_SEQUENTIAL_ENTRY_POLICY = "candidate-sequential-two-tranche-v1"
-_SEQUENTIAL_ENTRY_MAX_BUYS_PER_SYMBOL_SESSION = 2
-_SEQUENTIAL_ENTRY_INITIAL_SHARE = 0.5
-_WORKING_BUY_STATUSES = {"SUBMITTED", "PARTIAL", "ACCEPTED", "RECONCILIATION_REQUIRED"}
 
 
 @dataclass
@@ -107,10 +103,6 @@ class ExecutionService:
         self.config.max_new_buys_per_cycle = self._hard_max_new_buys_per_cycle
         initial_state = self.state_store.load()
         self._engine_state = str(initial_state.get("engine_state") or "STOPPED").upper()
-        self._broker_working_buy_orders_count = max(
-            0,
-            int(initial_state.get("live_open_buy_orders_count") or 0),
-        )
         self.broker.set_mode(self._normalize_mode(str(initial_state.get("mode") or self.broker.mode or "paper")))
 
     def apply_runtime_parameters(
@@ -180,69 +172,6 @@ class ExecutionService:
             for row in self.order_store.list_recent(limit)
             if is_shortterm_owned(row, include_unscoped=True)
         ]
-
-    def _all_order_rows(self) -> list[dict[str, Any]]:
-        list_all = getattr(self.order_store, "list_all", None)
-        if callable(list_all):
-            return [row for row in list(list_all() or []) if isinstance(row, dict)]
-        list_recent = getattr(self.order_store, "list_recent", None)
-        if callable(list_recent):
-            rows = list_recent(5000)
-        else:
-            rows = self.order_store.list_pending(5000)
-        return [
-            row
-            for row in list(rows or [])
-            if isinstance(row, dict)
-        ]
-
-    def _has_any_working_buy_order(self) -> bool:
-        if int(getattr(self, "_broker_working_buy_orders_count", 0) or 0) > 0:
-            return True
-        for row in self._all_order_rows():
-            action = str(row.get("action") or row.get("side") or "").strip().upper()
-            status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
-            if action == "BUY" and (bool(row.get("fill_pending")) or status in _WORKING_BUY_STATUSES):
-                return True
-        return False
-
-    def _has_sequential_entry_attempt(
-        self,
-        *,
-        code: str,
-        session: str,
-        stage: int,
-    ) -> bool:
-        target_code = self._position_slot_code(code)
-        for row in self._all_order_rows():
-            if str(row.get("action") or row.get("side") or "").strip().upper() != "BUY":
-                continue
-            if self._position_slot_code(row.get("code")) != target_code:
-                continue
-            if str(row.get("entry_staging_policy") or "").strip() != _SEQUENTIAL_ENTRY_POLICY:
-                continue
-            if str(row.get("entry_staging_session") or "").strip() != str(session or "").strip():
-                continue
-            try:
-                row_stage = int(row.get("entry_stage") or 0)
-            except (TypeError, ValueError):
-                row_stage = 0
-            if row_stage == int(stage):
-                return True
-        return False
-
-    def _sequential_entry_idempotency_key(
-        self,
-        *,
-        code: str,
-        session: str,
-        stage: int,
-    ) -> str:
-        compact_session = str(session or "").replace("-", "")
-        return (
-            f"sequential-buy-{compact_session}-"
-            f"{self._position_slot_code(code)}-stage-{int(stage)}"
-        )
 
     @staticmethod
     def _position_slot_code(value: Any) -> str:
@@ -712,7 +641,6 @@ class ExecutionService:
     ) -> None:
         payload: dict[str, Any] = {
             "action": action,
-            "strategy_scope": "shortterm",
             "code": code,
             "price": price,
             "qty": qty,
@@ -801,15 +729,6 @@ class ExecutionService:
                 "existing_position_notional",
                 "minimum_position_notional",
                 "target_position_notional_after_buy",
-                "entry_staging_policy",
-                "entry_staging_session",
-                "entry_stage",
-                "entry_target_qty",
-                "entry_initial_qty",
-                "entry_target_notional_krw",
-                "entry_stage_confirmed",
-                "entry_stage_confirmed_qty",
-                "entry_stage_order_no",
                 "exit_reprice_mode",
                 "exit_reprice_hoga",
                 "exit_reprice_original_order_no",
@@ -904,7 +823,6 @@ class ExecutionService:
         position: dict[str, Any] | None,
         current_price: float,
         minimum_order_notional: float | None,
-        now: datetime | None = None,
     ) -> dict[str, Any]:
         if not isinstance(position, dict) or not position:
             return {"has_position": False, "allowed": False}
@@ -920,51 +838,6 @@ class ExecutionService:
         }
         if bool(position.get("partial_fill_cleanup_required")) or bool(position.get("partial_fill_below_minimum_notional")):
             return {**base, "reason": "Under-minimum partial fill cleanup is required before adding."}
-        staging_policy = str(position.get("entry_staging_policy") or "").strip()
-        if staging_policy == _SEQUENTIAL_ENTRY_POLICY:
-            current = now or datetime.now(_KST)
-            if current.tzinfo is None:
-                current = current.replace(tzinfo=_KST)
-            staging_session = str(position.get("entry_staging_session") or "").strip()
-            try:
-                entry_stage = int(position.get("entry_stage") or 0)
-                target_qty = int(position.get("entry_target_qty") or 0)
-                initial_qty = int(position.get("entry_initial_qty") or 0)
-                confirmed_qty = int(position.get("entry_stage_confirmed_qty") or 0)
-            except (TypeError, ValueError):
-                entry_stage = 0
-                target_qty = 0
-                initial_qty = 0
-                confirmed_qty = 0
-            if (
-                str(position.get("strategy_scope") or "").strip().lower() != "shortterm"
-                or bool(position.get("partial_taken"))
-                or entry_stage != 1
-                or staging_session != current.astimezone(_KST).date().isoformat()
-                or initial_qty <= 0
-                or position.get("entry_stage_confirmed") is not True
-                or confirmed_qty < initial_qty
-                or not str(position.get("entry_stage_order_no") or "").strip()
-                or qty != initial_qty
-                or target_qty <= qty
-            ):
-                return {**base, "reason": "Position already exists for this symbol."}
-            return {
-                **base,
-                "allowed": True,
-                "reason": "sequential_entry_second_tranche",
-                "top_up_kind": "sequential_entry",
-                "entry_staging_policy": staging_policy,
-                "entry_staging_session": staging_session,
-                "entry_stage": entry_stage,
-                "entry_target_qty": target_qty,
-                "entry_initial_qty": initial_qty,
-                "entry_target_notional_krw": float(position.get("entry_target_notional_krw") or 0.0),
-                "entry_stage_confirmed": True,
-                "entry_stage_confirmed_qty": confirmed_qty,
-                "entry_stage_order_no": str(position.get("entry_stage_order_no") or "").strip(),
-                "entry_remaining_qty": target_qty - qty,
-            }
         if minimum_notional <= 0.0 or qty <= 0 or float(current_price or 0.0) <= 0.0:
             return {**base, "reason": "Position already exists for this symbol."}
         if current_notional >= minimum_notional:
@@ -976,22 +849,9 @@ class ExecutionService:
             **base,
             "allowed": True,
             "reason": "minimum_position_notional_top_up",
-            "top_up_kind": "minimum_position_notional",
             "minimum_position_top_up_qty": needed_qty,
             "target_position_notional_after_buy": round((float(qty) + float(needed_qty)) * float(current_price), 4),
         }
-
-    def _symbol_buy_limit_for_top_up(self, top_up_context: dict[str, Any]) -> int:
-        configured_limit = int(self.config.max_buys_per_symbol_per_day)
-        if bool(
-            top_up_context.get("allowed")
-            and top_up_context.get("top_up_kind") == "sequential_entry"
-        ):
-            return max(
-                configured_limit,
-                _SEQUENTIAL_ENTRY_MAX_BUYS_PER_SYMBOL_SESSION,
-            )
-        return configured_limit
 
     def set_mode(self, mode: str) -> None:
         self.broker.set_mode(self._normalize_mode(mode))
@@ -1157,8 +1017,6 @@ class ExecutionService:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
-        if self._has_any_working_buy_order():
-            return {"ok": False, "reason": "A submitted buy order is still working for the account."}
         strategy_capital_values = (
             strategy_planning_capital,
             strategy_deployed_capital,
@@ -1226,19 +1084,13 @@ class ExecutionService:
             position=existing_position,
             current_price=float(current_price),
             minimum_order_notional=minimum_order_notional,
-            now=now,
         )
         existing_top_up_allowed = bool(top_up_context.get("allowed"))
-        staged_top_up_allowed = bool(
-            existing_top_up_allowed
-            and top_up_context.get("top_up_kind") == "sequential_entry"
-        )
         if existing_position is not None and not existing_top_up_allowed:
             return {"ok": False, "reason": str(top_up_context.get("reason") or "Position already exists for this symbol.")}
         if self._has_pending_order(code=candidate.code, action="BUY"):
             return {"ok": False, "reason": "A submitted buy order is already pending for this symbol."}
-        symbol_buy_limit = self._symbol_buy_limit_for_top_up(top_up_context)
-        if self._buy_count_today(code=candidate.code) >= symbol_buy_limit:
+        if self._buy_count_today(code=candidate.code) >= int(self.config.max_buys_per_symbol_per_day):
             return {"ok": False, "reason": "Daily buy limit already reached for this symbol."}
         if not in_entry_range(current_price=current_price, entry_min=candidate.entry_min, entry_max=candidate.entry_max) and not is_preclose_entry:
             return {"ok": False, "reason": "Current price is outside the entry range."}
@@ -1285,7 +1137,7 @@ class ExecutionService:
             today_buy_count_total=self._buy_count_today_total(),
             today_trade_count_total=self._trade_count_today_total(),
             today_symbol_buy_count=self._buy_count_today(code=candidate.code),
-            max_buys_per_symbol_per_day=symbol_buy_limit,
+            max_buys_per_symbol_per_day=int(self.config.max_buys_per_symbol_per_day),
             consecutive_stop_losses=consecutive_stop_losses,
             daily_stop_loss_count=int(stop_loss_summary.get("daily_stop_loss_count") or 0),
             recent_stop_loss_count=int(stop_loss_summary.get("recent_stop_loss_count") or 0),
@@ -1426,11 +1278,7 @@ class ExecutionService:
             target_investment_ratio=regime_info.get("target_investment_ratio"),
             target_position_count=regime_info.get("target_position_count"),
             current_open_positions=preflight_open_positions,
-            minimum_order_notional=(
-                None
-                if existing_top_up_allowed and not staged_top_up_allowed
-                else effective_minimum_order_notional
-            ),
+            minimum_order_notional=None if existing_top_up_allowed else effective_minimum_order_notional,
             max_order_qty=max_order_qty,
             max_order_value=effective_max_order_value,
         )
@@ -1450,60 +1298,7 @@ class ExecutionService:
             order_plan["notional"] = 0.0
             order_plan["capped_by"] = "minimum_notional_uplift_loss_reassessment"
         qty = int(order_plan["qty"])
-        entry_staging_context: dict[str, Any] = {}
-        if staged_top_up_allowed:
-            order_plan = dict(order_plan)
-            remaining_qty = int(top_up_context.get("entry_remaining_qty") or 0)
-            existing_position_qty = int(top_up_context.get("existing_position_qty") or 0)
-            qty = min(qty, remaining_qty)
-            staged_notional = float(qty) * float(current_price)
-            if qty <= 0:
-                order_plan["capped_by"] = "sequential_entry_target_complete"
-            elif (
-                effective_minimum_order_notional > 0.0
-                and staged_notional < effective_minimum_order_notional
-            ):
-                qty = 0
-                staged_notional = 0.0
-                order_plan["capped_by"] = "sequential_entry_remaining_below_minimum_notional"
-            else:
-                order_plan["capped_by"] = "sequential_entry_remaining_target"
-            effective_target_qty = (
-                existing_position_qty + qty
-                if qty > 0
-                else int(top_up_context.get("entry_target_qty") or 0)
-            )
-            order_plan.update(
-                {
-                    "qty": qty,
-                    "notional": round(staged_notional, 4),
-                    "existing_position_top_up": True,
-                    "existing_position_qty": existing_position_qty,
-                    "existing_position_notional": top_up_context.get("existing_position_notional"),
-                    "entry_staging_policy": _SEQUENTIAL_ENTRY_POLICY,
-                    "entry_staging_session": top_up_context.get("entry_staging_session"),
-                    "entry_stage": 2,
-                    "entry_target_qty": effective_target_qty,
-                    "entry_initial_qty": int(top_up_context.get("entry_initial_qty") or 0),
-                    "entry_target_notional_krw": round(
-                        float(effective_target_qty) * float(current_price),
-                        4,
-                    ),
-                    "entry_remaining_qty_before_order": remaining_qty,
-                }
-            )
-            entry_staging_context = {
-                key: order_plan.get(key)
-                for key in (
-                    "entry_staging_policy",
-                    "entry_staging_session",
-                    "entry_stage",
-                    "entry_target_qty",
-                    "entry_initial_qty",
-                    "entry_target_notional_krw",
-                )
-            }
-        elif existing_top_up_allowed:
+        if existing_top_up_allowed:
             order_plan = dict(order_plan)
             needed_qty = int(top_up_context.get("minimum_position_top_up_qty") or 0)
             needed_notional = float(needed_qty) * float(current_price)
@@ -1545,7 +1340,7 @@ class ExecutionService:
                     ),
                 }
             )
-        if is_preclose_entry and qty > 0 and not staged_top_up_allowed:
+        if is_preclose_entry and qty > 0:
             original_qty_before_preclose_scale = qty
             qty = max(1, int(qty * float(self.config.preclose_entry_position_scale)))
             if effective_minimum_order_notional > 0.0:
@@ -1565,57 +1360,6 @@ class ExecutionService:
                         qty = 0
                     order_plan["computed_notional_before_minimum"] = round(scaled_notional, 4)
                     order_plan["preclose_scaled_qty"] = max(1, int(original_qty_before_preclose_scale * float(self.config.preclose_entry_position_scale)))
-            order_plan = {
-                **order_plan,
-                "qty": qty,
-                "notional": round(float(qty) * float(current_price), 4),
-                "preclose_original_qty": original_qty_before_preclose_scale,
-                "preclose_scaled_qty": qty,
-            }
-            if qty > 0 and str(order_plan.get("capped_by") or "") not in {
-                "minimum_notional_uplift_after_preclose_scale",
-                "minimum_notional_risk",
-                "minimum_notional_cash",
-            }:
-                order_plan["capped_by"] = "preclose_position_scale"
-        if not existing_top_up_allowed and not is_preclose_entry and qty > 1:
-            entry_target_qty = qty
-            initial_qty = max(
-                1,
-                int(math.ceil(float(entry_target_qty) * _SEQUENTIAL_ENTRY_INITIAL_SHARE)),
-            )
-            remaining_qty = entry_target_qty - initial_qty
-            minimum_for_each = float(effective_minimum_order_notional)
-            initial_notional = float(initial_qty) * float(current_price)
-            remaining_notional = float(remaining_qty) * float(current_price)
-            if (
-                remaining_qty > 0
-                and (minimum_for_each <= 0.0 or initial_notional >= minimum_for_each)
-                and (minimum_for_each <= 0.0 or remaining_notional >= minimum_for_each)
-            ):
-                staging_now = now or datetime.now(_KST)
-                if staging_now.tzinfo is None:
-                    staging_now = staging_now.replace(tzinfo=_KST)
-                qty = initial_qty
-                entry_staging_context = {
-                    "entry_staging_policy": _SEQUENTIAL_ENTRY_POLICY,
-                    "entry_staging_session": staging_now.astimezone(_KST).date().isoformat(),
-                    "entry_stage": 1,
-                    "entry_target_qty": entry_target_qty,
-                    "entry_initial_qty": initial_qty,
-                    "entry_target_notional_krw": round(
-                        float(entry_target_qty) * float(current_price),
-                        4,
-                    ),
-                }
-                order_plan = {
-                    **order_plan,
-                    **entry_staging_context,
-                    "qty": qty,
-                    "notional": round(float(qty) * float(current_price), 4),
-                    "capped_by": "sequential_entry_initial_tranche",
-                    "entry_remaining_qty_after_order": remaining_qty,
-                }
         if qty <= 0:
             minimum_block_reasons = {
                 "minimum_notional": "Minimum order notional is below {minimum} KRW.",
@@ -1627,7 +1371,6 @@ class ExecutionService:
                 "gateway_max_quantity_below_minimum_notional": "Gateway max order quantity is below the minimum order notional.",
                 "gateway_max_value_below_minimum_notional": "Gateway max order value is below the minimum order notional.",
                 "shared_daily_buy_budget": "Shared daily new-buy budget is below the required position top-up.",
-                "sequential_entry_remaining_below_minimum_notional": "The remaining staged entry is below the minimum order notional.",
             }
             capped_by = str(order_plan.get("capped_by") or "")
             if capped_by in minimum_block_reasons:
@@ -1650,27 +1393,6 @@ class ExecutionService:
                 "stop_loss_summary": stop_loss_summary,
                 "negative_position_ratio": negative_position_ratio,
             }
-
-        sequential_stage = int(entry_staging_context.get("entry_stage") or 0)
-        sequential_session = str(entry_staging_context.get("entry_staging_session") or "").strip()
-        sequential_idempotency_key = ""
-        if sequential_stage in {1, 2} and sequential_session:
-            sequential_idempotency_key = self._sequential_entry_idempotency_key(
-                code=candidate.code,
-                session=sequential_session,
-                stage=sequential_stage,
-            )
-            if self._has_sequential_entry_attempt(
-                code=candidate.code,
-                session=sequential_session,
-                stage=sequential_stage,
-            ):
-                return {
-                    "ok": False,
-                    "reason": "This staged buy was already attempted for the session.",
-                    "preflight": preflight,
-                    "order_plan": order_plan,
-                }
 
         broker_submit_kwargs: dict[str, Any] = {}
         broker_client = getattr(self.broker, "client", None)
@@ -1726,31 +1448,22 @@ class ExecutionService:
                     "order_plan": order_plan,
                 }
             broker_submit_kwargs = {
-                "idempotency_key": (
-                    sequential_idempotency_key
-                    or f"rest-pilot-buy-{arm_nonce}"
-                ),
+                "idempotency_key": f"rest-pilot-buy-{arm_nonce}",
                 "pilot_context": pilot_context,
             }
         elif isinstance(self.broker, BrokerClient) and bool(
             getattr(broker_client, "kiwoom_rest_execution_adapter", False)
         ):
             preclose_decision_id = str(getattr(candidate, "preclose_decision_id", "") or "").strip()
-            if sequential_idempotency_key:
-                general_idempotency_key = sequential_idempotency_key
-            elif is_preclose_entry and preclose_decision_id:
-                general_idempotency_key = f"preclose-buy-{preclose_decision_id}-{candidate.code}"
-            else:
-                general_idempotency_key = (
-                    f"rest-general-buy-{candidate.code}-"
-                    f"{int((now or datetime.now(_KST)).timestamp() * 1000000)}"
-                )
             broker_submit_kwargs = {
-                "idempotency_key": general_idempotency_key,
-            }
-        elif isinstance(self.broker, BrokerClient) and sequential_idempotency_key:
-            broker_submit_kwargs = {
-                "idempotency_key": sequential_idempotency_key,
+                "idempotency_key": (
+                    f"preclose-buy-{preclose_decision_id}-{candidate.code}"
+                    if is_preclose_entry and preclose_decision_id
+                    else (
+                        f"rest-general-buy-{candidate.code}-"
+                        f"{int((now or datetime.now(_KST)).timestamp() * 1000000)}"
+                    )
+                ),
             }
         order = self.broker.place_buy(
             code=candidate.code,
@@ -1769,19 +1482,6 @@ class ExecutionService:
             "highest_price": float(current_price),
             "preclose_entry": is_preclose_entry,
         }
-        if staged_top_up_allowed and isinstance(existing_position, dict):
-            for key in (
-                "group_key",
-                "stop_loss",
-                "target_1",
-                "target_2",
-                "partial_taken",
-                "atr",
-                "trade_setup",
-                "highest_price",
-            ):
-                if key in existing_position:
-                    strategy_context[key] = existing_position.get(key)
         if is_preclose_entry:
             strategy_context.update(
                 {
@@ -1797,7 +1497,6 @@ class ExecutionService:
             strategy_context["existing_position_notional"] = order_plan.get("existing_position_notional")
             strategy_context["minimum_position_notional"] = order_plan.get("minimum_position_notional")
             strategy_context["target_position_notional_after_buy"] = order_plan.get("target_position_notional_after_buy")
-        strategy_context.update(entry_staging_context)
         if not order.ok and order.fill_pending:
             self._record_order(
                 action="BUY",
@@ -1889,72 +1588,6 @@ class ExecutionService:
                 "negative_position_ratio": negative_position_ratio,
             }
 
-        if sequential_stage in {1, 2}:
-            stage_order_no = broker_payload_order_no(
-                order.metadata,
-                fallback=order.order_id,
-            )
-            if (
-                str(self.broker.mode or "").strip().lower() != "real"
-                or not isinstance(self.broker, BrokerClient)
-            ):
-                stage_order_no = stage_order_no or str(order.order_id or "").strip()
-            stage_identity_exact = True
-            if (
-                str(self.broker.mode or "").strip().lower() == "real"
-                and isinstance(self.broker, BrokerClient)
-            ):
-                stage_metadata = order.metadata if isinstance(order.metadata, dict) else {}
-                stage_account_no = str(stage_metadata.get("account_no") or "").strip()
-                try:
-                    stage_order_qty = int(stage_metadata.get("order_qty") or 0)
-                except (TypeError, ValueError):
-                    stage_order_qty = 0
-                stage_identity_exact = bool(
-                    stage_account_no.isdigit()
-                    and len(stage_account_no) >= 8
-                    and stage_order_qty == int(qty)
-                    and stage_order_no
-                )
-            full_stage_fill = bool(
-                str(order.status or "").strip().upper() == "FILLED"
-                and int(order.filled_qty or 0) == int(qty)
-                and stage_order_no
-                and stage_identity_exact
-            )
-            if not full_stage_fill:
-                self._record_order(
-                    action="BUY",
-                    code=candidate.code,
-                    name=candidate.name,
-                    qty=qty,
-                    price=float(order.fill_price or order.submitted_price or current_price),
-                    reason="rule_engine_buy",
-                    realized_pnl=0.0,
-                    order=order,
-                    strategy_context=strategy_context,
-                )
-                return {
-                    "ok": False,
-                    "reason": "Staged buy fill could not be confirmed exactly.",
-                    "code": candidate.code,
-                    "name": candidate.name,
-                    "qty": int(order.filled_qty or 0),
-                    "price": float(order.fill_price or order.submitted_price or current_price),
-                    "status": order.status,
-                    "fill_pending": False,
-                    "cash_delta": 0.0,
-                    "preflight": preflight,
-                    "order_plan": order_plan,
-                }
-            strategy_context.update(
-                {
-                    "entry_stage_confirmed": True,
-                    "entry_stage_confirmed_qty": int(order.filled_qty),
-                    "entry_stage_order_no": stage_order_no,
-                }
-            )
-
         self.position_service.upsert_buy(
             code=candidate.code,
             name=candidate.name,
@@ -1966,16 +1599,6 @@ class ExecutionService:
             target_2=candidate.target_2,
             atr=getattr(candidate, "atr", None),
             trade_setup=getattr(candidate, "trade_setup", None),
-            strategy_scope="shortterm",
-            entry_staging_policy=entry_staging_context.get("entry_staging_policy"),
-            entry_staging_session=entry_staging_context.get("entry_staging_session"),
-            entry_stage=entry_staging_context.get("entry_stage"),
-            entry_target_qty=entry_staging_context.get("entry_target_qty"),
-            entry_initial_qty=entry_staging_context.get("entry_initial_qty"),
-            entry_target_notional_krw=entry_staging_context.get("entry_target_notional_krw"),
-            entry_stage_confirmed=strategy_context.get("entry_stage_confirmed"),
-            entry_stage_confirmed_qty=strategy_context.get("entry_stage_confirmed_qty"),
-            entry_stage_order_no=strategy_context.get("entry_stage_order_no"),
         )
         self._record_order(
             action="BUY",

@@ -7,14 +7,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from domains.anomaly.rest_snapshot_application import (
-    validate_anomaly_scoring_snapshot,
-    validate_anomaly_summary,
-)
+from domains.anomaly.rest_snapshot_application import validate_anomaly_scoring_snapshot
 
 
 KST = timezone(timedelta(hours=9))
-ANOMALY_RISK_SCORING_VERSION = "short-value-loan-composite-risk-v3"
+ANOMALY_RISK_SCORING_VERSION = "short-loan-composite-risk-v2"
 DEFAULT_ANOMALY_SUMMARY_PATH = Path("cache/public_anomaly_summary.json")
 DEFAULT_ANOMALY_SCORING_PATH = Path("cache/anomaly_scoring_latest.json")
 MAX_ANOMALY_AGE_DAYS = 7
@@ -28,9 +25,6 @@ SHORT_FLOW_WINDOW_WEIGHTS = {
 }
 SHORT_FLOW_WEIGHT = 85.0
 LOAN_BALANCE_WEIGHT = 15.0
-SHORT_RATIO_FLOW_WEIGHT = 70.0
-SHORT_VALUE_RATIO_WEIGHT = 15.0
-SHORT_VALUE_SPIKE_WEIGHT = 15.0
 ANOMALY_COMPOSITE_WEIGHT_TOTAL = 100.0
 DEFAULT_ANOMALY_SCORE_PARAMETERS = {
     "short_window_weights": SHORT_FLOW_WINDOW_WEIGHTS,
@@ -38,17 +32,8 @@ DEFAULT_ANOMALY_SCORE_PARAMETERS = {
         "short_flow": SHORT_FLOW_WEIGHT,
         "loan_balance": LOAN_BALANCE_WEIGHT,
     },
-    "short_evidence_weights": {
-        "volume_ratio_flow": SHORT_RATIO_FLOW_WEIGHT,
-        "trade_value_ratio": SHORT_VALUE_RATIO_WEIGHT,
-        "trade_value_spike": SHORT_VALUE_SPIKE_WEIGHT,
-    },
     "short_ratio_risk_start_pct": 10.0,
     "short_ratio_risk_full_pct": 40.0,
-    "short_value_ratio_risk_start_pct": 10.0,
-    "short_value_ratio_risk_full_pct": 40.0,
-    "short_value_multiple_risk_start": 2.0,
-    "short_value_multiple_risk_full": 6.0,
     "loan_change_risk_start_pct": 10.0,
     "loan_change_risk_full_pct": 50.0,
     "loan_requires_short_confirmation": True,
@@ -171,44 +156,9 @@ def normalize_anomaly_score_parameters(value: Any | None) -> dict[str, Any]:
         raise ValueError(
             "anomaly composite weights must be non-negative and sum to 100."
         )
-    raw_evidence = (
-        raw.get("short_evidence_weights")
-        if isinstance(raw.get("short_evidence_weights"), dict)
-        else default["short_evidence_weights"]
-    )
-    evidence_aliases = {
-        "volume_ratio_flow": ("volume_ratio_flow", "ratio_flow", "volume_flow"),
-        "trade_value_ratio": ("trade_value_ratio", "value_ratio"),
-        "trade_value_spike": ("trade_value_spike", "value_spike"),
-    }
-    evidence = {
-        key: float(
-            _number(
-                next(
-                    (
-                        raw_evidence[alias]
-                        for alias in aliases
-                        if alias in raw_evidence
-                    ),
-                    None,
-                )
-            )
-            or 0.0
-        )
-        for key, aliases in evidence_aliases.items()
-    }
-    if any(weight < 0.0 for weight in evidence.values()) or not math.isclose(
-        sum(evidence.values()),
-        100.0,
-        abs_tol=0.001,
-    ):
-        raise ValueError(
-            "anomaly short evidence weights must be non-negative and sum to 100."
-        )
     result = {
         "short_window_weights": windows,
         "composite_weights": composite,
-        "short_evidence_weights": evidence,
         "short_ratio_risk_start_pct": float(
             _number(
                 raw.get(
@@ -223,42 +173,6 @@ def normalize_anomaly_score_parameters(value: Any | None) -> dict[str, Any]:
                 raw.get(
                     "short_ratio_risk_full_pct",
                     default["short_ratio_risk_full_pct"],
-                )
-            )
-            or 0.0
-        ),
-        "short_value_ratio_risk_start_pct": float(
-            _number(
-                raw.get(
-                    "short_value_ratio_risk_start_pct",
-                    default["short_value_ratio_risk_start_pct"],
-                )
-            )
-            or 0.0
-        ),
-        "short_value_ratio_risk_full_pct": float(
-            _number(
-                raw.get(
-                    "short_value_ratio_risk_full_pct",
-                    default["short_value_ratio_risk_full_pct"],
-                )
-            )
-            or 0.0
-        ),
-        "short_value_multiple_risk_start": float(
-            _number(
-                raw.get(
-                    "short_value_multiple_risk_start",
-                    default["short_value_multiple_risk_start"],
-                )
-            )
-            or 0.0
-        ),
-        "short_value_multiple_risk_full": float(
-            _number(
-                raw.get(
-                    "short_value_multiple_risk_full",
-                    default["short_value_multiple_risk_full"],
                 )
             )
             or 0.0
@@ -301,10 +215,6 @@ def normalize_anomaly_score_parameters(value: Any | None) -> dict[str, Any]:
     if (
         result["short_ratio_risk_full_pct"]
         <= result["short_ratio_risk_start_pct"]
-        or result["short_value_ratio_risk_full_pct"]
-        <= result["short_value_ratio_risk_start_pct"]
-        or result["short_value_multiple_risk_full"]
-        <= result["short_value_multiple_risk_start"]
         or result["loan_change_risk_full_pct"]
         <= result["loan_change_risk_start_pct"]
     ):
@@ -321,13 +231,8 @@ def normalize_anomaly_risk_weights(value: Any | None) -> dict[str, float]:
         "max_penalty",
         "short_window_weights",
         "composite_weights",
-        "short_evidence_weights",
         "short_ratio_risk_start_pct",
         "short_ratio_risk_full_pct",
-        "short_value_ratio_risk_start_pct",
-        "short_value_ratio_risk_full_pct",
-        "short_value_multiple_risk_start",
-        "short_value_multiple_risk_full",
         "loan_change_risk_start_pct",
         "loan_change_risk_full_pct",
         "loan_requires_short_confirmation",
@@ -353,33 +258,15 @@ def compute_anomaly_risk_score(
     short_trade_ratio: Any,
     short_trade_ratio_5d: Any = None,
     short_trade_ratio_20d: Any = None,
-    short_trade_value_ratio: Any = None,
-    short_trade_value_40d_multiple: Any = None,
     loan_change_5d_pct: Any = None,
-    risk_policy_version: Any = ANOMALY_RISK_SCORING_VERSION,
     parameters: Any | None = None,
 ) -> dict[str, Any]:
     profile = normalize_anomaly_score_parameters(parameters)
-    source_policy_version = str(risk_policy_version or "").strip()
-    if source_policy_version != ANOMALY_RISK_SCORING_VERSION:
-        profile = {
-            **profile,
-            "short_evidence_weights": {
-                "volume_ratio_flow": 100.0,
-                "trade_value_ratio": 0.0,
-                "trade_value_spike": 0.0,
-            },
-        }
     short_start = profile["short_ratio_risk_start_pct"]
     short_full = profile["short_ratio_risk_full_pct"]
-    value_ratio_start = profile["short_value_ratio_risk_start_pct"]
-    value_ratio_full = profile["short_value_ratio_risk_full_pct"]
-    value_start = profile["short_value_multiple_risk_start"]
-    value_full = profile["short_value_multiple_risk_full"]
     loan_start = profile["loan_change_risk_start_pct"]
     loan_full = profile["loan_change_risk_full_pct"]
     short_window_weights = profile["short_window_weights"]
-    short_evidence_weights = profile["short_evidence_weights"]
     composite_weights = profile["composite_weights"]
     short_today = (
         _short_risk_score(
@@ -406,24 +293,6 @@ def compute_anomaly_risk_score(
             full=short_full,
         )
         if _number(short_trade_ratio_20d) is not None
-        else None
-    )
-    short_value_spike = (
-        _linear_risk_score(
-            short_trade_value_40d_multiple,
-            start=value_start,
-            full=value_full,
-        )
-        if _number(short_trade_value_40d_multiple) is not None
-        else None
-    )
-    short_value_ratio = (
-        _linear_risk_score(
-            short_trade_value_ratio,
-            start=value_ratio_start,
-            full=value_ratio_full,
-        )
-        if _number(short_trade_value_ratio) is not None
         else None
     )
     loan_balance = (
@@ -461,36 +330,11 @@ def compute_anomaly_risk_score(
         if short_today is not None and observed_short_weight > 0.0
         else None
     )
-    short_evidence_scores = {
-        "volume_ratio_flow": short_flow,
-        "trade_value_ratio": short_value_ratio,
-        "trade_value_spike": short_value_spike,
-    }
-    observed_short_evidence_weight = sum(
-        short_evidence_weights[key]
-        for key, score in short_evidence_scores.items()
-        if score is not None
-    )
-    short_activity = (
-        round(
-            _clamp(
-                sum(
-                    float(score) * short_evidence_weights[key]
-                    for key, score in short_evidence_scores.items()
-                    if score is not None
-                )
-                / 100.0
-            ),
-            2,
-        )
-        if short_flow is not None and observed_short_evidence_weight > 0.0
-        else None
-    )
-    short_confirmation = float(short_activity or 0.0)
+    short_confirmation = float(short_flow or 0.0)
     if loan_balance is not None:
         loan_balance = round(loan_balance * (short_confirmation / 100.0), 2)
     component_scores: dict[str, float | None] = {
-        "short_flow": short_activity,
+        "short_flow": short_flow,
         "loan_balance": loan_balance,
     }
     component_weight_by_name = {
@@ -503,25 +347,9 @@ def compute_anomaly_risk_score(
     missing_components = [
         key for key, score in component_scores.items() if score is None
     ]
-    short_evidence_coverage = (
-        (
-            observed_short_weight
-            / 100.0
-            * short_evidence_weights["volume_ratio_flow"]
-        )
-        + (
-            short_evidence_weights["trade_value_ratio"]
-            if short_value_ratio is not None
-            else 0.0
-        )
-        + (
-            short_evidence_weights["trade_value_spike"]
-            if short_value_spike is not None
-            else 0.0
-        )
-    ) / 100.0
     raw_observed_weight = (
-        short_evidence_coverage
+        observed_short_weight
+        / 100.0
         * component_weight_by_name["short_flow"]
     ) + (
         component_weight_by_name["loan_balance"]
@@ -533,7 +361,7 @@ def compute_anomaly_risk_score(
         4,
     )
 
-    if short_activity is None:
+    if short_flow is None:
         risk_score: float | None = None
     else:
         weighted_score = sum(
@@ -561,17 +389,6 @@ def compute_anomaly_risk_score(
             key: round(weight, 4)
             for key, weight in short_window_weights.items()
         },
-        "anomaly_short_evidence_scores": short_evidence_scores,
-        "anomaly_short_evidence_weights": {
-            key: round(weight, 4)
-            for key, weight in short_evidence_weights.items()
-        },
-        "anomaly_observed_short_evidence": [
-            key for key, score in short_evidence_scores.items() if score is not None
-        ],
-        "anomaly_missing_short_evidence": [
-            key for key, score in short_evidence_scores.items() if score is None
-        ],
         "anomaly_observed_short_windows": [
             key for key, score in short_window_scores.items() if score is not None
         ],
@@ -657,16 +474,6 @@ def _validated_snapshot(
         ).hexdigest()
         if str(snapshot.get("universe_fingerprint") or "") != expected_fingerprint:
             return None
-    else:
-        calculation_version = str(snapshot.get("calculation_version") or "").strip()
-        if calculation_version:
-            try:
-                validate_anomaly_summary(
-                    payload,
-                    expected_universe_count=len(expected_codes),
-                )
-            except ValueError:
-                return None
     collected_count = int(snapshot.get("collected_count") or 0)
     if collected_count < max(1, math.ceil(len(expected_codes) * 0.90)):
         return None
@@ -676,11 +483,7 @@ def _validated_snapshot(
     age_days = (today - as_of_date).days
     if age_days < 0 or age_days > MAX_ANOMALY_AGE_DAYS:
         return None
-    validated_snapshot = dict(snapshot)
-    validated_snapshot["_risk_policy_metadata_trusted"] = bool(
-        str(snapshot.get("calculation_version") or "").strip()
-    )
-    return validated_snapshot
+    return snapshot
 
 
 def build_anomaly_risk_by_code(
@@ -718,18 +521,9 @@ def build_anomaly_risk_by_code(
                 "short_trade_ratio": _number(item.get("short_trade_ratio")),
                 "short_trade_ratio_5d": _number(item.get("short_trade_ratio_5d")),
                 "short_trade_ratio_20d": _number(item.get("short_trade_ratio_20d")),
-                "short_trade_qty": _number(item.get("short_trade_qty")),
-                "short_trade_qty_5d": _number(item.get("short_trade_qty_5d")),
-                "short_trade_qty_20d": _number(item.get("short_trade_qty_20d")),
-                "short_trade_value_krw": _number(item.get("short_trade_value_krw")),
-                "short_trade_value_ratio": _number(item.get("short_trade_value_ratio")),
-                "short_trade_value_40d_avg_krw": _number(item.get("short_trade_value_40d_avg_krw")),
-                "short_trade_value_40d_multiple": _number(item.get("short_trade_value_40d_multiple")),
-                "short_avg_price_krw": _number(item.get("short_avg_price_krw")),
                 "net_short_balance_ratio": _number(item.get("net_short_balance_ratio")),
                 "net_short_balance_change_5d_pct": _number(item.get("net_short_balance_change_5d_pct")),
                 "net_short_as_of_date": item.get("net_short_as_of_date"),
-                "loan_balance": _number(item.get("loan_balance")),
                 "loan_change_5d_pct": _number(item.get("loan_change_5d_pct")),
                 "short_component_status": item.get("short_component_status"),
                 "net_short_component_status": item.get("net_short_component_status"),
@@ -748,14 +542,6 @@ def build_anomaly_risk_by_code(
                     "short_trade_ratio": _number(item.get("short_trade_ratio")),
                     "short_trade_ratio_5d": _number(item.get("short_trade_ratio_5d")),
                     "short_trade_ratio_20d": _number(item.get("short_trade_ratio_20d")),
-                    "short_trade_qty": _number(item.get("short_trade_qty")),
-                    "short_trade_qty_5d": _number(item.get("short_trade_qty_5d")),
-                    "short_trade_qty_20d": _number(item.get("short_trade_qty_20d")),
-                    "short_trade_value_krw": _number(item.get("short_trade_value_krw")),
-                    "short_trade_value_ratio": _number(item.get("short_trade_value_ratio")),
-                    "short_trade_value_40d_avg_krw": _number(item.get("short_trade_value_40d_avg_krw")),
-                    "short_trade_value_40d_multiple": _number(item.get("short_trade_value_40d_multiple")),
-                    "short_avg_price_krw": _number(item.get("short_avg_price_krw")),
                     "net_short_balance_ratio": _number(item.get("net_short_balance_ratio")),
                     "net_short_balance_change_5d_pct": _number(item.get("net_short_balance_change_5d_pct")),
                     "net_short_as_of_date": item.get("net_short_as_of_date"),
@@ -767,52 +553,23 @@ def build_anomaly_risk_by_code(
             code = _normalize_code(item.get("code"))
             if code not in code_set:
                 continue
-            combined.setdefault(code, {}).update(
-                {
-                    "loan_balance": _number(item.get("loan_balance")),
-                    "loan_change_5d_pct": _number(item.get("loan_change_5d_pct")),
-                }
-            )
+            combined.setdefault(code, {})["loan_change_5d_pct"] = _number(item.get("loan_change_5d_pct"))
 
     result: dict[str, dict[str, Any]] = {}
     for code, metrics in combined.items():
-        raw_source_policy_version = str(metrics.get("risk_policy_version") or "").strip()
-        metadata_trusted = bool(snapshot.get("_risk_policy_metadata_trusted"))
-        source_policy_version = (
-            raw_source_policy_version
-            if metadata_trusted
-            else ""
-        )
-        if not metadata_trusted:
-            for untrusted_field in (
-                "short_trade_value_krw",
-                "short_trade_value_ratio",
-                "short_trade_value_40d_avg_krw",
-                "short_trade_value_40d_multiple",
-                "short_avg_price_krw",
-                "net_short_balance_ratio",
-                "net_short_balance_change_5d_pct",
-                "net_short_as_of_date",
-            ):
-                metrics[untrusted_field] = None
-            metrics["net_short_component_status"] = "not_collected"
         short_score = _short_risk_score(metrics.get("short_trade_ratio"))
         loan_score = _loan_risk_score(metrics.get("loan_change_5d_pct"))
         integrated = compute_anomaly_risk_score(
             short_trade_ratio=metrics.get("short_trade_ratio"),
             short_trade_ratio_5d=metrics.get("short_trade_ratio_5d"),
             short_trade_ratio_20d=metrics.get("short_trade_ratio_20d"),
-            short_trade_value_ratio=metrics.get("short_trade_value_ratio"),
-            short_trade_value_40d_multiple=metrics.get("short_trade_value_40d_multiple"),
             loan_change_5d_pct=metrics.get("loan_change_5d_pct"),
-            risk_policy_version=source_policy_version,
             parameters=score_parameters,
         )
-        is_integrated = source_policy_version in {
+        is_integrated = str(metrics.get("risk_policy_version") or "").strip() in {
             ANOMALY_RISK_SCORING_VERSION,
-            "short-loan-composite-risk-v2",
             "short-flow-risk-score-v3",
-        } or not metadata_trusted
+        }
         integrated_components = (
             integrated.get("anomaly_component_scores")
             if isinstance(integrated.get("anomaly_component_scores"), dict)
@@ -829,17 +586,6 @@ def build_anomaly_risk_by_code(
             or float(_short_risk_score(metrics.get("short_trade_ratio_20d")) or 0.0) > 0.0
         ):
             flags.append("persistent_short_sale_pressure")
-        value_score = integrated.get("anomaly_short_evidence_scores")
-        if (
-            isinstance(value_score, dict)
-            and float(_number(value_score.get("trade_value_ratio")) or 0.0) > 0.0
-        ):
-            flags.append("short_trade_value_ratio_pressure")
-        if (
-            isinstance(value_score, dict)
-            and float(_number(value_score.get("trade_value_spike")) or 0.0) > 0.0
-        ):
-            flags.append("short_trade_value_spike")
         if confirmed_loan_score > 0.0:
             flags.append("loan_balance_pressure")
         if is_integrated:
@@ -874,26 +620,15 @@ def build_anomaly_risk_by_code(
             "short_trade_ratio": metrics.get("short_trade_ratio"),
             "short_trade_ratio_5d": metrics.get("short_trade_ratio_5d"),
             "short_trade_ratio_20d": metrics.get("short_trade_ratio_20d"),
-            "short_trade_qty": metrics.get("short_trade_qty"),
-            "short_trade_qty_5d": metrics.get("short_trade_qty_5d"),
-            "short_trade_qty_20d": metrics.get("short_trade_qty_20d"),
-            "short_trade_value_krw": metrics.get("short_trade_value_krw"),
-            "short_trade_value_ratio": metrics.get("short_trade_value_ratio"),
-            "short_trade_value_40d_avg_krw": metrics.get("short_trade_value_40d_avg_krw"),
-            "short_trade_value_40d_multiple": metrics.get("short_trade_value_40d_multiple"),
-            "short_avg_price_krw": metrics.get("short_avg_price_krw"),
             "net_short_balance_ratio": metrics.get("net_short_balance_ratio"),
             "net_short_balance_change_5d_pct": metrics.get("net_short_balance_change_5d_pct"),
             "net_short_as_of_date": metrics.get("net_short_as_of_date"),
-            "loan_balance": metrics.get("loan_balance"),
             "loan_change_5d_pct": metrics.get("loan_change_5d_pct"),
             "anomaly_as_of_date": snapshot.get("as_of_date"),
-            "anomaly_risk_scoring_version": (
-                source_policy_version or "short-loan-risk-overlay-v2"
-            ),
-            "anomaly_source_risk_policy_version": raw_source_policy_version or None,
+            "anomaly_risk_scoring_version": ANOMALY_RISK_SCORING_VERSION,
+            "anomaly_source_risk_policy_version": metrics.get("risk_policy_version"),
             "risk_policy_version": (
-                source_policy_version or "short-loan-risk-overlay-v2"
+                ANOMALY_RISK_SCORING_VERSION if is_integrated else "short-loan-risk-overlay-v2"
             ),
             "short_component_status": metrics.get("short_component_status"),
             "net_short_component_status": metrics.get("net_short_component_status"),

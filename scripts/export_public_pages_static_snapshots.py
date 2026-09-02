@@ -14,7 +14,6 @@ import errno
 import gzip
 import json
 import math
-import os
 import re
 import shutil
 import subprocess
@@ -46,7 +45,6 @@ from scripts.verify_public_data_quality import (  # noqa: E402
     validate_public_data,
 )
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
-from scripts.export_public_stock_disclosures import export_public_stock_disclosures  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
 
 
@@ -69,7 +67,6 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
 _KST = ZoneInfo("Asia/Seoul")
 _SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
 _SIMULATION_REPLAY_CACHE_NAME = "public_shortterm_simulation_replay_export.json"
-_SUPPORTED_SIMULATION_REPLAY_SCHEMA_VERSIONS = {5, 6}
 _PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
 _WEIGHT_GRID_VERSION = "candidate-main-v1"
 _WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
@@ -81,72 +78,6 @@ _PUBLIC_PRICE_CHANGE_MAX_PCT = 1000.0
 _STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
 _STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-v1"
 _STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
-
-_ANOMALY_SCAN_PROJECTION_FIELDS = (
-    "anomaly_risk_score",
-    "anomaly_risk_coverage_ratio",
-    "anomaly_risk_confidence",
-    "short_trade_ratio",
-    "short_trade_ratio_5d",
-    "short_trade_ratio_20d",
-    "short_trade_qty",
-    "short_trade_qty_5d",
-    "short_trade_qty_20d",
-    "short_trade_value_krw",
-    "short_trade_value_ratio",
-    "short_trade_value_40d_avg_krw",
-    "short_trade_value_40d_multiple",
-    "short_avg_price_krw",
-    "net_short_balance_ratio",
-    "net_short_balance_change_5d_pct",
-    "loan_balance",
-    "loan_change_5d_pct",
-    "short_component_status",
-    "net_short_component_status",
-    "loan_component_status",
-)
-
-_ANOMALY_UNCOLLECTED_PROJECTION_FIELDS = {
-    "short_overheat_component_status": "not_collected",
-    "short_overheat_designated": None,
-    "short_overheat_restriction_start_date": None,
-    "short_overheat_restriction_end_date": None,
-}
-
-
-def _project_anomaly_evidence_into_scan(scan: Any, anomaly: Any) -> dict[str, Any]:
-    """Keep static list/detail evidence identical to the sealed anomaly rows."""
-
-    if not isinstance(scan, dict) or not isinstance(scan.get("rows"), list):
-        raise RuntimeError("scan snapshot is invalid for anomaly projection")
-    if not isinstance(anomaly, dict):
-        raise RuntimeError("anomaly summary is invalid for scan projection")
-    snapshot = anomaly.get("snapshot")
-    risk_rows = anomaly.get("risk_pressure")
-    calculation_version = str(snapshot.get("calculation_version") or "") if isinstance(snapshot, dict) else ""
-    if calculation_version not in {"kiwoom-rest-anomaly-v2", "kiwoom-rest-anomaly-v3"}:
-        return scan
-    if not isinstance(risk_rows, list):
-        raise RuntimeError("full-universe anomaly risk rows are required for scan projection")
-    risk_by_code = {
-        str(row.get("code") or ""): row
-        for row in risk_rows
-        if isinstance(row, dict) and str(row.get("code") or "")
-    }
-    for row in scan["rows"]:
-        if not isinstance(row, dict):
-            raise RuntimeError("scan row is invalid for anomaly projection")
-        code = str(row.get("code") or "")
-        risk = risk_by_code.get(code)
-        if risk is None:
-            raise RuntimeError(f"anomaly risk row is missing for scan code: {code}")
-        for field_name in _ANOMALY_SCAN_PROJECTION_FIELDS:
-            row[field_name] = risk.get(field_name)
-        row.update(_ANOMALY_UNCOLLECTED_PROJECTION_FIELDS)
-        row["net_short_as_of_date"] = None
-        row["anomaly_as_of_date"] = snapshot.get("as_of_date")
-        row["anomaly_risk_scoring_version"] = risk.get("risk_policy_version")
-    return scan
 
 
 def _sanitize_public_anomaly_price_changes(payload: Any) -> Any:
@@ -1045,10 +976,7 @@ def _build_candidate_weight_policy(
     if anomaly_history_mode not in _SUPPORTED_ANOMALY_HISTORY_MODES:
         raise RuntimeError("candidate weight grid metadata mismatch: anomaly_history_mode")
     anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
-    if anomaly_scoring_version not in {
-        "short-loan-composite-risk-v2",
-        "short-value-loan-composite-risk-v3",
-    }:
+    if anomaly_scoring_version != "short-loan-composite-risk-v2":
         raise RuntimeError("candidate weight grid metadata mismatch: anomaly_scoring_version")
     anomaly_history_row_count = meta.get("anomaly_history_row_count")
     if (
@@ -1511,7 +1439,6 @@ def export_bundle(
     require_sealed_scan_release: bool = False,
     simulation_replay_loader: Callable[[], Any] | None = None,
     weight_grid_loader: Callable[[], Any] | None = None,
-    disclosure_exporter: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc).isoformat()
     data_root = project_root / "public-web" / "public" / "data"
@@ -1669,8 +1596,7 @@ def export_bundle(
             replay_meta = simulation_replay.get("meta")
             replay_base_id = str(simulation_replay.get("base_id") or "")
             if (
-                int(simulation_replay.get("schema_version") or 0)
-                not in _SUPPORTED_SIMULATION_REPLAY_SCHEMA_VERSIONS
+                int(simulation_replay.get("schema_version") or 0) != 5
                 or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
                 or not isinstance(replay_meta, dict)
             ):
@@ -1718,7 +1644,6 @@ def export_bundle(
                 }
             )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
-        anomaly_payload: dict[str, Any] | None = None
         for endpoint, filename in endpoint_files.items():
             if endpoint == "/api/longterm/summary":
                 payload, longterm_metrics = _fetch_longterm_summary_with_stable_research(
@@ -1730,104 +1655,8 @@ def export_bundle(
                 payload = _fetch_json(api_base, endpoint, timeout)
             if endpoint == "/api/anomaly/summary":
                 payload = _sanitize_public_anomaly_price_changes(payload)
-                anomaly_payload = payload if isinstance(payload, dict) else None
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
-
-        if anomaly_payload is None:
-            raise RuntimeError("public anomaly summary was not exported")
-        scan = _project_anomaly_evidence_into_scan(scan, anomaly_payload)
-        rows = scan["rows"]
-        _json_write(staging / "scan-snapshot.json", scan)
-
-        simulation_metadata_warnings: list[dict[str, str]] = []
-        disclosure_summary: dict[str, Any] = {
-            "status": "unavailable_missing_api_key",
-            "source": "OpenDART",
-            "symbol_count": 0,
-            "disclosure_count": 0,
-        }
-        disclosure_key = str(os.getenv("OPENDART_API_KEY") or "").strip()
-        selected_disclosure_exporter = disclosure_exporter or export_public_stock_disclosures
-        if disclosure_exporter is not None or disclosure_key:
-            try:
-                disclosure_summary = {
-                    "status": "available",
-                    **selected_disclosure_exporter(
-                        api_key=disclosure_key or "test-injected-key",
-                        scan_path=staging / "scan-snapshot.json",
-                        output_root=staging / "disclosures",
-                        selected_codes=set(),
-                        days_back=90,
-                        max_items=20,
-                        timeout_sec=timeout,
-                        max_pages=500,
-                    ),
-                }
-                if int(disclosure_summary.get("symbol_count") or 0) != len(rows):
-                    raise RuntimeError("OpenDART disclosure symbol count does not match the public scan")
-            except Exception as exc:
-                shutil.rmtree(staging / "disclosures", ignore_errors=True)
-                disclosure_summary = {
-                    "status": "quarantined",
-                    "source": "OpenDART",
-                    "symbol_count": 0,
-                    "disclosure_count": 0,
-                    "reason": type(exc).__name__,
-                }
-                simulation_metadata_warnings.append(
-                    {
-                        "scope": "disclosures",
-                        "reason": (
-                            "OpenDART disclosures were quarantined; the rest of the "
-                            "public bundle remains eligible."
-                        ),
-                    }
-                )
-
-        rs_manifest: dict[str, Any] | None = None
-        rs_detail_paths: list[tuple[str, Path]] = []
-        try:
-            candidate_manifest = _fetch_json(api_base, "/api/rs/analysis", timeout)
-            industries = candidate_manifest.get("industries") if isinstance(candidate_manifest, dict) else None
-            if not isinstance(industries, list):
-                raise RuntimeError("RS lead-lag manifest has no industries list")
-            if candidate_manifest.get("analysis_model_version") != "industry_lead_lag_v1":
-                raise RuntimeError("RS lead-lag manifest model is unsupported")
-            for industry in industries:
-                industry_key = str(industry.get("industry_key") or "") if isinstance(industry, dict) else ""
-                if re.fullmatch(r"[a-z0-9_]+", industry_key) is None:
-                    raise RuntimeError("RS lead-lag manifest contains an invalid industry key")
-                detail_endpoint = f"/api/rs/analysis/{industry_key}"
-                detail_payload = _fetch_json(api_base, detail_endpoint, timeout)
-                if not isinstance(detail_payload, dict) or detail_payload.get("industry_key") != industry_key:
-                    raise RuntimeError("RS lead-lag industry detail contract is invalid")
-                detail_path = staging / "rs-analysis" / f"{industry_key}.json"
-                _json_write(detail_path, detail_payload)
-                rs_detail_paths.append((industry_key, detail_path))
-            rs_manifest = candidate_manifest
-        except Exception:
-            rs_manifest = None
-            rs_detail_paths = []
-            shutil.rmtree(staging / "rs-analysis", ignore_errors=True)
-        if rs_manifest is not None:
-            rs_manifest_path = staging / "rs-analysis.json"
-            _json_write(rs_manifest_path, rs_manifest)
-            exported.append(
-                {
-                    "path": "/api/rs/analysis",
-                    "output": "data/rs-analysis.json",
-                    "bytes": rs_manifest_path.stat().st_size,
-                }
-            )
-            for industry_key, detail_path in rs_detail_paths:
-                exported.append(
-                    {
-                        "path": f"/api/rs/analysis/{industry_key}",
-                        "output": f"data/rs-analysis/{industry_key}.json",
-                        "bytes": detail_path.stat().st_size,
-                    }
-                )
 
         simulation_summary = json.loads((staging / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
@@ -1835,15 +1664,7 @@ def export_bundle(
             raise RuntimeError("public simulation summary metadata is missing")
         if not isinstance(simulation_source_meta, dict):
             raise RuntimeError("public simulation source metadata is missing")
-        candidate_policy_meta = candidate_weight_policy.get("meta")
-        if (
-            not isinstance(candidate_policy_meta, dict)
-            or candidate_policy_meta.get("anomaly_scoring_version")
-            != simulation_summary_meta.get("anomaly_scoring_version")
-        ):
-            raise RuntimeError(
-                "candidate weight policy and simulation anomaly scoring versions differ"
-            )
+        simulation_metadata_warnings: list[dict[str, str]] = []
         for field in (
             "base_id",
             "membership_fingerprint",
@@ -2037,18 +1858,6 @@ def export_bundle(
                 ("longterm-evidence.json", "data/longterm-evidence.json"),
             )
         }
-        if rs_manifest is not None:
-            rs_manifest_descriptor = _artifact_descriptor(
-                staging / "rs-analysis.json",
-                public_path="data/rs-analysis.json",
-            )
-            artifact_hashes[rs_manifest_descriptor["path"]] = rs_manifest_descriptor
-            for industry_key, detail_path in rs_detail_paths:
-                detail_descriptor = _artifact_descriptor(
-                    detail_path,
-                    public_path=f"data/rs-analysis/{industry_key}.json",
-                )
-                artifact_hashes[detail_descriptor["path"]] = detail_descriptor
         if replay_descriptor is not None:
             artifact_hashes[replay_descriptor["path"]] = {
                 key: replay_descriptor[key]
@@ -2093,7 +1902,6 @@ def export_bundle(
                 }
             ),
             "artifact_hashes": artifact_hashes,
-            "disclosures": disclosure_summary,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
             "total_stock_count": len(stock_exports),

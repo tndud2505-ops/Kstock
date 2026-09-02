@@ -8,7 +8,8 @@ import json
 import os
 import sys
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,7 @@ DEFAULT_HARNESS_REPORT = ROOT / "cache" / "trading_parameter_harness_latest.json
 DEFAULT_PROMOTION_ARTIFACT = ROOT / "cache" / "trading_parameter_promotion_latest.json"
 DEFAULT_HARNESS_INPUT = ROOT / "cache" / "trading_parameter_harness_input.json"
 DEFAULT_SHORTTERM_BASE = ROOT / "cache" / "public_shortterm_simulation_base.json"
-KST = timezone(timedelta(hours=9), name="KST")
+KST = ZoneInfo("Asia/Seoul")
 FORBIDDEN_PUBLIC_KEYS = {
     "account_equity_krw",
     "reference_equity_krw",

@@ -16,12 +16,6 @@ import uuid
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from domains.rs.rs_lead_lag_store import (
-    RSLeadLagPayloadError,
-    load_rs_lead_lag_payload,
-    rs_lead_lag_industry_detail,
-    rs_lead_lag_manifest,
-)
 from domains.universe.active_universe import (
     configured_active_universe_path,
     load_active_universe,
@@ -43,15 +37,13 @@ _PUBLIC_DATA_ROOT = Path(
     )
 ).expanduser().resolve()
 _PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
-_PUBLIC_DISCLOSURE_DATA_DIR = _PUBLIC_DATA_ROOT / "disclosures"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
-_RS_LEAD_LAG_ANALYSIS_PATH = Path(__file__).resolve().parents[2] / "cache" / "latest_rs_analysis.json"
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
-_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 6
-_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5, 6}
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 5
+_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5}
 _PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
 _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
@@ -193,82 +185,6 @@ def _load_public_json_file(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def _public_stock_disclosure_payload(code: str) -> dict[str, Any]:
-    normalized_code = str(code or "").strip().upper().removeprefix("A")
-    if not re.fullmatch(r"\d{6}", normalized_code):
-        raise ApiError(404, "not_found", "stock disclosures were not found")
-    payload = _load_public_json_file(_PUBLIC_DISCLOSURE_DATA_DIR / f"{normalized_code}.json")
-    if not isinstance(payload, dict) or str(payload.get("code") or "").strip() != normalized_code:
-        raise ApiError(503, "invalid_disclosure_payload", "public disclosure payload identity is invalid")
-    raw_rows = payload.get("disclosures")
-    if not isinstance(raw_rows, list):
-        raise ApiError(503, "invalid_disclosure_payload", "public disclosure rows are invalid")
-
-    rows: list[dict[str, str]] = []
-    seen_receipts: set[str] = set()
-    for raw in raw_rows[:100]:
-        if not isinstance(raw, dict):
-            raise ApiError(503, "invalid_disclosure_payload", "public disclosure row is invalid")
-        receipt_no = str(raw.get("receipt_no") or "").strip()
-        received_at = str(raw.get("received_at") or "").strip()
-        category = str(raw.get("category") or "").strip()
-        title = str(raw.get("title") or "").strip()
-        source = str(raw.get("source") or "").strip()
-        source_url = str(raw.get("source_url") or "").strip()
-        dart_url = f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt_no}"
-        if (
-            not re.fullmatch(r"\d{14}", receipt_no)
-            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", received_at)
-            or not category
-            or not title
-            or source != "OpenDART"
-            or source_url != dart_url
-            or receipt_no in seen_receipts
-        ):
-            raise ApiError(503, "invalid_disclosure_payload", "public disclosure row failed validation")
-        seen_receipts.add(receipt_no)
-        rows.append(
-            {
-                "receipt_no": receipt_no,
-                "received_at": received_at,
-                "category": category,
-                "title": title,
-                "source": source,
-                "source_url": source_url,
-            }
-        )
-    return {
-        "code": normalized_code,
-        "name": str(payload.get("name") or "").strip(),
-        "updated_at": str(payload.get("updated_at") or "").strip(),
-        "disclosures": rows,
-    }
-
-
-def _public_rs_lead_lag_payload() -> dict[str, Any]:
-    try:
-        payload = load_rs_lead_lag_payload(_RS_LEAD_LAG_ANALYSIS_PATH)
-    except RSLeadLagPayloadError as exc:
-        raise ApiError(503, "invalid_rs_lead_lag_analysis", str(exc)) from exc
-
-    rows = _public_scan_rows_from_snapshot()
-    if not rows:
-        raise ApiError(503, "missing_rs_lead_lag_universe", "public scan universe is unavailable")
-    identity = tradable_core_membership_identity(str(row.get("code") or "") for row in rows)
-    if payload.get("universe_fingerprint") != identity["fingerprint"]:
-        raise ApiError(503, "stale_rs_lead_lag_analysis", "RS lead-lag universe differs from the public scan")
-
-    source_scanned_at = str(payload.get("source_snapshot_scanned_at") or "").strip()
-    observed_scanned_at = {
-        str(row.get("scanned_at") or "").strip()
-        for row in rows
-        if str(row.get("scanned_at") or "").strip()
-    }
-    if source_scanned_at and len(observed_scanned_at) == 1 and source_scanned_at not in observed_scanned_at:
-        raise ApiError(503, "stale_rs_lead_lag_analysis", "RS lead-lag scan timestamp differs from the public scan")
-    return payload
-
-
 def _public_anomaly_summary_payload() -> dict[str, Any]:
     payload = _load_public_json_file(_PUBLIC_ANOMALY_SUMMARY_PATH)
     if not isinstance(payload, dict):
@@ -289,17 +205,14 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
             expected_universe_count=len(expected_codes),
         )
         snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
-        if snapshot.get("calculation_version") in {
-            "kiwoom-rest-anomaly-v2",
-            "kiwoom-rest-anomaly-v3",
-        }:
+        if snapshot.get("calculation_version") == "kiwoom-rest-anomaly-v2":
             risk_codes = {
                 str(row.get("code") or "").strip()
                 for row in payload.get("risk_pressure") or []
                 if isinstance(row, dict)
             }
             if risk_codes != expected_codes:
-                raise ValueError("anomaly risk universe does not match the public common universe")
+                raise ValueError("anomaly v2 risk universe does not match the public common universe")
     except (ImportError, RuntimeError, ValueError) as exc:
         raise ApiError(503, "invalid_anomaly_snapshot", str(exc)) from exc
     snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
@@ -354,7 +267,7 @@ def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
             "history_by_code": {},
             "mode": "unavailable_not_scored",
             "row_count": 0,
-            "scoring_version": "short-value-loan-composite-risk-v3",
+            "scoring_version": "short-loan-composite-risk-v2",
             "snapshot_id": "",
             "universe_fingerprint": "",
             "artifact_fingerprint": "",
@@ -525,26 +438,13 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
     "short_trade_ratio_20d",
-    "short_trade_qty",
-    "short_trade_qty_5d",
-    "short_trade_qty_20d",
-    "short_trade_value_krw",
-    "short_trade_value_ratio",
-    "short_trade_value_40d_avg_krw",
-    "short_trade_value_40d_multiple",
-    "short_avg_price_krw",
     "net_short_balance_ratio",
     "net_short_balance_change_5d_pct",
     "net_short_as_of_date",
-    "loan_balance",
     "loan_change_5d_pct",
     "short_component_status",
     "net_short_component_status",
     "loan_component_status",
-    "short_overheat_component_status",
-    "short_overheat_designated",
-    "short_overheat_restriction_start_date",
-    "short_overheat_restriction_end_date",
     "anomaly_as_of_date",
     "anomaly_risk_scoring_version",
     "total_score",
@@ -702,15 +602,6 @@ def _strip_public_placeholder_copy(value: Any) -> Any:
     return value
 
 
-def _mark_uncollected_short_official_fields(row: dict[str, Any]) -> dict[str, Any]:
-    """Keep unavailable official short-sale fields explicit and fail-closed."""
-    row["short_overheat_component_status"] = "not_collected"
-    row["short_overheat_designated"] = None
-    row["short_overheat_restriction_start_date"] = None
-    row["short_overheat_restriction_end_date"] = None
-    return row
-
-
 def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
     repaired = _strip_private_public_keys(_repair_public_payload(item))
     row = {field: repaired.get(field) for field in _PUBLIC_SIGNAL_ROW_FIELDS if field in repaired}
@@ -728,7 +619,7 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
             for condition in row["chart_conditions"]
             if str(condition) in _PUBLIC_CHART_CONDITION_VALUES
         ]
-    return _mark_uncollected_short_official_fields(row)
+    return row
 
 
 def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -871,18 +762,9 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "short_trade_ratio": item.get("short_trade_ratio"),
         "short_trade_ratio_5d": item.get("short_trade_ratio_5d"),
         "short_trade_ratio_20d": item.get("short_trade_ratio_20d"),
-        "short_trade_qty": item.get("short_trade_qty"),
-        "short_trade_qty_5d": item.get("short_trade_qty_5d"),
-        "short_trade_qty_20d": item.get("short_trade_qty_20d"),
-        "short_trade_value_krw": item.get("short_trade_value_krw"),
-        "short_trade_value_ratio": item.get("short_trade_value_ratio"),
-        "short_trade_value_40d_avg_krw": item.get("short_trade_value_40d_avg_krw"),
-        "short_trade_value_40d_multiple": item.get("short_trade_value_40d_multiple"),
-        "short_avg_price_krw": item.get("short_avg_price_krw"),
         "net_short_balance_ratio": item.get("net_short_balance_ratio"),
         "net_short_balance_change_5d_pct": item.get("net_short_balance_change_5d_pct"),
         "net_short_as_of_date": item.get("net_short_as_of_date"),
-        "loan_balance": item.get("loan_balance"),
         "loan_change_5d_pct": item.get("loan_change_5d_pct"),
         "short_component_status": item.get("short_component_status"),
         "net_short_component_status": item.get("net_short_component_status"),
@@ -1309,8 +1191,6 @@ def _public_anomaly_score_parameters(
     short_today_weight: float | None = None,
     short_5d_weight: float | None = None,
     short_flow_weight: float | None = None,
-    short_value_ratio_weight: float | None = None,
-    short_value_spike_weight: float | None = None,
     risk_range_scale: float | None = None,
 ) -> dict[str, Any]:
     """Expose only the reviewed simulation grid; this never changes runtime orders."""
@@ -1319,7 +1199,6 @@ def _public_anomaly_score_parameters(
     profile = normalize_anomaly_score_parameters(None)
     windows = dict(profile["short_window_weights"])
     composite = dict(profile["composite_weights"])
-    evidence = dict(profile["short_evidence_weights"])
 
     if short_today_weight is not None:
         if not math.isfinite(short_today_weight) or not 0.0 <= short_today_weight <= 100.0:
@@ -1343,23 +1222,6 @@ def _public_anomaly_score_parameters(
         composite["short_flow"] = short_flow_weight
         composite["loan_balance"] = 100.0 - short_flow_weight
 
-    for parameter_name, weight, evidence_key in (
-        ("anomaly_short_value_ratio_weight", short_value_ratio_weight, "trade_value_ratio"),
-        ("anomaly_short_value_spike_weight", short_value_spike_weight, "trade_value_spike"),
-    ):
-        if weight is None:
-            continue
-        if not math.isfinite(weight) or not 0.0 <= weight <= 100.0:
-            raise ApiError(422, "invalid_anomaly_parameter", f"{parameter_name} must be between 0 and 100")
-        evidence[evidence_key] = weight
-    evidence["volume_ratio_flow"] = 100.0 - evidence["trade_value_ratio"] - evidence["trade_value_spike"]
-    if evidence["volume_ratio_flow"] < 0.0:
-        raise ApiError(
-            422,
-            "invalid_anomaly_parameter",
-            "anomaly short evidence weights must sum to at most 100",
-        )
-
     scale = 1.0 if risk_range_scale is None else risk_range_scale
     if scale not in {0.8, 1.0, 1.2}:
         raise ApiError(422, "invalid_anomaly_parameter", "anomaly_risk_range_scale is unsupported")
@@ -1367,13 +1229,8 @@ def _public_anomaly_score_parameters(
         {
             "short_window_weights": windows,
             "composite_weights": composite,
-            "short_evidence_weights": evidence,
             "short_ratio_risk_start_pct": 10.0,
             "short_ratio_risk_full_pct": 10.0 + (40.0 - 10.0) * scale,
-            "short_value_ratio_risk_start_pct": 10.0,
-            "short_value_ratio_risk_full_pct": 10.0 + (40.0 - 10.0) * scale,
-            "short_value_multiple_risk_start": 2.0,
-            "short_value_multiple_risk_full": 2.0 + (6.0 - 2.0) * scale,
             "loan_change_risk_start_pct": 10.0,
             "loan_change_risk_full_pct": 10.0 + (50.0 - 10.0) * scale,
         }
@@ -1566,8 +1423,6 @@ def _serialize_public_shortterm_simulation_base(
                 "short_trade_ratio",
                 "short_trade_ratio_5d",
                 "short_trade_ratio_20d",
-                "short_trade_value_ratio",
-                "short_trade_value_40d_multiple",
                 "net_short_balance_ratio",
                 "net_short_balance_change_5d_pct",
                 "loan_change_5d_pct",
@@ -1687,7 +1542,6 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window="1y",
             anomaly_history_by_code=anomaly_source["history_by_code"],
-            anomaly_scoring_version=str(anomaly_source.get("scoring_version") or ""),
         )
         _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
@@ -1920,7 +1774,6 @@ def _public_shortterm_simulation_payload(
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window=window,
             anomaly_history_by_code=anomaly_source["history_by_code"],
-            anomaly_scoring_version=str(anomaly_source.get("scoring_version") or ""),
         )
         _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
@@ -2569,23 +2422,6 @@ def get_scan_results(
     )
 
 
-@app.get("/api/rs/analysis", summary="Get RS lead-lag analysis")
-def rs_lead_lag_analysis() -> Any:
-    return {
-        "ok": True,
-        "data": rs_lead_lag_manifest(_public_rs_lead_lag_payload()),
-    }
-
-
-@app.get("/api/rs/analysis/{industry_key}", summary="Get one RS lead-lag industry")
-def rs_lead_lag_industry(industry_key: str) -> Any:
-    try:
-        detail = rs_lead_lag_industry_detail(_public_rs_lead_lag_payload(), industry_key)
-    except KeyError as exc:
-        raise ApiError(404, "rs_lead_lag_industry_not_found", "RS lead-lag industry was not found") from exc
-    return {"ok": True, "data": detail}
-
-
 @app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
 def shortterm_simulation_summary(
     window: str = Query("1m"),
@@ -2609,8 +2445,6 @@ def shortterm_simulation_summary(
     anomaly_short_today_weight: Optional[float] = Query(None),
     anomaly_short_5d_weight: Optional[float] = Query(None),
     anomaly_short_flow_weight: Optional[float] = Query(None),
-    anomaly_short_value_ratio_weight: Optional[float] = Query(None),
-    anomaly_short_value_spike_weight: Optional[float] = Query(None),
     anomaly_risk_range_scale: Optional[float] = Query(None),
 ) -> Any:
     custom_anomaly_score_requested = any(
@@ -2619,8 +2453,6 @@ def shortterm_simulation_summary(
             anomaly_short_today_weight,
             anomaly_short_5d_weight,
             anomaly_short_flow_weight,
-            anomaly_short_value_ratio_weight,
-            anomaly_short_value_spike_weight,
             anomaly_risk_range_scale,
         )
     )
@@ -2672,8 +2504,6 @@ def shortterm_simulation_summary(
                     short_today_weight=anomaly_short_today_weight,
                     short_5d_weight=anomaly_short_5d_weight,
                     short_flow_weight=anomaly_short_flow_weight,
-                    short_value_ratio_weight=anomaly_short_value_ratio_weight,
-                    short_value_spike_weight=anomaly_short_value_spike_weight,
                     risk_range_scale=anomaly_risk_range_scale,
                 )
                 if custom_anomaly_score_requested
@@ -2709,15 +2539,7 @@ def anomaly_summary() -> Any:
 @app.get("/api/stocks/{code}", summary="Get stock detail")
 def get_stock(code: str) -> Any:
     repaired = _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
-    payload = _strip_public_placeholder_copy(repaired)
-    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
-        _mark_uncollected_short_official_fields(payload["data"])
-    return payload
-
-
-@app.get("/api/stocks/{code}/disclosures", summary="Get official stock disclosures")
-def get_stock_disclosures(code: str) -> Any:
-    return {"ok": True, "data": _public_stock_disclosure_payload(code)}
+    return _strip_public_placeholder_copy(repaired)
 
 
 @app.get("/api/stocks/{code}/chart", summary="Get stock chart")
