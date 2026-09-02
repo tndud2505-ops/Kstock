@@ -142,18 +142,18 @@ export function PublicStockFullChartView({
             상세
           </button>
           <span className="stock-full-chart-mark" aria-hidden="true">K</span>
-          <div>
+          <div className="stock-full-chart-meta">
             <strong>{detail?.name || chart?.name || code}</strong>
             <span>{detail?.code || chart?.code || code}</span>
           </div>
-        </div>
-        <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
-          <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
-          {movePct !== null ? (
-            <span className={movePct >= 0 ? "is-positive" : "is-negative"}>
-              {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
-            </span>
-          ) : null}
+          <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
+            <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
+            {movePct !== null ? (
+              <span className={movePct >= 0 ? "is-positive" : "is-negative"}>
+                {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
+              </span>
+            ) : null}
+          </div>
         </div>
         <div className="stock-full-chart-session">
           <strong>일봉 · 장 마감 기준</strong>
