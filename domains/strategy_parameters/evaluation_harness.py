@@ -13,6 +13,11 @@ from domains.risk.premarket_parameter_policy import (
     normalize_allocation_parameters,
     shortterm_buy_count_limits,
 )
+from domains.risk.operational_limits import (
+    MAX_DAILY_NEW_BUYS,
+    MAX_NEW_BUYS_PER_CYCLE,
+    MAX_OPEN_POSITIONS,
+)
 
 
 ProfileEvaluator = Callable[[list[dict[str, Any]], dict[str, Any]], dict[str, Any]]
@@ -1214,15 +1219,34 @@ def evaluate_shortterm_profile(
     )
     maximum_positions = max(
         1,
-        int(_number(profile.get("maximum_positions"), 12)),
+        min(
+            MAX_OPEN_POSITIONS,
+            int(_number(profile.get("maximum_positions"), MAX_OPEN_POSITIONS)),
+        ),
     )
     maximum_new_buys_per_day = max(
         0,
-        int(_number(profile.get("maximum_new_buys_per_day"), 8)),
+        min(
+            MAX_DAILY_NEW_BUYS,
+            int(
+                _number(
+                    profile.get("maximum_new_buys_per_day"),
+                    MAX_DAILY_NEW_BUYS,
+                )
+            ),
+        ),
     )
     maximum_new_buys_per_cycle = max(
         0,
-        int(_number(profile.get("maximum_new_buys_per_cycle"), 4)),
+        min(
+            MAX_NEW_BUYS_PER_CYCLE,
+            int(
+                _number(
+                    profile.get("maximum_new_buys_per_cycle"),
+                    MAX_NEW_BUYS_PER_CYCLE,
+                )
+            ),
+        ),
     )
     enforce_execution = bool(profile.get("enforce_execution", True))
     cost_pct = max(0.0, _number(profile.get("round_trip_cost_bps"), 40.0)) / 100.0

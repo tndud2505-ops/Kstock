@@ -124,17 +124,17 @@
         "minimum_total_score": 55,
         "minimum_risk_reward": 1.5,
         "wait_now_tolerance_pct": 0.0,
-        "maximum_positions": 4,
-        "maximum_new_buys_per_day": 1,
-        "maximum_new_buys_per_cycle": 1
+        "maximum_positions": 20,
+        "maximum_new_buys_per_day": 6,
+        "maximum_new_buys_per_cycle": 4
       },
       "search": {
         "minimum_total_score": {"values": [53, 55, 57]},
         "minimum_risk_reward": {"values": [1.5, 1.8, 2.0]},
         "wait_now_tolerance_pct": {"values": [0.0, 0.3, 0.5, 0.8, 1.0]},
-        "maximum_positions": {"values": [4]},
-        "maximum_new_buys_per_day": {"values": [1]},
-        "maximum_new_buys_per_cycle": {"values": [1]}
+        "maximum_positions": {"values": [20]},
+        "maximum_new_buys_per_day": {"values": [6]},
+        "maximum_new_buys_per_cycle": {"values": [4]}
       }
     }
   },

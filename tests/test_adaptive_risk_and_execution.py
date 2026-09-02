@@ -271,7 +271,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(neutral.max_new_buys_per_cycle, 2)
         self.assertEqual(good.name, "good")
         self.assertEqual(good.target_investment_ratio, 1.00)
-        self.assertEqual(good.target_position_count, 12)
+        self.assertEqual(good.target_position_count, 20)
         self.assertEqual(good.max_new_buys_per_cycle, 3)
 
     def test_seed_15m_fast_remains_active_after_account_enters_30m_profile(self) -> None:
@@ -398,7 +398,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             capital_deployment_profile="current_safe",
         )
 
-        self.assertEqual(fast["capital_profile"]["max_open_positions"], 12)
+        self.assertEqual(fast["capital_profile"]["max_open_positions"], 20)
         self.assertNotIn("Maximum concurrent positions reached.", fast["blockers"])
         self.assertEqual(fast["market_regime"]["max_new_buys_per_cycle"], 1)
         self.assertEqual(safe["capital_profile"]["max_open_positions"], 4)
@@ -437,7 +437,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 {"code": "900002", "action": "SELL"},
             ]
         )
-        positions = [{"code": f"{index:06d}"} for index in range(1, 12)]
+        positions = [{"code": f"{index:06d}"} for index in range(1, 21)]
 
         reserved = execution._reserved_new_position_buy_slots(
             positions=positions
@@ -585,8 +585,8 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(profile.name, "seed_30m")
         self.assertGreaterEqual(profile.daily_loss_limit, 450_000.0)
         self.assertGreaterEqual(profile.max_group_positions, 3)
-        self.assertEqual(profile.max_open_positions, 12)
-        self.assertEqual(profile.max_daily_new_positions, 8)
+        self.assertEqual(profile.max_open_positions, 20)
+        self.assertEqual(profile.max_daily_new_positions, 6)
         self.assertGreaterEqual(profile.position_pct_cap, 0.16)
         self.assertLessEqual(profile.per_trade_risk_pct, 0.005)
 
@@ -602,8 +602,8 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(profile.name, "seed_50m")
         self.assertGreaterEqual(profile.daily_loss_limit, 600_000.0)
         self.assertGreaterEqual(profile.max_group_positions, 3)
-        self.assertEqual(profile.max_open_positions, 12)
-        self.assertEqual(profile.max_daily_new_positions, 8)
+        self.assertEqual(profile.max_open_positions, 20)
+        self.assertEqual(profile.max_daily_new_positions, 6)
         self.assertGreaterEqual(profile.position_pct_cap, 0.14)
         self.assertLessEqual(profile.per_trade_risk_pct, 0.0045)
 
@@ -617,8 +617,8 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         )
 
         self.assertEqual(profile.name, "small_seed_10m")
-        self.assertGreaterEqual(profile.max_open_positions, 12)
-        self.assertGreaterEqual(profile.max_daily_new_positions, 8)
+        self.assertEqual(profile.max_open_positions, 20)
+        self.assertEqual(profile.max_daily_new_positions, 6)
         self.assertGreaterEqual(profile.position_pct_cap, 0.12)
         self.assertLessEqual(profile.cash_reserve_pct, 0.04)
 

@@ -1,6 +1,6 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-08-25 KST
+Last updated: 2026-09-02 KST
 
 status: `strict_recent_63_relative_winner_live_contract`
 
@@ -28,6 +28,23 @@ The checked-in profile is a research default, not a proven optimum:
 - research harness: `scripts/run_trading_parameter_harness.py`
 - public artifact: `public-web/public/data/parameter-defaults.json`
 - persisted daily snapshot: `premarket_parameter_policy`
+
+### Runtime activity and capital boundaries
+
+The checked-in short-term activity defaults and their consumer-side hard
+ceilings are `20` open positions, `6` new BUYs per day, and `4` new BUYs per
+cycle. The market overlay remains dynamic: weak market strength yields zero
+new-BUY capacity, the neutral stage uses a smaller anchor, and only a strong
+stage can reach the six-BUY daily ceiling. The normal and preclose paths share
+the same daily/cycle accounting; preclose adds its existing two-row and
+one-group selection limits. No target or allocation curve forces a BUY or
+SELL.
+
+The strict internal operator canary is deliberately separate and remains
+`4 / 1 / 1` (positions / daily BUYs / cycle BUYs) with no order authority.
+Real-mode execution uses the fixed `50,000,000 KRW` strategy-planning capital
+denominator from WebShell. `reference_equity_krw=20,000,000` remains research
+and fallback context and is not the live planning capital.
 
 The config and builder emit `mode=automatic`, `shadow_only=false`, and
 `live_applied=true`; a missing, stale, corrupt, or invalid profile becomes one
@@ -73,7 +90,9 @@ profile. The read-only preview now reports `shadow_only=false` and derives
 `validate_runtime_profile` verifies the session, config identity, fingerprints,
 all configured short/long search-domain values, and cross-field ordering and
 count constraints. A recomputed fingerprint cannot make an out-of-range profile
-valid. Consumers still clamp their own safety limits as a second boundary.
+valid. Consumers still clamp their own safety limits as a second boundary, and
+the final BUY consumer repeats the actionable, runtime-status, candidate-block,
+and CTX checks before broker submission.
 
 ## Parameter Hierarchy
 

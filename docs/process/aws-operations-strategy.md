@@ -1,12 +1,28 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-13
+Last updated: 2026-09-02
 
 ## Purpose
 
 This document owns AWS runtime, deployment, snapshot, token, audit, and
 rollback policy. Trading meaning and strategy clocks belong in
 `docs/strategy_memory/trading-operations-strategy.md`.
+
+## 2026-09-02 Operational Normalization
+
+The current source contract uses a shared short-term ceiling of `20` open
+positions, `6` new BUYs per day, and `4` new BUYs per cycle. The preclose lane
+still selects at most two rows and one group, and the internal operator canary
+remains a no-order `4 / 1 / 1` lane. Real-mode planning uses the fixed
+`50,000,000 KRW` denominator; `reference_equity_krw=20,000,000` is research or
+fallback context only.
+
+This normalization is not production evidence by itself. A deployment must
+still use the canonical `main` lineage, a fresh current-session data receipt,
+matching runtime/profile/consumer fingerprints, and the staged activation
+sequence below. Until those receipts are present, keep the engine and all new
+BUY brakes in their current state; do not infer AWS or broker health from local
+tests.
 
 ## Runtime Ownership
 

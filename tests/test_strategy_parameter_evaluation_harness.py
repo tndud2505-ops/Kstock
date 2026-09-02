@@ -885,14 +885,17 @@ def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity()
     strong_result = evaluate_shortterm_buy_activity_profile(rows, strong)
     neutral_result = evaluate_shortterm_buy_activity_profile(rows, neutral)
 
-    assert strong_result["trade_count"] == 2
-    assert neutral_result["trade_count"] == 1
+    # Both limits are above the replay's top-k=3 selection cap, so the
+    # activity contract is compared through its recorded daily limits rather
+    # than by claiming that the one-session trade count proves parity.
+    assert strong_result["trade_count"] == 3
+    assert neutral_result["trade_count"] == 3
     assert strong_result["buy_activity_replay"]["sessions"] == [
         {
             "session": "2026-01-01",
             "strength": 75.0,
-            "daily_limit": 2,
-            "cycle_limit": 1,
+            "daily_limit": 6,
+            "cycle_limit": 4,
             "input_count": 4,
         }
     ]
@@ -901,7 +904,7 @@ def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity()
     ] is False
     assert strong_result["buy_activity_replay"][
         "runtime_cycle_limit_unchanged"
-    ] == 1
+    ] == 4
 
 
 def test_shortterm_harness_consumes_weekly_allocation_ramp_and_curve() -> None:

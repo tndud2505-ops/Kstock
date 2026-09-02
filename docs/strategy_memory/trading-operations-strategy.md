@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-08-25
+Last updated: 2026-09-02
 
 ## Meaning
 
@@ -99,6 +99,15 @@ The runtime audit separates current obligation from the next scheduled event.
   order authority remain separate and unchanged.
 - Parameter changes never bypass broker, price, CTX, risk, position, notional,
   quantity, or order gates.
+- The current runtime activity envelope is `20 open positions / 6 new BUYs per
+  day / 4 new BUYs per cycle`. Dynamic market-strength logic remains below
+  those ceilings, keeps weak-market capacity at zero, and never forces a BUY
+  to reach a target. The preclose lane remains capped at two selected rows and
+  one row per group. The strict internal operator canary remains `4 / 1 / 1`
+  and has no order authority.
+- Real-mode strategy planning uses a fixed `50,000,000 KRW` denominator. The
+  config's `20,000,000 KRW` `reference_equity_krw` is research/fallback context
+  only; it must not replace the live planning denominator.
 
 ## 2. Normal Short-Term Strategies
 
@@ -174,7 +183,7 @@ quota. Market strength is continuous; regime names are compatibility labels.
   budgets.
 - The current checked-in fallback uses outer weights 45/40/15, RS internals
   70/30, quality internals 25/25/30/20, minimum score 55, maximum anomaly
-  deduction 10, and maximum positions/new BUYs 4/1 per day/1 per cycle. It was
+  deduction 10, and maximum positions/new BUYs 20/6 per day/4 per cycle. It was
   adopted as an operator-approved relative winner on the 946-symbol runtime;
   the 1,985-symbol research universe remains non-live.
 - Continuous allocation and risk/execution limits are forwarded through

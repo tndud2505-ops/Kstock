@@ -145,6 +145,18 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     assert scaled["active_allocation_parameters"]["target_exposure_krw"] == 4_500_000.0
 
 
+def test_live_planning_capital_is_separate_from_research_reference_equity() -> None:
+    policy = build_premarket_parameter_policy(
+        account_equity_krw=50_000_000,
+        market_strength=100,
+        session_date="2026-09-02",
+    )
+
+    assert policy["reference_equity_krw"] == 20_000_000.0
+    assert policy["account_equity_krw"] == 50_000_000.0
+    assert policy["active_allocation_parameters"]["target_exposure_krw"] == 35_000_000.0
+
+
 def test_active_allocation_caps_daily_buys_by_positive_target_gap() -> None:
     policy = build_premarket_parameter_policy(
         account_equity_krw=20_000_000,
@@ -727,8 +739,8 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
 
     assert first_good["daily_overlay"]["shortterm"]["effective"] == {
         "minimum_total_score": 55.0,
-        "maximum_new_buys_per_day": 2,
-        "maximum_new_buys_per_cycle": 1,
+        "maximum_new_buys_per_day": 6,
+        "maximum_new_buys_per_cycle": 4,
     }
     assert repeated_same_session["daily_overlay"]["prior_day"] == {
         "compatible": True,
@@ -740,7 +752,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
     ] == 55.0
     assert repeated_same_session["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 6
     assert second_good["daily_overlay"]["prior_day"]["compatible"] is True
     assert second_good["daily_overlay"]["prior_day"]["same_session"] is False
     assert second_good["effective"]["shortterm_profile"][
@@ -748,7 +760,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
     ] == 55.0
     assert second_good["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 6
     assert weak["effective"]["shortterm_profile"][
         "minimum_total_score"
     ] == 55.0
@@ -788,13 +800,13 @@ def test_daily_overlay_reuses_existing_three_candidates_for_distinct_buy_limits(
 
     assert neutral["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 1
+    ] == 3
     assert strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 6
     assert strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_cycle"
-    ] == 1
+    ] == 4
 
     moderately_strong = build_premarket_parameter_policy(
         runtime_profile=_validated_runtime_profile("2026-07-31"),
@@ -804,10 +816,10 @@ def test_daily_overlay_reuses_existing_three_candidates_for_distinct_buy_limits(
     )
     assert moderately_strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 1
+    ] == 3
     assert moderately_strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_cycle"
-    ] == 1
+    ] == 3
 
 
 @pytest.mark.parametrize(
@@ -924,7 +936,7 @@ def test_daily_overlay_fail_closes_buy_counts_and_caps() -> None:
     assert recovered["daily_overlay"]["prior_day"]["same_session"] is True
     assert recovered["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 6
 
 
 def test_daily_overlay_changes_only_longterm_entry_and_add_thresholds() -> None:

@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-08-13
+Last updated: 2026-09-02
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -442,8 +442,8 @@ need post-market review evidence.
   - Use the checked-in 45/40/15, RS 70/30, quality 25/25/30/20, minimum score
     55, anomaly maximum deduction 10, and price-confirmed exits. The live
     execution universe is read from the current sealed membership rather than
-    a fixed count, and BUY limits remain 4 positions, 1 per
-    day, 1 per cycle. Because that checked-in profile still enables
+    a fixed count, and the runtime BUY envelope is 20 positions, 6 per
+    day, 4 per cycle. Because that checked-in profile still enables
     continuous allocation when readiness passes, a true cash-allocation rollback
     requires an explicit runtime-allocation disable or new-BUY pause; keep SELL
     monitoring active during reconciliation.
@@ -531,9 +531,9 @@ need post-market review evidence.
     before Gateway preview/submit instead of repeatedly producing oversized
     preview-blocked orders.
   - REST `general` execution preserves the selected fast overlay. REST `pilot`
-    still forces `current_safe`. The fast overlay can use the hard capacity of
-    12 positions and its `1/2/3` regime cycle limits even when the learned base
-    profile is `4 positions / 1 per cycle`; the daily BUY cap, loss brakes,
+    still forces `current_safe`. The fast overlay remains bounded by the
+    shared 20-position / 6-daily-BUY / 4-cycle envelope even when its regime
+    target is lower; the daily BUY cap, loss brakes,
     quote/freshness checks, group exposure, and Gateway quantity/notional caps
     remain authoritative.
 - Not confirmed:
@@ -912,7 +912,7 @@ need post-market review evidence.
     `capital_deployment_profile=seed_15m_fast` and the account is in a seed
     profile through `seed_30m`, the market-regime targets are
     an aggressive trial overlay: defensive 30% / 6 positions / 1 new buy per
-    cycle, neutral 50% / 9 positions / 2 new buys, and good 100% / 12 positions /
+    cycle, neutral 50% / 9 positions / 2 new buys, and good 100% / 20 positions /
     3 new buys. `current_safe` restores the conservative sizing profile and its
     defensive 18% / 3-position base only when runtime allocation is inactive;
     it does not disable a readiness-passing continuous allocation by itself.
@@ -1033,12 +1033,13 @@ need post-market review evidence.
     canary artifact is rejected by contract version
   - the default shadow lane remains fail-closed and no artifact authorizes orders
 - Runtime bounds:
-  - maximum positions `4`
-  - maximum new BUYs per day `1`
-  - maximum new BUYs per cycle `1`
+  - normal runtime maximum positions `20`
+  - normal runtime maximum new BUYs per day `6`
+  - normal runtime maximum new BUYs per cycle `4`
+  - strict internal canary maximums remain `4 / 1 / 1` and have no order authority
   - no change to SELL, order type, price, account, allowlist, or broker gates
   - these are learned base-profile bounds; `seed_15m_fast` may override only
-    effective position/cycle capacity up to `12/3`, while the dated daily
+    effective position/cycle capacity up to `20/4`, while the dated daily
     overlay and all safety/broker gates remain separate
 - Automatic rejection and rollback:
   - absolute MDD over 20%

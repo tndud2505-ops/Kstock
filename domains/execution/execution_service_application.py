@@ -18,6 +18,7 @@ from domains.execution.order_store_infra import OrderStore
 from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
 from domains.risk.daily_buy_budget_policy import shared_buy_budget_limits
+from domains.risk.operational_limits import MAX_NEW_BUYS_PER_CYCLE
 from domains.risk.risk_service_application import RiskService
 
 _KST = timezone(timedelta(hours=9))
@@ -57,7 +58,7 @@ _NON_COUNTING_TRADE_STATUSES = {
 @dataclass
 class EngineConfig:
     max_buys_per_symbol_per_day: int = 1
-    max_new_buys_per_cycle: int = 4
+    max_new_buys_per_cycle: int = MAX_NEW_BUYS_PER_CYCLE
     monitor_interval_sec: int = 20
     preclose_entry_start_hour: int = 14
     preclose_entry_start_minute: int = 40
@@ -97,7 +98,7 @@ class ExecutionService:
         self.state_store = state_store or AutoTradeStateStore()
         self.config = config or EngineConfig()
         self._hard_max_new_buys_per_cycle = min(
-            4,
+            MAX_NEW_BUYS_PER_CYCLE,
             max(1, int(self.config.max_new_buys_per_cycle)),
         )
         self.config.max_new_buys_per_cycle = self._hard_max_new_buys_per_cycle
@@ -1017,6 +1018,37 @@ class ExecutionService:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
+        # The web shell filters candidates before reaching this service, but
+        # the final BUY consumer must repeat the two decision fields so a
+        # stale/direct caller cannot bypass the same safety contract.
+        if getattr(candidate, "actionable", None) is False:
+            return {
+                "ok": False,
+                "reason": "Candidate is not actionable for a new BUY.",
+                "blockers": ["actionable=false"],
+            }
+        candidate_block_reason = str(
+            getattr(candidate, "block_reason", "") or ""
+        ).strip()
+        if candidate_block_reason:
+            return {
+                "ok": False,
+                "reason": candidate_block_reason,
+                "blockers": ["candidate_block_reason"],
+            }
+        runtime_status = getattr(candidate, "runtime_execution_status", None)
+        if runtime_status is not None and str(runtime_status).strip().lower() != "now":
+            return {
+                "ok": False,
+                "reason": "Runtime execution status is not now.",
+                "blockers": ["runtime_execution_status_not_now"],
+            }
+        if ctx_enabled is True and ctx_entry_allowed is not True:
+            return {
+                "ok": False,
+                "reason": "CTX gate blocked the new BUY.",
+                "blockers": ["ctx_entry_not_allowed"],
+            }
         strategy_capital_values = (
             strategy_planning_capital,
             strategy_deployed_capital,

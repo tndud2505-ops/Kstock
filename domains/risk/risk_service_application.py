@@ -18,11 +18,16 @@ from domains.risk.risk_logic_domain import (
     targets_are_valid,
     within_buy_window,
 )
+from domains.risk.operational_limits import (
+    MAX_DAILY_NEW_BUYS,
+    MAX_NEW_BUYS_PER_CYCLE,
+    MAX_OPEN_POSITIONS,
+)
 
 _KST = timezone(timedelta(hours=9))
-_HARD_MAX_OPEN_POSITIONS = 12
-_HARD_MAX_DAILY_NEW_POSITIONS = 8
-_HARD_MAX_NEW_BUYS_PER_CYCLE = 4
+_HARD_MAX_OPEN_POSITIONS = MAX_OPEN_POSITIONS
+_HARD_MAX_DAILY_NEW_POSITIONS = MAX_DAILY_NEW_BUYS
+_HARD_MAX_NEW_BUYS_PER_CYCLE = MAX_NEW_BUYS_PER_CYCLE
 _FALLBACK_MINIMUM_RISK_REWARD = 1.5
 _MINIMUM_SEARCH_RISK_REWARD = 1.3
 _FAST_SEED_CAPITAL_PROFILES = frozenset(
@@ -35,9 +40,9 @@ class RiskConfig:
     daily_loss_limit: float = 300000.0
     max_daily_trade_actions: int = 20
     max_group_positions: int = 2
-    max_open_positions: int = 12
-    max_daily_new_positions: int = 8
-    max_new_buys_per_cycle: int = 4
+    max_open_positions: int = MAX_OPEN_POSITIONS
+    max_daily_new_positions: int = MAX_DAILY_NEW_BUYS
+    max_new_buys_per_cycle: int = MAX_NEW_BUYS_PER_CYCLE
     minimum_risk_reward: float = 1.5
     max_consecutive_stop_losses: int = 3
     per_trade_risk_pct: float = 0.006
@@ -614,7 +619,7 @@ class RiskService:
                 return profile(
                     name="good",
                     target_investment_ratio=1.00,
-                    target_position_count=12,
+                    target_position_count=MAX_OPEN_POSITIONS,
                     max_new_buys_per_cycle=3,
                     allow_new_buys=True,
                     reason="Seed fast profile allows stronger combined exposure when candidate breadth and quality are good.",
@@ -622,7 +627,7 @@ class RiskService:
             return profile(
                 name="good",
                 target_investment_ratio=0.78,
-                target_position_count=9,
+                target_position_count=MAX_OPEN_POSITIONS,
                 max_new_buys_per_cycle=4,
                 allow_new_buys=True,
                 reason="Candidate breadth and quality are strong enough to expand deployed capital and press the best intraday setups.",

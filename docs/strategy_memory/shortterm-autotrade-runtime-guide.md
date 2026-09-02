@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-08-13
+Last updated: 2026-09-02
 
 ## Scope
 
@@ -126,12 +126,16 @@ complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 `25/25/30/20`. The current AWS execution universe contains 1,984 symbols,
 while internal-weight learning continues on one sealed sample of at most 1,000
 symbols; the current sample contains 946. Applying the learned profile never
-expands the execution universe by itself. The learned base limits remain
-`4 positions / 1 per cycle`; the daily overlay can raise the daily BUY cap to
-`2`. The separately selected `seed_15m_fast` deployment overlay can raise only
-the effective position/cycle targets described below, without rewriting the
-learned profile. A cache built against an earlier fallback is
-rejected by config fingerprint and cannot become the active profile.
+expands the execution universe by itself. The current runtime activity envelope
+is `20 positions / 6 new BUYs per day / 4 new BUYs per cycle`, shared by the
+risk, WebShell, execution, and research-harness consumers. The market overlay
+uses a staged daily anchor and can reach the six-BUY ceiling only in strong
+conditions; weak conditions remain zero and no target forces a BUY. The
+`shortterm_preclose_current_price_rerank` lane still selects at most two rows
+and one row per group. The separate internal operator canary remains a strict
+`4 positions / 1 new BUY per day / 1 per cycle` no-order lane. A cache built
+against an earlier fallback is rejected by config fingerprint and cannot become
+the active profile.
 
 WebShell, Linux premarket preparation, and deploy verification use the same
 `runtime_profile:*` contract. The manual parameter approval switch is retired.
@@ -696,8 +700,10 @@ Normal BUY loop:
    - unless preclose pullback exception is active
 6. Price must not already be too close to `target_1`
 7. Risk preflight must pass
-8. Order size is computed
-9. `BrokerClient.place_buy()` is called
+8. The final execution consumer rechecks `actionable=true`, an empty candidate
+   block reason, `runtime_execution_status=now`, and the enabled CTX gate.
+9. Order size is computed
+10. `BrokerClient.place_buy()` is called
 
 ### Order Size Calculation
 

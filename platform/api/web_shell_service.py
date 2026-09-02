@@ -68,6 +68,11 @@ from domains.recommendation.strategy_runtime_version import next_runtime_generat
 from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
 from domains.risk.risk_service_application import RiskService
 from domains.risk.daily_buy_budget_policy import daily_buy_budget_usage_today
+from domains.risk.operational_limits import (
+    MAX_DAILY_NEW_BUYS,
+    MAX_NEW_BUYS_PER_CYCLE,
+    MAX_OPEN_POSITIONS,
+)
 from domains.risk.premarket_parameter_policy import (
     build_premarket_parameter_policy,
     derive_market_strength,
@@ -557,8 +562,8 @@ def _bounded_runtime_shortterm_profile(
         )
 
     # Runtime consumers share one bounded trade contract. The lower RR bound
-    # is the configured simulation search floor, while counts keep the
-    # pre-existing hard execution ceilings.
+    # is the configured simulation search floor; counts use the canonical
+    # operational ceilings shared by risk and execution consumers.
     shortterm["minimum_total_score"] = bounded_number(
         "minimum_total_score",
         fallback=55.0,
@@ -579,21 +584,21 @@ def _bounded_runtime_shortterm_profile(
     )
     shortterm["maximum_positions"] = bounded_count(
         "maximum_positions",
-        fallback=12,
+        fallback=MAX_OPEN_POSITIONS,
         minimum=1,
-        maximum=12,
+        maximum=MAX_OPEN_POSITIONS,
     )
     shortterm["maximum_new_buys_per_day"] = bounded_count(
         "maximum_new_buys_per_day",
-        fallback=8,
+        fallback=MAX_DAILY_NEW_BUYS,
         minimum=0,
-        maximum=8,
+        maximum=MAX_DAILY_NEW_BUYS,
     )
     shortterm["maximum_new_buys_per_cycle"] = bounded_count(
         "maximum_new_buys_per_cycle",
-        fallback=4,
+        fallback=MAX_NEW_BUYS_PER_CYCLE,
         minimum=0,
-        maximum=4,
+        maximum=MAX_NEW_BUYS_PER_CYCLE,
     )
     return shortterm
 
@@ -2220,7 +2225,10 @@ def _effective_cycle_buy_cap(
         == "seed_15m_fast"
         and str(capital_profile_name or "").strip() in _FAST_SEED_CAPITAL_PROFILES
     )
-    cycle_buy_cap = max(0, int(market_regime_cycle_cap))
+    cycle_buy_cap = min(
+        MAX_NEW_BUYS_PER_CYCLE,
+        max(0, int(market_regime_cycle_cap)),
+    )
     if not fast_seed_profile:
         cycle_buy_cap = min(cycle_buy_cap, max(0, int(configured_cycle_cap)))
     if gateway_cycle_cap is not None:

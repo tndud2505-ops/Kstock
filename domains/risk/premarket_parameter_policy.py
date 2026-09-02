@@ -12,6 +12,11 @@ from domains.anomaly.scoring_policy import (
     normalize_anomaly_risk_weights,
     normalize_anomaly_score_parameters,
 )
+from domains.risk.operational_limits import (
+    MAX_DAILY_NEW_BUYS,
+    MAX_NEW_BUYS_PER_CYCLE,
+    MAX_OPEN_POSITIONS,
+)
 
 
 DEFAULT_CONFIG_PATH = (
@@ -336,19 +341,30 @@ def shortterm_buy_count_limits(
     strength = max(0.0, min(100.0, float(market_strength)))
     neutral = max(0.0, min(100.0, float(neutral_market_strength)))
     strong = max(neutral, min(100.0, float(strong_market_strength)))
-    positions = max(0, int(maximum_positions))
+    positions = max(0, min(int(maximum_positions), MAX_OPEN_POSITIONS))
     daily_anchor = max(0, int(base_daily_limit))
     cycle_anchor = max(0, int(base_cycle_limit))
+    # Keep the market overlay as a staged anchor/strong multiplier.  The
+    # configured daily value is the operational ceiling; using it directly as
+    # the multiplier anchor would turn 6 into 12 before the final clamp and
+    # would remove the neutral-vs-strong progression.
+    dynamic_daily_anchor = min(
+        daily_anchor,
+        MAX_DAILY_NEW_BUYS // 2,
+    )
     if strength < neutral:
         daily = 0
     elif strength < strong:
-        daily = daily_anchor
+        daily = dynamic_daily_anchor
     else:
         daily = int(
-            math.floor(daily_anchor * float(maximum_multiplier) + 1e-9)
+            math.floor(dynamic_daily_anchor * float(maximum_multiplier) + 1e-9)
         )
-    daily = min(positions, daily)
-    return daily, min(daily, cycle_anchor)
+    # The overlay remains dynamic (including weak/neutral/strong smoothing),
+    # but the final operational contract must never widen beyond the live
+    # policy ceilings when the multiplier is applied.
+    daily = min(positions, daily, MAX_DAILY_NEW_BUYS)
+    return daily, min(daily, cycle_anchor, MAX_NEW_BUYS_PER_CYCLE)
 
 
 def load_premarket_parameter_config_from_payload(

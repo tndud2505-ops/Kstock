@@ -14,6 +14,11 @@ from domains.risk.premarket_parameter_policy import (
     normalize_allocation_parameters,
     normalize_daily_overlay_parameters,
 )
+from domains.risk.operational_limits import (
+    INTERNAL_CANARY_MAX_DAILY_NEW_BUYS,
+    INTERNAL_CANARY_MAX_NEW_BUYS_PER_CYCLE,
+    INTERNAL_CANARY_MAX_OPEN_POSITIONS,
+)
 from domains.strategy_parameters.profile_search import (
     RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT,
     build_allocation_search_profiles,
@@ -1236,6 +1241,11 @@ def _semantic_value_key(value: Any) -> str:
     return _canonical_fingerprint(value)
 
 
+def _is_internal_canary_profile(profile: dict[str, Any]) -> bool:
+    profile_id = str(profile.get("profile_id") or "")
+    return profile_id.startswith(("operator-canary:", "internal-canary-"))
+
+
 def _allowed_semantic_profile_values(
     config: dict[str, Any],
     *,
@@ -1304,6 +1314,21 @@ def _validate_lane_profile_semantics(
             f"runtime parameter {lane} profile violates cross-field constraints."
         )
     allowed = _allowed_semantic_profile_values(config, lane=lane)
+    if lane == "shortterm" and _is_internal_canary_profile(profile):
+        # The weekly internal canary is intentionally strict and remains a
+        # separate no-order research lane after the live policy expands.
+        allowed = {
+            path: set(values) for path, values in allowed.items()
+        }
+        allowed["maximum_positions"].add(
+            _semantic_value_key(INTERNAL_CANARY_MAX_OPEN_POSITIONS)
+        )
+        allowed["maximum_new_buys_per_day"].add(
+            _semantic_value_key(INTERNAL_CANARY_MAX_DAILY_NEW_BUYS)
+        )
+        allowed["maximum_new_buys_per_cycle"].add(
+            _semantic_value_key(INTERNAL_CANARY_MAX_NEW_BUYS_PER_CYCLE)
+        )
     actual = _flatten_profile_values(semantic_profile)
     missing = sorted(set(allowed) - set(actual))
     unknown = sorted(set(actual) - set(allowed))

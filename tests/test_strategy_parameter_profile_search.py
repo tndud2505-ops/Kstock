@@ -5,6 +5,11 @@ import math
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
 )
+from domains.risk.operational_limits import (
+    MAX_DAILY_NEW_BUYS,
+    MAX_NEW_BUYS_PER_CYCLE,
+    MAX_OPEN_POSITIONS,
+)
 
 from domains.strategy_parameters.profile_search import (
     build_allocation_search_profiles,
@@ -43,9 +48,9 @@ def test_default_profiles_match_checked_in_policy() -> None:
         "gap60_weight": 30,
         "volume_weight": 20,
     }
-    assert shortterm["maximum_positions"] == 4
-    assert shortterm["maximum_new_buys_per_day"] == 1
-    assert shortterm["maximum_new_buys_per_cycle"] == 1
+    assert shortterm["maximum_positions"] == MAX_OPEN_POSITIONS
+    assert shortterm["maximum_new_buys_per_day"] == MAX_DAILY_NEW_BUYS
+    assert shortterm["maximum_new_buys_per_cycle"] == MAX_NEW_BUYS_PER_CYCLE
     assert shortterm["anomaly_parameters"]["short_window_weights"] == {
         "today": 50,
         "five_day": 30,
@@ -134,10 +139,13 @@ def test_buy_activity_grid_is_exactly_three_by_three_by_three() -> None:
         for score in (53.0, 55.0, 57.0)
         for risk_reward in (1.5, 1.8, 2.0)
     }
-    assert all(profile["maximum_positions"] == 4 for profile in profiles)
     assert all(
-        profile["maximum_new_buys_per_day"] == 1
-        and profile["maximum_new_buys_per_cycle"] == 1
+        profile["maximum_positions"] == MAX_OPEN_POSITIONS
+        for profile in profiles
+    )
+    assert all(
+        profile["maximum_new_buys_per_day"] == MAX_DAILY_NEW_BUYS
+        and profile["maximum_new_buys_per_cycle"] == MAX_NEW_BUYS_PER_CYCLE
         for profile in profiles
     )
 

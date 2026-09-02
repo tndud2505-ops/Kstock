@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
+from domains.risk.operational_limits import (
+    INTERNAL_CANARY_MAX_DAILY_NEW_BUYS,
+    INTERNAL_CANARY_MAX_NEW_BUYS_PER_CYCLE,
+    INTERNAL_CANARY_MAX_OPEN_POSITIONS,
+)
 from domains.execution.execution_cost_learning import validate_execution_cost_report
 from domains.strategy_parameters.profile_search import (
     build_default_longterm_profile,
@@ -238,9 +243,9 @@ def build_operator_canary_promotion_report(
     shortterm = deepcopy(candidate)
     shortterm.update(
         {
-            "maximum_positions": 4,
-            "maximum_new_buys_per_day": 1,
-            "maximum_new_buys_per_cycle": 1,
+            "maximum_positions": INTERNAL_CANARY_MAX_OPEN_POSITIONS,
+            "maximum_new_buys_per_day": INTERNAL_CANARY_MAX_DAILY_NEW_BUYS,
+            "maximum_new_buys_per_cycle": INTERNAL_CANARY_MAX_NEW_BUYS_PER_CYCLE,
             "profile_id": f"operator-canary:{candidate_fingerprint[:16]}",
         }
     )
@@ -273,9 +278,9 @@ def build_operator_canary_promotion_report(
         "operator_canary": {
             **evidence,
             "risk_limits": {
-                "maximum_positions": 4,
-                "maximum_new_buys_per_day": 1,
-                "maximum_new_buys_per_cycle": 1,
+                "maximum_positions": INTERNAL_CANARY_MAX_OPEN_POSITIONS,
+                "maximum_new_buys_per_day": INTERNAL_CANARY_MAX_DAILY_NEW_BUYS,
+                "maximum_new_buys_per_cycle": INTERNAL_CANARY_MAX_NEW_BUYS_PER_CYCLE,
             },
             "selected_result": deepcopy(result),
         },
