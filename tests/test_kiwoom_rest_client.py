@@ -221,8 +221,12 @@ class KiwoomRestTransportTest(unittest.TestCase):
 
         self.assertEqual(response.body["return_code"], 0)
         self.assertEqual(session.calls[0]["url"], "https://mockapi.kiwoom.com/oauth2/token")
+        self.assertEqual(session.calls[0]["headers"]["Accept"], "application/json")
+        self.assertEqual(session.calls[0]["headers"]["User-Agent"], "KSTOCK-KiwoomREST/1.0")
         self.assertEqual(session.calls[1]["headers"]["api-id"], "ka10099")
         self.assertEqual(session.calls[1]["headers"]["authorization"], "Bearer access-token")
+        self.assertEqual(session.calls[1]["headers"]["Accept"], "application/json")
+        self.assertEqual(session.calls[1]["headers"]["User-Agent"], "KSTOCK-KiwoomREST/1.0")
         self.assertNotIn("test-app-key-value", repr(transport))
         self.assertNotIn("test-app-secret-value", repr(transport))
         self.assertNotIn("test-app-secret-value", repr(_config()))
