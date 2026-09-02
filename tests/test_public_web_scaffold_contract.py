@@ -66,6 +66,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
         ]
 
@@ -293,6 +294,38 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=0", deployment_env_example)
         self.assertNotIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deployment_env_example)
+
+    def test_stock_detail_full_chart_is_daily_snapshot_only(self) -> None:
+        stock_detail_page = (
+            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx"
+        ).read_text(encoding="utf-8")
+        full_chart = (
+            PUBLIC_WEB
+            / "src"
+            / "pages"
+            / "public"
+            / "PublicStockFullChartView.tsx"
+        ).read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('get("view") === "chart"', stock_detail_page)
+        self.assertIn("풀차트 분석", stock_detail_page)
+        self.assertIn("PublicStockFullChartView", stock_detail_page)
+        for token in (
+            "일봉 · 장 마감 기준",
+            "현재 비교 점수",
+            "객관 지표",
+            "공매도·대차 관측",
+            "workspaceMode",
+        ):
+            self.assertIn(token, full_chart)
+        for forbidden in ("실시간", "분봉", "주문하기"):
+            self.assertNotIn(forbidden, full_chart)
+        self.assertIn(".stock-full-chart-view", global_css)
+        self.assertIn("position: fixed", global_css)
+        self.assertIn("@media (max-width: 600px)", global_css)
 
     def test_static_simulation_fallback_requires_matching_anomaly_profile(self) -> None:
         static_fallback_path = PUBLIC_WEB / "src" / "api" / "staticFallback.ts"
