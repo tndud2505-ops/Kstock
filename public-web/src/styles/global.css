@@ -2419,6 +2419,11 @@ a:focus-visible {
   gap: 0.4rem;
 }
 
+.scanner-condition-buttons > .public-info-hint {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
 .scanner-condition-buttons button {
   display: inline-flex;
   align-items: center;
@@ -2482,6 +2487,32 @@ a:focus-visible {
 
 .scanner-rule-builder input {
   min-height: 2.65rem;
+}
+
+.scanner-rule-field-hint,
+.scanner-rule-field-hint > .public-info-hint,
+.scanner-rule-field-hint select {
+  display: block;
+  width: 100%;
+}
+
+.scanner-rule-value-control {
+  position: relative;
+}
+
+.scanner-rule-value-control input {
+  padding-right: 2.7rem;
+}
+
+.scanner-rule-value-control > span {
+  position: absolute;
+  top: 50%;
+  right: 0.85rem;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+  pointer-events: none;
 }
 
 .scanner-rule-apply {
