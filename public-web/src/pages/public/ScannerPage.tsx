@@ -97,6 +97,7 @@ type NumericRule = {
 type NumericFieldOption = {
   value: NumericField;
   label: string;
+  category: "score" | "metric";
   unit: "점" | "%" | "배" | "원";
   defaultOperator: RuleOperator;
   defaultValue: number;
@@ -122,6 +123,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "total_score",
     label: "종합 비교점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 50,
@@ -131,6 +133,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "rs_score",
     label: "선후행주 점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 60,
@@ -140,6 +143,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "quality_score",
     label: "가격·거래 안정성 점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 50,
@@ -149,6 +153,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "pattern_score",
     label: "차트 유형 점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 60,
@@ -158,6 +163,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "similarity",
     label: "리더 일간수익률 상관",
+    category: "metric",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 0.5,
@@ -168,6 +174,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "bullish_score",
     label: "상승 흐름 점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 45,
@@ -177,6 +184,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "bearish_score",
     label: "하락 부담 점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 40,
@@ -186,6 +194,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "breakdown_score",
     label: "하단 이탈 점수",
+    category: "score",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 35,
@@ -195,6 +204,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "gap20",
     label: "20일선 거리",
+    category: "metric",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 3,
@@ -204,6 +214,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "gap60",
     label: "60일선 거리",
+    category: "metric",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 0,
@@ -213,6 +224,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "ma120",
     label: "120일 평균가격",
+    category: "metric",
     unit: "원",
     defaultOperator: ">=",
     defaultValue: 10000,
@@ -221,7 +233,8 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "pullback20",
-    label: "최근 고점 대비 조정폭",
+    label: "최근 20거래일 고점 대비 조정폭",
+    category: "metric",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 3,
@@ -231,6 +244,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "rebound20",
     label: "최근 저점 대비 반등폭",
+    category: "metric",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 5,
@@ -240,6 +254,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "vol_ratio",
     label: "최근 거래량 비율",
+    category: "metric",
     unit: "배",
     defaultOperator: ">=",
     defaultValue: 1.2,
@@ -249,6 +264,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "atr",
     label: "14일 평균 변동폭",
+    category: "metric",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 4,
@@ -390,7 +406,7 @@ const SORT_LABELS: Record<string, string> = {
   ma120: "120일 평균가격",
   atr: "14일 평균 변동폭",
   vol_ratio: "최근 거래량 비율",
-  pullback20: "최근 고점 대비 조정폭",
+  pullback20: "최근 20거래일 고점 대비 조정폭",
   rebound20: "최근 저점 대비 반등폭",
 };
 
@@ -1543,11 +1559,20 @@ export function ScannerPage() {
                           aria-label={`수치 조건 항목. 현재 ${metricDraftConfig.label}. ${metricDraftConfig.detail}`}
                           onChange={(event) => setMetricDraft(defaultNumericRule(event.target.value as NumericField))}
                         >
-                          {VISIBLE_NUMERIC_FIELD_OPTIONS.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.label}
-                            </option>
-                          ))}
+                          <optgroup label="KSTOCK 점수 · 사이트 내부 0~100">
+                            {VISIBLE_NUMERIC_FIELD_OPTIONS.filter((item) => item.category === "score").map((item) => (
+                              <option key={item.value} value={item.value}>
+                                {item.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="시장·통계 지표">
+                            {VISIBLE_NUMERIC_FIELD_OPTIONS.filter((item) => item.category === "metric").map((item) => (
+                              <option key={item.value} value={item.value}>
+                                {item.label}
+                              </option>
+                            ))}
+                          </optgroup>
                         </select>
                       </PublicInfoHint>
                     </div>
