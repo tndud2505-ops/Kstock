@@ -1,10 +1,20 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-08-30
+Last updated: 2026-09-02
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-02](2026-09-02.md): Generated a visual reference from the supplied
+  chart screenshot and implemented the full-chart toolbar as one row. The
+  standalone candle legend is removed only in workspace mode; indicators can
+  scroll on the left while period, zoom, candle-only, reset, and drawing
+  controls stay fixed on the right. The sealed UI-only Pages preview
+  `65571169` passed browser verification with 1,983 accepted stocks and no
+  broker, order, risk, engine, AWS, or autotrade changes. Full anomaly
+  validation remains a separate follow-up because the checked-in snapshot is
+  v3 while the validator accepts v1/v2.
 
 - [2026-08-30](2026-08-30.md): Added an isolated KSTOCK full-chart mode at
   `/stocks/:code?view=chart` using the existing completed daily-bar and stock
@@ -543,3 +553,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-08-19.md`
 - `docs/daily_history/2026-08-21.md`
 - `docs/daily_history/2026-08-24.md`
+- `docs/daily_history/2026-09-02.md`
