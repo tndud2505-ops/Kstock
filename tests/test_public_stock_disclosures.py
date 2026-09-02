@@ -58,6 +58,10 @@ class PublicStockDisclosureTests(unittest.TestCase):
         self.assertIn("fetchStockDisclosures", page)
         self.assertIn("stock-full-chart-disclosures", chart)
         self.assertIn("officialDisclosureUrl", chart)
+        self.assertIn("stock-full-chart-resize-handle", chart)
+        self.assertIn('aria-label="정보창 너비 조절"', chart)
+        self.assertIn("DART_DISCLOSURE_SEARCH_URL", chart)
+        self.assertIn("DART_DISCLOSURE_SEARCH_URL", (ROOT / "ui-shared" / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8"))
         self.assertIn("disclosureDates", price_chart)
         self.assertIn("chart-disclosure-marker", price_chart)
 

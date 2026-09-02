@@ -3,6 +3,7 @@ import { normalizePublicStockDetail } from "../adapters/publicReadModels";
 import type { PublicStockChart, PublicStockDisclosurePayload, PublicStockEventItem } from "../types/publicStocks";
 import { labelForEventSignalLevel, toneForEventSignalLevel } from "../utils/eventSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
+import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "../utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
@@ -26,25 +27,6 @@ const GENERIC_EVENT_TEXT = new Set([
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function disclosureDateKey(value: string | null | undefined) {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits.length >= 8 ? digits.slice(0, 8) : "";
-}
-
-function formatDisclosureDate(value: string | null | undefined) {
-  const key = disclosureDateKey(value);
-  return key ? `${key.slice(0, 4)}.${key.slice(4, 6)}.${key.slice(6, 8)}` : "—";
-}
-
-function officialDisclosureUrl(value: string | null | undefined) {
-  try {
-    const url = new URL(String(value || ""));
-    return url.protocol === "https:" && url.hostname.toLowerCase() === "dart.fss.or.kr" ? url.toString() : null;
-  } catch {
-    return null;
-  }
 }
 
 function isInternalScoreReason(reason: string) {
@@ -425,7 +407,7 @@ export function PublicStockDetailWorkspace({
                     <h2 id="stock-detail-disclosures-title">최근 공시</h2>
                     <span>{disclosureRows.length ? `${disclosureRows.length}건 표시` : "미관측"}</span>
                   </div>
-                  <a href="https://dart.fss.or.kr/dsab007/main.do" target="_blank" rel="noreferrer">DART 공시검색</a>
+                  <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 공시검색</a>
                 </div>
                 {disclosureRows.length ? (
                   <div className="stock-detail-disclosures-table-shell">
@@ -445,10 +427,15 @@ export function PublicStockDetailWorkspace({
                             <tr key={item.receipt_no || `${item.received_at}-${item.title}-${index}`}>
                               <td>{formatDisclosureDate(item.received_at)}</td>
                               <td>{item.category || "공시"}</td>
-                              <td>{item.title}</td>
+                              <td>
+                                {sourceUrl ? (
+                                  <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label={`${item.title || "공시 원문"} DART 원문 열기`}>
+                                    {item.title}
+                                  </a>
+                                ) : item.title}
+                              </td>
                               <td>
                                 <span>OpenDART</span>
-                                {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">원문</a> : null}
                               </td>
                             </tr>
                           );

@@ -1,11 +1,22 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
+import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 
 const MIN_RENDERABLE_CANDLES = 20;
+const DEFAULT_INFO_RAIL_WIDTH = 336;
+const MIN_INFO_RAIL_WIDTH = 288;
+const MAX_INFO_RAIL_WIDTH = 576;
+const INFO_RAIL_WIDTH_STEP = 16;
+
+type InfoRailResizeSession = {
+  pointerId: number;
+  startX: number;
+  startWidth: number;
+};
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -25,25 +36,6 @@ function displayDate(value: string | null | undefined) {
   if (!value) return "기준일 미관측";
   if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
   return value;
-}
-
-function disclosureDateKey(value: string | null | undefined) {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits.length >= 8 ? digits.slice(0, 8) : "";
-}
-
-function formatDisclosureDate(value: string | null | undefined) {
-  const key = disclosureDateKey(value);
-  return key ? `${key.slice(0, 4)}.${key.slice(4, 6)}.${key.slice(6, 8)}` : "—";
-}
-
-function officialDisclosureUrl(value: string | null | undefined) {
-  try {
-    const url = new URL(String(value || ""));
-    return url.protocol === "https:" && url.hostname.toLowerCase() === "dart.fss.or.kr" ? url.toString() : null;
-  } catch {
-    return null;
-  }
 }
 
 function labelForSignalState(value: string | null | undefined) {
@@ -144,6 +136,39 @@ export function PublicStockFullChartView({
     .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
     .slice(0, 8);
   const [infoOpen, setInfoOpen] = useState(true);
+  const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
+  const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
+  const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
+
+  const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
+  const handleInfoRailPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (window.innerWidth <= 900) return;
+    event.preventDefault();
+    infoRailResizeRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: infoRailWidth };
+    setIsInfoRailResizing(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const handleInfoRailPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const session = infoRailResizeRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    setInfoRailWidth(clampInfoRailWidth(session.startWidth + session.startX - event.clientX));
+  };
+  const finishInfoRailResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (infoRailResizeRef.current?.pointerId !== event.pointerId) return;
+    infoRailResizeRef.current = null;
+    setIsInfoRailResizing(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const handleInfoRailResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    let nextWidth: number | null = null;
+    if (event.key === "ArrowLeft") nextWidth = infoRailWidth + INFO_RAIL_WIDTH_STEP;
+    if (event.key === "ArrowRight") nextWidth = infoRailWidth - INFO_RAIL_WIDTH_STEP;
+    if (event.key === "Home") nextWidth = MIN_INFO_RAIL_WIDTH;
+    if (event.key === "End") nextWidth = MAX_INFO_RAIL_WIDTH;
+    if (nextWidth === null) return;
+    event.preventDefault();
+    setInfoRailWidth(clampInfoRailWidth(nextWidth));
+  };
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -187,7 +212,10 @@ export function PublicStockFullChartView({
         </div>
       </header>
 
-      <div className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}`}>
+      <div
+        className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
+        style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px` } as CSSProperties}
+      >
         <section className="stock-full-chart-canvas" aria-label="가격 차트">
           {chartReady ? (
             <StockPriceChart
@@ -207,6 +235,28 @@ export function PublicStockFullChartView({
             </div>
           )}
         </section>
+
+        {infoOpen ? (
+          <div
+            className={`stock-full-chart-resize-handle${isInfoRailResizing ? " is-resizing" : ""}`}
+            role="separator"
+            aria-label="정보창 너비 조절"
+            aria-orientation="vertical"
+            aria-valuemin={MIN_INFO_RAIL_WIDTH}
+            aria-valuemax={MAX_INFO_RAIL_WIDTH}
+            aria-valuenow={infoRailWidth}
+            aria-valuetext={`${infoRailWidth}px`}
+            tabIndex={0}
+            title="드래그·방향키"
+            onPointerDown={handleInfoRailPointerDown}
+            onPointerMove={handleInfoRailPointerMove}
+            onPointerUp={finishInfoRailResize}
+            onPointerCancel={finishInfoRailResize}
+            onKeyDown={handleInfoRailResizeKeyDown}
+          >
+            <span aria-hidden="true" />
+          </div>
+        ) : null}
 
         <aside className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="KSTOCK 점수와 객관 지표">
           <div className="stock-full-chart-rail-header">
@@ -313,7 +363,10 @@ export function PublicStockFullChartView({
                 <span>DISCLOSURES</span>
                 <h2>최근 공시</h2>
               </div>
-              <span>{disclosureRows.length ? `${disclosureRows.length}건` : "미관측"}</span>
+              <div className="stock-full-chart-disclosure-meta">
+                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "미관측"}</span>
+                <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색</a>
+              </div>
             </div>
             {disclosureRows.length ? (
               <ul className="stock-full-chart-disclosure-list">
@@ -322,11 +375,16 @@ export function PublicStockFullChartView({
                   return (
                     <li key={item.receipt_no || `${item.received_at}-${item.title}-${index}`}>
                       <span>{formatDisclosureDate(item.received_at)}</span>
-                      {sourceUrl ? (
-                        <a href={sourceUrl} target="_blank" rel="noreferrer">{item.title || "공시 원문"}</a>
-                      ) : (
-                        <strong>{item.title || "공시"}</strong>
-                      )}
+                      <div className="stock-full-chart-disclosure-copy">
+                        <span className="stock-full-chart-disclosure-category">{item.category || "공시"}</span>
+                        {sourceUrl ? (
+                          <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label={`${item.title || "공시 원문"} DART 원문 열기`}>
+                            {item.title || "공시 원문"}
+                          </a>
+                        ) : (
+                          <strong>{item.title || "공시"}</strong>
+                        )}
+                      </div>
                     </li>
                   );
                 })}
