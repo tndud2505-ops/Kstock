@@ -373,8 +373,6 @@ export function PublicStockFullChartView({
             </section>
           ) : null}
 
-          {industryPerformance ? <StockIndustryPerformance performance={industryPerformance} compact /> : null}
-
           <section>
             <div className="stock-full-chart-section-head">
               <div>
@@ -444,6 +442,8 @@ export function PublicStockFullChartView({
             />
             <p className="stock-full-chart-footnote">거래량·거래대금은 당일 체결 흐름이며 남아 있는 공매도 잔고가 아닙니다. 대차잔고는 공매도 대기 물량과 다릅니다.</p>
           </section>
+
+          {industryPerformance ? <StockIndustryPerformance performance={industryPerformance} compact /> : null}
         </aside>
       </div>
     </div>
