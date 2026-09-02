@@ -55,6 +55,22 @@ export type PublicStockEventPayload = {
   total_events?: number | null;
 };
 
+export type PublicStockDisclosureItem = {
+  receipt_no: string;
+  received_at: string;
+  category: string;
+  title: string;
+  source: "OpenDART";
+  source_url: string;
+};
+
+export type PublicStockDisclosurePayload = {
+  code: string;
+  name?: string | null;
+  updated_at?: string | null;
+  disclosures: PublicStockDisclosureItem[];
+};
+
 export type PublicStockDetail = {
   code: string;
   name: string;
@@ -104,4 +120,22 @@ export type PublicStockDetail = {
   top_risks?: string[];
   top_catalysts?: string[];
   event_payload?: PublicStockEventPayload | null;
+};
+
+export type PublicStockIndustryPerformancePeriod = {
+  key: "5d" | "1m" | "3m" | "6m" | "12m";
+  label: string;
+  stock_return_pct?: number | null;
+  industry_return_pct?: number | null;
+  excess_return_pct?: number | null;
+};
+
+export type PublicStockIndustryPerformance = {
+  code: string;
+  stock_name: string;
+  group_key: string;
+  industry_label: string;
+  candidate_count?: number | null;
+  as_of?: string | null;
+  periods: PublicStockIndustryPerformancePeriod[];
 };

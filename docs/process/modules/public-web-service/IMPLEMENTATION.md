@@ -28,6 +28,10 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Short-selling/anomaly: REST-backed lending and short-sale summary at `/anomaly`.
 - Stock detail: chart snapshot, score breakdown, same-group comparison.
+- Stock detail may open the same route with `?view=chart` as a full-screen
+  chart workspace. This mode reuses the existing detail and daily-chart
+  payloads, keeps the standard detail as the default, and must not imply
+  realtime, intraday-bar, order, broker, or execution capability.
 - Methodology/help: plain-language explanation of scores and fields.
 
 Canonical route rules:

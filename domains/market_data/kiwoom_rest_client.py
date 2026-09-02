@@ -30,8 +30,6 @@ READ_ONLY_API_TARGETS: dict[str, str] = {
     "ka90012": "/api/dostk/slb",
 }
 OFFICIAL_REST_HOSTS = frozenset({"api.kiwoom.com", "mockapi.kiwoom.com"})
-KIWOOM_REST_ACCEPT = "application/json"
-KIWOOM_REST_USER_AGENT = "KSTOCK-KiwoomREST/1.0"
 
 
 class KiwoomRestError(RuntimeError):
@@ -305,11 +303,7 @@ class KiwoomRestTransport:
                     response = self._session.request(
                         method="POST",
                         url=f"{self.config.base_url}/oauth2/token",
-                        headers={
-                            "Accept": KIWOOM_REST_ACCEPT,
-                            "User-Agent": KIWOOM_REST_USER_AGENT,
-                            "Content-Type": "application/json;charset=UTF-8",
-                        },
+                        headers={"Content-Type": "application/json;charset=UTF-8"},
                         json={
                             "grant_type": "client_credentials",
                             "appkey": self.config.app_key,
@@ -429,8 +423,7 @@ class KiwoomRestTransport:
             force_token_refresh = False
             headers = {
                 "Content-Type": "application/json;charset=UTF-8",
-                "Accept": KIWOOM_REST_ACCEPT,
-                "User-Agent": KIWOOM_REST_USER_AGENT,
+                "Accept": "application/json",
                 "api-id": api_id,
                 "authorization": f"Bearer {token}",
             }

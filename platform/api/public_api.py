@@ -37,6 +37,7 @@ _PUBLIC_DATA_ROOT = Path(
     )
 ).expanduser().resolve()
 _PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
+_PUBLIC_DISCLOSURE_DATA_DIR = _PUBLIC_DATA_ROOT / "disclosures"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
@@ -183,6 +184,59 @@ def _load_public_json_file(path: Path) -> Any:
     if not path.is_file():
         raise ApiError(404, "not_found", f"public payload not found: {path.name}")
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _public_stock_disclosure_payload(code: str) -> dict[str, Any]:
+    normalized_code = str(code or "").strip().upper().removeprefix("A")
+    if not re.fullmatch(r"\d{6}", normalized_code):
+        raise ApiError(404, "not_found", "stock disclosures were not found")
+    payload = _load_public_json_file(_PUBLIC_DISCLOSURE_DATA_DIR / f"{normalized_code}.json")
+    if not isinstance(payload, dict) or str(payload.get("code") or "").strip() != normalized_code:
+        raise ApiError(503, "invalid_disclosure_payload", "public disclosure payload identity is invalid")
+
+    raw_rows = payload.get("disclosures")
+    if not isinstance(raw_rows, list):
+        raise ApiError(503, "invalid_disclosure_payload", "public disclosure rows are invalid")
+
+    rows: list[dict[str, str]] = []
+    seen_receipts: set[str] = set()
+    for raw in raw_rows[:100]:
+        if not isinstance(raw, dict):
+            raise ApiError(503, "invalid_disclosure_payload", "public disclosure row is invalid")
+        receipt_no = str(raw.get("receipt_no") or "").strip()
+        received_at = str(raw.get("received_at") or "").strip()
+        category = str(raw.get("category") or "").strip()
+        title = str(raw.get("title") or "").strip()
+        source = str(raw.get("source") or "").strip()
+        source_url = str(raw.get("source_url") or "").strip()
+        dart_url = f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt_no}"
+        if (
+            not re.fullmatch(r"\d{14}", receipt_no)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", received_at)
+            or not category
+            or not title
+            or source != "OpenDART"
+            or source_url != dart_url
+            or receipt_no in seen_receipts
+        ):
+            raise ApiError(503, "invalid_disclosure_payload", "public disclosure row failed validation")
+        seen_receipts.add(receipt_no)
+        rows.append(
+            {
+                "receipt_no": receipt_no,
+                "received_at": received_at,
+                "category": category,
+                "title": title,
+                "source": source,
+                "source_url": source_url,
+            }
+        )
+    return {
+        "code": normalized_code,
+        "name": str(payload.get("name") or "").strip(),
+        "updated_at": str(payload.get("updated_at") or "").strip(),
+        "disclosures": rows,
+    }
 
 
 def _public_anomaly_summary_payload() -> dict[str, Any]:
@@ -2540,6 +2594,11 @@ def anomaly_summary() -> Any:
 def get_stock(code: str) -> Any:
     repaired = _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
     return _strip_public_placeholder_copy(repaired)
+
+
+@app.get("/api/stocks/{code}/disclosures", summary="Get official stock disclosures")
+def get_stock_disclosures(code: str) -> Any:
+    return {"ok": True, "data": _public_stock_disclosure_payload(code)}
 
 
 @app.get("/api/stocks/{code}/chart", summary="Get stock chart")

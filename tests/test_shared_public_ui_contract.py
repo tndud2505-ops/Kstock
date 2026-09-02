@@ -1276,6 +1276,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, app_layout)
         self.assertNotIn(".public-nav", global_css)
         self.assertIn('tableShellClassName="scanner-data-table-shell"', scanner_page)
+        self.assertIn('const stockFullChartPath = (code: string) => `/stocks/${code}?view=chart`;', scanner_page)
+        self.assertIn('renderMobileDetailHref={(row) => stockFullChartPath(row.code)}', scanner_page)
+        self.assertIn('to={stockFullChartPath(row.code)}', scanner_page)
         self.assertIn('const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));', scanner_page)
         self.assertIn('open={isQuickExploreOpen}', scanner_page)
         self.assertIn('onToggle={(event) => setIsQuickExploreOpen(event.currentTarget.open)}', scanner_page)
@@ -1305,6 +1308,31 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("formatNumber(row.vol_ratio, 2)", scanner_page)
         self.assertNotIn("함께 본 연구용 안정성 지표", scanner_page)
         self.assertNotIn("차트 유형은 최근 가격 흐름을 요약한", scanner_page)
+
+    def test_public_scanner_restores_filter_labels_help_and_display_units(self) -> None:
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
+
+        for token in (
+            "최근 20일 고점 근처",
+            "단기 흐름 회복 후보",
+            "최근 거래량 증가",
+            "40일 박스 상단 근처",
+            "종합 비교점수",
+            "120일 평균가격",
+            "최근 고점 대비 조정폭",
+            '">=": "이상"',
+            "numericRuleInternalValue",
+            "inputScale: 100",
+            "기준값 (${metricDraftConfig.unit})",
+        ):
+            self.assertIn(token, scanner_page + "\n" + methodology_page + "\n" + public_labels)
+
+        self.assertIn(
+            "value: numericRuleInternalValue(prev.field, Number(event.target.value || 0))",
+            scanner_page,
+        )
 
     def test_public_scanner_mobile_uses_tappable_numeric_score_detail(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

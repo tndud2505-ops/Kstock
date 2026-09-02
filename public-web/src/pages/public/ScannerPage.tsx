@@ -81,6 +81,17 @@ type NumericRule = {
   value: number;
 };
 
+type NumericFieldOption = {
+  value: NumericField;
+  label: string;
+  unit: "점" | "%" | "배" | "원";
+  defaultOperator: RuleOperator;
+  defaultValue: number;
+  inputStep: number;
+  inputScale?: number;
+  detail: string;
+};
+
 type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
@@ -94,23 +105,148 @@ type ScannerRouteState = {
   currentPage: number;
 };
 
-const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
-  { value: "total_score", label: "종합 필터값" },
-  { value: "rs_score", label: "리더 후발연동 점수" },
-  { value: "quality_score", label: "가격·거래 안정성" },
-  { value: "pattern_score", label: "차트 유형 점수" },
-  { value: "similarity", label: "리더 일간수익률 상관" },
-  { value: "bullish_score", label: "상단 비교값" },
-  { value: "bearish_score", label: "하단 비교값" },
-  { value: "breakdown_score", label: "범위 밖 값" },
-  { value: "gap20", label: "20일선 거리" },
-  { value: "gap60", label: "60일선 거리" },
-  { value: "ma120", label: "120일선" },
-  { value: "pullback20", label: "눌림폭" },
-  { value: "rebound20", label: "반등폭" },
-  { value: "vol_ratio", label: "거래량 비율" },
-  { value: "atr", label: "14일 ATR(%)" },
+const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
+  {
+    value: "total_score",
+    label: "종합 비교점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 50,
+    inputStep: 1,
+    detail: "후발연동·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격하게 찾는 시작값입니다.",
+  },
+  {
+    value: "rs_score",
+    label: "리더 후발연동 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 60,
+    inputStep: 1,
+    detail: "같은 산업 리더와의 20일 수익률 격차 70%, 일간수익률 상관 30%를 합친 0~100점입니다. 60점 이상부터 후보를 줄일 수 있지만 상승확률은 아닙니다.",
+  },
+  {
+    value: "quality_score",
+    label: "가격·거래 안정성 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 50,
+    inputStep: 1,
+    detail: "14일 ATR, 20·60일선 거리, 거래량 비율이 사이트 기준에 얼마나 가까운지 계산한 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격한 시작값입니다.",
+  },
+  {
+    value: "pattern_score",
+    label: "차트 유형 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 60,
+    inputStep: 1,
+    detail: "선택된 차트 유형의 근거가 얼마나 뚜렷한지 나타내는 사이트 내부 0~100점입니다. 60점 이상은 비교적 뚜렷한 후보이며 매수 점수는 아닙니다.",
+  },
+  {
+    value: "similarity",
+    label: "리더 일간수익률 상관",
+    unit: "%",
+    defaultOperator: ">=",
+    defaultValue: 0.5,
+    inputStep: 1,
+    inputScale: 100,
+    detail: "최근 일간수익률이 같은 산업 리더와 비슷하게 움직인 정도입니다. 50%는 상관계수 0.5이며, 70% 이상은 동행성이 강한 편이지만 미래 방향을 보장하지 않습니다.",
+  },
+  {
+    value: "bullish_score",
+    label: "상승 흐름 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 45,
+    inputStep: 1,
+    detail: "차트 유형 점수에 이동평균선 상승 상태를 더한 사이트 내부 0~100점입니다. 45점 이상부터 상승 후보로 분류하지만 상승확률은 아닙니다.",
+  },
+  {
+    value: "bearish_score",
+    label: "하락 부담 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 40,
+    inputStep: 1,
+    detail: "하락 기울기, 이동평균선 아래 위치, 큰 낙폭과 변동성을 합친 0~100점입니다. 40점 이상은 하락 주의 후보이며, 제외하려면 40점 미만으로 설정합니다.",
+  },
+  {
+    value: "breakdown_score",
+    label: "하단 이탈 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 35,
+    inputStep: 1,
+    detail: "40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 0~100점입니다. 35점 이상은 하단 이탈 후보이며, 제외하려면 35점 미만으로 설정합니다.",
+  },
+  {
+    value: "gap20",
+    label: "20일선 거리",
+    unit: "%",
+    defaultOperator: "<=",
+    defaultValue: 3,
+    inputStep: 0.1,
+    detail: "현재가가 20일 이동평균선에서 떨어진 거리입니다. +3%는 선보다 3% 위, -2%는 2% 아래이며, 근처 후보는 -2% 이상과 +3% 이하를 함께 추가합니다.",
+  },
+  {
+    value: "gap60",
+    label: "60일선 거리",
+    unit: "%",
+    defaultOperator: ">=",
+    defaultValue: 0,
+    inputStep: 0.1,
+    detail: "현재가가 60일 이동평균선에서 떨어진 거리입니다. 0% 이상은 60일선 위, 0% 미만은 60일선 아래라는 뜻입니다.",
+  },
+  {
+    value: "ma120",
+    label: "120일 평균가격",
+    unit: "원",
+    defaultOperator: ">=",
+    defaultValue: 10000,
+    inputStep: 100,
+    detail: "최근 120거래일 종가의 평균가격 자체입니다. 10,000원 이상은 평균가격대를 거르는 조건이며, 현재가가 120일선 위인지 아래인지는 뜻하지 않습니다.",
+  },
+  {
+    value: "pullback20",
+    label: "최근 고점 대비 조정폭",
+    unit: "%",
+    defaultOperator: ">=",
+    defaultValue: 3,
+    inputStep: 0.1,
+    detail: "현재가가 최근 20일 고점보다 얼마나 낮은지 나타냅니다. 0%는 고점 부근이며, 눌림 후보는 3% 이상과 12% 이하를 함께 추가합니다.",
+  },
+  {
+    value: "rebound20",
+    label: "최근 저점 대비 반등폭",
+    unit: "%",
+    defaultOperator: ">=",
+    defaultValue: 5,
+    inputStep: 0.1,
+    detail: "현재가가 최근 20일 저점보다 얼마나 올라왔는지 나타냅니다. 5% 이상은 저점에서 5% 이상 반등한 후보입니다.",
+  },
+  {
+    value: "vol_ratio",
+    label: "최근 거래량 비율",
+    unit: "배",
+    defaultOperator: ">=",
+    defaultValue: 1.2,
+    inputStep: 0.1,
+    detail: "최근 5일 평균 거래량을 20일 평균으로 나눈 값입니다. 1배는 비슷함, 1.2배는 20% 증가, 1.5배는 50% 증가입니다.",
+  },
+  {
+    value: "atr",
+    label: "14일 평균 변동폭",
+    unit: "%",
+    defaultOperator: "<=",
+    defaultValue: 4,
+    inputStep: 0.1,
+    detail: "최근 14일의 하루 가격 변동폭을 현재가 대비 비율로 나타낸 ATR입니다. 낮을수록 비교적 조용하고, 5% 이상이면 흔들림이 큰 편입니다.",
+  },
 ];
+
+const NUMERIC_FIELD_CONFIG = Object.fromEntries(
+  NUMERIC_FIELD_OPTIONS.map((option) => [option.value, option]),
+) as Record<NumericField, NumericFieldOption>;
 
 const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   total_score: (row) => row.total_score ?? Number.NEGATIVE_INFINITY,
@@ -132,13 +268,28 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
 };
 
 const PATTERN_LABELS: Record<string, string> = {
-  BREAKOUT_READY: "저항대 근접",
-  EARLY_TURN: "추세전환 시도",
-  TIGHT_BASE: "눌림목",
-  UP_CHANNEL: "상승 추세 채널",
-  WEAK_MIXED: "박스권/횡보",
-  EXTENDED: "이격도 확대",
+  BREAKOUT_READY: "최근 20일 고점 근처",
+  EARLY_TURN: "단기 흐름 회복 후보",
+  TIGHT_BASE: "눌림목 후보",
+  UP_CHANNEL: "20·60일선 상승 흐름",
+  WEAK_MIXED: "방향성 혼조",
+  EXTENDED: "이평선에서 멀어짐",
   NONE: "차트 상태 미분류",
+};
+
+const PATTERN_HELP: Record<string, string> = {
+  BREAKOUT_READY: "최근 20일 고점에서 4% 이내인 후보입니다. 고점 돌파 확정은 아닙니다.",
+  EARLY_TURN: "이평선 혼조 상태에서 20일선 기울기와 최근 반등이 개선된 후보입니다. 추세전환 확정은 아닙니다.",
+  TIGHT_BASE: "20일선 부근에서 최근 고점 대비 3~12% 조정된 후보입니다. 지지·반등 확정은 아닙니다.",
+  UP_CHANNEL: "20·60일선 기울기가 함께 오르는 후보입니다. 실제 가격 채널선을 계산한 값은 아닙니다.",
+  WEAK_MIXED: "이동평균선 배열이 섞여 방향이 뚜렷하지 않은 후보입니다. 실제 박스권 판정은 아닙니다.",
+};
+
+const CHART_CONDITION_HELP: Record<string, string> = {
+  EXTENDED: "20일선보다 10% 초과 또는 60일선보다 18% 초과 높은 후보입니다. 과열 여부 확인용입니다.",
+  VOLUME_EXPANSION: "최근 5일 평균 거래량이 20일 평균의 1.5배 이상인 후보입니다. 상승 방향을 뜻하지는 않습니다.",
+  VOLATILITY_EXPANSION: "14일 ATR이 현재가의 3.5% 이상인 후보입니다. 가격 흔들림이 큰 종목을 따로 봅니다.",
+  BOX_TOP_NEAR: "최근 40일 가격 범위의 상단 부근에 있는 후보입니다. 상단 돌파 확정은 아닙니다.",
 };
 
 const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL", "WEAK_MIXED"];
@@ -209,29 +360,29 @@ const PUBLIC_INDUSTRY_OVERRIDES_BY_CODE: Record<string, string> = {
 };
 
 const SORT_LABELS: Record<string, string> = {
-  total_score: "종합 필터값",
-  bullish_score: "상단 비교값",
-  bearish_score: "하단 비교값",
-  breakdown_score: "범위 밖 값",
+  total_score: "종합 비교점수",
+  bullish_score: "상승 흐름 점수",
+  bearish_score: "하락 부담 점수",
+  breakdown_score: "하단 이탈 점수",
   rs_score: "리더 후발연동 점수",
-  quality_score: "가격·거래 안정성",
+  quality_score: "가격·거래 안정성 점수",
   pattern_score: "차트 유형 점수",
   anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
   gap20: "20일선 거리",
   gap60: "60일선 거리",
-  ma120: "120일선",
-  atr: "14일 ATR(%)",
-  vol_ratio: "거래량 비율",
-  pullback20: "눌림폭",
-  rebound20: "반등폭",
+  ma120: "120일 평균가격",
+  atr: "14일 평균 변동폭",
+  vol_ratio: "최근 거래량 비율",
+  pullback20: "최근 고점 대비 조정폭",
+  rebound20: "최근 저점 대비 반등폭",
 };
 
 const OPERATOR_LABELS: Record<RuleOperator, string> = {
-  ">=": ">=",
-  ">": ">",
-  "<=": "<=",
-  "<": "<",
+  ">=": "이상",
+  ">": "초과",
+  "<=": "이하",
+  "<": "미만",
 };
 
 const RULE_OPERATORS = new Set<RuleOperator>([">=", ">", "<=", "<"]);
@@ -317,8 +468,9 @@ function formatPatternLabel(value: string | null | undefined) {
 
 function formatCompactPatternLabel(value: string | null | undefined) {
   const label = formatPatternLabel(value);
-  if (label === "상승 추세 채널") return "상승 채널";
-  if (label === "추세전환 시도") return "추세전환";
+  if (label === "최근 20일 고점 근처") return "20일 고점 근처";
+  if (label === "단기 흐름 회복 후보") return "흐름 회복 후보";
+  if (label === "20·60일선 상승 흐름") return "이평선 상승 흐름";
   return label;
 }
 
@@ -341,7 +493,6 @@ function chartConditionsForRow(row: PublicSignalRow) {
   if ((row.gap20 ?? 0) > 10 || (row.gap60 ?? 0) > 18) conditions.add("EXTENDED");
   if ((row.vol_ratio ?? 0) >= 1.5) conditions.add("VOLUME_EXPANSION");
   if ((row.atr ?? 0) >= 3.5) conditions.add("VOLATILITY_EXPANSION");
-  if ((row.pullback20 ?? 99) <= 3 && (row.gap20 ?? -99) >= -1) conditions.add("BOX_TOP_NEAR");
   return Array.from(conditions);
 }
 
@@ -359,6 +510,26 @@ function formatSortLabel(value: string, fallback?: string | null) {
 
 function numericFieldLabel(value: NumericField) {
   return NUMERIC_FIELD_OPTIONS.find((item) => item.value === value)?.label || value;
+}
+
+function defaultNumericRule(field: NumericField): NumericRule {
+  const config = NUMERIC_FIELD_CONFIG[field];
+  return { field, operator: config.defaultOperator, value: config.defaultValue };
+}
+
+function numericRuleDisplayValue(field: NumericField, value: number) {
+  return value * (NUMERIC_FIELD_CONFIG[field].inputScale ?? 1);
+}
+
+function numericRuleInternalValue(field: NumericField, value: number) {
+  return value / (NUMERIC_FIELD_CONFIG[field].inputScale ?? 1);
+}
+
+function numericRuleValueLabel(field: NumericField, value: number) {
+  const config = NUMERIC_FIELD_CONFIG[field];
+  const displayValue = numericRuleDisplayValue(field, value);
+  const digits = Number.isInteger(displayValue) ? 0 : config.unit === "배" ? 2 : 1;
+  return `${formatNumber(displayValue, digits)}${config.unit}`;
 }
 
 type DisplayScoreContext = {
@@ -483,7 +654,7 @@ function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, dis
 }
 
 function metricChipLabel(rule: NumericRule) {
-  return `${numericFieldLabel(rule.field)} ${rule.operator} ${formatNumber(rule.value, 2)}`;
+  return `${numericFieldLabel(rule.field)} ${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
 }
 
 function formatSimilarityPercent(value: number) {
@@ -567,7 +738,8 @@ export function ScannerPage() {
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [nameColumnWidth, setNameColumnWidth] = useState(14);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [metricDraft, setMetricDraft] = useState<NumericRule>({ field: "rs_score", operator: ">=", value: 60 });
+  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("rs_score"));
+  const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [userScore, setUserScore] = useState<PublicUserScoreState>(
@@ -969,6 +1141,7 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
+  const stockFullChartPath = (code: string) => `/stocks/${code}?view=chart`;
 
   const clearAllFilters = () => {
     setQuery("");
@@ -1188,15 +1361,36 @@ export function ScannerPage() {
                   </PublicInfoHint>
                 </div>
                 <div className="scanner-condition-buttons">
-                  <button type="button" className={!patternName ? "is-active" : ""} onClick={() => setPatternName("")}>
-                    전체
-                  </button>
+                  <PublicInfoHint
+                    label="전체 종목"
+                    detail="차트 유형을 제한하지 않고 모든 종목을 표시합니다."
+                    focusable={false}
+                    touchEnabled={false}
+                  >
+                    <button
+                      type="button"
+                      aria-label="전체 종목. 차트 유형을 제한하지 않고 모든 종목을 표시합니다."
+                      className={!patternName ? "is-active" : ""}
+                      onClick={() => setPatternName("")}
+                    >
+                      전체 종목
+                    </button>
+                  </PublicInfoHint>
                   {chartTypeOptions.map((pattern) => {
                     const active = patternName === pattern;
+                    const label = formatPatternLabel(pattern);
+                    const detail = PATTERN_HELP[pattern] || "최근 가격 흐름을 분류한 후보입니다. 매수 신호나 확정 예측은 아닙니다.";
                     return (
-                      <button key={pattern} type="button" className={active ? "is-active" : ""} onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}>
-                        {formatPatternLabel(pattern)}
-                      </button>
+                      <PublicInfoHint key={pattern} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                        <button
+                          type="button"
+                          aria-label={`${label}. ${detail}`}
+                          className={active ? "is-active" : ""}
+                          onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}
+                        >
+                          {label}
+                        </button>
+                      </PublicInfoHint>
                     );
                   })}
                 </div>
@@ -1211,19 +1405,23 @@ export function ScannerPage() {
                 <div className="scanner-condition-buttons">
                   {chartConditionOptions.map((condition) => {
                     const active = selectedChartConditions.includes(condition);
+                    const label = formatPublicChartCondition(condition);
+                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
                     return (
-                      <button
-                        key={condition}
-                        type="button"
-                        className={active ? "is-active" : ""}
-                        onClick={() =>
-                          setSelectedChartConditions((prev) =>
-                            prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
-                          )
-                        }
-                      >
-                        {formatPublicChartCondition(condition)}
-                      </button>
+                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                        <button
+                          type="button"
+                          aria-label={`${label}. ${detail}`}
+                          className={active ? "is-active" : ""}
+                          onClick={() =>
+                            setSelectedChartConditions((prev) =>
+                              prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      </PublicInfoHint>
                     );
                   })}
                 </div>
@@ -1238,13 +1436,26 @@ export function ScannerPage() {
                 <div className="scanner-rule-builder">
                   <label className="field-block">
                     <span>항목</span>
-                    <select value={metricDraft.field} onChange={(event) => setMetricDraft((prev) => ({ ...prev, field: event.target.value as NumericField }))}>
-                      {NUMERIC_FIELD_OPTIONS.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="scanner-rule-field-hint">
+                      <PublicInfoHint
+                        label={metricDraftConfig.label}
+                        detail={metricDraftConfig.detail}
+                        focusable={false}
+                        touchEnabled={false}
+                      >
+                        <select
+                          value={metricDraft.field}
+                          aria-label={`수치 조건 항목. 현재 ${metricDraftConfig.label}. ${metricDraftConfig.detail}`}
+                          onChange={(event) => setMetricDraft(defaultNumericRule(event.target.value as NumericField))}
+                        >
+                          {NUMERIC_FIELD_OPTIONS.map((item) => (
+                            <option key={item.value} value={item.value}>
+                              {item.label}
+                            </option>
+                          ))}
+                        </select>
+                      </PublicInfoHint>
+                    </div>
                   </label>
                   <label className="field-block">
                     <span>조건</span>
@@ -1257,11 +1468,23 @@ export function ScannerPage() {
                     </select>
                   </label>
                   <label className="field-block">
-                    <span>값</span>
-                    <input type="number" step="0.1" value={metricDraft.value} onChange={(event) => setMetricDraft((prev) => ({ ...prev, value: Number(event.target.value || 0) }))} />
+                    <span>{`기준값 (${metricDraftConfig.unit})`}</span>
+                    <div className="scanner-rule-value-control">
+                      <input
+                        type="number"
+                        step={metricDraftConfig.inputStep}
+                        value={numericRuleDisplayValue(metricDraft.field, metricDraft.value)}
+                        aria-label={`${metricDraftConfig.label} 기준값 ${metricDraftConfig.unit}`}
+                        onChange={(event) => setMetricDraft((prev) => ({
+                          ...prev,
+                          value: numericRuleInternalValue(prev.field, Number(event.target.value || 0)),
+                        }))}
+                      />
+                      <span aria-hidden="true">{metricDraftConfig.unit}</span>
+                    </div>
                   </label>
                   <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, metricDraft])}>
-                    추가
+                    조건 적용
                   </button>
                 </div>
             </section>
@@ -1295,10 +1518,10 @@ export function ScannerPage() {
           onNameColumnResizeStart={handleNameColumnResizeStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
           renderPatternHeader={renderSortHeader("pattern_score", "차트 유형")}
-          renderCodeCell={(row) => <Link to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
+          renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
-              <Link to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>{row.name || row.code}</Link>
+              <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.name || row.code}</Link>
               <span className="cell-subtle">{formatRowCategoryLabel(row)}</span>
             </div>
           )}
@@ -1455,7 +1678,7 @@ export function ScannerPage() {
           }}
           mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "비교점수"}
           mobileSecondaryLabel="구성 점수"
-          renderMobileDetailHref={(row) => `/stocks/${row.code}`}
+          renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
           renderMobileTitleLink={(href, _row, _normalized, children) => (
             <Link className="mobile-result-title-link" to={href} state={{ from: stockDetailReturnLocation }}>
               {children}
@@ -1536,7 +1759,7 @@ export function ScannerPage() {
               header: "다음",
               dataLabel: "다음",
               renderCell: (row) => (
-                <Link className="table-action-link" to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>
+                <Link className="table-action-link" to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>
                   상세
                 </Link>
               ),

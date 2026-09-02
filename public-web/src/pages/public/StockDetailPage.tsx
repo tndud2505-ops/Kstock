@@ -1,16 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
+import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import { PageMeta } from "../../app/PageMeta";
-import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
+import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
+import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
+import { PublicStockFullChartView } from "./PublicStockFullChartView";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
   const [period, setPeriod] = useState(120);
+  const isFullChart = new URLSearchParams(location.search).get("view") === "chart";
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
@@ -21,24 +25,65 @@ export function StockDetailPage() {
     queryFn: () => fetchStockChart(code, period),
     enabled: Boolean(code),
   });
+  const disclosureQuery = useQuery({
+    queryKey: ["public", "stock-disclosures", code],
+    queryFn: () => fetchStockDisclosures(code),
+    enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
+  });
+  const longTermBoardQuery = useQuery({
+    queryKey: ["public", "longterm", "summary"],
+    queryFn: fetchLongTermBoard,
+    enabled: Boolean(code) && isFullChart,
+    staleTime: 5 * 60 * 1000,
+  });
+  const longTermTaxonomyQuery = useQuery({
+    queryKey: ["public", "longterm", "taxonomy"],
+    queryFn: fetchLongTermTaxonomy,
+    enabled: Boolean(code) && isFullChart,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const industryPerformance = useMemo(() => {
+    if (!isFullChart) return null;
+    return buildPublicStockIndustryPerformance({
+      code,
+      board: normalizePublicLongTermBoard(longTermBoardQuery.data),
+      taxonomy: normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data),
+    });
+  }, [code, isFullChart, longTermBoardQuery.data, longTermTaxonomyQuery.data]);
   const routeState = location.state as { from?: unknown } | null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
   const returnAction = (
-    <Link
-      className="table-action-link"
-      to={returnTo}
-      onClick={(event) => {
-        if (!hasReturnLocation) return;
-        event.preventDefault();
-        navigate(-1);
-      }}
-    >
-      목록으로
-    </Link>
+    <div className="stock-detail-actions">
+      <Link
+        className="table-action-link stock-detail-chart-action"
+        to={{ pathname: location.pathname, search: "?view=chart" }}
+        state={location.state}
+      >
+        풀차트 분석
+      </Link>
+      <Link
+        className="table-action-link"
+        to={returnTo}
+        onClick={(event) => {
+          if (!hasReturnLocation) return;
+          event.preventDefault();
+          navigate(-1);
+        }}
+      >
+        목록으로
+      </Link>
+    </div>
   );
+
+  const exitFullChart = () => {
+    const search = new URLSearchParams(location.search);
+    search.delete("view");
+    navigate({ pathname: location.pathname, search: search.toString() ? `?${search.toString()}` : "" }, { replace: true, state: location.state });
+  };
 
   if (!code) {
     return (
@@ -54,6 +99,7 @@ export function StockDetailPage() {
           detailData={detailQuery.data}
           detailError={detailQuery.isError}
           chart={chartQuery.data}
+          disclosures={disclosureQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
           publicControls
@@ -77,10 +123,35 @@ export function StockDetailPage() {
           detailData={detailQuery.data}
           detailError={detailQuery.isError}
           chart={chartQuery.data}
+          disclosures={disclosureQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
           publicControls
           actions={returnAction}
+        />
+      </>
+    );
+  }
+
+  if (isFullChart) {
+    return (
+      <>
+        <PageMeta
+          title={`${detail?.name || code} (${code}) 풀차트 | K Stock`}
+          description={`${detail?.name || code}(${code})의 장 마감 일봉과 KSTOCK 비교점수, 객관 지표를 한 화면에서 확인합니다.`}
+          canonicalPath={`/stocks/${code}`}
+          robots="noindex,follow"
+        />
+        <PublicStockFullChartView
+          code={code}
+          detailData={detailQuery.data}
+          detailError={detailQuery.isError}
+          chart={chartQuery.data}
+          disclosures={disclosureQuery.data}
+          industryPerformance={industryPerformance}
+          activePeriod={period}
+          onPeriodChange={setPeriod}
+          onExit={exitFullChart}
         />
       </>
     );
@@ -99,6 +170,7 @@ export function StockDetailPage() {
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
+        disclosures={disclosureQuery.data}
         activePeriod={period}
         onPeriodChange={setPeriod}
         publicControls

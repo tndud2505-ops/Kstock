@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { normalizePublicStockDetail } from "../adapters/publicReadModels";
-import type { PublicStockChart, PublicStockEventItem } from "../types/publicStocks";
+import type { PublicStockChart, PublicStockDisclosurePayload, PublicStockEventItem } from "../types/publicStocks";
 import { labelForEventSignalLevel, toneForEventSignalLevel } from "../utils/eventSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
+import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "../utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
@@ -158,6 +159,7 @@ export function PublicStockDetailWorkspace({
   detailData,
   detailError,
   chart,
+  disclosures,
   activePeriod,
   onPeriodChange,
   availableWindows = [60, 120, 240],
@@ -169,6 +171,7 @@ export function PublicStockDetailWorkspace({
   detailData: Parameters<typeof normalizePublicStockDetail>[0];
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  disclosures?: PublicStockDisclosurePayload | null;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
@@ -180,6 +183,10 @@ export function PublicStockDetailWorkspace({
   const candles = chart?.candles || [];
   const completeCandles = candles.filter((candle) => typeof candle?.close === "number" && Number.isFinite(candle.close));
   const chartDataReady = completeCandles.length >= MIN_RENDERABLE_CANDLES;
+  const disclosureRows = [...(disclosures?.disclosures || [])]
+    .filter((item) => Boolean(String(item?.title || "").trim()))
+    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
+    .slice(0, 8);
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || [])
     .map(formatPublicSignalReason)
@@ -381,7 +388,67 @@ export function PublicStockDetailWorkspace({
                 </div>
               </section>
             ) : null}
-            {chartDataReady ? <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} /> : null}
+            {chartDataReady ? (
+              <StockPriceChart
+                key={`stock-chart-${code}`}
+                chart={chart}
+                disclosureDates={disclosureRows.map((item) => item.received_at)}
+                stockCode={code}
+                annotationsEnabled={publicControls}
+                activePeriod={activePeriod}
+                onPeriodChange={onPeriodChange}
+                availableWindows={availableWindows}
+              />
+            ) : null}
+            {publicControls ? (
+              <section className="stock-detail-disclosures" aria-labelledby="stock-detail-disclosures-title">
+                <div className="stock-detail-disclosures-head">
+                  <div>
+                    <h2 id="stock-detail-disclosures-title">최근 공시</h2>
+                    <span>{disclosureRows.length ? `${disclosureRows.length}건 표시` : "미관측"}</span>
+                  </div>
+                  <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 공시검색</a>
+                </div>
+                {disclosureRows.length ? (
+                  <div className="stock-detail-disclosures-table-shell">
+                    <table className="stock-detail-disclosures-table" aria-labelledby="stock-detail-disclosures-title">
+                      <thead>
+                        <tr>
+                          <th scope="col">접수일</th>
+                          <th scope="col">구분</th>
+                          <th scope="col">공시명</th>
+                          <th scope="col">출처</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {disclosureRows.map((item, index) => {
+                          const sourceUrl = officialDisclosureUrl(item.source_url);
+                          return (
+                            <tr key={item.receipt_no || `${item.received_at}-${item.title}-${index}`}>
+                              <td>{formatDisclosureDate(item.received_at)}</td>
+                              <td>{item.category || "공시"}</td>
+                              <td>
+                                {sourceUrl ? (
+                                  <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label={`${item.title || "공시 원문"} DART 원문 열기`}>
+                                    {item.title}
+                                  </a>
+                                ) : item.title}
+                              </td>
+                              <td>
+                                <span>OpenDART</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="stock-detail-disclosures-boundary">공시 자료를 불러오지 못했거나 최근 공시가 없습니다.</p>
+                )}
+                <p className="stock-detail-disclosures-boundary">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
+              </section>
+            ) : null}
             <div className="stock-detail-desktop-extra">
               {!publicControls ? (
                 <div className="stock-detail-subrail">
