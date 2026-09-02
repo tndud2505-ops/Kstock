@@ -13,7 +13,9 @@ Use this index before reading individual daily files.
   sealed build, browser interaction, and live Cloudflare Pages checks passed;
   AWS engine, orders, and autotrade remained unchanged. The same day's follow-up
   also refined the rail's section rhythm, score emphasis, row spacing, and
-  disclosure readability in a UI-only release.
+  disclosure readability in a UI-only release, then simplified the rail again
+  to match the chart's white surface and aligned local `main` to the final
+  chart-rail commit with a recovery branch for the prior baseline.
 
 - [2026-09-01](2026-09-01.md): Completed the v3 short-sale and lending
   objective-metric contract across collection, scoring, public list/detail UI,
