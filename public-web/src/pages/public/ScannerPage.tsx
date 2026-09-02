@@ -969,6 +969,7 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
+  const stockFullChartPath = (code: string) => `/stocks/${code}?view=chart`;
 
   const clearAllFilters = () => {
     setQuery("");
@@ -1295,10 +1296,10 @@ export function ScannerPage() {
           onNameColumnResizeStart={handleNameColumnResizeStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
           renderPatternHeader={renderSortHeader("pattern_score", "차트 유형")}
-          renderCodeCell={(row) => <Link to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
+          renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
-              <Link to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>{row.name || row.code}</Link>
+              <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.name || row.code}</Link>
               <span className="cell-subtle">{formatRowCategoryLabel(row)}</span>
             </div>
           )}
@@ -1455,7 +1456,7 @@ export function ScannerPage() {
           }}
           mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "비교점수"}
           mobileSecondaryLabel="구성 점수"
-          renderMobileDetailHref={(row) => `/stocks/${row.code}`}
+          renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
           renderMobileTitleLink={(href, _row, _normalized, children) => (
             <Link className="mobile-result-title-link" to={href} state={{ from: stockDetailReturnLocation }}>
               {children}
@@ -1536,7 +1537,7 @@ export function ScannerPage() {
               header: "다음",
               dataLabel: "다음",
               renderCell: (row) => (
-                <Link className="table-action-link" to={`/stocks/${row.code}`} state={{ from: stockDetailReturnLocation }}>
+                <Link className="table-action-link" to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>
                   상세
                 </Link>
               ),

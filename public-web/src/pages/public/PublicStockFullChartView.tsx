@@ -7,7 +7,7 @@ import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, of
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 
 const MIN_RENDERABLE_CANDLES = 20;
-const DEFAULT_INFO_RAIL_WIDTH = 336;
+const DEFAULT_INFO_RAIL_WIDTH = 384;
 const MIN_INFO_RAIL_WIDTH = 288;
 const MAX_INFO_RAIL_WIDTH = 576;
 const INFO_RAIL_WIDTH_STEP = 16;
@@ -378,11 +378,11 @@ export function PublicStockFullChartView({
                       <div className="stock-full-chart-disclosure-copy">
                         <span className="stock-full-chart-disclosure-category">{item.category || "공시"}</span>
                         {sourceUrl ? (
-                          <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label={`${item.title || "공시 원문"} DART 원문 열기`}>
+                          <a href={sourceUrl} target="_blank" rel="noreferrer" title={item.title || "공시 원문"} aria-label={`${item.title || "공시 원문"} DART 원문 열기`}>
                             {item.title || "공시 원문"}
                           </a>
                         ) : (
-                          <strong>{item.title || "공시"}</strong>
+                          <strong title={item.title || "공시"}>{item.title || "공시"}</strong>
                         )}
                       </div>
                     </li>

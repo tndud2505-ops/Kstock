@@ -16214,7 +16214,7 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 0.7rem var(--stock-full-chart-rail-width, 21rem);
+  grid-template-columns: minmax(0, 1fr) 0.7rem var(--stock-full-chart-rail-width, 24rem);
   min-height: 0;
 }
 
@@ -16618,11 +16618,15 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-disclosure-list a,
 .stock-full-chart-disclosure-list strong {
+  display: block;
   min-width: 0;
   color: var(--text);
   font-size: 0.78rem;
   line-height: 1.48;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stock-full-chart-disclosure-list a {
