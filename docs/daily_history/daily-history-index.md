@@ -17,6 +17,14 @@ Use this index before reading individual daily files.
   to match the chart's white surface and aligned local `main` to the final
   chart-rail commit with a recovery branch for the prior baseline.
 
+- [2026-09-02](2026-09-02.md): Widened the public full-chart INFO rail default
+  from 336px to 384px and kept disclosure titles on one line with ellipsis and
+  native full-title hover text. Main scanner stock links now open
+  `/stocks/:code?view=chart` directly, skipping the intermediate stock summary;
+  sealed build, contract tests, full harness, and live Pages/custom-domain
+  checks passed. AWS engine, orders, autotrade, and remote `origin/main` were
+  unchanged.
+
 - [2026-09-01](2026-09-01.md): Completed the v3 short-sale and lending
   objective-metric contract across collection, scoring, public list/detail UI,
   browser-local sliders, replay, static export, and R2 validation. Official net
