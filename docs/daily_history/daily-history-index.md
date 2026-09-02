@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-01
+Last updated: 2026-09-02
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-02](2026-09-02.md): Added a draggable and keyboard-adjustable
+  right information rail to the public full-chart stock detail, unified stock
+  disclosure titles and official DART viewer links, and added a DART search
+  link. The 288–576px desktop rail range, mobile stacking, disclosure markers,
+  sealed build, browser interaction, and live Cloudflare Pages checks passed;
+  AWS engine, orders, and autotrade remained unchanged.
 
 - [2026-09-01](2026-09-01.md): Completed the v3 short-sale and lending
   objective-metric contract across collection, scoring, public list/detail UI,
