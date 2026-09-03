@@ -4,8 +4,6 @@ import json
 import os
 import threading
 import time
-import urllib.error
-import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -14,6 +12,7 @@ from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import unquote, urlsplit
 
 import pandas as pd
+import requests
 
 
 KST = timezone(timedelta(hours=9))
@@ -30,6 +29,8 @@ READ_ONLY_API_TARGETS: dict[str, str] = {
     "ka90012": "/api/dostk/slb",
 }
 OFFICIAL_REST_HOSTS = frozenset({"api.kiwoom.com", "mockapi.kiwoom.com"})
+KIWOOM_REST_ACCEPT = "application/json"
+KIWOOM_REST_USER_AGENT = "KSTOCK-KiwoomREST/1.0"
 
 
 class KiwoomRestError(RuntimeError):
@@ -157,38 +158,9 @@ class KiwoomRestResponse:
         return self.cont_yn == "Y" and bool(self.next_key)
 
 
-class _UrllibResponse:
-    def __init__(self, status_code: int, headers: Mapping[str, str], body: bytes) -> None:
-        self.status_code = int(status_code)
-        self.headers = dict(headers)
-        self._body = body
+class _RequestsSession:
+    """Kiwoom accepts the requests transport identity for OAuth and REST reads."""
 
-    @property
-    def content(self) -> bytes:
-        """Expose the raw body for sanitized protocol diagnostics."""
-        return self._body
-
-    def json(self) -> dict[str, Any]:
-        payload = json.loads(self._body.decode("utf-8-sig"))
-        if not isinstance(payload, dict):
-            raise ValueError("response JSON must be an object")
-        return payload
-
-
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Mapping[str, str],
-        newurl: str,
-    ) -> None:
-        return None
-
-
-class _UrllibSession:
     def request(
         self,
         *,
@@ -198,19 +170,27 @@ class _UrllibSession:
         json: Mapping[str, Any],
         timeout: float,
         allow_redirects: bool = False,
-    ) -> _UrllibResponse:
+    ) -> Any:
         if allow_redirects:
             raise KiwoomRestHttpError("Kiwoom REST redirects must remain disabled")
-        encoded = json_module_dumps(json).encode("utf-8")
-        request = urllib.request.Request(url=url, data=encoded, headers=dict(headers), method=method)
-        opener = urllib.request.build_opener(_NoRedirectHandler())
         try:
-            with opener.open(request, timeout=timeout) as response:
-                return _UrllibResponse(response.status, response.headers, response.read())
-        except urllib.error.HTTPError as exc:
-            return _UrllibResponse(exc.code, exc.headers or {}, exc.read())
-        except urllib.error.URLError as exc:
-            raise KiwoomRestNetworkError(f"Kiwoom REST network request failed: {exc.reason}") from exc
+            return requests.request(
+                method=method,
+                url=url,
+                headers=dict(headers),
+                json=dict(json),
+                timeout=timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            raise KiwoomRestNetworkError(
+                f"Kiwoom REST network request failed: {exc}"
+            ) from exc
+
+
+# Compatibility name used by the execution factory.  Keep execution and
+# read-only market data on the same verified requests transport.
+_UrllibSession = _RequestsSession
 
 
 def json_module_dumps(payload: Mapping[str, Any]) -> str:
@@ -264,7 +244,7 @@ class KiwoomRestTransport:
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self.config = config
-        self._session = session or _UrllibSession()
+        self._session = session or _RequestsSession()
         self._sleeper = sleeper
         self._monotonic = monotonic
         self._now = now or (lambda: datetime.now(KST))
@@ -303,7 +283,11 @@ class KiwoomRestTransport:
                     response = self._session.request(
                         method="POST",
                         url=f"{self.config.base_url}/oauth2/token",
-                        headers={"Content-Type": "application/json;charset=UTF-8"},
+                        headers={
+                            "Accept": KIWOOM_REST_ACCEPT,
+                            "User-Agent": KIWOOM_REST_USER_AGENT,
+                            "Content-Type": "application/json;charset=UTF-8",
+                        },
                         json={
                             "grant_type": "client_credentials",
                             "appkey": self.config.app_key,
@@ -423,7 +407,8 @@ class KiwoomRestTransport:
             force_token_refresh = False
             headers = {
                 "Content-Type": "application/json;charset=UTF-8",
-                "Accept": "application/json",
+                "Accept": KIWOOM_REST_ACCEPT,
+                "User-Agent": KIWOOM_REST_USER_AGENT,
                 "api-id": api_id,
                 "authorization": f"Bearer {token}",
             }
