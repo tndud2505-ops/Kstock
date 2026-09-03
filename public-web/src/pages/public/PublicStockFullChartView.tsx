@@ -77,7 +77,7 @@ function pickForeignAverage(chart: PublicStockChart | null | undefined) {
 
 function foreignAverageLabel(key: string) {
   const days = key.replace("d", "일");
-  return `외국인 ${days} 매수 VWAP`;
+  return `외국인 ${days} 매수 평균가`;
 }
 
 function RailRows({
@@ -309,7 +309,7 @@ export function PublicStockFullChartView({
                 { label: "유형", value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "미분류" },
                 { label: "20일선 거리", value: displayNumber(detail?.gap20, 2) },
                 { label: "60일선 거리", value: displayNumber(detail?.gap60, 2) },
-                { label: "ATR14", value: atr === null ? "정의 미확인" : `${formatNumber(atr, 2)}%`, muted: atr === null },
+                ...(atr === null ? [] : [{ label: "14일 변동성(ATR)", value: `${formatNumber(atr, 2)}%` }]),
                 { label: "거래량 비율", value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
               ]}
             />
@@ -330,10 +330,9 @@ export function PublicStockFullChartView({
                 { label: "거래량", value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
                 { label: "박스 상단", value: displayPrice(chart?.box_upper) },
                 { label: "박스 하단", value: displayPrice(chart?.box_lower) },
-                { label: foreignAverage ? foreignAverageLabel(foreignAverage.key) : "외국인 매수 VWAP", value: foreignAverage ? displayPrice(foreignAverage.value) : "미관측", muted: !foreignAverage },
+                ...(foreignAverage ? [{ label: foreignAverageLabel(foreignAverage.key), value: displayPrice(foreignAverage.value) }] : []),
               ]}
             />
-            {foreignAverage ? <p className="stock-full-chart-footnote">기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.</p> : null}
           </section>
 
           <StockIndustryPerformance performance={industryPerformance} />
@@ -353,7 +352,6 @@ export function PublicStockFullChartView({
                 { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
               ]}
             />
-            <p className="stock-full-chart-footnote">미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.</p>
           </section>
 
           <section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
@@ -363,7 +361,7 @@ export function PublicStockFullChartView({
                 <h2>최근 공시</h2>
               </div>
               <div className="stock-full-chart-disclosure-meta">
-                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "미관측"}</span>
+                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "0건"}</span>
                 <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색</a>
               </div>
             </div>
@@ -389,9 +387,8 @@ export function PublicStockFullChartView({
                 })}
               </ul>
             ) : (
-              <p className="stock-full-chart-footnote">공시 자료를 불러오지 못했거나 최근 공시가 없습니다.</p>
+              <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
-            <p className="stock-full-chart-footnote">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
           </section>
         </div> : null}
         </aside>

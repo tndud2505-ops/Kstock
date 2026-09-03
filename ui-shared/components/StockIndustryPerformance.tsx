@@ -117,8 +117,6 @@ export function StockIndustryPerformance({
           </div>
         ))}
       </div>
-
-      <p className="stock-full-chart-footnote">종목 절대 수익률은 배당 제외 가격 기준입니다. 산업군 대비 수익률은 같은 기간 종목 절대 수익률 − 산업군 평균 수익률입니다.</p>
     </section>
   );
 }

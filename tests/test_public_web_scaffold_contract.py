@@ -320,7 +320,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("풀차트 분석", stock_detail_page)
         self.assertIn("PublicStockFullChartView", stock_detail_page)
         for token in (
-            "일봉 · 장 마감 기준",
             "현재 비교 점수",
             "객관 지표",
             "INDUSTRY PERFORMANCE",
@@ -333,7 +332,16 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertLess(full_chart.index("stock-full-chart-section-market"), full_chart.index("<StockIndustryPerformance"))
         self.assertLess(full_chart.index("<StockIndustryPerformance"), full_chart.index("stock-full-chart-section-risk"))
         self.assertIn("stockReturn - industryReturn", industry_model)
-        self.assertIn("종목 절대 수익률은 배당 제외 가격 기준", industry_component)
+        self.assertNotIn("종목 절대 수익률은 배당 제외 가격 기준", industry_component)
+        for removed_copy in (
+            "기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.",
+            "미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.",
+            "정의 미확인",
+        ):
+            self.assertNotIn(removed_copy, full_chart)
+        self.assertIn("외국인 ${days} 매수 평균가", full_chart)
+        self.assertIn('label: "14일 변동성(ATR)"', full_chart)
+        self.assertIn("최근 공시 없음", full_chart)
         self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
         for forbidden in ("실시간", "분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
