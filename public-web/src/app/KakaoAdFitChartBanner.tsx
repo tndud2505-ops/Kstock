@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 const ADFIT_SCRIPT_SRC = "https://t1.kakaocdn.net/kas/static/ba.min.js";
 const DEFAULT_CHART_AD_UNIT = {
-  id: "DAN-c1K0mDetailChart",
+  id: "DAN-GTqJvgn78A4iTE9E",
   width: "300",
   height: "250",
 } as const;
