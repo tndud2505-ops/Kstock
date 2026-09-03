@@ -594,7 +594,28 @@ export function StockPriceChart({
     );
   };
 
-  const ma5Available = Boolean(maPaths.ma5);
+  const legendItems: Array<{
+    key: IndicatorToggleKey;
+    label: string;
+    swatchClassName: string;
+    active: boolean;
+    available: boolean;
+  }> = [
+    { key: "ma5", label: "MA5", swatchClassName: "legend-swatch ma5", active: indicatorToggles.ma5, available: Boolean(maPaths.ma5) },
+    { key: "ma20", label: "MA20", swatchClassName: "legend-swatch ma20", active: indicatorToggles.ma20, available: Boolean(maPaths.ma20) },
+    { key: "ma60", label: "MA60", swatchClassName: "legend-swatch ma60", active: indicatorToggles.ma60, available: Boolean(maPaths.ma60) },
+    { key: "ma120", label: "MA120", swatchClassName: "legend-swatch ma120", active: indicatorToggles.ma120, available: Boolean(maPaths.ma120) },
+    {
+      key: "foreignAvg",
+      label: primaryForeignAvg ? foreignAvgLabel(primaryForeignAvg.key) : "외국인 기간 매수평균가",
+      swatchClassName: "legend-swatch foreign-avg",
+      active: indicatorToggles.foreignAvg,
+      available: primaryForeignAvg != null,
+    },
+    { key: "boxUpper", label: "박스 상단", swatchClassName: "legend-swatch is-box-upper", active: indicatorToggles.boxUpper, available: chartView?.boxUpperY != null },
+    { key: "boxLower", label: "박스 하단", swatchClassName: "legend-swatch is-box-lower", active: indicatorToggles.boxLower, available: chartView?.boxLowerY != null },
+  ];
+  const availableLegendItems = legendItems.filter((item) => item.available);
   const colorTargetOptions: Array<{ value: ChartColorTargetKey; label: string }> = [
     { value: "ma5", label: "MA5" },
     { value: "ma20", label: "MA20" },
@@ -625,17 +646,18 @@ export function StockPriceChart({
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
         </div>
         <div className="chart-controls">
-          {chartDataReady && ma5Available ? (
+          {chartDataReady ? availableLegendItems.filter((item) => item.key === "ma5").map((item) => (
             <button
+              key={item.key}
               type="button"
-              className={`chart-legend-button${indicatorToggles.ma5 ? " is-active" : ""}`}
-              onClick={() => toggleIndicator("ma5")}
-              aria-pressed={indicatorToggles.ma5}
+              className={`chart-legend-button${item.active ? " is-active" : ""}`}
+              onClick={() => toggleIndicator(item.key)}
+              aria-pressed={item.active}
             >
-              <i className="legend-swatch ma5" style={workspaceMode ? { color: lineColors.ma5 } : undefined} />
-              <span>MA5</span>
+              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
+              <span>{item.label}</span>
             </button>
-          ) : null}
+          )) : null}
           <div className="segmented-control" role="tablist" aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
@@ -700,6 +722,18 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
+          {chartDataReady ? availableLegendItems.filter((item) => item.key !== "ma5").map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`chart-legend-button${item.active ? " is-active" : ""}`}
+              onClick={() => toggleIndicator(item.key)}
+              aria-pressed={item.active}
+            >
+              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
+              <span>{item.label}</span>
+            </button>
+          )) : null}
         </div>
       </div>
       {workspaceMode && colorPopoverOpen ? (
