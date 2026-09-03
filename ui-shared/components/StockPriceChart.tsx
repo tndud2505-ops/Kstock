@@ -817,7 +817,17 @@ export function StockPriceChart({
             role="img"
             aria-label={`${chart?.code || "종목"} 캔들 차트`}
           >
+            <rect
+              className="chart-volume-surface"
+              x="0"
+              y={chartView.volumeTop - 8}
+              width={WIDTH}
+              height={chartView.volumeBottom - chartView.volumeTop + 8}
+              aria-hidden="true"
+            />
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
+            <line className="chart-volume-baseline" x1={PADDING.left} y1={chartView.volumeBottom} x2={WIDTH - PADDING.right} y2={chartView.volumeBottom} aria-hidden="true" />
+            <text className="chart-volume-label" x="8" y={chartView.volumeTop + 11} aria-hidden="true">거래량</text>
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}

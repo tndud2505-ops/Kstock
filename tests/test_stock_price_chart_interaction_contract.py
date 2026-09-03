@@ -64,6 +64,18 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         self.assertIn("../../ui-shared/styles/stockDetailV2.css", public_main)
         self.assertIn("../../ui-shared/styles/stockDetailV2.css", operator_main)
 
+    def test_volume_band_is_visibly_labeled_without_covering_chart_data(self) -> None:
+        source = CHART.read_text(encoding="utf-8")
+        styles = CHART_STYLES.read_text(encoding="utf-8")
+
+        self.assertIn('className="chart-volume-surface"', source)
+        self.assertIn('className="chart-volume-baseline"', source)
+        self.assertIn('className="chart-volume-label"', source)
+        self.assertIn("거래량", source)
+        self.assertIn(".chart-volume-surface", styles)
+        self.assertIn(".chart-volume-baseline", styles)
+        self.assertIn(".chart-volume-label", styles)
+
 
 if __name__ == "__main__":
     unittest.main()

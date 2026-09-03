@@ -25,6 +25,30 @@
   stroke: var(--chart-down-color);
 }
 
+.chart-shell .chart-volume-surface {
+  fill: rgba(53, 111, 212, 0.035);
+  pointer-events: none;
+}
+
+.chart-shell .chart-volume-baseline {
+  stroke: rgba(24, 33, 43, 0.12);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.chart-shell .chart-volume-label {
+  fill: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
+.chart-shell .volume-bar {
+  opacity: 0.42;
+}
+
 .chart-selection-guide {
   stroke: rgba(24, 33, 43, 0.3);
   stroke-width: 1;
