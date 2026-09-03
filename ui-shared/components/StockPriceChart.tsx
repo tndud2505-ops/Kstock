@@ -646,18 +646,6 @@ export function StockPriceChart({
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
         </div>
         <div className="chart-controls">
-          {chartDataReady ? availableLegendItems.filter((item) => item.key === "ma5").map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`chart-legend-button${item.active ? " is-active" : ""}`}
-              onClick={() => toggleIndicator(item.key)}
-              aria-pressed={item.active}
-            >
-              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
-              <span>{item.label}</span>
-            </button>
-          )) : null}
           <div className="segmented-control" role="tablist" aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
@@ -685,6 +673,18 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
+          {chartDataReady ? availableLegendItems.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`chart-legend-button${item.active ? " is-active" : ""}`}
+              onClick={() => toggleIndicator(item.key)}
+              aria-pressed={item.active}
+            >
+              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
+              <span>{item.label}</span>
+            </button>
+          )) : null}
           {chartDataReady && disclosureDateKeys.size ? (
             <span className="chart-disclosure-legend"><i>D</i> 공시</span>
           ) : null}
@@ -722,18 +722,6 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
-          {chartDataReady ? availableLegendItems.filter((item) => item.key !== "ma5").map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`chart-legend-button${item.active ? " is-active" : ""}`}
-              onClick={() => toggleIndicator(item.key)}
-              aria-pressed={item.active}
-            >
-              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
-              <span>{item.label}</span>
-            </button>
-          )) : null}
         </div>
       </div>
       {workspaceMode && colorPopoverOpen ? (
