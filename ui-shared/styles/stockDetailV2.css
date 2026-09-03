@@ -54,6 +54,7 @@
   top: 0.75rem;
   display: grid;
   gap: 0.45rem;
+  box-sizing: border-box;
   width: min(24rem, calc(100% - 1.5rem));
   padding: 0.65rem;
   border: 1px solid var(--line);
@@ -148,16 +149,19 @@
 
 @media (max-width: 720px) {
   .chart-selected-candle {
-    top: 0.45rem;
-    width: min(19rem, calc(100% - 0.9rem));
-  }
-
-  .chart-selected-candle.is-left {
+    position: fixed;
+    top: max(0.45rem, env(safe-area-inset-top));
+    right: 0.45rem;
     left: 0.45rem;
+    width: auto;
+    max-height: calc(100dvh - 0.9rem);
+    overflow-y: auto;
   }
 
+  .chart-selected-candle.is-left,
   .chart-selected-candle.is-right {
     right: 0.45rem;
+    left: 0.45rem;
   }
 
   .chart-selected-candle-grid {
