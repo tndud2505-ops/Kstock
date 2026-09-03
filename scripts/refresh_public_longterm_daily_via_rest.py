@@ -328,6 +328,117 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
         return False
 
 
+def _append_no_trade_reference_sessions(
+    cache_path: Path,
+    *,
+    reference_cache_path: Path,
+    target_as_of: str,
+    min_rows: int,
+) -> bool:
+    """Carry an explicitly unavailable symbol forward without fabricating a trade.
+
+    Kiwoom occasionally retains a symbol in the reference universe while its
+    daily-bar endpoint returns no rows.  A prior public chart can preserve the
+    last verified close, but its stale calendar would otherwise block the
+    entire feature-tape release.  Add only a trailing sequence of resolved
+    market sessions from a current peer cache with flat, zero-volume candles.
+    Downstream data-quality gates treat this as
+    non-actionable; this is never a substitute for a provider daily bar.
+    """
+    normalized_target = str(target_as_of or "").strip()
+    if len(normalized_target) != 8 or not normalized_target.isdigit():
+        return False
+    try:
+        frame = pd.read_pickle(cache_path)
+        required = {"date", "open", "high", "low", "close", "volume"}
+        if len(frame) < min_rows or not required.issubset(frame.columns):
+            return False
+        working = frame.loc[:, ["date", "open", "high", "low", "close", "volume"]].copy()
+        working["date"] = working["date"].astype(str).str.strip()
+        working = working.loc[working["date"].str.fullmatch(r"\d{8}", na=False)]
+        working = working.drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
+        reference = pd.read_pickle(reference_cache_path)
+        if not isinstance(reference, pd.DataFrame) or not {"date", "close"}.issubset(reference.columns):
+            return False
+        reference_sessions = (
+            reference["date"]
+            .astype(str)
+            .str.strip()
+            .loc[lambda values: values.str.fullmatch(r"\d{8}", na=False)]
+            .drop_duplicates()
+            .sort_values()
+            .tolist()
+        )
+        reference_sessions = [session for session in reference_sessions if session <= normalized_target]
+        if not reference_sessions or reference_sessions[-1] != normalized_target:
+            return False
+        if len(working) < min_rows or not len(working):
+            return False
+        observed_sessions = set(working["date"])
+        trailing_missing: list[str] = []
+        for session in reversed(reference_sessions):
+            if session in observed_sessions:
+                if trailing_missing:
+                    break
+                continue
+            trailing_missing.append(session)
+        if not trailing_missing:
+            return False
+        missing_sessions = sorted(trailing_missing)
+        preceding = working.loc[working["date"] < missing_sessions[0]]
+        if preceding.empty:
+            return False
+        close = pd.to_numeric(pd.Series([preceding.iloc[-1]["close"]]), errors="coerce").iloc[0]
+        if pd.isna(close) or float(close) <= 0:
+            return False
+        carried = pd.DataFrame(
+            [
+                {
+                    "date": session,
+                    "open": float(close),
+                    "high": float(close),
+                    "low": float(close),
+                    "close": float(close),
+                    "volume": 0.0,
+                }
+                for session in missing_sessions
+            ]
+        )
+        updated = (
+            pd.concat([working, carried], ignore_index=True)
+            .drop_duplicates("date", keep="last")
+            .sort_values("date")
+            .reset_index(drop=True)
+        )
+        temporary = cache_path.with_name(f".{cache_path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            updated.to_pickle(temporary)
+            os.replace(temporary, cache_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _find_current_reference_cache(
+    cache_root: Path,
+    *,
+    codes: list[str],
+    exclude_code: str,
+    target_as_of: str,
+    min_rows: int,
+) -> Path | None:
+    for candidate in codes:
+        if candidate == exclude_code:
+            continue
+        path = cache_root / f"{candidate}.pkl"
+        assessment = assess_daily_cache(path, target_as_of=target_as_of, min_rows=min_rows)
+        if assessment.state == "reused":
+            return path
+    return None
+
+
 def main() -> int:
     args = parse_args()
     env_file = args.env_file.resolve()
@@ -435,6 +546,23 @@ def main() -> int:
                 error = _redacted_error(exc, client)
                 if _is_insufficient_history_error(error):
                     fallback_seeded = _seed_cache_from_public_chart(code, cache_path, min_rows=args.min_rows)
+                    reference_cache_path = _find_current_reference_cache(
+                        cache_root,
+                        codes=codes,
+                        exclude_code=code,
+                        target_as_of=args.end_date,
+                        min_rows=args.min_rows,
+                    )
+                    carried_forward = (
+                        _append_no_trade_reference_sessions(
+                            cache_path,
+                            reference_cache_path=reference_cache_path,
+                            target_as_of=args.end_date,
+                            min_rows=args.min_rows,
+                        )
+                        if fallback_seeded and reference_cache_path is not None
+                        else False
+                    )
                     public_chart_fallback += int(fallback_seeded)
                     insufficient_history.append(
                         {
@@ -442,6 +570,7 @@ def main() -> int:
                             "rows": 0,
                             "error": error,
                             "public_chart_fallback": fallback_seeded,
+                            "carried_forward_no_trade_session": carried_forward,
                         }
                     )
                 else:

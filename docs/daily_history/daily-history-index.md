@@ -9,8 +9,11 @@ Use this index before reading individual daily files.
 - [2026-09-03](2026-09-03.md): Repaired the AWS public-data OAuth transport
   after the `urllib` path received an HTML 400 while the same read-only
   credential path succeeded through `requests`; token and public REST reads now
-  use the verified transport and stable Kiwoom headers. Order, account, risk,
-  and execution behavior are unchanged.
+  use the verified transport and stable Kiwoom headers. Explicitly unavailable
+  symbols can carry their verified close forward at zero volume across the
+  current peer-session calendar so one stale cache does not stop the public
+  feature-tape release; existing data-quality gates keep those symbols
+  non-actionable. Order, account, risk, and execution behavior are unchanged.
 
 - [2026-09-02](2026-09-02.md): Restored the public scanner's filter labels,
   contextual help, and display units without changing calculation or URL

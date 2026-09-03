@@ -753,6 +753,27 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
             self.assertEqual(len(pd.read_pickle(cache_path)), 20)
 
+    def test_unavailable_symbol_can_carry_last_verified_close_to_reference_sessions(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_path = Path(temp_dir) / "cache" / "daily" / "057050.pkl"
+            reference_cache_path = Path(temp_dir) / "cache" / "daily" / "005930.pkl"
+            _write_daily_cache(cache_path, end_date="20260715")
+            _write_daily_cache(reference_cache_path, end_date="20260717")
+
+            self.assertTrue(
+                longterm_refresh._append_no_trade_reference_sessions(
+                    cache_path,
+                    reference_cache_path=reference_cache_path,
+                    target_as_of="20260716",
+                    min_rows=20,
+                )
+            )
+
+            refreshed = pd.read_pickle(cache_path)
+            self.assertEqual(str(refreshed.iloc[-1]["date"]), "20260716")
+            self.assertEqual(float(refreshed.iloc[-1]["close"]), 101.0)
+            self.assertEqual(float(refreshed.iloc[-1]["volume"]), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
