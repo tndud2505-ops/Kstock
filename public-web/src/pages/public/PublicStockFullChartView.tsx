@@ -6,6 +6,7 @@ import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload,
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -221,16 +222,19 @@ export function PublicStockFullChartView({
       >
         <section className="stock-full-chart-canvas" aria-label="가격 차트">
           {chartReady ? (
-            <StockPriceChart
-              chart={chart}
-              disclosureDates={disclosureRows.map((item) => item.received_at)}
-              stockCode={code}
-              annotationsEnabled
-              activePeriod={activePeriod}
-              onPeriodChange={onPeriodChange}
-              availableWindows={[60, 120, 240]}
-              workspaceMode
-            />
+            <>
+              <StockPriceChart
+                chart={chart}
+                disclosureDates={disclosureRows.map((item) => item.received_at)}
+                stockCode={code}
+                annotationsEnabled
+                activePeriod={activePeriod}
+                onPeriodChange={onPeriodChange}
+                availableWindows={[60, 120, 240]}
+                workspaceMode
+              />
+              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} />
+            </>
           ) : (
             <div className="stock-full-chart-loading">
               <strong>일봉 차트 자료를 준비하고 있습니다</strong>

@@ -166,6 +166,7 @@ export function PublicStockDetailWorkspace({
   showEventEvidence = false,
   publicControls = false,
   actions,
+  chartAfterSlot,
 }: {
   code: string;
   detailData: Parameters<typeof normalizePublicStockDetail>[0];
@@ -178,6 +179,7 @@ export function PublicStockDetailWorkspace({
   showEventEvidence?: boolean;
   publicControls?: boolean;
   actions?: ReactNode;
+  chartAfterSlot?: ReactNode;
 }) {
   const detail = normalizePublicStockDetail(detailData);
   const candles = chart?.candles || [];
@@ -389,6 +391,7 @@ export function PublicStockDetailWorkspace({
               </section>
             ) : null}
             {chartDataReady ? (
+              <>
               <StockPriceChart
                 key={`stock-chart-${code}`}
                 chart={chart}
@@ -399,6 +402,8 @@ export function PublicStockDetailWorkspace({
                 onPeriodChange={onPeriodChange}
                 availableWindows={availableWindows}
               />
+              {chartAfterSlot}
+              </>
             ) : null}
             {publicControls ? (
               <section className="stock-detail-disclosures" aria-labelledby="stock-detail-disclosures-title">

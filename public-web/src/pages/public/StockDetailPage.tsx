@@ -8,6 +8,7 @@ import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
+import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -175,6 +176,7 @@ export function StockDetailPage() {
         onPeriodChange={setPeriod}
         publicControls
         actions={returnAction}
+        chartAfterSlot={<KakaoAdFitChartBanner stockCode={code} period={period} />}
       />
     </>
   );
