@@ -16297,8 +16297,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
   min-height: 3.8rem;
   padding: 0.6rem 1rem;
@@ -16307,8 +16306,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-identity,
-.stock-full-chart-quote,
-.stock-full-chart-session {
+.stock-full-chart-quote {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -16333,13 +16331,6 @@ a.anomaly-hub-stock-link:hover strong {
   gap: 0.38rem;
 }
 
-.stock-full-chart-session {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.12rem;
-}
-
 .stock-full-chart-identity strong,
 .stock-full-chart-quote strong {
   overflow: hidden;
@@ -16349,8 +16340,7 @@ a.anomaly-hub-stock-link:hover strong {
   white-space: nowrap;
 }
 
-.stock-full-chart-identity span,
-.stock-full-chart-session span {
+.stock-full-chart-identity span {
   color: var(--muted);
   font-size: 0.73rem;
   font-weight: 700;
@@ -16418,16 +16408,6 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-quote .is-negative {
   color: #356fd4;
-}
-
-.stock-full-chart-session {
-  justify-self: end;
-  align-items: flex-end;
-  text-align: right;
-}
-
-.stock-full-chart-session strong {
-  font-size: 0.78rem;
 }
 
 .stock-full-chart-layout {
@@ -16606,28 +16586,25 @@ a.anomaly-hub-stock-link:hover strong {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
+  width: 1.9rem;
   min-height: 1.9rem;
-  padding: 0.28rem 0.2rem;
-  border: 0;
-  border-bottom: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.74rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1rem;
   font-weight: 800;
   cursor: pointer;
 }
 
 .stock-full-chart-rail-toggle:hover {
-  border-bottom-color: var(--accent);
-  background: transparent;
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
   color: var(--text);
 }
 
 .stock-full-chart-rail-toggle > span:first-child {
-  color: var(--text);
-  font-size: 1rem;
   line-height: 1;
 }
 
@@ -16672,19 +16649,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-rail.is-collapsed .stock-full-chart-rail-toggle {
-  width: 2.7rem;
-  padding-inline: 0.25rem;
-}
-
-.stock-full-chart-rail.is-collapsed .stock-full-chart-rail-toggle-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  width: 1.9rem;
 }
 
 .stock-full-chart-section-head {
@@ -17087,12 +17052,7 @@ a.anomaly-hub-stock-link:hover strong {
     position: sticky;
     top: 0;
     z-index: 2;
-    grid-template-columns: minmax(0, 1fr) auto;
     min-height: 4rem;
-  }
-
-  .stock-full-chart-session {
-    display: none;
   }
 
   .stock-full-chart-layout {

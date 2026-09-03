@@ -34,12 +34,6 @@ function displayPrice(value: unknown) {
   return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
 }
 
-function displayDate(value: string | null | undefined) {
-  if (!value) return "기준일 미관측";
-  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
-  return value;
-}
-
 function labelForSignalState(value: string | null | undefined) {
   const labels: Record<string, string> = {
     BULLISH_CANDIDATE: "상승 신호 우세",
@@ -192,10 +186,6 @@ export function PublicStockFullChartView({
     >
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
-          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="일반 종목 상세로 돌아가기">
-            <span aria-hidden="true">←</span>
-            상세
-          </button>
           <span className="stock-full-chart-mark" aria-hidden="true">K</span>
           <div className="stock-full-chart-meta">
             <strong>{detail?.name || chart?.name || code}</strong>
@@ -209,10 +199,10 @@ export function PublicStockFullChartView({
               </span>
             ) : null}
           </div>
-        </div>
-        <div className="stock-full-chart-session">
-          <strong>일봉 · 장 마감 기준</strong>
-          <span>{displayDate(latest?.date)}</span>
+          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="추천종목으로 돌아가기">
+            <span aria-hidden="true">←</span>
+            추천종목
+          </button>
         </div>
       </header>
 
@@ -277,10 +267,10 @@ export function PublicStockFullChartView({
               aria-expanded={infoOpen}
               aria-controls="stock-full-chart-rail-body"
               title={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
+              aria-label={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
               onClick={() => setInfoOpen((open) => !open)}
             >
-              <span aria-hidden="true">{infoOpen ? "→" : "←"}</span>
-              <span className="stock-full-chart-rail-toggle-label">{infoOpen ? "접기" : "펼치기"}</span>
+              <span aria-hidden="true">{infoOpen ? "−" : "+"}</span>
             </button>
           </div>
 

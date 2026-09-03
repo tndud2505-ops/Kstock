@@ -81,9 +81,7 @@ export function StockDetailPage() {
   );
 
   const exitFullChart = () => {
-    const search = new URLSearchParams(location.search);
-    search.delete("view");
-    navigate({ pathname: location.pathname, search: search.toString() ? `?${search.toString()}` : "" }, { replace: true, state: location.state });
+    navigate("/", { replace: true });
   };
 
   if (!code) {
