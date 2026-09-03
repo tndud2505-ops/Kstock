@@ -13,7 +13,10 @@ Use this index before reading individual daily files.
   symbols can carry their verified close forward at zero volume across the
   current peer-session calendar so one stale cache does not stop the public
   feature-tape release; existing data-quality gates keep those symbols
-  non-actionable. Order, account, risk, and execution behavior are unchanged.
+  non-actionable. Restored the AWS private runtime through its audited handoff:
+  execution now shares the verified REST transport, the missed order-free
+  preclose snapshot was rebuilt behind the BUY pause, and brakes were released
+  only after live-order readiness passed with a 32/32 LIVE CTX watch set.
 
 - [2026-09-02](2026-09-02.md): Restored the public scanner's filter labels,
   contextual help, and display units without changing calculation or URL
