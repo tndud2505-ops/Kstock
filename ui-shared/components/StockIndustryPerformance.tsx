@@ -18,12 +18,6 @@ function tone(value: number | null | undefined) {
   return numeric > 0 ? "is-positive" : "is-negative";
 }
 
-function displayDate(value: string | null | undefined) {
-  if (!value) return "기준일 미관측";
-  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
-  return value;
-}
-
 function pathFor(
   periods: PublicStockIndustryPerformancePeriod[],
   field: "stock_return_pct" | "industry_return_pct",
@@ -70,11 +64,6 @@ export function StockIndustryPerformance({
           <h2>{industryLabel}</h2>
         </div>
         <a className="stock-full-chart-industry-link" href={href}>산업군 전체 보기</a>
-      </div>
-
-      <div className="stock-full-chart-industry-meta">
-        <span>{numberValue(performance.candidate_count) === null ? "산업군 종목 수 미관측" : `${formatNumber(performance.candidate_count, 0)}개 종목 평균`}</span>
-        <span>{displayDate(performance.as_of)}</span>
       </div>
 
       <div className="stock-full-chart-industry-visual">

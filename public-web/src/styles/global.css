@@ -16736,29 +16736,11 @@ a.anomaly-hub-stock-link:hover strong {
   white-space: nowrap;
 }
 
-.stock-full-chart-industry-meta,
 .stock-full-chart-industry-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 0.28rem 0.65rem;
   align-items: center;
-}
-
-.stock-full-chart-industry-meta {
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-}
-
-.stock-full-chart-industry-meta span + span::before {
-  display: inline-block;
-  width: 1px;
-  height: 0.75rem;
-  margin-right: 0.65rem;
-  background: var(--line);
-  content: "";
-  vertical-align: -0.12rem;
 }
 
 .stock-full-chart-industry-visual {

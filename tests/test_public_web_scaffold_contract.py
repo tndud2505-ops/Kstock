@@ -333,6 +333,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertLess(full_chart.index("<StockIndustryPerformance"), full_chart.index("stock-full-chart-section-risk"))
         self.assertIn("stockReturn - industryReturn", industry_model)
         self.assertNotIn("종목 절대 수익률은 배당 제외 가격 기준", industry_component)
+        self.assertNotIn("stock-full-chart-industry-meta", industry_component)
+        self.assertNotIn("performance.candidate_count", industry_component)
+        self.assertNotIn("performance.as_of", industry_component)
         for removed_copy in (
             "기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.",
             "미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.",
