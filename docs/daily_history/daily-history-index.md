@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-02
+Last updated: 2026-09-03
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-03](2026-09-03.md): Repaired the AWS public-data OAuth transport
+  after the `urllib` path received an HTML 400 while the same read-only
+  credential path succeeded through `requests`; token and public REST reads now
+  use the verified transport and stable Kiwoom headers. Order, account, risk,
+  and execution behavior are unchanged.
 
 - [2026-09-02](2026-09-02.md): Restored the public scanner's filter labels,
   contextual help, and display units without changing calculation or URL

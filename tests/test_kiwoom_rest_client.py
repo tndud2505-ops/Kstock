@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import io
 import os
 import tempfile
 import unittest
-import urllib.error
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -19,8 +17,7 @@ from domains.market_data.kiwoom_rest_client import (
     KiwoomRestProtocolRedirectError,
     KiwoomRestReadOnlyViolation,
     KiwoomRestTransport,
-    _NoRedirectHandler,
-    _UrllibSession,
+    _RequestsSession,
 )
 from domains.market_data.provider_factory import load_key_value_env
 from domains.market_data.provider_factory import create_market_data_client
@@ -75,23 +72,17 @@ def _config() -> KiwoomRestConfig:
 
 
 class KiwoomRestTransportTest(unittest.TestCase):
-    def test_urllib_transport_preserves_302_instead_of_following_to_html(self) -> None:
-        location = "http://api.kiwoom.com/start.html?secret=query-value"
-        redirect_error = urllib.error.HTTPError(
-            "https://api.kiwoom.com/oauth2/token",
-            302,
-            "Found",
-            {"Location": location, "Content-Type": "text/html"},
-            io.BytesIO(b"redirect body"),
+    def test_requests_transport_preserves_302_instead_of_following_to_html(self) -> None:
+        response = _FakeResponse(
+            {},
+            status_code=302,
+            headers={"Location": "http://api.kiwoom.com/start.html?secret=query-value"},
         )
-        opener = Mock()
-        opener.open.side_effect = redirect_error
-
-        with (
-            patch("urllib.request.build_opener", return_value=opener) as build_opener,
-            patch("urllib.request.urlopen") as legacy_urlopen,
-        ):
-            response = _UrllibSession().request(
+        with patch(
+            "domains.market_data.kiwoom_rest_client.requests.request",
+            return_value=response,
+        ) as request:
+            actual = _RequestsSession().request(
                 method="POST",
                 url="https://api.kiwoom.com/oauth2/token",
                 headers={"Content-Type": "application/json"},
@@ -100,10 +91,36 @@ class KiwoomRestTransportTest(unittest.TestCase):
                 allow_redirects=False,
             )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.headers["Location"], location)
-        self.assertTrue(any(isinstance(arg, _NoRedirectHandler) for arg in build_opener.call_args.args))
-        legacy_urlopen.assert_not_called()
+        self.assertIs(actual, response)
+        self.assertFalse(request.call_args.kwargs["allow_redirects"])
+        self.assertEqual(request.call_args.kwargs["headers"]["Content-Type"], "application/json")
+
+    def test_transport_uses_requests_for_its_default_session(self) -> None:
+        self.assertIsInstance(KiwoomRestTransport(_config())._session, _RequestsSession)
+
+    def test_oauth_and_read_only_headers_include_the_stable_kiwoom_identity(self) -> None:
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                _FakeResponse({"return_code": 0, "list": []}),
+            ]
+        )
+
+        KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None).request(
+            "ka10099", "/api/dostk/stkinfo", {"mrkt_tp": "0"}
+        )
+
+        self.assertEqual(session.calls[0]["headers"]["Accept"], "application/json")
+        self.assertEqual(session.calls[0]["headers"]["User-Agent"], "KSTOCK-KiwoomREST/1.0")
+        self.assertEqual(session.calls[1]["headers"]["Accept"], "application/json")
+        self.assertEqual(session.calls[1]["headers"]["User-Agent"], "KSTOCK-KiwoomREST/1.0")
 
     def test_oauth_protocol_redirect_retries_once_and_sanitizes_location(self) -> None:
         redirect = lambda: _FakeResponse(
