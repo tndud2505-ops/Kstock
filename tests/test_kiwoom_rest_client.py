@@ -21,6 +21,7 @@ from domains.market_data.kiwoom_rest_client import (
 )
 from domains.market_data.provider_factory import load_key_value_env
 from domains.market_data.provider_factory import create_market_data_client
+from domains.execution.kiwoom_rest_execution_factory import _UrllibSession as ExecutionSession
 
 
 class _FakeResponse:
@@ -97,6 +98,9 @@ class KiwoomRestTransportTest(unittest.TestCase):
 
     def test_transport_uses_requests_for_its_default_session(self) -> None:
         self.assertIsInstance(KiwoomRestTransport(_config())._session, _RequestsSession)
+
+    def test_execution_factory_uses_the_requests_transport_compatibility_alias(self) -> None:
+        self.assertIs(ExecutionSession, _RequestsSession)
 
     def test_oauth_and_read_only_headers_include_the_stable_kiwoom_identity(self) -> None:
         session = _FakeSession(

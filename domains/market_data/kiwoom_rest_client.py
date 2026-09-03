@@ -188,6 +188,11 @@ class _RequestsSession:
             ) from exc
 
 
+# Compatibility name used by the execution factory.  Keep execution and
+# read-only market data on the same verified requests transport.
+_UrllibSession = _RequestsSession
+
+
 def json_module_dumps(payload: Mapping[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
