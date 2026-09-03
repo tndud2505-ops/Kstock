@@ -67,6 +67,7 @@ if [[ "$RESUME_OWNED_FULL_BRAKES" -eq 1 \
 fi
 if [[ "$ALLOW_DEGRADED_PUBLIC_SCHEDULER" -eq 1 \
   && "$ADOPT_DURABLE_BUY_BRAKE" -ne 1 \
+  && "$RESUME_OWNED_FULL_BRAKES" -ne 1 \
   && "$RESTAGE_OWNED_STAGE_BRAKES" -ne 1 ]]; then
   echo "Degraded public-scheduler recovery requires owned durable BUY-brake adoption." >&2
   exit 2
