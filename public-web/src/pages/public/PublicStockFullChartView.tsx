@@ -40,10 +40,26 @@ function displayPrice(value: unknown) {
   return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
 }
 
+function displayWon(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatInteger(numeric)}원`;
+}
+
+function displayMultiple(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatNumber(numeric, 2)}배`;
+}
+
 function displayDate(value: string | null | undefined) {
   if (!value) return "기준일 미관측";
   if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
   return value;
+}
+
+function displaySignedPercent(value: unknown) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "미관측";
+  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}%`;
 }
 
 function labelForSignalState(value: string | null | undefined) {
@@ -423,7 +439,7 @@ export function PublicStockFullChartView({
                 { label: "현재 대차잔고", value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
               ]}
             />
-            <p className="stock-full-chart-footnote">미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.</p>
+            <p className="stock-full-chart-footnote">위험점수와 추천 감점은 현재 브라우저 설정을 반영합니다. 주문 기능은 제공하지 않습니다. 미관측 값은 0으로 바꾸지 않고, ‘직전 40관측일 대비’는 KSTOCK 내부 계산값입니다.</p>
           </section>
 
           <section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">

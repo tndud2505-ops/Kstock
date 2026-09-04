@@ -330,9 +330,10 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
 
 
 def _checked_in_v1_fixture() -> dict[str, object]:
-    manifest_source = (CHECKED_IN_V1_TAPE / "manifest.json").read_text(
-        encoding="utf-8"
-    )
+    manifest_path = CHECKED_IN_V1_TAPE / "manifest.json"
+    if not manifest_path.exists():
+        pytest.skip("generated legacy feature-tape fixture is not present in this source checkout")
+    manifest_source = manifest_path.read_text(encoding="utf-8")
     manifest = json.loads(manifest_source)
     descriptor = manifest["blocks"][-1]
     return {

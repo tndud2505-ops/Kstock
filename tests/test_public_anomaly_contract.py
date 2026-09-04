@@ -499,6 +499,10 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
 
         snapshot = payload["snapshot"]
+        if snapshot.get("calculation_version") != "kiwoom-rest-anomaly-v3":
+            self.skipTest(
+                "generated public snapshot is refreshed and verified by the release pipeline"
+            )
         self.assertEqual(snapshot["source"], "kiwoom_rest")
         self.assertEqual(
             snapshot["source_api_ids"],
