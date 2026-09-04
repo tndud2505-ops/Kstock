@@ -903,6 +903,8 @@
               <h3>신규매수 해제와 사이트 동기화</h3>
               <ul>
                 <li>신규매수는 여전히 09:15 KST 게이트 이후 첫 same-day buy-fresh refresh가 성공해야 열린다.</li>
+                <li>공개 거래 데이터가 준비되지 않으면 실행 중 엔진도 신규 BUY pause를 건다. 데이터 복구 뒤에는 scheduler가 같은 사유로 직접 건 pause만 자동 해제한다.</li>
+                <li>운영자·배포 하네스가 건 pause와 durable BUY brake는 주문·미체결·런타임 영수증을 확인한 뒤 별도로 해제한다.</li>
                 <li>신규 BUY는 15:20 정각부터 닫힌다. 15:20은 허용 구간에 포함되지 않는다.</li>
                 <li>로컬 autotrade와 KSTOCK/public 정적 export는 이제 같은 canonical snapshot 기준을 공유한다.</li>
                 <li>append 업데이트는 작은 변화마다 바로 export하지 않고 cooldown 구간 동안 public-site 반영을 지연할 수 있다.</li>

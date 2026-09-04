@@ -1,11 +1,12 @@
 # Strategy Review Index
 
-Generated at: 2026-08-10T12:20:00+09:00
+Generated at: 2026-09-04T09:47:00+09:00
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
 
 | date | real trade | engine started | deployed ratio | PnL | core cause | confirmed bug | unverified hypothesis | next-live gate | evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-04 | long-term safely skipped two HOLD rows; short engine submitted two BUYs after 09:15 and one was filled by 09:23 | private sync/cycle healthy; public data gate false during submissions; API and durable BUY brakes then engaged | targeted shared-netns repair passed preflight; single recovery pipeline running from current source | retained 2026-08-25 profile evidence -3.44%; not profitability proof | already-active engine branch failed to pause BUY on public-data failure; long-term projected readiness was rechecked as raw state; collector netns links were stale | active-engine early return, projected/raw state mismatch, missing last-promoted age check, and shared-netns deployment recreation gap | final state of the second BUY and full recovery pipeline remain to be reconciled | finish pipeline; deploy fixed descendant with brakes retained; reconcile broker/local orders; release only after strict receipts | docs/strategy_reviews/2026-09-04-runtime-continuity-review.md |
 | 2026-08-11 | no deployment order | no | pending | relative-only | asymmetric 5-point grid and baseline-losing v1 canary | quality capped at 30; v1 ignored baseline comparison | fresh v2 946 winner | deploy behind brakes, run exact v2 canary, apply only a strict relative winner | docs/strategy_reviews/2026-08-11-relative-winner-grid-review.md |
 | 2026-08-10 | capacity only | no live change | n/a | synthetic only | partitioned 1,985/2,000 research capacity | global reducer and browser path remained bounded | PIT membership and physical Android safety | keep production 946 until remaining gates pass | docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md |
 | 2026-08-10 | no broker submission | yes | 0% new BUY | realized 0 | old filled test order remained unresolved in the durable authorizer journal | exact terminal broker row was ignored; active engine was hidden while public pipeline ran | next actionable signal submits once | deploy equal fallback, then verify exact broker submission/fill journal | docs/strategy_reviews/2026-08-10-live-order-journal-and-fallback-review.md |
