@@ -20,7 +20,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.recommendation.shortterm_feature_tape import (  # noqa: E402
+    ANOMALY_RAW_COLUMNS,
     DEFAULT_BLOCK_SESSION_COUNT,
+    LEGACY_ANOMALY_RAW_COLUMNS,
+    LEGACY_SCHEMA_VERSION,
+    SCHEMA_VERSION as FEATURE_TAPE_SCHEMA_VERSION,
     iter_feature_tape_rows,
     read_feature_tape_manifest,
     write_feature_tape,
@@ -59,12 +63,24 @@ REPLAY_FLOAT_FIELDS = (
     "target_1",
 )
 REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side")
-ANOMALY_FIELDS = (
-    "short_trade_ratio",
-    "short_trade_ratio_5d",
-    "short_trade_ratio_20d",
-    "loan_change_5d_pct",
-)
+LEGACY_ANOMALY_FIELDS = LEGACY_ANOMALY_RAW_COLUMNS
+ANOMALY_FIELDS = ANOMALY_RAW_COLUMNS
+
+
+def _tape_projection_contract(schema_version: str) -> str:
+    if schema_version == LEGACY_SCHEMA_VERSION:
+        return "shortterm-feature-tape-semantic-projection-v1"
+    if schema_version == FEATURE_TAPE_SCHEMA_VERSION:
+        return "shortterm-feature-tape-semantic-projection-v2"
+    raise ValueError("feature-tape projection schema is unsupported")
+
+
+def _anomaly_fields_for_tape_schema(schema_version: str) -> tuple[str, ...]:
+    if schema_version == LEGACY_SCHEMA_VERSION:
+        return LEGACY_ANOMALY_FIELDS
+    if schema_version == FEATURE_TAPE_SCHEMA_VERSION:
+        return ANOMALY_FIELDS
+    raise ValueError("feature-tape projection schema is unsupported")
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -126,6 +142,8 @@ def _semantic_anomaly_status(raw: Mapping[str, Any]) -> str:
 
 def _extract_source(
     base_payload: Mapping[str, Any],
+    *,
+    anomaly_fields: tuple[str, ...] = ANOMALY_FIELDS,
 ) -> tuple[
     list[str],
     list[dict[str, Any]],
@@ -164,7 +182,7 @@ def _extract_source(
             key = (date, code)
             if key in anomaly_by_key:
                 raise ValueError("public base anomaly rows must be unique")
-            values = {field: raw.get(field) for field in ANOMALY_FIELDS}
+            values = {field: raw.get(field) for field in anomaly_fields}
             status = _semantic_anomaly_status(raw)
             if status == "derived_unverified" and all(
                 value is None for value in values.values()
@@ -203,7 +221,7 @@ def _extract_source(
                         anomaly
                         if anomaly is not None
                         else {
-                            **{field: None for field in ANOMALY_FIELDS},
+                            **{field: None for field in anomaly_fields},
                             "anomaly_availability_status": "unavailable",
                         }
                     ),
@@ -227,12 +245,16 @@ def _extract_source(
 
 def _projection_from_base(
     base_payload: Mapping[str, Any],
+    *,
+    tape_schema_version: str = FEATURE_TAPE_SCHEMA_VERSION,
 ) -> tuple[dict[str, Any], dict[str, int]]:
+    anomaly_fields = _anomaly_fields_for_tape_schema(tape_schema_version)
     codes, symbols, sessions, tape_rows, anomaly_join_audit = _extract_source(
-        base_payload
+        base_payload,
+        anomaly_fields=anomaly_fields,
     )
     return {
-        "schema_version": "shortterm-feature-tape-semantic-projection-v1",
+        "schema_version": _tape_projection_contract(tape_schema_version),
         "simulation_meta": dict(base_payload["meta"]),
         "codes": codes,
         "symbol_meta": symbols,
@@ -247,7 +269,9 @@ def _projection_from_tape_rows(
     rows: Iterable[Mapping[str, Any]],
 ) -> dict[str, Any]:
     return {
-        "schema_version": "shortterm-feature-tape-semantic-projection-v1",
+        "schema_version": _tape_projection_contract(
+            str(manifest.get("schema_version") or "")
+        ),
         "simulation_meta": dict(manifest["simulation_meta"]),
         "codes": list(manifest["codes"]),
         "symbol_meta": [dict(row) for row in manifest["symbol_meta"]],
@@ -269,6 +293,9 @@ def reconstruct_shortterm_public_base(
         expected_simulation_meta=expected_simulation_meta,
         expected_tape_id=expected_tape_id,
     )
+    anomaly_fields = _anomaly_fields_for_tape_schema(
+        str(manifest.get("schema_version") or "")
+    )
     rows_by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
     anomaly_by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for raw in iter_feature_tape_rows(
@@ -281,7 +308,7 @@ def reconstruct_shortterm_public_base(
         code = str(row.pop("code"))
         date = str(row.pop("session"))
         anomaly_status = str(row.pop("anomaly_availability_status"))
-        anomaly_values = {field: row.pop(field) for field in ANOMALY_FIELDS}
+        anomaly_values = {field: row.pop(field) for field in anomaly_fields}
         rows_by_code[code].append(
             {
                 "date": date,
@@ -393,7 +420,10 @@ def _verify_with_validated_source(
             expected_tape_id=expected_tape_id,
         )
     )
-    source_projection, anomaly_join_audit = _projection_from_base(base_payload)
+    source_projection, anomaly_join_audit = _projection_from_base(
+        base_payload,
+        tape_schema_version=str(manifest.get("schema_version") or ""),
+    )
     tape_projection = _projection_from_tape_rows(
         manifest=manifest,
         rows=decoded_rows,
@@ -423,8 +453,8 @@ def _verify_with_validated_source(
     if source_result != tape_result:
         raise ValueError("feature-tape verified selected profile parity mismatch")
     expected_parity = {
-        "row_projection_contract": (
-            "shortterm-feature-tape-semantic-projection-v1"
+        "row_projection_contract": _tape_projection_contract(
+            str(manifest.get("schema_version") or "")
         ),
         "row_count": decoded_row_count,
         "source_projection_sha256": source_projection_sha256,
@@ -503,7 +533,10 @@ def build_shortterm_feature_tape(
             raise ValueError("feature tape destination must not already exist")
         if staging.exists():
             raise ValueError("feature tape staging path already exists")
-        source_projection, anomaly_join_audit = _projection_from_base(base_payload)
+        source_projection, anomaly_join_audit = _projection_from_base(
+            base_payload,
+            tape_schema_version=FEATURE_TAPE_SCHEMA_VERSION,
+        )
         manifest = write_feature_tape(
             staging,
             base_identity=validated_identity,
@@ -572,8 +605,8 @@ def build_shortterm_feature_tape(
                 "scoring_semantics_changed": False,
             },
             "parity": {
-                "row_projection_contract": (
-                    "shortterm-feature-tape-semantic-projection-v1"
+                "row_projection_contract": _tape_projection_contract(
+                    FEATURE_TAPE_SCHEMA_VERSION
                 ),
                 "row_count": len(decoded_rows),
                 "source_projection_sha256": source_projection_sha256,

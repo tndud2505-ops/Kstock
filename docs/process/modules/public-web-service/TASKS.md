@@ -1,6 +1,6 @@
 # Public Web Service Task Queue
 Status: active direction; dated gates are historical evidence only.
-Last reviewed: 2026-08-02
+Last reviewed: 2026-08-31
 
 ## Current Direction
 
@@ -15,7 +15,7 @@ Move `public-web` from a technical scaffold into a usable public product:
 6. Public page files stay under `public-web/src/pages/public/*`, with route
    imports and validators following that split.
 
-## 2026-07-27 Common-Core Gate
+## Current Common-Core Gate
 
 - Short-term scanner/recommendation, RS, simulation, long-term research,
   anomaly, site export, and live candidate preparation use one
@@ -26,10 +26,18 @@ Move `public-web` from a technical scaffold into a usable public product:
   below are retained as historical deployment evidence, not current count or
   route policy.
 - A fresh common-core anomaly snapshot feeds
-  `short-loan-composite-risk-v2`: short-sale windows 50/30/20, final short-flow/
-  lending weights 85/15, lending gated by observed short-flow confirmation, and
-  reported net short balance excluded. The one operator control is
-  `max_penalty=0..10`; it does not directly block BUY or trigger SELL.
+  `short-value-loan-composite-risk-v3`. `ka10014` supplies short trade quantity,
+  value, ratio, and average price; `ka10015` supplies the total-value
+  denominator.
+  Exact current/5-day/20-day ratio flow uses 50/30/20, short evidence uses
+  quantity flow/value ratio/prior-40-day value spike at 70/15/15, and the final
+  short-evidence/lending mix is 85/15. Missing evidence keeps its fixed
+  denominator share. The deduction is capped at 10.
+- Public period/evidence/composite/range/maximum settings are browser-local
+  research controls only. Reported net short balance and KRX overheat
+  designation are uncollected and excluded; short flow and lending balance are
+  not remaining net short positions. The prior-40-day comparison is a KSTOCK
+  internal metric, not an official KRX ratio.
 - Simulation defaults to the recent month and reranks every historical date's
   full common core. Current-core survivorship, no fees/slippage, and unavailable
   historical anomaly scoring prevent a proven automatic promotion claim.
@@ -38,10 +46,12 @@ Move `public-web` from a technical scaffold into a usable public product:
   approval record. Keep the fail-closed readiness consumer-marker contract
   regression-tested before a non-fallback private live-ready claim. The
   checked-in runtime-profile fallback remains 50/35/15.
-- The v2 code/export contract requires one `risk_pressure` row per active code.
-  The 2026-08-02 collection and production harness passed and Cloudflare serves
-  the exact v2 hash. Future runs must repeat the same dynamic membership,
-  receipt, freshness, and quality gates.
+- The current v3 code/export contract requires one `risk_pressure` row per
+  active code. v1/v2 remain backward-readable with legacy short-ratio/lending
+  semantics.
+  The 2026-08-02 collection and production harness is historical v2 evidence;
+  future v3 runs must repeat the same dynamic membership, receipt, freshness,
+  and quality gates with the new value fields.
 
 ## Historical 2026-07-15 Local Gate
 

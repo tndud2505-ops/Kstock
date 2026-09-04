@@ -260,7 +260,7 @@ const numericItems: FilterManualItem[] = [
     label: "종합 비교점수",
     badge: "수치 조건",
     headline: "차트, RS, 품질을 함께 반영한 후보 압축 점수입니다.",
-    setting: "후발연동·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다.",
+    setting: "후발연동·차트 유형·가격·거래 안정성을 합산하고 KSTOCK 연구용 위험 감점을 뺀 0~100점입니다.",
     chartExample: "종합 비교점수가 높으면 여러 기준이 함께 맞은 후보지만, 매수 점수는 아닙니다.",
     startValues: ["50점 이상: 후보를 넓게 압축합니다.", "60점 이상: 엄격하게 압축합니다.", "70점 이상: 현재 자료에서 매우 좁은 조건입니다."],
     combine: ["차트 유형", "리더 후발연동 점수", "가격·거래 안정성 점수"],
@@ -968,8 +968,8 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
       idSuffix: "next",
       label: "다음 화면",
       headline: "공매도 거래 탭에서 실제 체결 흐름을 따로 확인합니다.",
-      setting: "공매도 거래비중을 확인한 뒤 종목검색과 종목상세에서 가격 위치를 비교합니다.",
-      chartExample: "대차잔고가 늘어도 공매도 거래비중이 높지 않을 수 있습니다.",
+      setting: "공매도 거래량 비중을 확인한 뒤 종목검색과 종목상세에서 가격 위치를 비교합니다.",
+      chartExample: "대차잔고가 늘어도 공매도 거래량 비중이 높지 않을 수 있습니다.",
       startValues: ["공매도 거래: 체결량·비중", "종목검색: 현재 지표", "종목상세: 가격 위치"],
       combine: ["공매도 거래", "종목검색", "종목상세"],
       avoid: ["대차잔고만으로 공매도 실행을 추정하지 않습니다.", "이 화면에는 주문 기능이 없습니다."],
@@ -978,42 +978,42 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
   "short-sale": [
     {
       idSuffix: "when",
-      label: "표 의미",
-      headline: "기간별 공매도 흐름과 대차 변화를 종합점수 감점 기준으로 반영합니다.",
-      setting: "전체 공통 종목군에 공매도 기간별 비중과 공매도·대차 반영 비중을 적용하고 최대 감점 안에서만 차감합니다.",
-      chartExample: "공매도 거래비중은 체결 비중이며 현재 순공매도 잔고·예정 매도물량·하락확률이 아닙니다.",
-      startValues: ["적용 감점: 최대 감점 안의 차감값", "당일: 공매도 비중·수량", "5일·20일: 평균 비중·누적 수량", "대차 5일: 변화율·현재 잔고"],
-      combine: ["기간별 공매도", "대차 변화", "적용 감점"],
-      avoid: ["대차잔고에는 공매도 외 목적과 재대차가 포함될 수 있습니다.", "감점이 주가 하락이나 매도를 보장하지 않습니다."],
+      label: "자료 구분",
+      headline: "공매도 체결 흐름, 대차잔고, 아직 연결되지 않은 공식 자료를 구분합니다.",
+      setting: "거래량·거래대금과 대차잔고는 제공하며, 공매도 순보유잔고와 과열종목 지정은 현재 미수집으로 표시합니다.",
+      chartExample: "공매도 거래량·거래대금은 당일 새로 체결된 흐름이며 남아 있는 공매도 잔고가 아닙니다.",
+      startValues: ["공매도 거래량 비중: 전체 거래량 중 비율", "공매도 거래대금 비중: 전체 거래대금 중 비율", "대차잔고 5일 변화: 빌린 주식 잔고 변화", "미수집: 아직 자료를 연결하지 않음"],
+      combine: ["거래량 흐름", "거래대금 흐름", "대차잔고 변화", "자료 상태"],
+      avoid: ["대차잔고를 공매도 잔고로 읽지 않습니다.", "미수집·미관측을 0으로 읽지 않습니다."],
     },
     {
       idSuffix: "first",
-      label: "먼저 볼 것",
-      headline: "기준일과 상단 기준 설정의 배포 기본값을 먼저 확인합니다.",
-      setting: "당일·5일·20일 합계가 100인지, 공매도/대차 비중과 최대 감점이 어떤 값인지 확인합니다.",
-      chartExample: "현재 근거 부족(needs_evidence) 상태에서는 50/30/20과 85/15가 안전 기본값이며 검증된 최적값을 뜻하지 않습니다.",
-      startValues: ["당일 50%", "최근 5일 30%", "최근 20일 20%", "공매도/대차 85/15"],
-      combine: ["배포 기본값", "브라우저 연구 설정", "최대 감점"],
+      label: "기간 비교",
+      headline: "당일 수치 하나보다 5일·20일 평균과 40일 대비를 함께 봅니다.",
+      setting: "거래량 기간 비중은 50/30/20, 공매도 근거 비중은 거래량 70·거래대금 비중 15·40일 대비 15가 기본값입니다.",
+      chartExample: "거래대금 40일 대비는 키움 REST 관측값의 내부 계산이며 공식 KRX 증가배율과 동일하지 않을 수 있습니다.",
+      startValues: ["당일 50%", "최근 5일 30%", "최근 20일 20%", "공매도 근거 70/15/15"],
+      combine: ["기간별 거래량 비중", "거래대금 비중", "거래대금 40일 대비"],
       avoid: ["브라우저 설정을 서버 프로파일 변경으로 읽지 않습니다.", "미관측 값을 0점으로 읽지 않습니다."],
     },
     {
       idSuffix: "action",
-      label: "열 읽는 법",
-      headline: "적용 감점을 먼저 보고 기간별 원자료를 확인합니다.",
-      setting: "적용 감점을 정렬 기준으로 삼고 당일 수량, 5일·20일 누적 수량과 기간별 평균 비중, 대차 변화를 같은 행에서 봅니다.",
-      chartExample: "원자료가 없으면 미관측으로 표시되고 감점은 적용되지 않습니다.",
-      startValues: ["적용 감점: 실제 차감", "기간별 공매도: 평균 비중·누적 수량", "대차 5일: 보조 원자료"],
-      combine: ["적용 감점", "기간별 원자료"],
+      label: "연구용 위험 감점",
+      headline: "KSTOCK 연구용 위험 감점을 먼저 보고 같은 행의 객관 원자료를 확인합니다.",
+      setting: "세 공매도 근거를 70/15/15로 합친 뒤 공매도 근거 85·대차잔고 변화 15로 다시 합성해 최대 감점 안에서 차감합니다.",
+      chartExample: "거래량·거래대금 근거가 없으면 미관측으로 표시하며, 없는 값을 0으로 넣어 낮은 위험으로 계산하지 않습니다.",
+      startValues: ["KSTOCK 연구용 위험 감점: 최대 감점 안의 차감값", "공매도 근거: 거래량·거래대금", "대차잔고 5일 변화: 보조 원자료"],
+      combine: ["공매도 근거 85", "대차잔고 변화 15", "최대 감점"],
       avoid: ["미관측을 낮은 감점으로 해석하지 않습니다.", "큰 감점 하나만으로 매매를 판단하지 않습니다."],
     },
     {
       idSuffix: "next",
-      label: "다음 화면",
-      headline: "종목검색의 공매도·대차 감점 열에서 같은 감점과 원자료를 확인합니다.",
-      setting: "종합점수 안에 묻힌 문구 대신 독립 열의 감점과 종목상세 가격 위치를 이어서 비교합니다.",
-      chartExample: "브라우저 가중치를 바꾸면 공매도 화면과 종목검색의 연구 비교값이 함께 바뀝니다.",
-      startValues: ["공매도·대차 감점", "종합점수", "종목상세: 가격 위치"],
-      combine: ["감점 열", "종합점수", "종목상세"],
+      label: "종목 상세",
+      headline: "종목 상세에서 계산에 사용한 원자료를 가격 차트와 함께 확인합니다.",
+      setting: "키움 REST가 제공한 당일 공매도 평균가격입니다. 남아 있는 공매도 포지션의 진입 평단은 아닙니다.",
+      chartExample: "거래량·거래대금·대차잔고 변화가 당시 가격 위치와 함께 보이며, 미관측 값은 숫자로 바꾸지 않습니다.",
+      startValues: ["당일 공매도 평균 체결가", "거래대금 비중", "직전 40관측일 대비", "가격 차트"],
+      combine: ["계산 원자료", "관측 상태", "가격 위치"],
       avoid: ["연구 비교값을 주문 설정으로 읽지 않습니다.", "이 화면에는 주문 기능이 없습니다."],
     },
   ],
@@ -1379,9 +1379,9 @@ function ShortSaleGuideWorkspace({ item }: { item: FilterManualItem }) {
       <div className="guide-workspace is-short-sale" aria-label="공매도 거래 가상 화면">
         <div className="guide-workspace-canvas">
           <div className="guide-workspace-toolbar"><span>가상 기준일 표</span><strong>기준일 · 수집 시각 · 제외 수 확인</strong></div>
-          <div className="guide-short-sale-meta"><span>기준일 <b>가상 예시</b></span><span>수집 종목 <b>120</b></span><span>제외 <b>3</b></span><span>정렬 <b>거래비중 ↓</b></span></div>
+          <div className="guide-short-sale-meta"><span>기준일 <b>가상 예시</b></span><span>수집 종목 <b>120</b></span><span>제외 <b>3</b></span><span>정렬 <b>거래량 비중 ↓</b></span></div>
           <div className="guide-workspace-table guide-short-sale-table" role="table" aria-label="가상 공매도 거래 표">
-            <div className="guide-workspace-table-head" role="row"><span>종목</span><span>공매도 거래비중</span><span>공매도량</span><span>전체 거래량 / 직전 5일</span><span>주가 5일</span></div>
+            <div className="guide-workspace-table-head" role="row"><span>종목</span><span>공매도 거래량 비중</span><span>공매도 거래량</span><span>전체 거래량 / 직전 5일</span><span>주가 5일</span></div>
             <div role="row"><strong>가상 A</strong><b>8.4%</b><span>42,000주</span><span>2.1배</span><span className="is-negative">-2.8%</span></div>
             <div role="row"><strong>가상 B</strong><b>6.7%</b><span>31,000주</span><span>1.4배</span><span>+0.9%</span></div>
             <div role="row"><strong>가상 C</strong><b>5.2%</b><span>18,000주</span><span>0.8배</span><span>+1.7%</span></div>
@@ -1391,8 +1391,8 @@ function ShortSaleGuideWorkspace({ item }: { item: FilterManualItem }) {
           item={item}
           callouts={[
             { title: "기준일 · 수집 범위", description: "같은 기준일과 수집 범위인지 먼저 확인합니다." },
-            { title: "거래비중 순위", description: "표는 기준일 공매도 거래비중이 큰 순서로 정렬됩니다." },
-            { title: "같은 행 비교", description: "공매도량·전체 거래량 배수·주가 5일을 한 행에서 봅니다." },
+            { title: "거래량 비중 순위", description: "표는 기준일 공매도 거래량 비중이 큰 순서로 정렬됩니다." },
+            { title: "같은 행 비교", description: "공매도 거래량·전체 거래량 배수·주가 5일을 한 행에서 봅니다." },
             { title: "해석 제한", description: "공매도 거래량은 순보유잔고가 아니며 가격 방향을 보장하지 않습니다." },
           ]}
         />
@@ -1570,31 +1570,31 @@ function RsGuidePanel() {
 const shortSaleGuideSteps: readonly MethodologyFlowStep[] = [
   {
     id: 1,
-    label: "설정 구조",
-    title: "공매도 → 대차 → 감점",
-    description: "상단 기준 설정에서 공매도 기간과 공매도·대차 감점 기준을 확인할 수 있습니다.",
-    note: "설정은 브라우저 비교값만 바꾸며 서버 프로파일이나 주문에는 반영되지 않습니다.",
+    label: "자료 구분",
+    title: "제공·미관측·미수집을 먼저 구분",
+    description: "공매도 거래량·거래대금과 대차잔고는 제공하고, 아직 연결하지 않은 순보유잔고·과열종목 지정은 미수집으로 표시합니다.",
+    note: "공매도 체결 흐름과 대차잔고는 서로 다른 자료이며 어느 쪽도 남은 공매도 잔고와 같지 않습니다.",
   },
   {
     id: 2,
-    label: "기간 가중치",
-    title: "50 / 30 / 20의 의미",
-    description: "당일·최근 5일·최근 20일 공매도 거래비중의 중요도를 합계 100으로 조절합니다.",
-    note: "50 / 30 / 20은 종합점수에서 차감할 최대 감점이 아니라 기간별 반영 비중입니다.",
+    label: "기간 비교",
+    title: "기간과 공매도 근거를 따로 합산",
+    description: "거래량은 당일·5일·20일을 50/30/20으로 보고, 공매도 근거는 거래량 흐름·거래대금 비중·40일 대비를 70/15/15로 합칩니다.",
+    note: "비중은 각 단계 안에서 합계 100이며 점수나 종목 수가 아닙니다.",
   },
   {
     id: 3,
-    label: "통합 감점",
-    title: "공매도·대차 감점",
-    description: "기간별 공매도 흐름과 대차 변화를 설정 비중으로 반영한 뒤 최대 감점 안에서만 차감합니다.",
-    note: "현재 순공매도 잔고·예정 매도물량·하락확률이나 직접 매도 신호가 아닙니다.",
+    label: "연구용 위험 감점",
+    title: "공매도 근거 85 · 대차잔고 변화 15",
+    description: "두 근거를 다시 합성한 뒤 설정한 최대 감점 안에서 KSTOCK 연구용 위험 감점으로 차감합니다.",
+    note: "현재 순보유잔고·예정 매도물량·하락확률이나 직접 매도 신호가 아닙니다.",
   },
   {
     id: 4,
-    label: "종목검색 확인",
-    title: "검색 결과에서 다시 확인",
-    description: "종목검색의 공매도·대차 감점 열에서 실제 적용 감점을 확인합니다.",
-    note: "미관측은 0점이 아니며 감점을 적용하지 않습니다.",
+    label: "종목 상세",
+    title: "원자료와 수집 상태를 다시 확인",
+    description: "종목 상세에서 기간별 비중·수량, 거래대금, 평균 체결가, 대차 변화를 가격 차트와 함께 확인합니다.",
+    note: "키움 REST가 제공한 당일 공매도 평균가격이며, 남은 포지션의 진입 평단은 아닙니다.",
   },
 ];
 
@@ -1622,41 +1622,46 @@ function ShortSaleGuidePanel() {
       <div className="methodology-flow-layout">
         <div className="methodology-flow-mock" aria-label="설명용 공매도 화면">
           <div className="methodology-flow-mock-head">
-            <span>공매도·대차 감점</span>
-            <strong>기준일 · 배포 기본값</strong>
+            <span>KSTOCK 연구용 위험 감점</span>
+            <strong>기준일 · 자료 상태</strong>
           </div>
 
           <section ref={(element) => { sectionRefs.current[1] = element; }} className={`methodology-flow-section is-short-meta ${activeStep === 1 ? "is-active" : ""}`}>
             <div className="methodology-flow-meta-grid">
               <div><small>기준일</small><strong>2026.07.15</strong></div>
-              <div><small>산식 설정</small><strong>접힘 · 배포 기본값</strong></div>
-              <div><small>적용 범위</small><strong>브라우저 연구 비교</strong></div>
+              <div><small>제공</small><strong>거래량·거래대금·대차</strong></div>
+              <div><small>미수집</small><strong>순보유잔고·과열 지정</strong></div>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[2] = element; }} className={`methodology-flow-section is-short-loan ${activeStep === 2 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>기간 가중치</strong><span>합계 100</span></div>
-            <div className="methodology-flow-table is-short-loan" role="table" aria-label="설명용 공매도 기간 가중치">
-              <div role="row" className="is-head"><span>구분</span><span>당일</span><span>최근 5일</span><span>최근 20일</span><span>공매도/대차</span></div>
-              <div role="row"><span>배포 기본값</span><strong>50%</strong><span>30%</span><b>20%</b><span>85 / 15</span></div>
+            <div className="methodology-flow-section-head"><strong>비중 설정</strong><span>각 단계 합계 100</span></div>
+            <div className="methodology-flow-table is-short-loan" role="table" aria-label="설명용 공매도 근거 비중">
+              <div role="row" className="is-head"><span>구분</span><span>거래량 흐름</span><span>거래대금 비중</span><span>40일 대비</span><span>합계</span></div>
+              <div role="row"><span>공매도 근거</span><strong>70%</strong><span>15%</span><b>15%</b><span>100%</span></div>
+              <div role="row"><span>최종 합성</span><strong>공매도 85%</strong><span>대차 15%</span><span>—</span><span>100%</span></div>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[3] = element; }} className={`methodology-flow-section is-short-trade ${activeStep === 3 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>공매도·대차 감점</strong><span>감점 큰 순</span></div>
-            <div className="methodology-flow-table is-short-trade" role="table" aria-label="설명용 공매도·대차 감점 표">
-              <div role="row" className="is-head"><span>순위</span><span>종목</span><span>적용 감점</span><span>당일</span></div>
-              <div role="row"><span>01</span><strong>가상 A · 000000</strong><b>-1.3점</b><span>32.08%</span></div>
-              <div role="row"><span>02</span><strong>가상 B · 000001</strong><b>-1.2점</b><span>33.59%</span></div>
-              <div role="row"><span>03</span><strong>가상 C · 000002</strong><span>—</span><b>미적용</b><span>미관측</span></div>
+            <div className="methodology-flow-section-head"><strong>KSTOCK 연구용 위험 감점</strong><span>감점 큰 순</span></div>
+            <div className="methodology-flow-table is-short-trade" role="table" aria-label="설명용 KSTOCK 연구용 위험 감점 표">
+              <div role="row" className="is-head"><span>순위</span><span>종목</span><span>연구 감점</span><span>객관 원자료</span></div>
+              <div role="row"><span>01</span><strong>가상 A · 000000</strong><b>-1.3점</b><span>거래량 32% · 대금 28% · 40일 1.8배</span></div>
+              <div role="row"><span>02</span><strong>가상 B · 000001</strong><b>-1.2점</b><span>거래량 21% · 대금 19% · 40일 1.3배</span></div>
+              <div role="row"><span>03</span><strong>가상 C · 000002</strong><b>미적용</b><span>미관측</span></div>
             </div>
           </section>
 
           <section ref={(element) => { sectionRefs.current[4] = element; }} className={`methodology-flow-section is-short-compare ${activeStep === 4 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>종목검색</strong><span>가상 A</span></div>
+            <div className="methodology-flow-section-head"><strong>종목 상세 원자료</strong><span>가상 A</span></div>
             <div className="methodology-flow-compare-grid">
-              <div><small>적용 감점</small><strong>-1.3점</strong></div>
-              <div><small>종합 반영</small><strong className="is-negative">제한 감점</strong></div>
+              <div><small>거래대금 비중</small><strong>28.0%</strong></div>
+              <div><small>거래대금 40일 대비</small><strong>1.8배</strong></div>
+              <div><small>당일 공매도 평균 체결가</small><strong>12,300원</strong></div>
+              <div><small>대차잔고 5일 변화</small><strong>+14.2%</strong></div>
+              <div><small>당일 공매도 거래대금</small><strong>1.8억원</strong></div>
+              <div><small>현재 대차잔고</small><strong>42만주</strong></div>
             </div>
           </section>
         </div>
@@ -1664,7 +1669,7 @@ function ShortSaleGuidePanel() {
         <MethodologyFlowExplanation step={selectedStep} />
       </div>
 
-      <p className="methodology-flow-caption">설명용 가상 화면입니다. 적용 감점은 방어적 연구 비교값이며 현재 순공매도 잔고·하락확률 또는 직접 매도 권한이 아닙니다.</p>
+      <p className="methodology-flow-caption">설명용 가상 화면입니다. KSTOCK 연구용 위험 감점은 방어적 비교값이며 현재 순보유잔고·하락확률 또는 매도 신호가 아닙니다.</p>
     </section>
   );
 }

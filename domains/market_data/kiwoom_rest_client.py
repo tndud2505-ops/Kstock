@@ -25,6 +25,7 @@ READ_ONLY_API_TARGETS: dict[str, str] = {
     "ka10059": "/api/dostk/stkinfo",
     "ka10008": "/api/dostk/frgnistt",
     "ka10014": "/api/dostk/shsa",
+    "ka10015": "/api/dostk/stkinfo",
     "ka20068": "/api/dostk/slb",
     "ka90012": "/api/dostk/slb",
 }
@@ -861,6 +862,20 @@ class KiwoomRestMarketDataClient:
                 "end_dt": str(end_date),
             },
             "shrts_trnsn",
+            max_pages=10,
+        )
+
+    def get_daily_trade_details(self, code: str, start_date: str) -> list[dict[str, Any]]:
+        """Return official same-symbol daily turnover rows used as value-ratio denominator."""
+
+        return self.transport.collect_list(
+            "ka10015",
+            "/api/dostk/stkinfo",
+            {
+                "stk_cd": self._normalize_code(code),
+                "strt_dt": str(start_date),
+            },
+            "daly_trde_dtl",
             max_pages=10,
         )
 

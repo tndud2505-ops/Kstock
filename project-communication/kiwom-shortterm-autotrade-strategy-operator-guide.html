@@ -407,7 +407,7 @@
             목표는 “왜 안 사는지”, “사면 얼마로 사는지”, “매도가 안 맞으면 어떻게 하는지”, “부분체결 왕복매매를 어떻게 막는지”를 한눈에 보는 것이다.
             서버 전체 운영·데이터·장기 전략 경계는 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>을 기준으로 한다.
           </p>
-          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-08-03 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
+          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-09-04 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
           <div class="strip-grid">
             <div class="fact-card">
               <span>코드 기본 프로필</span>
@@ -517,6 +517,38 @@
           <div class="note">최종 목적값이 음수라는 이유만으로 실패 처리하지 않는다. 같은 63거래일의 정확한 기준값보다 목적값이 엄격히 높으면 반영한다. 이는 조합 중 상대적 최선값을 고르는 계약이지 절대수익 보증은 아니다.</div>
           <div class="note">양의 추천 점수의 RS는 시장 상대강도가 아니라 업종 리더 대비 20일 수익률 격차와 일간수익률 상관을 합친 후발주 비교점수다. 공매도·대차 값은 수급 관찰점수일 뿐 현재 순공매도 잔고·예정 매도물량·하락확률이 아니다. 대차에는 공매도 외 목적과 재대차가 포함될 수 있으며, 사이트 조절값은 브라우저 연구 비교용이고 이 값만으로 자동 매도하지 않는다.</div>
           <div class="note">ATR은 고가·저가·전일 종가의 True Range를 Wilder 방식으로 평활한 14일 ATR을 최신 완료 일봉 종가로 나눈 비율이다. 현재가 한 값만으로 당일 ATR을 만들지 않는다. 기존 ATR 임계값은 구형 종가변화 지표에서 이어진 값이라 표준 ATR 기준 수익성 최적화가 끝나지 않았다.</div>
+        </section>
+
+        <section data-group="점수" data-tab="공매도 v3 그림자 운영">
+          <div class="eyebrow">Short-Sale Risk V3 · Shadow</div>
+          <h2>화면에서는 최대 10점을 비교하지만 실매매 후보에는 현재 0점만 적용한다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>무엇을 계산하나</h3>
+              <ul>
+                <li>공매도 거래량 비중은 당일·정확한 5거래일·20거래일을 <code>50/30/20</code>으로 합친다.</li>
+                <li>공매도 근거는 거래량 흐름·당일 거래대금 비중·직전 40관측일 대비를 <code>70/15/15</code>로 합친다.</li>
+                <li>마지막으로 공매도 근거와 관측된 대차잔고 5일 변화를 <code>85/15</code>로 합친다.</li>
+                <li>40일 대비는 KSTOCK 내부 비교값이다. 공식 KRX 증가배율·과열종목 지정과 같은 값이 아니다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>어디까지 반영하나</h3>
+              <ul>
+                <li>사이트 설정·추천 비교·시뮬레이션: <code>max_penalty=0..10</code> 연구용 계산.</li>
+                <li>실매매 후보: <code>mode=shadow</code>, <code>live_max_penalty=0</code>. 원자료와 요청 감점은 기록하되 순위·진입자격은 바꾸지 않는다.</li>
+                <li>공매도 순보유잔고와 과열종목 지정은 아직 미수집이며 점수에 넣지 않는다.</li>
+                <li>공매도·대차 점수만으로 BUY를 막거나 SELL을 만들지 않는다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="flow">
+            <div class="flow-step"><strong>1. 매일 수집</strong>v3 공통 종목·수집시각·원천 API·결측 상태를 검증한다.</div>
+            <div class="flow-step"><strong>2. 그림자 비교</strong>0점 적용 결과와 1·3·5·10점 가상 결과의 순위 이동·수익·낙폭·미관측 편향을 남긴다.</div>
+            <div class="flow-step"><strong>3. 별도 승인</strong>충분한 세션의 PIT 리플레이와 사후 결과가 좋아도 비제로 live cap은 독립 변경으로만 올린다.</div>
+            <div class="flow-step"><strong>4. 즉시 롤백</strong>이상 시 <code>mode=shadow</code>와 <code>live_max_penalty=0</code>으로 복귀하고 BUY 판단 변화가 사라졌는지 확인한다.</div>
+          </div>
+          <div class="callout warn"><strong>해석 경계</strong>공매도 체결 흐름은 남은 공매도 잔고가 아니고, 대차잔고도 예정 매도물량이 아니다. 결측은 0이나 저위험으로 바꾸지 않는다.</div>
         </section>
 
         <section data-group="투입" data-tab="연속 장세강도 보유비중">
@@ -836,6 +868,7 @@
                 <li>장세별 상한으로 수량을 줄이고 남은 예산이 부족하면 차단하는 테스트</li>
                 <li>부분체결 진행 중 cleanup 매도 금지 테스트</li>
                 <li>stale sell 취소 후 재주문 테스트</li>
+                <li>공매도 v3 산식·정적 투영·브라우저 설정·시뮬레이션 parity와 live 0점 그림자 cap 테스트</li>
               </ul>
             </div>
             <div class="panel">
@@ -844,6 +877,7 @@
                 <li><code>capital_deployment_profile=current_safe</code>는 보수적 sizing 프로필로 되돌리지만 runtime allocation 자체를 끄지는 않는다. 현금 한도를 확실히 막으려면 신규매수 pause 또는 명시적 runtime-allocation 비활성 절차가 필요하다.</li>
                 <li>Gateway 또는 REST provider의 실행 어댑터 hard cap은 계속 유지한다.</li>
                 <li>위험하면 신규매수 pause로 매도 관리만 남길 수 있다.</li>
+                <li>공매도 감점 이상은 <code>mode=shadow</code>와 <code>live_max_penalty=0</code>으로 즉시 되돌린다.</li>
               </ul>
             </div>
           </div>

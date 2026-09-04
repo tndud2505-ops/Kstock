@@ -67,6 +67,7 @@ _SUPPORTED_ANOMALY_HISTORY_MODES = {
 _KST = ZoneInfo("Asia/Seoul")
 _SIMULATION_REPLAY_INTERNAL_SOURCE = "internal:public_shortterm_simulation_replay_base"
 _SIMULATION_REPLAY_CACHE_NAME = "public_shortterm_simulation_replay_export.json"
+_SUPPORTED_SIMULATION_REPLAY_SCHEMA_VERSIONS = {5, 6}
 _PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
 _WEIGHT_GRID_VERSION = "candidate-main-v1"
 _WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"
@@ -78,6 +79,72 @@ _PUBLIC_PRICE_CHANGE_MAX_PCT = 1000.0
 _STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
 _STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-v1"
 _STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
+
+_ANOMALY_SCAN_PROJECTION_FIELDS = (
+    "anomaly_risk_score",
+    "anomaly_risk_coverage_ratio",
+    "anomaly_risk_confidence",
+    "short_trade_ratio",
+    "short_trade_ratio_5d",
+    "short_trade_ratio_20d",
+    "short_trade_qty",
+    "short_trade_qty_5d",
+    "short_trade_qty_20d",
+    "short_trade_value_krw",
+    "short_trade_value_ratio",
+    "short_trade_value_40d_avg_krw",
+    "short_trade_value_40d_multiple",
+    "short_avg_price_krw",
+    "net_short_balance_ratio",
+    "net_short_balance_change_5d_pct",
+    "loan_balance",
+    "loan_change_5d_pct",
+    "short_component_status",
+    "net_short_component_status",
+    "loan_component_status",
+)
+
+_ANOMALY_UNCOLLECTED_PROJECTION_FIELDS = {
+    "short_overheat_component_status": "not_collected",
+    "short_overheat_designated": None,
+    "short_overheat_restriction_start_date": None,
+    "short_overheat_restriction_end_date": None,
+}
+
+
+def _project_anomaly_evidence_into_scan(scan: Any, anomaly: Any) -> dict[str, Any]:
+    """Keep static list/detail evidence identical to the sealed anomaly rows."""
+
+    if not isinstance(scan, dict) or not isinstance(scan.get("rows"), list):
+        raise RuntimeError("scan snapshot is invalid for anomaly projection")
+    if not isinstance(anomaly, dict):
+        raise RuntimeError("anomaly summary is invalid for scan projection")
+    snapshot = anomaly.get("snapshot")
+    risk_rows = anomaly.get("risk_pressure")
+    calculation_version = str(snapshot.get("calculation_version") or "") if isinstance(snapshot, dict) else ""
+    if calculation_version not in {"kiwoom-rest-anomaly-v2", "kiwoom-rest-anomaly-v3"}:
+        return scan
+    if not isinstance(risk_rows, list):
+        raise RuntimeError("full-universe anomaly risk rows are required for scan projection")
+    risk_by_code = {
+        str(row.get("code") or ""): row
+        for row in risk_rows
+        if isinstance(row, dict) and str(row.get("code") or "")
+    }
+    for row in scan["rows"]:
+        if not isinstance(row, dict):
+            raise RuntimeError("scan row is invalid for anomaly projection")
+        code = str(row.get("code") or "")
+        risk = risk_by_code.get(code)
+        if risk is None:
+            raise RuntimeError(f"anomaly risk row is missing for scan code: {code}")
+        for field_name in _ANOMALY_SCAN_PROJECTION_FIELDS:
+            row[field_name] = risk.get(field_name)
+        row.update(_ANOMALY_UNCOLLECTED_PROJECTION_FIELDS)
+        row["net_short_as_of_date"] = None
+        row["anomaly_as_of_date"] = snapshot.get("as_of_date")
+        row["anomaly_risk_scoring_version"] = risk.get("risk_policy_version")
+    return scan
 
 
 def _sanitize_public_anomaly_price_changes(payload: Any) -> Any:
@@ -976,7 +1043,10 @@ def _build_candidate_weight_policy(
     if anomaly_history_mode not in _SUPPORTED_ANOMALY_HISTORY_MODES:
         raise RuntimeError("candidate weight grid metadata mismatch: anomaly_history_mode")
     anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
-    if anomaly_scoring_version != "short-loan-composite-risk-v2":
+    if anomaly_scoring_version not in {
+        "short-loan-composite-risk-v2",
+        "short-value-loan-composite-risk-v3",
+    }:
         raise RuntimeError("candidate weight grid metadata mismatch: anomaly_scoring_version")
     anomaly_history_row_count = meta.get("anomaly_history_row_count")
     if (
@@ -1596,7 +1666,8 @@ def export_bundle(
             replay_meta = simulation_replay.get("meta")
             replay_base_id = str(simulation_replay.get("base_id") or "")
             if (
-                int(simulation_replay.get("schema_version") or 0) != 5
+                int(simulation_replay.get("schema_version") or 0)
+                not in _SUPPORTED_SIMULATION_REPLAY_SCHEMA_VERSIONS
                 or not re.fullmatch(r"[0-9a-f]{64}", replay_base_id)
                 or not isinstance(replay_meta, dict)
             ):
@@ -1644,6 +1715,7 @@ def export_bundle(
                 }
             )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
+        anomaly_payload: dict[str, Any] | None = None
         for endpoint, filename in endpoint_files.items():
             if endpoint == "/api/longterm/summary":
                 payload, longterm_metrics = _fetch_longterm_summary_with_stable_research(
@@ -1655,15 +1727,30 @@ def export_bundle(
                 payload = _fetch_json(api_base, endpoint, timeout)
             if endpoint == "/api/anomaly/summary":
                 payload = _sanitize_public_anomaly_price_changes(payload)
+                anomaly_payload = payload if isinstance(payload, dict) else None
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
+        if anomaly_payload is None:
+            raise RuntimeError("public anomaly summary was not exported")
+        scan = _project_anomaly_evidence_into_scan(scan, anomaly_payload)
+        rows = scan["rows"]
+        _json_write(staging / "scan-snapshot.json", scan)
         simulation_summary = json.loads((staging / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
         if not isinstance(simulation_summary_meta, dict):
             raise RuntimeError("public simulation summary metadata is missing")
         if not isinstance(simulation_source_meta, dict):
             raise RuntimeError("public simulation source metadata is missing")
+        candidate_policy_meta = candidate_weight_policy.get("meta")
+        if (
+            not isinstance(candidate_policy_meta, dict)
+            or candidate_policy_meta.get("anomaly_scoring_version")
+            != simulation_summary_meta.get("anomaly_scoring_version")
+        ):
+            raise RuntimeError(
+                "candidate weight policy and simulation anomaly scoring versions differ"
+            )
         simulation_metadata_warnings: list[dict[str, str]] = []
         for field in (
             "base_id",

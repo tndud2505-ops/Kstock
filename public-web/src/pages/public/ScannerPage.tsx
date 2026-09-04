@@ -820,8 +820,9 @@ export function ScannerPage() {
     () => anomalySettingsFromScoreParameters(
       parameterDefaults?.anomaly.score_parameters,
       parameterDefaults?.anomaly.max_penalty ?? DEFAULT_ANOMALY_MAX_PENALTY,
+      parameterDefaults?.anomaly.risk_scoring_version,
     ),
-    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.score_parameters],
+    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
   );
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,

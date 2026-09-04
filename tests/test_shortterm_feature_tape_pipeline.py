@@ -79,6 +79,8 @@ def _base() -> dict:
                     "short_trade_ratio": 28.512345678901,
                     "short_trade_ratio_5d": None,
                     "short_trade_ratio_20d": None,
+                    "short_trade_value_ratio": 4.512345678901,
+                    "short_trade_value_40d_multiple": 1.25123456789,
                     "loan_change_5d_pct": None,
                     "availability_status": "derived_unverified",
                 }
@@ -92,6 +94,8 @@ def _base() -> dict:
                     "short_trade_ratio": 11.123456789,
                     "short_trade_ratio_5d": 12.123456789,
                     "short_trade_ratio_20d": 13.123456789,
+                    "short_trade_value_ratio": None,
+                    "short_trade_value_40d_multiple": None,
                     "loan_change_5d_pct": 14.123456789,
                     "availability_status": "point_in_time_verified",
                 }
@@ -214,6 +218,15 @@ def test_pipeline_seals_rows_anomaly_and_profile_parity(tmp_path: Path) -> None:
         "derived_unverified",
         "point_in_time_verified",
     ]
+    anomaly_rows = [
+        row
+        for group in reconstructed["anomaly_history"]
+        for row in group["rows"]
+    ]
+    assert anomaly_rows[0]["short_trade_value_ratio"] == 4.512345678901
+    assert anomaly_rows[0]["short_trade_value_40d_multiple"] == 1.25123456789
+    assert anomaly_rows[1]["short_trade_value_ratio"] is None
+    assert anomaly_rows[1]["short_trade_value_40d_multiple"] is None
 
 
 def test_pipeline_preserves_raw_float64_without_rounding(tmp_path: Path) -> None:
@@ -240,6 +253,8 @@ def test_pipeline_preserves_raw_float64_without_rounding(tmp_path: Path) -> None
     assert first["similarity"] == 81.234567890123
     assert first["quality_score"] == 58.75123456789
     assert first["short_trade_ratio"] == 28.512345678901
+    assert first["short_trade_value_ratio"] == 4.512345678901
+    assert first["short_trade_value_40d_multiple"] == 1.25123456789
     manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["column_contract"]["float_rounding"] == "none_raw_float64"
 

@@ -10,12 +10,27 @@ import type {
 
 // Research-only decoder. This module is intentionally disconnected from the
 // production simulation worker and public static-manifest loader.
-export const SHORTTERM_FEATURE_TAPE_SCHEMA = "shortterm-feature-tape-v1";
+export const LEGACY_SHORTTERM_FEATURE_TAPE_SCHEMA = "shortterm-feature-tape-v1";
+export const SHORTTERM_FEATURE_TAPE_SCHEMA = "shortterm-feature-tape-v2";
 export const SHORTTERM_FEATURE_TAPE_RUNTIME_CONNECTED = false;
 
 const DELIVERY = "session-blocked-columnar-gzip-v1";
 const AUTHORITY = "research_only_runtime_disconnected";
-const MAGIC = Uint8Array.of(0x4b, 0x53, 0x54, 0x46, 0x54, 0x42, 0x31, 0x00);
+type ShorttermFeatureTapeSchema =
+  | typeof LEGACY_SHORTTERM_FEATURE_TAPE_SCHEMA
+  | typeof SHORTTERM_FEATURE_TAPE_SCHEMA;
+const SUPPORTED_SCHEMAS = new Set<ShorttermFeatureTapeSchema>([
+  LEGACY_SHORTTERM_FEATURE_TAPE_SCHEMA,
+  SHORTTERM_FEATURE_TAPE_SCHEMA,
+]);
+const MAGIC_BY_SCHEMA: Record<ShorttermFeatureTapeSchema, Uint8Array> = {
+  [LEGACY_SHORTTERM_FEATURE_TAPE_SCHEMA]: Uint8Array.of(
+    0x4b, 0x53, 0x54, 0x46, 0x54, 0x42, 0x31, 0x00,
+  ),
+  [SHORTTERM_FEATURE_TAPE_SCHEMA]: Uint8Array.of(
+    0x4b, 0x53, 0x54, 0x46, 0x54, 0x42, 0x32, 0x00,
+  ),
+};
 const MAX_UNIVERSE = 2_500;
 const MAX_SESSIONS = 252;
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
@@ -24,10 +39,15 @@ const MAX_RAW_BYTES = 64 * 1024 * 1024;
 const REQUIRED_FLOATS = [
   "open", "high", "low", "close", "total_score", "pattern_score",
 ] as const;
-const NULLABLE_FLOATS = [
+const LEGACY_NULLABLE_FLOATS = [
   "rs_score", "rs_gap", "similarity", "quality_score", "atr", "gap20",
   "gap60", "vol_ratio", "stop_loss", "target_1", "short_trade_ratio",
   "short_trade_ratio_5d", "short_trade_ratio_20d", "loan_change_5d_pct",
+] as const;
+const NULLABLE_FLOATS = [
+  ...LEGACY_NULLABLE_FLOATS.slice(0, -1),
+  "short_trade_value_ratio", "short_trade_value_40d_multiple",
+  "loan_change_5d_pct",
 ] as const;
 const ENUMS = {
   trade_setup: ["none", "pullback", "breakout", "rebound", "breakdown_follow"],
@@ -36,8 +56,13 @@ const ENUMS = {
     "unavailable", "point_in_time_verified", "derived_unverified",
   ],
 } as const;
+const LEGACY_ANOMALY_FLOATS = [
+  "short_trade_ratio", "short_trade_ratio_5d", "short_trade_ratio_20d",
+  "loan_change_5d_pct",
+] as const;
 const ANOMALY_FLOATS = [
   "short_trade_ratio", "short_trade_ratio_5d", "short_trade_ratio_20d",
+  "short_trade_value_ratio", "short_trade_value_40d_multiple",
   "loan_change_5d_pct",
 ] as const;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -72,7 +97,7 @@ export type ShorttermFeatureTapeBlockDescriptor = {
 };
 
 export type ShorttermFeatureTapeManifest = JsonObject & {
-  schema_version: typeof SHORTTERM_FEATURE_TAPE_SCHEMA;
+  schema_version: ShorttermFeatureTapeSchema;
   tape_id: string;
   manifest_identity_payload: string;
   delivery: typeof DELIVERY;
@@ -222,23 +247,47 @@ function deepFreeze<T>(value: T): T {
 
 const validatedHandles = new WeakSet<object>();
 
-function columnContract(): JsonObject {
+function nullableFloatsForSchema(schema: ShorttermFeatureTapeSchema) {
+  return schema === LEGACY_SHORTTERM_FEATURE_TAPE_SCHEMA
+    ? LEGACY_NULLABLE_FLOATS
+    : NULLABLE_FLOATS;
+}
+
+function anomalyFloatsForSchema(schema: ShorttermFeatureTapeSchema) {
+  return schema === LEGACY_SHORTTERM_FEATURE_TAPE_SCHEMA
+    ? LEGACY_ANOMALY_FLOATS
+    : ANOMALY_FLOATS;
+}
+
+function anomalyContract(schema: ShorttermFeatureTapeSchema): JsonObject {
+  return {
+    raw_components: [...anomalyFloatsForSchema(schema)],
+    availability_status_required: true,
+    point_in_time_status: "point_in_time_verified",
+    derived_status: "derived_unverified",
+  };
+}
+
+function columnContract(schema: ShorttermFeatureTapeSchema): JsonObject {
+  const nullableFloats = nullableFloatsForSchema(schema);
   return {
     block_layout: {
-      magic_hex: "4b53544654423100",
+      magic_hex: Array.from(MAGIC_BY_SCHEMA[schema], (value) => (
+        value.toString(16).padStart(2, "0")
+      )).join(""),
       header_length: "uint32-le",
       header: "canonical-json-utf8",
       columns: "contiguous-in-physical_column_order",
       nullable_column_layout: "validity-bitmap-then-float64-values",
     },
     physical_column_order: [
-      "session_index", "symbol_index", ...REQUIRED_FLOATS, ...NULLABLE_FLOATS,
+      "session_index", "symbol_index", ...REQUIRED_FLOATS, ...nullableFloats,
       ...Object.keys(ENUMS),
     ],
     session_index: "uint16-le-block-local",
     symbol_index: "uint32-le",
     required_float64: [...REQUIRED_FLOATS],
-    nullable_float64: [...NULLABLE_FLOATS],
+    nullable_float64: [...nullableFloats],
     null_encoding: "validity-bitmap-lsb-first",
     float_rounding: "none_raw_float64",
     enum_uint8: {
@@ -389,7 +438,8 @@ async function validateManifest(
   } catch {
     throw new Error("feature tape manifest is unreadable");
   }
-  if (parsed.schema_version !== SHORTTERM_FEATURE_TAPE_SCHEMA) {
+  const schemaVersion = String(parsed.schema_version || "") as ShorttermFeatureTapeSchema;
+  if (!SUPPORTED_SCHEMAS.has(schemaVersion)) {
     throw new Error("feature tape manifest schema is invalid");
   }
   const tapeId = hex64(parsed.tape_id, "manifest tape_id");
@@ -479,14 +529,8 @@ async function validateManifest(
   if (parsed.warmup_bars !== 120 || parsed.buffer_bars !== 16) {
     throw new Error("feature tape manifest history geometry is invalid");
   }
-  const anomalyContract = {
-    raw_components: [...ANOMALY_FLOATS],
-    availability_status_required: true,
-    point_in_time_status: "point_in_time_verified",
-    derived_status: "derived_unverified",
-  };
-  if (!semanticEqual(parsed.anomaly_contract, anomalyContract)
-    || !semanticEqual(parsed.column_contract, columnContract())) {
+  if (!semanticEqual(parsed.anomaly_contract, anomalyContract(schemaVersion))
+    || !semanticEqual(parsed.column_contract, columnContract(schemaVersion))) {
     throw new Error("feature tape manifest column or anomaly contract mismatch");
   }
   const blockSize = integer(parsed.block_session_count, "manifest block size", 1, 21);
@@ -524,6 +568,7 @@ async function validateManifest(
   }
   return {
     ...parsed,
+    schema_version: schemaVersion,
     tape_id: tapeId,
     manifest_identity_payload: identityPayload,
     base_identity: identity,
@@ -635,6 +680,8 @@ type DecodedRow = {
   short_trade_ratio: number | null;
   short_trade_ratio_5d: number | null;
   short_trade_ratio_20d: number | null;
+  short_trade_value_ratio: number | null;
+  short_trade_value_40d_multiple: number | null;
   loan_change_5d_pct: number | null;
   trade_setup: string;
   trade_side: string;
@@ -673,7 +720,10 @@ class ByteCursor {
   }
 }
 
-function validateOhlcAndScores(row: DecodedRow): void {
+function validateOhlcAndScores(
+  row: DecodedRow,
+  schema: ShorttermFeatureTapeSchema,
+): void {
   if (![row.open, row.high, row.low, row.close].every((value) => Number.isFinite(value) && value > 0)
     || row.low > Math.min(row.open, row.close)
     || row.high < Math.max(row.open, row.close)
@@ -686,11 +736,12 @@ function validateOhlcAndScores(row: DecodedRow): void {
     || (row.quality_score !== null && (row.quality_score < 0 || row.quality_score > 100))) {
     throw new Error("feature tape decoded score is outside the canonical range");
   }
-  const anomaly = ANOMALY_FLOATS.map((column) => row[column]);
+  const anomaly = anomalyFloatsForSchema(schema).map((column) => row[column]);
   if (row.anomaly_availability_status === "unavailable" && anomaly.some((value) => value !== null)) {
     throw new Error("feature tape decoded unavailable anomaly row has raw values");
   }
-  if (row.anomaly_availability_status === "point_in_time_verified" && anomaly.some((value) => value === null)) {
+  if (row.anomaly_availability_status === "point_in_time_verified"
+    && LEGACY_ANOMALY_FLOATS.some((column) => row[column] === null)) {
     throw new Error("feature tape decoded point-in-time anomaly row is incomplete");
   }
   if (row.anomaly_availability_status === "derived_unverified" && anomaly.every((value) => value === null)) {
@@ -703,11 +754,14 @@ function decodeBlockRows(
   descriptor: ShorttermFeatureTapeBlockDescriptor,
   manifest: ShorttermFeatureTapeManifest,
 ): DecodedRow[] {
-  if (raw.byteLength < MAGIC.byteLength + 4 || !equalBytes(raw.subarray(0, MAGIC.byteLength), MAGIC)) {
+  const schema = manifest.schema_version;
+  const magic = MAGIC_BY_SCHEMA[schema];
+  if (raw.byteLength < magic.byteLength + 4
+    || !equalBytes(raw.subarray(0, magic.byteLength), magic)) {
     throw new Error("feature tape block magic is invalid");
   }
   const cursor = new ByteCursor(raw);
-  cursor.take(MAGIC.byteLength);
+  cursor.take(magic.byteLength);
   const headerLength = cursor.uint32();
   if (headerLength < 2 || headerLength > MAX_MANIFEST_BYTES) {
     throw new Error("feature tape block header length is invalid");
@@ -723,10 +777,10 @@ function decodeBlockRows(
   } catch (error) {
     throw new Error("feature tape block header is invalid");
   }
-  if (header.schema_version !== SHORTTERM_FEATURE_TAPE_SCHEMA
+  if (header.schema_version !== schema
     || header.block_index !== descriptor.index
     || !semanticEqual(header.sessions, descriptor.sessions)
-    || !semanticEqual(header.column_contract, columnContract())) {
+    || !semanticEqual(header.column_contract, columnContract(schema))) {
     throw new Error("feature tape block identity or column contract mismatch");
   }
   const rowCount = integer(header.row_count, "block header row_count", 1, descriptor.row_count);
@@ -739,11 +793,12 @@ function decodeBlockRows(
   const requiredBytes = Object.fromEntries(
     REQUIRED_FLOATS.map((column) => [column, cursor.take(rowCount * 8)]),
   ) as Record<(typeof REQUIRED_FLOATS)[number], Uint8Array>;
+  const nullableColumns = nullableFloatsForSchema(schema);
   const nullableBytes = {} as Record<
-    (typeof NULLABLE_FLOATS)[number],
+    string,
     { bitmap: Uint8Array; values: Uint8Array }
   >;
-  for (const column of NULLABLE_FLOATS) {
+  for (const column of nullableColumns) {
     nullableBytes[column] = {
       bitmap: cursor.take(bitmapSize),
       values: cursor.take(rowCount * 8),
@@ -768,7 +823,7 @@ function decodeBlockRows(
   )) as Record<(typeof REQUIRED_FLOATS)[number], DataView>;
   const nullableViews = Object.fromEntries(Object.entries(nullableBytes).map(
     ([column, parts]) => [column, new DataView(parts.values.buffer, parts.values.byteOffset, parts.values.byteLength)],
-  )) as Record<(typeof NULLABLE_FLOATS)[number], DataView>;
+  )) as Record<string, DataView>;
   const rows: DecodedRow[] = [];
   for (let index = 0; index < rowCount; index += 1) {
     const sessionIndex = sessionView.getUint16(index * 2, true);
@@ -781,8 +836,10 @@ function decodeBlockRows(
       if (!Number.isFinite(value)) throw new Error("feature tape decoded float must be finite");
       return [column, value];
     })) as Record<(typeof REQUIRED_FLOATS)[number], number>;
-    const nullable = {} as Record<(typeof NULLABLE_FLOATS)[number], number | null>;
-    for (const column of NULLABLE_FLOATS) {
+    const nullable = Object.fromEntries(
+      NULLABLE_FLOATS.map((column) => [column, null]),
+    ) as Record<(typeof NULLABLE_FLOATS)[number], number | null>;
+    for (const column of nullableColumns) {
       const parts = nullableBytes[column];
       const valid = (parts.bitmap[Math.floor(index / 8)] & (1 << (index % 8))) !== 0;
       const encoded = parts.values.subarray(index * 8, index * 8 + 8);
@@ -806,7 +863,7 @@ function decodeBlockRows(
       ...nullable,
       ...decodedEnums,
     };
-    validateOhlcAndScores(row);
+    validateOhlcAndScores(row, schema);
     rows.push(row);
   }
   return rows;
@@ -850,6 +907,8 @@ function adaptRowsToSimulationBase(
       short_trade_ratio: row.short_trade_ratio,
       short_trade_ratio_5d: row.short_trade_ratio_5d,
       short_trade_ratio_20d: row.short_trade_ratio_20d,
+      short_trade_value_ratio: row.short_trade_value_ratio,
+      short_trade_value_40d_multiple: row.short_trade_value_40d_multiple,
       net_short_balance_ratio: null,
       net_short_balance_change_5d_pct: null,
       net_short_as_of_date: null,
@@ -894,6 +953,7 @@ function adaptRowsToSimulationBase(
       membership_mode: "sealed_feature_tape",
       selection_mode: "session_block",
       anomaly_history_mode: "feature_tape_row_status_v1",
+      anomaly_scoring_version: manifest.simulation_meta.anomaly_scoring_version,
       anomaly_history_row_count: rows.length,
       replay_row_count: rows.length,
       rs_component_row_count: rows.filter((row) => row.rs_gap !== null && row.similarity !== null).length,
@@ -939,6 +999,8 @@ function adaptRowsToStreamBlock(
         || row.short_trade_ratio !== null
         || row.short_trade_ratio_5d !== null
         || row.short_trade_ratio_20d !== null
+        || row.short_trade_value_ratio !== null
+        || row.short_trade_value_40d_multiple !== null
         || row.loan_change_5d_pct !== null;
       return {
         code: manifest.codes[row.symbolIndex],
@@ -948,6 +1010,8 @@ function adaptRowsToStreamBlock(
           short_trade_ratio: row.short_trade_ratio,
           short_trade_ratio_5d: row.short_trade_ratio_5d,
           short_trade_ratio_20d: row.short_trade_ratio_20d,
+          short_trade_value_ratio: row.short_trade_value_ratio,
+          short_trade_value_40d_multiple: row.short_trade_value_40d_multiple,
           loan_change_5d_pct: row.loan_change_5d_pct,
           availability_status: row.anomaly_availability_status,
         } : null,
@@ -977,6 +1041,13 @@ async function loadVerifiedRows(
   const descriptor = manifest.blocks[blockIndex];
   const loaded = await loadBlock(descriptor);
   const received = asBytes(loaded);
+  const mayBeCompressed = received.byteLength === descriptor.bytes
+    && received.byteLength <= MAX_COMPRESSED_BYTES;
+  const mayBeTransportDecoded = received.byteLength === descriptor.uncompressed_bytes
+    && received.byteLength <= MAX_RAW_BYTES;
+  if (!mayBeCompressed && !mayBeTransportDecoded) {
+    throw new Error("feature tape compressed block mismatch");
+  }
   const receivedIdentity = await sha256Hex(received);
   let raw: Uint8Array;
   if (

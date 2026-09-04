@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-08-13
+Last updated: 2026-09-04
 
 ## Scope
 
@@ -777,14 +777,28 @@ and overrides these target/cap amounts.
 
 ### Short-Sale / Lending Composite Risk
 
-- Runtime consumes the server-computed `short-loan-composite-risk-v2` score;
-  the browser never recalculates it.
-- Checked-in internals are short-flow windows 50/30/20 and final short
-  flow/lending 85/15. They are research parameters, not UI controls.
-- The only operator/public control is `max_penalty: 0..10`; candidate refresh
-  applies `risk_score / 100 * max_penalty` to short- and long-term ranking.
-- Lending requires observed short-flow confirmation, reported net short is
-  excluded, and missing/stale evidence remains visible and neutral.
+- Runtime consumes the server-computed `short-value-loan-composite-risk-v3`
+  score. `ka10014` supplies short trade quantity, value, ratio, and average
+  price; `ka10015` supplies the same-day total trade value denominator.
+- Quantity-ratio flow uses current/exact 5-day/exact 20-day observed averages at
+  50/30/20. Short evidence uses quantity flow/current value ratio/prior-40-day
+  value spike at 70/15/15, then combines short evidence/lending at 85/15. The
+  40-day comparison is KSTOCK-internal, not an official KRX ratio.
+- Missing evidence retains its fixed denominator share and is not reallocated.
+  Public recommendation research, long-term research, and simulation apply
+  `risk_score / 100 * max_penalty`, capped by `max_penalty: 0..10`.
+- Live candidate refresh currently runs `anomaly_execution_mode=shadow` with
+  `anomaly_live_max_penalty=0`. It records the requested v3 evidence but applies
+  zero deduction to live rank and eligibility. A non-zero live cap requires a
+  separate reviewed profile/config change; rollback is `shadow` plus zero.
+- Public settings for periods, evidence, short/loan mix, ranges, and maximum
+  deduction are browser-local research controls. Browser recomputation changes
+  public scanner/anomaly/simulation comparison only, never the runtime profile.
+- Lending requires observed short-evidence confirmation. Reported net short
+  balance and KRX short-sale-overheat designation are uncollected and excluded;
+  executed short flow and lending balance are not remaining net short positions.
+- v1/v2 artifacts remain backward-readable with legacy short-ratio/lending
+  meaning and do not gain synthetic v3 value evidence.
 - The public anomaly view is one searchable/sortable full-common-universe
   table. Private scoring retains additional history and coverage evidence.
 - The deduction can change rank or eligibility but cannot directly create a

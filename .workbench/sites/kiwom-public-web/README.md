@@ -14,7 +14,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harn
 ```
 
 - 기본 검토 URL:
-  `http://127.0.0.1:4175/methodology?view=loan`
+  `http://127.0.0.1:4275/methodology?view=loan`
 - 루트 원클릭 실행기: `start_kstock_site_harness.bat`
 - 하네스 상태 파일: `tmp/kstock_site_harness.json`
 - 하네스는 현재 작업공간을 한 번 빌드하고 선택한 브라우저 프로필로 검증하지만

@@ -1,7 +1,7 @@
 param(
     [string]$ProjectRoot = "",
     [string]$HostAddress = "127.0.0.1",
-    [int]$Port = 4175,
+    [int]$Port = 4275,
     [string]$Route = "/methodology?view=loan",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [string]$DeployedBundleBase = "https://www.kstockclock.com",

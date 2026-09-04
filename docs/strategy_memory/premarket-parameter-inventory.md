@@ -1,6 +1,6 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-08-25 KST
+Last updated: 2026-09-04 KST
 
 status: `strict_recent_63_relative_winner_live_contract`
 
@@ -84,8 +84,8 @@ valid. Consumers still clamp their own safety limits as a second boundary.
 | Short | Quality | ATR/20-day gap/60-day gap/volume weights, valid ranges, ideals, distance spans, score bounds | `compute_quality_score` |
 | Short | Final recommendation | RS/pattern/quality outer weights, integrated anomaly deduction | recommendation and research evaluator |
 | Short | Entry/activity | minimum total score, minimum RR, WAIT-to-NOW tolerance, maximum positions, daily/cycle new-BUY counts | short-term research evaluator |
-| Anomaly | Integrated risk | today/5-session/20-session short flow, short-flow/lending mix, conversion ranges | `compute_anomaly_risk_score` |
-| Anomaly | Public research control | browser-local today/5-session/20-session mix, short-flow/lending mix, range scale, and maximum deduction 0-10 | public scanner, read-only anomaly display, and simulation only; never runtime-profile, direct order, or SELL authority |
+| Anomaly | Integrated risk | current/exact 5-day/exact 20-day quantity-ratio flow, current value ratio, prior-40-day value spike, short-evidence/lending mix, conversion ranges | `compute_anomaly_risk_score` |
+| Anomaly | Public research control | browser-local period, short-evidence, short/loan, range-scale, and maximum-deduction candidates | public scanner, read-only anomaly display, and simulation only; never runtime-profile, direct order, or SELL authority |
 | Long | Industry turnaround | fallback weights, return ranges/multipliers, acceleration/slowdown, breadth/MA/RS adjustments | `compute_industry_turnaround_score` |
 | Long | Stock recovery | return ranges/multipliers, MA120/cycle bonuses, overheat penalty, fallback weights | `compute_stock_recovery_score` |
 | Long | Liquidity/stability | volume and ATR thresholds/bonuses/penalties, trading-value confirmation | `compute_liquidity_risk_score` |
@@ -157,7 +157,7 @@ historical fit, not proof of future profit.
 | Fixed during comparison | simplified next-open/stop/target-1/one-session-close outcome contract, TOP 3, cost assumptions, direct-SELL prohibition, broker/order gates |
 | Daily recalculated | evidence/profile freshness, account net equity, market strength, EMA/change/hold stability, exposure gap, and daily/5/20-session remaining BUY capacity |
 | Fixed safety envelope | allocation ceilings, checked-in maximum daily/5/20-session BUY ratios, EMA/change/hold smoothing, absolute score floors/ceilings, long hold/trim/exit thresholds, hard losses/stops, and no-force-BUY/SELL rules |
-| UI-adjustable | public browser-local anomaly candidates: today/5-session/20-session mix, short-flow/lending mix, range scale, and maximum deduction 0-10; the deployed effective profile supplies defaults but the controls do not mutate it |
+| UI-adjustable | public browser-local anomaly candidates: current/5-day/20-day mix, quantity flow/value ratio/value spike mix, short-evidence/loan mix, range scale, and maximum deduction 0-10; the deployed effective profile supplies reset values but the controls are research-only and do not mutate it |
 
 ## Weekly And Daily Cadence
 
@@ -269,8 +269,9 @@ strength, target exposure, and anomaly data never force a SELL.
 
 The production collector requests both short-sale and lending history for every
 member of the active dynamic common universe. Failed symbols remain explicitly
-missing and production publication requires at least 90% coverage for each
-component. A successful production pair is first stored in an immutable
+missing; non-zero collected coverage is reported in the receipt rather than
+used as a default percentage gate. A special release may request an explicit
+floor. A successful production pair is first stored in an immutable
 point-in-time archive with publication time, snapshot ID, membership
 fingerprint, and public/private content hashes. Before publication, both
 payloads must contain the exact same unique six-digit membership and match the
@@ -281,22 +282,38 @@ history.
 
 ## Short-Sale And Lending Contract
 
-- consumer/scoring version: `short-loan-composite-risk-v2`
-- new collector/source rows must carry
-  `risk_policy_version=short-loan-composite-risk-v2`; v1 is accepted only as a
-  legacy-read compatibility value and must not pass the current production gate
-- short-flow windows: today 50%, trailing 5 sessions 30%, trailing 20 sessions
-  20%
-- integrated mix: short flow 85%, lending-balance change 15%
-- lending contributes only after integrated short flow confirms pressure
-- reported net short balance is excluded until a verified collector exists
-- public research UI exposes browser-local candidates for the short-flow
-  windows, short-flow/lending mix, conversion-range scale, and maximum
-  deduction; the effective deployed profile supplies their reset values
+- current calculation/scoring versions: `kiwoom-rest-anomaly-v3` and
+  `short-value-loan-composite-risk-v3`
+- v1/v2 artifacts remain readable for backward compatibility and retain their
+  legacy short-ratio/lending meaning; readers do not synthesize v3 trade-value
+  evidence for them
+- `ka10014` supplies short-sale trade quantity, trade value, trade ratio, and
+  average price; `ka10015` supplies same-day total trade value as the denominator
+  for the current short-value ratio
+- the 5-day and 20-day ratio inputs are averages of exactly 5 and 20 observed
+  trading days; partial windows remain unavailable
+- the value-spike input is current short trade value divided by the average of
+  the prior 40 observed days, excluding today; it is a KSTOCK internal metric,
+  not an official KRX 40-day ratio
+- short evidence uses quantity-ratio flow 70%, current short-value ratio 15%,
+  and prior-40-day value spike 15%; the final mix is short evidence 85% and
+  five-day lending-balance change 15%
+- lending contributes only after observed short evidence confirms pressure;
+  missing evidence keeps its fixed denominator share and is never reallocated
+- the public research/simulation deduction is `risk score / 100 * max_penalty`
+  with `max_penalty` bounded to 0..10
+- reported net short balance and KRX short-sale-overheat designation are
+  uncollected and excluded; executed short flow and lending balance are not
+  remaining net short positions
+- public research UI exposes browser-local candidates for the period,
+  short-evidence, short/loan, conversion-range, and maximum-deduction settings;
+  the effective deployed profile supplies reset values
 - no browser control changes the approved runtime profile, broker settings, or
-  order authority; `needs_evidence` keeps the live fallback at 50/30/20,
-  85/15, range-scale 1.0, and maximum deduction 10 until a separate
-  evidence-backed promotion
+  order authority; `needs_evidence` keeps the checked-in research fallback at
+  50/30/20, 70/15/15, 85/15, range-scale 1.0, and maximum deduction 10
+- live candidate consumers additionally enforce `mode=shadow` and
+  `live_max_penalty=0`; a non-zero live cap requires a separate reviewed change
+  and rolls back directly to `shadow` plus zero
 - public anomaly uses one searchable/sortable full-common-universe table;
   private scoring retains additional history, component coverage, fingerprint,
   and paired-snapshot evidence
@@ -429,9 +446,10 @@ retroactively.
   recommendation/simulation inputs, static release, and execution allowlist
   must then have the exact same membership and SHA-256 fingerprint. This run
   observed 946 members, which is evidence only.
-- Full short-sale and lending collection defaults to the latest completed KRX
-  session, not the calendar date. A successful public/private v2 pair writes an
-  atomic `premarket_data_ready` receipt bound to the exact membership,
+- In the historical 2026-08-08 run, full short-sale and lending collection used
+  the latest completed KRX session, not the calendar date. Its successful
+  public/private v2 pair wrote an atomic `premarket_data_ready` receipt bound to
+  the exact membership,
   snapshot ID, policy versions, and both file hashes. The completed run also
   wrote the immutable PIT archive. Public export completed 946/946 with zero
   failures, the canonical site harness passed, and Cloudflare production
@@ -448,9 +466,9 @@ retroactively.
   final authority released. systemd `OOMPolicy=stop` and `ExecStopPost` restore
   the durable brake if SIGKILL/OOM leaves the guard.
 - The earlier OAuth maintenance failures published no partial data. The later
-  read-only retry completed the full v2 pair and archive. The next KRX session
-  still must prove automatic 08:20 selected/fallback profile application and
-  the staged 08:30/08:38/08:50 activation checks with current-session account
+  read-only retry completed that historical v2 pair and archive. The next KRX
+  session still must prove automatic 08:20 selected/fallback profile application
+  and the staged 08:30/08:38/08:50 activation checks with current-session account
   evidence.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current
   profile, account reconciliation, container identity, or strict audit failure
@@ -476,8 +494,9 @@ Selection and application require:
 
 Rollback is the checked-in fallback plus current live order gates: outer
 weights 45/40/15, RS 70/30, quality 25/25/30/20, minimum score 55,
-`short-loan-composite-risk-v2` maximum
-deduction 10, price-confirmed exits, and new BUY pause during reconciliation.
+`short-value-loan-composite-risk-v3` public-research maximum deduction 10, live
+maximum deduction zero in `shadow` mode, price-confirmed exits, and new BUY
+pause during reconciliation.
 The manual parameter approval switch is retired. Missing, stale, incomplete,
 or mismatched selection evidence uses that fallback and existing broker/order
 gates as the trusted operating baseline.

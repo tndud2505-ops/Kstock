@@ -65,6 +65,8 @@ def _anomaly(*, session: str, code_index: int) -> dict[str, object]:
         "short_trade_ratio": 7.0 + code_index * 11.0,
         "short_trade_ratio_5d": 6.0 + code_index * 9.0,
         "short_trade_ratio_20d": 5.0 + code_index * 7.0,
+        "short_trade_value_ratio": 8.0 + code_index * 13.0,
+        "short_trade_value_40d_multiple": 1.0 + code_index * 2.0,
         "net_short_balance_ratio": None,
         "net_short_balance_change_5d_pct": None,
         "net_short_as_of_date": None,
@@ -536,6 +538,81 @@ def test_streaming_summary_matches_oracle_for_every_window_and_partition(
     assert all(partition_result == result["observed"][0] for partition_result in result["observed"])
     assert all(read_count > 0 for read_count in result["reads"])
     assert result["oracle"][-1]["coverage"]["simulated_symbols"] == 2
+
+
+def test_streaming_v3_preserves_value_evidence_and_missing_weight_semantics(
+    compiled_engines: tuple[Path, Path, Path],
+) -> None:
+    base = _base_fixture(63)
+    base["meta"]["anomaly_scoring_version"] = (  # type: ignore[index]
+        "short-value-loan-composite-risk-v3"
+    )
+    for row in base["replays"][0]["rows"]:  # type: ignore[index]
+        row["pattern_score"] = 100.0
+    for row in base["anomaly_history"][0]["rows"]:  # type: ignore[index]
+        row["short_trade_ratio"] = 38.0
+        row["short_trade_ratio_5d"] = 35.0
+        row["short_trade_ratio_20d"] = 30.0
+        row["short_trade_value_ratio"] = None
+        row["short_trade_value_40d_multiple"] = None
+        row["loan_change_5d_pct"] = 40.0
+    query = {
+        "window": "3m",
+        "top_n": 4,
+        "min_total_score": 50,
+        "score_preset": "custom",
+        "score_weights": {"rs": 0, "chart": 100, "quality": 0},
+        "anomaly_risk_weights": {"max_penalty": 10},
+        "anomaly_score_parameters": {
+            "short_window_weights": {
+                "short_today": 50,
+                "short_5d": 30,
+                "short_20d": 20,
+            },
+            "composite_weights": {"short_flow": 85, "loan_balance": 15},
+            "short_evidence_weights": {
+                "volume_ratio_flow": 70,
+                "trade_value_ratio": 15,
+                "trade_value_spike": 15,
+            },
+            "short_ratio_risk_start_pct": 10,
+            "short_ratio_risk_full_pct": 40,
+            "short_value_ratio_risk_start_pct": 10,
+            "short_value_ratio_risk_full_pct": 40,
+            "short_value_multiple_risk_start": 2,
+            "short_value_multiple_risk_full": 6,
+            "loan_change_risk_start_pct": 10,
+            "loan_change_risk_full_pct": 50,
+            "loan_requires_short_confirmation": True,
+            "net_short_balance_enabled": False,
+        },
+    }
+    streams = [_stream_fixture(base, size) for size in (1, 7, 21)]
+    result = _run_node(
+        compiled_engines,
+        base=base,
+        streams=streams,
+        queries=[query],
+    )
+
+    assert all(rows == result["oracle"] for rows in result["observed"])
+    legacy = deepcopy(base)
+    legacy["meta"]["anomaly_scoring_version"] = ""
+    legacy_result = _run_node(
+        compiled_engines,
+        base=legacy,
+        streams=[_stream_fixture(legacy, 21)],
+        queries=[query],
+    )
+    v3_entry = next(
+        row for row in result["oracle"][0]["trade_rows"] if row["code"] == "000001"
+    )
+    legacy_entry = next(
+        row
+        for row in legacy_result["oracle"][0]["trade_rows"]
+        if row["code"] == "000001"
+    )
+    assert v3_entry["entry_score"] > legacy_entry["entry_score"]
 
 
 def test_partitioned_provider_merges_global_universe_before_one_portfolio(

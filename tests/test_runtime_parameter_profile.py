@@ -137,11 +137,27 @@ def test_checked_in_runtime_profile_is_complete_atomic_fallback() -> None:
     assert payload["applied_lanes"] == []
     assert payload["fallback_lanes"] == ["shortterm", "longterm"]
     assert payload["atomic_application"]["partial_lane_profile_allowed"] is False
+    assert payload["safety"]["anomaly_execution_mode"] == "shadow"
+    assert payload["safety"]["anomaly_live_max_penalty"] == 0.0
     assert "manual_live_approval_required" not in payload
     validate_runtime_profile(
         payload,
         expected_session_date="2026-07-31",
     )
+
+
+def test_runtime_profile_rejects_anomaly_live_cap_tampering() -> None:
+    payload = build_checked_in_runtime_profile(
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+    payload["safety"]["anomaly_live_max_penalty"] = 10.0
+
+    with pytest.raises(ValueError, match="anomaly execution safety"):
+        validate_runtime_profile(
+            payload,
+            expected_session_date="2026-07-31",
+        )
 
 
 def test_single_validated_lane_falls_back_both_lanes_atomically() -> None:
