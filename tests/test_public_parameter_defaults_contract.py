@@ -593,7 +593,7 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
         'title="RS 산식"',
-        'title="KSTOCK 연구용 위험 감점"',
+        'title="공매도·대차 점수"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
     assert positions == sorted(positions)
@@ -605,7 +605,7 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     for token in (
         "PublicInfoHint",
         "RS 원자료가 있으면 재계산하고",
-        "미관측 값은 0으로 보지 않고 감점 범위를 줄입니다.",
+        "미관측 값은 0으로 보지 않고 산출 가능한 점수 범위를 줄입니다.",
         "순보유잔고 비중·과열종목 지정은 현재 미수집",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
@@ -702,10 +702,10 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "stockRecovery: 25" in longterm
     assert "liquidityStability: 15" in longterm
     assert "stockRecovery: 45" not in longterm
-    assert "KSTOCK 연구용 위험 감점" in anomaly
+    assert "위험점수 / 추천 감점" in anomaly
     assert "수급 관찰점수" not in anomaly
-    assert "감점 적용" in anomaly
-    assert 'title="KSTOCK 연구용 위험 감점"' in common_settings
+    assert "점수 산정 가능" in anomaly
+    assert 'title="공매도·대차 점수"' in common_settings
     assert 'label="최대 감점"' in common_settings
     assert 'label="오늘"' not in anomaly
     assert 'label="대차잔고"' not in anomaly

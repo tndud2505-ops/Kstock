@@ -544,7 +544,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn('if (value === "anomaly" || value === "loan") return "short-sale";', methodology_content)
         self.assertIn("ShortSaleGuidePanel", methodology_content)
         self.assertIn("대차잔고 상위 200종목 중", methodology_content)
-        self.assertIn('title="KSTOCK 연구용 위험 감점"', common_settings)
+        self.assertIn('title="공매도·대차 점수"', common_settings)
         self.assertIn('label="최대 감점"', common_settings)
         self.assertIn('maxPenalty={parameterDefaults?.anomaly.max_penalty}', page_content)
         self.assertIn("anomalySettingsFromScoreParameters", page_content)
@@ -615,8 +615,8 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("loan_component_status: loanStatus", workspace)
         self.assertIn("SortButton", workspace)
         self.assertIn('type="search"', workspace)
-        self.assertIn("KSTOCK 연구용 위험 감점", workspace)
-        self.assertIn("감점 적용", workspace)
+        self.assertIn("위험점수 / 추천 감점", workspace)
+        self.assertIn("점수 산정 가능", workspace)
         self.assertNotIn("workspace-context-stamp", workspace)
         self.assertNotIn('label="오늘"', workspace)
         self.assertNotIn('label="5일"', workspace)
@@ -638,7 +638,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn('label="관측 범위"', workspace)
         self.assertNotIn("coverageLabel", workspace)
         self.assertNotIn("AnomalyMetricHint", workspace)
-        self.assertIn("KSTOCK 연구용 위험 감점", workspace)
+        self.assertIn("추천 감점 = 위험점수", workspace)
         self.assertIn("공매도 거래량 비중", workspace)
         self.assertIn("공매도 거래대금", workspace)
         self.assertIn("거래대금 40일 대비", workspace)
@@ -647,8 +647,9 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("수량 미집계", workspace)
         self.assertIn("short_trade_value_ratio", workspace)
         self.assertIn("short_trade_value_40d_multiple", workspace)
-        self.assertIn('className="anomaly-table-group-head"', workspace)
-        self.assertIn('className="anomaly-table-subhead"', workspace)
+        self.assertIn('className="anomaly-table-head"', workspace)
+        self.assertIn("anomaly-period-metrics", workspace)
+        self.assertNotIn('className="anomaly-table-subhead"', workspace)
         self.assertNotIn("anomaly-weight-controls", workspace)
         self.assertNotIn("updateRiskWeight", workspace)
         self.assertNotIn("PublicAnomalyNewsRow", workspace)
@@ -675,8 +676,8 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("position: sticky", local_css)
         self.assertNotIn("anomaly-policy-panel", workspace)
         self.assertNotIn("공통 기준", workspace)
-        self.assertIn('title="KSTOCK 연구용 위험 감점"', common_settings)
-        self.assertIn('label="감점 민감도"', common_settings)
+        self.assertIn('title="공매도·대차 점수"', common_settings)
+        self.assertIn('label="위험점수 민감도"', common_settings)
         self.assertNotIn("AnomalySimulationSettingsEditor", workspace)
         self.assertNotIn('className="anomaly-score-overview"', workspace)
         self.assertNotIn('className="anomaly-score-settings"', workspace)
@@ -690,21 +691,22 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         settings_surface = workspace + common_settings
 
         for expected in (
-            "KSTOCK 연구용 위험 감점",
-            "거래량 기간 비중",
-            "최종 감점 비중",
-            "공매도·대차 합성 비중",
+            "공매도·대차 점수",
+            "1. 거래량 기간",
+            "2. 공매도 근거",
+            "3. 최종 위험점수",
+            "4. 추천 감점",
             "최대 감점",
             "기본값으로 초기화",
             "미관측 값은 0으로 보지 않고",
-            "당일 거래량 비중",
-            "20일 평균 거래량 비중",
+            "당일 가중치",
+            "20일 평균 가중치",
             "대차잔고 5일 변화",
             "공매도 거래대금 비중",
             "거래대금 40일 대비",
             "anomaly-mobile-observation-grid",
             'aria-label="주요 공매도·대차 관측값"',
-            "연구용 위험 감점",
+            "위험점수 / 추천 감점",
             "percentLabel(row.short_trade_ratio_20d",
             "anomaly_sort",
         ):
@@ -735,6 +737,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
 
     def test_stock_detail_keeps_objective_short_sale_evidence_and_collection_states(self) -> None:
         detail = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
+        full_chart = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
         adapter = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
@@ -756,6 +759,10 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn('net_short_component_status: detail.net_short_component_status ?? "not_collected"', adapter)
         self.assertIn('short_overheat_component_status: detail.short_overheat_component_status ?? "not_collected"', adapter)
         self.assertIn(".stock-detail-anomaly-evidence", public_css)
+        self.assertIn("computePublicAnomalyPenaltyMetrics", full_chart)
+        self.assertIn("readAnomalySimulationSettings", full_chart)
+        self.assertIn("PUBLIC_PARAMETER_SETTINGS_EVENT", full_chart)
+        self.assertIn("현재 브라우저 설정을 반영합니다.", full_chart)
 
     def test_objective_short_trade_values_survive_shared_read_models(self) -> None:
         fields = (
@@ -781,8 +788,10 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         rs = RS_WORKSPACE.read_text(encoding="utf-8")
 
-        for key in ("shortRatio", "shortRatio5d", "shortRatio20d", "loanChange"):
+        for key in ("riskScore", "shortRatio", "loanChange"):
             self.assertIn(f'sortKey="{key}"', anomaly)
+        for key in ("shortRatio5d", "shortRatio20d", "shortValueMultiple"):
+            self.assertIn(f'<option value="{key}">', anomaly)
         self.assertIn("anomaly-page-number-group", anomaly)
         self.assertIn("visiblePageItems", anomaly)
         self.assertNotIn('aria-label="페이지 선택"', anomaly)

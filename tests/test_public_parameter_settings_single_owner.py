@@ -18,16 +18,16 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     control_shell = _read("ui-shared/components/PublicControlShell.tsx")
 
     for label in (
-        "당일 거래량 비중",
-        "5일 평균 거래량 비중",
-        "20일 평균 거래량 비중",
-        "공매도 거래량 흐름",
-        "공매도 거래대금 비중",
-        "거래대금 40일 대비",
-        "공매도 근거",
-        "대차잔고 변화",
+        "당일 가중치",
+        "5일 평균 가중치",
+        "20일 평균 가중치",
+        "거래량 흐름 가중치",
+        "거래대금 비중 가중치",
+        "40일 대비 가중치",
+        "공매도 근거 가중치",
+        "대차 변화 가중치",
         "최대 감점",
-        "감점 민감도",
+        "위험점수 민감도",
     ):
         assert label in common_settings
     assert "riskRangeScale" in common_settings

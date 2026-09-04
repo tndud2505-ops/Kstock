@@ -253,6 +253,7 @@ export type PublicAnomalyScoreObservation = {
 };
 
 export type PublicAnomalyPenaltyMetrics = {
+  riskScore: number | null;
   penalty: number | null;
   coverageRatio: number;
   confidence: "high" | "partial" | "low" | "insufficient";
@@ -267,7 +268,7 @@ function linearPressure(value: number, start: number, full: number) {
   return rounded(clamp(((value - start) / (full - start)) * 100, 0, 100));
 }
 
-/** Returns only the final public deduction; the intermediate pressure stays internal. */
+/** Returns the public 0-100 risk score and its configured recommendation deduction. */
 export function computePublicAnomalyPenaltyMetrics(
   observation: PublicAnomalyScoreObservation,
   settings: PublicAnomalySimulationSettings,
@@ -331,7 +332,7 @@ export function computePublicAnomalyPenaltyMetrics(
     1,
   ), 4);
   if (scores.short_today === null || observedWeight <= 0) {
-    return { penalty: null, coverageRatio, confidence: "insufficient" };
+    return { riskScore: null, penalty: null, coverageRatio, confidence: "insufficient" };
   }
   const shortFlow = rounded(
     (Object.keys(scores) as Array<keyof typeof scores>).reduce(
@@ -358,6 +359,7 @@ export function computePublicAnomalyPenaltyMetrics(
   ));
   const confidence = coverageRatio >= 0.85 ? "high" : coverageRatio >= 0.6 ? "partial" : "low";
   return {
+    riskScore: combinedPressure,
     penalty: rounded(combinedPressure / 100 * normalizeAnomalySimulationSettings(settings).maxPenalty),
     coverageRatio,
     confidence,
