@@ -14128,6 +14128,8 @@ class WebShellService:
             "new_buys_paused": paused,
             "sell_only": paused,
             "new_buys_paused_reason": pause_reason or None,
+            "new_buys_paused_updated_at": state.get("new_buys_paused_updated_at"),
+            "new_buys_paused_updated_by": state.get("new_buys_paused_updated_by"),
             "live_positions_count": int(state.get("live_positions_count", 0) or 0),
             "positions_open": int(state.get("live_positions_count", 0) or 0),
             "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),

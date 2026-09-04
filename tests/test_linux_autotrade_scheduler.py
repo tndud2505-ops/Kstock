@@ -2100,6 +2100,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
             scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
             calls: list[str] = []
+            pause_payloads: list[dict] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
                 route = url.removeprefix("http://trading-api:8200/")
@@ -2119,8 +2120,12 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "data": {
                             "is_engine_active": True,
                             "engine_state": "RUNNING",
+                            "new_buys_paused": False,
                         }
                     }
+                if url.endswith("/api/autotrade/new-buys-pause"):
+                    pause_payloads.append(dict(payload or {}))
+                    return {"data": {"new_buys_paused": True}}
                 if url.endswith("/api/autotrade/state"):
                     raise TimeoutError("full autotrade state is too expensive")
                 raise AssertionError(url)
@@ -2150,6 +2155,74 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "GET health",
                     "GET api/gateway/status",
                     "GET api/autotrade/control-state",
+                    "POST api/autotrade/new-buys-pause",
+                ],
+            )
+            self.assertEqual(
+                pause_payloads,
+                [
+                    {
+                        "enabled": True,
+                        "reason": "public_trading_data_not_ready",
+                        "source": "linux_autotrade_scheduler",
+                    }
+                ],
+            )
+
+    def test_active_engine_releases_only_scheduler_owned_pipeline_pause_when_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            pause_payloads: list[dict] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
+                if url.endswith("/api/autotrade/control-state"):
+                    return {
+                        "data": {
+                            "is_engine_active": True,
+                            "engine_state": "RUNNING",
+                            "new_buys_paused": True,
+                            "new_buys_paused_reason": "public_trading_data_not_ready",
+                            "new_buys_paused_updated_by": "linux_autotrade_scheduler",
+                        }
+                    }
+                if url.endswith("/api/autotrade/new-buys-pause"):
+                    pause_payloads.append(dict(payload or {}))
+                    return {"data": {"new_buys_paused": False}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=fake_http
+            ):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(
+                pause_payloads,
+                [
+                    {
+                        "enabled": False,
+                        "reason": "public_trading_data_restored",
+                        "source": "linux_autotrade_scheduler",
+                    }
                 ],
             )
 

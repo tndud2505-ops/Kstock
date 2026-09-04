@@ -538,13 +538,12 @@ def _longterm_engine_allocation_policy() -> dict[str, Any] | None:
         )
         else {}
     )
-    try:
-        consumers_current = (
-            web_shell_service._runtime_parameter_consumers_current(state)
-            is True
-        )
-    except (AttributeError, TypeError, ValueError):
-        consumers_current = False
+    # get_autotrade_state() is a projected operator payload. It already contains
+    # the raw-state consumer verification result, but intentionally omits the
+    # private fingerprints used to compute it. Re-running the raw verifier on
+    # this projection therefore turns a valid current policy into a false
+    # negative at the long-term order boundary.
+    consumers_current = state.get("runtime_parameter_consumers_current") is True
     if (
         policy.get("live_applied") is not True
         or policy.get("orders_ready") is not True

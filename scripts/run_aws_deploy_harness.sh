@@ -349,6 +349,21 @@ compose_service_container_id() {
   printf '%s\n' "$selected"
 }
 
+verify_shared_public_network_namespace() {
+  local public_container service container network_mode
+  public_container="$(compose_service_container_id public-api)" || return 1
+  for service in morning-pipeline public-research-scheduler; do
+    container="$(compose_service_container_id "$service")" || return 1
+    network_mode="$(
+      docker inspect --format '{{.HostConfig.NetworkMode}}' "$container"
+    )"
+    if [[ "$network_mode" != "container:$public_container" ]]; then
+      echo "Shared public network namespace mismatch: service=$service expected=container:$public_container actual=$network_mode" >&2
+      return 1
+    fi
+  done
+}
+
 cleanup_prebuild_image_pins() {
   local image_tag
   for image_tag in "${prebuild_pinned_image_tags[@]}"; do
@@ -3399,6 +3414,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
+    verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1 || {
+      echo "deploy=failed phase=verify-public-network-namespace log=$LOG_PATH" >&2
+      exit 1
+    }
     echo "stage_public_runtime=active collection_and_gated_public_deploy=enabled" >>"$LOG_PATH"
   fi
   sleep 5
@@ -3424,16 +3443,24 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     exit 0
   fi
   if [[ "$SCOPE" == "all" ]]; then
-    if ! docker compose up -d --no-build --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
+    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
+    verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1 || {
+      echo "deploy=failed phase=verify-public-network-namespace log=$LOG_PATH" >&2
+      exit 1
+    }
   fi
 elif [[ "$private_scope" -eq 0 ]]; then
-  if ! docker compose up -d --no-build --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
+  if ! docker compose up -d --no-build --force-recreate --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate log=$LOG_PATH" >&2
     exit 1
   fi
+  verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1 || {
+    echo "deploy=failed phase=verify-public-network-namespace log=$LOG_PATH" >&2
+    exit 1
+  }
 fi
 
 if [[ "$MODE" == "full" ]]; then

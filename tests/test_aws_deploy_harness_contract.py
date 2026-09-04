@@ -24,6 +24,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_public_api_recreation_rebinds_shared_network_namespace_services(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("verify_shared_public_network_namespace()", content)
+        self.assertIn("{{.HostConfig.NetworkMode}}", content)
+        self.assertIn('"container:$public_container"', content)
+        self.assertGreaterEqual(
+            content.count(
+                "--force-recreate --wait morning-pipeline public-research-scheduler"
+            ),
+            2,
+        )
+
     def test_guarded_deploy_cycle_skips_candidate_work_until_buy_release(self) -> None:
         content = (ROOT / "platform" / "api" / "web_shell_service.py").read_text(
             encoding="utf-8"

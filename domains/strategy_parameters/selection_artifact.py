@@ -73,6 +73,31 @@ def current_scheduler_inputs(
     }
 
 
+def weekly_report_is_fresh(
+    report: Any,
+    *,
+    now: datetime,
+    max_age_days: int = 7,
+) -> bool:
+    """Return whether weekly evidence is dated within the bounded reuse window."""
+    if max_age_days <= 0:
+        raise ValueError("max_age_days must be positive")
+    if not isinstance(report, dict):
+        return False
+    try:
+        weekly_search_date = datetime.fromisoformat(
+            str(
+                report.get("scheduler_weekly_search_date")
+                or report.get("scheduler_session_date")
+                or ""
+            )
+        ).date()
+    except (TypeError, ValueError):
+        return False
+    age_days = (now.date() - weekly_search_date).days
+    return 0 <= age_days < max_age_days
+
+
 def load_reusable_weekly_report(
     *,
     now: datetime,
@@ -91,14 +116,6 @@ def load_reusable_weekly_report(
         promotion = read_json_object(promotion_artifact_path)
         if report.get("promotion_artifact") != promotion:
             return None
-        weekly_search_date = datetime.fromisoformat(
-            str(
-                report.get("scheduler_weekly_search_date")
-                or report.get("scheduler_session_date")
-                or ""
-            )
-        ).date()
-        age_days = (now.date() - weekly_search_date).days
         scheduler_inputs = current_scheduler_inputs(
             harness_input_path=harness_input_path,
             shortterm_base_path=shortterm_base_path,
@@ -154,8 +171,11 @@ def load_reusable_weekly_report(
                 and len(list(window.get("sessions") or [])) == 63
             )
         if (
-            age_days < 0
-            or age_days >= max_age_days
+            not weekly_report_is_fresh(
+                report,
+                now=now,
+                max_age_days=max_age_days,
+            )
             or not same_evidence
             or not isinstance(report.get("promotion_artifact"), dict)
             or not recent_live_contract_valid
