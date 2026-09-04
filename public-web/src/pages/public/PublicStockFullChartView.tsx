@@ -41,6 +41,28 @@ function displayPrice(value: unknown) {
   return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
 }
 
+function displayWon(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatInteger(numeric)}원`;
+}
+
+function displayMultiple(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatNumber(numeric, 2)}배`;
+}
+
+function displayDate(value: string | null | undefined) {
+  if (!value) return "기준일 미관측";
+  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
+  return value;
+}
+
+function displaySignedPercent(value: unknown) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "미관측";
+  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}%`;
+}
+
 function labelForSignalState(value: string | null | undefined) {
   const labels: Record<string, string> = {
     BULLISH_CANDIDATE: "상승 신호 우세",
