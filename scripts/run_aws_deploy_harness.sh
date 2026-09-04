@@ -1473,6 +1473,22 @@ PY
   mv -f -- "$temporary_path" "$output_path"
 }
 
+stop_private_scheduler_for_handoff() {
+  local scheduler_container_id status
+  scheduler_container_id="$(compose_service_container_id trading-scheduler 2>/dev/null || true)"
+  [[ -n "$scheduler_container_id" ]] || {
+    echo "Transactional handoff could not resolve the trading scheduler container." >&2
+    return 1
+  }
+  docker stop --time 30 "$scheduler_container_id" >/dev/null || return 1
+  status="$(docker inspect --format '{{.State.Status}}' "$scheduler_container_id" 2>/dev/null || true)"
+  [[ "$status" == "exited" ]] || {
+    echo "Transactional handoff could not stop the trading scheduler." >&2
+    return 1
+  }
+  echo "private_handoff_scheduler=stopped container=$scheduler_container_id"
+}
+
 recover_stopped_trading_api_for_private_handoff() {
   local trading_container_id="" attempt status health
   [[ "$source_handoff_allows_stopped_private_recovery" -eq 1 \
@@ -2886,6 +2902,7 @@ persist_rollback_retry_marker() {
 
 rollback_private_runtime() {
   local rollback_commit service container actual_image expected_image failed_steps
+  local rollback_reconcile_ok=1
   local -a rollback_services rollback_failures=()
   [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
   [[ -f "$backup_path/trading-api.commit" ]] || {
@@ -2995,13 +3012,32 @@ rollback_private_runtime() {
     elif ! reconcile_private_handoff_order_store \
         "$backup_path/rollback-account-prepare.log" >>"$LOG_PATH" 2>&1 \
       || ! capture_private_handoff_control_state "$rollback_trading_container_id" \
-        "$handoff_rollback_control_path" >>"$LOG_PATH" 2>&1 \
-      || ! capture_private_handoff_receipt rollback \
-        "$backup_path/rollback-account-prepare.log" \
-        "$handoff_rollback_control_path" "$handoff_rollback_receipt_path" \
-        >>"$LOG_PATH" 2>&1 \
-      || ! compare_private_handoff_receipts "$handoff_pre_receipt_path" \
-        "$handoff_rollback_receipt_path" >>"$LOG_PATH" 2>&1; then
+        "$handoff_rollback_control_path" >>"$LOG_PATH" 2>&1; then
+      rollback_reconcile_ok=0
+    else
+      if [[ ! -f "$handoff_pre_receipt_path" ]]; then
+        if [[ -z "${pre_handoff_prepare_log:-}" \
+          || ! -f "$pre_handoff_prepare_log" ]] \
+          || ! capture_private_handoff_receipt pre \
+            "$pre_handoff_prepare_log" "$handoff_rollback_control_path" \
+            "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1; then
+          rollback_reconcile_ok=0
+        else
+          echo "private_handoff_pre_receipt=reconstructed_for_rollback" >>"$LOG_PATH"
+        fi
+      fi
+      if [[ "$rollback_reconcile_ok" -eq 1 ]]; then
+        if ! capture_private_handoff_receipt rollback \
+            "$backup_path/rollback-account-prepare.log" \
+            "$handoff_rollback_control_path" "$handoff_rollback_receipt_path" \
+            >>"$LOG_PATH" 2>&1 \
+          || ! compare_private_handoff_receipts "$handoff_pre_receipt_path" \
+            "$handoff_rollback_receipt_path" >>"$LOG_PATH" 2>&1; then
+          rollback_reconcile_ok=0
+        fi
+      fi
+    fi
+    if [[ "$rollback_reconcile_ok" -ne 1 ]]; then
       rollback_failures+=("rollback_exact_reconcile")
     fi
     if [[ "$stage_only" -eq 0 && "${#rollback_failures[@]}" -eq 0 ]] \
@@ -3324,6 +3360,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     engage_file_brake "$durable_buy_brake_path"
     set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=1
+  fi
+  if ! stop_private_scheduler_for_handoff >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=pre-handoff-stop-scheduler log=$LOG_PATH" >&2
+    exit 1
   fi
   handoff_trading_container_id="$(compose_service_container_id trading-api)"
   quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
