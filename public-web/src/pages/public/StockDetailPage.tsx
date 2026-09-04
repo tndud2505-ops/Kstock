@@ -4,10 +4,15 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
 import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
+import {
+  anomalySettingsFromScoreParameters,
+  anomalySettingsProfileFingerprint,
+} from "@shared/utils/anomalySimulationSettings";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
+import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 
@@ -39,6 +44,12 @@ export function StockDetailPage() {
     enabled: Boolean(code) && isFullChart,
     staleTime: 5 * 60 * 1000,
   });
+  const parameterDefaultsQuery = useQuery({
+    queryKey: ["public", "parameter-defaults"],
+    queryFn: loadStaticParameterDefaults,
+    staleTime: Infinity,
+    retry: false,
+  });
   const longTermBoardQuery = useQuery({
     queryKey: ["public", "longterm", "summary"],
     queryFn: fetchLongTermBoard,
@@ -53,6 +64,19 @@ export function StockDetailPage() {
   });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const parameterDefaults = parameterDefaultsQuery.data;
+  const defaultAnomalySettings = useMemo(
+    () => anomalySettingsFromScoreParameters(
+      parameterDefaults?.anomaly.score_parameters,
+      parameterDefaults?.anomaly.max_penalty,
+      parameterDefaults?.anomaly.risk_scoring_version,
+    ),
+    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
+  );
+  const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
+    parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
+    parameterDefaults?.config_fingerprint,
+  );
   const industryPerformance = useMemo(() => {
     if (!isFullChart) return null;
     return buildPublicStockIndustryPerformance({
@@ -156,6 +180,8 @@ export function StockDetailPage() {
           disclosures={disclosureQuery.data}
           industryPerformance={industryPerformance}
           anomalySummary={anomalyQuery.data}
+          defaultAnomalySettings={defaultAnomalySettings}
+          profileFingerprint={anomalyProfileFingerprint}
           activePeriod={period}
           onPeriodChange={setPeriod}
           onExit={exitFullChart}

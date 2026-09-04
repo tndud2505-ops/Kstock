@@ -5,6 +5,12 @@ import { StockPriceChart } from "@shared/components/StockPriceChart";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
+import {
+  computePublicAnomalyPenaltyMetrics,
+  readAnomalySimulationSettings,
+  type PublicAnomalySimulationSettings,
+} from "@shared/utils/anomalySimulationSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
@@ -106,6 +112,8 @@ export function PublicStockFullChartView({
   disclosures,
   industryPerformance,
   anomalySummary,
+  defaultAnomalySettings,
+  profileFingerprint,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -117,6 +125,8 @@ export function PublicStockFullChartView({
   disclosures?: PublicStockDisclosurePayload | null;
   industryPerformance?: PublicStockIndustryPerformance | null;
   anomalySummary?: PublicAnomalySummary | null;
+  defaultAnomalySettings: PublicAnomalySimulationSettings;
+  profileFingerprint?: string;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -138,6 +148,9 @@ export function PublicStockFullChartView({
   const [infoOpen, setInfoOpen] = useState(true);
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
+  const [anomalySettings, setAnomalySettings] = useState(
+    () => readAnomalySimulationSettings(defaultAnomalySettings, profileFingerprint),
+  );
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
@@ -172,8 +185,7 @@ export function PublicStockFullChartView({
   const riskRow = (anomalySummary?.risk_pressure || []).find((row) => row.code === code);
   const shortRow = (anomalySummary?.short_pressure || []).find((row) => row.code === code);
   const loanRow = (anomalySummary?.loan_pressure || []).find((row) => row.code === code);
-  const anomalyRiskScore = riskRow?.anomaly_risk_score ?? detail?.anomaly_risk_score;
-  const anomalyPenalty = numberValue(detail?.anomaly_risk_penalty);
+  const storedAnomalyRiskScore = riskRow?.anomaly_risk_score ?? detail?.anomaly_risk_score;
   const shortTradeRatio = shortRow?.short_trade_ratio ?? riskRow?.short_trade_ratio ?? detail?.short_trade_ratio;
   const shortTradeRatio5d = shortRow?.short_trade_ratio_5d ?? riskRow?.short_trade_ratio_5d ?? detail?.short_trade_ratio_5d;
   const shortTradeRatio20d = shortRow?.short_trade_ratio_20d ?? riskRow?.short_trade_ratio_20d ?? detail?.short_trade_ratio_20d;
@@ -184,6 +196,33 @@ export function PublicStockFullChartView({
   const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
   const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance ?? detail?.loan_balance;
   const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
+  const configuredAnomalyMetrics = computePublicAnomalyPenaltyMetrics({
+    short_trade_ratio: shortTradeRatio,
+    short_trade_ratio_5d: shortTradeRatio5d,
+    short_trade_ratio_20d: shortTradeRatio20d,
+    short_trade_value_ratio: shortTradeValueRatio,
+    short_trade_value_40d_multiple: shortTradeValue40dMultiple,
+    loan_change_5d_pct: loanChange,
+    risk_policy_version: riskRow?.risk_policy_version ?? shortRow?.risk_policy_version,
+    anomaly_risk_scoring_version: detail?.anomaly_risk_scoring_version,
+  }, anomalySettings);
+  const anomalyRiskScore = configuredAnomalyMetrics.riskScore ?? storedAnomalyRiskScore;
+  const anomalyPenalty = configuredAnomalyMetrics.riskScore === null
+    ? numberValue(detail?.anomaly_risk_penalty)
+    : configuredAnomalyMetrics.penalty;
+
+  useEffect(() => {
+    const syncAnomalySettings = () => {
+      setAnomalySettings(readAnomalySimulationSettings(defaultAnomalySettings, profileFingerprint));
+    };
+    syncAnomalySettings();
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncAnomalySettings);
+    window.addEventListener("storage", syncAnomalySettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncAnomalySettings);
+      window.removeEventListener("storage", syncAnomalySettings);
+    };
+  }, [defaultAnomalySettings, profileFingerprint]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

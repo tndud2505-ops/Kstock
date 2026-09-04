@@ -209,7 +209,7 @@ const compiled = ts.transpileModule(source, {{
 }}).outputText;
 const moduleValue = {{ exports: {{}} }};
 new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
-const {{ DEFAULT_ANOMALY_SIMULATION_SETTINGS: defaults, updateAnomalyPeriodWeight: update, anomalySimulationScoreParameters: toParameters, computePublicAnomalyPenalty: penalty }} = moduleValue.exports;
+const {{ DEFAULT_ANOMALY_SIMULATION_SETTINGS: defaults, updateAnomalyPeriodWeight: update, anomalySimulationScoreParameters: toParameters, computePublicAnomalyPenalty: penalty, computePublicAnomalyPenaltyMetrics: metrics }} = moduleValue.exports;
 for (const [key, value] of [["shortTodayWeight", 70], ["shortFiveDayWeight", 50], ["shortTwentyDayWeight", 50]]) {{
   const next = update(defaults, key, value);
   if (next[key] !== value) throw new Error(`${{key}} was not independently selected`);
@@ -226,6 +226,8 @@ if (Math.abs(compositeTotal - 100) > 0.001) throw new Error(`composite total was
 if (Math.abs(evidenceTotal - 100) > 0.001) throw new Error(`evidence total was ${{evidenceTotal}}`);
 const appliedPenalty = penalty({{ short_trade_ratio: 40, short_trade_ratio_5d: 40, short_trade_ratio_20d: 40, loan_change_5d_pct: 50 }}, {{ ...defaults, maxPenalty: 2 }});
 if (appliedPenalty !== 2) throw new Error(`penalty was ${{appliedPenalty}}`);
+const appliedMetrics = metrics({{ short_trade_ratio: 40, short_trade_ratio_5d: 40, short_trade_ratio_20d: 40, loan_change_5d_pct: 50 }}, {{ ...defaults, maxPenalty: 2 }});
+if (appliedMetrics.riskScore !== 100 || appliedMetrics.penalty !== 2) throw new Error(`metrics were ${{JSON.stringify(appliedMetrics)}}`);
 const missingPenalty = penalty({{}}, {{ ...defaults, maxPenalty: 2 }});
 if (missingPenalty !== null) throw new Error(`missing raw data must not apply a penalty: ${{missingPenalty}}`);
 """
