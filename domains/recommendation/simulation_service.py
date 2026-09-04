@@ -583,6 +583,7 @@ def _anomaly_penalty_for_signal(
     anomaly_history: dict[str, dict[str, dict[str, Any]]],
     anomaly_risk_weights: dict[str, float],
     anomaly_score_parameters: dict[str, Any],
+    anomaly_scoring_version: str,
 ) -> float:
     observation = anomaly_history.get(code, {}).get(date)
     if not observation:
@@ -591,7 +592,12 @@ def _anomaly_penalty_for_signal(
         short_trade_ratio=observation.get("short_trade_ratio"),
         short_trade_ratio_5d=observation.get("short_trade_ratio_5d"),
         short_trade_ratio_20d=observation.get("short_trade_ratio_20d"),
+        short_trade_value_ratio=observation.get("short_trade_value_ratio"),
+        short_trade_value_40d_multiple=observation.get(
+            "short_trade_value_40d_multiple"
+        ),
         loan_change_5d_pct=observation.get("loan_change_5d_pct"),
+        risk_policy_version=anomaly_scoring_version,
         parameters=anomaly_score_parameters,
     )
     return compute_anomaly_risk_penalty(
@@ -651,6 +657,7 @@ def _build_selected_candidates(
     anomaly_history: dict[str, dict[str, dict[str, Any]]] | None = None,
     anomaly_risk_weights: dict[str, float] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
+    anomaly_scoring_version: str = ANOMALY_RISK_SCORING_VERSION,
 ) -> dict[str, dict[str, _SignalCandidate]]:
     resolved_anomaly_history = anomaly_history or {}
     resolved_anomaly_weights = normalize_anomaly_risk_weights(anomaly_risk_weights)
@@ -674,6 +681,7 @@ def _build_selected_candidates(
                     anomaly_history=resolved_anomaly_history,
                     anomaly_risk_weights=resolved_anomaly_weights,
                     anomaly_score_parameters=resolved_anomaly_parameters,
+                    anomaly_scoring_version=anomaly_scoring_version,
                 ),
                 4,
             )
@@ -1296,6 +1304,7 @@ def build_shortterm_simulation_base(
     load_daily_df: Callable[[str], pd.DataFrame],
     max_window: str = "1y",
     anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
+    anomaly_scoring_version: str = ANOMALY_RISK_SCORING_VERSION,
     target_sessions: set[str] | None = None,
 ) -> dict[str, Any]:
     safe_window = _normalize_window(max_window)
@@ -1320,6 +1329,8 @@ def build_shortterm_simulation_base(
                             "short_trade_ratio",
                             "short_trade_ratio_5d",
                             "short_trade_ratio_20d",
+                            "short_trade_value_ratio",
+                            "short_trade_value_40d_multiple",
                             "net_short_balance_ratio",
                             "net_short_balance_change_5d_pct",
                             "net_short_as_of_date",
@@ -1381,7 +1392,7 @@ def build_shortterm_simulation_base(
             "signal_price_cutoff": "close",
             "execution_price_basis": "next_session_open",
             "anomaly_history_mode": anomaly_history_mode,
-            "anomaly_scoring_version": ANOMALY_RISK_SCORING_VERSION,
+            "anomaly_scoring_version": str(anomaly_scoring_version),
             "anomaly_history_row_count": sum(
                 len(item["rows"]) for item in anomaly_history_payload
             ),
@@ -1472,6 +1483,7 @@ def _build_shortterm_simulation_summary_from_replays(
     anomaly_score_parameters: dict[str, Any] | None = None,
     anomaly_history: dict[str, dict[str, dict[str, Any]]] | None = None,
     anomaly_history_mode: str = "unavailable_not_scored",
+    anomaly_scoring_version: str = ANOMALY_RISK_SCORING_VERSION,
 ) -> dict[str, Any]:
     safe_window = _normalize_window(window)
     safe_industry = _normalize_industry(industry)
@@ -1513,6 +1525,7 @@ def _build_shortterm_simulation_summary_from_replays(
         anomaly_history=anomaly_history,
         anomaly_risk_weights=normalized_anomaly_weights,
         anomaly_score_parameters=normalized_anomaly_parameters,
+        anomaly_scoring_version=anomaly_scoring_version,
     )
 
     lifecycle_trades = _simulate_lifecycle_trades(
@@ -1615,6 +1628,10 @@ def prepare_shortterm_simulation_base(
             (base_payload.get("meta") or {}).get("anomaly_history_mode")
             or "unavailable_not_scored"
         ),
+        "anomaly_scoring_version": str(
+            (base_payload.get("meta") or {}).get("anomaly_scoring_version")
+            or ""
+        ),
     }
 
 
@@ -1662,6 +1679,10 @@ def summarize_prepared_shortterm_simulation_base(
         anomaly_history_mode=str(
             prepared.get("anomaly_history_mode")
             or "unavailable_not_scored"
+        ),
+        anomaly_scoring_version=str(
+            prepared.get("anomaly_scoring_version")
+            or ""
         ),
     )
 
@@ -1720,12 +1741,14 @@ def build_shortterm_simulation_summary(
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
     anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
+    anomaly_scoring_version: str = ANOMALY_RISK_SCORING_VERSION,
 ) -> dict[str, Any]:
     base_payload = build_shortterm_simulation_base(
         snapshot_rows=snapshot_rows,
         load_daily_df=load_daily_df,
         max_window=window,
         anomaly_history_by_code=anomaly_history_by_code,
+        anomaly_scoring_version=anomaly_scoring_version,
     )
     return summarize_shortterm_simulation_base(
         base_payload,

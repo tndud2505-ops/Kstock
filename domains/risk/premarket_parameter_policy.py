@@ -450,23 +450,51 @@ def load_premarket_parameter_config_from_payload(
         shortterm["scoring"]["quality"]["defaults"]["component_weights"],
         field="shortterm.scoring.quality.defaults.component_weights",
     )
+    normalized_anomaly_parameters = normalize_anomaly_score_parameters(
+        anomaly["defaults"]
+    )
+    anomaly_defaults = normalized["anomaly"]["defaults"]
     _sum_to_100(
-        anomaly["defaults"]["short_window_weights"],
+        normalized_anomaly_parameters["short_window_weights"],
         field="anomaly.defaults.short_window_weights",
     )
     _sum_to_100(
-        anomaly["defaults"]["composite_weights"],
+        normalized_anomaly_parameters["composite_weights"],
         field="anomaly.defaults.composite_weights",
     )
-    if bool(anomaly["defaults"].get("net_short_balance_enabled")):
+    _sum_to_100(
+        normalized_anomaly_parameters["short_evidence_weights"],
+        field="anomaly.defaults.short_evidence_weights",
+    )
+    if bool(normalized_anomaly_parameters.get("net_short_balance_enabled")):
         raise ValueError("anomaly net short balance must remain disabled.")
-    if not bool(anomaly["defaults"].get("loan_requires_short_confirmation")):
+    if not bool(
+        normalized_anomaly_parameters.get("loan_requires_short_confirmation")
+    ):
         raise ValueError("anomaly loan balance must require short confirmation.")
-    if bool(anomaly["defaults"].get("direct_sell_enabled")):
+    if bool(anomaly_defaults.get("direct_sell_enabled")):
         raise ValueError("anomaly direct sell must remain disabled.")
     normalized["anomaly"]["defaults"]["max_penalty"] = (
-        normalize_anomaly_risk_weights(anomaly["defaults"])["max_penalty"]
+        normalize_anomaly_risk_weights(anomaly_defaults)["max_penalty"]
     )
+    anomaly_execution = anomaly.get("execution")
+    if not isinstance(anomaly_execution, dict):
+        raise ValueError("anomaly.execution must be an object.")
+    execution_mode = str(anomaly_execution.get("mode") or "").strip().lower()
+    if execution_mode not in {"shadow", "active"}:
+        raise ValueError("anomaly.execution.mode must be shadow or active.")
+    live_max_penalty = normalize_anomaly_risk_weights(
+        {"max_penalty": anomaly_execution.get("live_max_penalty")}
+    )["max_penalty"]
+    if execution_mode == "shadow" and live_max_penalty != 0.0:
+        raise ValueError("anomaly shadow mode requires live_max_penalty=0.")
+    if anomaly_execution.get("activation_requires_separate_change") is not True:
+        raise ValueError("anomaly live activation must require a separate change.")
+    normalized["anomaly"]["execution"] = {
+        "mode": execution_mode,
+        "live_max_penalty": live_max_penalty,
+        "activation_requires_separate_change": True,
+    }
 
     market_strength_config = allocation.get("market_strength")
     if not isinstance(market_strength_config, dict):
@@ -1698,7 +1726,13 @@ def build_premarket_parameter_policy(
     requested_anomaly = normalize_anomaly_risk_weights(
         {"max_penalty": user_max_penalty}
     )
-    effective_anomaly = requested_anomaly
+    anomaly_execution = resolved["anomaly"]["execution"]
+    effective_anomaly = {
+        "max_penalty": min(
+            requested_anomaly["max_penalty"],
+            anomaly_execution["live_max_penalty"],
+        )
+    }
     effective_shortterm_profile = deepcopy(shortterm_profile)
     effective_shortterm_profile["outer_weights"] = deepcopy(
         effective_weights
@@ -1802,6 +1836,15 @@ def build_premarket_parameter_policy(
     _, checked_in_longterm_profile = _runtime_lane(
         checked_in_runtime_profile,
         "longterm",
+    )
+    checked_in_shortterm_profile["max_penalty"] = effective_anomaly[
+        "max_penalty"
+    ]
+    checked_in_shortterm_profile["anomaly_parameters"] = deepcopy(
+        checked_in_shortterm_profile.get("anomaly_parameters") or {}
+    )
+    checked_in_shortterm_profile["anomaly_parameters"]["max_penalty"] = (
+        effective_anomaly["max_penalty"]
     )
 
     session_token = (
@@ -1947,6 +1990,7 @@ def build_premarket_parameter_policy(
         ),
         "candidate_score_weights": effective_weights,
         "anomaly_risk_weights": effective_anomaly,
+        "anomaly_execution": deepcopy(anomaly_execution),
         "selected_regime": active["regime"],
         "market_strength": round(effective_strength, 4),
         "requested": requested,
@@ -2046,7 +2090,10 @@ def build_public_anomaly_score_parameters(
     normalized = normalize_anomaly_score_parameters(parameters)
     windows = normalized["short_window_weights"]
     composite = normalized["composite_weights"]
+    evidence = normalized["short_evidence_weights"]
     short_start = float(normalized["short_ratio_risk_start_pct"])
+    value_ratio_start = float(normalized["short_value_ratio_risk_start_pct"])
+    value_start = float(normalized["short_value_multiple_risk_start"])
     loan_start = float(normalized["loan_change_risk_start_pct"])
     if not math.isclose(short_start, 10.0, abs_tol=0.001) or not math.isclose(
         loan_start,
@@ -2060,7 +2107,21 @@ def build_public_anomaly_score_parameters(
     loan_scale = (
         float(normalized["loan_change_risk_full_pct"]) - loan_start
     ) / 40.0
-    if not math.isclose(short_scale, loan_scale, abs_tol=0.001):
+    value_scale = (
+        float(normalized["short_value_multiple_risk_full"]) - value_start
+    ) / 4.0
+    value_ratio_scale = (
+        float(normalized["short_value_ratio_risk_full_pct"]) - value_ratio_start
+    ) / 30.0
+    if not math.isclose(value_ratio_start, 10.0, abs_tol=0.001):
+        raise ValueError("public short-value ratio range requires a fixed 10 percent start.")
+    if not math.isclose(value_start, 2.0, abs_tol=0.001):
+        raise ValueError("public short-value multiple range requires a fixed 2x start.")
+    if not (
+        math.isclose(short_scale, loan_scale, abs_tol=0.001)
+        and math.isclose(short_scale, value_ratio_scale, abs_tol=0.001)
+        and math.isclose(short_scale, value_scale, abs_tol=0.001)
+    ):
         raise ValueError("public anomaly risk ranges must use one shared scale.")
     allowed_scales = (0.8, 1.0, 1.2)
     scale = next(
@@ -2077,6 +2138,8 @@ def build_public_anomaly_score_parameters(
         "short_today_weight": round(float(windows["short_today"]), 4),
         "short_5d_weight": round(float(windows["short_5d"]), 4),
         "short_flow_weight": round(float(composite["short_flow"]), 4),
+        "short_value_ratio_weight": round(float(evidence["trade_value_ratio"]), 4),
+        "short_value_spike_weight": round(float(evidence["trade_value_spike"]), 4),
         "risk_range_scale": scale,
     }
 
@@ -2089,6 +2152,9 @@ def build_public_parameter_defaults(
     active = policy["active_allocation_parameters"]
     shortterm = policy["shortterm"]
     longterm = policy["longterm"]
+    research_max_penalty = normalize_anomaly_risk_weights(
+        {"max_penalty": policy["anomaly"]["defaults"]["max_penalty"]}
+    )["max_penalty"]
     return {
         "schema_version": policy["schema_version"],
         "profile_id": policy["profile_id"],
@@ -2107,7 +2173,7 @@ def build_public_parameter_defaults(
                 "pattern": shortterm["scoring"]["pattern"]["defaults"],
                 "quality": shortterm["scoring"]["quality"]["defaults"],
                 "outer": shortterm["scoring"]["final"]["defaults"],
-                "anomaly_max_penalty": policy["anomaly_risk_weights"]["max_penalty"],
+                "anomaly_max_penalty": research_max_penalty,
             },
             "trade": shortterm["trade"]["defaults"],
             "deployment": {
@@ -2128,8 +2194,8 @@ def build_public_parameter_defaults(
             },
         },
         "anomaly": {
-            "risk_scoring_version": "short-loan-composite-risk-v2",
-            "max_penalty": policy["anomaly_risk_weights"]["max_penalty"],
+            "risk_scoring_version": "short-value-loan-composite-risk-v3",
+            "max_penalty": research_max_penalty,
             "score_parameters": build_public_anomaly_score_parameters(
                 policy["anomaly"]["defaults"]
             ),

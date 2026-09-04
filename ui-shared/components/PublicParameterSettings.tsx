@@ -72,6 +72,39 @@ function ParameterSlider({
   );
 }
 
+function ParameterChoice({
+  label,
+  detail,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  detail: string;
+  value: number;
+  options: Array<{ label: string; value: number }>;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <fieldset className="public-parameter-choice">
+      <legend><PublicInfoHint label={label} detail={detail}><strong>{label}</strong></PublicInfoHint></legend>
+      <div>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={value === option.value ? "is-active" : undefined}
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function ParameterGroup({
   title,
   description,
@@ -113,6 +146,9 @@ function anomalySettingsDiffer(
     || left.shortTwentyDayWeight !== right.shortTwentyDayWeight
     || left.shortFlowWeight !== right.shortFlowWeight
     || left.loanBalanceWeight !== right.loanBalanceWeight
+    || left.shortVolumeFlowWeight !== right.shortVolumeFlowWeight
+    || left.shortValueRatioWeight !== right.shortValueRatioWeight
+    || left.shortValueSpikeWeight !== right.shortValueSpikeWeight
     || left.maxPenalty !== right.maxPenalty
     || left.riskRangeScale !== right.riskRangeScale
   );
@@ -239,6 +275,28 @@ export function PublicParameterSettings({
           {
             shortFlowWeight: current.anomaly.shortFlowWeight,
             loanBalanceWeight: current.anomaly.loanBalanceWeight,
+          },
+          key,
+          value,
+        ),
+      },
+    }));
+  };
+
+  const updateDraftAnomalyEvidenceWeight = (
+    key: "shortVolumeFlowWeight" | "shortValueRatioWeight" | "shortValueSpikeWeight",
+    value: number,
+  ) => {
+    markSessionChanged();
+    setSettings((current) => ({
+      ...current,
+      anomaly: {
+        ...current.anomaly,
+        ...rebalanceWeightMap(
+          {
+            shortVolumeFlowWeight: current.anomaly.shortVolumeFlowWeight,
+            shortValueRatioWeight: current.anomaly.shortValueRatioWeight,
+            shortValueSpikeWeight: current.anomaly.shortValueSpikeWeight,
           },
           key,
           value,
@@ -407,37 +465,59 @@ export function PublicParameterSettings({
               <p className="public-parameter-note">RS 원자료가 있으면 재계산하고, 없으면 저장된 추종점수를 유지합니다.</p>
             </ParameterGroup>
 
-            <ParameterGroup title="공매도·대차 감점" description="공개 비교·시뮬레이션에만 적용하는 연구용 기준">
+            <ParameterGroup title="KSTOCK 연구용 위험 감점" description="공개 비교·시뮬레이션의 방어적 감점 기준">
+              <strong className="public-parameter-subheading">거래량 기간 비중</strong>
               <ParameterSlider
-                label="당일 공매도"
-                detail="당일 공매도 거래비중이 기간별 공매도 흐름에서 차지하는 비중입니다."
+                label="당일 거래량 비중"
+                detail="당일 공매도 거래량 비중이 기간별 거래량 흐름에서 차지하는 비중입니다."
                 value={settings.anomaly.shortTodayWeight}
                 onChange={(value) => updateDraftAnomalyPeriodWeight("shortTodayWeight", value)}
               />
               <ParameterSlider
-                label="최근 5거래일 공매도"
-                detail="최근 5거래일 공매도 거래비중이 기간별 공매도 흐름에서 차지하는 비중입니다."
+                label="5일 평균 거래량 비중"
+                detail="5개 관측이 모두 있을 때 계산한 최근 5거래일 평균이 기간별 거래량 흐름에서 차지하는 비중입니다."
                 value={settings.anomaly.shortFiveDayWeight}
                 onChange={(value) => updateDraftAnomalyPeriodWeight("shortFiveDayWeight", value)}
               />
               <ParameterSlider
-                label="최근 20거래일 공매도"
-                detail="최근 20거래일 공매도 거래비중이 기간별 공매도 흐름에서 차지하는 비중입니다."
+                label="20일 평균 거래량 비중"
+                detail="20개 관측이 모두 있을 때 계산한 최근 20거래일 평균이 기간별 거래량 흐름에서 차지하는 비중입니다."
                 value={settings.anomaly.shortTwentyDayWeight}
                 onChange={(value) => updateDraftAnomalyPeriodWeight("shortTwentyDayWeight", value)}
               />
+              <strong className="public-parameter-subheading">최종 감점 비중</strong>
               <ParameterSlider
-                label="공매도 반영"
-                detail="기간별 공매도 흐름이 최종 방어 감점에서 차지하는 비중입니다."
+                label="공매도 거래량 흐름"
+                detail="당일·5일·20일 거래량 비중을 합친 흐름이 공매도 근거 안에서 차지하는 비중입니다."
+                value={settings.anomaly.shortVolumeFlowWeight}
+                onChange={(value) => updateDraftAnomalyEvidenceWeight("shortVolumeFlowWeight", value)}
+              />
+              <ParameterSlider
+                label="공매도 거래대금 비중"
+                detail="당일 전체 거래대금 중 공매도 거래대금 비율이 공매도 근거 안에서 차지하는 비중입니다."
+                value={settings.anomaly.shortValueRatioWeight}
+                onChange={(value) => updateDraftAnomalyEvidenceWeight("shortValueRatioWeight", value)}
+              />
+              <ParameterSlider
+                label="거래대금 40일 대비"
+                detail="키움 REST 관측 40일 평균 대비 내부 계산값의 비중입니다. 공식 KRX 공매도 거래대금 증가배율(공매도 가능일·KRX+NXT 합산)과 동일함을 보장하지 않습니다."
+                value={settings.anomaly.shortValueSpikeWeight}
+                onChange={(value) => updateDraftAnomalyEvidenceWeight("shortValueSpikeWeight", value)}
+              />
+              <strong className="public-parameter-subheading">공매도·대차 합성 비중</strong>
+              <ParameterSlider
+                label="공매도 근거"
+                detail="거래량·거래대금으로 계산한 공매도 근거가 최종 연구 감점에서 차지하는 비중입니다."
                 value={settings.anomaly.shortFlowWeight}
                 onChange={(value) => updateDraftAnomalyCompositeWeight("shortFlowWeight", value)}
               />
               <ParameterSlider
-                label="대차 반영"
+                label="대차잔고 변화"
                 detail="대차잔고 최근 5거래일 변화가 최종 방어 감점에서 차지하는 비중입니다. 공매도 압력이 함께 관측될 때만 반영합니다."
                 value={settings.anomaly.loanBalanceWeight}
                 onChange={(value) => updateDraftAnomalyCompositeWeight("loanBalanceWeight", value)}
               />
+              <strong className="public-parameter-subheading">점수 범위</strong>
               <ParameterSlider
                 label="최대 감점"
                 detail="공매도·대차 관측값으로 공개 비교점수에서 차감할 수 있는 최대치입니다."
@@ -447,18 +527,20 @@ export function PublicParameterSettings({
                 suffix="점"
                 onChange={(value) => updateDraftAnomalyValue({ maxPenalty: value })}
               />
-              <ParameterSlider
-                label="위험범위 배율"
-                detail="0.8배는 관측 압력을 빠르게, 1.2배는 완만하게 감점에 반영합니다."
+              <ParameterChoice
+                label="감점 민감도"
+                detail="빠르게는 관측 압력을 더 이른 구간에서, 완만하게는 더 넓은 구간에서 최대 감점까지 반영합니다."
                 value={settings.anomaly.riskRangeScale}
-                min={0.8}
-                max={1.2}
-                step={0.2}
-                digits={1}
-                suffix="배"
+                options={[
+                  { label: "빠르게", value: 0.8 },
+                  { label: "기본", value: 1 },
+                  { label: "완만하게", value: 1.2 },
+                ]}
                 onChange={(value) => updateDraftAnomalyValue({ riskRangeScale: value as 0.8 | 1 | 1.2 })}
               />
-              <p className="public-parameter-note">공매도·대차 관측값이 없으면 감점하지 않습니다. 공개 비교·연구 화면에만 적용하며 실매매·주문에는 적용하지 않습니다.</p>
+              <p className="public-parameter-boundaries">{`현재 기준 · 거래량·거래대금 비중 10%→${(10 + 30 * settings.anomaly.riskRangeScale).toFixed(0)}% · 40일 대비 2배→${(2 + 4 * settings.anomaly.riskRangeScale).toFixed(1)}배 · 대차 +10%→+${(10 + 40 * settings.anomaly.riskRangeScale).toFixed(0)}%`}</p>
+              <p className="public-parameter-note">공개 비교·연구 화면에만 적용합니다. 실매매·주문에는 적용하지 않습니다.</p>
+              <p className="public-parameter-note">미관측 값은 0으로 보지 않고 감점 범위를 줄입니다. 순보유잔고 비중·과열종목 지정은 현재 미수집이며 감점에 반영하지 않습니다.</p>
             </ParameterGroup>
           </div>
 

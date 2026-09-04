@@ -493,11 +493,26 @@ def _canonical_runtime_anomaly_parameters(
                 "twenty_day": windows["short_20d"],
             },
             "composite_weights": deepcopy(parameters["composite_weights"]),
+            "short_evidence_weights": deepcopy(
+                parameters["short_evidence_weights"]
+            ),
             "short_ratio_risk_start_pct": parameters[
                 "short_ratio_risk_start_pct"
             ],
             "short_ratio_risk_full_pct": parameters[
                 "short_ratio_risk_full_pct"
+            ],
+            "short_value_ratio_risk_start_pct": parameters[
+                "short_value_ratio_risk_start_pct"
+            ],
+            "short_value_ratio_risk_full_pct": parameters[
+                "short_value_ratio_risk_full_pct"
+            ],
+            "short_value_multiple_risk_start": parameters[
+                "short_value_multiple_risk_start"
+            ],
+            "short_value_multiple_risk_full": parameters[
+                "short_value_multiple_risk_full"
             ],
             "loan_change_risk_start_pct": parameters[
                 "loan_change_risk_start_pct"
@@ -770,6 +785,10 @@ def build_checked_in_runtime_profile(
             "sell_requires_price_evidence": True,
             "target_forced_buy_enabled": False,
             "anomaly_forced_sell_enabled": False,
+            "anomaly_execution_mode": resolved["anomaly"]["execution"]["mode"],
+            "anomaly_live_max_penalty": resolved["anomaly"]["execution"][
+                "live_max_penalty"
+            ],
         },
     }
 
@@ -1188,6 +1207,10 @@ def build_runtime_profile_from_harness(
             "sell_requires_price_evidence": True,
             "target_forced_buy_enabled": False,
             "anomaly_forced_sell_enabled": False,
+            "anomaly_execution_mode": resolved["anomaly"]["execution"]["mode"],
+            "anomaly_live_max_penalty": resolved["anomaly"]["execution"][
+                "live_max_penalty"
+            ],
         },
     }
     if selection_contract is not None:
@@ -1335,6 +1358,16 @@ def validate_runtime_profile(
         raise ValueError("runtime parameter profile schema is invalid.")
     if str(payload.get("config_fingerprint") or "") != config_fingerprint(resolved):
         raise ValueError("runtime parameter config fingerprint does not match.")
+    safety = payload.get("safety")
+    anomaly_execution = resolved["anomaly"]["execution"]
+    if (
+        not isinstance(safety, dict)
+        or safety.get("anomaly_execution_mode") != anomaly_execution["mode"]
+        or safety.get("anomaly_live_max_penalty")
+        != anomaly_execution["live_max_penalty"]
+        or safety.get("anomaly_forced_sell_enabled") is not False
+    ):
+        raise ValueError("runtime parameter anomaly execution safety is invalid.")
     now = datetime.now(KST)
     expected_session = _session_date(expected_session_date, now=now)
     if str(payload.get("session_date") or "") != expected_session:

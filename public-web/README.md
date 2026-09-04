@@ -20,7 +20,7 @@ port:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harness.ps1
 ```
 
-It runs one release build, serves the sealed bundle on `4175`,
+It runs one release build, serves the sealed bundle on `4275`,
 opens `/methodology?view=loan` (the legacy alias for the combined `공매도`
 guide), records its source/commit/dirty state in
 tmp/kstock_site_harness.json`, and does not deploy.

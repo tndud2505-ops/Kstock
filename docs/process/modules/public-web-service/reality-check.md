@@ -26,7 +26,8 @@
 - No production deploy with stale core indexes or internally inconsistent
   accepted artifacts. Calculation inputs keep their sealed common-universe
   membership, while an isolated public detail/chart failure is quarantined and
-  the coherent accepted subset may publish above the configured coverage floor.
+  a coherent non-empty accepted subset may publish; coverage is a receipt metric
+  unless a special release explicitly requests a floor.
 
 ## Review Checklist
 

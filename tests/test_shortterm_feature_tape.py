@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 
+import domains.recommendation.shortterm_feature_tape_set as feature_tape_set_module
 from domains.recommendation.shortterm_feature_tape import (
+    LEGACY_SCHEMA_VERSION,
+    SCHEMA_VERSION as FEATURE_TAPE_SCHEMA_VERSION,
     iter_feature_tape_rows,
     read_feature_tape_manifest,
     write_feature_tape,
@@ -102,6 +105,8 @@ def _row(*, session: str, code: str, rs_gap=None) -> dict:
         "short_trade_ratio": 0,
         "short_trade_ratio_5d": 0,
         "short_trade_ratio_20d": 0,
+        "short_trade_value_ratio": 0,
+        "short_trade_value_40d_multiple": 0,
         "loan_change_5d_pct": 0,
         "trade_setup": "pullback",
         "trade_side": "long",
@@ -167,6 +172,12 @@ def test_feature_tape_is_deterministic_and_preserves_nulls_and_source_floats(
     assert restored[0]["trade_side"] == "long"
     assert restored[0]["anomaly_availability_status"] == (
         "point_in_time_verified"
+    )
+    assert restored[0]["short_trade_value_ratio"] == 0.0
+    assert restored[0]["short_trade_value_40d_multiple"] == 0.0
+    assert first_manifest["schema_version"] == FEATURE_TAPE_SCHEMA_VERSION
+    assert first_manifest["column_contract"]["block_layout"]["magic_hex"] == (
+        "4b53544654423200"
     )
     assert first_manifest["research_only"] is True
     assert first_manifest["live_authority"] is False
@@ -368,7 +379,7 @@ def test_feature_tape_binds_anomaly_status_to_raw_component_coverage(
     codes = ["000001"]
     incomplete_pit = _row(session="20260102", code=codes[0])
     incomplete_pit["loan_change_5d_pct"] = None
-    with pytest.raises(ValueError, match="require every raw value"):
+    with pytest.raises(ValueError, match="require every core raw value"):
         write_feature_tape(
             tmp_path / "incomplete-pit",
             base_identity=_identity(codes),
@@ -378,6 +389,23 @@ def test_feature_tape_binds_anomaly_status_to_raw_component_coverage(
             sessions=["20260102"],
             rows=[incomplete_pit],
         )
+
+    nullable_historical_metrics = _row(session="20260102", code=codes[0])
+    nullable_historical_metrics["short_trade_value_ratio"] = None
+    nullable_historical_metrics["short_trade_value_40d_multiple"] = None
+    nullable_root = tmp_path / "nullable-historical-metrics"
+    write_feature_tape(
+        nullable_root,
+        base_identity=_identity(codes),
+        simulation_meta=_simulation_meta(codes, ["20260102"]),
+        codes=codes,
+        symbol_meta=_meta(codes),
+        sessions=["20260102"],
+        rows=[nullable_historical_metrics],
+    )
+    restored = list(iter_feature_tape_rows(nullable_root))
+    assert restored[0]["short_trade_value_ratio"] is None
+    assert restored[0]["short_trade_value_40d_multiple"] is None
 
     unavailable = _row(session="20260102", code=codes[0])
     unavailable["anomaly_availability_status"] = "unavailable"
@@ -604,6 +632,7 @@ def test_feature_tape_set_merges_partitions_before_global_evaluation(
     assert first["research_only"] is True
     assert first["live_authority"] is False
     assert first["activation_allowed"] is False
+    assert first["feature_tape_schema_version"] == FEATURE_TAPE_SCHEMA_VERSION
     assert read_feature_tape_set_manifest(
         first_root / "manifest.json",
         expected_set_id=first["set_id"],
@@ -613,6 +642,134 @@ def test_feature_tape_set_merges_partitions_before_global_evaluation(
             first_root / "manifest.json",
             expected_set_id="f" * 64,
         )
+
+
+def test_feature_tape_set_rejects_mixed_child_schema_versions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    codes = ["000001", "000002"]
+    root = tmp_path / "mixed-schema"
+    manifest = _write_tape_set_fixture(
+        root,
+        codes=codes,
+        sessions=["20260102"],
+        groups=[[codes[0]], [codes[1]]],
+    )
+    original_reader = feature_tape_set_module.read_feature_tape_manifest
+
+    def mixed_reader(source: Path, **kwargs: object) -> dict:
+        child = original_reader(source, **kwargs)
+        if Path(source).name == "part-0001":
+            child = {**child, "schema_version": LEGACY_SCHEMA_VERSION}
+        return child
+
+    monkeypatch.setattr(
+        feature_tape_set_module,
+        "read_feature_tape_manifest",
+        mixed_reader,
+    )
+    with pytest.raises(ValueError, match="schema versions are mixed"):
+        read_feature_tape_set_manifest(
+            root / "manifest.json",
+            expected_set_id=manifest["set_id"],
+        )
+
+
+def test_feature_tape_set_rejects_declared_child_schema_mismatch(
+    tmp_path: Path,
+) -> None:
+    codes = ["000001"]
+    root = tmp_path / "declared-schema-mismatch"
+    manifest = _write_tape_set_fixture(
+        root,
+        codes=codes,
+        sessions=["20260102"],
+        groups=[codes],
+    )
+    manifest["feature_tape_schema_version"] = LEGACY_SCHEMA_VERSION
+    body = {
+        key: value
+        for key, value in manifest.items()
+        if key not in {"manifest_identity_payload", "set_id"}
+    }
+    identity_payload = json.dumps(
+        body,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    manifest["manifest_identity_payload"] = identity_payload
+    manifest["set_id"] = hashlib.sha256(identity_payload.encode("utf-8")).hexdigest()
+    (root / "manifest.json").write_text(
+        json.dumps(
+            manifest,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="child schema version mismatch"):
+        read_feature_tape_set_manifest(root / "manifest.json")
+
+
+def test_checked_in_v1_feature_tape_set_remains_readable_and_unchanged() -> None:
+    set_id = "52b8849176938702d3a74ffaf86409599736aa4602cb0392dfe399bb01657b05"
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "public-web"
+        / "public"
+        / "data"
+        / "simulation"
+        / "feature-tape-sets"
+        / set_id
+    )
+    set_manifest_path = root / "manifest.json"
+    child_root = root / "partitions" / "part-0000"
+    child_manifest_path = child_root / "manifest.json"
+    set_bytes = set_manifest_path.read_bytes()
+    child_bytes = child_manifest_path.read_bytes()
+
+    set_manifest = read_feature_tape_set_manifest(
+        set_manifest_path,
+        expected_set_id=set_id,
+    )
+    child_manifest = read_feature_tape_manifest(
+        child_root,
+        expected_tape_id=(
+            "92319dfff84c8eb467defa6428dd8fbf254cca89c19f62b2ca6604e525c46856"
+        ),
+    )
+    rows = iter_feature_tape_rows(
+        child_root,
+        expected_tape_id=child_manifest["tape_id"],
+    )
+    first_row = next(rows)
+    rows.close()
+
+    assert set_manifest["global_data_fingerprint"] == (
+        "df5591ea6a7b30a3a6196d376cf44b2329eba37ab584c56bf64ca9fe2ffe0995"
+    )
+    assert "feature_tape_schema_version" not in set_manifest
+    assert child_manifest["schema_version"] == LEGACY_SCHEMA_VERSION
+    assert child_manifest["column_contract"]["block_layout"]["magic_hex"] == (
+        "4b53544654423100"
+    )
+    assert "short_trade_value_ratio" not in first_row
+    assert "short_trade_value_40d_multiple" not in first_row
+    assert hashlib.sha256(set_bytes).hexdigest() == (
+        "903fa6f8aa125ac4f810d407bd4bf50d7682af4863895605545506b33888aab9"
+    )
+    assert hashlib.sha256(child_bytes).hexdigest() == (
+        "1690e9a06df9d5109824b62882231e52ae33b2d3747c37ee05cd070922e30f1a"
+    )
+    assert set_manifest_path.read_bytes() == set_bytes
+    assert child_manifest_path.read_bytes() == child_bytes
 
 
 def test_feature_tape_set_rejects_overlap_and_child_corruption(tmp_path: Path) -> None:

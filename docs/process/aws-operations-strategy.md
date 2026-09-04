@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-08-13
+Last updated: 2026-09-04
 
 ## Purpose
 
@@ -168,8 +168,15 @@ refreshes use their own cooldown and do not consume the engine-start retry.
   static scan, cache scan, anomaly public/private snapshots, and the execution
   allowlist must have exact code membership and fingerprint parity; no fixed
   count is a deployment contract.
-- Anomaly v2 publication is a paired contract. A partial public/private write
-  is not usable and keeps automatic BUY blocked.
+- Current anomaly publication is a paired public/private contract. v3 carries
+  the `ka10014` short trade fields plus the `ka10015` total-value denominator;
+  v1/v2 remain readable compatibility artifacts with legacy short-ratio/lending
+  meaning.
+  A partial public/private write is not usable and keeps automatic BUY blocked.
+- Current live candidate consumers still cap anomaly deduction at zero in
+  `shadow` mode. A fresh v3 pair makes the evidence observable; it does not by
+  itself authorize non-zero live ranking changes. Rollback is `shadow` plus
+  `live_max_penalty=0`.
 - Kiwoom `ka90012` lending data can publish one completed KRX session behind
   the daily/scan close. The `post_close` public pipeline may publish that exact
   paired snapshot only when the lag is at most one KRX session and the receipt

@@ -122,6 +122,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_simulation_worker_parity",
         "test_public_static_release_receipt",
         "test_public_static_export_contract",
+        "test_public_stock_disclosures",
         "test_recommendation_query_cache",
         "test_research_shared_contract",
         "test_rest_read_path_contract",
@@ -133,6 +134,7 @@ _PRIMARY_SUITE_STEMS = {
     },
     "ui": {
         "test_anomaly_budget_ui_contract",
+        "test_chart_annotations_contract",
         "test_industry_return_spacing_contract",
         "test_local_anomaly_contract",
         "test_longterm_anomaly_mobile_css_contract",

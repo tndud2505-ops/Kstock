@@ -1,10 +1,19 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-02
+Last updated: 2026-09-04
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-04](2026-09-04.md): Recovered objective short-sale v3 collection,
+  scoring, public settings, table/full-chart fields, and simulation parity onto
+  current main. Public research keeps a 0–10 point comparison range, while live
+  candidates are explicitly capped at zero in shadow mode until a separate
+  evidence-backed approval. The pre-deploy site moved from local port 4175 to
+  dedicated port 4275 to avoid the VMCU localhost collision. Updated
+  durable/operator docs; no deployment, broker call, order, or live activation
+  occurred.
 
 - [2026-09-02](2026-09-02.md): Restored the public scanner's filter labels,
   contextual help, and display units without changing calculation or URL
@@ -455,8 +464,10 @@ Use this index before reading individual daily files.
 ## Open Follow-Ups
 
 - Refresh and validate a genuine full-universe
-  `short-loan-composite-risk-v2` static artifact before describing checked-in
-  anomaly data as current or deploying it.
+  `kiwoom-rest-anomaly-v3` / `short-value-loan-composite-risk-v3` static
+  artifact before describing checked-in anomaly data as current or deploying
+  it. Reported net short balance and KRX short-sale-overheat designation remain
+  uncollected and excluded until separate verified adapters exist.
 - Explicitly ratify the implemented 08:20 runtime-profile authority or restore
   the approved `operator_approved_auto_3m` lane in decision history. Runtime,
   deploy verification, and focused tests already use the profile contract.

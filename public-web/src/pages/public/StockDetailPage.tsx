@@ -5,6 +5,7 @@ import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normaliz
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
 import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import { PageMeta } from "../../app/PageMeta";
+import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
@@ -30,6 +31,12 @@ export function StockDetailPage() {
     queryKey: ["public", "stock-disclosures", code],
     queryFn: () => fetchStockDisclosures(code),
     enabled: Boolean(code),
+    staleTime: 5 * 60 * 1000,
+  });
+  const anomalyQuery = useQuery({
+    queryKey: ["public", "anomaly", "summary"],
+    queryFn: fetchAnomalySummary,
+    enabled: Boolean(code) && isFullChart,
     staleTime: 5 * 60 * 1000,
   });
   const longTermBoardQuery = useQuery({
@@ -148,6 +155,7 @@ export function StockDetailPage() {
           chart={chartQuery.data}
           disclosures={disclosureQuery.data}
           industryPerformance={industryPerformance}
+          anomalySummary={anomalyQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
           onExit={exitFullChart}

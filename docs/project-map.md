@@ -111,7 +111,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   `start_kstock_site_harness.bat`: canonical user-facing `사이트` entrypoint.
   They run one sealed release build, apply the selected browser profile, and
   serve the undeployed preview at
-  `127.0.0.1:4175/` without publishing to Cloudflare.
+  `127.0.0.1:4275/` without publishing to Cloudflare.
 - `start_public_pages_login.bat`: root BAT for the Cloudflare Wrangler login
   flow used by the public Pages deploy path.
 - `start_public_pages_deploy.bat`: root BAT for the env-driven public Pages

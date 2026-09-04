@@ -87,7 +87,7 @@ Root launchers:
   - canonical **배포 전 KSTOCK 사이트** entrypoint
   - rebuilds the current `public-web` workspace as a deployable static bundle,
     validates it, and opens
-    `http://127.0.0.1:4175/methodology?view=loan` without deploying
+    `http://127.0.0.1:4275/methodology?view=loan` without deploying
 - `start_gateway_login_server.bat`
   - starts or reuses the external Kiwoom Gateway login/session app
 - `start_trading_server.bat`

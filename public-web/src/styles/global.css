@@ -1464,6 +1464,59 @@ select {
   font-weight: 800;
 }
 
+.public-parameter-choice {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.public-parameter-choice legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.public-parameter-choice > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.public-parameter-choice button {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.55rem;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.public-parameter-choice button:first-child {
+  border-left: 0;
+}
+
+.public-parameter-choice button.is-active {
+  background: rgba(239, 75, 95, 0.09);
+  color: var(--accent-strong);
+}
+
+.public-parameter-boundaries {
+  margin: 0;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+
 .public-parameter-settings-footer {
   align-items: end;
   padding-top: 0.7rem;
@@ -5720,11 +5773,11 @@ a:focus-visible {
 }
 
 .methodology-flow-table.is-short-loan > div {
-  grid-template-columns: 0.35fr 0.95fr 1.1fr 0.72fr 1fr 0.68fr;
+  grid-template-columns: minmax(5.4rem, 0.85fr) minmax(5.2rem, 1fr) minmax(5.5rem, 1fr) minmax(4.7rem, 0.8fr) 0.55fr;
 }
 
 .methodology-flow-table.is-short-trade > div {
-  grid-template-columns: 0.35fr 1fr 0.9fr 0.76fr 1fr;
+  grid-template-columns: 0.35fr minmax(6rem, 0.95fr) 0.58fr minmax(14rem, 1.7fr);
 }
 
 .methodology-flow-table.is-industry-summary > div {
@@ -6175,11 +6228,11 @@ a:focus-visible {
   }
 
   .methodology-flow-table.is-short-loan > div {
-    grid-template-columns: 0.32fr 0.8fr 0.9fr 0.65fr 0.9fr 0.62fr;
+    grid-template-columns: minmax(5.4rem, 0.85fr) minmax(5.2rem, 1fr) minmax(5.5rem, 1fr) minmax(4.7rem, 0.8fr) 0.55fr;
   }
 
   .methodology-flow-table.is-short-trade > div {
-    grid-template-columns: 0.32fr 0.92fr 0.84fr 0.68fr 0.82fr;
+    grid-template-columns: 0.35fr minmax(6rem, 0.95fr) 0.58fr minmax(14rem, 1.7fr);
   }
 
   .methodology-flow-table.is-industry-summary > div {
@@ -9142,6 +9195,58 @@ a:focus-visible {
   margin-top: 0.18rem;
 }
 
+.stock-detail-anomaly-evidence {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0.65rem 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.stock-detail-anomaly-evidence > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.16rem 0.65rem;
+  min-width: 0;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid rgba(24, 33, 43, 0.065);
+}
+
+.stock-detail-anomaly-evidence > div:nth-child(odd) {
+  padding-right: 0.75rem;
+}
+
+.stock-detail-anomaly-evidence > div:nth-child(even) {
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--line);
+}
+
+.stock-detail-anomaly-evidence dt,
+.stock-detail-anomaly-evidence dd,
+.stock-detail-anomaly-evidence small {
+  min-width: 0;
+  margin: 0;
+}
+
+.stock-detail-anomaly-evidence dt,
+.stock-detail-anomaly-evidence small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.stock-detail-anomaly-evidence dd {
+  color: var(--text);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stock-detail-anomaly-evidence small {
+  grid-column: 1 / -1;
+}
+
 .stock-detail-metrics-grid {
   margin-bottom: 0.9rem;
 }
@@ -10822,6 +10927,17 @@ a:focus-visible {
   .stock-detail-calculation-row {
     grid-template-columns: 5.2rem minmax(0, 1fr);
     gap: 0.55rem;
+  }
+
+  .stock-detail-anomaly-evidence {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stock-detail-anomaly-evidence > div:nth-child(odd),
+  .stock-detail-anomaly-evidence > div:nth-child(even) {
+    padding-right: 0;
+    padding-left: 0;
+    border-left: 0;
   }
 
   .stock-detail-metrics-grid {
@@ -13792,6 +13908,11 @@ a:focus-visible {
   font-weight: 700;
 }
 
+.anomaly-data-availability {
+  flex-basis: 100%;
+  text-align: right;
+}
+
 .anomaly-method-note {
   margin: 0;
   color: var(--muted);
@@ -13874,7 +13995,7 @@ a:focus-visible {
 
 .anomaly-hub-table {
   width: 100%;
-  min-width: 54rem;
+  min-width: 76rem;
   border-collapse: separate;
   border-spacing: 0;
   color: var(--text);
@@ -13898,6 +14019,18 @@ a:focus-visible {
   font-size: 0.7rem;
   font-weight: 800;
   line-height: 1.35;
+}
+
+.anomaly-table-group-head th {
+  top: 0;
+}
+
+.anomaly-table-subhead th {
+  top: 2.55rem;
+}
+
+.anomaly-table-group-label {
+  text-align: center !important;
 }
 
 .anomaly-sort-button {
@@ -14073,8 +14206,12 @@ a.anomaly-hub-stock-link:hover strong {
     justify-content: flex-start;
   }
 
+  .anomaly-data-availability {
+    text-align: left;
+  }
+
   .anomaly-hub-table {
-    min-width: 54rem;
+    min-width: 76rem;
     table-layout: fixed;
   }
 
@@ -14823,6 +14960,54 @@ a.anomaly-hub-stock-link:hover strong {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
     margin: 0;
+  }
+
+  .anomaly-mobile-observation-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .anomaly-mobile-observation-grid > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.12rem 0.45rem;
+    min-width: 0;
+    padding: 0.52rem 0.55rem;
+    border-bottom: 1px solid rgba(124, 141, 166, 0.14);
+  }
+
+  .anomaly-mobile-observation-grid > div:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+
+  .anomaly-mobile-observation-grid dt,
+  .anomaly-mobile-observation-grid dd,
+  .anomaly-mobile-observation-grid small {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .anomaly-mobile-observation-grid dt,
+  .anomaly-mobile-observation-grid small {
+    color: var(--muted);
+    font-size: 0.66rem;
+    line-height: 1.35;
+  }
+
+  .anomaly-mobile-observation-grid dd {
+    color: var(--text);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 850;
+    text-align: right;
+  }
+
+  .anomaly-mobile-observation-grid small {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
   }
 
   .anomaly-mobile-risk-summary > div,

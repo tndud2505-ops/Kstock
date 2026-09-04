@@ -61,6 +61,8 @@ _ANOMALY_FLOAT_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
     "short_trade_ratio_20d",
+    "short_trade_value_ratio",
+    "short_trade_value_40d_multiple",
     "loan_change_5d_pct",
 )
 
@@ -162,7 +164,11 @@ def _materialized_simulation_base_payload(
             anomaly_rows[code].append(
                 {
                     "date": str(raw["session"]),
-                    **{field: raw.get(field) for field in _ANOMALY_FLOAT_FIELDS},
+                    **{
+                        field: raw.get(field)
+                        for field in _ANOMALY_FLOAT_FIELDS
+                        if field in raw
+                    },
                     "net_short_as_of_date": None,
                     "net_short_balance_ratio": None,
                     "net_short_balance_change_5d_pct": None,
@@ -309,6 +315,11 @@ def build_public_feature_tape_set_descriptor(
             for row in normalized_objects
         ],
     }
+    feature_tape_schema_version = manifest.get("feature_tape_schema_version")
+    if feature_tape_schema_version is not None:
+        descriptor["feature_tape_schema_version"] = str(
+            feature_tape_schema_version
+        )
     descriptor["descriptor_id"] = _sha256_bytes(_canonical_bytes(descriptor))
     return descriptor
 

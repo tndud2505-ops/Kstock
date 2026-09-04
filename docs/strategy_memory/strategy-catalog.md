@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-08-13
+Last updated: 2026-09-04
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -92,20 +92,29 @@ need post-market review evidence.
     the full common core; the private artifact additionally keeps component
     coverage status, point-in-time history, exact universe fingerprint, and
     paired snapshot ID.
-  - A fresh exact-core private snapshot with at least 90% short-sale coverage
-    applies `short-loan-composite-risk-v2` to short-term recommendation/live-
-    candidate scores and long-term research scores. The default
-    current/5-session/20-session short-flow mix is 50/30/20; the integrated
-    default is short flow 85 and lending change 15. Public research surfaces
-    expose browser-local candidates for the three short-flow windows, the
-    short-flow/lending mix, range scale, and maximum deduction (0..10). The
+  - A fresh exact-core private snapshot with accepted short-sale coverage
+    computes `short-value-loan-composite-risk-v3` for short-term recommendation,
+    live-candidate shadow evidence, and long-term research. `ka10014` supplies
+    short trade quantity, value, ratio, and average price; `ka10015` supplies
+    the total trade value denominator.
+  - Quantity-ratio flow uses current/exact 5-day/exact 20-day averages at
+    50/30/20. Short evidence then uses quantity-ratio flow/current value ratio/
+    prior-40-day value spike at 70/15/15, followed by short evidence/lending at
+    85/15. The 40-day comparison is KSTOCK-internal, not an official KRX ratio.
+  - Lending is gated by observed short evidence and cannot create a risk score
+    alone. Missing windows or evidence retain their fixed denominator shares;
+    weights are not redistributed. Public research/simulation deduction remains
+    capped at 10 points; live candidate application is currently capped at zero
+    by `shadow` execution mode.
+  - Public research surfaces expose browser-local candidates for the period,
+    short-evidence, short/loan, range-scale, and maximum-deduction settings. The
     deployed profile supplies reset values, but browser candidates never become
     runtime-profile, broker, or order settings.
-  - Lending is gated by observed short-flow confirmation and cannot create a
-    risk score alone. Missing components are not redistributed.
-  - Reported net short balance is excluded from calculation and controls because
-    the verified Kiwoom REST adapter does not expose it. Missing periods retain
-    their fixed denominator share instead of inflating observed inputs.
+  - v1/v2 artifacts remain readable with their legacy short-ratio/lending
+    semantics; readers do not synthesize v3 value evidence.
+  - Reported net short balance and KRX short-sale-overheat designation are
+    uncollected and excluded. Executed short flow and lending balance are not
+    remaining net short positions.
   - The collector retains date-local short-flow/lending history and dynamic
     simulation can apply the normalized candidate profile before TOP-N
     selection. The history is currently `derived_unverified_scored`, not
@@ -113,7 +122,9 @@ need post-market review evidence.
     `promotion_eligible=false`.
   - Production collection attempts short-sale and lending history for every
     active common-universe member. Missing symbols remain explicit and each
-    component must meet its 90% publication threshold. A successful
+    component's coverage is recorded as a warning/receipt metric, not a default
+    percentage gate. Zero accepted evidence or an explicitly requested floor
+    violation still blocks. A successful
     public/private pair is archived immutably with publication time, exact
     membership fingerprint, snapshot ID, and content hashes before latest
     artifacts are replaced.
@@ -133,8 +144,9 @@ need post-market review evidence.
   - Unbiased performance after historical constituent changes, delistings,
     fees, tax, slippage, and opening gaps.
   - Predictive value from adding short-sale metrics to recommendation scores.
-  - Historical publication availability for the new anomaly history and a
-    verified official reported-net-short-balance ingestion path.
+  - Historical publication availability for the new anomaly history and
+    verified official ingestion paths for reported net short balance or KRX
+    short-sale-overheat designation.
   - Runtime duration on the production host. The local compatible 64-bit
     runtime completed the cold 946-symbol one-month replay in 237.376 seconds;
     a new process reused the cache in 1.295 seconds.
@@ -440,7 +452,8 @@ need post-market review evidence.
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
   - Use the checked-in 45/40/15, RS 70/30, quality 25/25/30/20, minimum score
-    55, anomaly maximum deduction 10, and price-confirmed exits. The live
+    55, public-research anomaly maximum deduction 10, live anomaly maximum
+    deduction zero (`shadow`), and price-confirmed exits. The live
     execution universe is read from the current sealed membership rather than
     a fixed count, and BUY limits remain 4 positions, 1 per
     day, 1 per cycle. Because that checked-in profile still enables
