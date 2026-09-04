@@ -13,12 +13,53 @@ from scripts.audit_linux_kstock_runtime import (
     KST,
     _git_summary,
     _journal_summary,
+    _pipeline_status_paths,
+    _pipeline_summary,
     _strategy_runtime_phase,
     build_report,
 )
 
 
 class LinuxKstockRuntimeAuditTests(unittest.TestCase):
+    def test_pipeline_discovery_includes_canonical_harness_receipts(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+        failed_path = root / "tmp" / "linux_pipeline_startup.last.json"
+        success_path = root / "tmp" / "real_kstock_harness.post_close.last.json"
+        audit_path = root / "tmp" / "real_kstock_harness.audit.last.json"
+        failed_path.write_text(
+            json.dumps(
+                {
+                    "status": "failed",
+                    "ok": False,
+                    "started_at": "2026-09-04T09:30:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        success_path.write_text(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "ok": True,
+                    "started_at": "2026-09-04T10:22:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        audit_path.write_text(json.dumps({"status": "failed"}), encoding="utf-8")
+
+        paths = _pipeline_status_paths(root / "tmp")
+        summaries = [
+            _pipeline_summary(path, datetime(2026, 9, 4, 4, 0, tzinfo=timezone.utc))
+            for path in paths
+        ]
+        summaries.sort(key=lambda item: str(item.get("started_at") or ""), reverse=True)
+
+        self.assertEqual([path.name for path in paths], [failed_path.name, success_path.name])
+        self.assertEqual(summaries[0]["event"], "post_close")
+        self.assertTrue(summaries[0]["ok"])
+
     def test_strategy_runtime_phase_scopes_intraday_inputs_to_order_windows(self) -> None:
         live_phase = _strategy_runtime_phase(
             datetime(2026, 7, 23, 10, 0, tzinfo=KST)
