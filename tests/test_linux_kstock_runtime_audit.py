@@ -864,6 +864,20 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         )
         self.assertIn('--event "$PIPELINE_EVENT"', shell)
 
+    def test_real_harness_rebinds_shared_network_services_if_public_api_changes(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("public_api_before=", shell)
+        self.assertIn("public_api_after=", shell)
+        self.assertIn("aws_runtime_recreation.lock", shell)
+        self.assertIn(
+            "--force-recreate --no-deps --wait morning-pipeline public-research-scheduler",
+            shell,
+        )
+
     def test_public_release_compose_is_cache_only_and_standalone(self) -> None:
         root = Path(__file__).resolve().parents[1]
         compose = (root / "compose.public-release.yaml").read_text(encoding="utf-8")

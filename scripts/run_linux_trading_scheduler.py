@@ -47,6 +47,7 @@ from domains.strategy_parameters.selection_artifact import (
     file_fingerprint as shared_file_fingerprint,
     harness_input_semantic_fingerprint as shared_harness_input_semantic_fingerprint,
     load_reusable_weekly_report,
+    weekly_report_is_fresh,
 )
 from domains.strategy_parameters.weekly_search_catchup import (
     WeeklySearchCatchupCoordinator,
@@ -2310,6 +2311,12 @@ class LinuxTradingScheduler:
                 }
                 if resolved_source_report not in allowed_sources:
                     return None
+                if (
+                    resolved_source_report
+                    == self.last_promoted_envelope_path.resolve()
+                    and self._last_promoted_weekly_report(now=now) is None
+                ):
+                    return None
                 # The active profile is a self-validating, session-dated seal.
                 # Once prepared, later weekly artifacts are research evidence
                 # for a future session and must not replace today's identity.
@@ -2420,6 +2427,7 @@ class LinuxTradingScheduler:
                 != source_report_fingerprint
                 or report.get("last_promoted_source_report_sha256")
                 != source_report_fingerprint
+                or not weekly_report_is_fresh(report, now=now)
             ):
                 return None
             profile = build_runtime_profile_from_harness(
@@ -3898,6 +3906,14 @@ class LinuxTradingScheduler:
                 self._read_object(self.active_profile_path),
                 expected_session_date=now.date(),
             )
+            source_report = str(profile.get("source_report") or "").strip()
+            if (
+                source_report
+                and Path(source_report).resolve()
+                == self.last_promoted_envelope_path.resolve()
+                and self._last_promoted_weekly_report(now=now) is None
+            ):
+                return False
             applied_at = datetime.fromisoformat(str(result.get("at") or ""))
             if applied_at.tzinfo is None:
                 return False

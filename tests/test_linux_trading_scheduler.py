@@ -617,6 +617,74 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             )
             self.assertTrue(scheduler.last_promoted_envelope_path.exists())
 
+    def test_last_promoted_profile_expires_at_seven_days(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            promoted_at = datetime(2026, 8, 23, 7, 0, tzinfo=KST)
+            report = _exact_recent_report()
+            report["scheduler_weekly_search_date"] = (
+                promoted_at.date().isoformat()
+            )
+            self.assertTrue(
+                scheduler._persist_last_promoted_report(
+                    report=report,
+                    now=promoted_at,
+                )
+            )
+
+            self.assertIsNotNone(
+                scheduler._last_promoted_weekly_report(
+                    now=promoted_at + timedelta(days=6),
+                )
+            )
+            self.assertIsNone(
+                scheduler._last_promoted_weekly_report(
+                    now=promoted_at + timedelta(days=7),
+                )
+            )
+
+    def test_same_session_catchup_replaces_resealed_stale_promoted_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            promoted_at = datetime(2026, 8, 23, 7, 0, tzinfo=KST)
+            now = promoted_at + timedelta(days=12, hours=2)
+            report = _exact_recent_report()
+            report["scheduler_weekly_search_date"] = (
+                promoted_at.date().isoformat()
+            )
+            self.assertTrue(
+                scheduler._persist_last_promoted_report(
+                    report=report,
+                    now=promoted_at,
+                )
+            )
+            stale_profile = scheduler_module.build_runtime_profile_from_harness(
+                report,
+                session_date=now.date(),
+                generated_at=now,
+                source_report=str(scheduler.last_promoted_envelope_path),
+            )
+            stale_profile["parameter_refresh_mode"] = (
+                "same_session_last_promoted_retained"
+            )
+            stale_profile["weekly_search_date"] = promoted_at.date().isoformat()
+            scheduler_module.write_runtime_profile_atomic(
+                stale_profile,
+                path=scheduler.active_profile_path,
+            )
+
+            prepared = scheduler._prepare_safe_same_session_catchup_profile(now)
+
+            self.assertEqual(
+                prepared["parameter_refresh_mode"],
+                "same_session_safe_fallback",
+            )
+            self.assertTrue(prepared["fallback_used"])
+            self.assertNotEqual(
+                prepared["profile_fingerprint"],
+                stale_profile["profile_fingerprint"],
+            )
+
     def test_weekly_harness_persists_complete_relative_winner(
         self,
     ) -> None:

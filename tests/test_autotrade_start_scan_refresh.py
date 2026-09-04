@@ -2651,6 +2651,9 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             reason="operator_risk_exit",
             source="test",
         )
+        enabled_control = web_shell_service.WebShellService.get_autotrade_control_state(
+            service
+        )
         disabled = web_shell_service.WebShellService.set_new_buys_paused(
             service,
             enabled=False,
@@ -2660,6 +2663,11 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
         self.assertTrue(enabled["new_buys_paused"])
         self.assertEqual(enabled["new_buys_paused_reason"], "operator_risk_exit")
+        self.assertEqual(
+            enabled_control["new_buys_paused_updated_by"],
+            "test",
+        )
+        self.assertIsNotNone(enabled_control["new_buys_paused_updated_at"])
         self.assertFalse(disabled["new_buys_paused"])
         self.assertEqual(disabled["new_buys_paused_reason"], "risk_exit_done")
 

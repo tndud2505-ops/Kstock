@@ -1011,21 +1011,20 @@ def test_longterm_allocation_provider_requires_current_live_consumer_state() -> 
         },
         "premarket_parameter_policy_status": "ready",
         "runtime_parameter_consumer_application": {"applied": True},
+        "runtime_parameter_consumers_current": True,
     }
 
     class FakeWebShell:
-        def __init__(self, state: dict, *, consumers_current: bool) -> None:
+        def __init__(self, state: dict) -> None:
             self.state = state
-            self.consumers_current = consumers_current
 
         def get_autotrade_state(self) -> dict:
             return self.state
 
         def _runtime_parameter_consumers_current(self, state: dict) -> bool:
-            assert state is self.state
-            return self.consumers_current
+            raise AssertionError("projected state must not be revalidated as raw state")
 
-    valid_shell = FakeWebShell(ready_state, consumers_current=True)
+    valid_shell = FakeWebShell(ready_state)
     with patch.object(
         api_server,
         "_get_web_shell_service",
@@ -1079,13 +1078,9 @@ def test_longterm_allocation_provider_requires_current_live_consumer_state() -> 
         "consumer_not_current": ready_state,
     }
     for label, state in invalid_states.items():
-        shell = FakeWebShell(
-            state,
-            consumers_current=(
-                label
-                not in {"consumer_not_applied", "consumer_not_current"}
-            ),
-        )
+        if label == "consumer_not_current":
+            state = {**state, "runtime_parameter_consumers_current": False}
+        shell = FakeWebShell(state)
         with patch.object(
             api_server,
             "_get_web_shell_service",
