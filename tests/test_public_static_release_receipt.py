@@ -80,6 +80,36 @@ def _static_tree(root: Path) -> None:
     )
 
 
+def _make_partial_tree(root: Path, accepted_codes: list[str]) -> None:
+    _static_tree(root)
+    source_codes = ["000001", "000002", "000003"]
+    accepted = set(accepted_codes)
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["stock_exports"] = [
+        row for row in manifest["stock_exports"] if row["code"] in accepted
+    ]
+    manifest["partial_release"] = {
+        "policy": "partial-stock-release-v1",
+        "status": "complete" if len(accepted) == len(source_codes) else "partial",
+        "source_count": len(source_codes),
+        "accepted_count": len(accepted),
+        "rejected_count": len(source_codes) - len(accepted),
+        "coverage_ratio": round(len(accepted) / len(source_codes), 8),
+        "minimum_coverage_ratio": 0.0,
+        "rejected": [
+            {"code": code, "reason": "fixture_quarantine"}
+            for code in source_codes
+            if code not in accepted
+        ],
+    }
+    _write_json(manifest_path, manifest)
+    for code in source_codes:
+        if code not in accepted:
+            (root / "stocks" / f"{code}.json").unlink()
+            (root / "stocks" / f"{code}-chart.json").unlink()
+
+
 def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) -> None:
     source = tmp_path / "source"
     dist = tmp_path / "dist"
@@ -93,6 +123,118 @@ def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) ->
     assert written["file_count"] == 17
     assert observed["tree_sha256"] == written["tree_sha256"]
     assert observed["universe_count"] == 3
+
+
+def test_static_release_receipt_accepts_declared_partial_stock_subset(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    dist = tmp_path / "dist"
+    receipt = tmp_path / "receipt.json"
+    _make_partial_tree(source, ["000001", "000002"])
+
+    written = write_receipt(source, receipt)
+    shutil.copytree(source, dist)
+    observed = verify_receipt(dist, receipt)
+
+    assert written["file_count"] == 15
+    assert observed["universe_count"] == 3
+    assert observed["tree_sha256"] == written["tree_sha256"]
+
+
+def test_static_release_receipt_preserves_scanner_order_for_rejection_metadata(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _make_partial_tree(source, ["000001"])
+    scan_path = source / "scan-snapshot.json"
+    _write_json(
+        scan_path,
+        {"rows": [{"code": code} for code in ("000003", "000001", "000002")]},
+    )
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["partial_release"]["rejected"] = [
+        {"code": "000003", "reason": "fixture_quarantine"},
+        {"code": "000002", "reason": "fixture_quarantine"},
+    ]
+    _write_json(manifest_path, manifest)
+
+    observed = write_receipt(source, receipt)
+
+    assert observed["universe_count"] == 3
+
+
+def test_static_release_receipt_rejects_zero_accepted_stock_subset(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _make_partial_tree(source, [])
+
+    with pytest.raises(RuntimeError, match="zero accepted stocks"):
+        write_receipt(source, receipt)
+
+
+def test_static_release_receipt_rejects_accepted_code_outside_scanner_source(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _static_tree(source)
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["stock_exports"][0]["code"] = "999999"
+    _write_json(manifest_path, manifest)
+
+    with pytest.raises(RuntimeError, match="outside source universe"):
+        write_receipt(source, receipt)
+
+
+def test_static_release_receipt_rejects_partial_metadata_drift(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _make_partial_tree(source, ["000001", "000002"])
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["partial_release"]["accepted_count"] = 3
+    _write_json(manifest_path, manifest)
+
+    with pytest.raises(RuntimeError, match="partial release metadata mismatch"):
+        write_receipt(source, receipt)
+
+
+def test_static_release_receipt_rejects_undeclared_or_missing_partial_stock_file(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _make_partial_tree(source, ["000001", "000002"])
+
+    _write_json(source / "stocks" / "000003.json", {"code": "000003"})
+    with pytest.raises(RuntimeError, match="file inventory mismatch"):
+        write_receipt(source, receipt)
+
+    (source / "stocks" / "000003.json").unlink()
+    (source / "stocks" / "000002.json").unlink()
+    with pytest.raises(RuntimeError, match="stock artifact is missing"):
+        write_receipt(source, receipt)
+
+
+def test_static_release_receipt_rejects_private_field_in_accepted_partial_file(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    source = tmp_path / "source"
+    receipt = tmp_path / "receipt.json"
+    _make_partial_tree(source, ["000001", "000002"])
+    detail_path = source / "stocks" / "000001.json"
+    _write_json(detail_path, {"code": "000001", "account_no": "123-456"})
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    export = next(row for row in manifest["stock_exports"] if row["code"] == "000001")
+    export["detail_bytes"] = detail_path.stat().st_size
+    export["detail_sha256"] = hashlib.sha256(detail_path.read_bytes()).hexdigest()
+    _write_json(manifest_path, manifest)
+
+    with pytest.raises(RuntimeError, match="private trading field"):
+        write_receipt(source, receipt)
 
 
 def test_static_release_receipt_accepts_exact_partitioned_simulation_set(

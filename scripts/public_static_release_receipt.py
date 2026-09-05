@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from domains.universe.tradable_core import tradable_core_membership_identity
+from scripts.public_partial_release_policy import PartialReleaseBlocked, assess_partial_release
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +62,57 @@ def _static_files(data_root: Path) -> list[Path]:
     return files
 
 
+def _validate_private_field_boundary(files: list[Path]) -> None:
+    from scripts.verify_public_data_quality import FORBIDDEN_PUBLIC_TRADING_FIELD_PATTERN
+
+    for path in files:
+        try:
+            if path.name.endswith(".json.gz"):
+                with gzip.open(path, "rt", encoding="utf-8-sig") as handle:
+                    raw = handle.read()
+            elif path.suffix == ".json":
+                raw = path.read_text(encoding="utf-8-sig")
+            else:
+                continue
+        except (OSError, UnicodeError) as exc:
+            raise RuntimeError(f"static release JSON is unreadable: {path}") from exc
+        match = FORBIDDEN_PUBLIC_TRADING_FIELD_PATTERN.search(raw)
+        if match:
+            field = match.group(0).split(":", 1)[0]
+            raise RuntimeError(f"static release contains private trading field {field}: {path}")
+
+
+def _validate_partial_release(
+    manifest: dict[str, Any],
+    source_codes: list[str],
+    accepted_codes: list[str],
+) -> None:
+    declared = manifest.get("partial_release")
+    if declared is not None and not isinstance(declared, dict):
+        raise RuntimeError("static release partial release metadata must be an object")
+
+    rejected = declared.get("rejected", ()) if isinstance(declared, dict) else ()
+    minimum = declared.get("minimum_coverage_ratio", 0.0) if isinstance(declared, dict) else 0.0
+    try:
+        decision = assess_partial_release(
+            source_codes,
+            accepted_codes,
+            rejected=rejected if isinstance(rejected, list) else (),
+            minimum_coverage_ratio=minimum,
+        )
+    except (PartialReleaseBlocked, TypeError, ValueError) as exc:
+        raise RuntimeError(str(exc)) from exc
+
+    if declared is None:
+        if set(accepted_codes) != set(source_codes):
+            raise RuntimeError("static release partial release metadata is missing")
+        return
+    expected = decision.to_manifest(include_codes="accepted_codes" in declared)
+    for field, value in expected.items():
+        if declared.get(field) != value:
+            raise RuntimeError(f"static release partial release metadata mismatch: {field}")
+
+
 def build_receipt(
     data_root: Path,
     *,
@@ -70,11 +123,12 @@ def build_receipt(
     rows = scan.get("rows") if isinstance(scan, dict) else None
     if not isinstance(rows, list):
         raise RuntimeError("static release scan-snapshot.json must contain rows")
-    membership = tradable_core_membership_identity(
+    source_codes = [
         str(row.get("code") or "").strip()
         for row in rows
         if isinstance(row, dict)
-    )
+    ]
+    membership = tradable_core_membership_identity(source_codes)
 
     anomaly = _read_json(root / "anomaly-summary.json")
     snapshot = anomaly.get("snapshot") if isinstance(anomaly, dict) else None
@@ -96,8 +150,7 @@ def build_receipt(
     manifest_codes = [str(row.get("code") or "").strip() for row in exports]
     if len(manifest_codes) != len(set(manifest_codes)):
         raise RuntimeError("static release manifest contains duplicate stock exports")
-    if set(manifest_codes) != set(membership["codes"]):
-        raise RuntimeError("static release manifest membership does not match scanner membership")
+    _validate_partial_release(manifest, source_codes, manifest_codes)
     for row in exports:
         code = str(row.get("code") or "").strip()
         if row.get("detail") != f"data/stocks/{code}.json":
@@ -165,7 +218,7 @@ def build_receipt(
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
-    for code in membership["codes"]:
+    for code in manifest_codes:
         expected_paths.add(f"stocks/{code}.json")
         expected_paths.add(f"stocks/{code}-chart.json")
     expected_paths.update(simulation_paths)
@@ -176,6 +229,7 @@ def build_receipt(
             "static release file inventory mismatch. "
             f"unexpected={unexpected[:10]} missing={missing[:10]}"
         )
+    _validate_private_field_boundary(files)
     for path in files:
         relative = path.relative_to(root).as_posix()
         size = path.stat().st_size
