@@ -1420,15 +1420,15 @@ class KiwoomSessionGateway:
                 submitted=True,
             )
         except Exception as exc:
-            updated = self.intent_journal.mark_rejected(idempotency_key, reason=str(exc))
+            updated = self.intent_journal.mark_reconciliation_required(idempotency_key, reason=str(exc))
             return self._base(
                 ok=False,
                 accepted=False,
-                status="REJECTED",
+                status="RECONCILIATION_REQUIRED",
                 request_id=str(updated.get("request_id") or entry.get("request_id") or ""),
                 idempotency_key=idempotency_key,
                 reason=str(exc),
-                submitted=False,
+                submitted=True,
             )
 
         if bool(broker_response.get("accepted")):
@@ -1549,15 +1549,15 @@ class KiwoomSessionGateway:
                 submitted=True,
             )
         except Exception as exc:
-            updated = self.intent_journal.mark_rejected(idempotency_key, reason=str(exc))
+            updated = self.intent_journal.mark_reconciliation_required(idempotency_key, reason=str(exc))
             return self._base(
                 ok=False,
                 accepted=False,
-                status="REJECTED",
+                status="RECONCILIATION_REQUIRED",
                 request_id=str(updated.get("request_id") or entry.get("request_id") or ""),
                 idempotency_key=idempotency_key,
                 reason=str(exc),
-                submitted=False,
+                submitted=True,
             )
         if bool(broker_response.get("accepted")):
             updated = self.intent_journal.mark_accepted(idempotency_key, broker_response=broker_response)
