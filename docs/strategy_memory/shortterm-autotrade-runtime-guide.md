@@ -1053,7 +1053,7 @@ Main code paths:
 - `platform/persistence/snapshot_store.py`
 - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
 - `KIWOMWEB/src/api/autotradeApi.ts`
-- `KIWOMWEB/src/api/simulationApi.ts`
+- `public-web/src/pages/public/SimulationPage.tsx` for public replay only
 
 Relevant tests:
 

@@ -1,8 +1,8 @@
 {
-  "name": "KIWOM 트레이딩 센터",
-  "short_name": "KIWOM 센터",
-  "description": "Python KIWOM 엔진 위에서 스캔, 종목 분석, 자동매매 흐름을 이어서 보는 설치형 웹앱",
-  "start_url": "/",
+  "name": "KSTOCK 실시간 매매엔진",
+  "short_name": "KSTOCK 엔진",
+  "description": "단기·장기 매매엔진 상태와 거래 운영 정보를 확인하는 로컬 전용 콘솔",
+  "start_url": "/autotrade",
   "scope": "/",
   "display": "standalone",
   "background_color": "#14202d",

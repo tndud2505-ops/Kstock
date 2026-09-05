@@ -42,10 +42,9 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         self.assertIn("current === date ? null : date", source)
         self.assertIn("onPointerCancel={cancelDrag}", source)
 
-    def test_shared_styles_define_korean_market_colors_and_are_loaded_by_both_apps(self) -> None:
+    def test_shared_styles_define_korean_market_colors_and_are_loaded_by_public_app(self) -> None:
         styles = CHART_STYLES.read_text(encoding="utf-8")
         public_main = (ROOT / "public-web" / "src" / "main.tsx").read_text(encoding="utf-8")
-        operator_main = (ROOT / "KIWOMWEB" / "src" / "main.tsx").read_text(encoding="utf-8")
 
         self.assertRegex(styles, r"--chart-up-color:\s*#[0-9a-fA-F]{6}")
         self.assertRegex(styles, r"--chart-down-color:\s*#[0-9a-fA-F]{6}")
@@ -62,7 +61,6 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
             ),
         )
         self.assertIn("../../ui-shared/styles/stockDetailV2.css", public_main)
-        self.assertIn("../../ui-shared/styles/stockDetailV2.css", operator_main)
 
     def test_volume_band_is_visibly_labeled_without_covering_chart_data(self) -> None:
         source = CHART.read_text(encoding="utf-8")

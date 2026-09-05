@@ -58,6 +58,7 @@ const EXACT_REASON_MAP: Record<string, string> = {
   "Stop the autotrade engine before refreshing the candidate scan.": "스캔 갱신 전 엔진 중지",
   "scan_refresh_blocked_engine_active": "엔진 중지 후 스캔",
   "scan_already_fresh": "최신 스캔",
+  "current_session": "현재 세션",
   "start_scan_refresh_done": "스캔 완료",
   "start_scan_refresh_in_progress": "스캔 진행 중",
   "start_scan_refresh_interrupted": "스캔 중단",
@@ -121,6 +122,13 @@ const EXACT_REASON_MAP: Record<string, string> = {
   "Broad market risk-off conditions reduce late follow-through.": "시장 위험",
   "Late follow-through risk is elevated.": "늦은 추격 약화",
   "A live partial fill is below the configured minimum order notional and needs cleanup.": "부분체결",
+  "Current-session automatic premarket allocation is applied.": "장전 자동 배분 적용",
+  "Automatic premarket allocation is blocked by readiness.": "운용 준비 미완 · 신규매수 한도 0원",
+  "No applied current-session policy; defensive budget is shown.": "현재 세션 미적용 · 방어 한도 표시",
+  "Market strength and account equity set gradual BUY caps automatically. Targets never force a BUY or SELL.": "장세 강도·계좌자산 기준 자동 한도 · 목표치는 매수·매도를 강제하지 않음",
+  "strategy_capital_policy_invalid": "전략자금 상태 확인 필요",
+  "strategy_remaining_capital_at_or_below_stop_floor": "전략 잔여자금 하한 도달",
+  "broker_orderable_cash_exhausted": "브로커 주문가능금액 소진",
 };
 
 function localizeReasonPart(part: string) {

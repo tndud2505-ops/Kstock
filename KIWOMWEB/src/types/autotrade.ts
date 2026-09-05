@@ -24,6 +24,45 @@ export type AutoTradeDailyBuyBudget = {
   reason?: string | null;
 };
 
+export type AutoTradeStrategyCapitalPolicy = {
+  policy_version?: string;
+  enabled?: boolean;
+  ready?: boolean;
+  mode?: string;
+  strategy_planning_capital_krw?: number | null;
+  strategy_holdings_cost_krw?: number | null;
+  working_buy_reservations_krw?: number | null;
+  strategy_deployed_capital_krw?: number | null;
+  strategy_remaining_capital_krw?: number | null;
+  stop_new_buys_at_or_below_krw?: number | null;
+  broker_orderable_cash_krw?: number | null;
+  executable_cash_krw?: number | null;
+  holding_count?: number;
+  working_buy_count?: number;
+  new_buys_allowed?: boolean;
+  block_reason?: string | null;
+  errors?: string[];
+};
+
+export type AutoTradeExecutionLimits = {
+  source?: string;
+  capital_deployment_profile?: string;
+  minimum_order_notional_krw?: number | null;
+  max_buy_qty?: number | null;
+  max_buy_notional?: number | null;
+  max_new_buys_per_cycle?: number | null;
+  execution_mode?: string | null;
+};
+
+export type AutoTradeOperationalOrderSummary = {
+  record_total?: number;
+  broker_order_total?: number;
+  filled?: number;
+  pending?: number;
+  rejected_or_failed?: number;
+  blocked_attempts?: number;
+};
+
 export type AutoTradeRegimeDeploymentParameters = {
   regime?: "risk_off" | "defensive" | "neutral" | "good" | string;
   recommendation_min_score?: number | null;
@@ -218,6 +257,7 @@ export type AutoTradeCycleSummary = {
   context_brake_enabled?: boolean;
   context_watch_count?: number;
   context_live_count?: number;
+  cycle_buy_cap?: number;
   price_source_counts?: Record<string, number>;
   price_errors?: AutoTradePriceError[];
   buy_actions?: AutoTradeAction[];
@@ -337,6 +377,9 @@ export type AutoTradeState = {
   capital_deployment_profile?: "current_safe" | "seed_15m_fast" | string;
   minimum_order_notional_krw?: number | null;
   capital_deployment?: AutoTradeCapitalDeployment | null;
+  strategy_capital_policy?: AutoTradeStrategyCapitalPolicy | null;
+  execution_limits?: AutoTradeExecutionLimits | null;
+  operational_order_summary?: AutoTradeOperationalOrderSummary | null;
   daily_buy_budget?: AutoTradeDailyBuyBudget | null;
   regime_deployment_policy_preview?: AutoTradeRegimeDeploymentPreview | null;
   premarket_parameter_policy?: AutoTradePremarketParameterPolicy | null;
@@ -354,6 +397,10 @@ export type AutoTradeState = {
   last_cycle_at?: string | null;
   last_cycle_status?: string | null;
   last_cycle_error?: string | null;
+  cycle_stalled?: boolean;
+  cycle_stalled_reason?: string | null;
+  cycle_stalled_for_seconds?: number | null;
+  cycle_stall_threshold_seconds?: number | null;
   last_cycle_summary?: AutoTradeCycleSummary | null;
   last_actions?: AutoTradeAction[];
   last_price_sources?: Record<string, number>;
@@ -619,6 +666,14 @@ export type OrderRow = {
 
 export type AutoTradeSummary = {
   state: AutoTradeState;
+  total_candidates?: number;
+  actionable_count?: number;
+  preclose_scored_count?: number;
+  preclose_ready_count?: number;
+  preclose_ready_pullback_count?: number;
+  preclose_ready_actionable_count?: number;
+  position_count?: number;
+  pending_orders_count?: number;
   candidates: AutoTradeCandidate[];
   candidate_pool?: AutoTradeCandidate[];
   candidate_blocker_summary?: AutoTradeCandidateBlockerSummary;

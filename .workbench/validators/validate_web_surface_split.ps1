@@ -20,6 +20,9 @@ function Invoke-Validator([string]$RelativePath) {
     }
     try {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $path | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Add-Failure "validator failed with exit code ${LASTEXITCODE}: $RelativePath"
+        }
     } catch {
         Add-Failure "validator failed: $RelativePath"
     }

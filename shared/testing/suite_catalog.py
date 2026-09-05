@@ -137,7 +137,6 @@ _PRIMARY_SUITE_STEMS = {
         "test_anomaly_budget_ui_contract",
         "test_chart_annotations_contract",
         "test_industry_return_spacing_contract",
-        "test_local_anomaly_contract",
         "test_longterm_anomaly_mobile_css_contract",
         "test_operator_ui_copy_contract",
         "test_mobile_touch_css_contract",

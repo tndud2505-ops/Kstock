@@ -1,13 +1,11 @@
 # kiwom-local-web validators
 
-- `validate_local_web_service.ps1`: checks the local operator route split and
-  required page locations.
-- active public-safe local pages include `ScanPage.tsx`, `AnomalyPage.tsx`,
-  `SimulationPage.tsx`, `RsLeaderboardPage.tsx`, `LongTermPage.tsx`, and
-  `StockDetailPage.tsx`.
-- Reuse the same shell language as the public product when that can be done
-  with local shared presentation primitives only, without claiming the same
-  component tree or content parity.
-- Use this for `KIWOMWEB`-only checks.
-- Use `.workbench\validators\validate_web_surface_split.ps1` when `ui-shared` or
-  both local/public surfaces changed.
+`validate_local_web_service.ps1` checks that:
+
+- `/autotrade` is the only active local route;
+- short-term and long-term engine console files exist;
+- the removed local public-safe route tree stays absent;
+- the local app manifest starts at `/autotrade` and describes only the engine console;
+- stale navigation to removed local routes does not return.
+
+The validator is source-only and does not call a broker or operate an engine.

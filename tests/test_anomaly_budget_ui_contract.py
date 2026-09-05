@@ -256,16 +256,6 @@ def test_static_only_simulation_uses_the_deployed_anomaly_profile_instead_of_fai
     assert "&& !parameterDefaultsQuery.isPending" in simulation
 
 
-def test_local_scanner_preserves_the_backend_anomaly_penalty() -> None:
-    scan_type = _read("KIWOMWEB/src/types/scan.ts")
-    scan_page = _read("KIWOMWEB/src/pages/public-safe/ScanPage.tsx")
-
-    assert "anomaly_risk_penalty?: number | null" in scan_type
-    assert "baseScore - Math.max(0, row.anomaly_risk_penalty ?? 0)" in scan_page
-    assert "공매도·대차 감점" in scan_page
-    assert "/100" not in scan_page
-
-
 def test_operator_surface_keeps_anomaly_risk_and_daily_cash_budget_separate() -> None:
     types = _read("KIWOMWEB/src/types/autotrade.ts")
     api = _read("KIWOMWEB/src/api/autotradeApi.ts")

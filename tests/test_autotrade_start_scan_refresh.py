@@ -2641,7 +2641,18 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
     def test_set_new_buys_paused_persists_operator_brake_state(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
-        service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "RUNNING",
+                "mode": "real",
+                "live_watch_set": {
+                    "feed_status": "LIVE",
+                    "feed_reason": "quotes_ready",
+                    "count": 12,
+                    "live_count": 9,
+                },
+            }
+        )
         service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
         service.get_autotrade_state = lambda: service.state_store.load()
 
@@ -2668,8 +2679,33 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "test",
         )
         self.assertIsNotNone(enabled_control["new_buys_paused_updated_at"])
+        self.assertEqual(enabled_control["context_feed_status"], "LIVE")
+        self.assertEqual(enabled_control["context_feed_reason"], "quotes_ready")
+        self.assertEqual(enabled_control["context_watch_count"], 12)
+        self.assertEqual(enabled_control["context_live_count"], 9)
         self.assertFalse(disabled["new_buys_paused"])
         self.assertEqual(disabled["new_buys_paused_reason"], "risk_exit_done")
+
+        service.state_store.save(
+            {
+                **service.state_store.load(),
+                "live_watch_set": {
+                    "feed_status": "IDLE",
+                    "feed_reason": "watch_empty",
+                    "count": 0,
+                    "live_count": 0,
+                },
+                "last_cycle_summary": {
+                    "context_watch_count": 12,
+                    "context_live_count": 9,
+                },
+            }
+        )
+        empty_control = web_shell_service.WebShellService.get_autotrade_control_state(
+            service
+        )
+        self.assertEqual(empty_control["context_watch_count"], 0)
+        self.assertEqual(empty_control["context_live_count"], 0)
 
     def test_stopped_state_without_stop_timestamp_does_not_cancel_active_cycle(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

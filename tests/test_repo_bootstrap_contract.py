@@ -101,6 +101,10 @@ class RepoBootstrapContractTest(unittest.TestCase):
         self.assertIn("Import-KeyValueEnvFile", trading_launcher)
         self.assertIn("Import-KeyValueEnvFile", operator_launcher)
         self.assertIn("Import-KeyValueEnvFile", public_api_launcher)
+        self.assertIn('[string]$AppUrl = "http://127.0.0.1:8000/autotrade"', operator_launcher)
+        self.assertIn('"dist\\index.html"', operator_launcher)
+        self.assertIn("npm.cmd", operator_launcher)
+        self.assertIn("run build", operator_launcher)
 
     def test_docker_autotrade_rehearsal_mounts_omitted_tests_read_only(self) -> None:
         dockerignore = self._read(ROOT / ".dockerignore")

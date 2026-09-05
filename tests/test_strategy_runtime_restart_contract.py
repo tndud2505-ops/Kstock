@@ -207,6 +207,10 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
         self.assertLess(content.index("start_kiwoom_session_gateway.ps1"), content.index("ensure_api_server.ps1"))
         self.assertIn("-GatewayUrl $GatewayUrl", content)
         self.assertIn("-RequireExternalGateway", content)
+        self.assertIn('[string]$AppUrl = "http://127.0.0.1:8000/autotrade"', content)
+        self.assertIn('"dist\\index.html"', content)
+        self.assertIn("npm.cmd", content)
+        self.assertIn("run build", content)
 
     def test_ensure_api_server_starts_api_with_external_gateway_environment(self) -> None:
         script = ROOT / "scripts" / "ensure_api_server.ps1"

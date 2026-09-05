@@ -66,21 +66,24 @@ Canonical route rules:
 ## Shared UI Boundary
 
 `ui-shared/` contains read-only components and public API factories used by
-both `public-web` and the public-safe local `KIWOMWEB`
-scanner/anomaly/simulation/long-term screens. Shared components must not import
-operator API clients, account types, autotrade controls, broker state, Gateway
-controls, or AI Lab clients.
+`public-web`. The local `/autotrade` console may reuse generic presentation
+primitives, but that reuse does not create a local public route. Shared
+components must not import operator API clients, account types, autotrade
+controls, broker state, Gateway controls, or AI Lab clients.
 
 Keep app responsibility separate:
 
-- `public-web`: scanner, RS, simulation, long-term, anomaly, methodology, stock detail.
-- `KIWOMWEB`: scanner, anomaly, simulation, long-term, stock detail, local-only autotrade.
-- `ui-shared`: reusable read-only UI/read-model/API factory code only.
+- `public-web`: scanner, RS, simulation, long-term research, anomaly,
+  methodology, and stock detail.
+- `KIWOMWEB`: `/autotrade` only, including the short-term engine console and
+  its embedded long-term execution lane.
+- `ui-shared`: reusable read-only UI/read-model/API factory code plus generic
+  presentation primitives; it owns no route.
 
 Shared scanner/recommendation display, short-term simulation replay,
 long-term industry exploration, and the public-safe stock chart should live in
-`ui-shared`. App pages should pass policy through props, such as local stock
-detail showing 120 days while public stock detail may offer 240 days.
+`ui-shared` and be routed by `public-web`. `KIWOMWEB` may reuse table or section
+rendering inside `/autotrade`, but it must not recreate these public pages.
 
 The current long-term shared UI truth is:
 
@@ -246,9 +249,9 @@ the public long-term product.
   scanner cannot call account, submit, or cancel methods through this boundary.
   They are not the scheduled default.
 - Public stock detail does not render the news/disclosure evidence panel. The
-  shared workspace defaults event evidence off, while the local operator page
-  opts in explicitly. The underlying read-model contract remains intact for
-  operator use, and static validation rejects generic placeholder copy.
+  shared workspace defaults event evidence off, while the underlying read-model
+  contract remains available for future public research work. `KIWOMWEB` has no
+  local stock-detail route. Static validation rejects generic placeholder copy.
 - `scripts/ensure_public_api_server.ps1` and
   `scripts/run_public_api_server.ps1` force `KIWOM_RESEARCH_ONLY_API=1`. The
   public API therefore cannot use the direct broker fallback or operator web

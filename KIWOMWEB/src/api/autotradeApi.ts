@@ -21,8 +21,8 @@ export function fetchAutoTradeSummary(limit = 8) {
   return apiRequest<AutoTradeSummary>(`/api/autotrade/summary?limit=${safeLimit}`);
 }
 
-export function fetchAutoTradeStatus() {
-  return apiRequest<AutoTradeState>("/api/autotrade/status");
+export function fetchAutoTradeControlState() {
+  return apiRequest<AutoTradeState>("/api/autotrade/control-state");
 }
 
 export function startAutoTrade(mode: "real", options?: { confirmLive?: boolean }) {

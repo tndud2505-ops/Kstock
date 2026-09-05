@@ -10,7 +10,7 @@ Use this README when you want a new Windows PC to become usable quickly after
 ## What You Get After Clone
 
 - Python backend and trading/runtime scripts
-- `KIWOMWEB` local operator/public-safe web app
+- `KIWOMWEB` local autotrade engine console
 - `public-web` read-only public site
 - `docs/`, `wiki/`, `00_Hubs/`, and daily history
 - `.workbench` validators, reviews, and site workbench support
@@ -93,7 +93,7 @@ Root launchers:
 - `start_trading_server.bat`
   - opens the Trading Center on `/autotrade`
 - `start_kiwoom_web_app.bat`
-  - opens the local operator/public-safe web shell on `127.0.0.1:8000`
+  - opens the local trading-engine console at `127.0.0.1:8000/autotrade`
 - `start_public_api_server.bat`
   - starts the read-only public API app
 - `start_public_web_app.bat`

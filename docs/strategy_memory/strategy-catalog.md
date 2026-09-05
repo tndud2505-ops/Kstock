@@ -264,11 +264,11 @@ need post-market review evidence.
   - The operator UI now exposes a dedicated long-term engine lane through:
     - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
     - `KIWOMWEB/src/pages/operator/LongTermEnginePanel.tsx`
-  - The read-only research routes remain route-split:
+  - The read-only research routes remain public-only:
     - `/longterm`
     - `/longterm/:industry`
-  - The active public-safe long-term page lives at:
-    - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
+  - The active public long-term page lives at:
+    - `public-web/src/pages/public/LongTermPage.tsx`
     - `ui-shared/components/LongTermStockWorkspace.tsx`
   - The long-term board now uses the shared tradable core for active
     calculation and retains the 2,000-symbol manual universe only as metadata

@@ -14118,17 +14118,53 @@ class WebShellService:
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
         paused, pause_reason = self._new_buys_paused_context(state)
         stall = _autotrade_cycle_stall_context(state)
+        live_watch_set = (
+            state.get("live_watch_set")
+            if isinstance(state.get("live_watch_set"), dict)
+            else {}
+        )
+        last_cycle_summary = (
+            state.get("last_cycle_summary")
+            if isinstance(state.get("last_cycle_summary"), dict)
+            else {}
+        )
         return {
             "generated_at": _now_iso(),
             "engine_state": engine_state,
             "is_engine_active": self._is_engine_active_state(engine_state),
             "mode": self._normalize_autotrade_mode(state.get("mode", "paper")),
+            "last_updated_at": state.get("last_updated_at"),
+            "cycle_count": _safe_int(state.get("cycle_count"), 0),
             "context_brake_enabled": self._context_brake_enabled_from_state(state),
-            "context_feed_status": state.get("context_feed_status"),
+            "live_watch_set": live_watch_set,
+            "context_feed_status": (
+                live_watch_set.get("feed_status")
+                or last_cycle_summary.get("context_feed_status")
+                or "OFF"
+            ),
+            "context_feed_reason": (
+                live_watch_set.get("feed_reason")
+                or last_cycle_summary.get("context_feed_reason")
+            ),
+            "context_watch_count": _safe_int(
+                live_watch_set.get("count")
+                if "count" in live_watch_set
+                else last_cycle_summary.get("context_watch_count", 0),
+                0,
+            ),
+            "context_live_count": _safe_int(
+                live_watch_set.get("live_count")
+                if "live_count" in live_watch_set
+                else last_cycle_summary.get("context_live_count", 0),
+                0,
+            ),
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_at": state.get("last_cycle_at"),
+            "last_cycle_error": state.get("last_cycle_error"),
             "cycle_stalled": bool(stall.get("stalled")),
             "cycle_stalled_reason": stall.get("reason"),
+            "cycle_stalled_for_seconds": stall.get("stalled_for_seconds"),
+            "cycle_stall_threshold_seconds": stall.get("threshold_seconds"),
             "new_buys_paused": paused,
             "sell_only": paused,
             "new_buys_paused_reason": pause_reason or None,
