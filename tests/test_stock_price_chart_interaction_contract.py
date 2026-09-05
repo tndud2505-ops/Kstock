@@ -84,6 +84,8 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         self.assertIn("availableLegendItems.map", source)
         self.assertNotIn('<i className="legend-swatch is-candle" /> 캔들', source)
         self.assertNotIn("\n              전체\n", source)
+        self.assertNotIn("toggleCandleOnly", source)
+        self.assertNotIn('className="chart-reset-button" onClick', source)
 
 
 if __name__ == "__main__":

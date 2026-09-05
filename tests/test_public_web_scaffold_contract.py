@@ -186,8 +186,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, page_meta)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn('robots="index,follow"', stock_detail_page)
-        self.assertIn('robots="noindex,nofollow"', stock_detail_page)
+        self.assertIn('detailQuery.isError ? "noindex,nofollow" : "noindex,follow"', stock_detail_page)
         self.assertIn("canonicalPath={`/stocks/${code}`}", stock_detail_page)
 
         static_404 = (PUBLIC_WEB / "public" / "404.html").read_text(encoding="utf-8")
