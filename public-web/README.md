@@ -10,6 +10,23 @@ research surface.
 - no account, order, gateway, or autotrade controls
 - expects a separate hosted public API
 
+## Current stock-detail UX contract
+
+- `/stocks/:code` opens the full daily chart directly; there is no intermediate
+  public detail page and no `?view=chart` requirement.
+- Returning from the chart restores the originating stock-search location when
+  available.
+- Desktop chart controls stay in one compact row. Do not restore a standalone
+  candle-only toggle or chart-wide reset control.
+- Keep drawing undo/clear as drawing tools, not as chart-mode controls.
+- Use only the approved Kakao AdFit 300x250 detail unit
+  `DAN-GTqJvgn78A4iTE9E` in the information rail. Do not request a hidden
+  160x600 unit behind the chart, and remove the slot on no-fill.
+- Do not restore repeated browser-setting, order, score/recommendation,
+  return-methodology, raw ISO timestamp, or daily-session helper sentences.
+- These display rules do not change the objective short-sale v3 calculation or
+  grant broker, order, autotrade, or execution authority.
+
 ## Canonical pre-deploy site harness
 
 In this workspace, the user term `사이트` means the current undeployed KSTOCK

@@ -27,11 +27,21 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Simulation: short-term replay and weight/range validation at `/simulation`.
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Short-selling/anomaly: REST-backed lending and short-sale summary at `/anomaly`.
-- Stock detail: chart snapshot, score breakdown, same-group comparison.
-- Stock detail may open the same route with `?view=chart` as a full-screen
-  chart workspace. This mode reuses the existing detail and daily-chart
-  payloads, keeps the standard detail as the default, and must not imply
-  realtime, intraday-bar, order, broker, or execution capability.
+- Stock detail: `/stocks/:code` directly renders the full daily-chart workspace
+  with score breakdowns and objective observations. There is no intermediate
+  public detail screen and `?view=chart` is not required. Returning from the
+  workspace restores the originating stock-search location when available.
+- The full-chart controls stay in one compact horizontal row on desktop. Do not
+  restore a standalone candle-only (`봉만`/`캔들`) toggle or chart-wide `전체`
+  reset control; drawing undo and drawing-clear remain separate tools.
+- The workspace reuses the existing detail and daily-chart payloads and must not
+  imply realtime, intraday-bar, order, broker, or execution capability.
+- The approved detail advertisement is the Kakao AdFit 300x250 unit
+  `DAN-GTqJvgn78A4iTE9E` in the information rail. Do not request a hidden
+  160x600 unit behind the chart; remove the slot when AdFit reports no fill.
+- Keep the chart copy concise. Do not restore repeated browser-setting, order,
+  score/recommendation, return-methodology, raw ISO timestamp, or daily-session
+  helper sentences when the adjacent labels already convey the information.
 - The full-chart `gap20` and `gap60` values are signed percentages calculated
   as `(current price / moving average - 1) * 100`. Render them as
   `20일선 대비 +2.67%` and `60일선 대비 -1.25%`; never omit the sign meaning
