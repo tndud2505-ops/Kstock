@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -918,6 +920,94 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             "--force-recreate --no-deps --wait morning-pipeline public-research-scheduler",
             shell,
         )
+
+    def test_real_harness_keeps_one_runtime_lock_through_stubbed_morning_run(self) -> None:
+        bash = (
+            str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "Sysnative" / "bash.exe")
+            if os.name == "nt"
+            else shutil.which("bash")
+        )
+        if not bash:
+            self.skipTest("bash is unavailable")
+
+        def bash_path(path: Path) -> str:
+            resolved = path.resolve()
+            if os.name != "nt":
+                return resolved.as_posix()
+            drive = resolved.drive.rstrip(":").lower()
+            return f"/mnt/{drive}{resolved.as_posix()[2:]}"
+
+        def write_stub(path: Path, body: str) -> None:
+            path.write_bytes(("#!/usr/bin/env bash\nset -euo pipefail\n" + body).encode("utf-8"))
+            path.chmod(0o755)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            project_root = Path(temporary) / "project"
+            scripts_dir = project_root / "scripts"
+            bin_dir = project_root / "bin"
+            scripts_dir.mkdir(parents=True)
+            bin_dir.mkdir()
+            shutil.copy2(
+                Path(__file__).resolve().parents[1]
+                / "scripts"
+                / "run_real_kstock_harness.sh",
+                scripts_dir / "run_real_kstock_harness.sh",
+            )
+            rest_env = project_root / "kiwoom.rest.env"
+            rest_env.write_text(
+                "KIWOOM_REST_APP_KEY=test-key\nKIWOOM_REST_APP_SECRET=test-secret\n",
+                encoding="utf-8",
+            )
+            (project_root / "public_pipeline.env").write_text(
+                "KIWOM_REST_EXPECTED_OUTBOUND_IP=127.0.0.1\n",
+                encoding="utf-8",
+            )
+            write_stub(bin_dir / "python3", "exit 0\n")
+            write_stub(
+                bin_dir / "docker",
+                'exec 9>"$KSTOCK_TEST_LOCK_PATH"\n'
+                'if flock -n 9; then echo "runtime lock was released early" >&2; exit 42; fi\n'
+                'if [[ "$*" == "compose ps -q public-api" ]]; then echo public-api-id; fi\n'
+                'printf "%s\\n" "$*" >> "$KSTOCK_TEST_DOCKER_LOG"\n',
+            )
+            lock_path = project_root / "tmp" / "aws_runtime_recreation.lock"
+            docker_log = project_root / "docker.calls.log"
+            harness_log = project_root / "harness.log"
+            shell_env = {
+                "PATH": (
+                    f"{bash_path(bin_dir)}:/usr/local/sbin:/usr/local/bin:"
+                    "/usr/sbin:/usr/bin:/sbin:/bin"
+                ),
+                "KSTOCK_HARNESS_LOG_PATH": bash_path(harness_log),
+                "KSTOCK_KIWOOM_REST_ENV_FILE": bash_path(rest_env),
+                "KSTOCK_RUNTIME_ENV_FILE": bash_path(project_root / "runtime.env"),
+                "KSTOCK_TEST_DOCKER_LOG": bash_path(docker_log),
+                "KSTOCK_TEST_LOCK_PATH": bash_path(lock_path),
+            }
+            exports = "; ".join(
+                f"export {key}={shlex.quote(value)}" for key, value in shell_env.items()
+            )
+            command = (
+                f"{exports}; exec /bin/bash "
+                f"{shlex.quote(bash_path(scripts_dir / 'run_real_kstock_harness.sh'))} morning"
+            )
+
+            completed = subprocess.run(
+                [bash, "-c", command],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            calls = docker_log.read_text(encoding="utf-8").splitlines()
+            self.assertIn("compose up -d --wait public-api", calls)
+            self.assertTrue(
+                any("scripts/run_linux_morning_pipeline.py" in call for call in calls),
+                calls,
+            )
 
     def test_public_release_compose_is_cache_only_and_standalone(self) -> None:
         root = Path(__file__).resolve().parents[1]
