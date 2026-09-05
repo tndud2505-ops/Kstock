@@ -3764,9 +3764,13 @@ class WebShellService:
             await asyncio.sleep(delay)
 
     def _save_state_patch(self, **updates: Any) -> dict[str, Any]:
-        state = self.state_store.load()
-        state.update(updates)
-        self.state_store.save(state)
+        update = getattr(self.state_store, "update", None)
+        if callable(update):
+            state = update(updates)
+        else:
+            state = self.state_store.load()
+            state.update(updates)
+            self.state_store.save(state)
         self._invalidate_autotrade_summary_cache()
         return state
 
