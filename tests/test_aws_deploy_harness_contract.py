@@ -24,6 +24,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_public_api_recreation_rebinds_shared_network_namespace_services(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("verify_shared_public_network_namespace()", content)
+        self.assertIn("{{.HostConfig.NetworkMode}}", content)
+        self.assertIn('"container:$public_container"', content)
+        self.assertGreaterEqual(
+            content.count(
+                "--force-recreate --wait morning-pipeline public-research-scheduler"
+            ),
+            2,
+        )
+
     def test_guarded_deploy_cycle_skips_candidate_work_until_buy_release(self) -> None:
         content = (ROOT / "platform" / "api" / "web_shell_service.py").read_text(
             encoding="utf-8"
@@ -1947,6 +1962,9 @@ exit 137
         fences = content.index(
             "set_current_new_buys_pause true aws_deploy_prebuild"
         )
+        scheduler_stop = content.index(
+            "stop_private_scheduler_for_handoff", fences
+        )
         quiesce = content.index("quiesce_private_runtime_for_handoff", fences)
         pre_receipt = content.index("capture_private_handoff_receipt pre", quiesce)
         recreate = content.index(
@@ -1959,7 +1977,8 @@ exit 137
             compare_receipts,
         )
 
-        self.assertLess(fences, quiesce)
+        self.assertLess(fences, scheduler_stop)
+        self.assertLess(scheduler_stop, quiesce)
         self.assertLess(quiesce, pre_receipt)
         self.assertLess(pre_receipt, recreate)
         self.assertLess(recreate, post_receipt)
@@ -1974,6 +1993,22 @@ exit 137
         self.assertIn('state.get("cycle_stalled") is not True', quiesce_body)
         self.assertIn("last_cycle_at > baseline_last_cycle_at", quiesce_body)
         self.assertIn("terminal cycle receipt", quiesce_body)
+
+        scheduler_stop_body = content.split(
+            "stop_private_scheduler_for_handoff() {", 1
+        )[1].split("\n}\n\nrecover_stopped_trading_api_for_private_handoff()", 1)[0]
+        self.assertIn('docker stop --time 30 "$scheduler_container_id"', scheduler_stop_body)
+        self.assertIn('[[ "$status" == "exited" ]]', scheduler_stop_body)
+
+        rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+        self.assertIn('[[ ! -f "$handoff_pre_receipt_path" ]]', rollback_body)
+        self.assertIn(
+            "private_handoff_pre_receipt=reconstructed_for_rollback",
+            rollback_body,
+        )
+        self.assertIn('[[ "$rollback_reconcile_ok" -ne 1 ]]', rollback_body)
 
     def test_stage_only_uses_exact_private_handoff_before_service_continuation(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

@@ -32,7 +32,7 @@ REQUIRED_PROVENANCE_FLAGS = (
     "lookahead_free",
 )
 
-_ANOMALY_PARAMETER_FIELDS = {
+_LEGACY_ANOMALY_PARAMETER_FIELDS = {
     "short_window_weights",
     "composite_weights",
     "short_ratio_risk_start_pct",
@@ -41,6 +41,13 @@ _ANOMALY_PARAMETER_FIELDS = {
     "loan_change_risk_full_pct",
     "loan_requires_short_confirmation",
     "net_short_balance_enabled",
+}
+_ANOMALY_PARAMETER_FIELDS = _LEGACY_ANOMALY_PARAMETER_FIELDS | {
+    "short_evidence_weights",
+    "short_value_ratio_risk_start_pct",
+    "short_value_ratio_risk_full_pct",
+    "short_value_multiple_risk_start",
+    "short_value_multiple_risk_full",
 }
 _ANOMALY_WINDOW_ALIASES = (
     ("short_today", "today"),
@@ -149,7 +156,10 @@ def normalize_complete_anomaly_subprofile(
     parameters = profile.get("anomaly_parameters")
     if not isinstance(parameters, dict) or profile.get("max_penalty") is None:
         raise ValueError("anomaly profile is missing.")
-    if set(parameters) != _ANOMALY_PARAMETER_FIELDS:
+    if frozenset(parameters) not in {
+        frozenset(_LEGACY_ANOMALY_PARAMETER_FIELDS),
+        frozenset(_ANOMALY_PARAMETER_FIELDS),
+    }:
         raise ValueError("anomaly parameter fields are incomplete or unknown.")
     windows = parameters.get("short_window_weights")
     if not isinstance(windows, dict) or len(windows) != 3:

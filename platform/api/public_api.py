@@ -43,8 +43,8 @@ _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
-_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 5
-_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5}
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 6
+_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5, 6}
 _PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
 _SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
@@ -259,14 +259,17 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
             expected_universe_count=len(expected_codes),
         )
         snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
-        if snapshot.get("calculation_version") == "kiwoom-rest-anomaly-v2":
+        if snapshot.get("calculation_version") in {
+            "kiwoom-rest-anomaly-v2",
+            "kiwoom-rest-anomaly-v3",
+        }:
             risk_codes = {
                 str(row.get("code") or "").strip()
                 for row in payload.get("risk_pressure") or []
                 if isinstance(row, dict)
             }
             if risk_codes != expected_codes:
-                raise ValueError("anomaly v2 risk universe does not match the public common universe")
+                raise ValueError("anomaly risk universe does not match the public common universe")
     except (ImportError, RuntimeError, ValueError) as exc:
         raise ApiError(503, "invalid_anomaly_snapshot", str(exc)) from exc
     snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
@@ -321,7 +324,7 @@ def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
             "history_by_code": {},
             "mode": "unavailable_not_scored",
             "row_count": 0,
-            "scoring_version": "short-loan-composite-risk-v2",
+            "scoring_version": "short-value-loan-composite-risk-v3",
             "snapshot_id": "",
             "universe_fingerprint": "",
             "artifact_fingerprint": "",
@@ -492,9 +495,18 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "short_trade_ratio",
     "short_trade_ratio_5d",
     "short_trade_ratio_20d",
+    "short_trade_qty",
+    "short_trade_qty_5d",
+    "short_trade_qty_20d",
+    "short_trade_value_krw",
+    "short_trade_value_ratio",
+    "short_trade_value_40d_avg_krw",
+    "short_trade_value_40d_multiple",
+    "short_avg_price_krw",
     "net_short_balance_ratio",
     "net_short_balance_change_5d_pct",
     "net_short_as_of_date",
+    "loan_balance",
     "loan_change_5d_pct",
     "short_component_status",
     "net_short_component_status",
@@ -816,9 +828,18 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "short_trade_ratio": item.get("short_trade_ratio"),
         "short_trade_ratio_5d": item.get("short_trade_ratio_5d"),
         "short_trade_ratio_20d": item.get("short_trade_ratio_20d"),
+        "short_trade_qty": item.get("short_trade_qty"),
+        "short_trade_qty_5d": item.get("short_trade_qty_5d"),
+        "short_trade_qty_20d": item.get("short_trade_qty_20d"),
+        "short_trade_value_krw": item.get("short_trade_value_krw"),
+        "short_trade_value_ratio": item.get("short_trade_value_ratio"),
+        "short_trade_value_40d_avg_krw": item.get("short_trade_value_40d_avg_krw"),
+        "short_trade_value_40d_multiple": item.get("short_trade_value_40d_multiple"),
+        "short_avg_price_krw": item.get("short_avg_price_krw"),
         "net_short_balance_ratio": item.get("net_short_balance_ratio"),
         "net_short_balance_change_5d_pct": item.get("net_short_balance_change_5d_pct"),
         "net_short_as_of_date": item.get("net_short_as_of_date"),
+        "loan_balance": item.get("loan_balance"),
         "loan_change_5d_pct": item.get("loan_change_5d_pct"),
         "short_component_status": item.get("short_component_status"),
         "net_short_component_status": item.get("net_short_component_status"),
@@ -1245,6 +1266,8 @@ def _public_anomaly_score_parameters(
     short_today_weight: float | None = None,
     short_5d_weight: float | None = None,
     short_flow_weight: float | None = None,
+    short_value_ratio_weight: float | None = None,
+    short_value_spike_weight: float | None = None,
     risk_range_scale: float | None = None,
 ) -> dict[str, Any]:
     """Expose only the reviewed simulation grid; this never changes runtime orders."""
@@ -1253,6 +1276,7 @@ def _public_anomaly_score_parameters(
     profile = normalize_anomaly_score_parameters(None)
     windows = dict(profile["short_window_weights"])
     composite = dict(profile["composite_weights"])
+    evidence = dict(profile["short_evidence_weights"])
 
     if short_today_weight is not None:
         if not math.isfinite(short_today_weight) or not 0.0 <= short_today_weight <= 100.0:
@@ -1276,6 +1300,23 @@ def _public_anomaly_score_parameters(
         composite["short_flow"] = short_flow_weight
         composite["loan_balance"] = 100.0 - short_flow_weight
 
+    for parameter_name, weight, evidence_key in (
+        ("anomaly_short_value_ratio_weight", short_value_ratio_weight, "trade_value_ratio"),
+        ("anomaly_short_value_spike_weight", short_value_spike_weight, "trade_value_spike"),
+    ):
+        if weight is None:
+            continue
+        if not math.isfinite(weight) or not 0.0 <= weight <= 100.0:
+            raise ApiError(422, "invalid_anomaly_parameter", f"{parameter_name} must be between 0 and 100")
+        evidence[evidence_key] = weight
+    evidence["volume_ratio_flow"] = 100.0 - evidence["trade_value_ratio"] - evidence["trade_value_spike"]
+    if evidence["volume_ratio_flow"] < 0.0:
+        raise ApiError(
+            422,
+            "invalid_anomaly_parameter",
+            "anomaly short evidence weights must sum to at most 100",
+        )
+
     scale = 1.0 if risk_range_scale is None else risk_range_scale
     if scale not in {0.8, 1.0, 1.2}:
         raise ApiError(422, "invalid_anomaly_parameter", "anomaly_risk_range_scale is unsupported")
@@ -1283,8 +1324,13 @@ def _public_anomaly_score_parameters(
         {
             "short_window_weights": windows,
             "composite_weights": composite,
+            "short_evidence_weights": evidence,
             "short_ratio_risk_start_pct": 10.0,
             "short_ratio_risk_full_pct": 10.0 + (40.0 - 10.0) * scale,
+            "short_value_ratio_risk_start_pct": 10.0,
+            "short_value_ratio_risk_full_pct": 10.0 + (40.0 - 10.0) * scale,
+            "short_value_multiple_risk_start": 2.0,
+            "short_value_multiple_risk_full": 2.0 + (6.0 - 2.0) * scale,
             "loan_change_risk_start_pct": 10.0,
             "loan_change_risk_full_pct": 10.0 + (50.0 - 10.0) * scale,
         }
@@ -1477,6 +1523,8 @@ def _serialize_public_shortterm_simulation_base(
                 "short_trade_ratio",
                 "short_trade_ratio_5d",
                 "short_trade_ratio_20d",
+                "short_trade_value_ratio",
+                "short_trade_value_40d_multiple",
                 "net_short_balance_ratio",
                 "net_short_balance_change_5d_pct",
                 "loan_change_5d_pct",
@@ -1596,6 +1644,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window="1y",
             anomaly_history_by_code=anomaly_source["history_by_code"],
+            anomaly_scoring_version=str(anomaly_source.get("scoring_version") or ""),
         )
         _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
@@ -1828,6 +1877,7 @@ def _public_shortterm_simulation_payload(
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window=window,
             anomaly_history_by_code=anomaly_source["history_by_code"],
+            anomaly_scoring_version=str(anomaly_source.get("scoring_version") or ""),
         )
         _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
@@ -2314,6 +2364,8 @@ def _cors_origins_from_env() -> list[str]:
 
 @asynccontextmanager
 async def _public_api_lifespan(_: FastAPI):
+    if os.environ.get("KIWOM_RESEARCH_ONLY_API") != "1":
+        raise RuntimeError("Public API startup requires KIWOM_RESEARCH_ONLY_API=1.")
     _load_operator_api()
     yield
 
@@ -2499,6 +2551,8 @@ def shortterm_simulation_summary(
     anomaly_short_today_weight: Optional[float] = Query(None),
     anomaly_short_5d_weight: Optional[float] = Query(None),
     anomaly_short_flow_weight: Optional[float] = Query(None),
+    anomaly_short_value_ratio_weight: Optional[float] = Query(None),
+    anomaly_short_value_spike_weight: Optional[float] = Query(None),
     anomaly_risk_range_scale: Optional[float] = Query(None),
 ) -> Any:
     custom_anomaly_score_requested = any(
@@ -2507,6 +2561,8 @@ def shortterm_simulation_summary(
             anomaly_short_today_weight,
             anomaly_short_5d_weight,
             anomaly_short_flow_weight,
+            anomaly_short_value_ratio_weight,
+            anomaly_short_value_spike_weight,
             anomaly_risk_range_scale,
         )
     )
@@ -2558,6 +2614,8 @@ def shortterm_simulation_summary(
                     short_today_weight=anomaly_short_today_weight,
                     short_5d_weight=anomaly_short_5d_weight,
                     short_flow_weight=anomaly_short_flow_weight,
+                    short_value_ratio_weight=anomaly_short_value_ratio_weight,
+                    short_value_spike_weight=anomaly_short_value_spike_weight,
                     risk_range_scale=anomaly_risk_range_scale,
                 )
                 if custom_anomaly_score_requested

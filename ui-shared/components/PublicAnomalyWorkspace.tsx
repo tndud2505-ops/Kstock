@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   PublicAnomalyRiskRow,
   PublicAnomalySummary,
@@ -11,13 +11,14 @@ import {
   computePublicAnomalyPenaltyMetrics,
   normalizeAnomalyCompositeWeights,
   normalizeAnomalyPeriodWeights,
+  normalizeAnomalyShortEvidenceWeights,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
 } from "../utils/anomalySimulationSettings";
 import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "../utils/publicParameterSettings";
 
-const LABEL_NOT_COLLECTED = "미관측";
+const LABEL_NOT_OBSERVED = "미관측";
 const ANOMALY_PAGE_SIZE = 25;
 const ANOMALY_QUERY_KEYS = {
   search: "anomaly_q",
@@ -28,14 +29,17 @@ const ANOMALY_QUERY_KEYS = {
 
 type SortKey =
   | "name"
-  | "penalty"
+  | "riskScore"
   | "shortRatio"
   | "shortRatio5d"
   | "shortRatio20d"
+  | "shortValueRatio"
+  | "shortValueMultiple"
   | "loanChange";
 type SortDirection = "asc" | "desc";
 type RankedRiskRow = {
   row: PublicAnomalyRiskRow;
+  riskScore: number | null;
   penalty: number | null;
 };
 type AnomalyUniverseRow = {
@@ -47,12 +51,25 @@ type AnomalyUniverseRow = {
   short_trade_ratio?: number | null;
   short_trade_ratio_5d?: number | null;
   short_trade_ratio_20d?: number | null;
+  short_trade_qty?: number | null;
+  short_trade_qty_5d?: number | null;
+  short_trade_qty_20d?: number | null;
+  short_trade_value_krw?: number | null;
+  short_trade_value_ratio?: number | null;
+  short_trade_value_40d_avg_krw?: number | null;
+  short_trade_value_40d_multiple?: number | null;
+  short_avg_price_krw?: number | null;
   net_short_balance_ratio?: number | null;
   net_short_balance_change_5d_pct?: number | null;
   net_short_component_status?: string | null;
   short_component_status?: string | null;
   loan_component_status?: string | null;
   loan_change_5d_pct?: number | null;
+  loan_balance?: number | null;
+  short_overheat_component_status?: "observed" | "missing" | "not_collected" | null;
+  short_overheat_designated?: boolean | null;
+  short_overheat_restriction_start_date?: string | null;
+  short_overheat_restriction_end_date?: string | null;
   anomaly_risk_scoring_version?: string | null;
 };
 
@@ -71,14 +88,17 @@ function readAnomalySearchParam(key: string) {
 
 function readAnomalySort(): SortKey {
   const value = readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort);
+  if (value === "penalty") return "riskScore";
   return value === "name"
-    || value === "penalty"
+    || value === "riskScore"
     || value === "shortRatio"
     || value === "shortRatio5d"
     || value === "shortRatio20d"
+    || value === "shortValueRatio"
+    || value === "shortValueMultiple"
     || value === "loanChange"
     ? value
-    : "penalty";
+    : "riskScore";
 }
 
 function readAnomalySortDirection(): SortDirection {
@@ -91,7 +111,7 @@ function readAnomalyPageIndex() {
 }
 
 function formatOptional(value: number | null | undefined, formatter: (value: number) => string) {
-  return hasNumber(value) ? formatter(value) : LABEL_NOT_COLLECTED;
+  return hasNumber(value) ? formatter(value) : LABEL_NOT_OBSERVED;
 }
 
 function clamp(value: number, minimum = 0, maximum = 100) {
@@ -100,7 +120,7 @@ function clamp(value: number, minimum = 0, maximum = 100) {
 
 function riskMetrics(row: PublicAnomalyRiskRow, settings: PublicAnomalySimulationSettings) {
   const computed = computePublicAnomalyPenaltyMetrics(row, settings);
-  return { penalty: computed.penalty };
+  return { riskScore: computed.riskScore, penalty: computed.penalty };
 }
 
 function mergeRiskRows(
@@ -132,31 +152,40 @@ function mergeRiskRows(
     const loan = loanByCode.get(code);
     const shortTradeRatio = risk?.short_trade_ratio ?? short?.short_trade_ratio ?? signal?.short_trade_ratio ?? null;
     const loanChange5d = risk?.loan_change_5d_pct ?? loan?.loan_change_5d_pct ?? signal?.loan_change_5d_pct ?? null;
-    const shortObserved = risk?.short_component_status === "observed"
-      || signal?.short_component_status === "observed"
-      || hasNumber(shortTradeRatio);
-    const loanObserved = risk?.loan_component_status === "observed"
-      || signal?.loan_component_status === "observed"
-      || hasNumber(loanChange5d);
+    const explicitShortStatus = risk?.short_component_status ?? signal?.short_component_status;
+    const shortStatus = explicitShortStatus ?? (hasNumber(shortTradeRatio) ? "observed" : "missing");
+    const shortObserved = shortStatus === "observed";
+    const explicitLoanStatus = risk?.loan_component_status ?? signal?.loan_component_status;
+    const loanStatus = explicitLoanStatus ?? (hasNumber(loanChange5d) ? "observed" : "missing");
+    const loanObserved = loanStatus === "observed";
     return {
       code,
       name: risk?.name || short?.name || loan?.name || name,
       anomaly_risk_score: risk?.anomaly_risk_score ?? signal?.anomaly_risk_score ?? null,
       anomaly_risk_coverage_ratio: risk?.anomaly_risk_coverage_ratio ?? signal?.anomaly_risk_coverage_ratio ?? null,
       anomaly_risk_confidence: risk?.anomaly_risk_confidence ?? signal?.anomaly_risk_confidence ?? null,
-      short_component_status: shortObserved ? "observed" : "missing",
+      short_component_status: shortStatus,
       short_trade_ratio: shortTradeRatio,
       short_trade_ratio_5d: risk?.short_trade_ratio_5d ?? short?.short_trade_ratio_5d ?? signal?.short_trade_ratio_5d ?? null,
       short_trade_ratio_20d: risk?.short_trade_ratio_20d ?? short?.short_trade_ratio_20d ?? signal?.short_trade_ratio_20d ?? null,
-      short_trade_qty: risk?.short_trade_qty ?? short?.short_trade_qty ?? null,
-      short_trade_qty_5d: risk?.short_trade_qty_5d ?? short?.short_trade_qty_5d ?? null,
-      short_trade_qty_20d: risk?.short_trade_qty_20d ?? short?.short_trade_qty_20d ?? null,
+      short_trade_qty: risk?.short_trade_qty ?? short?.short_trade_qty ?? signal?.short_trade_qty ?? null,
+      short_trade_qty_5d: risk?.short_trade_qty_5d ?? short?.short_trade_qty_5d ?? signal?.short_trade_qty_5d ?? null,
+      short_trade_qty_20d: risk?.short_trade_qty_20d ?? short?.short_trade_qty_20d ?? signal?.short_trade_qty_20d ?? null,
+      short_trade_value_krw: risk?.short_trade_value_krw ?? short?.short_trade_value_krw ?? signal?.short_trade_value_krw ?? null,
+      short_trade_value_ratio: risk?.short_trade_value_ratio ?? short?.short_trade_value_ratio ?? signal?.short_trade_value_ratio ?? null,
+      short_trade_value_40d_avg_krw: risk?.short_trade_value_40d_avg_krw ?? short?.short_trade_value_40d_avg_krw ?? signal?.short_trade_value_40d_avg_krw ?? null,
+      short_trade_value_40d_multiple: risk?.short_trade_value_40d_multiple ?? short?.short_trade_value_40d_multiple ?? signal?.short_trade_value_40d_multiple ?? null,
+      short_avg_price_krw: risk?.short_avg_price_krw ?? short?.short_avg_price_krw ?? signal?.short_avg_price_krw ?? null,
       net_short_balance_ratio: risk?.net_short_balance_ratio ?? signal?.net_short_balance_ratio ?? null,
       net_short_balance_change_5d_pct: risk?.net_short_balance_change_5d_pct ?? signal?.net_short_balance_change_5d_pct ?? null,
       net_short_component_status: risk?.net_short_component_status ?? signal?.net_short_component_status ?? "not_collected",
-      loan_component_status: loanObserved ? "observed" : "not_collected",
-      loan_balance: risk?.loan_balance ?? loan?.loan_balance ?? null,
+      loan_component_status: loanStatus,
+      loan_balance: risk?.loan_balance ?? loan?.loan_balance ?? signal?.loan_balance ?? null,
       loan_change_5d_pct: loanChange5d,
+      short_overheat_component_status: risk?.short_overheat_component_status ?? signal?.short_overheat_component_status ?? "not_collected",
+      short_overheat_designated: risk?.short_overheat_designated ?? signal?.short_overheat_designated ?? null,
+      short_overheat_restriction_start_date: risk?.short_overheat_restriction_start_date ?? signal?.short_overheat_restriction_start_date ?? null,
+      short_overheat_restriction_end_date: risk?.short_overheat_restriction_end_date ?? signal?.short_overheat_restriction_end_date ?? null,
       risk_policy_version: risk?.risk_policy_version ?? signal?.anomaly_risk_scoring_version ?? "short-loan-composite-risk-v1",
       status: shortObserved
         ? (loanObserved ? "공매도·대차 집계" : "공매도 집계")
@@ -190,7 +219,12 @@ function formatSignedPercent(value: number) {
 }
 
 function penaltyLabel(penalty: number | null) {
-  return penalty === null ? "미적용" : `-${formatNumber(penalty, 1)}점`;
+  if (penalty === null) return "미적용";
+  return penalty > 0 ? `-${formatNumber(penalty, 1)}점` : "0.0점";
+}
+
+function riskScoreLabel(riskScore: number | null) {
+  return riskScore === null ? "미산출" : formatNumber(riskScore, 1);
 }
 
 function percentLabel(value: number | null | undefined, digits = 1) {
@@ -205,88 +239,80 @@ function loanBalanceLabel(value: number | null | undefined) {
   return hasNumber(value) ? `잔고 ${formatInteger(value)}주` : null;
 }
 
-function shortTodayDetail(row: PublicAnomalyRiskRow) {
-  const ratio = percentLabel(row.short_trade_ratio, 2);
-  const quantity = shortQuantityLabel(row.short_trade_qty);
-  return metricDetail([ratio, quantity].filter(Boolean).join(" / "), "당일 공매도 거래비중 / 공매도 수량");
+function tradeValueLabel(value: number | null | undefined) {
+  if (!hasNumber(value)) return null;
+  if (Math.abs(value) >= 100_000_000) return `${formatNumber(value / 100_000_000, 1)}억원`;
+  if (Math.abs(value) >= 10_000) return `${formatNumber(value / 10_000, 0)}만원`;
+  return `${formatInteger(value)}원`;
 }
 
-function shortWindowDetail(
-  ratio: number | null | undefined,
-  quantity: number | null | undefined,
-  sessions: 5 | 20,
+function tradeValueMultipleLabel(value: number | null | undefined) {
+  return hasNumber(value) && value >= 0 && value < 999_999
+    ? `${formatNumber(value, 2)}배`
+    : LABEL_NOT_OBSERVED;
+}
+
+function sensitivityLabel(value: PublicAnomalySimulationSettings["riskRangeScale"]) {
+  if (value === 0.8) return "빠르게";
+  if (value === 1.2) return "완만하게";
+  return "기본";
+}
+
+function aggregateAvailabilityLabel(
+  observedCount: number,
+  totalCount: number,
+  statuses: Array<string | null | undefined>,
 ) {
-  const ratioLabel = percentLabel(ratio, 2);
-  const quantityLabel = shortQuantityLabel(quantity) || "누적 수량 미집계";
-  const value = `${ratioLabel} / ${quantityLabel}`;
-  return metricDetail(
-    value,
-    `최근 ${sessions}거래일 평균 공매도 거래비중 / 일별 공매도 체결량 합계. 현재 순공매도 잔고가 아님`,
-  );
-}
-
-function loanChangeDetail(row: PublicAnomalyRiskRow) {
-  const change = formatOptional(row.loan_change_5d_pct, formatSignedPercent);
-  const balance = loanBalanceLabel(row.loan_balance);
-  return (
-    <>
-      {metricDetail(change, "대차잔고의 최근 5관측일 증가율")}
-      {balance ? metricDetail(balance, "빌려간 주식 잔고. 실제 공매도 예정 물량이나 순공매도잔고가 아님") : null}
-    </>
-  );
+  if (totalCount > 0 && observedCount === totalCount) return "제공";
+  if (observedCount > 0) return `${formatInteger(observedCount)}/${formatInteger(totalCount)} 제공`;
+  if (totalCount > 0 && statuses.every((status) => status === "not_collected")) return "미수집";
+  return LABEL_NOT_OBSERVED;
 }
 
 type AnomalyObservationItem = {
   label: string;
   value: string;
-  detail: ReactElement;
 };
-
-function metricDetail(value: string, explanation: string) {
-  return <p><strong>{value}</strong>{`: ${explanation}`}</p>;
-}
-
-function AnomalyMetricHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
-  return <PublicInfoHint label={label} detail={detail}>{children}</PublicInfoHint>;
-}
 
 function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
   return [
     hasNumber(row.short_trade_ratio) ? {
-      label: "당일 공매도",
+      label: "당일 거래량 비중",
       value: `${formatNumber(row.short_trade_ratio, 2)}%`,
-      detail: metricDetail(`${formatNumber(row.short_trade_ratio, 2)}%`, "당일 공매도 거래비중"),
     } : null,
     hasNumber(row.short_trade_ratio_5d) ? {
-      label: "5일 공매도",
+      label: "5일 평균 거래량 비중",
       value: [
         `${formatNumber(row.short_trade_ratio_5d, 2)}%`,
         shortQuantityLabel(row.short_trade_qty_5d) || "누적 수량 미집계",
       ].join(" / "),
-      detail: shortWindowDetail(row.short_trade_ratio_5d, row.short_trade_qty_5d, 5),
     } : null,
     hasNumber(row.short_trade_ratio_20d) ? {
-      label: "20일 공매도",
+      label: "20일 평균 거래량 비중",
       value: [
         `${formatNumber(row.short_trade_ratio_20d, 2)}%`,
         shortQuantityLabel(row.short_trade_qty_20d) || "누적 수량 미집계",
       ].join(" / "),
-      detail: shortWindowDetail(row.short_trade_ratio_20d, row.short_trade_qty_20d, 20),
     } : null,
     hasNumber(row.short_trade_qty) ? {
-      label: "공매도 수량",
+      label: "당일 공매도 수량",
       value: `${formatInteger(row.short_trade_qty)}주`,
-      detail: metricDetail(`${formatInteger(row.short_trade_qty)}주`, "당일 실제 체결된 공매도 수량"),
+    } : null,
+    hasNumber(row.short_trade_value_ratio) ? {
+      label: "공매도 거래대금 비중",
+      value: `${formatNumber(row.short_trade_value_ratio, 2)}%`,
+    } : null,
+    hasNumber(row.short_trade_value_40d_multiple) ? {
+      label: "거래대금 40일 대비",
+      value: tradeValueMultipleLabel(row.short_trade_value_40d_multiple),
     } : null,
     hasNumber(row.loan_balance) ? {
       label: "대차잔고",
       value: `${formatInteger(row.loan_balance)}주`,
-      detail: metricDetail(`잔고 ${formatInteger(row.loan_balance)}주`, "빌려간 주식 잔고. 실제 공매도 예정 물량이나 순공매도잔고가 아님"),
     } : null,
     hasNumber(row.loan_change_5d_pct) ? {
-      label: "대차 5일",
+      label: "대차잔고 5일 변화",
       value: formatSignedPercent(row.loan_change_5d_pct),
-      detail: metricDetail(formatSignedPercent(row.loan_change_5d_pct), "대차잔고의 최근 5관측일 증가율"),
     } : null,
   ].filter((item): item is AnomalyObservationItem => Boolean(item));
 }
@@ -299,7 +325,7 @@ function ObservationList({ row, labels }: { row: PublicAnomalyRiskRow; labels?: 
       {items.map((item) => (
         <div key={item.label}>
           <dt>{item.label}</dt>
-          <dd><AnomalyMetricHint label={item.label} detail={item.detail}>{item.value}</AnomalyMetricHint></dd>
+          <dd>{item.value}</dd>
         </div>
       ))}
     </dl>
@@ -357,12 +383,14 @@ function SortButton({
   activeKey,
   direction,
   label,
+  detail,
   onSort,
 }: {
   sortKey: SortKey;
   activeKey: SortKey;
   direction: SortDirection;
   label: string;
+  detail?: ReactNode;
   onSort: (key: SortKey) => void;
 }) {
   const active = activeKey === sortKey;
@@ -374,7 +402,13 @@ function SortButton({
       aria-pressed={active}
       onClick={() => onSort(sortKey)}
     >
-      <span>{label}</span>
+      <span>
+        {detail ? (
+          <PublicInfoHint label={label} detail={detail} focusable={false} touchEnabled={false}>
+            <span>{label}</span>
+          </PublicInfoHint>
+        ) : label}
+      </span>
       {active ? <span aria-hidden="true">{direction === "desc" ? "↓" : "↑"}</span> : null}
     </button>
   );
@@ -475,6 +509,7 @@ export function PublicAnomalyWorkspace({
   const normalizedMaxPenalty = displaySettings.maxPenalty;
   const displayPeriodWeights = normalizeAnomalyPeriodWeights(displaySettings);
   const displayCompositeWeights = normalizeAnomalyCompositeWeights(displaySettings);
+  const displayEvidenceWeights = normalizeAnomalyShortEvidenceWeights(displaySettings);
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
     [summary, universeRows],
@@ -494,10 +529,12 @@ export function PublicAnomalyWorkspace({
         return sortDirection === "asc" ? compared : -compared;
       }
       const values: Record<Exclude<SortKey, "name">, [number | null | undefined, number | null | undefined]> = {
-        penalty: [left.penalty, right.penalty],
+        riskScore: [left.riskScore, right.riskScore],
         shortRatio: [left.row.short_trade_ratio, right.row.short_trade_ratio],
         shortRatio5d: [left.row.short_trade_ratio_5d, right.row.short_trade_ratio_5d],
         shortRatio20d: [left.row.short_trade_ratio_20d, right.row.short_trade_ratio_20d],
+        shortValueRatio: [left.row.short_trade_value_ratio, right.row.short_trade_value_ratio],
+        shortValueMultiple: [left.row.short_trade_value_40d_multiple, right.row.short_trade_value_40d_multiple],
         loanChange: [left.row.loan_change_5d_pct, right.row.loan_change_5d_pct],
       };
       const compared = compareNullable(...values[sortKey], sortDirection);
@@ -507,9 +544,32 @@ export function PublicAnomalyWorkspace({
 
   const pageCount = Math.max(1, Math.ceil(rankedRows.length / ANOMALY_PAGE_SIZE));
   const visibleRows = rankedRows.slice(pageIndex * ANOMALY_PAGE_SIZE, (pageIndex + 1) * ANOMALY_PAGE_SIZE);
-  const penaltyAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).penalty !== null).length;
+  const riskScoreAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).riskScore !== null).length;
   const observedShortCount = mergedRows.filter((row) => row.short_component_status === "observed").length;
   const observedLoanCount = mergedRows.filter((row) => row.loan_component_status === "observed").length;
+  const observedValueCount = mergedRows.filter((row) => (
+    hasNumber(row.short_trade_value_ratio) || hasNumber(row.short_trade_value_40d_multiple)
+  )).length;
+  const totalAvailabilityCount = mergedRows.length;
+  const shortAvailabilityLabel = aggregateAvailabilityLabel(
+    observedShortCount,
+    totalAvailabilityCount,
+    mergedRows.map((row) => row.short_component_status),
+  );
+  const loanAvailabilityLabel = aggregateAvailabilityLabel(
+    observedLoanCount,
+    totalAvailabilityCount,
+    mergedRows.map((row) => row.loan_component_status),
+  );
+  const valueAvailabilityLabel = aggregateAvailabilityLabel(
+    observedValueCount,
+    totalAvailabilityCount,
+    mergedRows.map((row) => (
+      row.risk_policy_version === "short-value-loan-composite-risk-v3"
+        ? "missing"
+        : "not_collected"
+    )),
+  );
 
   useEffect(() => {
     const syncSharedParameterSettings = () => {
@@ -534,19 +594,19 @@ export function PublicAnomalyWorkspace({
 
   useEffect(() => {
     if (isLoading || hasResolvedInitialSort) return;
-    if (penaltyAvailableCount === 0 && observedShortCount > 0) {
+    if (riskScoreAvailableCount === 0 && observedShortCount > 0) {
       setSortKey("shortRatio");
       setSortDirection("desc");
     }
     setHasResolvedInitialSort(true);
-  }, [hasResolvedInitialSort, isLoading, observedShortCount, penaltyAvailableCount]);
+  }, [hasResolvedInitialSort, isLoading, observedShortCount, riskScoreAvailableCount]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     if (search.trim()) url.searchParams.set(ANOMALY_QUERY_KEYS.search, search.trim());
     else url.searchParams.delete(ANOMALY_QUERY_KEYS.search);
-    if (sortKey !== "penalty") url.searchParams.set(ANOMALY_QUERY_KEYS.sort, sortKey);
+    if (sortKey !== "riskScore") url.searchParams.set(ANOMALY_QUERY_KEYS.sort, sortKey);
     else url.searchParams.delete(ANOMALY_QUERY_KEYS.sort);
     if (sortDirection !== "desc") url.searchParams.set(ANOMALY_QUERY_KEYS.direction, sortDirection);
     else url.searchParams.delete(ANOMALY_QUERY_KEYS.direction);
@@ -588,11 +648,13 @@ export function PublicAnomalyWorkspace({
           aria-label="공매도 정렬 기준"
           onChange={(event) => handleSort(event.target.value as SortKey)}
         >
-          <option value="penalty">적용 감점</option>
-          <option value="shortRatio">당일 공매도</option>
-          <option value="shortRatio5d">5일 공매도</option>
-          <option value="shortRatio20d">20일 공매도</option>
-          <option value="loanChange">대차 5일</option>
+          <option value="riskScore">위험점수 / 추천 감점</option>
+          <option value="shortRatio">당일 공매도 거래량 비중</option>
+          <option value="shortRatio5d">5일 평균 공매도 거래량 비중</option>
+          <option value="shortRatio20d">20일 평균 공매도 거래량 비중</option>
+          <option value="shortValueRatio">공매도 거래대금 비중</option>
+          <option value="shortValueMultiple">거래대금 40일 대비</option>
+          <option value="loanChange">대차잔고 5일 변화</option>
           <option value="name">종목명</option>
         </select>
       </label>
@@ -607,7 +669,35 @@ export function PublicAnomalyWorkspace({
       >
         {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
       </button>
-      <p>연구용 방어 감점 · 매도 신호 아님</p>
+      <PublicInfoHint
+        label="지표 설명"
+        detail="거래량·거래대금은 실제 체결 흐름, 대차잔고는 빌린 주식 잔고입니다. 거래대금 40일 대비는 키움 KRX 관측값의 내부 계산으로 공식 KRX 증가배율과 동일하지 않을 수 있습니다."
+      >
+        <span className="anomaly-mobile-metric-help">지표 설명</span>
+      </PublicInfoHint>
+    </div>
+  );
+
+  const evidenceWeights = displayEvidenceWeights as typeof displayEvidenceWeights & {
+    trade_value_ratio?: number;
+  };
+  const toolbarMeta = (
+    <div className="anomaly-toolbar-meta" aria-live="polite">
+      <PublicInfoHint
+        label="공매도·대차 점수"
+        detail={(
+          <>
+            <p>{`거래량 기간 비중: 당일 ${Math.round(displayPeriodWeights.short_today)}% · 5일 ${Math.round(displayPeriodWeights.short_5d)}% · 20일 ${Math.round(displayPeriodWeights.short_20d)}%`}</p>
+            <p>{`공매도 근거 비중: 거래량 ${Math.round(evidenceWeights.volume_ratio_flow)}% · 거래대금 비중 ${Math.round(evidenceWeights.trade_value_ratio ?? 0)}% · 40일 대비 ${Math.round(evidenceWeights.trade_value_spike)}%`}</p>
+            <p>{`위험점수 비중: 공매도 근거 ${Math.round(displayCompositeWeights.short_flow)}% · 대차잔고 ${Math.round(displayCompositeWeights.loan_balance)}%`}</p>
+            <p>{`추천 감점 = 위험점수 × ${formatNumber(normalizedMaxPenalty, 1)} ÷ 100`}</p>
+          </>
+        )}
+      >
+        <span>{`위험점수 0~100 · 추천 감점 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 민감도 ${sensitivityLabel(displaySettings.riskRangeScale)}`}</span>
+      </PublicInfoHint>
+      <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목 · ${formatInteger(riskScoreAvailableCount)}종목 점수 산정 가능`}</span>
+      <span className="anomaly-data-availability">{`자료 상태: 거래량 ${shortAvailabilityLabel} · 대차 ${loanAvailabilityLabel} · 거래대금 ${valueAvailabilityLabel} · 순보유잔고·과열 지정 미수집`}</span>
     </div>
   );
 
@@ -654,20 +744,7 @@ export function PublicAnomalyWorkspace({
               />
             </label>
           )}
-          meta={(
-            <div className="anomaly-toolbar-meta" aria-live="polite">
-              <PublicInfoHint
-                label="공매도·대차 감점 기준"
-                detail="당일·5거래일·20거래일 공매도 흐름과 대차잔고 최근 5거래일 변화를 연구용 종합점수 감점에 반영합니다. 실매매에는 적용하지 않습니다."
-              >
-                <span>{`공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 공매도 ${Math.round(displayCompositeWeights.short_flow)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 범위 ${formatNumber(displaySettings.riskRangeScale, 1)}배`}</span>
-              </PublicInfoHint>
-              <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
-              <span>{penaltyAvailableCount
-                ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
-                : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-            </div>
-          )}
+          meta={toolbarMeta}
           mobileSort={publicMobileSortControls}
         />
       ) : (
@@ -688,11 +765,13 @@ export function PublicAnomalyWorkspace({
             <div className="anomaly-mobile-sort-controls">
               <span className="anomaly-mobile-sort-label">정렬</span>
               {([
-                ["penalty", "적용 감점"],
-                ["shortRatio", "당일 공매도"],
-                ["shortRatio5d", "5일 공매도"],
-                ["shortRatio20d", "20일 공매도"],
-                ["loanChange", "대차 5일"],
+                ["riskScore", "위험점수 / 추천 감점"],
+                ["shortRatio", "당일 거래량 비중"],
+                ["shortRatio5d", "5일 평균 거래량 비중"],
+                ["shortRatio20d", "20일 평균 거래량 비중"],
+                ["shortValueRatio", "거래대금 비중"],
+                ["shortValueMultiple", "거래대금 40일 대비"],
+                ["loanChange", "대차잔고 5일 변화"],
               ] as Array<[SortKey, string]>).map(([key, label]) => (
                 <button
                   key={key}
@@ -716,13 +795,7 @@ export function PublicAnomalyWorkspace({
                 {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
               </button>
             </div>
-            <div className="anomaly-toolbar-meta" aria-live="polite">
-              <span>{`현재 · 공매도 ${Math.round(displayPeriodWeights.short_today)}/${Math.round(displayPeriodWeights.short_5d)}/${Math.round(displayPeriodWeights.short_20d)} · 대차 ${Math.round(displayCompositeWeights.loan_balance)} · 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 범위 ${formatNumber(displaySettings.riskRangeScale, 1)}배`}</span>
-              <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목`}</span>
-              <span>{penaltyAvailableCount
-                ? `${formatInteger(penaltyAvailableCount)}종목 감점 적용`
-                : `원자료 미관측 · 감점 미적용 · 공매도 ${formatInteger(observedShortCount)} / 대차 ${formatInteger(observedLoanCount)}`}</span>
-            </div>
+            {toolbarMeta}
           </div>
         </>
       )}
@@ -734,58 +807,75 @@ export function PublicAnomalyWorkspace({
           <div className="anomaly-hub-table-shell" tabIndex={0} role="region" aria-label="공매도·대차 전 종목">
             <table className="anomaly-hub-table">
               <thead>
-                <tr>
+                <tr className="anomaly-table-head">
                   <th scope="col" className="is-rank">순위</th>
                   <th scope="col"><SortButton sortKey="name" activeKey={sortKey} direction={sortDirection} label="종목" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="penalty" activeKey={sortKey} direction={sortDirection} label="적용 감점" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 공매도" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio5d" activeKey={sortKey} direction={sortDirection} label="5일 공매도" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio20d" activeKey={sortKey} direction={sortDirection} label="20일 공매도" onSort={handleSort} /></th>
-                  <th scope="col" className="is-numeric"><SortButton sortKey="loanChange" activeKey={sortKey} direction={sortDirection} label="대차 5일" onSort={handleSort} /></th>
+                  <th scope="col" className="is-numeric">
+                    <SortButton
+                      sortKey="riskScore"
+                      activeKey={sortKey}
+                      direction={sortDirection}
+                      label="위험점수 / 추천 감점"
+                      detail="위험점수는 관측값을 0~100으로 환산한 값이고, 추천 감점은 위험점수에 설정한 최대 감점을 곱한 차감값입니다. 매도 신호나 하락 확률이 아니며 실매매에는 적용하지 않습니다."
+                      onSort={handleSort}
+                    />
+                  </th>
+                  <th scope="col" className="is-numeric">
+                    <SortButton
+                      sortKey="shortRatio"
+                      activeKey={sortKey}
+                      direction={sortDirection}
+                      label="공매도 거래량"
+                      detail="당일·5일·20일 전체 거래량 중 공매도로 체결된 수량 비율입니다. 표 제목 정렬은 당일 값을 사용하며 다른 기간은 위 정렬 메뉴에서 고를 수 있습니다."
+                      onSort={handleSort}
+                    />
+                  </th>
+                  <th scope="col" className="is-numeric">
+                    <SortButton
+                      sortKey="shortValueRatio"
+                      activeKey={sortKey}
+                      direction={sortDirection}
+                      label="공매도 거래대금"
+                      detail="당일 공매도 거래대금 비중과 키움 KRX 관측 40일 평균 대비 내부 계산값입니다. 표 제목 정렬은 당일 거래대금 비중을 사용합니다."
+                      onSort={handleSort}
+                    />
+                  </th>
+                  <th scope="col" className="is-numeric">
+                    <SortButton
+                      sortKey="loanChange"
+                      activeKey={sortKey}
+                      direction={sortDirection}
+                      label="대차잔고 5일 변화"
+                      detail="대차잔고가 최근 5거래일 동안 변한 비율입니다. 실제 공매도 잔고나 예정 매도물량과 같지 않습니다."
+                      onSort={handleSort}
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map(({ row, penalty }, index) => (
+                {visibleRows.map(({ row, riskScore, penalty }, index) => (
                   <tr key={row.code}>
                     <td className="is-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</td>
                     <td><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} /></td>
-                    <td className={`is-numeric is-emphasis${penalty === null ? " is-unavailable" : ""}`}>
-                      <AnomalyMetricHint
-                        label="적용 감점"
-                        detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
-                      >
-                        {penaltyLabel(penalty)}
-                      </AnomalyMetricHint>
+                    <td className={`is-numeric is-emphasis anomaly-score-cell${riskScore === null ? " is-unavailable" : ""}`}>
+                      <strong>{riskScoreLabel(riskScore)}</strong>
+                      <span>{penaltyLabel(penalty)}</span>
+                    </td>
+                    <td className="is-numeric anomaly-period-cell">
+                      <div className="anomaly-period-metrics">
+                        <span><b>당일</b><strong>{percentLabel(row.short_trade_ratio, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></span>
+                        <span><b>5일</b><strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></span>
+                        <span><b>20일</b><strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></span>
+                      </div>
                     </td>
                     <td className="is-numeric anomaly-raw-cell">
-                      <AnomalyMetricHint label="당일 공매도" detail={shortTodayDetail(row)}>
-                        <strong>{percentLabel(row.short_trade_ratio, 2)}</strong>
-                        {shortQuantityLabel(row.short_trade_qty) ? <span>{shortQuantityLabel(row.short_trade_qty)}</span> : null}
-                      </AnomalyMetricHint>
+                      <strong>{percentLabel(row.short_trade_value_ratio, 2)}</strong>
+                      <span>{tradeValueLabel(row.short_trade_value_krw) || "금액 미집계"}</span>
+                      <span>{`40일 대비 ${tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}`}</span>
                     </td>
                     <td className="is-numeric anomaly-raw-cell">
-                      <AnomalyMetricHint
-                        label="5일 공매도"
-                        detail={shortWindowDetail(row.short_trade_ratio_5d, row.short_trade_qty_5d, 5)}
-                      >
-                        <strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong>
-                        <span>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</span>
-                      </AnomalyMetricHint>
-                    </td>
-                    <td className="is-numeric anomaly-raw-cell">
-                      <AnomalyMetricHint
-                        label="20일 공매도"
-                        detail={shortWindowDetail(row.short_trade_ratio_20d, row.short_trade_qty_20d, 20)}
-                      >
-                        <strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong>
-                        <span>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</span>
-                      </AnomalyMetricHint>
-                    </td>
-                    <td className="is-numeric anomaly-raw-cell">
-                      <AnomalyMetricHint label="대차 5일" detail={loanChangeDetail(row)}>
-                        <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong>
-                        {loanBalanceLabel(row.loan_balance) ? <span>{loanBalanceLabel(row.loan_balance)}</span> : null}
-                      </AnomalyMetricHint>
+                      <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong>
+                      {loanBalanceLabel(row.loan_balance) ? <span>{loanBalanceLabel(row.loan_balance)}</span> : null}
                     </td>
                   </tr>
                 ))}
@@ -793,7 +883,7 @@ export function PublicAnomalyWorkspace({
             </table>
           </div>
           <div className="anomaly-mobile-list" role="list" aria-label="공매도·대차 모바일 종목 목록">
-            {visibleRows.map(({ row, penalty }, index) => (
+            {visibleRows.map(({ row, riskScore, penalty }, index) => (
               publicControls ? (
                 <article className="anomaly-mobile-row" role="listitem" key={row.code}>
                   <header className="anomaly-mobile-row-head">
@@ -801,19 +891,19 @@ export function PublicAnomalyWorkspace({
                     <span className="anomaly-mobile-stock-identity">
                       <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
                     </span>
-                    <span className={`anomaly-mobile-penalty${penalty === null ? " is-unavailable" : ""}`}>
-                      {penaltyLabel(penalty)}
-                    </span>
-                    <span className="anomaly-mobile-observation-strip" aria-label="주요 공매도·대차 관측값">
-                      <span><small>당일</small> <strong>{formatOptional(row.short_trade_ratio, (value) => `${formatNumber(value, 2)}%`)}</strong>{shortQuantityLabel(row.short_trade_qty) ? <small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty)}</small> : null}</span>
-                      <i aria-hidden="true">·</i>
-                      <span><small>5일</small> <strong>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</strong><small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></span>
-                      <i aria-hidden="true">·</i>
-                      <span><small>20일</small> <strong>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</strong><small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></span>
-                      <i aria-hidden="true">·</i>
-                      <span><small>대차</small> <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong></span>
+                    <span className={`anomaly-mobile-score${riskScore === null ? " is-unavailable" : ""}`}>
+                      <strong>{riskScoreLabel(riskScore)}</strong>
+                      <small>{penaltyLabel(penalty)}</small>
                     </span>
                   </header>
+                  <dl className="anomaly-mobile-observation-grid" aria-label="주요 공매도·대차 관측값">
+                    <div><dt>당일 거래량</dt><dd>{percentLabel(row.short_trade_ratio, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></div>
+                    <div><dt>5일 평균</dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></div>
+                    <div><dt>20일 평균</dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></div>
+                    <div><dt>거래대금 비중</dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd><small>{tradeValueLabel(row.short_trade_value_krw) || "금액 미집계"}</small></div>
+                    <div><dt>40일 대비</dt><dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "평균 미집계"}</small></div>
+                    <div><dt>대차잔고 5일</dt><dd>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</dd><small>{loanBalanceLabel(row.loan_balance) || "잔고 미집계"}</small></div>
+                  </dl>
                 </article>
               ) : (
                 <article className="anomaly-mobile-row" role="listitem" key={row.code}>
@@ -824,15 +914,8 @@ export function PublicAnomalyWorkspace({
                   </header>
                   <dl className="anomaly-mobile-risk-summary">
                     <div>
-                      <dt>적용 감점</dt>
-                      <dd className={penalty === null ? "is-unavailable" : undefined}>
-                        <AnomalyMetricHint
-                          label="적용 감점"
-                          detail={metricDetail(penaltyLabel(penalty), "공매도·대차 설정을 종합점수에 반영한 최종 감점")}
-                        >
-                          {penaltyLabel(penalty)}
-                        </AnomalyMetricHint>
-                      </dd>
+                      <dt>위험점수 / 추천 감점</dt>
+                      <dd className={riskScore === null ? "is-unavailable" : undefined}>{`${riskScoreLabel(riskScore)} / ${penaltyLabel(penalty)}`}</dd>
                     </div>
                   </dl>
                   <ObservationList row={row} />

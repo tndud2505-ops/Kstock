@@ -101,7 +101,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         shared_page_imports = {
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx": "@shared/components/ScannerPublicOverview",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx": "@shared/components/LongTermStockWorkspace",
-            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx": "@shared/components/PublicStockDetailWorkspace",
+            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx": "./PublicStockFullChartView",
         }
         for path, token in shared_page_imports.items():
             content = path.read_text(encoding="utf-8")
@@ -117,7 +117,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn('url.searchParams.set("industry"', shared_longterm_workspace)
 
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
+        self.assertIn("./PublicStockFullChartView", public_stock_page)
         self.assertIn("@shared/adapters/publicReadModels", public_stock_page)
 
         operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
@@ -1037,7 +1037,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         self.assertNotIn("close 평균 placeholder", shared_price_chart + "\n" + public_stock_page)
 
-        self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
+        self.assertIn("./PublicStockFullChartView", public_stock_page)
         self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
         self.assertIn("availableWindows = [60, 120, 240]", shared_stock_workspace)
         self.assertNotIn("localChartMaxWindow = 120", operator_stock_page)
@@ -1071,7 +1071,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            "@shared/components/PublicStockDetailWorkspace",
+            "./PublicStockFullChartView",
             "detailQuery.isError",
         ):
             self.assertIn(token, public_stock_page)
@@ -1276,7 +1276,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, app_layout)
         self.assertNotIn(".public-nav", global_css)
         self.assertIn('tableShellClassName="scanner-data-table-shell"', scanner_page)
-        self.assertIn('const stockFullChartPath = (code: string) => `/stocks/${code}?view=chart`;', scanner_page)
+        self.assertIn('const stockFullChartPath = (code: string) => `/stocks/${code}`;', scanner_page)
         self.assertIn('renderMobileDetailHref={(row) => stockFullChartPath(row.code)}', scanner_page)
         self.assertIn('to={stockFullChartPath(row.code)}', scanner_page)
         self.assertIn('const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));', scanner_page)
@@ -1572,9 +1572,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "if (isLoading && !mergedRows.length) return;",
             'shortRatio: [left.row.short_trade_ratio',
             'loanChange: [left.row.loan_change_5d_pct',
-            "penaltyAvailableCount === 0",
-            "원자료 미관측",
-            "감점 미적용",
+            "riskScoreAvailableCount === 0",
+            'if (penalty === null) return "미적용";',
             "ObservationList",
             "anomaly-mobile-list",
             "AnomalyPagination",
@@ -1634,12 +1633,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
             'title="RS 산식"',
-            'title="공매도·대차 감점"',
-            'label="당일 공매도"',
-            'label="최근 5거래일 공매도"',
-            'label="최근 20거래일 공매도"',
+            'title="공매도·대차 점수"',
+            'label="당일 가중치"',
+            'label="5일 평균 가중치"',
+            'label="20일 평균 가중치"',
             'label="최대 감점"',
-            'label="위험범위 배율"',
+            'label="위험점수 민감도"',
             "실매매·주문에는 적용하지 않습니다.",
         ):
             self.assertIn(token, settings)
@@ -1647,7 +1646,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
             (rs, ("is-applied", "재계산 적용", "저장된 후발연동 점수를 표시합니다")),
-            (anomaly, ("감점 적용", "원자료 미관측 · 감점 미적용", "penaltyAvailableCount")),
+            (anomaly, ("추천 감점", 'if (penalty === null) return "미적용";', "riskScoreAvailableCount")),
         ):
             for token in tokens:
                 self.assertIn(token, content)

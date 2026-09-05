@@ -76,6 +76,17 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         self.assertIn(".chart-volume-baseline", styles)
         self.assertIn(".chart-volume-label", styles)
 
+    def test_full_chart_controls_stay_in_one_row_without_candle_legend(self) -> None:
+        source = CHART.read_text(encoding="utf-8")
+
+        self.assertIn('className="chart-controls"', source)
+        self.assertIn('aria-label="차트 확대 축소"', source)
+        self.assertIn("availableLegendItems.map", source)
+        self.assertNotIn('<i className="legend-swatch is-candle" /> 캔들', source)
+        self.assertNotIn("\n              전체\n", source)
+        self.assertNotIn("toggleCandleOnly", source)
+        self.assertNotIn('className="chart-reset-button" onClick', source)
+
 
 if __name__ == "__main__":
     unittest.main()

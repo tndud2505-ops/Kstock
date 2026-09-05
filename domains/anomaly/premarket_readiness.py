@@ -158,9 +158,13 @@ def validate_anomaly_premarket_data(
     if age_minutes > float(max_wall_age_minutes):
         raise RuntimeError(f"anomaly snapshot exceeds wall-age limit: age_minutes={age_minutes:.1f}")
     if public_snapshot.get("calculation_version") != CALCULATION_VERSION:
-        raise RuntimeError("anomaly public snapshot is not calculation v2")
+        raise RuntimeError(
+            f"anomaly public snapshot calculation version must be {CALCULATION_VERSION}"
+        )
     if scoring_snapshot.get("calculation_version") != CALCULATION_VERSION:
-        raise RuntimeError("anomaly scoring snapshot is not calculation v2")
+        raise RuntimeError(
+            f"anomaly scoring snapshot calculation version must be {CALCULATION_VERSION}"
+        )
 
     public_codes = [str(row.get("code") or "") for row in public_rows if isinstance(row, dict)]
     scoring_codes = [str(row.get("code") or "") for row in scoring_rows if isinstance(row, dict)]
@@ -172,7 +176,9 @@ def validate_anomaly_premarket_data(
         not isinstance(row, dict) or row.get("risk_policy_version") != RISK_POLICY_VERSION
         for row in (*public_rows, *scoring_rows)
     ):
-        raise RuntimeError("anomaly rows are not risk policy v2")
+        raise RuntimeError(
+            f"anomaly rows risk policy version must be {RISK_POLICY_VERSION}"
+        )
     for field in ("snapshot_id", "universe_fingerprint", "as_of_date"):
         value = public_snapshot.get(field)
         if not value or scoring_snapshot.get(field) != value:

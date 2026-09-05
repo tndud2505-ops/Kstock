@@ -820,8 +820,9 @@ export function ScannerPage() {
     () => anomalySettingsFromScoreParameters(
       parameterDefaults?.anomaly.score_parameters,
       parameterDefaults?.anomaly.max_penalty ?? DEFAULT_ANOMALY_MAX_PENALTY,
+      parameterDefaults?.anomaly.risk_scoring_version,
     ),
-    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.score_parameters],
+    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
   );
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
@@ -1141,7 +1142,7 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
-  const stockFullChartPath = (code: string) => `/stocks/${code}?view=chart`;
+  const stockFullChartPath = (code: string) => `/stocks/${code}`;
 
   const clearAllFilters = () => {
     setQuery("");

@@ -397,7 +397,13 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert effective["shortterm_profile"]["minimum_total_score"] == 55
     assert effective["longterm_profile"]["watch_score"] == 55.5
     assert effective["outer_weights"]["shortterm"]["rs"] == 50.0
-    assert effective["anomaly_parameters"]["max_penalty"] == 7.0
+    assert policy["requested"]["anomaly_max_penalty"] == 7.0
+    assert effective["anomaly_parameters"]["max_penalty"] == 0.0
+    assert policy["anomaly_execution"] == {
+        "mode": "shadow",
+        "live_max_penalty": 0.0,
+        "activation_requires_separate_change": True,
+    }
     assert effective["anomaly_parameters"]["composite_weights"] == {
         "short_flow": 80,
         "loan_balance": 20,
@@ -625,7 +631,8 @@ def test_user_anomaly_payload_can_override_only_maximum_penalty() -> None:
     )
 
     anomaly = policy["effective"]["anomaly_parameters"]
-    assert anomaly["max_penalty"] == 4.0
+    assert policy["requested"]["anomaly_max_penalty"] == 4.0
+    assert anomaly["max_penalty"] == 0.0
     assert anomaly["composite_weights"] == {
         "short_flow": 80,
         "loan_balance": 20,
@@ -1023,7 +1030,9 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
         market_strength=75,
     )
 
-    assert policy["anomaly_risk_weights"] == {"max_penalty": 8.0}
+    assert policy["requested"]["anomaly_max_penalty"] == 8.0
+    assert policy["anomaly_risk_weights"] == {"max_penalty": 0.0}
+    assert policy["anomaly"]["execution"]["mode"] == "shadow"
     assert policy["shortterm"]["scoring"]["rs"]["defaults"]["gap_weight"] == 70
     assert policy["shortterm"]["scoring"]["pattern"]["defaults"]["component_weights"]["atr"] == 15
     assert policy["shortterm"]["scoring"]["quality"]["defaults"]["component_weights"] == {
@@ -1043,7 +1052,19 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
         "short_flow": 85,
         "loan_balance": 15,
     }
-    assert policy["anomaly"]["user_controls"] == ["max_penalty"]
+    assert policy["anomaly"]["defaults"]["short_evidence_weights"] == {
+        "volume_ratio_flow": 70,
+        "trade_value_ratio": 15,
+        "trade_value_spike": 15,
+    }
+    assert sum(policy["anomaly"]["defaults"]["short_evidence_weights"].values()) == 100
+    assert policy["anomaly"]["user_controls"] == [
+        "short_window_weights",
+        "short_evidence_weights",
+        "composite_weights",
+        "risk_range_scale",
+        "max_penalty",
+    ]
     assert policy["safety"]["anomaly_forced_sell_enabled"] is False
     assert policy["safety"]["target_forced_buy_enabled"] is False
     assert policy["safety"]["parameter_application_authorizes_orders"] is False

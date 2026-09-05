@@ -137,7 +137,17 @@ if [[ "$EVENT" == "open_check" ]]; then
 fi
 
 if [[ "$CACHE_ONLY" == "false" ]]; then
+  public_api_before="$(docker compose ps -q public-api 2>/dev/null || true)"
   docker compose up -d --wait public-api | tee "$LOG_PATH"
+  public_api_after="$(docker compose ps -q public-api)"
+  if [[ -z "$public_api_after" ]]; then
+    echo "Public API container is missing after activation." >&2
+    exit 1
+  fi
+  if [[ "$public_api_before" != "$public_api_after" ]]; then
+    docker compose up -d --no-build --force-recreate --no-deps --wait morning-pipeline public-research-scheduler \
+      | tee -a "$LOG_PATH"
+  fi
 else
   : >"$LOG_PATH"
 fi

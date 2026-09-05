@@ -18,13 +18,16 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     control_shell = _read("ui-shared/components/PublicControlShell.tsx")
 
     for label in (
-        "당일 공매도",
-        "최근 5거래일 공매도",
-        "최근 20거래일 공매도",
-        "공매도 반영",
-        "대차 반영",
+        "당일 가중치",
+        "5일 평균 가중치",
+        "20일 평균 가중치",
+        "거래량 흐름 가중치",
+        "거래대금 비중 가중치",
+        "40일 대비 가중치",
+        "공매도 근거 가중치",
+        "대차 변화 가중치",
         "최대 감점",
-        "위험범위 배율",
+        "위험점수 민감도",
     ):
         assert label in common_settings
     assert "riskRangeScale" in common_settings
@@ -189,14 +192,28 @@ if (initial.rs.gapWeight !== 60 || initial.rs.similarityWeight !== 40 || initial
 }}
 const changed = commit({{
   rs: {{ gapWeight: 70, similarityWeight: 30 }},
-  anomaly: {{ ...initial.anomaly, shortTodayWeight: 60, shortFiveDayWeight: 25, shortTwentyDayWeight: 15 }},
+  anomaly: {{
+    ...initial.anomaly,
+    shortTodayWeight: 60,
+    shortFiveDayWeight: 25,
+    shortTwentyDayWeight: 15,
+    shortVolumeFlowWeight: 60,
+    shortValueRatioWeight: 20,
+    shortValueSpikeWeight: 20,
+  }},
 }}, defaults, "profile-new");
 if (events !== 1) throw new Error(`expected one change event, received ${{events}}`);
 const explicit = read(defaults, "profile-later");
 if (explicit.rs.gapWeight !== 70 || explicit.rs.similarityWeight !== 30 || explicit.rs.scoreMax !== 80) {{
   throw new Error("explicit RS override or deployed score_max was not preserved");
 }}
-if (explicit.anomaly.shortTodayWeight !== 60 || !changed.customActive.anomaly) {{
+if (
+  explicit.anomaly.shortTodayWeight !== 60
+  || explicit.anomaly.shortVolumeFlowWeight !== 60
+  || explicit.anomaly.shortValueRatioWeight !== 20
+  || explicit.anomaly.shortValueSpikeWeight !== 20
+  || !changed.customActive.anomaly
+) {{
   throw new Error("explicit anomaly override was not propagated");
 }}
 restore(initial, "profile-new");

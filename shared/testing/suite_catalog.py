@@ -9,6 +9,7 @@ SUITE_NAMES = ("safety", "strategy", "contract", "ui", "ops", "tooling", "slow")
 
 _PRIMARY_SUITE_STEMS = {
     "safety": {
+        "test_account_sellable_safety_contract",
         "test_account_service_strict_query_errors",
         "test_active_universe",
         "test_adaptive_risk_and_execution",
@@ -122,6 +123,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_simulation_worker_parity",
         "test_public_static_release_receipt",
         "test_public_static_export_contract",
+        "test_public_stock_disclosures",
         "test_recommendation_query_cache",
         "test_research_shared_contract",
         "test_rest_read_path_contract",
@@ -133,6 +135,7 @@ _PRIMARY_SUITE_STEMS = {
     },
     "ui": {
         "test_anomaly_budget_ui_contract",
+        "test_chart_annotations_contract",
         "test_industry_return_spacing_contract",
         "test_local_anomaly_contract",
         "test_longterm_anomaly_mobile_css_contract",
@@ -239,6 +242,7 @@ _SLOW_TEST_STEMS = {
 # The everyday suite is intentionally explicit. Adding every new fast test to
 # this list is a conscious choice rather than an accidental expansion.
 QUICK_TEST_FILES = (
+    "tests/test_account_sellable_safety_contract.py",
     "tests/test_account_service_strict_query_errors.py",
     "tests/test_api_server_proxy_contract.py",
     "tests/test_autotrade_state_snapshot_refresh.py",

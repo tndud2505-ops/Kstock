@@ -10,8 +10,8 @@ param(
     [switch]$SkipApiEnsure,
     [switch]$AllowPartialStockDetails,
     [switch]$AllowStaleScanSnapshot,
-    [ValidateRange(0.01, 1.0)]
-    [double]$MinimumCoverageRatio = 0.90
+    [ValidateRange(0.0, 1.0)]
+    [double]$MinimumCoverageRatio = 0.0
 )
 
 $ErrorActionPreference = "Stop"

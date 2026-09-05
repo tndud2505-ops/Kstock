@@ -2,10 +2,17 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as 
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
+import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
+import {
+  computePublicAnomalyPenaltyMetrics,
+  readAnomalySimulationSettings,
+  type PublicAnomalySimulationSettings,
+} from "@shared/utils/anomalySimulationSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
-import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -32,6 +39,28 @@ function displayNumber(value: unknown, digits = 1, suffix = "") {
 function displayPrice(value: unknown) {
   const numeric = numberValue(value);
   return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
+}
+
+function displayWon(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatInteger(numeric)}원`;
+}
+
+function displayMultiple(value: unknown) {
+  const numeric = numberValue(value);
+  return numeric === null ? "미관측" : `${formatNumber(numeric, 2)}배`;
+}
+
+function displayDate(value: string | null | undefined) {
+  if (!value) return "기준일 미관측";
+  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
+  return value;
+}
+
+function displaySignedPercent(value: unknown) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "미관측";
+  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}%`;
 }
 
 function labelForSignalState(value: string | null | undefined) {
@@ -104,6 +133,9 @@ export function PublicStockFullChartView({
   chart,
   disclosures,
   industryPerformance,
+  anomalySummary,
+  defaultAnomalySettings,
+  profileFingerprint,
   activePeriod,
   onPeriodChange,
   onExit,
@@ -114,6 +146,9 @@ export function PublicStockFullChartView({
   chart: PublicStockChart | null | undefined;
   disclosures?: PublicStockDisclosurePayload | null;
   industryPerformance?: PublicStockIndustryPerformance | null;
+  anomalySummary?: PublicAnomalySummary | null;
+  defaultAnomalySettings: PublicAnomalySimulationSettings;
+  profileFingerprint?: string;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
@@ -125,7 +160,6 @@ export function PublicStockFullChartView({
   const movePct = closeMovePct(candles);
   const foreignAverage = pickForeignAverage(chart);
   const score = numberValue(detail?.total_score);
-  const anomalyPenalty = numberValue(detail?.anomaly_risk_penalty);
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
@@ -136,6 +170,9 @@ export function PublicStockFullChartView({
   const [infoOpen, setInfoOpen] = useState(true);
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
+  const [anomalySettings, setAnomalySettings] = useState(
+    () => readAnomalySimulationSettings(defaultAnomalySettings, profileFingerprint),
+  );
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
@@ -167,6 +204,47 @@ export function PublicStockFullChartView({
     event.preventDefault();
     setInfoRailWidth(clampInfoRailWidth(nextWidth));
   };
+  const riskRow = (anomalySummary?.risk_pressure || []).find((row) => row.code === code);
+  const shortRow = (anomalySummary?.short_pressure || []).find((row) => row.code === code);
+  const loanRow = (anomalySummary?.loan_pressure || []).find((row) => row.code === code);
+  const storedAnomalyRiskScore = riskRow?.anomaly_risk_score ?? detail?.anomaly_risk_score;
+  const shortTradeRatio = shortRow?.short_trade_ratio ?? riskRow?.short_trade_ratio ?? detail?.short_trade_ratio;
+  const shortTradeRatio5d = shortRow?.short_trade_ratio_5d ?? riskRow?.short_trade_ratio_5d ?? detail?.short_trade_ratio_5d;
+  const shortTradeRatio20d = shortRow?.short_trade_ratio_20d ?? riskRow?.short_trade_ratio_20d ?? detail?.short_trade_ratio_20d;
+  const shortTradeValue = shortRow?.short_trade_value_krw ?? riskRow?.short_trade_value_krw ?? detail?.short_trade_value_krw;
+  const shortTradeValueRatio = shortRow?.short_trade_value_ratio ?? riskRow?.short_trade_value_ratio ?? detail?.short_trade_value_ratio;
+  const shortTradeValue40dMultiple = shortRow?.short_trade_value_40d_multiple ?? riskRow?.short_trade_value_40d_multiple ?? detail?.short_trade_value_40d_multiple;
+  const shortAveragePrice = shortRow?.short_avg_price_krw ?? riskRow?.short_avg_price_krw ?? detail?.short_avg_price_krw;
+  const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
+  const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance ?? detail?.loan_balance;
+  const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
+  const configuredAnomalyMetrics = computePublicAnomalyPenaltyMetrics({
+    short_trade_ratio: shortTradeRatio,
+    short_trade_ratio_5d: shortTradeRatio5d,
+    short_trade_ratio_20d: shortTradeRatio20d,
+    short_trade_value_ratio: shortTradeValueRatio,
+    short_trade_value_40d_multiple: shortTradeValue40dMultiple,
+    loan_change_5d_pct: loanChange,
+    risk_policy_version: riskRow?.risk_policy_version ?? shortRow?.risk_policy_version,
+    anomaly_risk_scoring_version: detail?.anomaly_risk_scoring_version,
+  }, anomalySettings);
+  const anomalyRiskScore = configuredAnomalyMetrics.riskScore ?? storedAnomalyRiskScore;
+  const anomalyPenalty = configuredAnomalyMetrics.riskScore === null
+    ? numberValue(detail?.anomaly_risk_penalty)
+    : configuredAnomalyMetrics.penalty;
+
+  useEffect(() => {
+    const syncAnomalySettings = () => {
+      setAnomalySettings(readAnomalySimulationSettings(defaultAnomalySettings, profileFingerprint));
+    };
+    syncAnomalySettings();
+    window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncAnomalySettings);
+    window.addEventListener("storage", syncAnomalySettings);
+    return () => {
+      window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncAnomalySettings);
+      window.removeEventListener("storage", syncAnomalySettings);
+    };
+  }, [defaultAnomalySettings, profileFingerprint]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -199,9 +277,9 @@ export function PublicStockFullChartView({
               </span>
             ) : null}
           </div>
-          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="추천종목으로 돌아가기">
+          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
             <span aria-hidden="true">←</span>
-            추천종목
+            종목검색
           </button>
         </div>
       </header>
@@ -223,7 +301,6 @@ export function PublicStockFullChartView({
                 availableWindows={[60, 120, 240]}
                 workspaceMode
               />
-              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} />
             </>
           ) : (
             <div className="stock-full-chart-loading">
@@ -274,7 +351,9 @@ export function PublicStockFullChartView({
             </button>
           </div>
 
-          {infoOpen ? <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
+          {infoOpen ? (
+            <>
+              <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -285,7 +364,6 @@ export function PublicStockFullChartView({
                 {score === null ? "—" : formatNumber(score, 1)}
               </span>
             </div>
-            <p>종목 비교용 점수이며 매수·매도 추천이 아닙니다.</p>
             <RailRows
               rows={[
                 { label: "리더 추종", value: displayNumber(detail?.rs_score, 1) },
@@ -343,13 +421,21 @@ export function PublicStockFullChartView({
                 <span>RISK</span>
                 <h2>공매도·대차 관측</h2>
               </div>
-              <span>{detail?.anomaly_as_of_date || "기준일 없음"}</span>
+              <span>{displayDate(anomalyAsOfDate)}</span>
             </div>
             <RailRows
               rows={[
-                { label: "당일 공매도 비중", value: displayNumber(detail?.short_trade_ratio, 2, "%"), muted: numberValue(detail?.short_trade_ratio) === null },
-                { label: "대차잔고 5일 변화", value: displayNumber(detail?.loan_change_5d_pct, 2, "%"), muted: numberValue(detail?.loan_change_5d_pct) === null },
-                { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
+                { label: "KSTOCK 위험점수", value: displayNumber(anomalyRiskScore, 1), muted: numberValue(anomalyRiskScore) === null },
+                { label: "추천 감점", value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점", muted: anomalyPenalty === null },
+                { label: <span title="당일 전체 거래량 중 공매도로 체결된 거래량 비율입니다.">당일 거래량 비중</span>, value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
+                { label: "5일 평균 거래량 비중", value: displayNumber(shortTradeRatio5d, 2, "%"), muted: numberValue(shortTradeRatio5d) === null },
+                { label: "20일 평균 거래량 비중", value: displayNumber(shortTradeRatio20d, 2, "%"), muted: numberValue(shortTradeRatio20d) === null },
+                { label: "당일 공매도 거래대금", value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
+                { label: <span title="당일 전체 거래대금 중 공매도 거래대금의 비율입니다.">당일 거래대금 비중</span>, value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
+                { label: <span title="당일 공매도 거래대금을 직전 40개 관측 거래일 평균과 비교한 KSTOCK 내부 값입니다.">직전 40관측일 대비</span>, value: displayMultiple(shortTradeValue40dMultiple), muted: numberValue(shortTradeValue40dMultiple) === null },
+                { label: <span title="그날 공매도 체결금액을 체결수량으로 나눈 값이며 남아 있는 공매도 포지션의 평단이 아닙니다.">당일 공매도 평균 체결가</span>, value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
+                { label: "대차잔고 5일 변화", value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
+                { label: "현재 대차잔고", value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
               ]}
             />
           </section>
@@ -390,7 +476,10 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
-        </div> : null}
+              </div>
+              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} className="stock-full-chart-rail-ad" />
+            </>
+          ) : null}
         </aside>
       </div>
     </div>

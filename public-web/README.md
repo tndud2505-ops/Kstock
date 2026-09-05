@@ -20,7 +20,7 @@ port:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harness.ps1
 ```
 
-It runs one release build, serves the sealed bundle on `4175`,
+It runs one release build, serves the sealed bundle on `4275`,
 opens `/methodology?view=loan` (the legacy alias for the combined `공매도`
 guide), records its source/commit/dirty state in
 tmp/kstock_site_harness.json`, and does not deploy.
@@ -62,7 +62,8 @@ VITE_API_BASE=https://your-public-api.example.com
 If `VITE_API_BASE` is empty in a production Pages bundle, the app reads the
 static JSON files in `public/data/` first. That mode is launch-safe after the
 exporter has written parseable core indexes and a coherent accepted
-detail/chart set above the configured coverage floor.
+non-zero detail/chart set. A positive coverage floor applies only when a
+special release explicitly requests one.
 
 Notes:
 
@@ -154,11 +155,12 @@ values. Public API launch scripts also force research-only mode.
 That writes the read-only scanner, long-term research, and healthy stock
 detail/chart JSON pairs into a staging directory. Isolated invalid pairs are
 quarantined with a reason; the accepted subset replaces
-`public-web/public/data/` only when its coverage is at least 90% by default.
+`public-web/public/data/` when it is coherent and contains at least one accepted
+stock. A special release may explicitly request a higher coverage floor.
 
 The exporter still fails on an unreadable core index, zero accepted stocks,
-below-floor coverage, stale core data, private-field leakage, or integrity
-failure. A changed count, compatible version label, or one rejected detail is
+an explicitly requested floor violation, stale core data, private-field leakage,
+or integrity failure. A changed count, compatible version label, or one rejected detail is
 reported rather than forcing every successful artifact to be rebuilt.
 `StockDetailLimit`, `ExpectedStockCount`, and `MinScanRows` may be supplied for
 an explicit rehearsal, but their production defaults are resolved from the

@@ -1,12 +1,41 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
+from functools import wraps
 from typing import Any
 
 from domains.position.position_logic_domain import compute_unrealized_pct
 from domains.position.position_store_infra import PositionStore
 
 _KST = timezone(timedelta(hours=9))
+
+
+def _position_sellable_qty(position: dict[str, Any], *, fallback: int) -> int:
+    raw_value = position["sellable_qty"] if "sellable_qty" in position else fallback
+    try:
+        return max(0, int(raw_value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _account_sellable_qty(row: dict[str, Any], *, holding_qty: int) -> int:
+    if "sellable_qty" in row:
+        raw_value = row["sellable_qty"]
+    elif "orderable_qty" in row:
+        raw_value = row["orderable_qty"]
+    else:
+        raw_value = holding_qty
+    sellable_qty = int(raw_value)
+    return max(0, min(sellable_qty, holding_qty))
+
+
+def _serialized_mutation(method):
+    @wraps(method)
+    def wrapped(self, *args: Any, **kwargs: Any):
+        with self._store.mutation_lock():
+            return method(self, *args, **kwargs)
+
+    return wrapped
 
 
 class PositionService:
@@ -19,6 +48,7 @@ class PositionService:
     def get_position(self, code: str) -> dict[str, Any] | None:
         return self._store.load().get("positions", {}).get(code.upper())
 
+    @_serialized_mutation
     def upsert_buy(
         self,
         *,
@@ -103,6 +133,7 @@ class PositionService:
             }
         self._store.save(db)
 
+    @_serialized_mutation
     def reduce_or_close(self, *, code: str, qty: int, price: float, reason: str) -> dict[str, Any] | None:
         db = self._store.load()
         positions = db.setdefault("positions", {})
@@ -117,7 +148,10 @@ class PositionService:
         pnl = (price - avg) * sell_qty
         remaining = old_qty - sell_qty
         pos["qty"] = remaining
-        pos["sellable_qty"] = max(0, min(int(pos.get("sellable_qty", old_qty) or old_qty), remaining))
+        pos["sellable_qty"] = min(
+            _position_sellable_qty(pos, fallback=old_qty),
+            remaining,
+        )
         pos["last_action"] = reason
         pos["updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
         pos["synced_at"] = pos["updated_at"]
@@ -130,6 +164,7 @@ class PositionService:
         self._store.save(db)
         return {"realized_pnl": round(pnl, 4), "sold_qty": sell_qty, "remaining_qty": remaining}
 
+    @_serialized_mutation
     def update_mark_price(self, code: str, current_price: float) -> dict[str, Any] | None:
         db = self._store.load()
         pos = db.setdefault("positions", {}).get(code.upper())
@@ -145,6 +180,7 @@ class PositionService:
         self._store.save(db)
         return pos
 
+    @_serialized_mutation
     def promote_stop_loss(self, code: str, stop_loss: float) -> dict[str, Any] | None:
         db = self._store.load()
         pos = db.setdefault("positions", {}).get(code.upper())
@@ -159,6 +195,7 @@ class PositionService:
         self._store.save(db)
         return pos
 
+    @_serialized_mutation
     def mark_exit_reprice_pending(
         self,
         *,
@@ -187,6 +224,7 @@ class PositionService:
         self._store.save(db)
         return pos
 
+    @_serialized_mutation
     def clear_exit_reprice_pending(self, code: str) -> dict[str, Any] | None:
         db = self._store.load()
         pos = db.setdefault("positions", {}).get(code.upper())
@@ -204,6 +242,7 @@ class PositionService:
         self._store.save(db)
         return pos
 
+    @_serialized_mutation
     def replace_positions_from_account(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         db = self._store.load()
         existing = db.setdefault("positions", {})
@@ -232,7 +271,7 @@ class PositionService:
                 "name": str(row.get("name") or prev.get("name") or code),
                 "group_key": str(prev.get("group_key") or row.get("group_key") or ""),
                 "qty": qty,
-                "sellable_qty": int(row.get("sellable_qty") or row.get("orderable_qty") or qty),
+                "sellable_qty": _account_sellable_qty(row, holding_qty=qty),
                 "avg_price": avg_price,
                 "stop_loss": prev.get("stop_loss", row.get("stop_loss")) if prev.get("stop_loss") is not None else row.get("stop_loss"),
                 "target_1": prev.get("target_1", row.get("target_1")) if prev.get("target_1") is not None else row.get("target_1"),
@@ -285,6 +324,7 @@ class PositionService:
         self._store.save(db)
         return list(synced.values())
 
+    @_serialized_mutation
     def merge_strategy_contexts(self, strategy_by_code: dict[str, dict[str, Any]]) -> list[str]:
         db = self._store.load()
         positions = db.setdefault("positions", {})

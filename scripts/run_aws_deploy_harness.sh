@@ -349,6 +349,21 @@ compose_service_container_id() {
   printf '%s\n' "$selected"
 }
 
+verify_shared_public_network_namespace() {
+  local public_container service container network_mode
+  public_container="$(compose_service_container_id public-api)" || return 1
+  for service in morning-pipeline public-research-scheduler; do
+    container="$(compose_service_container_id "$service")" || return 1
+    network_mode="$(
+      docker inspect --format '{{.HostConfig.NetworkMode}}' "$container"
+    )"
+    if [[ "$network_mode" != "container:$public_container" ]]; then
+      echo "Shared public network namespace mismatch: service=$service expected=container:$public_container actual=$network_mode" >&2
+      return 1
+    fi
+  done
+}
+
 cleanup_prebuild_image_pins() {
   local image_tag
   for image_tag in "${prebuild_pinned_image_tags[@]}"; do
@@ -1456,6 +1471,22 @@ PY
   fi
   chmod 600 "$temporary_path" || { rm -f -- "$temporary_path"; return 1; }
   mv -f -- "$temporary_path" "$output_path"
+}
+
+stop_private_scheduler_for_handoff() {
+  local scheduler_container_id status
+  scheduler_container_id="$(compose_service_container_id trading-scheduler 2>/dev/null || true)"
+  [[ -n "$scheduler_container_id" ]] || {
+    echo "Transactional handoff could not resolve the trading scheduler container." >&2
+    return 1
+  }
+  docker stop --time 30 "$scheduler_container_id" >/dev/null || return 1
+  status="$(docker inspect --format '{{.State.Status}}' "$scheduler_container_id" 2>/dev/null || true)"
+  [[ "$status" == "exited" ]] || {
+    echo "Transactional handoff could not stop the trading scheduler." >&2
+    return 1
+  }
+  echo "private_handoff_scheduler=stopped container=$scheduler_container_id"
 }
 
 recover_stopped_trading_api_for_private_handoff() {
@@ -2871,6 +2902,7 @@ persist_rollback_retry_marker() {
 
 rollback_private_runtime() {
   local rollback_commit service container actual_image expected_image failed_steps
+  local rollback_reconcile_ok=1
   local -a rollback_services rollback_failures=()
   [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
   [[ -f "$backup_path/trading-api.commit" ]] || {
@@ -2980,13 +3012,32 @@ rollback_private_runtime() {
     elif ! reconcile_private_handoff_order_store \
         "$backup_path/rollback-account-prepare.log" >>"$LOG_PATH" 2>&1 \
       || ! capture_private_handoff_control_state "$rollback_trading_container_id" \
-        "$handoff_rollback_control_path" >>"$LOG_PATH" 2>&1 \
-      || ! capture_private_handoff_receipt rollback \
-        "$backup_path/rollback-account-prepare.log" \
-        "$handoff_rollback_control_path" "$handoff_rollback_receipt_path" \
-        >>"$LOG_PATH" 2>&1 \
-      || ! compare_private_handoff_receipts "$handoff_pre_receipt_path" \
-        "$handoff_rollback_receipt_path" >>"$LOG_PATH" 2>&1; then
+        "$handoff_rollback_control_path" >>"$LOG_PATH" 2>&1; then
+      rollback_reconcile_ok=0
+    else
+      if [[ ! -f "$handoff_pre_receipt_path" ]]; then
+        if [[ -z "${pre_handoff_prepare_log:-}" \
+          || ! -f "$pre_handoff_prepare_log" ]] \
+          || ! capture_private_handoff_receipt pre \
+            "$pre_handoff_prepare_log" "$handoff_rollback_control_path" \
+            "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1; then
+          rollback_reconcile_ok=0
+        else
+          echo "private_handoff_pre_receipt=reconstructed_for_rollback" >>"$LOG_PATH"
+        fi
+      fi
+      if [[ "$rollback_reconcile_ok" -eq 1 ]]; then
+        if ! capture_private_handoff_receipt rollback \
+            "$backup_path/rollback-account-prepare.log" \
+            "$handoff_rollback_control_path" "$handoff_rollback_receipt_path" \
+            >>"$LOG_PATH" 2>&1 \
+          || ! compare_private_handoff_receipts "$handoff_pre_receipt_path" \
+            "$handoff_rollback_receipt_path" >>"$LOG_PATH" 2>&1; then
+          rollback_reconcile_ok=0
+        fi
+      fi
+    fi
+    if [[ "$rollback_reconcile_ok" -ne 1 ]]; then
       rollback_failures+=("rollback_exact_reconcile")
     fi
     if [[ "$stage_only" -eq 0 && "${#rollback_failures[@]}" -eq 0 ]] \
@@ -3310,6 +3361,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
     new_buys_pause_engaged=1
   fi
+  if ! stop_private_scheduler_for_handoff >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=pre-handoff-stop-scheduler log=$LOG_PATH" >&2
+    exit 1
+  fi
   handoff_trading_container_id="$(compose_service_container_id trading-api)"
   quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
     >>"$LOG_PATH" 2>&1
@@ -3399,6 +3454,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
+    verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1 || {
+      echo "deploy=failed phase=verify-public-network-namespace log=$LOG_PATH" >&2
+      exit 1
+    }
     echo "stage_public_runtime=active collection_and_gated_public_deploy=enabled" >>"$LOG_PATH"
   fi
   sleep 5
@@ -3424,16 +3483,24 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     exit 0
   fi
   if [[ "$SCOPE" == "all" ]]; then
-    if ! docker compose up -d --no-build --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
+    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
+    verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1 || {
+      echo "deploy=failed phase=verify-public-network-namespace log=$LOG_PATH" >&2
+      exit 1
+    }
   fi
 elif [[ "$private_scope" -eq 0 ]]; then
-  if ! docker compose up -d --no-build --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
+  if ! docker compose up -d --no-build --force-recreate --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate log=$LOG_PATH" >&2
     exit 1
   fi
+  verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1 || {
+    echo "deploy=failed phase=verify-public-network-namespace log=$LOG_PATH" >&2
+    exit 1
+  }
 fi
 
 if [[ "$MODE" == "full" ]]; then

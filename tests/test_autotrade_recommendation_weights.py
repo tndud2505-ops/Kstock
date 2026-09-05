@@ -969,7 +969,7 @@ def test_candidate_cache_refreshes_when_daily_policy_identity_changes(
     )
 
 
-def test_manual_outer_weights_are_rejected_but_user_max_penalty_remains(
+def test_manual_outer_weights_are_rejected_and_user_max_penalty_stays_shadowed(
     tmp_path: Path,
 ) -> None:
     service = _service()
@@ -1010,7 +1010,7 @@ def test_manual_outer_weights_are_rejected_but_user_max_penalty_remains(
         "anomaly_parameters"
     ]
     assert result["ok"] is True
-    assert state["anomaly_risk_weights"] == {"max_penalty": 7.0}
+    assert state["anomaly_risk_weights"] == {"max_penalty": 0.0}
     assert {
         key: value
         for key, value in state["active_anomaly_parameters"].items()

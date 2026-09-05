@@ -102,6 +102,34 @@ class RepoBootstrapContractTest(unittest.TestCase):
         self.assertIn("Import-KeyValueEnvFile", operator_launcher)
         self.assertIn("Import-KeyValueEnvFile", public_api_launcher)
 
+    def test_docker_autotrade_rehearsal_mounts_omitted_tests_read_only(self) -> None:
+        dockerignore = self._read(ROOT / ".dockerignore")
+        self.assertIn("tests\n", dockerignore)
+
+        for script_path in (
+            ROOT / "scripts" / "run_docker_autotrade_rehearsal.sh",
+            ROOT / "scripts" / "run_docker_autotrade_rehearsal.ps1",
+        ):
+            script = self._read(script_path)
+            self.assertIn("./tests:/app/tests:ro", script)
+            self.assertIn("--volume /app/cache", script)
+            self.assertIn("--volume /app/tmp", script)
+            self.assertIn("tests.test_linux_autotrade_day_cycle", script)
+            self.assertIn("tests.test_linux_autotrade_scheduler", script)
+            self.assertIn("tests.test_linux_pipeline_health", script)
+
+        workflow = self._read(ROOT / ".github" / "workflows" / "docker-smoke.yml")
+        for changed_path in (
+            "scripts/run_docker_autotrade_rehearsal.sh",
+            "scripts/run_docker_autotrade_rehearsal.ps1",
+            "tests/test_repo_bootstrap_contract.py",
+            "tests/test_linux_autotrade_day_cycle.py",
+            "tests/test_linux_autotrade_scheduler.py",
+            "tests/test_linux_pipeline_health.py",
+        ):
+            self.assertIn(changed_path, workflow)
+        self.assertIn("bash ./scripts/run_docker_autotrade_rehearsal.sh --no-build", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

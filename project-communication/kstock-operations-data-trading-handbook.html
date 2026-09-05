@@ -242,7 +242,7 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-24 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-09-04 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>전 기능 공통</strong><small>단기·장기·RS·공매도·시뮬레이션</small></div>
@@ -294,7 +294,7 @@
             <div class="clock-time">18:10</div><div class="clock-event"><strong>계좌 replay close window</strong>08:10 불변 anchor와 당일 가격·주문 변화를 지문으로 연결한다. 시작·종료 계좌와 종목 집합이 불완전하거나 끊기면 그날 연구 창을 폐기한다.</div>
             <div class="clock-time">20:30</div><div class="clock-event"><strong>익일 결과 수집</strong>장마감 선택·차단 후보의 gap·수익률·MFE·MAE·체결 증거 기록</div>
           </div>
-          <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 공개 수집이 실패해도 명시적으로 확인된 private 스케줄러는 Gateway 연결과 계좌·주문·보유 캐시 준비를 독립 수행합니다. 다만 공개 파이프라인 성공 전에는 엔진 시작과 신규 BUY를 계속 차단합니다.</p></div>
+          <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 공개 수집이 실패해도 명시적으로 확인된 private 스케줄러는 Gateway 연결과 계좌·주문·보유 캐시 준비, 기존 포지션의 SELL 감시를 독립 수행합니다. 엔진이 이미 실행 중이거나 장전 모니터링을 시작해도 공개 거래 데이터가 신선해지기 전까지 신규 BUY pause를 반드시 유지합니다.</p></div>
           <div class="rule stop"><strong>16:20은 매수 시간이 아님</strong><p>장마감 현재가 재평가 매수는 14:40~15:15에만 가능합니다. 16:20은 종가 데이터·공개 사이트 갱신이며 주문 경로가 없습니다.</p></div>
         </section>
 
@@ -306,7 +306,7 @@
             <tbody>
               <tr><td>일봉</td><td>장전 로드한 활성 공통 목록 · Kiwoom REST</td><td>스캔·장기·차트·복구 기준</td><td>필요한 차트와 계산 결과만</td></tr>
               <tr><td>공개 스캐너</td><td>동일 동적 공통 종목 집합</td><td>패턴·RS·품질·CTX 계산</td><td>고정 개수 없이 그 실행의 정확한 membership·fingerprint 검증</td></tr>
-              <tr><td>대차·공매도</td><td>공매도·대차 모두 실행 시점의 활성 공통 종목 전체에 요청</td><td>압력·증감·수집률·최대 10점 위험감점</td><td>실패 종목도 누락 사유와 함께 전 종목 통합표에 유지</td></tr>
+              <tr><td>대차·공매도</td><td>공매도·대차 모두 실행 시점의 활성 공통 종목 전체에 요청</td><td>압력·증감·수집률·연구 최대 10점, live 0점 그림자</td><td>실패 종목도 누락 사유와 함께 전 종목 통합표에 유지</td></tr>
               <tr><td>장기 연구</td><td>동일 공통 종목 + 수동 산업분류</td><td>산업 상태·종목 회복·공매도/대차 리스크</td><td>연구용 산업·종목 비교</td></tr>
               <tr><td>계좌·주문</td><td>private REST/API</td><td>잔고·미체결·체결·포지션</td><td><span class="stop-text">공개하지 않음</span></td></tr>
             </tbody>
@@ -324,7 +324,7 @@
             <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트 생성</div>
             <div class="flow-step"><strong>6. Build/Deploy</strong>React 검증 후 Pages</div>
           </div>
-          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리하고 정상 파일을 다시 만들지 않습니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 커버리지가 기본 90% 이상이면 부분 배포합니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
+          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리하고 정상 파일을 다시 만들지 않습니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 산출물이 하나 이상이면 커버리지를 경고·영수증으로 남기고 일관된 부분 집합을 배포합니다. 별도 릴리스가 명시한 비율만 예외적으로 gate가 됩니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
         </section>
 
         <section data-group="데이터" data-tab="append와 복구">
@@ -377,13 +377,13 @@
           <h2>이상징후는 하락 확정 신호가 아니라 대차·공매도 압력의 우선 확인 목록이다</h2>
           <div class="grid-3">
             <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷과 <code>ka20068</code> 종목별 추이를 활성 공통 목록 전체에 수집합니다. 일부 상위표는 화면 표시용일 뿐 계산 범위를 줄이지 않습니다.</p></div>
-            <div class="panel"><h3>공매도 입력</h3><p><code>ka10014</code>로 수량, 거래비중, 최근 평균 대비 거래배수, 5일 가격 변화를 계산합니다.</p></div>
-            <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 통합 위험점수·적용 감점·데이터 상태를 검색하고 정렬합니다. 당일·5일·20일 기간 비중과 통합 비중은 브라우저 연구값으로만 조절합니다.</p></div>
+            <div class="panel"><h3>공매도 입력</h3><p><code>ka10014</code>의 수량·거래대금·평균 체결가와 <code>ka10015</code>의 전체 거래대금으로 거래량 비중, 거래대금 비중, 직전 40관측일 대비를 계산합니다.</p></div>
+            <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 v3 위험점수·연구 감점·원자료 상태를 검색하고 정렬합니다. 기간·공매도 근거·대차 비중과 최대 감점은 브라우저 연구값으로만 조절합니다.</p></div>
           </div>
-          <div class="rule warn"><strong>수급 관찰 감점</strong><p>공매도·대차는 하락 예측이 아니라 하나의 0~100 수급 관찰점수입니다. 공매도 거래비중은 체결 비중이며 현재 순공매도 잔고·예정 매도물량·하락확률이 아닙니다. 대차에는 공매도 외 목적과 재대차가 포함될 수 있습니다. 사이트 설정은 브라우저 연구 비교에만 쓰며 서버 프로파일·주문·자동매매를 바꾸지 않습니다.</p></div>
-          <div class="rule warn"><strong>대차 해석</strong><p>대차잔고는 실제 공매도 물량이 아닙니다. 그래서 공매도 확인 신호가 없으면 대차잔고 5일 변화가 단독으로 위험점수를 만들지 못합니다. 현재 Kiwoom REST 수집에는 공매도 순보유잔고가 없어 계산과 조절 화면에서 제외하며, 결측 기간은 관측값을 100점으로 부풀리지 않도록 고정 분모를 유지합니다.</p></div>
+          <div class="rule warn"><strong>수급 관찰 감점</strong><p>v3는 기간별 거래량 비중 <code>50/30/20</code>, 거래량 흐름·거래대금 비중·40일 대비 <code>70/15/15</code>, 공매도 근거·대차 변화 <code>85/15</code>를 사용합니다. 40일 대비는 KSTOCK 내부 비교이며 공식 KRX 증가배율이 아닙니다. 사이트는 최대 10점 연구 비교만 하고 자동매매 설정을 바꾸지 않습니다.</p></div>
+          <div class="rule warn"><strong>대차 해석</strong><p>대차잔고는 실제 공매도 물량이 아닙니다. 공매도 확인 근거가 없으면 대차잔고 5일 변화가 단독으로 위험점수를 만들지 못합니다. 공매도 순보유잔고와 과열종목 지정은 미수집·제외하며, 결측은 0이나 저위험으로 바꾸지 않습니다.</p></div>
           <div class="rule warn"><strong>외국인 기간 매수평균가</strong><p><code>ka10059/opt10059</code>의 기간 총매수대금을 총매수수량으로 나눈 5·20·40거래일 VWAP입니다. 현재 외국인 보유분의 실제 원가나 남은 수량의 평단가가 아니며, 금액·수량이 모두 확인된 완전한 기간만 표시합니다.</p></div>
-          <div class="rule stop"><strong>실매매 입력 계약</strong><p><code>cache/anomaly_scoring_latest.json</code>의 exact universe fingerprint, paired snapshot ID, 출처, 수집시각, 수집률을 통과해야 합니다. 다음 정상 수집 전에는 새 private overlay가 중립으로 남습니다.</p></div>
+          <div class="rule stop"><strong>실매매 입력 계약</strong><p><code>cache/anomaly_scoring_latest.json</code>의 exact universe fingerprint, paired snapshot ID, 출처, 수집시각을 통과해도 현재는 <code>mode=shadow</code>·<code>live_max_penalty=0</code>입니다. 원자료와 요청 감점만 관찰하고 live 순위·진입자격은 바꾸지 않습니다. 비제로 활성화는 별도 승인 사항이며 롤백은 shadow와 0점입니다.</p></div>
           <div class="formula">현재 계산 시작점은 <code>기준 목록 → 일봉 → 검증된 당일 활성 목록 A</code>입니다. 종목 수는 A에서 동적으로 정해집니다. RS·추천·공매도·대차·장기·매매·시뮬레이션이 같은 A를 사용하며, 이후 줄어드는 수는 조건 통과 결과입니다. 과거 2,000종목 목록은 복구 전용 보관본이며 계산·배포·테스트에서 읽지 않습니다.</div>
         </section>
 
@@ -406,7 +406,7 @@
    └─ stocks/
       ├─ 005930.json
       └─ 005930-chart.json · 공개 차트 120봉</code></pre>
-            <div class="panel"><h3>배포 전 검사</h3><ul><li>당일 활성 목록·scanner·수급·추천·시뮬레이션의 정확한 membership/fingerprint 일치</li><li>루트 JSON 10개와 상세·차트·manifest 코드 완전 일치, extra 파일 없음</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일·v2 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>simulation 거래·모델·수익곡선 정합성과 비용 미포함 표시</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재</li></ul></div>
+            <div class="panel"><h3>배포 전 검사</h3><ul><li>당일 활성 목록·scanner·수급·추천·시뮬레이션의 정확한 membership/fingerprint 일치</li><li>루트 JSON 10개와 상세·차트·manifest의 허용된 종목 집합 일치, 격리 내역 기록</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일·v3 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>simulation 거래·모델·수익곡선 정합성과 비용 미포함 표시</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재</li></ul></div>
           </div>
           <div class="rule warn"><strong>R2 946종목 canary 완료 · 운영 전환 전</strong><p>현재 운영 사이트는 Pages의 단일 gzip replay를 계속 사용합니다. APAC Standard 버킷 <code>kstock-public-data</code>, 운영 사이트 전용 GET/HEAD CORS, <code>data.kstockclock.com</code>의 소유권·SSL은 모두 active입니다. 10개 불변 gzip shard와 마지막 receipt를 생성 전용으로 올린 뒤 공개 도메인에서 바이트·헤더·SHA-256을 모두 확인했습니다. 브라우저는 R2 receipt가 있을 때 한 번에 한 shard만 받고, 하나라도 실패하면 기존 Pages replay를 처음부터 다시 읽으며 두 경로가 모두 실패하면 배포된 요약본을 보여줍니다. 검증된 receipt가 포함된 미리보기 배포도 통과했지만 운영 manifest는 아직 바꾸지 않았습니다. 2,000종목은 서버 shadow RSS·결과 일치 검증 전까지 활성화하지 않습니다.</p></div>
           <div class="rule warn"><strong>신선도는 목적별로 다름</strong><p>자동매매 시작은 같은 KST 날짜이면서 기본 240분 이내인 성공 파이프라인을 요구합니다. 읽기 전용 runtime audit의 공개 사이트 기준은 기본 96시간이라 더 느슨하므로, audit 통과만으로 신규매수 신선도를 대신할 수 없습니다.</p></div>
@@ -416,7 +416,7 @@
           <div class="eyebrow">11 · Retry & Fail-Closed</div>
           <h2>실패한 단계와 마지막 정상 사이트를 분리해서 관리한다</h2>
           <div class="grid-3">
-            <div class="rule stop"><h3>수집·품질 실패</h3><p>뒤 단계와 해당 결과를 이용한 엔진 시작·재시작을 막고 상태 파일·로그에 실패 단계를 남깁니다. 이미 실행 중인 엔진은 scheduler가 직접 정지시키지 않으므로 엔진 내부 freshness gate와 별도 상태 확인이 필요합니다.</p></div>
+            <div class="rule stop"><h3>수집·품질 실패</h3><p>뒤 단계와 신규 BUY를 막고 상태 파일·로그에 실패 단계를 남깁니다. 이미 실행 중인 엔진은 SELL 감시를 계속하되 scheduler가 신규 BUY pause를 직접 확인·설정합니다. 데이터가 복구돼도 scheduler가 소유한 동일 사유의 pause만 자동 해제하며, 운영자·배포 하네스가 건 pause는 임의로 풀지 않습니다.</p></div>
             <div class="rule warn"><h3>배포만 실패</h3><p>검증된 <code>dist</code>가 남아 있으면 데이터 재수집 없이 Pages 업로드만 재시도할 수 있습니다.</p></div>
             <div class="rule ok"><h3>Cloudflare 기존본</h3><p>AWS와 새 배포가 실패해도 마지막 정상 정적 사이트는 계속 열립니다.</p></div>
           </div>
@@ -455,8 +455,8 @@
 
         <section data-group="단기" data-tab="단기 점수">
           <div class="eyebrow">14 · Short Score</div>
-          <h2>단기 총점은 RS·패턴·품질 가중합에서 공매도·대차 위험감점을 뺀다</h2>
-          <div class="formula"><code>total_score = RS × w₁ + pattern × w₂ + quality × w₃ - short/loan penalty</code> · <code>w₁+w₂+w₃=100%</code> · 위험감점 최대 10점</div>
+          <h2>연구 총점은 공매도·대차 위험감점을 빼고, live 총점은 현재 0점 그림자로 비교한다</h2>
+          <div class="formula"><code>research_total = RS × w₁ + pattern × w₂ + quality × w₃ - short/loan penalty</code> · 연구 최대 10점 · <code>live_max_penalty=0</code></div>
           <div class="grid-3">
             <div class="panel"><h3>리더 추종 비교점수</h3><p>업종 리더 대비 20일 수익률 격차와 일간수익률 피어슨 상관을 합칩니다. 시장 대비 상대강도·차트 모양 유사도·수익 예측값이 아닙니다.</p></div>
             <div class="panel"><h3>Pattern</h3><p>TIGHT_BASE, UP_CHANNEL, BREAKOUT_READY, EARLY_TURN 등 차트 구조의 준비도를 봅니다.</p></div>
@@ -472,7 +472,7 @@
           <div class="flow four">
             <div class="flow-step"><strong>주간 단기</strong>RS gap·유사도·상한, 패턴 8요소·가감점·범위, 품질 4요소·범위, 바깥 가중치, 진입점수·손익비·WAIT·최대 포지션·하루/사이클 신규 BUY 수</div>
             <div class="flow-step"><strong>주간 장기</strong>산업전환·종목회복·유동성 내부값과 바깥 가중치, watch/core/add/hold/trim/exit, 종목·섹터·보유·리밸런싱 한도</div>
-            <div class="flow-step"><strong>주간 이상징후</strong>공매도 창 30~70/20~50/10~50 합계 100, 공매도 몫 75/80/85/90, 위험점수 반응 속도 0.8/1/1.2, 최대 감점 0~10을 검증. 사이트 UI는 같은 범위를 브라우저 연구값으로 노출</div>
+            <div class="flow-step"><strong>주간 이상징후</strong>기간 3개, 공매도 근거 3개, 공매도/대차 비중, 위험 변환 범위, 연구 최대 감점 0~10을 검증. 사이트 UI는 브라우저 연구값으로 노출하고 live는 0점 그림자를 유지</div>
             <div class="flow-step"><strong>매일 진입 강도 계산</strong>시장·breadth·CTX, 순자산, 보유·미체결, 연속 배분곡선을 반영. 약세는 즉시 강화하고 강세 완화는 하루씩 제한</div>
           </div>
           <div class="rule ok"><strong>하나의 당일 profile</strong><p>06:20 공개 export가 주간 봉인 결과 또는 전체 checked-in fallback으로 당일 profile을 원자 생성합니다. 사이트 기본값·시뮬레이션·08:20 매매 적용은 같은 파일과 fingerprint를 사용합니다. 숫자가 같아도 fingerprint가 다르면 동일 산출물로 인정하지 않습니다.</p></div>

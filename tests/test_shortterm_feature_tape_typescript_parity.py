@@ -16,6 +16,16 @@ from domains.recommendation.shortterm_feature_tape import write_feature_tape
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_WEB = ROOT / "public-web"
+CHECKED_IN_V1_TAPE = (
+    PUBLIC_WEB
+    / "public"
+    / "data"
+    / "simulation"
+    / "feature-tape-sets"
+    / "52b8849176938702d3a74ffaf86409599736aa4602cb0392dfe399bb01657b05"
+    / "partitions"
+    / "part-0000"
+)
 
 
 def _canonical(payload: object) -> bytes:
@@ -75,6 +85,7 @@ def _simulation_meta(
         "anomaly_history_mode": (
             "derived_unverified_scored" if anomaly_row_count else "unavailable_not_scored"
         ),
+        "anomaly_scoring_version": "short-value-loan-composite-risk-v3",
         "anomaly_history_row_count": anomaly_row_count,
         "replay_row_count": row_count,
         "rs_component_row_count": row_count // 2,
@@ -95,6 +106,8 @@ def _row(
         "short_trade_ratio": 0.0,
         "short_trade_ratio_5d": 0.0,
         "short_trade_ratio_20d": 0.0,
+        "short_trade_value_ratio": 12.5,
+        "short_trade_value_40d_multiple": 2.5,
         "loan_change_5d_pct": 0.0,
     }
     if status == "unavailable":
@@ -177,12 +190,13 @@ def _reseal(fixture: dict[str, object], mutation: str) -> dict[str, object]:
         raw[0] ^= 1
     elif mutation == "enum":
         bitmap = (rows + 7) // 8
+        nullable_count = len(manifest["column_contract"]["nullable_float64"])
         trade_side_offset = (
             columns_start
             + rows * 2
             + rows * 4
             + rows * 8 * 6
-            + 14 * (bitmap + rows * 8)
+            + nullable_count * (bitmap + rows * 8)
             + rows
         )
         raw[trade_side_offset] = 255
@@ -275,6 +289,8 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
         "short_trade_ratio",
         "short_trade_ratio_5d",
         "short_trade_ratio_20d",
+        "short_trade_value_ratio",
+        "short_trade_value_40d_multiple",
         "loan_change_5d_pct",
         "anomaly_availability_status",
     }
@@ -310,6 +326,24 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
             ).decode("ascii")
             for block in manifest["blocks"]
         },
+    }
+
+
+def _checked_in_v1_fixture() -> dict[str, object]:
+    manifest_path = CHECKED_IN_V1_TAPE / "manifest.json"
+    if not manifest_path.exists():
+        pytest.skip("generated legacy feature-tape fixture is not present in this source checkout")
+    manifest_source = manifest_path.read_text(encoding="utf-8")
+    manifest = json.loads(manifest_source)
+    descriptor = manifest["blocks"][-1]
+    return {
+        "manifest": manifest_source,
+        "expected_tape_id": manifest["tape_id"],
+        "expected_base_identity": manifest["base_identity"],
+        "block_index": descriptor["index"],
+        "block": base64.b64encode(
+            (CHECKED_IN_V1_TAPE / descriptor["path"]).read_bytes()
+        ).decode("ascii"),
     }
 
 
@@ -533,6 +567,68 @@ try {
     return run.stdout
 
 
+def _run_single_block_probe(
+    tmp_path: Path,
+    fixture: dict[str, object],
+) -> dict[str, object]:
+    if not shutil.which("node"):
+        pytest.skip("node is unavailable")
+    output = tmp_path / "compiled"
+    compile_result = subprocess.run(
+        [
+            "node",
+            str(PUBLIC_WEB / "node_modules" / "typescript" / "bin" / "tsc"),
+            "-p",
+            str(PUBLIC_WEB / "tsconfig.json"),
+            "--noEmit",
+            "false",
+            "--outDir",
+            str(output),
+        ],
+        cwd=PUBLIC_WEB,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if compile_result.returncode:
+        raise RuntimeError(compile_result.stdout + compile_result.stderr)
+    decoder_path = next(output.rglob("shorttermFeatureTape.js"))
+    script = r"""
+import fs from 'node:fs';
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const decoder = await import(process.argv[1]);
+const handle = await decoder.openPinnedShorttermFeatureTape({
+  manifest: input.manifest,
+  expectedTapeId: input.expected_tape_id,
+  expectedBaseIdentity: input.expected_base_identity,
+});
+const decoded = await decoder.decodeShorttermFeatureTapeBlock(
+  handle,
+  input.block_index,
+  async () => Uint8Array.from(Buffer.from(input.block, 'base64')),
+);
+const anomaly = decoded.simulationBase.anomaly_history?.[0]?.rows?.[0] ?? null;
+process.stdout.write(JSON.stringify({
+  schema: handle.manifest.schema_version,
+  scoringVersion: decoded.simulationBase.meta.anomaly_scoring_version,
+  anomaly,
+}));
+"""
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", script, decoder_path.as_uri()],
+        input=json.dumps(fixture, ensure_ascii=False),
+        cwd=PUBLIC_WEB,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if run.returncode:
+        raise RuntimeError(run.stdout + run.stderr)
+    return json.loads(run.stdout)
+
+
 def test_typescript_decoder_matches_python_golden_block_without_float_rounding(
     tmp_path: Path,
 ) -> None:
@@ -556,6 +652,8 @@ def test_typescript_decoder_matches_python_golden_block_without_float_rounding(
     assert rows[3]["trade_side"] == ""
     anomaly = [item["rows"][0] for item in base["anomaly_history"]]
     assert anomaly[0]["short_trade_ratio"] == 0.0
+    assert anomaly[0]["short_trade_value_ratio"] == 12.5
+    assert anomaly[0]["short_trade_value_40d_multiple"] == 2.5
     assert anomaly[1]["loan_change_5d_pct"] is None
     assert anomaly[2]["availability_status"] == "unavailable"
     assert "requires expected tape and base identities" in observed["errors"]["missingPins"]
@@ -566,6 +664,17 @@ def test_typescript_decoder_matches_python_golden_block_without_float_rounding(
     assert observed["oversizeCloneCount"] == 0
     assert "manifest exceeds the byte cap" in observed["errors"]["multibyteManifestCap"]
     assert "requires a pinned handle" in observed["errors"]["unpinnedProvider"]
+
+
+def test_typescript_decoder_keeps_checked_in_v1_tape_readable(
+    tmp_path: Path,
+) -> None:
+    observed = _run_single_block_probe(tmp_path, _checked_in_v1_fixture())
+
+    assert observed["schema"] == "shortterm-feature-tape-v1"
+    assert observed["scoringVersion"] == "short-loan-composite-risk-v2"
+    assert observed["anomaly"]["short_trade_value_ratio"] is None
+    assert observed["anomaly"]["short_trade_value_40d_multiple"] is None
 
 
 @pytest.mark.parametrize(

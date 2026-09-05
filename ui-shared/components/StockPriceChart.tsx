@@ -343,7 +343,6 @@ export function StockPriceChart({
   const primaryForeignAvg = useMemo(() => pickPrimaryForeignAvg(foreignAvgLevels), [foreignAvgLevels]);
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
-  const allIndicatorsHidden = Object.values(indicatorToggles).every((value) => !value);
   const chartInteractionLabel = annotationsEnabled
     ? `캔들 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 차트 표시값 옆 도구로 표시할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`
     : `캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`;
@@ -578,22 +577,6 @@ export function StockPriceChart({
     setVisibleCount(clamp(nextCount, MIN_VISIBLE, maxVisible));
   };
 
-  const toggleCandleOnly = () => {
-    setIndicatorToggles(
-      allIndicatorsHidden
-        ? DEFAULT_INDICATOR_TOGGLES
-        : {
-            ma5: false,
-            ma20: false,
-            ma60: false,
-            ma120: false,
-            foreignAvg: false,
-            boxUpper: false,
-            boxLower: false,
-          },
-    );
-  };
-
   const legendItems: Array<{
     key: IndicatorToggleKey;
     label: string;
@@ -667,9 +650,6 @@ export function StockPriceChart({
               </button>
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible} aria-label="차트 축소" title="축소">
                 −
-              </button>
-              <button type="button" className="chart-reset-button" onClick={toggleCandleOnly}>
-                {allIndicatorsHidden ? "기본선" : "봉만"}
               </button>
             </div>
           ) : null}
@@ -809,12 +789,10 @@ export function StockPriceChart({
         ) : null}
 
         {chartView ? (
-          <svg
+          <svg className="chart-svg" role="img"
             ref={chartSvgRef}
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             preserveAspectRatio={workspaceMode ? "none" : undefined}
-            className="chart-svg"
-            role="img"
             aria-label={`${chart?.code || "종목"} 캔들 차트`}
           >
             <rect

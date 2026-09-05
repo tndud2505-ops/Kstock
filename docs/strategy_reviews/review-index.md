@@ -1,11 +1,12 @@
 # Strategy Review Index
 
-Generated at: 2026-08-10T12:20:00+09:00
+Generated at: 2026-09-04T13:46:00+09:00
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
 
 | date | real trade | engine started | deployed ratio | PnL | core cause | confirmed bug | unverified hypothesis | next-live gate | evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-04 | long-term safely skipped two HOLD rows; short engine submitted two BUYs while data-unready and both later reconciled `FILLED` | exact `5cfb2dfe` runs five healthy services; short engine monitors ten positions with zero pending but keeps scheduler-owned new-BUY pause; long engine RUNNING | v3 public release: 1,983 rows, 1,849 collected, 134 excluded; sealed Cloudflare deploy `b07ea794` | retained 2026-08-25 profile evidence -3.44%; v3 research score is shadow-only for live and not profitability proof | fixed active-engine BUY pause, projected/raw readiness, stale promoted-profile age, shared-netns recreation, deploy quiescence race, and audit receipt selection | preclose/current-session outcomes and v3 net-of-cost edge remain unproven | preserve data-owned BUY pause until a qualifying current-session checkpoint; monitor 13:50/14:40/18:05/20:30 receipts | docs/strategy_reviews/2026-09-04-runtime-continuity-review.md |
 | 2026-08-11 | no deployment order | no | pending | relative-only | asymmetric 5-point grid and baseline-losing v1 canary | quality capped at 30; v1 ignored baseline comparison | fresh v2 946 winner | deploy behind brakes, run exact v2 canary, apply only a strict relative winner | docs/strategy_reviews/2026-08-11-relative-winner-grid-review.md |
 | 2026-08-10 | capacity only | no live change | n/a | synthetic only | partitioned 1,985/2,000 research capacity | global reducer and browser path remained bounded | PIT membership and physical Android safety | keep production 946 until remaining gates pass | docs/strategy_reviews/2026-08-10-partitioned-capacity-validation.md |
 | 2026-08-10 | no broker submission | yes | 0% new BUY | realized 0 | old filled test order remained unresolved in the durable authorizer journal | exact terminal broker row was ignored; active engine was hidden while public pipeline ran | next actionable signal submits once | deploy equal fallback, then verify exact broker submission/fill journal | docs/strategy_reviews/2026-08-10-live-order-journal-and-fallback-review.md |

@@ -92,6 +92,10 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     }
     shortterm["anomaly_parameters"]["short_ratio_risk_start_pct"] = 10
     shortterm["anomaly_parameters"]["short_ratio_risk_full_pct"] = 46
+    shortterm["anomaly_parameters"]["short_value_ratio_risk_start_pct"] = 10
+    shortterm["anomaly_parameters"]["short_value_ratio_risk_full_pct"] = 46
+    shortterm["anomaly_parameters"]["short_value_multiple_risk_start"] = 2
+    shortterm["anomaly_parameters"]["short_value_multiple_risk_full"] = 6.8
     shortterm["anomaly_parameters"]["loan_change_risk_start_pct"] = 10
     shortterm["anomaly_parameters"]["loan_change_risk_full_pct"] = 58
     longterm["profile_id"] = "test-longterm-runtime"
@@ -170,6 +174,8 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
         "short_today_weight": 60.0,
         "short_5d_weight": 30.0,
         "short_flow_weight": 90.0,
+        "short_value_ratio_weight": 15.0,
+        "short_value_spike_weight": 15.0,
         "risk_range_scale": 1.2,
     }
     assert set(exported["anomaly"]) == {
@@ -484,6 +490,8 @@ def test_exported_artifact_matches_safe_automatic_fallback_default(
         "short_today_weight": 50.0,
         "short_5d_weight": 30.0,
         "short_flow_weight": 85.0,
+        "short_value_ratio_weight": 15.0,
+        "short_value_spike_weight": 15.0,
         "risk_range_scale": 1.0,
     }
 
@@ -585,7 +593,7 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
         'title="후보 종합점수"',
         'title="품질 세부 기준"',
         'title="RS 산식"',
-        'title="공매도·대차 감점"',
+        'title="공매도·대차 점수"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
     assert positions == sorted(positions)
@@ -597,8 +605,8 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
     for token in (
         "PublicInfoHint",
         "RS 원자료가 있으면 재계산하고",
-        "공매도·대차 관측값이 없으면 감점하지 않습니다.",
-        "실매매·주문에는 적용하지 않습니다.",
+        "미관측 값은 0으로 보지 않고 산출 가능한 점수 범위를 줄입니다.",
+        "순보유잔고 비중·과열종목 지정은 현재 미수집",
         "그룹 합계는 100%로 자동 조정됩니다.",
     ):
         assert token in common_settings
@@ -694,10 +702,10 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "stockRecovery: 25" in longterm
     assert "liquidityStability: 15" in longterm
     assert "stockRecovery: 45" not in longterm
-    assert "공매도·대차 감점" in anomaly
+    assert "위험점수 / 추천 감점" in anomaly
     assert "수급 관찰점수" not in anomaly
-    assert "적용 감점" in anomaly
-    assert 'title="공매도·대차 감점"' in common_settings
+    assert "점수 산정 가능" in anomaly
+    assert 'title="공매도·대차 점수"' in common_settings
     assert 'label="최대 감점"' in common_settings
     assert 'label="오늘"' not in anomaly
     assert 'label="대차잔고"' not in anomaly

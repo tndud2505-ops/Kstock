@@ -538,13 +538,12 @@ def _longterm_engine_allocation_policy() -> dict[str, Any] | None:
         )
         else {}
     )
-    try:
-        consumers_current = (
-            web_shell_service._runtime_parameter_consumers_current(state)
-            is True
-        )
-    except (AttributeError, TypeError, ValueError):
-        consumers_current = False
+    # get_autotrade_state() is a projected operator payload. It already contains
+    # the raw-state consumer verification result, but intentionally omits the
+    # private fingerprints used to compute it. Re-running the raw verifier on
+    # this projection therefore turns a valid current policy into a false
+    # negative at the long-term order boundary.
+    consumers_current = state.get("runtime_parameter_consumers_current") is True
     if (
         policy.get("live_applied") is not True
         or policy.get("orders_ready") is not True
@@ -1036,9 +1035,18 @@ def _row_to_dict(row) -> dict:
         "short_trade_ratio": _safe(getattr(row, "short_trade_ratio", None)),
         "short_trade_ratio_5d": _safe(getattr(row, "short_trade_ratio_5d", None)),
         "short_trade_ratio_20d": _safe(getattr(row, "short_trade_ratio_20d", None)),
+        "short_trade_qty": getattr(row, "short_trade_qty", None),
+        "short_trade_qty_5d": getattr(row, "short_trade_qty_5d", None),
+        "short_trade_qty_20d": getattr(row, "short_trade_qty_20d", None),
+        "short_trade_value_krw": _safe(getattr(row, "short_trade_value_krw", None)),
+        "short_trade_value_ratio": _safe(getattr(row, "short_trade_value_ratio", None)),
+        "short_trade_value_40d_avg_krw": _safe(getattr(row, "short_trade_value_40d_avg_krw", None)),
+        "short_trade_value_40d_multiple": _safe(getattr(row, "short_trade_value_40d_multiple", None)),
+        "short_avg_price_krw": _safe(getattr(row, "short_avg_price_krw", None)),
         "net_short_balance_ratio": _safe(getattr(row, "net_short_balance_ratio", None)),
         "net_short_balance_change_5d_pct": _safe(getattr(row, "net_short_balance_change_5d_pct", None)),
         "net_short_as_of_date": getattr(row, "net_short_as_of_date", None),
+        "loan_balance": getattr(row, "loan_balance", None),
         "loan_change_5d_pct": _safe(getattr(row, "loan_change_5d_pct", None)),
         "short_component_status": getattr(row, "short_component_status", None),
         "net_short_component_status": getattr(row, "net_short_component_status", None),
@@ -7358,9 +7366,18 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
         row.short_trade_ratio = anomaly_risk.get("short_trade_ratio")
         row.short_trade_ratio_5d = anomaly_risk.get("short_trade_ratio_5d")
         row.short_trade_ratio_20d = anomaly_risk.get("short_trade_ratio_20d")
+        row.short_trade_qty = anomaly_risk.get("short_trade_qty")
+        row.short_trade_qty_5d = anomaly_risk.get("short_trade_qty_5d")
+        row.short_trade_qty_20d = anomaly_risk.get("short_trade_qty_20d")
+        row.short_trade_value_krw = anomaly_risk.get("short_trade_value_krw")
+        row.short_trade_value_ratio = anomaly_risk.get("short_trade_value_ratio")
+        row.short_trade_value_40d_avg_krw = anomaly_risk.get("short_trade_value_40d_avg_krw")
+        row.short_trade_value_40d_multiple = anomaly_risk.get("short_trade_value_40d_multiple")
+        row.short_avg_price_krw = anomaly_risk.get("short_avg_price_krw")
         row.net_short_balance_ratio = anomaly_risk.get("net_short_balance_ratio")
         row.net_short_balance_change_5d_pct = anomaly_risk.get("net_short_balance_change_5d_pct")
         row.net_short_as_of_date = anomaly_risk.get("net_short_as_of_date")
+        row.loan_balance = anomaly_risk.get("loan_balance")
         row.loan_change_5d_pct = anomaly_risk.get("loan_change_5d_pct")
         row.short_component_status = anomaly_risk.get("short_component_status")
         row.net_short_component_status = anomaly_risk.get("net_short_component_status")

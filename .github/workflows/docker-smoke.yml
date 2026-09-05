@@ -18,11 +18,17 @@ on:
       - scripts/run_linux_morning_scheduler.py
       - scripts/run_linux_autotrade_scheduler.py
       - scripts/run_linux_trading_scheduler.py
+      - scripts/run_docker_autotrade_rehearsal.sh
+      - scripts/run_docker_autotrade_rehearsal.ps1
       - scripts/run_public_research_scheduler.py
       - scripts/check_linux_pipeline_health.py
       - scripts/prepare_linux_server.sh
       - scripts/verify_docker_stack.py
       - scripts/verify_public_data_quality.py
+      - tests/test_repo_bootstrap_contract.py
+      - tests/test_linux_autotrade_day_cycle.py
+      - tests/test_linux_autotrade_scheduler.py
+      - tests/test_linux_pipeline_health.py
       - .github/workflows/docker-smoke.yml
   workflow_dispatch:
 
@@ -57,6 +63,9 @@ jobs:
 
       - name: Build Linux image
         run: docker compose build --pull public-api trading-api morning-pipeline public-research-scheduler trading-scheduler
+
+      - name: Run container autotrade rehearsal
+        run: bash ./scripts/run_docker_autotrade_rehearsal.sh --no-build
 
       - name: Start and health-check public API
         run: |

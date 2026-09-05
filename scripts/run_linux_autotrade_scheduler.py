@@ -253,7 +253,7 @@ def _anomaly_artifacts_ready(
         return False, str(exc)[:500]
     return (
         True,
-        "matching v2 anomaly receipt is ready for completed KRX session "
+        "matching anomaly receipt is ready for completed KRX session "
         f"{ready['as_of_date']} with bounded provider lag={ready['session_lag']}",
     )
 
@@ -1746,12 +1746,62 @@ class LinuxAutotradeScheduler:
                 )
             )
             if bool(state.get("is_engine_active")):
+                pipeline_pause_reason = "public_trading_data_not_ready"
+                pipeline_pause_source = "linux_autotrade_scheduler"
+                pipeline_pause_action = "unchanged"
+                new_buys_paused = state.get("new_buys_paused") is True
+                scheduler_owns_pipeline_pause = bool(
+                    new_buys_paused
+                    and state.get("new_buys_paused_reason")
+                    == pipeline_pause_reason
+                    and state.get("new_buys_paused_updated_by")
+                    == pipeline_pause_source
+                )
+                if not ready and not new_buys_paused:
+                    pause_result = _response_data(
+                        _http_json(
+                            "POST",
+                            self._trading_api_url("api/autotrade/new-buys-pause"),
+                            payload={
+                                "enabled": True,
+                                "reason": pipeline_pause_reason,
+                                "source": pipeline_pause_source,
+                            },
+                            timeout_seconds=15,
+                        )
+                    )
+                    if pause_result.get("new_buys_paused") is not True:
+                        raise RuntimeError(
+                            "active engine did not confirm the public-data BUY pause"
+                        )
+                    pipeline_pause_action = "engaged"
+                elif ready and scheduler_owns_pipeline_pause:
+                    pause_result = _response_data(
+                        _http_json(
+                            "POST",
+                            self._trading_api_url("api/autotrade/new-buys-pause"),
+                            payload={
+                                "enabled": False,
+                                "reason": "public_trading_data_restored",
+                                "source": pipeline_pause_source,
+                            },
+                            timeout_seconds=15,
+                        )
+                    )
+                    if pause_result.get("new_buys_paused") is not False:
+                        raise RuntimeError(
+                            "active engine did not confirm the public-data BUY pause release"
+                        )
+                    pipeline_pause_action = "released"
+                elif not ready and new_buys_paused:
+                    pipeline_pause_action = "retained"
                 self.runtime_status["last_autotrade"] = {
                     "action": "already_active",
                     "at": now.isoformat(timespec="seconds"),
                     "engine_state": state.get("engine_state"),
                     "trading_data_ready": ready,
                     "trading_data_readiness": reason,
+                    "pipeline_buy_pause_action": pipeline_pause_action,
                 }
                 return
             self._refresh_private_account(

@@ -183,12 +183,20 @@ class PublicPartialReleasePolicyTests(unittest.TestCase):
 
     def test_zero_default_coverage_is_connected_to_export_shell_harness_and_morning(self) -> None:
         exporter = Path("scripts/export_public_pages_static_snapshots.py").read_text(encoding="utf-8")
+        export_wrapper = Path("scripts/export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
+        refresh_wrapper = Path("scripts/refresh_public_web_static_data.ps1").read_text(encoding="utf-8")
+        compatibility_validator = Path(
+            ".workbench/sites/kiwom-public-web/validators/validate_public_web_service.ps1"
+        ).read_text(encoding="utf-8")
         route_shells = Path("public-web/scripts/generate-route-shells.mjs").read_text(encoding="utf-8")
         harness = Path("scripts/run_kstock_site_harness.ps1").read_text(encoding="utf-8")
         morning = Path("scripts/run_rest_morning_pipeline.py").read_text(encoding="utf-8")
         daily = Path("scripts/daily_public_pages_deploy.ps1").read_text(encoding="utf-8")
 
         self.assertIn("0 <= float(args.minimum_coverage_ratio) <= 1", exporter)
+        for wrapper in (export_wrapper, refresh_wrapper, compatibility_validator):
+            self.assertIn("[ValidateRange(0.0, 1.0)]", wrapper)
+            self.assertIn("[double]$MinimumCoverageRatio = 0.0", wrapper)
         self.assertIn("DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO = 0", route_shells)
         self.assertIn("value < 0 || value > 1", route_shells)
         self.assertIn("[double]$MinimumCoverageRatio = 0.0", harness)

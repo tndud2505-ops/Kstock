@@ -15221,6 +15221,7 @@ tbody tr:hover {
 .anomaly-hub-table {
   width: 100%;
   min-width: 54rem;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   color: var(--text);
@@ -15297,7 +15298,7 @@ tbody tr:hover {
 }
 
 .anomaly-raw-cell {
-  min-width: 6.6rem;
+  min-width: 0;
 }
 
 .anomaly-raw-cell strong,
@@ -15314,6 +15315,68 @@ tbody tr:hover {
 
 .anomaly-raw-cell span {
   white-space: nowrap;
+}
+
+.anomaly-hub-table th:nth-child(2) {
+  width: 15%;
+}
+
+.anomaly-hub-table th:nth-child(3) {
+  width: 12%;
+}
+
+.anomaly-hub-table th:nth-child(4) {
+  width: 34%;
+}
+
+.anomaly-hub-table th:nth-child(5),
+.anomaly-hub-table th:nth-child(6) {
+  width: 17%;
+}
+
+.anomaly-score-cell strong,
+.anomaly-score-cell span {
+  display: block;
+}
+
+.anomaly-score-cell strong {
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.anomaly-score-cell span {
+  margin-top: 0.1rem;
+  color: var(--accent-strong);
+  font-size: 0.7rem;
+}
+
+.anomaly-period-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.anomaly-period-metrics > span {
+  display: grid;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.anomaly-period-metrics b,
+.anomaly-period-metrics small {
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 750;
+}
+
+.anomaly-period-metrics strong {
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.anomaly-period-metrics small {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .anomaly-metric-hint {

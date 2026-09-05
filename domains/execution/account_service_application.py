@@ -131,12 +131,16 @@ class AccountService:
         if not account_no:
             append_jsonl_debug("account_service", "snapshot_skipped_no_account")
             self.last_snapshot_error = "Unable to resolve account number."
+            if self._strict_query_errors():
+                raise RuntimeError(self.last_snapshot_error)
             return None
         last_error: str | None = None
+        last_exception: Exception | None = None
         for candidate_pw in self._candidate_passwords():
             try:
                 info = self.client.get_account_overview(account_no=account_no, password=candidate_pw)
             except Exception as exc:
+                last_exception = exc
                 last_error = str(exc)
                 append_jsonl_debug(
                     "account_service",
@@ -147,8 +151,6 @@ class AccountService:
                         "error": last_error,
                     },
                 )
-                if self._strict_query_errors():
-                    raise
                 continue
             financial_values = (
                 info.get("deposit"),
@@ -205,26 +207,32 @@ class AccountService:
             },
         )
         self.last_snapshot_error = last_error
+        if self._strict_query_errors():
+            if last_exception is not None:
+                raise last_exception
+            raise RuntimeError(last_error or "Account overview query failed for all password candidates.")
         return None
 
     def get_holdings(self) -> list[dict[str, Any]]:
         account_no = self._resolve_account_no()
         if not account_no:
             append_jsonl_debug("account_service", "holdings_skipped_no_account")
+            if self._strict_query_errors():
+                raise RuntimeError("Unable to resolve account number for holdings query.")
             return []
         last_error: str | None = None
+        last_exception: Exception | None = None
         for candidate_pw in self._candidate_passwords():
             try:
                 rows = list(self.client.get_account_holdings(account_no=account_no, password=candidate_pw) or [])
             except Exception as exc:
+                last_exception = exc
                 last_error = str(exc)
                 append_jsonl_debug(
                     "account_service",
                     "holdings_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
-                if self._strict_query_errors():
-                    raise
                 continue
 
             append_jsonl_debug(
@@ -234,12 +242,18 @@ class AccountService:
             )
             return rows
         append_jsonl_debug("account_service", "holdings_failed", {"account_no": account_no, "error": last_error})
+        if self._strict_query_errors():
+            if last_exception is not None:
+                raise last_exception
+            raise RuntimeError(last_error or "Holdings query failed for all password candidates.")
         return []
 
     def get_open_orders(self) -> list[dict[str, Any]]:
         account_no = self._resolve_account_no()
         if not account_no:
             append_jsonl_debug("account_service", "open_orders_skipped_no_account")
+            if self._strict_query_errors():
+                raise RuntimeError("Unable to resolve account number for open-orders query.")
             return []
 
         try:
@@ -248,6 +262,8 @@ class AccountService:
             elif hasattr(self.client, "get_account_open_orders"):
                 rows = list(self.client.get_account_open_orders(account_no=account_no) or [])
             else:
+                if self._strict_query_errors():
+                    raise RuntimeError("Account client does not provide an open-orders query.")
                 rows = []
         except Exception as exc:
             append_jsonl_debug("account_service", "open_orders_failed", {"account_no": account_no, "error": str(exc)})
@@ -266,8 +282,11 @@ class AccountService:
         account_no = self._resolve_account_no()
         if not account_no:
             append_jsonl_debug("account_service", "recent_order_history_skipped_no_account")
+            if self._strict_query_errors():
+                raise RuntimeError("Unable to resolve account number for recent-order-history query.")
             return []
         last_error: str | None = None
+        last_exception: Exception | None = None
         for candidate_pw in self._candidate_passwords():
             try:
                 rows = list(
@@ -279,14 +298,13 @@ class AccountService:
                     or []
                 )
             except Exception as exc:
+                last_exception = exc
                 last_error = str(exc)
                 append_jsonl_debug(
                     "account_service",
                     "recent_order_history_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
-                if self._strict_query_errors():
-                    raise
                 continue
             append_jsonl_debug(
                 "account_service",
@@ -295,4 +313,8 @@ class AccountService:
             )
             return rows
         append_jsonl_debug("account_service", "recent_order_history_failed", {"account_no": account_no, "error": last_error})
+        if self._strict_query_errors():
+            if last_exception is not None:
+                raise last_exception
+            raise RuntimeError(last_error or "Recent-order-history query failed for all password candidates.")
         return []

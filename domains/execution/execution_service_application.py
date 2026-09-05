@@ -54,6 +54,14 @@ _NON_COUNTING_TRADE_STATUSES = {
 }
 
 
+def _position_sellable_qty(position: dict[str, Any], *, fallback: int) -> int:
+    raw_value = position["sellable_qty"] if "sellable_qty" in position else fallback
+    try:
+        return max(0, int(raw_value))
+    except (TypeError, ValueError):
+        return 0
+
+
 @dataclass
 class EngineConfig:
     max_buys_per_symbol_per_day: int = 1
@@ -145,9 +153,13 @@ class ExecutionService:
         return normalized
 
     def _save_state(self, **extra: Any) -> None:
+        updates = {"engine_state": self._engine_state, "mode": self.broker.mode, **extra}
+        update = getattr(self.state_store, "update", None)
+        if callable(update):
+            update(updates)
+            return
         state = self.state_store.load()
-        state.update({"engine_state": self._engine_state, "mode": self.broker.mode})
-        state.update(extra)
+        state.update(updates)
         self.state_store.save(state)
 
     def _counts_toward_daily_trade_limits(self, row: dict[str, Any]) -> bool:
@@ -469,7 +481,7 @@ class ExecutionService:
         if attempt_count >= int(self.config.stale_sell_reprice_max_attempts):
             return None
         qty = int(abs(float(row.get("remaining_qty") or row.get("order_qty") or row.get("qty") or pos.get("sellable_qty") or pos.get("qty") or 0)))
-        sellable_qty = int(pos.get("sellable_qty") or pos.get("qty") or qty)
+        sellable_qty = _position_sellable_qty(pos, fallback=int(pos.get("qty") or qty))
         qty = max(0, min(qty, sellable_qty, int(pos.get("qty") or qty)))
         if qty <= 0:
             return None
@@ -1696,7 +1708,7 @@ class ExecutionService:
                 continue
             if bool(updated_pos.get("exit_reprice_pending_after_cancel")):
                 reprice_qty = int(updated_pos.get("exit_reprice_qty") or qty)
-                sellable_qty = int(updated_pos.get("sellable_qty") or qty)
+                sellable_qty = _position_sellable_qty(updated_pos, fallback=qty)
                 reprice_qty = max(0, min(qty, sellable_qty, reprice_qty))
                 if reprice_qty <= 0:
                     actions.append(
@@ -1739,7 +1751,7 @@ class ExecutionService:
                         }
                     )
                     continue
-                sellable_qty = int(updated_pos.get("sellable_qty") or qty)
+                sellable_qty = _position_sellable_qty(updated_pos, fallback=qty)
                 cleanup_qty = max(0, min(qty, sellable_qty))
                 if cleanup_qty <= 0:
                     actions.append(
@@ -1765,6 +1777,21 @@ class ExecutionService:
                 )
                 continue
 
+            sellable_qty = _position_sellable_qty(updated_pos, fallback=qty)
+            if sellable_qty <= 0:
+                actions.append(
+                    {
+                        "code": code,
+                        "name": str(updated_pos.get("name") or ""),
+                        "action": "SELL_SKIPPED",
+                        "reason": "position_not_sellable",
+                        "price": cur,
+                        "qty": qty,
+                        "ok": False,
+                    }
+                )
+                continue
+            qty = min(qty, sellable_qty)
             dynamic_stop = self._dynamic_stop_price(pos=updated_pos, now=now)
             avg_price = float(updated_pos.get("avg_price") or 0.0)
             target_1 = updated_pos.get("target_1")

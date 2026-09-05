@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from domains.strategy_parameters.evaluation_harness import (
+    _anomaly_score,
     build_walk_forward_folds,
     evaluate_combined_metrics,
     evaluate_longterm_profile,
@@ -71,6 +72,26 @@ def _fingerprint(profile: dict) -> str:
             separators=(",", ":"),
         ).encode("utf-8")
     ).hexdigest()
+
+
+@pytest.mark.parametrize("version", ["", "unknown-policy"])
+def test_harness_keeps_blank_or_unknown_anomaly_version_on_legacy_formula(
+    version: str,
+) -> None:
+    score = _anomaly_score(
+        {
+            "short_trade_ratio": 40.0,
+            "short_trade_ratio_5d": 10.0,
+            "short_trade_ratio_20d": 10.0,
+            "short_trade_value_ratio": None,
+            "short_trade_value_40d_multiple": None,
+            "loan_change_5d_pct": 50.0,
+            "risk_policy_version": version,
+        },
+        {"anomaly_parameters": {}},
+    )
+
+    assert score == 50.0
 
 
 def _canonical_shortterm_base() -> dict:

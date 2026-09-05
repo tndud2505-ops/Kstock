@@ -315,6 +315,27 @@ def _anomaly_risk_weights_from_state(state: dict[str, Any] | None) -> dict[str, 
         return _default_anomaly_risk_weights()
 
 
+def _live_anomaly_risk_weights(
+    runtime_profile: dict[str, Any],
+    requested: dict[str, Any] | None,
+) -> dict[str, float]:
+    """Apply the sealed live cap while leaving research/simulation inputs intact."""
+
+    normalized = normalize_anomaly_risk_weights(requested)
+    safety = (
+        runtime_profile.get("safety")
+        if isinstance(runtime_profile.get("safety"), dict)
+        else {}
+    )
+    try:
+        live_cap = float(safety.get("anomaly_live_max_penalty", 0.0))
+    except (TypeError, ValueError):
+        live_cap = 0.0
+    if not math.isfinite(live_cap):
+        live_cap = 0.0
+    return {"max_penalty": min(normalized["max_penalty"], max(0.0, live_cap))}
+
+
 def _candidate_weight_simulation_window() -> str:
     configured = str(os.getenv("KIWOM_CANDIDATE_WEIGHT_WINDOW") or "3m").strip().lower()
     if configured != "3m":
@@ -618,8 +639,9 @@ def _runtime_parameter_context(
     candidate_score_weights = _normalize_candidate_score_weights(
         shortterm.get("outer_weights")
     )
-    anomaly_risk_weights = normalize_anomaly_risk_weights(
-        {"max_penalty": shortterm.get("max_penalty")}
+    anomaly_risk_weights = _live_anomaly_risk_weights(
+        runtime_profile,
+        {"max_penalty": shortterm.get("max_penalty")},
     )
     anomaly_parameters = deepcopy(
         shortterm.get("anomaly_parameters") or {}
@@ -736,8 +758,9 @@ def _effective_premarket_runtime_context(
         candidate_score_weights = _normalize_candidate_score_weights(
             shortterm.get("outer_weights")
         )
-        anomaly_risk_weights = normalize_anomaly_risk_weights(
-            {"max_penalty": shortterm.get("max_penalty")}
+        anomaly_risk_weights = _live_anomaly_risk_weights(
+            runtime_context["runtime_profile"],
+            {"max_penalty": shortterm.get("max_penalty")},
         )
     except (TypeError, ValueError):
         return runtime_context
@@ -787,7 +810,13 @@ def _apply_runtime_anomaly_parameters(
             short_trade_ratio=item.get("short_trade_ratio"),
             short_trade_ratio_5d=item.get("short_trade_ratio_5d"),
             short_trade_ratio_20d=item.get("short_trade_ratio_20d"),
+            short_trade_value_ratio=item.get("short_trade_value_ratio"),
+            short_trade_value_40d_multiple=item.get(
+                "short_trade_value_40d_multiple"
+            ),
             loan_change_5d_pct=item.get("loan_change_5d_pct"),
+            risk_policy_version=item.get("anomaly_source_risk_policy_version")
+            or item.get("risk_policy_version"),
             parameters=anomaly_parameters,
         )
         item.update(scored)
@@ -3104,9 +3133,18 @@ def _recommendation_to_dict(row: Any) -> dict[str, Any]:
         "short_trade_ratio": _safe_number(getattr(row, "short_trade_ratio", None), 2),
         "short_trade_ratio_5d": _safe_number(getattr(row, "short_trade_ratio_5d", None), 2),
         "short_trade_ratio_20d": _safe_number(getattr(row, "short_trade_ratio_20d", None), 2),
+        "short_trade_qty": getattr(row, "short_trade_qty", None),
+        "short_trade_qty_5d": getattr(row, "short_trade_qty_5d", None),
+        "short_trade_qty_20d": getattr(row, "short_trade_qty_20d", None),
+        "short_trade_value_krw": _safe_number(getattr(row, "short_trade_value_krw", None), 0),
+        "short_trade_value_ratio": _safe_number(getattr(row, "short_trade_value_ratio", None), 2),
+        "short_trade_value_40d_avg_krw": _safe_number(getattr(row, "short_trade_value_40d_avg_krw", None), 0),
+        "short_trade_value_40d_multiple": _safe_number(getattr(row, "short_trade_value_40d_multiple", None), 2),
+        "short_avg_price_krw": _safe_number(getattr(row, "short_avg_price_krw", None), 0),
         "net_short_balance_ratio": _safe_number(getattr(row, "net_short_balance_ratio", None), 4),
         "net_short_balance_change_5d_pct": _safe_number(getattr(row, "net_short_balance_change_5d_pct", None), 2),
         "net_short_as_of_date": getattr(row, "net_short_as_of_date", None),
+        "loan_balance": getattr(row, "loan_balance", None),
         "loan_change_5d_pct": _safe_number(getattr(row, "loan_change_5d_pct", None), 2),
         "short_component_status": getattr(row, "short_component_status", None),
         "net_short_component_status": getattr(row, "net_short_component_status", None),
@@ -3245,9 +3283,18 @@ def _autotrade_candidate_to_dict(
         short_trade_ratio=_safe_number(getattr(row, "short_trade_ratio", None), 2),
         short_trade_ratio_5d=_safe_number(getattr(row, "short_trade_ratio_5d", None), 2),
         short_trade_ratio_20d=_safe_number(getattr(row, "short_trade_ratio_20d", None), 2),
+        short_trade_qty=getattr(row, "short_trade_qty", None),
+        short_trade_qty_5d=getattr(row, "short_trade_qty_5d", None),
+        short_trade_qty_20d=getattr(row, "short_trade_qty_20d", None),
+        short_trade_value_krw=_safe_number(getattr(row, "short_trade_value_krw", None), 0),
+        short_trade_value_ratio=_safe_number(getattr(row, "short_trade_value_ratio", None), 2),
+        short_trade_value_40d_avg_krw=_safe_number(getattr(row, "short_trade_value_40d_avg_krw", None), 0),
+        short_trade_value_40d_multiple=_safe_number(getattr(row, "short_trade_value_40d_multiple", None), 2),
+        short_avg_price_krw=_safe_number(getattr(row, "short_avg_price_krw", None), 0),
         net_short_balance_ratio=_safe_number(getattr(row, "net_short_balance_ratio", None), 4),
         net_short_balance_change_5d_pct=_safe_number(getattr(row, "net_short_balance_change_5d_pct", None), 2),
         net_short_as_of_date=getattr(row, "net_short_as_of_date", None),
+        loan_balance=getattr(row, "loan_balance", None),
         loan_change_5d_pct=_safe_number(getattr(row, "loan_change_5d_pct", None), 2),
         short_component_status=getattr(row, "short_component_status", None),
         net_short_component_status=getattr(row, "net_short_component_status", None),
@@ -3717,9 +3764,13 @@ class WebShellService:
             await asyncio.sleep(delay)
 
     def _save_state_patch(self, **updates: Any) -> dict[str, Any]:
-        state = self.state_store.load()
-        state.update(updates)
-        self.state_store.save(state)
+        update = getattr(self.state_store, "update", None)
+        if callable(update):
+            state = update(updates)
+        else:
+            state = self.state_store.load()
+            state.update(updates)
+            self.state_store.save(state)
         self._invalidate_autotrade_summary_cache()
         return state
 
@@ -4773,10 +4824,14 @@ class WebShellService:
         candidate_score_weights = runtime_context[
             "candidate_score_weights"
         ]
-        anomaly_risk_weights = (
+        requested_anomaly_risk_weights = (
             _anomaly_risk_weights_from_state(state)
             if _candidate_weight_state_is_live_eligible(state)
             else runtime_context["anomaly_risk_weights"]
+        )
+        anomaly_risk_weights = _live_anomaly_risk_weights(
+            runtime_context["runtime_profile"],
+            requested_anomaly_risk_weights,
         )
         candidate_score_source = runtime_context[
             "candidate_score_source"
@@ -5134,10 +5189,14 @@ class WebShellService:
         full_universe_size = len(default_universe)
         state_store = getattr(self, "state_store", None)
         state = state_store.load() if state_store is not None else {}
-        anomaly_risk_weights = (
+        requested_anomaly_risk_weights = (
             _anomaly_risk_weights_from_state(state)
             if _candidate_weight_state_is_live_eligible(state)
             else runtime_context["anomaly_risk_weights"]
+        )
+        anomaly_risk_weights = _live_anomaly_risk_weights(
+            runtime_context["runtime_profile"],
+            requested_anomaly_risk_weights,
         )
         anomaly_risk_by_code = load_anomaly_risk_by_code(
             expected_codes=[str(getattr(meta, "code", "") or "") for meta in default_universe],
@@ -6755,10 +6814,11 @@ class WebShellService:
             _load_current_runtime_parameter_profile()
         )
         applied_weights = runtime_context["candidate_score_weights"]
-        applied_anomaly_risk_weights = (
-            normalize_anomaly_risk_weights(anomaly_risk_weights)
+        applied_anomaly_risk_weights = _live_anomaly_risk_weights(
+            runtime_context["runtime_profile"],
+            anomaly_risk_weights
             if anomaly_risk_weights is not None
-            else runtime_context["anomaly_risk_weights"]
+            else runtime_context["anomaly_risk_weights"],
         )
         applied_at = _now_iso()
         source_text = runtime_context["candidate_score_source"]
@@ -14072,6 +14132,8 @@ class WebShellService:
             "new_buys_paused": paused,
             "sell_only": paused,
             "new_buys_paused_reason": pause_reason or None,
+            "new_buys_paused_updated_at": state.get("new_buys_paused_updated_at"),
+            "new_buys_paused_updated_by": state.get("new_buys_paused_updated_by"),
             "live_positions_count": int(state.get("live_positions_count", 0) or 0),
             "positions_open": int(state.get("live_positions_count", 0) or 0),
             "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),

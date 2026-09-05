@@ -161,8 +161,12 @@ def _pipeline_summary(path: Path, now: datetime) -> dict[str, Any] | None:
         for name, item in stages.items()
         if isinstance(item, dict)
     }
+    if path.name.startswith("real_kstock_harness."):
+        event = path.name.removeprefix("real_kstock_harness.").removesuffix(".last.json")
+    else:
+        event = path.name.removeprefix("linux_pipeline_").removesuffix(".last.json")
     return {
-        "event": path.name.removeprefix("linux_pipeline_").removesuffix(".last.json"),
+        "event": event,
         "status": payload.get("status"),
         "ok": payload.get("ok"),
         "started_at": payload.get("started_at"),
@@ -174,6 +178,16 @@ def _pipeline_summary(path: Path, now: datetime) -> dict[str, Any] | None:
         "completed_stages": [name for name, item in stages.items() if isinstance(item, dict) and item.get("exit_code") == 0],
         "stage_results": stage_results,
     }
+
+
+def _pipeline_status_paths(tmp_root: Path) -> list[Path]:
+    paths = set(tmp_root.glob("linux_pipeline_*.last.json"))
+    paths.update(tmp_root.glob("real_kstock_harness.*.last.json"))
+    return sorted(
+        path
+        for path in paths
+        if path.name != "real_kstock_harness.audit.last.json"
+    )
 
 
 def _safe_fetch(fetch: Callable[[str, int], Any], url: str, timeout: int) -> tuple[Any | None, str | None]:
@@ -459,7 +473,7 @@ def build_report(
     )
     pipelines = [
         summary
-        for path in sorted(tmp_root.glob("linux_pipeline_*.last.json"))
+        for path in _pipeline_status_paths(tmp_root)
         if (summary := _pipeline_summary(path, current)) is not None
     ]
     pipelines.sort(key=lambda item: str(item.get("started_at") or ""), reverse=True)
