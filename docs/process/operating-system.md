@@ -62,14 +62,15 @@ keep the existing harness unchanged.
 
 Public deployment uses dynamic partial success. An invalid stock detail,
 chart, or optional artifact is quarantined without rebuilding successful
-artifacts. Publish the coherent accepted subset when coverage remains at or
-above the configured floor, normally 90%.
+artifacts. By default, publish every coherent non-zero accepted subset. Apply
+a positive coverage floor only when a special release explicitly requests it.
 
 Count, version, and fingerprint observations are warnings when required fields
 remain parse-compatible and no security or integrity boundary is crossed. Hard
 blockers are limited to private trading-field leakage, an unreadable core
-manifest or scanner snapshot, zero accepted stocks, coverage below the floor,
-a declared seal/hash mismatch, and authentication or build failure. Every
+manifest or scanner snapshot, zero accepted stocks, coverage below an explicitly
+requested floor, a declared seal/hash mismatch, and authentication or build
+failure. Every
 quarantine remains visible in the release warning report so a later run can
 repair only the failed items.
 

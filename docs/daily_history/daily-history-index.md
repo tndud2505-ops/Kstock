@@ -1,10 +1,20 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-04
+Last updated: 2026-09-05
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
+  order-journal, Linux lock, Docker rehearsal, and public partial-release
+  repairs. Failed or malformed broker evidence now preserves local state,
+  ambiguous submissions remain reconciliation-required, container rehearsal
+  receives tests read-only, and coherent non-zero public subsets share one
+  default policy. Also restored the previously completed public full-chart
+  route, compact control row, concise copy, and approved visible AdFit detail
+  slot without changing objective short-sale v3 calculations. No broker,
+  service, or deployment action occurred.
 
 - [2026-09-04](2026-09-04.md): Recovered objective short-sale v3 collection,
   scoring, public settings, table/full-chart fields, and simulation parity onto
