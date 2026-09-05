@@ -766,7 +766,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("computePublicAnomalyPenaltyMetrics", full_chart)
         self.assertIn("readAnomalySimulationSettings", full_chart)
         self.assertIn("PUBLIC_PARAMETER_SETTINGS_EVENT", full_chart)
-        self.assertIn("현재 브라우저 설정을 반영합니다.", full_chart)
+        self.assertNotIn("현재 브라우저 설정을 반영합니다.", full_chart)
 
     def test_objective_short_trade_values_survive_shared_read_models(self) -> None:
         fields = (
