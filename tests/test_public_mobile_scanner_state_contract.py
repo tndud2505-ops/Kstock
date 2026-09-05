@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCANNER_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "ScannerPage.tsx"
 SCANNER_RESULTS = ROOT / "ui-shared" / "components" / "ScannerResultsTable.tsx"
 STOCK_DETAIL_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "StockDetailPage.tsx"
+STOCK_FULL_CHART = ROOT / "public-web" / "src" / "pages" / "public" / "PublicStockFullChartView.tsx"
 APP_LAYOUT = ROOT / "public-web" / "src" / "app" / "AppLayout.tsx"
 STOCK_PRICE_CHART = ROOT / "ui-shared" / "components" / "StockPriceChart.tsx"
 STOCK_TYPES = ROOT / "ui-shared" / "types" / "publicStocks.ts"
@@ -45,14 +46,16 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         scanner_page = SCANNER_PAGE.read_text(encoding="utf-8")
         scanner_results = SCANNER_RESULTS.read_text(encoding="utf-8")
         stock_detail = STOCK_DETAIL_PAGE.read_text(encoding="utf-8")
+        full_chart = STOCK_FULL_CHART.read_text(encoding="utf-8")
         app_layout = APP_LAYOUT.read_text(encoding="utf-8")
 
         self.assertIn("renderMobileDetailLink", scanner_results)
         self.assertIn("renderMobileDetailLink={(href)", scanner_page)
         self.assertIn('const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;', scanner_page)
         self.assertGreaterEqual(scanner_page.count("state={{ from: stockDetailReturnLocation }}"), 4)
-        for token in ("hasReturnLocation", "navigate(-1)", "목록으로"):
+        for token in ("hasReturnLocation", "navigate(returnTo"):
             self.assertIn(token, stock_detail)
+        self.assertIn("종목검색", full_chart)
         for token in (
             "useNavigationType",
             'navigationType === "POP"',

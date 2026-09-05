@@ -58,8 +58,7 @@ const adEligibleRoutes = new Set(["/", "/simulation", "/rs", "/longterm", "/anom
 function isAdEligibleRoute(pathname: string) {
   return (
     adEligibleRoutes.has(pathname) ||
-    /^\/longterm\/[^/]+$/.test(pathname) ||
-    /^\/stocks\/[0-9]{6}$/.test(pathname)
+    /^\/longterm\/[^/]+$/.test(pathname)
   );
 }
 

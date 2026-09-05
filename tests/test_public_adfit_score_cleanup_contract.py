@@ -24,11 +24,31 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         ):
             self.assertIn(token, banner)
         self.assertIn("showDesktopAd", layout)
+        ad_route_helper = layout[layout.index("function isAdEligibleRoute") : layout.index("const primaryNavItems")]
+        self.assertNotIn(r"/^\/stocks\/[0-9]{6}$/", ad_route_helper)
         self.assertIn("@media (min-width: 1360px)", stylesheet)
         self.assertIn("grid-template-columns: 4.7rem minmax(0, 1fr) 160px;", stylesheet)
         self.assertNotIn("DAN-NuCEQmwakaAKHv6p", banner)
         self.assertNotIn("DAN-BSqyibr7MQgFxk0p", banner)
         self.assertNotIn("public-adfit-banner.is-mobile", stylesheet)
+
+    def test_stock_chart_uses_the_approved_detail_adfit_unit(self) -> None:
+        banner = (PUBLIC_WEB / "src" / "app" / "KakaoAdFitChartBanner.tsx").read_text(encoding="utf-8")
+        full_chart = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for token in (
+            'id: "DAN-GTqJvgn78A4iTE9E"',
+            'width: "300"',
+            'height: "250"',
+            'data-ad-onfail="kstockAdFitChartNoAd"',
+        ):
+            self.assertIn(token, banner)
+        self.assertIn("KakaoAdFitChartBanner", full_chart)
+        self.assertIn('className="stock-full-chart-rail-ad"', full_chart)
+        self.assertIn(".public-chart-ad-container", stylesheet)
+        self.assertIn(".public-chart-ad-container.is-empty", stylesheet)
+        self.assertIn(".stock-full-chart-rail > .stock-full-chart-rail-ad", stylesheet)
 
     def test_scanner_keeps_filters_without_the_redundant_score_tab(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

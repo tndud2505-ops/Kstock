@@ -12,7 +12,7 @@ import {
 } from "@shared/utils/anomalySimulationSettings";
 import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
-import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -277,9 +277,9 @@ export function PublicStockFullChartView({
               </span>
             ) : null}
           </div>
-          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="추천종목으로 돌아가기">
+          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
             <span aria-hidden="true">←</span>
-            추천종목
+            종목검색
           </button>
         </div>
       </header>
@@ -301,7 +301,6 @@ export function PublicStockFullChartView({
                 availableWindows={[60, 120, 240]}
                 workspaceMode
               />
-              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} />
             </>
           ) : (
             <div className="stock-full-chart-loading">
@@ -352,7 +351,9 @@ export function PublicStockFullChartView({
             </button>
           </div>
 
-          {infoOpen ? <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
+          {infoOpen ? (
+            <>
+              <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -363,7 +364,6 @@ export function PublicStockFullChartView({
                 {score === null ? "—" : formatNumber(score, 1)}
               </span>
             </div>
-            <p>종목 비교용 점수이며 매수·매도 추천이 아닙니다.</p>
             <RailRows
               rows={[
                 { label: "리더 추종", value: displayNumber(detail?.rs_score, 1) },
@@ -476,7 +476,10 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
-        </div> : null}
+              </div>
+              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} className="stock-full-chart-rail-ad" />
+            </>
+          ) : null}
         </aside>
       </div>
     </div>

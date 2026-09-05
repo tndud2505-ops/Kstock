@@ -316,8 +316,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('get("view") === "chart"', stock_detail_page)
-        self.assertIn("풀차트 분석", stock_detail_page)
+        self.assertNotIn('get("view") === "chart"', stock_detail_page)
+        self.assertNotIn("PublicStockDetailWorkspace", stock_detail_page)
         self.assertIn("PublicStockFullChartView", stock_detail_page)
         for token in (
             "현재 비교 점수",
@@ -327,7 +327,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "workspaceMode",
         ):
             self.assertIn(token, full_chart + industry_component)
-        self.assertIn("enabled: Boolean(code) && isFullChart", stock_detail_page)
+        self.assertIn("enabled: Boolean(code)", stock_detail_page)
         self.assertEqual(stock_detail_page.count("industryPerformance={industryPerformance}"), 1)
         self.assertLess(full_chart.index("stock-full-chart-section-market"), full_chart.index("<StockIndustryPerformance"))
         self.assertLess(full_chart.index("<StockIndustryPerformance"), full_chart.index("stock-full-chart-section-risk"))
@@ -337,7 +337,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("performance.candidate_count", industry_component)
         self.assertNotIn("performance.as_of", industry_component)
         for removed_copy in (
+            "일봉 · 장 마감 기준",
+            "종목 비교용 점수이며 매수·매도 추천이 아닙니다.",
             "기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.",
+            "위험점수와 추천 감점은 현재 브라우저 설정을 반영합니다.",
+            "미관측 값은 0으로 바꾸지 않고",
             "미관측 값은 0으로 바꾸지 않습니다. 주문 기능은 제공하지 않습니다.",
             "정의 미확인",
         ):
@@ -345,6 +349,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("외국인 ${days} 매수 평균가", full_chart)
         self.assertIn('label: "14일 변동성(ATR)"', full_chart)
         self.assertIn("최근 공시 없음", full_chart)
+        self.assertIn("KakaoAdFitChartBanner", full_chart)
+        self.assertIn("종목검색", full_chart)
         self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
         for forbidden in ("실시간", "분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
