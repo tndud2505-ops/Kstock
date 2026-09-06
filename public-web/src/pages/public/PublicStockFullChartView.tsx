@@ -130,7 +130,10 @@ function RailRows({
 function helpLabel(label: string, detail: ReactNode) {
   return (
     <PublicInfoHint label={label} detail={detail}>
-      <span>{label}</span>
+      <span className="stock-full-chart-help-label">
+        <span>{label}</span>
+        <span className="stock-full-chart-help-mark" aria-hidden="true">?</span>
+      </span>
     </PublicInfoHint>
   );
 }

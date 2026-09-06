@@ -346,7 +346,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_copy, full_chart)
         self.assertIn("외국인 ${days} 매수 평균가", full_chart)
-        self.assertIn('label: "14일 변동성(ATR)"', full_chart)
+        self.assertIn('helpLabel("14일 변동성(ATR)"', full_chart)
+        self.assertIn("stock-full-chart-help-label", full_chart)
+        self.assertIn("stock-full-chart-help-mark", full_chart)
+        self.assertIn(".stock-full-chart-help-mark", global_css)
         self.assertIn("최근 공시 없음", full_chart)
         self.assertIn("KakaoAdFitChartBanner", full_chart)
         self.assertIn("종목검색", full_chart)

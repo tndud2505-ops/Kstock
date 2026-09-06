@@ -17455,6 +17455,28 @@ a.anomaly-hub-stock-link:hover strong {
   color: var(--muted);
 }
 
+.stock-full-chart-help-label {
+  display: inline-flex;
+  gap: 0.28rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.stock-full-chart-help-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 1px solid rgba(100, 116, 139, 0.36);
+  border-radius: 999px;
+  color: #64748b;
+  font-size: 0.62rem;
+  font-weight: 850;
+  line-height: 1;
+}
+
 .stock-full-chart-rows dd {
   max-width: 13.5rem;
   overflow-wrap: anywhere;
