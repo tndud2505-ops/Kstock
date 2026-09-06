@@ -18,6 +18,26 @@ function tone(value: number | null | undefined) {
   return numeric > 0 ? "is-positive" : "is-negative";
 }
 
+function normalizeIndustryKey(value: string | null | undefined) {
+  return String(value || "").trim().replace(/[\s-]+/g, "_").toLowerCase();
+}
+
+function isUnclassifiedIndustry(performance: PublicStockIndustryPerformance) {
+  const candidates = [
+    performance.group_key,
+    performance.industry_label,
+    formatPublicIndustryLabel(performance.industry_label || performance.group_key),
+  ].map(normalizeIndustryKey);
+  return candidates.some((value) =>
+    !value ||
+    value === "other" ||
+    value === "none" ||
+    value === "ungrouped" ||
+    value === "기타_미분류" ||
+    /^unclassified_\d{6}$/.test(value),
+  );
+}
+
 function pathFor(
   periods: PublicStockIndustryPerformancePeriod[],
   field: "stock_return_pct" | "industry_return_pct",
@@ -55,6 +75,7 @@ export function StockIndustryPerformance({
   const yAt = (value: number) => 48 - (value / maxAbs) * 31;
   const industryLabel = formatPublicIndustryLabel(performance.industry_label || performance.group_key);
   const href = `/longterm/${encodeURIComponent(performance.group_key)}`;
+  const unclassifiedIndustry = isUnclassifiedIndustry(performance);
 
   return (
     <section className="stock-full-chart-section stock-full-chart-section-industry" aria-label="산업군 수익률 비교">
@@ -63,9 +84,15 @@ export function StockIndustryPerformance({
           <span>INDUSTRY PERFORMANCE</span>
           <h2>{industryLabel}</h2>
         </div>
-        <a className="stock-full-chart-industry-link" href={href}>산업군 전체 보기</a>
+        {unclassifiedIndustry ? null : <a className="stock-full-chart-industry-link" href={href}>산업군 전체 보기</a>}
       </div>
 
+      {unclassifiedIndustry ? (
+        <p className="stock-full-chart-industry-unclassified-note">
+          산업군 분류가 확정되지 않은 종목은 산업군 수익률 비교 차트를 생략합니다.
+        </p>
+      ) : (
+        <>
       <div className="stock-full-chart-industry-visual">
         <div className="stock-full-chart-industry-legend" aria-label="수익률 그래프 범례">
           <span><i className="is-stock" />종목 절대 수익률</span>
@@ -106,6 +133,8 @@ export function StockIndustryPerformance({
           </div>
         ))}
       </div>
+        </>
+      )}
     </section>
   );
 }

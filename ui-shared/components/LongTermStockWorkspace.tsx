@@ -59,6 +59,11 @@ function normalizeIndustrySelectionKey(value: string | null | undefined) {
   return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
+function isUnclassifiedIndustrySelection(value: string | null | undefined) {
+  const normalized = normalizeIndustrySelectionKey(value);
+  return normalized === "other" || normalized === "none" || normalized === "ungrouped" || normalized === "기타_미분류";
+}
+
 function chunkItems<T>(items: T[], size: number) {
   const pages: T[][] = [];
   for (let index = 0; index < items.length; index += size) {
@@ -925,6 +930,7 @@ export function LongTermStockWorkspace({
     : null;
   const selectedIndustryTrend = buildSelectedIndustryTrend(selectedIndustryRow);
   const selectedIndustryLabel = selectedIndustry ? formatPublicIndustryLabel(selectedIndustry) : "";
+  const selectedIndustryIsUnclassified = isUnclassifiedIndustrySelection(selectedIndustry);
   const rsIndustryHref = selectedIndustry ? `/rs?q=${encodeURIComponent(selectedIndustryLabel || selectedIndustry)}` : null;
   const sortedFilteredCandidates = useMemo(
     () =>
@@ -1072,7 +1078,13 @@ export function LongTermStockWorkspace({
                 ) : null}
               </header>
               <div className="longterm-filtered-list longterm-industry-stocks longterm-stock-comparison-shell" id="longterm-industry-stocks">
-                {renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true })}
+                {selectedIndustryIsUnclassified ? (
+                  <p className="longterm-unclassified-industry-note">
+                    산업군 분류가 확정되지 않은 종목은 산업군 흐름 비교 차트를 생략합니다.
+                  </p>
+                ) : (
+                  renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true })
+                )}
                 <div className="longterm-stock-mobile-toolbar" role="search">
                   <label className="longterm-stock-search-field">
                     <span>종목 검색</span>

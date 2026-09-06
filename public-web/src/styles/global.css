@@ -8059,6 +8059,22 @@ a:focus-visible {
   border-bottom: 1px solid rgba(124, 141, 166, 0.18);
 }
 
+.longterm-unclassified-industry-note {
+  margin: 0;
+  padding: 0.16rem 0 0.62rem;
+  border-bottom: 1px solid rgba(124, 141, 166, 0.18);
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.stock-full-chart-industry-unclassified-note {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 .longterm-stock-comparison-panel {
   display: grid;
   gap: 0.38rem;
@@ -9317,9 +9333,15 @@ a:focus-visible {
   border-top: 1px solid var(--line);
 }
 
-.stock-detail-calculation-row > strong {
+.stock-detail-calculation-row > strong,
+.stock-detail-calculation-row > .public-info-hint {
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.stock-detail-calculation-row > .public-info-hint > strong {
+  color: inherit;
+  font-size: inherit;
 }
 
 .stock-detail-calculation-value {

@@ -3,7 +3,7 @@ import { MetricCard } from "./MetricCard";
 
 export type StockDetailMetricItem = {
   key: string;
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   hint?: string;
   accent?: boolean;

@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-05
+Last updated: 2026-09-07
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-07](2026-09-07.md): Added public stock-detail help for score,
+  chart, market, and short-sale/lending labels, and hid the industry
+  performance chart/table for unclassified industry buckets. This preserves the
+  public read-only calculation boundary and changes no broker, order, strategy,
+  service, push, or deployment behavior.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
