@@ -8,7 +8,7 @@ export function MetricCard({
   extra,
   className,
 }: {
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   hint?: ReactNode;
   accent?: boolean;

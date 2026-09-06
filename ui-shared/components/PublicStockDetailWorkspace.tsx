@@ -40,6 +40,36 @@ function isRepeatedCalculationReason(reason: string) {
   return ["20일선거리", "60일선거리", "ATR", "거래량"].some((marker) => compactReason.includes(marker));
 }
 
+function detailHelpLabel(label: string, detail: ReactNode) {
+  return (
+    <PublicInfoHint label={label} detail={detail}>
+      <span>{label}</span>
+    </PublicInfoHint>
+  );
+}
+
+const STOCK_DETAIL_HELP = {
+  totalScore: "리더 추종, 차트 유형, 안정성 등 공개된 구성요소를 합산한 종목 비교용 점수입니다. 매수·매도 추천이 아닙니다.",
+  relative: "같은 계산 구간에서 산업군 리더 흐름을 얼마나 따라가는지 본 KSTOCK 비교값입니다.",
+  shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
+  industry: "종목의 현재 산업군 분류입니다. 기타/미분류 종목은 산업군 비교 차트를 생략합니다.",
+  pattern: "이동평균선, 박스권, 회복 흐름 같은 가격 패턴을 종목 비교용으로 정리한 값입니다.",
+  close: "최신 장 마감 기준 종가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
+  scoreEvidence: "리더 추종과 안정성 등 공개된 구성요소를 합산한 비교점수입니다.",
+  chartEvidence: "차트 유형, 이동평균선 거리, 박스권 조건을 묶어 현재 가격 흐름을 설명합니다.",
+  foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
+  stability: "14일 ATR, 거래량, 중기 이동평균선과의 거리 등 공개 가격·거래 지표로 본 안정성 비교값입니다.",
+  shortToday: "당일 전체 거래량 중 공매도로 체결된 거래량 비율입니다.",
+  short5d: "최근 5개 관측일의 공매도 거래량 비중 평균입니다. 관측 부족 시 미관측으로 남깁니다.",
+  short20d: "최근 20개 관측일의 공매도 거래량 비중 평균입니다. 관측 부족 시 미관측으로 남깁니다.",
+  shortValueRatio: "당일 전체 거래대금 중 공매도 거래대금 비율입니다.",
+  shortValueMultiple: "당일 공매도 거래대금을 직전 40개 관측 거래일 평균과 비교한 KSTOCK 내부 계산값입니다.",
+  shortAveragePrice: "당일 공매도 체결금액÷체결수량입니다. 남아 있는 공매도 포지션의 평단이 아닙니다.",
+  loan5d: "대차잔고가 최근 5개 관측일 동안 얼마나 변했는지 본 비율입니다.",
+  netShort: "공식 공매도 순보유잔고가 상장주식 대비 어느 정도인지 본 관측값입니다.",
+  shortOverheat: "KRX 공매도 과열종목 지정 여부입니다. 지정 자료가 없으면 미수집으로 표시합니다.",
+} as const;
+
 function labelForSignalState(state: string | null | undefined) {
   const labels: Record<string, string> = {
     BULLISH_CANDIDATE: "상승 신호 우세",
@@ -245,18 +275,18 @@ export function PublicStockDetailWorkspace({
       eventGroups.some((group) => group.items.length),
   );
   const metricItems: StockDetailMetricItem[] = [];
-  if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
-  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
+  if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: detailHelpLabel("종합 점수", STOCK_DETAIL_HELP.totalScore), value: formatNumber(detail?.total_score, 1), accent: true });
+  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: detailHelpLabel("상대 위치", STOCK_DETAIL_HELP.relative), value: formatNumber(detail?.rs_score, 1) });
   if (!publicControls && (numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
     metricItems.push({
       key: "anomaly-risk",
-      label: "KSTOCK 연구용 위험 감점",
+      label: detailHelpLabel("KSTOCK 연구용 위험 감점", STOCK_DETAIL_HELP.shortLoanPenalty),
       value: `-${formatNumber(detail?.anomaly_risk_penalty, 1)}`,
     });
   }
-  if (detail?.group_key) metricItems.push({ key: "industry", label: "분류", value: formatPublicIndustryLabel(detail.group_key) });
-  if (detail?.pattern_name) metricItems.push({ key: "pattern", label: "차트 유형", value: labelForPattern(detail.pattern_name) });
-  if (numberValue(latestClose) !== null) metricItems.push({ key: "close", label: "최신 종가", value: formatNumber(latestClose, 0) });
+  if (detail?.group_key) metricItems.push({ key: "industry", label: detailHelpLabel("분류", STOCK_DETAIL_HELP.industry), value: formatPublicIndustryLabel(detail.group_key) });
+  if (detail?.pattern_name) metricItems.push({ key: "pattern", label: detailHelpLabel("차트 유형", STOCK_DETAIL_HELP.pattern), value: labelForPattern(detail.pattern_name) });
+  if (numberValue(latestClose) !== null) metricItems.push({ key: "close", label: detailHelpLabel("최신 종가", STOCK_DETAIL_HELP.close), value: formatNumber(latestClose, 0) });
 
   const subrailItems: string[] = [];
   if (detail) {
@@ -277,30 +307,35 @@ export function PublicStockDetailWorkspace({
         {
           key: "short-today",
           label: "당일 공매도 거래량 비중",
+          help: STOCK_DETAIL_HELP.shortToday,
           value: percentDetailLabel(detail.short_trade_ratio),
           note: quantityDetailLabel(detail.short_trade_qty),
         },
         {
           key: "short-5d",
           label: "5일 평균 공매도 거래량 비중",
+          help: STOCK_DETAIL_HELP.short5d,
           value: percentDetailLabel(detail.short_trade_ratio_5d),
           note: `5개 관측 모두 있을 때 · ${quantityDetailLabel(detail.short_trade_qty_5d)}`,
         },
         {
           key: "short-20d",
           label: "20일 평균 공매도 거래량 비중",
+          help: STOCK_DETAIL_HELP.short20d,
           value: percentDetailLabel(detail.short_trade_ratio_20d),
           note: `20개 관측 모두 있을 때 · ${quantityDetailLabel(detail.short_trade_qty_20d)}`,
         },
         {
           key: "short-value-ratio",
           label: "공매도 거래대금 비중",
+          help: STOCK_DETAIL_HELP.shortValueRatio,
           value: percentDetailLabel(detail.short_trade_value_ratio),
           note: tradeValueDetailLabel(detail.short_trade_value_krw),
         },
         {
           key: "short-value-multiple",
           label: "거래대금 40일 대비",
+          help: STOCK_DETAIL_HELP.shortValueMultiple,
           value: multipleDetailLabel(detail.short_trade_value_40d_multiple),
           note: numberValue(detail.short_trade_value_40d_avg_krw) === null
             ? "40일 평균 미집계"
@@ -309,18 +344,21 @@ export function PublicStockDetailWorkspace({
         {
           key: "short-average-price",
           label: "당일 공매도 평균 체결가",
+          help: STOCK_DETAIL_HELP.shortAveragePrice,
           value: numberValue(detail.short_avg_price_krw) === null ? "미관측" : `${formatInteger(detail.short_avg_price_krw)}원`,
           note: "남은 포지션 평단 아님",
         },
         {
           key: "loan-5d",
           label: "대차잔고 5일 변화",
+          help: STOCK_DETAIL_HELP.loan5d,
           value: percentDetailLabel(detail.loan_change_5d_pct),
           note: numberValue(detail.loan_balance) === null ? "현재 잔고 미집계" : `현재 ${formatInteger(detail.loan_balance)}주`,
         },
         {
           key: "net-short",
           label: "공매도 순보유잔고 비중",
+          help: STOCK_DETAIL_HELP.netShort,
           value: componentStateLabel(detail.net_short_component_status, numberValue(detail.net_short_balance_ratio) !== null)
             || percentDetailLabel(detail.net_short_balance_ratio, 4),
           note: detail.net_short_as_of_date ? `기준일 ${detail.net_short_as_of_date}` : "공식 잔고 자료 미연결",
@@ -328,6 +366,7 @@ export function PublicStockDetailWorkspace({
         {
           key: "short-overheat",
           label: "공매도 과열종목 지정",
+          help: STOCK_DETAIL_HELP.shortOverheat,
           value: componentStateLabel(detail.short_overheat_component_status, typeof detail.short_overheat_designated === "boolean")
             || (detail.short_overheat_designated ? "지정" : "해당 없음"),
           note: detail.short_overheat_designated && detail.short_overheat_restriction_end_date
@@ -448,11 +487,15 @@ export function PublicStockDetailWorkspace({
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
                       {publicControls && row.key === "score" ? (
-                        <PublicInfoHint label="종합 점수" detail="리더 추종과 안정성 등 공개된 구성요소를 합산한 비교점수입니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="종합 점수" detail={STOCK_DETAIL_HELP.scoreEvidence}><strong>{row.label}</strong></PublicInfoHint>
+                      ) : publicControls && row.key === "pattern" ? (
+                        <PublicInfoHint label="차트" detail={STOCK_DETAIL_HELP.chartEvidence}><strong>{row.label}</strong></PublicInfoHint>
+                      ) : publicControls && row.key === "foreign-buy-average" ? (
+                        <PublicInfoHint label="외국인 매수평균" detail={STOCK_DETAIL_HELP.foreignAverage}><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "stability" ? (
-                        <PublicInfoHint label="안정성" detail="14일 ATR, 거래량 등 공개 가격·거래 지표로 본 변동성 부담입니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="안정성" detail={STOCK_DETAIL_HELP.stability}><strong>{row.label}</strong></PublicInfoHint>
                       ) : publicControls && row.key === "anomaly" ? (
-                        <PublicInfoHint label="KSTOCK 연구용 위험 감점" detail="공매도 거래량·거래대금 흐름과 대차잔고 변화를 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호나 하락 확률이 아닙니다."><strong>{row.label}</strong></PublicInfoHint>
+                        <PublicInfoHint label="KSTOCK 연구용 위험 감점" detail={STOCK_DETAIL_HELP.shortLoanPenalty}><strong>{row.label}</strong></PublicInfoHint>
                       ) : (
                         <strong>{row.label}</strong>
                       )}
@@ -464,21 +507,7 @@ export function PublicStockDetailWorkspace({
                             {anomalyEvidenceRows.map((evidence) => (
                               <div key={evidence.key}>
                                 <dt>
-                                  {evidence.key === "short-average-price" ? (
-                                    <PublicInfoHint
-                                      label="당일 공매도 평균 체결가"
-                                      detail="당일 공매도 체결금액÷체결수량으로 계산된 평균가이며 남은 공매도 포지션의 평단이 아닙니다."
-                                    >
-                                      <span>{evidence.label}</span>
-                                    </PublicInfoHint>
-                                  ) : evidence.key === "short-value-multiple" ? (
-                                    <PublicInfoHint
-                                      label="거래대금 40일 대비"
-                                      detail="당일 공매도 거래대금을 키움 KRX 관측 40일 평균으로 나눈 내부 계산값입니다. 공식 KRX 공매도 거래대금 증가배율(공매도 가능일·KRX+NXT 합산)과 동일함을 보장하지 않습니다."
-                                    >
-                                      <span>{evidence.label}</span>
-                                    </PublicInfoHint>
-                                  ) : evidence.label}
+                                  {detailHelpLabel(evidence.label, evidence.help)}
                                 </dt>
                                 <dd>{evidence.value}</dd>
                                 <small>{evidence.note}</small>
