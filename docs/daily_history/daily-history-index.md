@@ -10,7 +10,8 @@ Use this index before reading individual daily files.
   chart, market, and short-sale/lending labels, and hid the industry
   performance chart/table for unclassified industry buckets. This preserves the
   public read-only calculation boundary and changes no broker, order, strategy,
-  service, push, or deployment behavior.
+  or service behavior; the UI-only bundle was merged to `main`, pushed, and
+  deployed to Cloudflare Pages using existing static Friday data.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
