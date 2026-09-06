@@ -1,14 +1,14 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "633e1400713b88a0644218addb4f78635e55f9006ee686d927e17cf0732e3c0d",
+  "config_fingerprint": "9b6684bac46d9013891eaec3e7f1144a4d03a51e6cd542620086b2ea32055072",
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3:short:default",
-    "effective_profile_id": "cbf194d507bcbe93c6d6134624531841fd153be955152be94379dbbed3569482",
+    "effective_profile_id": "29f027c655cea969cc3b7c9312d540a09818a188aad562b54361cbf1f825ac22",
     "shortterm_profile_fingerprint": "c850217cbfbc14bdb77f09bcf11b46881acd8c87fd1f71323be21c559eed6525",
     "evidence_fingerprint": null,
-    "weekly_search_date": "",
+    "weekly_search_date": "2026-09-04",
     "status": "checked_in_fallback_automatically_applied",
     "fallback_profile_id": "weekly-validated-daily-selected-parameters-v3",
     "source": "automatic_premarket_runtime_profile"
