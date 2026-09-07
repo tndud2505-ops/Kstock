@@ -2,12 +2,41 @@
 
 ## Current verdict (supersedes the earlier activation below)
 
-AWS source is `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`. The subsequent
-activation failed on anomaly `expected_as_of_date`; BUY remains paused under
-`aws_deploy_failure`, owner `aws_deploy_harness`. Guarded monitoring is active;
-after market close the engine is PAUSED. Nine positions and zero pending orders
-were observed at 16:09 KST. The no-deploy collector is still running. This is
-not full BUY/SELL recovery, and the new daily cap has not been deployed.
+The no-deploy morning collector completed successfully at 17:47:59 KST;
+daily, anomaly, scan, long-term research, static export/build and sealed dist
+verification all returned zero. No Cloudflare upload was performed.
+Activation of `cc8b39687ba0c4ed8073c6129b193df3a13bcde8` subsequently passed
+`ready=yes`, `live-orders=yes` through the existing private harness; log:
+`/tmp/kstock-deploy.activate-staged.private.20260907T085936Z.log`.
+The approved daily-cap source `f472781bdfade859283853f83d94c92f707ff9e5`
+was successfully staged and activated through AWS bridge
+`31f013066f7cf2832733481dcb49c361f9b1629c`; target activation log:
+`/tmp/kstock-deploy.activate-staged.private.20260907T090501Z.log`.
+The deployed config contains neutral=3 and strong=5 (weak remains zero).
+Final runtime consumer verification remains pending; do not yet call the new
+cap effectively applied or all trading fully recovered.
+
+The independent private audit at about 18:07 returned FAILED:
+`autotrade_not_startable`, `passive_live_readiness_not_confirmed`. Nine positions,
+zero pending orders and one session order were observed; source and execution
+commit match, no deployment/scheduler/durable BUY brake remains. The engine is
+STOPPED under `aws_deploy_harness/staged_activation_atomic_release`, which is
+the intended after-hours activation behavior, not evidence of an intraday crash.
+However, the saved expected profile fingerprint `7949271e...` differs from the
+current fallback fingerprint `58768f3e...`; `profile_fingerprint_mismatch` clears
+the effective policy/consumer application and keeps new BUY fail-closed.
+After-hours activation checks only next-premarket scheduling, not current profile
+consumer equality. The fresh scheduler reports next preparation at
+2026-09-08 08:20 KST. Keep the recovery heartbeat active to verify that real
+scheduled preparation and startup; do not forge the session, edit fingerprints,
+force after-hours execution or repeat this already completed source deployment.
+
+The initial owned restage refused an empty durable brake whose renewed stage
+token lacked exact source-handoff evidence. No marker was edited or removed
+manually. Successful ordinary `activate-staged` recovery of the current version
+retired the owned brakes, allowing a normal source handoff. The bridge preserves
+the prior tracked public-data tree and matches the approved canonical source
+everywhere else; independent Git identity review passed.
 
 ## Earlier activation verdict (historical)
 
