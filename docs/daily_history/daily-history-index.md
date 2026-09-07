@@ -20,9 +20,11 @@ Use this index before reading individual daily files.
   reachable. Added a read-only AWS release-handoff preflight so the next attempt
   can check remote prerequisites before any upload, service recreation, deploy,
   broker call, or live-order path; the preflight now reports bounded JSON and
-  confirms source handoff was not invoked when SSH times out. GitHub currently
-  has only a PR/dispatch Docker smoke workflow, so `main` publication is not an
-  AWS activation or public Pages deploy receipt.
+  confirms source handoff was not invoked when SSH times out. Added a
+  fail-closed GitHub-to-AWS release-handoff workflow so `main` pushes can become
+  automatic AWS handoffs only after explicit repo variables, confirmation, and
+  SSH secrets are configured, including an explicit `stage-only` or `full` mode;
+  manual runs default to read-only preflight.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release

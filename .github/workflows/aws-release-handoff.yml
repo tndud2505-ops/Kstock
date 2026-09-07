@@ -1,0 +1,213 @@
+name: AWS release handoff
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - compose.public-release.yaml
+      - requirements-server.txt
+      - config/**
+      - data/tradable_core_reference_kr.json
+      - deployment/**
+      - domains/**
+      - platform/**
+      - scripts/**
+      - shared/**
+      - KIWOMWEB/**
+      - public-web/**
+      - .github/workflows/aws-release-handoff.yml
+  workflow_dispatch:
+    inputs:
+      preflight_only:
+        description: "Run read-only SSH/runtime prerequisite checks only."
+        required: true
+        type: boolean
+        default: true
+      mode:
+        description: "AWS source-handoff mode. full can activate public deploy; stage-only keeps private brakes."
+        required: true
+        type: choice
+        options:
+          - stage-only
+          - full
+        default: stage-only
+      target_ref:
+        description: "Local branch ref to hand off."
+        required: true
+        type: string
+        default: refs/heads/main
+      ssh_connect_timeout_seconds:
+        description: "Bounded SSH connection timeout used by preflight-only."
+        required: true
+        type: string
+        default: "15"
+      confirm_production_handoff:
+        description: "For non-preflight handoff, type KSTOCK_AWS_HANDOFF."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kstock-aws-release-handoff
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    name: Resolve handoff policy
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.policy.outputs.should_run }}
+      mode: ${{ steps.policy.outputs.mode }}
+      preflight_only: ${{ steps.policy.outputs.preflight_only }}
+      target_ref: ${{ steps.policy.outputs.target_ref }}
+      connect_timeout: ${{ steps.policy.outputs.connect_timeout }}
+    steps:
+      - id: policy
+        name: Fail closed unless explicitly enabled
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
+          AUTO_HANDOFF: ${{ vars.KSTOCK_AWS_AUTO_HANDOFF }}
+          AUTO_HANDOFF_CONFIRM: ${{ vars.KSTOCK_AWS_AUTO_HANDOFF_CONFIRM }}
+          AUTO_HANDOFF_MODE: ${{ vars.KSTOCK_AWS_AUTO_HANDOFF_MODE }}
+          MANUAL_PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
+          MANUAL_MODE: ${{ inputs.mode }}
+          MANUAL_TARGET_REF: ${{ inputs.target_ref }}
+          MANUAL_CONNECT_TIMEOUT: ${{ inputs.ssh_connect_timeout_seconds }}
+          MANUAL_CONFIRM: ${{ inputs.confirm_production_handoff }}
+        run: |
+          set -euo pipefail
+
+          should_run=0
+          mode=stage-only
+          preflight_only=1
+          target_ref="${GITHUB_REF_VALUE}"
+          connect_timeout=15
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            if [[ "${AUTO_HANDOFF}" == "1" ]]; then
+              if [[ "${AUTO_HANDOFF_CONFIRM}" != "KSTOCK_AWS_HANDOFF" ]]; then
+                echo "::error::KSTOCK_AWS_AUTO_HANDOFF requires KSTOCK_AWS_AUTO_HANDOFF_CONFIRM=KSTOCK_AWS_HANDOFF"
+                exit 1
+              fi
+              if [[ -z "${AUTO_HANDOFF_MODE}" ]]; then
+                echo "::error::KSTOCK_AWS_AUTO_HANDOFF requires KSTOCK_AWS_AUTO_HANDOFF_MODE=stage-only or full"
+                exit 1
+              fi
+              should_run=1
+              preflight_only=0
+              mode="${AUTO_HANDOFF_MODE}"
+            else
+              echo "AWS handoff skipped: KSTOCK_AWS_AUTO_HANDOFF is not enabled."
+            fi
+          else
+            should_run=1
+            mode="${MANUAL_MODE:-stage-only}"
+            target_ref="${MANUAL_TARGET_REF:-refs/heads/main}"
+            connect_timeout="${MANUAL_CONNECT_TIMEOUT:-15}"
+            if [[ "${MANUAL_PREFLIGHT_ONLY:-true}" == "true" ]]; then
+              preflight_only=1
+            else
+              if [[ "${MANUAL_CONFIRM}" != "KSTOCK_AWS_HANDOFF" ]]; then
+                echo "::error::Non-preflight AWS handoff requires confirm_production_handoff=KSTOCK_AWS_HANDOFF"
+                exit 1
+              fi
+              preflight_only=0
+            fi
+          fi
+
+          if [[ "${mode}" != "stage-only" && "${mode}" != "full" ]]; then
+            echo "::error::Invalid AWS handoff mode: ${mode}"
+            exit 1
+          fi
+          if [[ ! "${target_ref}" =~ ^refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]*$ || "${target_ref}" == *..* ]]; then
+            echo "::error::Invalid target ref: ${target_ref}"
+            exit 1
+          fi
+          if [[ ! "${connect_timeout}" =~ ^[0-9]+$ || "${connect_timeout}" -lt 1 ]]; then
+            echo "::error::Invalid SSH connect timeout: ${connect_timeout}"
+            exit 1
+          fi
+
+          {
+            echo "should_run=${should_run}"
+            echo "mode=${mode}"
+            echo "preflight_only=${preflight_only}"
+            echo "target_ref=${target_ref}"
+            echo "connect_timeout=${connect_timeout}"
+          } >> "${GITHUB_OUTPUT}"
+
+  handoff:
+    name: Run AWS release handoff
+    runs-on: ubuntu-latest
+    needs: policy
+    if: needs.policy.outputs.should_run == '1'
+    timeout-minutes: 360
+    env:
+      KSTOCK_AWS_SSH_HOST: ${{ secrets.KSTOCK_AWS_SSH_HOST }}
+      KSTOCK_AWS_SSH_KEY: ${{ secrets.KSTOCK_AWS_SSH_KEY }}
+      KSTOCK_AWS_REMOTE_PROJECT_ROOT: ${{ vars.KSTOCK_AWS_REMOTE_PROJECT_ROOT || '/home/ubuntu/Kstock' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - name: Prepare local target branch ref
+        shell: bash
+        env:
+          TARGET_REF: ${{ needs.policy.outputs.target_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --force origin "+${TARGET_REF}:${TARGET_REF}"
+          git rev-parse "${TARGET_REF}^{commit}"
+
+      - name: Validate AWS SSH inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${KSTOCK_AWS_SSH_HOST}" ]]; then
+            echo "::error::Missing secret KSTOCK_AWS_SSH_HOST."
+            exit 1
+          fi
+          if [[ -z "${KSTOCK_AWS_SSH_KEY}" ]]; then
+            echo "::error::Missing secret KSTOCK_AWS_SSH_KEY."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "${KSTOCK_AWS_SSH_KEY}" > "${RUNNER_TEMP}/kstock_aws_key"
+          chmod 600 "${RUNNER_TEMP}/kstock_aws_key"
+
+      - name: Run existing fail-closed handoff wrapper
+        shell: bash
+        env:
+          HANDOFF_MODE: ${{ needs.policy.outputs.mode }}
+          PREFLIGHT_ONLY: ${{ needs.policy.outputs.preflight_only }}
+          TARGET_REF: ${{ needs.policy.outputs.target_ref }}
+          CONNECT_TIMEOUT: ${{ needs.policy.outputs.connect_timeout }}
+        run: |
+          set -euo pipefail
+
+          args=(
+            python scripts/run_aws_release_handoff.py
+            --project-root "${GITHUB_WORKSPACE}"
+            --ssh-host "${KSTOCK_AWS_SSH_HOST}"
+            --ssh-key "${RUNNER_TEMP}/kstock_aws_key"
+            --remote-project-root "${KSTOCK_AWS_REMOTE_PROJECT_ROOT}"
+            --target-ref "${TARGET_REF}"
+            --mode "${HANDOFF_MODE}"
+          )
+
+          if [[ "${PREFLIGHT_ONLY}" == "1" ]]; then
+            args+=(--preflight-only --ssh-connect-timeout-seconds "${CONNECT_TIMEOUT}")
+          fi
+
+          "${args[@]}"

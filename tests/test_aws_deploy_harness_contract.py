@@ -534,6 +534,25 @@ exit 137
         self.assertIn("docker compose ps --format json trading-scheduler", content)
         self.assertIn("docker compose ps --format json public-research-scheduler", content)
 
+    def test_github_aws_release_handoff_workflow_is_fail_closed(self) -> None:
+        content = (
+            ROOT / ".github" / "workflows" / "aws-release-handoff.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("branches:\n      - main", content)
+        self.assertIn("KSTOCK_AWS_AUTO_HANDOFF", content)
+        self.assertIn("KSTOCK_AWS_AUTO_HANDOFF_CONFIRM=KSTOCK_AWS_HANDOFF", content)
+        self.assertIn("KSTOCK_AWS_AUTO_HANDOFF_MODE=stage-only or full", content)
+        self.assertIn("confirm_production_handoff=KSTOCK_AWS_HANDOFF", content)
+        self.assertIn("AWS handoff skipped: KSTOCK_AWS_AUTO_HANDOFF is not enabled.", content)
+        self.assertIn("preflight_only:", content)
+        self.assertIn("--preflight-only", content)
+        self.assertIn("KSTOCK_AWS_SSH_HOST", content)
+        self.assertIn("KSTOCK_AWS_SSH_KEY", content)
+        self.assertIn("git fetch --force origin \"+${TARGET_REF}:${TARGET_REF}\"", content)
+        self.assertIn("python scripts/run_aws_release_handoff.py", content)
+        self.assertIn("scripts/run_aws_release_handoff.py", content)
+
     def test_aws_boot_unit_starts_the_public_and_private_automation_stack(self) -> None:
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         unit = (ROOT / "deployment" / "kstock-public-pipeline.service").read_text(

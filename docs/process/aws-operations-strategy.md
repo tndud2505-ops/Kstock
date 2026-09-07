@@ -394,10 +394,16 @@ upload, invoke source handoff, recreate services, deploy Pages, or touch broker
 state.
 
 GitHub `main` publication is not itself an AWS runtime activation or public
-Pages deployment. The repository's current GitHub workflow is PR/dispatch Docker
-smoke only; a production source change enters AWS through this handoff path and
-then the AWS systemd/Compose owners run `morning-pipeline` and
-`trading-scheduler`.
+Pages deployment. `.github/workflows/aws-release-handoff.yml` provides the
+optional GitHub-to-AWS lane, but it is fail-closed by default: main-push handoff
+runs only when repository variables set `KSTOCK_AWS_AUTO_HANDOFF=1` and
+`KSTOCK_AWS_AUTO_HANDOFF_CONFIRM=KSTOCK_AWS_HANDOFF`, choose
+`KSTOCK_AWS_AUTO_HANDOFF_MODE=stage-only` or `full`, and the
+`KSTOCK_AWS_SSH_HOST` and `KSTOCK_AWS_SSH_KEY` secrets are present. Manual dispatch
+defaults to `--preflight-only`; a non-preflight dispatch requires the exact
+`KSTOCK_AWS_HANDOFF` confirmation input. A production source change otherwise
+enters AWS through this handoff path and then the AWS systemd/Compose owners run
+`morning-pipeline` and `trading-scheduler`.
 
 1. AWS seals the current active-universe file, exact source shadow,
    `latest_scan.json`, and every active symbol's daily cache into a deterministic
