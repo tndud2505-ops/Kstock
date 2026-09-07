@@ -586,14 +586,22 @@ class KiwoomRestExecutionAdapter:
 
     def get_current_price(self, code: str) -> float | None:
         normalized = _normalize_code(code)
-        if self._market_data_client is not None and hasattr(self._market_data_client, "get_current_price"):
+        if (
+            not self.config.live_orders_enabled
+            and self._market_data_client is not None
+            and hasattr(self._market_data_client, "get_current_price")
+        ):
             return self._market_data_client.get_current_price(normalized)
         payload, _ = self._post_api("ka10001", STOCK_INFO_PATH, {"stk_cd": normalized})
         return _first_number(payload, "cur_prc", "current_price", "lastprice", absolute=True)
 
     def get_current_prices(self, codes: list[str]) -> dict[str, float | None]:
         normalized_codes = [_normalize_code(code) for code in codes]
-        if self._market_data_client is not None and hasattr(self._market_data_client, "get_current_prices"):
+        if (
+            not self.config.live_orders_enabled
+            and self._market_data_client is not None
+            and hasattr(self._market_data_client, "get_current_prices")
+        ):
             return dict(self._market_data_client.get_current_prices(normalized_codes) or {})
         return {code: self.get_current_price(code) for code in normalized_codes}
 
