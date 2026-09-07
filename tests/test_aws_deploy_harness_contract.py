@@ -553,6 +553,22 @@ exit 137
         self.assertIn("python scripts/run_aws_release_handoff.py", content)
         self.assertIn("scripts/run_aws_release_handoff.py", content)
 
+    def test_github_aws_handoff_configuration_script_defaults_disabled(self) -> None:
+        content = (ROOT / "scripts" / "configure_github_aws_handoff.ps1").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("SupportsShouldProcess", content)
+        self.assertIn('ValidateSet("stage-only", "full")', content)
+        self.assertIn("ConfirmProductionHandoff", content)
+        self.assertIn("KSTOCK_AWS_HANDOFF", content)
+        self.assertIn('"secret", "set", "KSTOCK_AWS_SSH_HOST"', content)
+        self.assertIn('"secret", "set", "KSTOCK_AWS_SSH_KEY", "--body-file"', content)
+        self.assertIn('"variable", "set", "KSTOCK_AWS_AUTO_HANDOFF", "--body", "0"', content)
+        self.assertIn('"variable", "set", "KSTOCK_AWS_AUTO_HANDOFF_CONFIRM", "--body", "DISABLED"', content)
+        self.assertIn("workflow\",", content)
+        self.assertIn("preflight_only=true", content)
+
     def test_aws_boot_unit_starts_the_public_and_private_automation_stack(self) -> None:
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         unit = (ROOT / "deployment" / "kstock-public-pipeline.service").read_text(

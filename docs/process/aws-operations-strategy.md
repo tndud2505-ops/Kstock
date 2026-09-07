@@ -405,6 +405,13 @@ defaults to `--preflight-only`; a non-preflight dispatch requires the exact
 enters AWS through this handoff path and then the AWS systemd/Compose owners run
 `morning-pipeline` and `trading-scheduler`.
 
+Use `scripts/configure_github_aws_handoff.ps1` to install those GitHub
+variables/secrets after the current Lightsail SSH target is known. It defaults
+`KSTOCK_AWS_AUTO_HANDOFF` to `0`; enabling automatic handoff requires
+`-EnableAutoHandoff -ConfirmProductionHandoff KSTOCK_AWS_HANDOFF`. Use
+`-RunPreflight` first so the workflow validates SSH and remote prerequisites
+before any real source handoff.
+
 1. AWS seals the current active-universe file, exact source shadow,
    `latest_scan.json`, and every active symbol's daily cache into a deterministic
    input package with a content-addressed receipt.
