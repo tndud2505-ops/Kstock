@@ -750,7 +750,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             )
             cache_path = root / "cache" / "daily" / "057050.pkl"
             with mock.patch.object(longterm_refresh, "ROOT", root):
-                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20, target_as_of="20260720"))
             self.assertEqual(len(pd.read_pickle(cache_path)), 20)
 
     def test_public_chart_fallback_preserves_existing_history_and_columns(self) -> None:
@@ -768,7 +768,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             chart_path.write_text(json.dumps({"code": "057050", "candles":
                 history.tail(120).drop(columns="trade_value").to_dict("records")}), encoding="utf-8")
             with mock.patch.object(longterm_refresh, "ROOT", root):
-                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20, target_as_of=str(history["date"].iloc[-1])))
             self.assertEqual(cache_path.read_bytes(), before)
 
     def test_public_chart_fallback_cannot_reprice_or_replace_existing_valid_history(self) -> None:
@@ -786,7 +786,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             chart_path.parent.mkdir(parents=True)
             chart_path.write_text(json.dumps({"code": "057050", "candles": chart.to_dict("records")}), encoding="utf-8")
             with mock.patch.object(longterm_refresh, "ROOT", root):
-                self.assertFalse(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+                self.assertFalse(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20, target_as_of=str(history["date"].iloc[-1])))
             self.assertEqual(cache_path.read_bytes(), before)
 
     def test_public_chart_fallback_can_extend_exactly_matching_history(self) -> None:
@@ -803,10 +803,52 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             chart_path.parent.mkdir(parents=True)
             chart_path.write_text(json.dumps({"code": "057050", "candles": all_rows.tail(120).to_dict("records")}), encoding="utf-8")
             with mock.patch.object(longterm_refresh, "ROOT", root):
-                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20, target_as_of=str(all_rows["date"].iloc[-1])))
             restored = pd.read_pickle(cache_path)
             pd.testing.assert_frame_equal(restored.iloc[:300].reset_index(drop=True), history)
             self.assertEqual(restored["date"].tolist(), all_rows["date"].tolist())
+
+    def test_public_chart_fallback_respects_requested_historical_cutoff(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache_path = root / "cache/daily/057050.pkl"
+            history = _write_daily_cache(cache_path, end_date="20260715", rows=300)
+            before = cache_path.read_bytes()
+            chart_path = root / "public-web/public/data/stocks/057050-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            projected = pd.concat([history.tail(119), pd.DataFrame([{
+                "date": "20260716", "open": 100., "high": 102., "low": 99., "close": 101., "volume": 1000.}])])
+            chart_path.write_text(json.dumps({"code": "057050", "candles": projected.to_dict("records")}), encoding="utf-8")
+            with mock.patch.object(longterm_refresh, "ROOT", root):
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20, target_as_of="20260715"))
+            self.assertEqual(cache_path.read_bytes(), before)
+
+    def test_no_rows_refresh_keeps_full_history_and_reports_insufficient_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache_root = root / "cache/daily"
+            cache_path = cache_root / "057050.pkl"
+            history = _write_daily_cache(cache_path, end_date="20260715", rows=300)
+            before = cache_path.read_bytes()
+            chart_path = root / "public-web/public/data/stocks/057050-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            chart_path.write_text(json.dumps({"code": "057050", "candles": history.tail(120).to_dict("records")}), encoding="utf-8")
+            universe, report, env_file = root / "manual.json", root / "report.json", root / "rest.env"
+            universe.write_text(json.dumps([{"code": "057050", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            client = _FakeRestClient(cache_root)
+            argv = ["refresh", "--env-file", str(env_file), "--universe-path", str(universe),
+                    "--cache-root", str(cache_root), "--report", str(report), "--end-date", "20260715",
+                    "--force-full-refresh", "--max-insufficient-history", "0"]
+            with mock.patch.object(longterm_refresh, "ROOT", root), \
+                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client), \
+                 mock.patch.object(client, "get_daily", side_effect=RuntimeError("Kiwoom REST error (-1): ka10081 returned insufficient daily rows for 057050")), \
+                 mock.patch.object(sys, "argv", argv):
+                self.assertEqual(longterm_refresh.main(), 1)
+            self.assertEqual(cache_path.read_bytes(), before)
+            payload = json.loads(report.read_text())
+            self.assertTrue(payload["insufficient_history"][0]["public_chart_fallback"])
+            self.assertFalse(payload["ok"])
 
 
 if __name__ == "__main__":

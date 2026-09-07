@@ -281,7 +281,7 @@ def _is_insufficient_history_error(message: str) -> bool:
     return "ka10081 returned insufficient daily rows" in normalized
 
 
-def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int) -> bool:
+def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int, target_as_of: str) -> bool:
     """Keep an unavailable/delisted symbol exportable without inventing REST data.
 
     The tracked public chart is only a fallback for symbols that Kiwoom
@@ -293,6 +293,16 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
     if not chart_path.is_file():
         return False
     try:
+        datetime.strptime(target_as_of, "%Y%m%d")
+        if cache_path.is_symlink():
+            return False
+        def cache_revision():
+            if not cache_path.exists():
+                return None
+            value = cache_path.stat()
+            return value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+        original_revision = cache_revision()
         payload = json.loads(chart_path.read_text(encoding="utf-8-sig"))
         candles = payload.get("candles") if isinstance(payload, dict) else None
         if not isinstance(candles, list):
@@ -311,6 +321,7 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
         if len(frame) < min_rows:
             return False
         frame["date"] = frame["date"].astype(str).str.strip()
+        frame = frame.loc[frame["date"] <= target_as_of].copy()
         for field in ("open", "high", "low", "close", "volume"):
             frame[field] = pd.to_numeric(frame[field], errors="coerce")
         frame = frame.dropna(subset=["date", "close"]).drop_duplicates("date", keep="last")
@@ -323,8 +334,6 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
             # A public chart is a bounded projection, not authority to truncate
             # or reprice a longer provider history. Preserve every existing row
             # and auxiliary column; extend only after exact OHLCV overlap.
-            if cache_path.is_symlink():
-                return False
             try:
                 cached = pd.read_pickle(cache_path)
             except Exception:
@@ -355,6 +364,9 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
         temporary.parent.mkdir(parents=True, exist_ok=True)
         try:
             frame.to_pickle(temporary)
+            current_revision = cache_revision()
+            if cache_path.is_symlink() or current_revision != original_revision:
+                return False
             os.replace(temporary, cache_path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -469,7 +481,7 @@ def main() -> int:
             except Exception as exc:
                 error = _redacted_error(exc, client)
                 if _is_insufficient_history_error(error):
-                    fallback_seeded = _seed_cache_from_public_chart(code, cache_path, min_rows=args.min_rows)
+                    fallback_seeded = _seed_cache_from_public_chart(code, cache_path, min_rows=args.min_rows, target_as_of=args.end_date)
                     public_chart_fallback += int(fallback_seeded)
                     insufficient_history.append(
                         {
