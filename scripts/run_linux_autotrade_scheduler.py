@@ -268,8 +268,9 @@ def _pipeline_artifacts_ready(
     max_age_minutes: float,
     full_required_stages: tuple[str, ...],
     cache_only_required_stages: tuple[str, ...],
+    artifacts_finished_at: object | None = None,
 ) -> tuple[bool, str, dict[str, Any]]:
-    finished_at = status.get("finished_at")
+    finished_at = artifacts_finished_at if artifacts_finished_at is not None else status.get("finished_at")
     age = _age_minutes(finished_at, now=now)
     if age is None or age > max_age_minutes:
         return False, f"pipeline result is stale: age_minutes={age}", status
@@ -391,8 +392,25 @@ def _trading_data_success(
         and status.get("ok") is False
         and failed_stage in PUBLIC_SITE_FAILURE_STAGES
     )
-    if not pipeline_ok and not public_site_only_failure:
+    public_site_in_progress = bool(
+        str(status.get("status") or "") == "running"
+        and status.get("ok") is False
+        and str(status.get("current_stage") or "") in PUBLIC_SITE_FAILURE_STAGES
+        and status.get("cache_only_contract") is None
+    )
+    if not pipeline_ok and not public_site_only_failure and not public_site_in_progress:
         return False, f"pipeline did not reach the trading-data checkpoint: {status.get('status') or 'unknown'}", status
+    artifacts_finished_at = None
+    if public_site_in_progress:
+        stages = status.get("stages")
+        checkpoint = stages.get("longterm_research") if isinstance(stages, dict) else None
+        artifacts_finished_at = checkpoint.get("finished_at") if isinstance(checkpoint, dict) else None
+        completed_at = _parse_timestamp(artifacts_finished_at)
+        if completed_at is None or completed_at > now:
+            return False, "completed trading-data checkpoint time is missing or in the future", status
+        # The public build/upload is still running. Use the actual collection
+        # completion for freshness, without marking the pipeline finished.
+        # The shared validator still checks every required stage and live input.
     ready, reason, status = _pipeline_artifacts_ready(
         status,
         status_path,
@@ -401,9 +419,12 @@ def _trading_data_success(
         max_age_minutes=max_age_minutes,
         full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
         cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
+        artifacts_finished_at=artifacts_finished_at,
     )
     if not ready:
         return ready, reason, status
+    if public_site_in_progress:
+        return True, "fresh trading data is ready; public site publication is still running", status
     if public_site_only_failure:
         return (
             True,

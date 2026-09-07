@@ -1687,6 +1687,42 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("did not reach the trading-data checkpoint", reason)
 
+    def test_publishing_reuses_only_completed_fresh_trading_data(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(path.read_text(encoding="utf-8"))
+            status.update(ok=False, status="running", current_stage="public_web_build")
+            status.pop("finished_at")
+            status["stages"]["longterm_research"]["finished_at"] = (now - timedelta(minutes=2)).isoformat()
+            path.write_text(json.dumps(status), encoding="utf-8")
+            ready, reason, selected = scheduler_module._trading_data_success(
+                path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
+            )
+            self.assertTrue(ready, reason)
+            self.assertEqual(selected["status"], "running")
+            self.assertNotIn("finished_at", selected)
+            self.assertFalse(scheduler_module._pipeline_success(
+                path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
+            )[0])
+            for stage, finish, exit_code in (
+                ("rest_anomaly_core", now.isoformat(), 0),
+                ("public_web_build", None, 0),
+                ("public_web_build", (now + timedelta(minutes=5)).isoformat(), 0),
+                ("public_web_build", (now - timedelta(days=1)).isoformat(), 0),
+                ("public_web_build", now.isoformat(), 1),
+            ):
+                with self.subTest(stage=stage, finish=finish, exit_code=exit_code):
+                    status["current_stage"] = stage
+                    status["stages"]["longterm_research"]["finished_at"] = finish
+                    status["stages"]["rest_anomaly_core"]["exit_code"] = exit_code
+                    path.write_text(json.dumps(status), encoding="utf-8")
+                    self.assertFalse(scheduler_module._trading_data_success(
+                        path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
+                    )[0])
+
     def test_pipeline_gate_accepts_verified_cache_only_revalidation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
