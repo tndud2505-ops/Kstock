@@ -26,6 +26,7 @@ from domains.universe.symbol_exclusion_policy import (
 )
 from scripts.market_data_lifecycle import (
     assess_daily_cache,
+    assess_daily_frame,
     latest_completed_session_date,
     prune_quarantine,
     quarantine_daily_cache,
@@ -316,6 +317,40 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
         frame = frame.sort_values("date").reset_index(drop=True)
         if len(frame) < min_rows:
             return False
+        if assess_daily_frame(frame, target_as_of=str(frame["date"].iloc[-1]), min_rows=min_rows).state != "reused":
+            return False
+        if cache_path.exists():
+            # A public chart is a bounded projection, not authority to truncate
+            # or reprice a longer provider history. Preserve every existing row
+            # and auxiliary column; extend only after exact OHLCV overlap.
+            if cache_path.is_symlink():
+                return False
+            try:
+                cached = pd.read_pickle(cache_path)
+            except Exception:
+                return False  # The caller owns corrupt-cache quarantine.
+            if not isinstance(cached, pd.DataFrame) or cached.empty or "date" not in cached:
+                return False
+            cached = cached.copy()
+            cached["date"] = cached["date"].astype(str).str.strip()
+            if assess_daily_frame(cached, target_as_of=str(cached["date"].iloc[-1]), min_rows=1).state != "reused":
+                return False
+            fields = ["open", "high", "low", "close", "volume"]
+            original = cached.set_index("date")
+            projected = frame.set_index("date")
+            overlap = original.index.intersection(projected.index)
+            if overlap.empty:
+                return False
+            left = original.loc[overlap, fields].apply(pd.to_numeric, errors="coerce")
+            right = projected.loc[overlap, fields].apply(pd.to_numeric, errors="coerce")
+            if (left != right).any().any():
+                return False
+            additional = frame.loc[~frame["date"].isin(cached["date"])]
+            if additional.empty:
+                return True  # Leave original bytes/mtime and full history intact.
+            frame = pd.concat([cached, additional], ignore_index=True).sort_values("date").reset_index(drop=True)
+            if assess_daily_frame(frame, target_as_of=str(frame["date"].iloc[-1]), min_rows=min_rows).state != "reused":
+                return False
         temporary = cache_path.with_name(f".{cache_path.name}.{uuid.uuid4().hex}.tmp")
         temporary.parent.mkdir(parents=True, exist_ok=True)
         try:

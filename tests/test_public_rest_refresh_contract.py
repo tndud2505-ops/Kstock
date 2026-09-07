@@ -753,6 +753,61 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
             self.assertEqual(len(pd.read_pickle(cache_path)), 20)
 
+    def test_public_chart_fallback_preserves_existing_history_and_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            dates = pd.bdate_range("2025-01-02", periods=300).strftime("%Y%m%d")
+            history = pd.DataFrame({"date": dates, "open": 100., "high": 101.,
+                                    "low": 99., "close": 100., "volume": 20., "trade_value": 2000.})
+            cache_path = root / "cache/daily/057050.pkl"
+            cache_path.parent.mkdir(parents=True)
+            history.to_pickle(cache_path)
+            before = cache_path.read_bytes()
+            chart_path = root / "public-web/public/data/stocks/057050-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            chart_path.write_text(json.dumps({"code": "057050", "candles":
+                history.tail(120).drop(columns="trade_value").to_dict("records")}), encoding="utf-8")
+            with mock.patch.object(longterm_refresh, "ROOT", root):
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+            self.assertEqual(cache_path.read_bytes(), before)
+
+    def test_public_chart_fallback_cannot_reprice_or_replace_existing_valid_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            history = pd.DataFrame({"date": pd.bdate_range("2025-01-02", periods=300).strftime("%Y%m%d"),
+                                    "open": 100., "high": 101., "low": 99., "close": 100., "volume": 20.})
+            cache_path = root / "cache/daily/057050.pkl"
+            cache_path.parent.mkdir(parents=True)
+            history.to_pickle(cache_path)
+            before = cache_path.read_bytes()
+            chart = history.tail(120).copy()
+            chart.loc[chart.index[-1], "close"] = 100.5
+            chart_path = root / "public-web/public/data/stocks/057050-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            chart_path.write_text(json.dumps({"code": "057050", "candles": chart.to_dict("records")}), encoding="utf-8")
+            with mock.patch.object(longterm_refresh, "ROOT", root):
+                self.assertFalse(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+            self.assertEqual(cache_path.read_bytes(), before)
+
+    def test_public_chart_fallback_can_extend_exactly_matching_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            all_rows = pd.DataFrame({"date": pd.bdate_range("2025-01-02", periods=305).strftime("%Y%m%d"),
+                                     "open": 100., "high": 101., "low": 99., "close": 100., "volume": 20.})
+            history = all_rows.iloc[:300].copy()
+            history["trade_value"] = 2000.
+            cache_path = root / "cache/daily/057050.pkl"
+            cache_path.parent.mkdir(parents=True)
+            history.to_pickle(cache_path)
+            chart_path = root / "public-web/public/data/stocks/057050-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            chart_path.write_text(json.dumps({"code": "057050", "candles": all_rows.tail(120).to_dict("records")}), encoding="utf-8")
+            with mock.patch.object(longterm_refresh, "ROOT", root):
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+            restored = pd.read_pickle(cache_path)
+            pd.testing.assert_frame_equal(restored.iloc[:300].reset_index(drop=True), history)
+            self.assertEqual(restored["date"].tolist(), all_rows["date"].tolist())
+
 
 if __name__ == "__main__":
     unittest.main()
