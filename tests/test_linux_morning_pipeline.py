@@ -466,6 +466,46 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     now=datetime.fromisoformat("2026-08-26T18:00:00+09:00"),
                 )
 
+    def test_scheduled_pipeline_events_can_degrade_only_public_simulation_tape(self) -> None:
+        attempt = {
+            "error_code": "daily_cache_calendar_mismatch",
+            "public_simulation_only": True,
+            "orders_authorized": False,
+            "modal_count": 1981,
+            "mismatched_count": 2,
+        }
+
+        for event in ("startup", "morning", "post_close"):
+            with self.subTest(event=event):
+                self.assertTrue(
+                    pipeline._partial_tape_fallback_allowed(
+                        event=event,
+                        stage_name="public_partitioned_feature_tape",
+                        return_code=42,
+                        attempt=attempt,
+                        expected_scan_count=1983,
+                    )
+                )
+
+        self.assertFalse(
+            pipeline._partial_tape_fallback_allowed(
+                event="manual",
+                stage_name="public_partitioned_feature_tape",
+                return_code=42,
+                attempt=attempt,
+                expected_scan_count=1983,
+            )
+        )
+        self.assertFalse(
+            pipeline._partial_tape_fallback_allowed(
+                event="morning",
+                stage_name="public_partitioned_feature_tape",
+                return_code=42,
+                attempt={**attempt, "orders_authorized": True},
+                expected_scan_count=1983,
+            )
+        )
+
     def test_pipeline_and_partitioned_work_use_distinct_reentrant_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

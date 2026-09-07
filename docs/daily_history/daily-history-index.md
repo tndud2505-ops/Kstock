@@ -1,10 +1,49 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-04
+Last updated: 2026-09-07
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-07](2026-09-07.md): Added visible public stock-detail help for
+  score, chart, market, and short-sale/lending labels, and hid the industry
+  performance chart/table for unclassified industry buckets. This preserves the
+  public read-only calculation boundary and changes no broker, order, strategy,
+  or service behavior; the UI-only bundle was merged to `main`, pushed, and
+  deployed to Cloudflare Pages using existing static Friday data. Also added an
+  AWS boot automation contract proving the systemd boot owner starts the full
+  public/private Compose stack, while public deployment and private trading
+  clocks stay separated. The contract merge was pushed to GitHub `main`; AWS
+  source handoff/deploy was not run because both documented Lightsail SSH hosts
+  timed out from the workstation, even though the Cloudflare public site stayed
+  reachable. Added a read-only AWS release-handoff preflight so the next attempt
+  can check remote prerequisites before any upload, service recreation, deploy,
+  broker call, or live-order path; the preflight now reports bounded JSON and
+  confirms source handoff was not invoked when SSH times out. Added a
+  fail-closed GitHub-to-AWS release-handoff workflow so `main` pushes can become
+  automatic AWS handoffs only after explicit repo variables, confirmation, and
+  SSH secrets are configured, including an explicit `stage-only` or `full` mode;
+  manual runs default to read-only preflight. The first push-triggered run
+  executed only the policy job and skipped AWS handoff because those variables
+  are not configured. Added a guarded GitHub setup helper that defaults auto
+  handoff to disabled and can launch a preflight-only workflow after the current
+  Lightsail SSH target is known, plus a read-only Lightsail discovery helper
+  for AWS CLI environments. The latest helper push again skipped the AWS
+  handoff job because auto-handoff variables were unconfigured. Non-secret
+  repository variables are now explicitly disabled; AWS SSH secrets remain
+  unset. A manual preflight-only dispatch failed before AWS access at the
+  missing-SSH-secret guard, proving the handoff wrapper was not invoked.
+
+- [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
+  order-journal, Linux lock, Docker rehearsal, and public partial-release
+  repairs. Failed or malformed broker evidence now preserves local state,
+  ambiguous submissions remain reconciliation-required, container rehearsal
+  receives tests read-only, and coherent non-zero public subsets share one
+  default policy. Also restored the previously completed public full-chart
+  route, compact control row, concise copy, and approved visible AdFit detail
+  slot without changing objective short-sale v3 calculations. No broker,
+  service, or deployment action occurred.
 
 - [2026-09-04](2026-09-04.md): Recovered objective short-sale v3 collection,
   scoring, public settings, table/full-chart fields, and simulation parity onto

@@ -12,7 +12,9 @@ import {
 } from "@shared/utils/anomalySimulationSettings";
 import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
-import { formatPublicChartCondition, formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition } from "@shared/utils/publicLabels";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -105,18 +107,18 @@ function pickForeignAverage(chart: PublicStockChart | null | undefined) {
 
 function foreignAverageLabel(key: string) {
   const days = key.replace("d", "일");
-  return `외국인 ${days} 매수 VWAP`;
+  return `외국인 ${days} 매수 평균가`;
 }
 
 function RailRows({
   rows,
 }: {
-  rows: Array<{ label: ReactNode; value: ReactNode; muted?: boolean }>;
+  rows: Array<{ key?: string; label: ReactNode; value: ReactNode; muted?: boolean }>;
 }) {
   return (
     <dl className="stock-full-chart-rows">
       {rows.map((row, index) => (
-        <div key={`${String(row.label)}-${index}`}>
+        <div key={row.key || index}>
           <dt>{row.label}</dt>
           <dd className={row.muted ? "is-muted" : undefined}>{row.value}</dd>
         </div>
@@ -124,6 +126,46 @@ function RailRows({
     </dl>
   );
 }
+
+function helpLabel(label: string, detail: ReactNode) {
+  return (
+    <PublicInfoHint label={label} detail={detail}>
+      <span className="stock-full-chart-help-label">
+        <span>{label}</span>
+        <span className="stock-full-chart-help-mark" aria-hidden="true">?</span>
+      </span>
+    </PublicInfoHint>
+  );
+}
+
+const RAIL_HELP = {
+  leader: "같은 계산 구간에서 산업군 리더 흐름을 얼마나 따라가는지 본 KSTOCK 비교값입니다.",
+  chartType: "이동평균선, 박스권, 회복 흐름 같은 가격 패턴을 종목 비교용으로 점수화한 값입니다.",
+  stability: "14일 ATR, 거래량, 중기 이동평균선과의 거리 등 공개 가격·거래 지표로 본 안정성 비교값입니다.",
+  shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
+  pattern: "현재 차트가 어떤 흐름 후보로 분류됐는지 보여줍니다. 미분류는 신호가 확정되지 않았다는 뜻입니다.",
+  gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
+  gap60: "최근 종가가 60일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
+  atr14: "최근 14일 변동폭을 종가 대비 비율로 본 KSTOCK 내부 변동성 지표입니다.",
+  volumeRatio: "최근 거래량이 비교 기준 거래량보다 얼마나 많은지 배수로 표시합니다.",
+  open: "선택된 최신 일봉의 시가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
+  highLow: "선택된 최신 일봉의 장중 고가와 저가입니다.",
+  volume: "선택된 최신 일봉의 거래량입니다. 미관측 값은 0으로 바꾸지 않습니다.",
+  boxUpper: "최근 가격 박스권에서 KSTOCK이 계산한 상단 기준선입니다.",
+  boxLower: "최근 가격 박스권에서 KSTOCK이 계산한 하단 기준선입니다.",
+  foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
+  riskScore: "현재 브라우저의 공매도·대차 설정을 반영한 KSTOCK 위험 비교점수입니다. 매수·매도 추천이 아닙니다.",
+  recommendationPenalty: "현재 브라우저 설정을 반영한 추천 점수 방어 감점입니다. 주문 기능은 제공하지 않습니다.",
+  shortTradeRatio: "당일 전체 거래량 중 공매도로 체결된 거래량 비율입니다.",
+  shortTradeRatio5d: "최근 5개 관측일의 공매도 거래량 비중 평균입니다. 관측 부족 시 미관측으로 남깁니다.",
+  shortTradeRatio20d: "최근 20개 관측일의 공매도 거래량 비중 평균입니다. 관측 부족 시 미관측으로 남깁니다.",
+  shortTradeValue: "당일 공매도로 체결된 거래대금입니다.",
+  shortTradeValueRatio: "당일 전체 거래대금 중 공매도 거래대금 비율입니다.",
+  shortTradeValue40d: "당일 공매도 거래대금을 직전 40개 관측 거래일 평균과 비교한 KSTOCK 내부 계산값입니다.",
+  shortAveragePrice: "당일 공매도 체결금액÷체결수량입니다. 남아 있는 공매도 포지션의 평단이 아닙니다.",
+  loanChange5d: "대차잔고가 최근 5개 관측일 동안 얼마나 변했는지 본 비율입니다.",
+  loanBalance: "현재 관측된 대차잔고 수량입니다. 미관측 값은 0으로 바꾸지 않습니다.",
+} as const;
 
 export function PublicStockFullChartView({
   code,
@@ -263,10 +305,6 @@ export function PublicStockFullChartView({
     >
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
-          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="일반 종목 상세로 돌아가기">
-            <span aria-hidden="true">←</span>
-            상세
-          </button>
           <span className="stock-full-chart-mark" aria-hidden="true">K</span>
           <div className="stock-full-chart-meta">
             <strong>{detail?.name || chart?.name || code}</strong>
@@ -280,10 +318,10 @@ export function PublicStockFullChartView({
               </span>
             ) : null}
           </div>
-        </div>
-        <div className="stock-full-chart-session">
-          <strong>일봉 · 장 마감 기준</strong>
-          <span>{displayDate(latest?.date)}</span>
+          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
+            <span aria-hidden="true">←</span>
+            종목검색
+          </button>
         </div>
       </header>
 
@@ -293,16 +331,18 @@ export function PublicStockFullChartView({
       >
         <section className="stock-full-chart-canvas" aria-label="가격 차트">
           {chartReady ? (
-            <StockPriceChart
-              chart={chart}
-              disclosureDates={disclosureRows.map((item) => item.received_at)}
-              stockCode={code}
-              annotationsEnabled
-              activePeriod={activePeriod}
-              onPeriodChange={onPeriodChange}
-              availableWindows={[60, 120, 240]}
-              workspaceMode
-            />
+            <>
+              <StockPriceChart
+                chart={chart}
+                disclosureDates={disclosureRows.map((item) => item.received_at)}
+                stockCode={code}
+                annotationsEnabled
+                activePeriod={activePeriod}
+                onPeriodChange={onPeriodChange}
+                availableWindows={[60, 120, 240]}
+                workspaceMode
+              />
+            </>
           ) : (
             <div className="stock-full-chart-loading">
               <strong>일봉 차트 자료를 준비하고 있습니다</strong>
@@ -345,14 +385,16 @@ export function PublicStockFullChartView({
               aria-expanded={infoOpen}
               aria-controls="stock-full-chart-rail-body"
               title={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
+              aria-label={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
               onClick={() => setInfoOpen((open) => !open)}
             >
-              <span aria-hidden="true">{infoOpen ? "→" : "←"}</span>
-              <span className="stock-full-chart-rail-toggle-label">{infoOpen ? "접기" : "펼치기"}</span>
+              <span aria-hidden="true">{infoOpen ? "−" : "+"}</span>
             </button>
           </div>
 
-          {infoOpen ? <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
+          {infoOpen ? (
+            <>
+              <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -363,13 +405,12 @@ export function PublicStockFullChartView({
                 {score === null ? "—" : formatNumber(score, 1)}
               </span>
             </div>
-            <p>종목 비교용 점수이며 매수·매도 추천이 아닙니다.</p>
             <RailRows
               rows={[
-                { label: "리더 추종", value: displayNumber(detail?.rs_score, 1) },
-                { label: "차트 유형", value: displayNumber(detail?.pattern_score, 1) },
-                { label: "안정성", value: displayNumber(detail?.quality_score, 1) },
-                { label: "공매도·대차 감점", value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
+                { key: "leader", label: helpLabel("리더 추종", RAIL_HELP.leader), value: displayNumber(detail?.rs_score, 1) },
+                { key: "chart-type-score", label: helpLabel("차트 유형", RAIL_HELP.chartType), value: displayNumber(detail?.pattern_score, 1) },
+                { key: "stability", label: helpLabel("안정성", RAIL_HELP.stability), value: displayNumber(detail?.quality_score, 1) },
+                { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
               ]}
             />
           </section>
@@ -384,11 +425,11 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { label: "유형", value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "미분류" },
-                { label: "20일선 거리", value: displayNumber(detail?.gap20, 2) },
-                { label: "60일선 거리", value: displayNumber(detail?.gap60, 2) },
-                { label: "ATR14", value: atr === null ? "정의 미확인" : `${formatNumber(atr, 2)}%`, muted: atr === null },
-                { label: "거래량 비율", value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
+                { key: "pattern", label: helpLabel("유형", RAIL_HELP.pattern), value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "미분류" },
+                { key: "gap20", label: helpLabel("20일선 거리", RAIL_HELP.gap20), value: displayNumber(detail?.gap20, 2) },
+                { key: "gap60", label: helpLabel("60일선 거리", RAIL_HELP.gap60), value: displayNumber(detail?.gap60, 2) },
+                ...(atr === null ? [] : [{ key: "atr14", label: helpLabel("14일 변동성(ATR)", RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),
+                { key: "volume-ratio", label: helpLabel("거래량 비율", RAIL_HELP.volumeRatio), value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
               ]}
             />
           </section>
@@ -403,15 +444,14 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { label: "시가", value: displayPrice(latest?.open) },
-                { label: "고가 / 저가", value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
-                { label: "거래량", value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
-                { label: "박스 상단", value: displayPrice(chart?.box_upper) },
-                { label: "박스 하단", value: displayPrice(chart?.box_lower) },
-                { label: foreignAverage ? foreignAverageLabel(foreignAverage.key) : "외국인 매수 VWAP", value: foreignAverage ? displayPrice(foreignAverage.value) : "미관측", muted: !foreignAverage },
+                { key: "open", label: helpLabel("시가", RAIL_HELP.open), value: displayPrice(latest?.open) },
+                { key: "high-low", label: helpLabel("고가 / 저가", RAIL_HELP.highLow), value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
+                { key: "volume", label: helpLabel("거래량", RAIL_HELP.volume), value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
+                { key: "box-upper", label: helpLabel("박스 상단", RAIL_HELP.boxUpper), value: displayPrice(chart?.box_upper) },
+                { key: "box-lower", label: helpLabel("박스 하단", RAIL_HELP.boxLower), value: displayPrice(chart?.box_lower) },
+                ...(foreignAverage ? [{ key: "foreign-average", label: helpLabel(foreignAverageLabel(foreignAverage.key), RAIL_HELP.foreignAverage), value: displayPrice(foreignAverage.value) }] : []),
               ]}
             />
-            {foreignAverage ? <p className="stock-full-chart-footnote">기간 매수대금 기준이며 현재 외국인 보유 평단이 아닙니다.</p> : null}
           </section>
 
           <StockIndustryPerformance performance={industryPerformance} />
@@ -426,20 +466,19 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { label: "KSTOCK 위험점수", value: displayNumber(anomalyRiskScore, 1), muted: numberValue(anomalyRiskScore) === null },
-                { label: "추천 감점", value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점", muted: anomalyPenalty === null },
-                { label: <span title="당일 전체 거래량 중 공매도로 체결된 거래량 비율입니다.">당일 거래량 비중</span>, value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
-                { label: "5일 평균 거래량 비중", value: displayNumber(shortTradeRatio5d, 2, "%"), muted: numberValue(shortTradeRatio5d) === null },
-                { label: "20일 평균 거래량 비중", value: displayNumber(shortTradeRatio20d, 2, "%"), muted: numberValue(shortTradeRatio20d) === null },
-                { label: "당일 공매도 거래대금", value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
-                { label: <span title="당일 전체 거래대금 중 공매도 거래대금의 비율입니다.">당일 거래대금 비중</span>, value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
-                { label: <span title="당일 공매도 거래대금을 직전 40개 관측 거래일 평균과 비교한 KSTOCK 내부 값입니다.">직전 40관측일 대비</span>, value: displayMultiple(shortTradeValue40dMultiple), muted: numberValue(shortTradeValue40dMultiple) === null },
-                { label: <span title="그날 공매도 체결금액을 체결수량으로 나눈 값이며 남아 있는 공매도 포지션의 평단이 아닙니다.">당일 공매도 평균 체결가</span>, value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
-                { label: "대차잔고 5일 변화", value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
-                { label: "현재 대차잔고", value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
+                { key: "risk-score", label: helpLabel("KSTOCK 위험점수", RAIL_HELP.riskScore), value: displayNumber(anomalyRiskScore, 1), muted: numberValue(anomalyRiskScore) === null },
+                { key: "recommendation-penalty", label: helpLabel("추천 감점", RAIL_HELP.recommendationPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점", muted: anomalyPenalty === null },
+                { key: "short-trade-ratio", label: helpLabel("당일 거래량 비중", RAIL_HELP.shortTradeRatio), value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
+                { key: "short-trade-ratio-5d", label: helpLabel("5일 평균 거래량 비중", RAIL_HELP.shortTradeRatio5d), value: displayNumber(shortTradeRatio5d, 2, "%"), muted: numberValue(shortTradeRatio5d) === null },
+                { key: "short-trade-ratio-20d", label: helpLabel("20일 평균 거래량 비중", RAIL_HELP.shortTradeRatio20d), value: displayNumber(shortTradeRatio20d, 2, "%"), muted: numberValue(shortTradeRatio20d) === null },
+                { key: "short-trade-value", label: helpLabel("당일 공매도 거래대금", RAIL_HELP.shortTradeValue), value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
+                { key: "short-trade-value-ratio", label: helpLabel("당일 거래대금 비중", RAIL_HELP.shortTradeValueRatio), value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
+                { key: "short-trade-value-40d", label: helpLabel("직전 40관측일 대비", RAIL_HELP.shortTradeValue40d), value: displayMultiple(shortTradeValue40dMultiple), muted: numberValue(shortTradeValue40dMultiple) === null },
+                { key: "short-average-price", label: helpLabel("당일 공매도 평균 체결가", RAIL_HELP.shortAveragePrice), value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
+                { key: "loan-change-5d", label: helpLabel("대차잔고 5일 변화", RAIL_HELP.loanChange5d), value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
+                { key: "loan-balance", label: helpLabel("현재 대차잔고", RAIL_HELP.loanBalance), value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
               ]}
             />
-            <p className="stock-full-chart-footnote">위험점수와 추천 감점은 현재 브라우저 설정을 반영합니다. 주문 기능은 제공하지 않습니다. 미관측 값은 0으로 바꾸지 않고, ‘직전 40관측일 대비’는 KSTOCK 내부 계산값입니다.</p>
           </section>
 
           <section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
@@ -449,7 +488,7 @@ export function PublicStockFullChartView({
                 <h2>최근 공시</h2>
               </div>
               <div className="stock-full-chart-disclosure-meta">
-                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "미관측"}</span>
+                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "0건"}</span>
                 <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색</a>
               </div>
             </div>
@@ -475,11 +514,13 @@ export function PublicStockFullChartView({
                 })}
               </ul>
             ) : (
-              <p className="stock-full-chart-footnote">공시 자료를 불러오지 못했거나 최근 공시가 없습니다.</p>
+              <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
-            <p className="stock-full-chart-footnote">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
           </section>
-        </div> : null}
+              </div>
+              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} className="stock-full-chart-rail-ad" />
+            </>
+          ) : null}
         </aside>
       </div>
     </div>

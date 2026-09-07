@@ -465,6 +465,8 @@ def _ensure_qt_application_main_thread() -> Any | None:
 class KiwoomClient:
     """Kiwoom OpenAPI wrapper. Main-thread usage only."""
 
+    strict_account_query_errors = True
+
     def __init__(self) -> None:
         self.kiwoom = None
         self._owner_thread_id = threading.get_ident()
@@ -1942,13 +1944,19 @@ class KiwoomClient:
         api = self._api()
         normalized_trcode = str(trcode or "").strip().lower()
         timeout_sec = float(kwargs.pop("_timeout_sec", 15.0) or 15.0)
+        require_dataframe = bool(kwargs.pop("_require_dataframe", False))
+        response_label = str(kwargs.pop("_response_label", normalized_trcode) or normalized_trcode).strip()
         started_at = time.time()
         request_started_monotonic = time.monotonic()
         self._last_receive_msg = None
 
         if _pykiwoom_parser is None or _pykiwoom_pythoncom is None:
             df = api.block_request(normalized_trcode, output=output, next=0, **kwargs)
-            return df if isinstance(df, pd.DataFrame) else pd.DataFrame()
+            if isinstance(df, pd.DataFrame):
+                return df
+            if require_dataframe:
+                raise RuntimeError(f"Kiwoom {response_label} response is unavailable or invalid")
+            return pd.DataFrame()
 
         try:
             lines = _pykiwoom_parser.read_enc(normalized_trcode)
@@ -1996,7 +2004,12 @@ class KiwoomClient:
                     raise TimeoutError(f"TR timeout for {normalized_trcode} after {timeout_sec:.1f} seconds")
                 time.sleep(0.01)
 
-            df = api.tr_data if isinstance(api.tr_data, pd.DataFrame) else pd.DataFrame()
+            if isinstance(api.tr_data, pd.DataFrame):
+                df = api.tr_data
+            elif require_dataframe:
+                raise RuntimeError(f"Kiwoom {response_label} response is unavailable or invalid")
+            else:
+                df = pd.DataFrame()
             append_jsonl_debug(
                 "kiwoom_client",
                 "tr_request_done",
@@ -2295,24 +2308,30 @@ class KiwoomClient:
                 "opw00001",
                 "\uc608\uc218\uae08\uc0c1\uc138\ud604\ud669",
                 _timeout_sec=25.0,
+                _require_dataframe=True,
+                _response_label="account-overview cash",
                 **request_kwargs,
             )
             result.update(self._extract_account_overview_cash_fields(df1))
             append_jsonl_debug("kiwoom_client", "account_overview_opw00001_v3", {"account_no": account_no, "preview": self._df_preview(df1)})
         except Exception as exc:
             append_jsonl_debug("kiwoom_client", "account_overview_opw00001_failed_v3", {"account_no": account_no, "error": str(exc)})
+            raise
 
         try:
             df2 = self._block_request_df(
                 "opw00018",
                 "\uacc4\uc88c\ud3c9\uac00\uacb0\uacfc",
                 _timeout_sec=30.0,
+                _require_dataframe=True,
+                _response_label="account-overview evaluation",
                 **request_kwargs,
             )
             result.update(self._extract_account_overview_eval_fields(df2))
             append_jsonl_debug("kiwoom_client", "account_overview_opw00018_v3", {"account_no": account_no, "preview": self._df_preview(df2)})
         except Exception as exc:
             append_jsonl_debug("kiwoom_client", "account_overview_opw00018_failed_v3", {"account_no": account_no, "error": str(exc)})
+            raise
 
         return result
 
@@ -2447,6 +2466,7 @@ class KiwoomClient:
                 "\ube44\ubc00\ubc88\ud638": password,
                 "\ube44\ubc00\ubc88\ud638\uc785\ub825\ub9e4\uccb4\uad6c\ubd84": "00",
                 "\uc870\ud68c\uad6c\ubd84": "2",
+                "_require_dataframe": True,
             },
         )
         append_jsonl_debug(
@@ -2454,8 +2474,8 @@ class KiwoomClient:
             "account_holdings_raw_v3",
             {"account_no": account_no, "preview": self._df_preview(df)},
         )
-        if df is None or df.empty:
-            return []
+        if df is None:
+            raise RuntimeError("Kiwoom opw00018 holdings response is unavailable")
 
         code_col = self._find_column(df, ["\uc885\ubaa9\ubc88\ud638", "\uc885\ubaa9\ucf54\ub4dc", "\ucf54\ub4dc"])
         name_col = self._find_column(df, ["\uc885\ubaa9\uba85", "\uc885\ubaa9\uc774\ub984"])
@@ -2466,7 +2486,18 @@ class KiwoomClient:
         pnl_pct_col = self._find_column(df, ["\uc218\uc775\ub960(%)", "\uc218\uc775\ub960"])
         pnl_amt_col = self._find_column(df, ["\ud3c9\uac00\uc190\uc775", "\ud3c9\uac00\uc190\uc775\uae08\uc561", "\uc190\uc775\uae08\uc561"])
 
-        if code_col is None or qty_col is None:
+        required_columns = {
+            "code": code_col,
+            "qty": qty_col,
+            "sellable_qty": sellable_qty_col,
+        }
+        missing_columns = [name for name, column in required_columns.items() if column is None]
+        if missing_columns:
+            raise RuntimeError(
+                "Kiwoom opw00018 holdings response is missing required columns: "
+                + ", ".join(missing_columns)
+            )
+        if df.empty:
             return []
 
         rows: list[Dict[str, Any]] = []
@@ -2476,7 +2507,10 @@ class KiwoomClient:
                 continue
             normalized_code = raw_code.replace("A", "").strip()[-6:]
             qty = int(abs(self._coerce_numeric(raw.get(qty_col)) or 0))
-            sellable_qty = int(abs(self._coerce_numeric(raw.get(sellable_qty_col)) or qty)) if sellable_qty_col else qty
+            sellable_value = self._coerce_numeric(raw.get(sellable_qty_col))
+            if sellable_value is None:
+                raise RuntimeError("Kiwoom opw00018 holdings response has an invalid sellable quantity")
+            sellable_qty = int(abs(sellable_value))
             if not normalized_code or qty <= 0:
                 continue
 
@@ -2505,6 +2539,8 @@ class KiwoomClient:
         df = self._block_request_df(
             "opt10075",
             "미체결",
+            _require_dataframe=True,
+            _response_label="open-orders",
             계좌번호=account_no,
             전체종목구분="0",
             매매구분="0",
@@ -2517,19 +2553,41 @@ class KiwoomClient:
             "open_orders_raw",
             {"account_no": account_no, "preview": self._df_preview(df)},
         )
-        if df is None or df.empty:
+        if df is None:
+            raise RuntimeError("Kiwoom open-orders response is unavailable")
+
+        order_no_col = self._find_column(df, ["주문번호"])
+        code_col = self._find_column(df, ["종목코드"])
+        order_action_col = self._find_column(df, ["주문구분"])
+        trade_action_col = self._find_column(df, ["매매구분"])
+        order_qty_col = self._find_column(df, ["주문수량"])
+        remaining_qty_col = self._find_column(df, ["미체결수량"])
+        required_columns = {
+            "order_no": order_no_col,
+            "code": code_col,
+            "action": order_action_col or trade_action_col,
+            "order_qty": order_qty_col,
+            "remaining_qty": remaining_qty_col,
+        }
+        missing_columns = [name for name, column in required_columns.items() if column is None]
+        if missing_columns:
+            raise RuntimeError(
+                "Kiwoom open-orders response is missing required columns: "
+                + ", ".join(missing_columns)
+            )
+        if df.empty:
             return []
 
         rows: list[Dict[str, Any]] = []
         for _, raw in df.iterrows():
-            code = self._normalize_code(raw.get(self._find_column(df, ["종목코드"])))
-            order_no = self._clean_text(raw.get(self._find_column(df, ["주문번호"])))
-            action = self._normalize_order_action(raw.get(self._find_column(df, ["주문구분"])), raw.get(self._find_column(df, ["매매구분"])))
-            remaining_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df, ["미체결수량"]))) or 0))
-            order_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df, ["주문수량"]))) or 0))
+            code = self._normalize_code(raw.get(code_col))
+            order_no = self._clean_text(raw.get(order_no_col))
+            action = self._normalize_order_action(raw.get(order_action_col), raw.get(trade_action_col))
+            remaining_qty = int(abs(self._coerce_numeric(raw.get(remaining_qty_col)) or 0))
+            order_qty = int(abs(self._coerce_numeric(raw.get(order_qty_col)) or 0))
             filled_qty = max(order_qty - remaining_qty, 0)
             if not code or not order_no:
-                continue
+                raise RuntimeError("Kiwoom open-orders response has a row with invalid identity")
             rows.append(
                 {
                     "source": "opt10075",
@@ -2559,6 +2617,8 @@ class KiwoomClient:
         df_exec = self._block_request_df(
             "opt10076",
             "체결",
+            _require_dataframe=True,
+            _response_label="recent-order-history",
             종목코드="",
             조회구분="0",
             매도수구분="0",
@@ -2573,15 +2633,42 @@ class KiwoomClient:
             "recent_order_history_raw_opt10076",
             {"account_no": account_no, "preview": self._df_preview(df_exec)},
         )
+        if df_exec is None:
+            raise RuntimeError("Kiwoom recent-order-history response is unavailable")
+        exec_code_col = self._find_column(df_exec, ["종목코드"])
+        exec_order_no_col = self._find_column(df_exec, ["주문번호"])
+        exec_order_action_col = self._find_column(df_exec, ["주문구분"])
+        exec_trade_action_col = self._find_column(df_exec, ["매매구분"])
+        exec_order_qty_col = self._find_column(df_exec, ["주문수량"])
+        exec_filled_qty_col = self._find_column(df_exec, ["체결량"])
+        exec_remaining_qty_col = self._find_column(df_exec, ["미체결수량"])
+        exec_required_columns = {
+            "code": exec_code_col,
+            "order_no": exec_order_no_col,
+            "action": exec_order_action_col or exec_trade_action_col,
+            "order_qty": exec_order_qty_col,
+            "filled_qty": exec_filled_qty_col,
+            "remaining_qty": exec_remaining_qty_col,
+        }
+        exec_missing_columns = [
+            name for name, column in exec_required_columns.items() if column is None
+        ]
+        if exec_missing_columns:
+            raise RuntimeError(
+                "Kiwoom recent-order-history response is missing required columns for opt10076: "
+                + ", ".join(exec_missing_columns)
+            )
         if isinstance(df_exec, pd.DataFrame) and not df_exec.empty:
             for _, raw in df_exec.iterrows():
-                code = self._normalize_code(raw.get(self._find_column(df_exec, ["종목코드"])))
-                order_no = self._clean_text(raw.get(self._find_column(df_exec, ["주문번호"])))
+                code = self._normalize_code(raw.get(exec_code_col))
+                order_no = self._clean_text(raw.get(exec_order_no_col))
                 if not code or not order_no:
-                    continue
-                order_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df_exec, ["주문수량"]))) or 0))
-                filled_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df_exec, ["체결량"]))) or 0))
-                remaining_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df_exec, ["미체결수량"]))) or 0))
+                    raise RuntimeError(
+                        "Kiwoom recent-order-history opt10076 row has invalid identity"
+                    )
+                order_qty = int(abs(self._coerce_numeric(raw.get(exec_order_qty_col)) or 0))
+                filled_qty = int(abs(self._coerce_numeric(raw.get(exec_filled_qty_col)) or 0))
+                remaining_qty = int(abs(self._coerce_numeric(raw.get(exec_remaining_qty_col)) or 0))
                 rows.append(
                     {
                         "source": "opt10076",
@@ -2590,7 +2677,10 @@ class KiwoomClient:
                         "original_order_no": self._clean_text(raw.get(self._find_column(df_exec, ["원주문번호"]))),
                         "code": code,
                         "name": self._clean_text(raw.get(self._find_column(df_exec, ["종목명"]))) or code,
-                        "action": self._normalize_order_action(raw.get(self._find_column(df_exec, ["주문구분"])), raw.get(self._find_column(df_exec, ["매매구분"]))),
+                        "action": self._normalize_order_action(
+                            raw.get(exec_order_action_col),
+                            raw.get(exec_trade_action_col),
+                        ),
                         "order_status": self._clean_text(raw.get(self._find_column(df_exec, ["주문상태"]))),
                         "order_qty": order_qty,
                         "remaining_qty": remaining_qty,
@@ -2606,6 +2696,8 @@ class KiwoomClient:
         df_detail = self._block_request_df(
             "opw00007",
             "계좌별주문체결내역상세",
+            _require_dataframe=True,
+            _response_label="recent-order-history",
             주문일자=trade_date,
             계좌번호=account_no,
             비밀번호=password,
@@ -2622,15 +2714,42 @@ class KiwoomClient:
             "recent_order_history_raw_opw00007",
             {"account_no": account_no, "order_date": trade_date, "preview": self._df_preview(df_detail)},
         )
+        if df_detail is None:
+            raise RuntimeError("Kiwoom recent-order-history response is unavailable")
+        detail_code_col = self._find_column(df_detail, ["종목번호", "종목코드"])
+        detail_order_no_col = self._find_column(df_detail, ["주문번호"])
+        detail_order_action_col = self._find_column(df_detail, ["주문구분"])
+        detail_trade_action_col = self._find_column(df_detail, ["매매구분"])
+        detail_order_qty_col = self._find_column(df_detail, ["주문수량"])
+        detail_filled_qty_col = self._find_column(df_detail, ["체결수량"])
+        detail_remaining_qty_col = self._find_column(df_detail, ["주문잔량"])
+        detail_required_columns = {
+            "code": detail_code_col,
+            "order_no": detail_order_no_col,
+            "action": detail_order_action_col or detail_trade_action_col,
+            "order_qty": detail_order_qty_col,
+            "filled_qty": detail_filled_qty_col,
+            "remaining_qty": detail_remaining_qty_col,
+        }
+        detail_missing_columns = [
+            name for name, column in detail_required_columns.items() if column is None
+        ]
+        if detail_missing_columns:
+            raise RuntimeError(
+                "Kiwoom recent-order-history response is missing required columns for opw00007: "
+                + ", ".join(detail_missing_columns)
+            )
         if isinstance(df_detail, pd.DataFrame) and not df_detail.empty:
             for _, raw in df_detail.iterrows():
-                code = self._normalize_code(raw.get(self._find_column(df_detail, ["종목번호"])))
-                order_no = self._clean_text(raw.get(self._find_column(df_detail, ["주문번호"])))
+                code = self._normalize_code(raw.get(detail_code_col))
+                order_no = self._clean_text(raw.get(detail_order_no_col))
                 if not code or not order_no:
-                    continue
-                order_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df_detail, ["주문수량"]))) or 0))
-                filled_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df_detail, ["체결수량"]))) or 0))
-                remaining_qty = int(abs(self._coerce_numeric(raw.get(self._find_column(df_detail, ["주문잔량"]))) or 0))
+                    raise RuntimeError(
+                        "Kiwoom recent-order-history opw00007 row has invalid identity"
+                    )
+                order_qty = int(abs(self._coerce_numeric(raw.get(detail_order_qty_col)) or 0))
+                filled_qty = int(abs(self._coerce_numeric(raw.get(detail_filled_qty_col)) or 0))
+                remaining_qty = int(abs(self._coerce_numeric(raw.get(detail_remaining_qty_col)) or 0))
                 rows.append(
                     {
                         "source": "opw00007",
@@ -2639,7 +2758,10 @@ class KiwoomClient:
                         "original_order_no": self._clean_text(raw.get(self._find_column(df_detail, ["원주문"]))),
                         "code": code,
                         "name": self._clean_text(raw.get(self._find_column(df_detail, ["종목명"]))) or code,
-                        "action": self._normalize_order_action(raw.get(self._find_column(df_detail, ["주문구분"])), raw.get(self._find_column(df_detail, ["매매구분"]))),
+                        "action": self._normalize_order_action(
+                            raw.get(detail_order_action_col),
+                            raw.get(detail_trade_action_col),
+                        ),
                         "order_status": self._clean_text(raw.get(self._find_column(df_detail, ["접수구분"]))),
                         "order_qty": order_qty,
                         "remaining_qty": remaining_qty,
@@ -2671,6 +2793,8 @@ class KiwoomClient:
         df = self._block_request_df(
             "opt10075",
             "미체결",
+            _require_dataframe=True,
+            _response_label="account-open-orders",
             계좌번호=account_no,
             전체종목구분="0",
             매매구분="0",
@@ -2683,8 +2807,8 @@ class KiwoomClient:
             "account_open_orders_raw",
             {"account_no": account_no, "preview": self._df_preview(df)},
         )
-        if df is None or df.empty:
-            return []
+        if df is None:
+            raise RuntimeError("Kiwoom account-open-orders response is unavailable")
 
         order_no_col = self._find_column(df, ["주문번호"])
         code_col = self._find_column(df, ["종목코드"])
@@ -2697,13 +2821,30 @@ class KiwoomClient:
         filled_qty_col = self._find_column(df, ["체결량"])
         fill_price_col = self._find_column(df, ["체결가", "단위체결가"])
         time_col = self._find_column(df, ["시간"])
+        required_columns = {
+            "order_no": order_no_col,
+            "code": code_col,
+            "side": side_col,
+            "order_qty": order_qty_col,
+            "remaining_qty": remaining_qty_col,
+        }
+        missing_columns = [name for name, column in required_columns.items() if column is None]
+        if missing_columns:
+            raise RuntimeError(
+                "Kiwoom account-open-orders response is missing required columns: "
+                + ", ".join(missing_columns)
+            )
+        if df.empty:
+            return []
 
         rows: list[Dict[str, Any]] = []
         for _, raw in df.iterrows():
             order_no = str(raw.get(order_no_col, "") or "").strip() if order_no_col else ""
             code = self._clean_code(raw.get(code_col)) if code_col else ""
-            if not order_no and not code:
-                continue
+            if not order_no or not code:
+                raise RuntimeError(
+                    "Kiwoom account-open-orders response has a row with invalid identity"
+                )
             order_qty = int(abs(self._coerce_numeric(raw.get(order_qty_col)) or 0)) if order_qty_col else 0
             remaining_qty = int(abs(self._coerce_numeric(raw.get(remaining_qty_col)) or 0)) if remaining_qty_col else 0
             filled_qty = int(abs(self._coerce_numeric(raw.get(filled_qty_col)) or 0)) if filled_qty_col else max(0, order_qty - remaining_qty)

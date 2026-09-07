@@ -16,6 +16,9 @@ if [[ "${1:-}" != "--no-build" ]]; then
 fi
 
 docker compose run --rm --no-deps \
+  --volume ./tests:/app/tests:ro \
+  --volume /app/cache \
+  --volume /app/tmp \
   -e KIWOM_RESEARCH_ONLY_API=1 \
   -e KIWOM_REST_TRADING_LIVE_ORDERS=0 \
   -e KIWOM_LINUX_AUTOTRADE_ENABLED=0 \

@@ -1,9 +1,16 @@
+import json
 import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest import mock
 
+from common import json_store_utils
+from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.order_intent_journal import OrderIntentJournal
 from domains.execution.order_store_infra import OrderStore
 
@@ -61,6 +68,12 @@ class RejectingFakeKiwoomClient(SubmittingFakeKiwoomClient):
     def submit_stock_order(self, **payload):
         self.submit_call_count += 1
         return {"accepted": False, "ret_code": -308, "request_name": "WEB_BUY_005930"}
+
+
+class AmbiguousFailureFakeKiwoomClient(SubmittingFakeKiwoomClient):
+    def submit_stock_order(self, **payload):
+        self.submit_call_count += 1
+        raise RuntimeError("transport failed after dispatch boundary")
 
 
 def order(idempotency_key: str = "key-1", *, session_id: str = "session-1", confirm_live: bool = True) -> dict:
@@ -188,6 +201,204 @@ class GatewayOrderIdempotencyTests(unittest.TestCase):
             self.assertTrue(replay["submitted"])
             self.assertFalse(gateway.retry_allowed("k2"))
             self.assertEqual(client.submit_call_count, 1)
+
+    def test_non_timeout_exception_after_submitting_requires_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = AmbiguousFailureFakeKiwoomClient()
+            gateway = self._gateway(client, Path(tmp) / "journal.json")
+            gateway.handle_request({"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"})
+
+            result = gateway.submit_order(order("ambiguous-1"))
+            second = gateway.submit_order(order("ambiguous-2"))
+
+        self.assertEqual(result["status"], "RECONCILIATION_REQUIRED")
+        self.assertTrue(result["submitted"])
+        self.assertEqual(second["status"], "LIVE_SUBMIT_BLOCKED")
+        self.assertFalse(second["submitted"])
+        self.assertEqual(client.submit_call_count, 1)
+
+    def test_non_timeout_exception_after_cancel_submitting_requires_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = AmbiguousFailureFakeKiwoomClient()
+            gateway = self._gateway(client, Path(tmp) / "journal.json")
+
+            result = gateway.cancel_order(cancel_order("ambiguous-cancel"))
+            replay = gateway.cancel_order(cancel_order("ambiguous-cancel"))
+
+        self.assertEqual(result["status"], "RECONCILIATION_REQUIRED")
+        self.assertTrue(result["submitted"])
+        self.assertEqual(replay["status"], "RECONCILIATION_REQUIRED")
+        self.assertTrue(replay["submitted"])
+        self.assertEqual(client.submit_call_count, 1)
+
+    def test_unrecoverable_corrupt_journal_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.json"
+            path.write_text("{bad json", encoding="utf-8")
+            journal = OrderIntentJournal(path)
+
+            with self.assertRaises(json_store_utils.JsonStoreUnavailableError):
+                journal.load()
+
+            self.assertEqual(path.read_text(encoding="utf-8"), "{bad json")
+
+    def test_corrupt_journal_does_not_trust_a_stale_prepared_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.json"
+            journal = OrderIntentJournal(path)
+            journal.prepare(idempotency_key="backup-stale", request=order("backup-stale"))
+            backup_path = path.with_name(f"{path.stem}.bak{path.suffix}")
+            stale_prepared_backup = backup_path.read_text(encoding="utf-8")
+            journal.mark_submitting("backup-stale")
+            backup_path.write_text(stale_prepared_backup, encoding="utf-8")
+            path.write_text("{bad json", encoding="utf-8")
+            client = SubmittingFakeKiwoomClient()
+            restarted_gateway = self._gateway(client, path)
+            restarted_gateway.handle_request(
+                {"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"}
+            )
+
+            with self.assertRaises(json_store_utils.JsonStoreUnavailableError):
+                restarted_gateway.submit_order(order("backup-stale"))
+
+        self.assertEqual(client.submit_call_count, 0)
+
+    def test_deleted_primary_after_journal_use_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.json"
+            journal = OrderIntentJournal(path)
+            journal.prepare(idempotency_key="deleted-primary", request=order("deleted-primary"))
+            journal.mark_submitting("deleted-primary")
+            path.unlink()
+            client = SubmittingFakeKiwoomClient()
+            restarted_gateway = self._gateway(client, path)
+            restarted_gateway.handle_request(
+                {"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"}
+            )
+
+            with self.assertRaises(json_store_utils.JsonStoreUnavailableError):
+                restarted_gateway.submit_order(order("deleted-primary"))
+
+        self.assertEqual(client.submit_call_count, 0)
+
+    def test_backup_write_failure_remains_fail_closed_after_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.json"
+            journal = OrderIntentJournal(path)
+            journal.prepare(idempotency_key="backup-write-failed", request=order("backup-write-failed"))
+
+            with mock.patch.object(
+                json_store_utils.shutil,
+                "copyfile",
+                side_effect=OSError("simulated journal backup failure"),
+            ):
+                with self.assertRaises(json_store_utils.JsonStoreUnavailableError):
+                    journal.mark_submitting("backup-write-failed")
+
+            with self.assertRaises(json_store_utils.JsonStoreUnavailableError):
+                OrderIntentJournal(path).load()
+
+    def test_never_created_journal_can_initialize_and_submit_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.json"
+            client = SubmittingFakeKiwoomClient()
+            gateway = self._gateway(client, path)
+            gateway.handle_request(
+                {"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"}
+            )
+
+            first = gateway.submit_order(order("brand-new-journal"))
+            replay = gateway.submit_order(order("brand-new-journal"))
+
+        self.assertEqual(first["status"], "ACCEPTED")
+        self.assertEqual(replay["request_id"], first["request_id"])
+        self.assertEqual(client.submit_call_count, 1)
+
+    def test_valid_legacy_primary_is_migrated_to_a_verified_pair(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.json"
+            legacy_entry = {
+                "idempotency_key": "legacy-key",
+                "request_id": "legacy-request",
+                "status": "ACCEPTED",
+                "request": order("legacy-key"),
+            }
+            path.write_text(json.dumps({"legacy-key": legacy_entry}), encoding="utf-8")
+            journal = OrderIntentJournal(path)
+
+            loaded = journal.load()
+            backup_path = path.with_name(f"{path.stem}.bak{path.suffix}")
+            marker_path = path.with_name(f".{path.name}.initialized")
+
+            self.assertEqual(loaded["legacy-key"], legacy_entry)
+            self.assertTrue(backup_path.exists())
+            self.assertTrue(marker_path.exists())
+
+    def test_json_store_atomic_updates_preserve_concurrent_patches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            json_store_utils.save_json_dict(path, {"base": True}, module_name="test_json_store")
+            start = threading.Barrier(8)
+
+            def apply_patch(index: int) -> None:
+                start.wait()
+
+                def mutate(state: dict) -> dict:
+                    time.sleep(0.005)
+                    state[f"worker_{index}"] = index
+                    return state
+
+                json_store_utils.update_json_dict(
+                    path,
+                    default={},
+                    module_name="test_json_store",
+                    update=mutate,
+                )
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(apply_patch, range(8)))
+
+            payload = json_store_utils.load_json_dict(path, default={}, module_name="test_json_store")
+
+        self.assertTrue(payload["base"])
+        self.assertEqual({payload[f"worker_{index}"] for index in range(8)}, set(range(8)))
+
+    def test_autotrade_state_patch_preserves_existing_authority_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = AutoTradeStateStore(Path(tmp) / "state.json")
+            store.save({"engine_state": "RUNNING", "mode": "real", "new_buys_paused": True})
+
+            updated = store.update({"last_cycle_status": "OK"})
+
+        self.assertEqual(updated["engine_state"], "RUNNING")
+        self.assertEqual(updated["mode"], "real")
+        self.assertTrue(updated["new_buys_paused"])
+        self.assertEqual(updated["last_cycle_status"], "OK")
+        self.assertIsNotNone(updated["last_updated_at"])
+
+    def test_order_store_serializes_concurrent_writers_for_one_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "orders.json"
+            start = threading.Barrier(8)
+
+            def add_order(index: int) -> None:
+                start.wait()
+                OrderStore(path).add(
+                    {
+                        "code": f"{index:06d}",
+                        "action": "BUY",
+                        "status": "FILLED",
+                        "order_no": str(index + 1),
+                    }
+                )
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(add_order, range(8)))
+
+            rows = OrderStore(path).list_all()
+
+        self.assertEqual(len(rows), 8)
+        self.assertEqual({row["code"] for row in rows}, {f"{index:06d}" for index in range(8)})
 
     def test_reconciliation_required_intent_blocks_new_key_for_same_symbol_side(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

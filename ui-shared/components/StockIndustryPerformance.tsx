@@ -18,10 +18,24 @@ function tone(value: number | null | undefined) {
   return numeric > 0 ? "is-positive" : "is-negative";
 }
 
-function displayDate(value: string | null | undefined) {
-  if (!value) return "기준일 미관측";
-  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
-  return value;
+function normalizeIndustryKey(value: string | null | undefined) {
+  return String(value || "").trim().replace(/[\s-]+/g, "_").toLowerCase();
+}
+
+function isUnclassifiedIndustry(performance: PublicStockIndustryPerformance) {
+  const candidates = [
+    performance.group_key,
+    performance.industry_label,
+    formatPublicIndustryLabel(performance.industry_label || performance.group_key),
+  ].map(normalizeIndustryKey);
+  return candidates.some((value) =>
+    !value ||
+    value === "other" ||
+    value === "none" ||
+    value === "ungrouped" ||
+    value === "기타_미분류" ||
+    /^unclassified_\d{6}$/.test(value),
+  );
 }
 
 function pathFor(
@@ -61,6 +75,7 @@ export function StockIndustryPerformance({
   const yAt = (value: number) => 48 - (value / maxAbs) * 31;
   const industryLabel = formatPublicIndustryLabel(performance.industry_label || performance.group_key);
   const href = `/longterm/${encodeURIComponent(performance.group_key)}`;
+  const unclassifiedIndustry = isUnclassifiedIndustry(performance);
 
   return (
     <section className="stock-full-chart-section stock-full-chart-section-industry" aria-label="산업군 수익률 비교">
@@ -69,14 +84,15 @@ export function StockIndustryPerformance({
           <span>INDUSTRY PERFORMANCE</span>
           <h2>{industryLabel}</h2>
         </div>
-        <a className="stock-full-chart-industry-link" href={href}>산업군 전체 보기</a>
+        {unclassifiedIndustry ? null : <a className="stock-full-chart-industry-link" href={href}>산업군 전체 보기</a>}
       </div>
 
-      <div className="stock-full-chart-industry-meta">
-        <span>{numberValue(performance.candidate_count) === null ? "산업군 종목 수 미관측" : `${formatNumber(performance.candidate_count, 0)}개 종목 평균`}</span>
-        <span>{displayDate(performance.as_of)}</span>
-      </div>
-
+      {unclassifiedIndustry ? (
+        <p className="stock-full-chart-industry-unclassified-note">
+          산업군 분류가 확정되지 않은 종목은 산업군 수익률 비교 차트를 생략합니다.
+        </p>
+      ) : (
+        <>
       <div className="stock-full-chart-industry-visual">
         <div className="stock-full-chart-industry-legend" aria-label="수익률 그래프 범례">
           <span><i className="is-stock" />종목 절대 수익률</span>
@@ -117,8 +133,8 @@ export function StockIndustryPerformance({
           </div>
         ))}
       </div>
-
-      <p className="stock-full-chart-footnote">종목 절대 수익률은 배당 제외 가격 기준입니다. 산업군 대비 수익률은 같은 기간 종목 절대 수익률 − 산업군 평균 수익률입니다.</p>
+        </>
+      )}
     </section>
   );
 }

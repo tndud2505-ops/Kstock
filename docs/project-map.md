@@ -137,11 +137,10 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `domains/rs/`: relative strength and group leader calculations.
 - `shared/models/`: dataclasses shared across domains and API layers.
 - `platform/api/`: FastAPI endpoints and web shell service.
-- `KIWOMWEB/`: local operator React web frontend. It owns local-only
-  autotrade under `/autotrade`, keeps public-safe read screens under
-  `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
-  and reuses `ui-shared` for scanner, anomaly, RS leaderboard, simulation,
-  long-term, manual, and stock-detail read surfaces.
+- `KIWOMWEB/`: local trading-engine React console. Its only active route is
+  `/autotrade`, with short-term engine operations and the embedded long-term
+  engine lane under `src/pages/operator/`. It does not own duplicate scanner,
+  anomaly, RS, simulation, long-term research, or stock-detail routes.
 - `public-web/`: public read-only React web frontend for scanner, RS
   leaderboard, simulation, long-term, anomaly/short-selling, methodology,
   policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts
@@ -168,16 +167,12 @@ type, read the listed docs, then inspect only the relevant code paths.
   module docs for product boundary, implementation, reality checks, and tasks.
 - `.workbench/sites/kiwom-public-web/`: site-specific validation and review
   artifacts for the public Pages product.
-- `ui-shared/`: shared read-only UI components, formatters, and public data
-  contracts used by `public-web` and the local `KIWOMWEB`
-  scanner/anomaly/rs/simulation/long-term/stock-detail views, plus public-only
-  methodology guidance. Shared anomaly code backs the enabled public
-  `/anomaly` route and the local read-only screen. It must not import
-  account, order, Gateway, broker, risk, or autotrade modules. The shared UI
-  core owns scanner/recommendation display, anomaly summary, RS leaderboard,
-  short-term simulation replay, manual guidance, long-term industry
-  exploration, and the public-safe stock chart; app containers own route
-  policy and chart-window limits.
+- `ui-shared/`: public read-only UI components, formatters, and public data
+  contracts used by `public-web`, plus generic presentation primitives reused
+  by the local `/autotrade` console. It must not import account, order, Gateway,
+  broker, risk, or autotrade modules. Public scanner/recommendation display,
+  anomaly summary, RS leaderboard, simulation replay, methodology, long-term
+  research, and stock chart route ownership stays in `public-web`.
 - `tests/`: Python unit, regression, contract, UI-source, operations, and
   tooling tests. Use `scripts/run_test_suite.py`; do not use broad
   `unittest discover` as the repository-wide gate because it misses
@@ -258,7 +253,6 @@ Likely code:
 - `domains/recommendation/simulation_service.py`
 - `platform/api/public_api.py`
 - `public-web/src/pages/public/SimulationPage.tsx`
-- `KIWOMWEB/src/pages/public-safe/SimulationPage.tsx`
 - `ui-shared/api/publicSimulationApi.ts`
 - `ui-shared/types/publicSimulation.ts`
 - `tests/test_shortterm_simulation_service.py`
@@ -404,14 +398,13 @@ Read first:
 
 Likely code:
 
-- `KIWOMWEB/src/pages/public-safe/` for local scanner, anomaly, RS, simulation,
-  long-term, manual, and stock-detail screens
-- `KIWOMWEB/src/pages/operator/` for local-only autotrade
+- `KIWOMWEB/src/pages/operator/` for the local-only short-term and long-term
+  trading-engine console
 - `ui-shared/components/` for shared scanner, simulation, long-term, and
   stock-detail read-only UI truth
 - `public-web/src/pages/public/`
 - `ui-shared/`
-- `KIWOMWEB/src/types/`
+- `KIWOMWEB/src/types/autotrade.ts`
 - `platform/api/`
 - `platform/api/public_api.py` `/api/scan/snapshot` for the snapshot-first
   public scanner path, `/api/simulation/shortterm/summary` for the shared
@@ -458,17 +451,14 @@ Current frontend boundary:
 - public aliases: `/scanner -> /`, `/manual -> /methodology` with `301`
 - public `404` routes while incomplete: `/news`, unknown paths, and unknown
   stock codes
-- local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
-  `/longterm/:industry`, `/stocks/:code`, `/autotrade`
+- local route: `/autotrade`; every unknown local path redirects to it
 - current long-term route truth:
   - `/longterm` = industry list
   - `/longterm/:industry` = industry detail plus stock comparison table
   - shared long-term UI truth =
     `ui-shared/components/LongTermIndustryExplorer.tsx`,
     `ui-shared/components/LongTermStockWorkspace.tsx`
-- local page folders:
-  - `public-safe/*` = shared read-only surface inside the local app
-  - `operator/*` = operator-only execution surface
+- local page folder: `operator/*` = operator-only engine and execution surface
 - AI Lab / `/research-lab` is removed from active UI/API contracts; former
   mapping/audit entry points should live inside Long-Term diagnostics such as
   `/longterm?diag=1&diag_section=universe-audit`
@@ -499,8 +489,9 @@ For long-term industry turnaround UI/API work, inspect:
 - `cache/longterm_universe_snapshot.json`
 - `scripts/audit_longterm_universe.py`
 - `platform/api/api_server.py` `/api/longterm/*`
-- `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
 - `public-web/src/pages/public/LongTermPage.tsx`
+- `KIWOMWEB/src/pages/operator/LongTermEnginePanel.tsx` for the private embedded
+  engine lane only
 - `ui-shared/components/LongTermIndustryExplorer.tsx`
 - `ui-shared/components/LongTermStockWorkspace.tsx`
 - `KIWOMWEB/src/types/longterm.ts`

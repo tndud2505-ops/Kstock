@@ -343,7 +343,6 @@ export function StockPriceChart({
   const primaryForeignAvg = useMemo(() => pickPrimaryForeignAvg(foreignAvgLevels), [foreignAvgLevels]);
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
-  const allIndicatorsHidden = Object.values(indicatorToggles).every((value) => !value);
   const chartInteractionLabel = annotationsEnabled
     ? `캔들 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 차트 표시값 옆 도구로 표시할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`
     : `캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`;
@@ -578,22 +577,6 @@ export function StockPriceChart({
     setVisibleCount(clamp(nextCount, MIN_VISIBLE, maxVisible));
   };
 
-  const toggleCandleOnly = () => {
-    setIndicatorToggles(
-      allIndicatorsHidden
-        ? DEFAULT_INDICATOR_TOGGLES
-        : {
-            ma5: false,
-            ma20: false,
-            ma60: false,
-            ma120: false,
-            foreignAvg: false,
-            boxUpper: false,
-            boxLower: false,
-          },
-    );
-  };
-
   const legendItems: Array<{
     key: IndicatorToggleKey;
     label: string;
@@ -601,34 +584,10 @@ export function StockPriceChart({
     active: boolean;
     available: boolean;
   }> = [
-    {
-      key: "ma5",
-      label: "MA5",
-      swatchClassName: "legend-swatch ma5",
-      active: indicatorToggles.ma5,
-      available: Boolean(maPaths.ma5),
-    },
-    {
-      key: "ma20",
-      label: "MA20",
-      swatchClassName: "legend-swatch ma20",
-      active: indicatorToggles.ma20,
-      available: Boolean(maPaths.ma20),
-    },
-    {
-      key: "ma60",
-      label: "MA60",
-      swatchClassName: "legend-swatch ma60",
-      active: indicatorToggles.ma60,
-      available: Boolean(maPaths.ma60),
-    },
-    {
-      key: "ma120",
-      label: "MA120",
-      swatchClassName: "legend-swatch ma120",
-      active: indicatorToggles.ma120,
-      available: Boolean(maPaths.ma120),
-    },
+    { key: "ma5", label: "MA5", swatchClassName: "legend-swatch ma5", active: indicatorToggles.ma5, available: Boolean(maPaths.ma5) },
+    { key: "ma20", label: "MA20", swatchClassName: "legend-swatch ma20", active: indicatorToggles.ma20, available: Boolean(maPaths.ma20) },
+    { key: "ma60", label: "MA60", swatchClassName: "legend-swatch ma60", active: indicatorToggles.ma60, available: Boolean(maPaths.ma60) },
+    { key: "ma120", label: "MA120", swatchClassName: "legend-swatch ma120", active: indicatorToggles.ma120, available: Boolean(maPaths.ma120) },
     {
       key: "foreignAvg",
       label: primaryForeignAvg ? foreignAvgLabel(primaryForeignAvg.key) : "외국인 기간 매수평균가",
@@ -636,21 +595,10 @@ export function StockPriceChart({
       active: indicatorToggles.foreignAvg,
       available: primaryForeignAvg != null,
     },
-    {
-      key: "boxUpper",
-      label: "박스 상단",
-      swatchClassName: "legend-swatch is-box-upper",
-      active: indicatorToggles.boxUpper,
-      available: chartView?.boxUpperY != null,
-    },
-    {
-      key: "boxLower",
-      label: "박스 하단",
-      swatchClassName: "legend-swatch is-box-lower",
-      active: indicatorToggles.boxLower,
-      available: chartView?.boxLowerY != null,
-    },
+    { key: "boxUpper", label: "박스 상단", swatchClassName: "legend-swatch is-box-upper", active: indicatorToggles.boxUpper, available: chartView?.boxUpperY != null },
+    { key: "boxLower", label: "박스 하단", swatchClassName: "legend-swatch is-box-lower", active: indicatorToggles.boxLower, available: chartView?.boxLowerY != null },
   ];
+  const availableLegendItems = legendItems.filter((item) => item.available);
   const colorTargetOptions: Array<{ value: ChartColorTargetKey; label: string }> = [
     { value: "ma5", label: "MA5" },
     { value: "ma20", label: "MA20" },
@@ -696,55 +644,30 @@ export function StockPriceChart({
             ))}
           </div>
           {chartView ? (
-            <div className="chart-quick-actions" aria-label="모바일 차트 빠른 조절">
-              <button type="button" className="chart-reset-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE}>
-                확대
+            <div className="chart-quick-actions" aria-label="차트 확대 축소">
+              <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE} aria-label="차트 확대" title="확대">
+                +
               </button>
-              <button type="button" className="chart-reset-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible}>
-                축소
-              </button>
-              <button type="button" className="chart-reset-button" onClick={toggleCandleOnly}>
-                {allIndicatorsHidden ? "기본선" : "봉만"}
+              <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible} aria-label="차트 축소" title="축소">
+                −
               </button>
             </div>
           ) : null}
-          {chartView && (visibleCount < maxVisible || offsetFromEnd > 0) ? (
+          {chartDataReady ? availableLegendItems.map((item) => (
             <button
+              key={item.key}
               type="button"
-              className="chart-reset-button"
-              onClick={() => {
-                setVisibleCount(maxVisible);
-                setOffsetFromEnd(0);
-              }}
+              className={`chart-legend-button${item.active ? " is-active" : ""}`}
+              onClick={() => toggleIndicator(item.key)}
+              aria-pressed={item.active}
             >
-              전체
+              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
+              <span>{item.label}</span>
             </button>
-          ) : null}
-        </div>
-      </div>
-
-      {chartDataReady ? (
-        <div className="chart-legend" aria-label="차트 표시값">
-          <span>
-            <i className="legend-swatch is-candle" /> 캔들
-          </span>
-          {disclosureDateKeys.size ? (
+          )) : null}
+          {chartDataReady && disclosureDateKeys.size ? (
             <span className="chart-disclosure-legend"><i>D</i> 공시</span>
           ) : null}
-          {legendItems
-            .filter((item) => item.available)
-            .map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className={`chart-legend-button${item.active ? " is-active" : ""}`}
-                onClick={() => toggleIndicator(item.key)}
-                aria-pressed={item.active}
-              >
-                <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
-                <span>{item.label}</span>
-              </button>
-            ))}
           {workspaceMode ? (
             <button
               type="button"
@@ -765,47 +688,22 @@ export function StockPriceChart({
               onPointerMove={(event) => event.stopPropagation()}
               onPointerUp={(event) => event.stopPropagation()}
             >
-              <button
-                type="button"
-                className={annotationTool === "line" ? "is-active" : ""}
-                aria-label="직선 그리기"
-                aria-pressed={annotationTool === "line"}
-                title="직선 그리기"
-                onClick={() => toggleAnnotationTool("line")}
-              >
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M5 18 19 6" />
-                  <path d="M14 6h5v5" />
-                </svg>
+              <button type="button" className={annotationTool === "line" ? "is-active" : ""} aria-label="직선 그리기" aria-pressed={annotationTool === "line"} title="직선 그리기" onClick={() => toggleAnnotationTool("line")}>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 6" /><path d="M14 6h5v5" /></svg>
               </button>
-              <button
-                type="button"
-                className={annotationTool === "point" ? "is-active" : ""}
-                aria-label="점 찍기"
-                aria-pressed={annotationTool === "point"}
-                title="점 찍기"
-                onClick={() => toggleAnnotationTool("point")}
-              >
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="5" />
-                </svg>
+              <button type="button" className={annotationTool === "point" ? "is-active" : ""} aria-label="점 찍기" aria-pressed={annotationTool === "point"} title="점 찍기" onClick={() => toggleAnnotationTool("point")}>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" /></svg>
               </button>
               <button type="button" aria-label="그리기 되돌리기" title="되돌리기" onClick={undoAnnotation} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 7 5 11l4 4" />
-                  <path d="M6 11h7a5 5 0 0 1 5 5" />
-                </svg>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 5 11l4 4" /><path d="M6 11h7a5 5 0 0 1 5 5" /></svg>
               </button>
               <button type="button" aria-label="그리기 전체 지우기" title="전체 지우기" onClick={clearAnnotations} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M7 8h10l-1 11H8L7 8Z" />
-                  <path d="M9 8V5h6v3M5 8h14" />
-                </svg>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10l-1 11H8L7 8Z" /><path d="M9 8V5h6v3M5 8h14" /></svg>
               </button>
             </div>
           ) : null}
         </div>
-      ) : null}
+      </div>
       {workspaceMode && colorPopoverOpen ? (
         <div
           id="chart-color-popover"
@@ -891,15 +789,23 @@ export function StockPriceChart({
         ) : null}
 
         {chartView ? (
-          <svg
+          <svg className="chart-svg" role="img"
             ref={chartSvgRef}
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             preserveAspectRatio={workspaceMode ? "none" : undefined}
-            className="chart-svg"
-            role="img"
             aria-label={`${chart?.code || "종목"} 캔들 차트`}
           >
+            <rect
+              className="chart-volume-surface"
+              x="0"
+              y={chartView.volumeTop - 8}
+              width={WIDTH}
+              height={chartView.volumeBottom - chartView.volumeTop + 8}
+              aria-hidden="true"
+            />
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
+            <line className="chart-volume-baseline" x1={PADDING.left} y1={chartView.volumeBottom} x2={WIDTH - PADDING.right} y2={chartView.volumeBottom} aria-hidden="true" />
+            <text className="chart-volume-label" x="8" y={chartView.volumeTop + 11} aria-hidden="true">거래량</text>
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}

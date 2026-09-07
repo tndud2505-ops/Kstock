@@ -1563,6 +1563,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             baseline_status = json.loads(status_path.read_text(encoding="utf-8"))
 
             for failed_stage in (
+                "public_partitioned_feature_tape",
                 "public_static_export",
                 "public_source_quality",
                 "public_release_receipt_write",

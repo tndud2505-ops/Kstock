@@ -52,6 +52,7 @@ output/
 .venv.old.64bit/
 .codex-screenshots/
 KIWOMWEB/node_modules/
+.worktrees/
 
 # Sensitive / credentials
 *.env

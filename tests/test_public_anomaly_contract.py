@@ -660,10 +660,9 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn("LABEL_NEWS", workspace)
         self.assertNotIn('return "--"', workspace)
 
-    def test_public_anomaly_workspace_is_table_first_in_both_apps(self) -> None:
+    def test_public_anomaly_workspace_is_table_first(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-        local_css = (ROOT / "KIWOMWEB" / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         methodology = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(
             encoding="utf-8"
         )
@@ -671,13 +670,9 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
 
         self.assertIn("<table", workspace)
         self.assertIn("workspace-context-stamp", public_css)
-        self.assertIn("workspace-context-stamp", local_css)
         self.assertNotIn("anomaly-hub-meta-rail", public_css)
-        self.assertNotIn("anomaly-hub-meta-rail", local_css)
         self.assertIn("anomaly-hub-table-shell", public_css)
-        self.assertIn("anomaly-hub-table-shell", local_css)
         self.assertIn("position: sticky", public_css)
-        self.assertIn("position: sticky", local_css)
         self.assertNotIn("anomaly-policy-panel", workspace)
         self.assertNotIn("공통 기준", workspace)
         self.assertIn('title="공매도·대차 점수"', common_settings)
@@ -766,7 +761,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("computePublicAnomalyPenaltyMetrics", full_chart)
         self.assertIn("readAnomalySimulationSettings", full_chart)
         self.assertIn("PUBLIC_PARAMETER_SETTINGS_EVENT", full_chart)
-        self.assertIn("현재 브라우저 설정을 반영합니다.", full_chart)
+        self.assertNotIn("현재 브라우저 설정을 반영합니다.", full_chart)
 
     def test_objective_short_trade_values_survive_shared_read_models(self) -> None:
         fields = (
@@ -779,11 +774,10 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         signal_type = (UI_SHARED / "types" / "publicSignals.ts").read_text(encoding="utf-8")
         longterm_type = (UI_SHARED / "types" / "publicLongterm.ts").read_text(encoding="utf-8")
         adapter = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
-        local_scan_type = (ROOT / "KIWOMWEB" / "src" / "types" / "scan.ts").read_text(encoding="utf-8")
         local_autotrade_type = (ROOT / "KIWOMWEB" / "src" / "types" / "autotrade.ts").read_text(encoding="utf-8")
 
         for field in fields:
-            for source in (signal_type, longterm_type, local_scan_type, local_autotrade_type):
+            for source in (signal_type, longterm_type, local_autotrade_type):
                 self.assertIn(f"{field}?: number | null", source)
             self.assertIn(f"{field}: row.{field} ?? null", adapter)
             self.assertIn(f"{field}: candidate.{field} ?? null", adapter)

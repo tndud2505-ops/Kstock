@@ -2364,6 +2364,8 @@ def _cors_origins_from_env() -> list[str]:
 
 @asynccontextmanager
 async def _public_api_lifespan(_: FastAPI):
+    if os.environ.get("KIWOM_RESEARCH_ONLY_API") != "1":
+        raise RuntimeError("Public API startup requires KIWOM_RESEARCH_ONLY_API=1.")
     _load_operator_api()
     yield
 

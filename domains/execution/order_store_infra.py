@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
-from common.json_store_utils import load_json_dict, save_json_dict
+from common.json_store_utils import json_path_lock, load_json_dict, save_json_dict
 
 _KST = timezone(timedelta(hours=9))
 _WORKING_STATUSES = {"SUBMITTED", "PARTIAL", "ACCEPTED"}
@@ -16,6 +17,15 @@ _PRE_SUBMISSION_STATUSES = {
     "RISK_BLOCKED",
     "BLOCKED",
 }
+
+
+def _serialized_mutation(method):
+    @wraps(method)
+    def wrapped(self, *args: Any, **kwargs: Any):
+        with json_path_lock(self._path):
+            return method(self, *args, **kwargs)
+
+    return wrapped
 
 
 def _broker_order_numbers_equal(left: Any, right: Any) -> bool:
@@ -408,6 +418,7 @@ class OrderStore:
                 matches.append(index)
         return matches[0] if len(matches) == 1 else None
 
+    @_serialized_mutation
     def _backfill_legacy_terminal_fill_identity(
         self,
         payload: dict[str, Any],
@@ -581,6 +592,7 @@ class OrderStore:
         self._save(db)
         return True
 
+    @_serialized_mutation
     def add(self, payload: dict[str, Any]) -> None:
         db = self._load()
         item = dict(payload)
@@ -627,6 +639,7 @@ class OrderStore:
         selected.reverse()
         return selected
 
+    @_serialized_mutation
     def compact_pre_submission_attempts(self) -> dict[str, int]:
         """Collapse repeated pre-submit blocks without touching broker records."""
         db = self._load()
@@ -690,6 +703,7 @@ class OrderStore:
         rows = self.list_recent(limit)
         return [row for row in rows if self._working(row)]
 
+    @_serialized_mutation
     def mark_cancel_requested(
         self,
         *,
@@ -742,6 +756,7 @@ class OrderStore:
                 total += float(row.get("realized_pnl", 0.0) or 0.0)
         return total
 
+    @_serialized_mutation
     def upsert_live_order(
         self,
         payload: dict[str, Any],
@@ -988,6 +1003,7 @@ class OrderStore:
             )
         return updated
 
+    @_serialized_mutation
     def mark_submitted_filled(
         self,
         *,
@@ -1017,6 +1033,7 @@ class OrderStore:
         )
         return True
 
+    @_serialized_mutation
     def expire_missing_live_open_orders(
         self,
         *,

@@ -9,5 +9,4 @@ pandas
 playwright==1.61.0
 pydantic
 pykrx
-requests>=2.31,<3
 uvicorn

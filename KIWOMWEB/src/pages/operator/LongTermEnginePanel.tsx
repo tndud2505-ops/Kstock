@@ -24,8 +24,6 @@ type LongTermEnginePanelProps = {
   onStopEngine: () => void;
   onRunCloseCycle: () => void;
   onRunNextSessionOrders: () => void;
-  onOpenIndustry: (industry: string) => void;
-  onOpenStock: (code: string, name?: string | null) => void;
 };
 
 const PRIMARY_SCENARIO_ID = "quality_core_monthly";
@@ -205,8 +203,6 @@ export function LongTermEnginePanel({
   onStopEngine,
   onRunCloseCycle,
   onRunNextSessionOrders,
-  onOpenIndustry,
-  onOpenStock,
 }: LongTermEnginePanelProps) {
   const primaryScenario = pickPrimaryScenario(board);
   const topSectors = sortSectors(board?.sectors ?? []).slice(0, 8);
@@ -325,16 +321,14 @@ export function LongTermEnginePanel({
         {topSectors.length ? (
           <div className="autotrade-longterm-sector-grid">
             {topSectors.map((sector) => (
-              <button
+              <div
                 key={sector.sector}
-                type="button"
                 className={`autotrade-longterm-sector-chip is-${sectorTone(sector)}`}
-                onClick={() => onOpenIndustry(sector.sector)}
               >
                 <strong>{sector.sector}</strong>
                 <span>{sectorMomentumLabel(sector)}</span>
                 <small>{`점수 ${formatNumber(sector.industry_turnaround_score ?? sector.sector_rotation_score, 0)} · ${formatNumber(sector.member_count, 0)}종목`}</small>
-              </button>
+              </div>
             ))}
           </div>
         ) : (
@@ -387,15 +381,11 @@ export function LongTermEnginePanel({
                   return (
                     <tr key={row.code}>
                       <td data-label="산업군">
-                        <button type="button" className="link-button" onClick={() => onOpenIndustry(row.sector)}>
-                          {row.sector}
-                        </button>
+                        <strong>{row.sector}</strong>
                       </td>
                       <td data-label="종목">
                         <div className="cell-stack">
-                          <button type="button" className="link-button" onClick={() => onOpenStock(row.code, row.name)}>
-                            {row.name || row.code}
-                          </button>
+                          <strong>{row.name || row.code}</strong>
                           <span className="cell-subtle">{row.code}</span>
                         </div>
                       </td>
@@ -462,9 +452,7 @@ export function LongTermEnginePanel({
                     </td>
                     <td data-label="종목">
                       <div className="cell-stack">
-                        <button type="button" className="link-button" onClick={() => onOpenStock(row.code, row.name)}>
-                          {row.name || row.code}
-                        </button>
+                        <strong>{row.name || row.code}</strong>
                         <span className="cell-subtle">{row.code}</span>
                       </div>
                     </td>

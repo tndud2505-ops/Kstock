@@ -1,6 +1,6 @@
 param(
     [string]$ProjectRoot = "",
-    [string]$AppUrl = "http://127.0.0.1:8000",
+    [string]$AppUrl = "http://127.0.0.1:8000/autotrade",
     [string]$GatewayUrl = $env:KIWOM_SESSION_GATEWAY_URL,
     [switch]$NoBrowser
 )
@@ -34,6 +34,29 @@ if (-not (Test-Path -LiteralPath $startGatewayScript)) {
 $ensureScript = Join-Path $ProjectRoot "scripts\ensure_api_server.ps1"
 if (-not (Test-Path -LiteralPath $ensureScript)) {
     Write-Error ("ensure_api_server.ps1 was not found: {0}" -f $ensureScript)
+    exit 1
+}
+
+$operatorWebRoot = Join-Path $ProjectRoot "KIWOMWEB"
+$operatorIndex = Join-Path $operatorWebRoot "dist\index.html"
+$npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+if (-not $npmCommand) {
+    Write-Error "npm.cmd was not found. Run the repository bootstrap, then try again."
+    exit 1
+}
+Write-Host "Building the current local trading-engine console."
+Push-Location $operatorWebRoot
+try {
+    & $npmCommand.Source run build
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error ("KIWOMWEB build failed. npm exit_code={0}" -f $LASTEXITCODE)
+        exit $LASTEXITCODE
+    }
+} finally {
+    Pop-Location
+}
+if (-not (Test-Path -LiteralPath $operatorIndex -PathType Leaf)) {
+    Write-Error ("KIWOMWEB build completed without the expected output: {0}" -f $operatorIndex)
     exit 1
 }
 
@@ -74,7 +97,7 @@ $chromeCandidates = @(
 
 $chrome = $chromeCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (-not $chrome) {
-    Write-Error "Chrome executable was not found. Install Google Chrome or open http://127.0.0.1:8000 manually after the server starts."
+    Write-Error ("Chrome executable was not found. Install Google Chrome or open {0} manually after the server starts." -f $AppUrl)
     exit 1
 }
 

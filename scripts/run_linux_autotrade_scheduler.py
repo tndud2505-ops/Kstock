@@ -82,6 +82,7 @@ FULL_TRADING_DATA_REQUIRED_STAGES = (
 CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES: tuple[str, ...] = ()
 PUBLIC_SITE_FAILURE_STAGES = frozenset(
     {
+        "public_partitioned_feature_tape",
         "public_static_export",
         "public_source_quality",
         "public_release_receipt_source_verify",

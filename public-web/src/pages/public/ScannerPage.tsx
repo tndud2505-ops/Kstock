@@ -1142,7 +1142,7 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
-  const stockFullChartPath = (code: string) => `/stocks/${code}?view=chart`;
+  const stockFullChartPath = (code: string) => `/stocks/${code}`;
 
   const clearAllFilters = () => {
     setQuery("");

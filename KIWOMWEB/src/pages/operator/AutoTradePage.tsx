@@ -1,8 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import { connectAccountApi, fetchAccountAuthStatus, logoutAccountSession, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession } from "../../api/accountApi";
-import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../../api/autotradeApi";
+import { fetchAutoTradeControlState, fetchAutoTradeSummary, refreshAutoTradeScan, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../../api/autotradeApi";
 import { configureGatewayLiveOrders, fetchGatewayStatus } from "../../api/gatewayApi";
 import { fetchLongTermBoard } from "../../api/longtermApi";
 import { fetchLongTermEngineState, runLongTermCloseCycle, runLongTermNextSessionOrders, startLongTermEngine, stopLongTermEngine } from "../../api/longtermApi";
@@ -14,15 +13,12 @@ import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
-import { useSelectedStockStore } from "../../stores/selectedStockStore";
 import type { AccountOverview } from "../../types/account";
 import type {
   AutoTradeAnomalyRiskWeights,
   AutoTradeCandidate,
-  AutoTradeCycleSummary,
   AutoTradeMode,
   AutoTradePublicWebRefresh,
-  AutoTradeReadiness,
   AutoTradeScanPublishMode,
   AutoTradeScanRefreshDetail,
   AutoTradeScoreWeights,
@@ -48,6 +44,38 @@ type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
 type WatchLevel = "entry-window" | "near-entry" | "active" | "tight" | "exit" | "passive" | "blocked";
 type ScanPublishMode = "append" | "replace";
 const ACTIVE_ENGINE_STATES = new Set(["INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY", "RUNNING", "PAUSED"]);
+const AUTOTRADE_BUSY_POLL_MS = 1_500;
+const AUTOTRADE_HEARTBEAT_ACTIVE_POLL_MS = 2_500;
+const AUTOTRADE_SUMMARY_BUSY_POLL_MS = 5_000;
+const AUTOTRADE_SUMMARY_ACTIVE_POLL_MS = 30_000;
+const AUTOTRADE_IDLE_POLL_MS = 10_000;
+const AUTOTRADE_SUMMARY_IDLE_POLL_MS = 90_000;
+const AUTOTRADE_CONTROL_STATE_FIELDS = [
+  "generated_at",
+  "engine_state",
+  "is_engine_active",
+  "mode",
+  "last_updated_at",
+  "cycle_count",
+  "context_brake_enabled",
+  "live_watch_set",
+  "context_feed_status",
+  "context_feed_reason",
+  "context_watch_count",
+  "context_live_count",
+  "last_cycle_status",
+  "last_cycle_at",
+  "last_cycle_error",
+  "cycle_stalled",
+  "cycle_stalled_reason",
+  "cycle_stalled_for_seconds",
+  "cycle_stall_threshold_seconds",
+  "new_buys_paused",
+  "sell_only",
+  "new_buys_paused_reason",
+  "new_buys_paused_updated_at",
+  "new_buys_paused_updated_by",
+] as const satisfies ReadonlyArray<keyof AutoTradeState>;
 const DEFAULT_CANDIDATE_SCORE_WEIGHTS: AutoTradeScoreWeights = { rs: 50, pattern: 35, quality: 15 };
 const DEFAULT_ANOMALY_RISK_WEIGHTS: AutoTradeAnomalyRiskWeights = {
   max_penalty: 10,
@@ -191,9 +219,13 @@ function regimeLabel(value?: string | null) {
   return "방어 운용";
 }
 
-function weightsKey(weights?: Partial<AutoTradeScoreWeights> | null) {
-  const safe = normalizeScoreWeights(weights);
-  return `${safe.rs}/${safe.pattern}/${safe.quality}`;
+function longtermRebalanceLabel(value?: string | null) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized.includes("daily_close_review_next_session_execution")) return "매일 종가 점검";
+  if (normalized.includes("daily_close_watch_only")) return "매일 종가 관찰";
+  if (normalized.includes("monthly")) return "월간 종가";
+  if (normalized.includes("quarterly")) return "분기 종가";
+  return normalized ? normalized.replace(/_/g, " ") : "종가 재평가형";
 }
 
 function weightsLabel(weights?: Partial<AutoTradeScoreWeights> | null) {
@@ -204,6 +236,16 @@ function weightsLabel(weights?: Partial<AutoTradeScoreWeights> | null) {
 function formatNumber(value?: number | null, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(value)) return "--";
   return new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
+}
+
+function mergeAutoTradeControlState(summaryState: AutoTradeState, controlState: AutoTradeState | null) {
+  if (!controlState) return summaryState;
+  const controlOverlay = Object.fromEntries(
+    AUTOTRADE_CONTROL_STATE_FIELDS.flatMap((field) => (
+      controlState[field] === undefined ? [] : [[field, controlState[field]]]
+    )),
+  ) as Partial<AutoTradeState>;
+  return { ...summaryState, ...controlOverlay };
 }
 
 function formatSignedNumber(value?: number | null, digits = 0) {
@@ -269,7 +311,7 @@ function scanRefreshScopeLabel(scope?: ScanRefreshScope | null) {
   }
 }
 
-function scanRefreshScopeHeadline(scope?: ScanRefreshScope | null, options?: { stale?: boolean }) {
+function scanRefreshScopeHeadline(scope?: ScanRefreshScope | null) {
   if (scope === "skip") {
     return null;
   }
@@ -392,29 +434,6 @@ function scanRefreshIssueDetail(result?: AutoTradeScanRefreshDetail | null, fall
   return `${label}: ${reasonText || label}`;
 }
 
-function formatToken(value?: string | null) {
-  if (!value) return "--";
-  const normalized = value.trim().toLowerCase();
-  const localized = {
-    ok: "정상",
-    error: "오류",
-    unavailable: "미수신",
-    restricted: "제한",
-    unknown: "미확인",
-    stopped: "중지됨",
-    running: "실행 중",
-    paused: "일시정지",
-    readonly: "조회 전용",
-    paper: "실거래",
-    real: "실거래",
-  }[normalized];
-  if (localized) return localized;
-  return value
-    .split("_")
-    .map((token) => token.charAt(0).toUpperCase() + token.slice(1).toLowerCase())
-    .join(" ");
-}
-
 function localizeReason(value?: string | null) {
   value = value ?? "";
   const localized = localizeSystemReason(value);
@@ -423,14 +442,6 @@ function localizeReason(value?: string | null) {
   if (normalized === "Stop loss is required.") return "손절 기준 필요";
   if (normalized === "Stop loss must be below the current price.") return "손절가가 현재가보다 낮아야 합니다.";
   return localized;
-}
-
-function formatPriceSources(sources?: Record<string, number> | null) {
-  if (!sources) return "--";
-  const parts = Object.entries(sources)
-    .filter(([, count]) => count > 0)
-    .map(([source, count]) => `${source} ${count}`);
-  return parts.length ? parts.join(" / ") : "--";
 }
 
 function normalizeMode(mode?: string | null): AutoTradeMode {
@@ -469,22 +480,6 @@ function getErrorMessage(error: unknown) {
   return "요청 처리에 실패했습니다.";
 }
 
-function accountTone(account?: AccountOverview | null): BadgeTone {
-  switch (account?.auth_status) {
-    case "ready":
-      return "positive";
-    case "simulation":
-      return "danger";
-    case "connected":
-    case "needs_password":
-      return "warning";
-    case "error":
-      return "danger";
-    default:
-      return "muted";
-  }
-}
-
 function isExternalGatewayDisconnected(account?: AccountOverview | null) {
   return account?.source === "external_session_gateway" && account?.auth_status === "disconnected";
 }
@@ -495,23 +490,6 @@ function disconnectedAccountLabel(account?: AccountOverview | null) {
 
 function disconnectedAccountDetail(account?: AccountOverview | null) {
   return isExternalGatewayDisconnected(account) ? "Gateway 상태 확인" : "키움 로그인";
-}
-
-function accountLabel(account?: AccountOverview | null) {
-  switch (account?.auth_status) {
-    case "ready":
-      return "준비 완료";
-    case "simulation":
-      return "모의 서버";
-    case "connected":
-      return "연결";
-    case "needs_password":
-      return "비번 입력";
-    case "error":
-      return "인증 오류";
-    default:
-      return disconnectedAccountLabel(account);
-  }
 }
 
 function accountSummary(account?: AccountOverview | null) {
@@ -538,37 +516,9 @@ function credentialSourceLabel(account?: AccountOverview | null) {
   return "없음";
 }
 
-function modeTone(mode: AutoTradeMode): BadgeTone {
-  if (mode === "real") return "danger";
-  return "muted";
-}
-
 function modeLabel(mode: AutoTradeMode) {
   if (mode === "real") return "실거래";
   return "조회 전용";
-}
-
-function engineTone(state: AutoTradeState): BadgeTone {
-  if (state.last_cycle_status === "ERROR") return "danger";
-  if (state.is_engine_active || ACTIVE_ENGINE_STATES.has(String(state.engine_state || "").toUpperCase())) return "positive";
-  if (state.readiness?.can_start) return "warning";
-  return "muted";
-}
-
-function engineLabel(state: AutoTradeState) {
-  if (state.last_cycle_status === "ERROR") return "사이클 오류";
-  const engineState = String(state.engine_state || "").toUpperCase();
-  if (engineState === "PAUSED") return "일시정지";
-  if (engineState === "READY") return "대기";
-  if (engineState === "PRICE_WARMUP") return "가격";
-  if (engineState === "BUILDING_SNAPSHOT") return "스냅샷";
-  if (engineState === "ACCOUNT_SYNCING") return "계좌";
-  if (engineState === "INIT_DATA_LOADING") return "데이터";
-  if (engineState === "RUNNING") return "실행 중";
-  if (state.is_engine_active || ACTIVE_ENGINE_STATES.has(engineState)) return engineState || "실행 중";
-  if (state.engine_state === "STOPPED" && state.readiness?.can_start) return "시작";
-  if (state.engine_state === "STOPPED") return "중지";
-  return state.engine_state || "미확인";
 }
 
 function normalizeCandidateTier(row: AutoTradeCandidate, inEntryWindow: boolean): CandidateTier {
@@ -673,19 +623,6 @@ function candidatePriceSourceLabel(row: DerivedCandidate) {
   }
 }
 
-function candidatePriceSourceTone(row: DerivedCandidate): BadgeTone {
-  switch (String(row.price_source || "").toLowerCase()) {
-    case "live":
-      return "positive";
-    case "snapshot":
-      return "warning";
-    case "position_cache":
-      return "info";
-    default:
-      return "muted";
-  }
-}
-
 function candidateWhy(row: DerivedCandidate) {
   const executionReason = (row as DerivedCandidate & { trade_plan?: { execution_reason?: string | null } }).trade_plan?.execution_reason;
   return compactReason(executionReason || row.watch_reason || row.reason || row.warning_text || row.block_reason, "근거");
@@ -727,20 +664,6 @@ function candidateStatusSummary(row: DerivedCandidate) {
     ? `${formatSignedNumber(row.currentGapPct, 2)}%`
     : null;
   return [price, gap].filter((value): value is string => Boolean(value) && value !== "--").join(" · ");
-}
-
-function candidateGroupLiveTone(row: DerivedCandidate): BadgeTone {
-  switch (String(row.group_live_signal || "").toUpperCase()) {
-    case "GROUP_SURGE":
-    case "GROUP_BUILDING":
-      return "positive";
-    case "GROUP_BREAKDOWN":
-      return "danger";
-    case "GROUP_WEAKENING":
-      return "warning";
-    default:
-      return "muted";
-  }
 }
 
 function candidateGroupLiveLabel(row: DerivedCandidate) {
@@ -951,23 +874,6 @@ function summarizeContextRisk(rows: DerivedCandidate[], stale: boolean, enabled:
     stale,
     enabled,
   };
-}
-
-function renderStepList(items: string[], emptyText: string, className = "inline-step-list") {
-  if (!items.length) {
-    return <span className="cell-subtle">{emptyText}</span>;
-  }
-  return (
-    <ol className={className}>
-      {items.map((item, index) => (
-        <li key={`${index}-${item}`}>{item}</li>
-      ))}
-    </ol>
-  );
-}
-
-function renderIndexedMeta(items: string[], emptyText: string) {
-  return renderStepList(items, emptyText, "inline-step-list inline-step-list-compact");
 }
 
 function positionExitPlan(row: PositionRow) {
@@ -1439,9 +1345,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
 }
 
 export function AutoTradePage() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { setSelectedStock } = useSelectedStockStore();
   const verifyParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
   const verifyOpenDetail = verifyParams?.has("open_details") ?? false;
   const [activeTab, setActiveTab] = useState<AutoTradeTab>("buyReview");
@@ -1462,22 +1366,30 @@ export function AutoTradePage() {
     refetchInterval: (query) => {
       const state = (query.state.data as { state?: AutoTradeState } | undefined)?.state;
       if (authFlowPending) return false;
-      return actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress ? 1_500 : 90_000;
+      if (actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress) {
+        return AUTOTRADE_SUMMARY_BUSY_POLL_MS;
+      }
+      const active = Boolean(state?.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(state?.engine_state || "").toUpperCase());
+      return active ? AUTOTRADE_SUMMARY_ACTIVE_POLL_MS : AUTOTRADE_SUMMARY_IDLE_POLL_MS;
     },
     refetchOnWindowFocus: false,
-    staleTime: actionBusy === "start" || actionBusy === "scan" ? 0 : 60_000,
+    staleTime: 0,
   });
 
   const statusQuery = useQuery({
-    queryKey: ["autotrade", "status"],
-    queryFn: () => fetchAutoTradeStatus(),
+    queryKey: ["autotrade", "control-state"],
+    queryFn: () => fetchAutoTradeControlState(),
     refetchInterval: (query) => {
       const state = query.state.data as AutoTradeState | undefined;
       if (authFlowPending) return false;
-      return actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress ? 1_500 : 90_000;
+      return actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress
+        ? AUTOTRADE_BUSY_POLL_MS
+        : Boolean(state?.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(state?.engine_state || "").toUpperCase())
+          ? AUTOTRADE_HEARTBEAT_ACTIVE_POLL_MS
+          : AUTOTRADE_IDLE_POLL_MS;
     },
     refetchOnWindowFocus: false,
-    staleTime: actionBusy === "start" || actionBusy === "scan" ? 0 : 60_000,
+    staleTime: 0,
   });
 
   const accountQuery = useQuery({
@@ -1517,7 +1429,6 @@ export function AutoTradePage() {
   const account = accountQuery.data ?? null;
   const longtermBoard: LongTermBoard | null = longtermQuery.data ?? null;
   const longtermEngineState: LongTermEngineState | null = longtermEngineQuery.data ?? null;
-  const isLoading = (summaryQuery.isPending && statusQuery.isPending) || accountQuery.isPending;
   const hasQueryError = (summaryQuery.isError && statusQuery.isError) || accountQuery.isError;
   const queryErrorReason = localizeReason(getErrorMessage(summaryQuery.error || statusQuery.error || accountQuery.error));
   const fallbackAccount: AccountOverview = {
@@ -1642,61 +1553,8 @@ export function AutoTradePage() {
       ),
     [derivedCandidates],
   );
-  const monitorOnlyCandidates = useMemo(
-    () =>
-      sortWatchCandidates(
-        derivedCandidates.filter((item) => {
-          if (Boolean(item.block_reason) || (item.runtime_execution_status || item.execution_status) === "chase_forbidden" || item.tier === "blocked") {
-            return false;
-          }
-          return !(item.tier === "ready" && (item.runtime_execution_status || item.execution_status) === "now");
-        }),
-      ),
-    [derivedCandidates],
-  );
   const positions = useMemo(() => sortPositions(summary?.positions ?? []), [summary?.positions]);
-  const seedOrderCount = useMemo(() => (summary?.orders ?? []).filter((row) => row.reason === "stub_seed").length, [summary?.orders]);
   const orders = useMemo(() => sortOrders((summary?.orders ?? []).filter((row) => row.reason !== "stub_seed")), [summary?.orders]);
-  const totalPositionValue = useMemo(
-    () =>
-      positions.reduce((sum, row) => {
-        if (row.current_price == null) return sum;
-        return sum + row.current_price * row.qty;
-      }, 0),
-    [positions],
-  );
-  const latestOrderAt = orders[0]?.ts ?? null;
-  const tierCounts = useMemo(
-    () =>
-      derivedCandidates.reduce(
-        (acc, candidate) => {
-          acc[candidate.tier] += 1;
-          return acc;
-        },
-        { ready: 0, priority: 0, monitor: 0, blocked: 0 },
-      ),
-    [derivedCandidates],
-  );
-
-  function openDetail(code: string, name?: string | null) {
-    setSelectedStock({ code, name: name || code, source: "autotrade" });
-    navigate(`/stocks/${code}`);
-  }
-
-  function openLongTermIndustry(industry: string) {
-    navigate(`/longterm/${encodeURIComponent(industry)}`);
-  }
-
-  async function refreshAccountStatus() {
-    try {
-      setManualStatusBusy("account");
-      setActionMessage("현금 조회 중");
-      await accountQuery.refetch();
-      setActionMessage(`현금 갱신 ${formatDateTime(new Date().toISOString())}`);
-    } finally {
-      setManualStatusBusy(null);
-    }
-  }
 
   async function refreshConsole() {
     try {
@@ -1969,10 +1827,17 @@ export function AutoTradePage() {
     }
   }
 
-  const currentSummary = summary ?? { state: statusState ?? fallbackState, candidates: [], positions: [], orders: [] };
+  const summaryState = summary?.state ?? fallbackState;
+  const controlStateIsFreshest = Boolean(statusState)
+    && (!summary || statusQuery.dataUpdatedAt >= summaryQuery.dataUpdatedAt);
+  const currentState = controlStateIsFreshest
+    ? mergeAutoTradeControlState(summaryState, statusState)
+    : summaryState;
+  const currentSummary = summary
+    ? { ...summary, state: currentState }
+    : { state: currentState, candidates: [], positions: [], orders: [] };
   const currentAccount = account ?? fallbackAccount;
   const gatewayStatus = gatewayQuery.data ?? fallbackGateway;
-  const currentState = currentSummary.state;
   const deploymentProfile = currentState.capital_deployment_profile || currentState.capital_deployment?.profile || "seed_15m_fast";
   const minimumOrderNotional = currentState.minimum_order_notional_krw ?? currentState.capital_deployment?.minimum_order_notional_krw ?? 300_000;
   const runtimeWarningCodes = currentState.operator_runtime_warning?.codes ?? [];
@@ -2009,10 +1874,7 @@ export function AutoTradePage() {
   const scanRefreshScope = (scanRefreshInProgress ? scanRefreshProgress?.coverage_scope : lastScanRefreshResult?.coverage_scope) ?? null;
   const scanRefreshScopeReason = (scanRefreshInProgress ? scanRefreshProgress?.coverage_scope_reason : lastScanRefreshResult?.coverage_scope_reason) ?? null;
   const scanRefreshScopeLabelText =
-    scanRefreshScopeHeadline(scanRefreshScope ?? undefined, {
-      stale: !scanRefreshInProgress && Boolean(currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at),
-    }) ||
-    scanRefreshReasonLabel(scanRefreshScopeReason);
+    scanRefreshScopeHeadline(scanRefreshScope ?? undefined) || scanRefreshReasonLabel(scanRefreshScopeReason);
   const scanRefreshTargetCount = scanRefreshInProgress
     ? scanRefreshProgress?.target_universe_size ?? scanProgressTotal
     : lastScanRefreshResult?.target_universe_size ?? null;
@@ -2278,7 +2140,6 @@ export function AutoTradePage() {
     }
     setActionMessage("로그인 서버 열기");
   };
-  const disconnectedConnectAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("connect");
   const disconnectedPrepareAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("prepare");
   const connectLocked = currentAccount.connected && !simulationServerConnected;
   const accountPipeline = currentAccount.account_pipeline ?? {};
@@ -2905,7 +2766,6 @@ export function AutoTradePage() {
           : mode === "readonly"
             ? "시작 차단"
             : "시작 불가";
-  const startConclusionTone = controlSurface.start.enabled ? "positive" : startConfirmationPending ? "warning" : "danger";
   const startConclusionReason = controlSurface.start.enabled
     ? "체크 후 시작"
     : startConfirmationPending
@@ -3046,11 +2906,106 @@ export function AutoTradePage() {
     ["대기 주문", formatNumber(currentState.pending_orders_count, 0), currentState.working_live_orders_count ? `실주문 ${formatNumber(currentState.working_live_orders_count, 0)}` : "대기 없음"],
     ["마지막 사이클", formatDateTime(currentState.last_cycle_at), currentState.last_cycle_status ? runtimeTokenLabel(currentState.last_cycle_status) : "사이클 대기"],
   ] as const;
+  const livePollIntervalMs = scanRefreshInProgress
+    ? AUTOTRADE_BUSY_POLL_MS
+    : engineActive
+      ? AUTOTRADE_HEARTBEAT_ACTIVE_POLL_MS
+      : AUTOTRADE_IDLE_POLL_MS;
+  const summaryPollIntervalMs = scanRefreshInProgress
+    ? AUTOTRADE_SUMMARY_BUSY_POLL_MS
+    : engineActive
+      ? AUTOTRADE_SUMMARY_ACTIVE_POLL_MS
+      : AUTOTRADE_SUMMARY_IDLE_POLL_MS;
+  const latestConsoleDataAt = Math.max(summaryQuery.dataUpdatedAt || 0, statusQuery.dataUpdatedAt || 0);
+  const contextFeedStatus = String(currentState.context_feed_status || "OFF").toUpperCase();
+  const liveUpdateLabel = summaryQuery.isPending && statusQuery.isPending
+    ? "연결 중"
+    : summaryQuery.isError && statusQuery.isError
+      ? "연결 끊김"
+      : currentState.cycle_stalled
+        ? "사이클 지연"
+        : contextFeedStatus === "STALE"
+          ? "CTX 지연"
+          : contextFeedStatus === "LIMITED"
+            ? "CTX 부분 연결"
+      : summaryQuery.isError
+        ? "상세 지연"
+        : statusQuery.isError
+          ? "상태 지연"
+      : summaryQuery.isFetching || statusQuery.isFetching
+        ? "수신 중"
+        : "연결됨";
+  const liveUpdateTone: BadgeTone = summaryQuery.isError && statusQuery.isError
+    ? "danger"
+    : currentState.cycle_stalled
+      ? "danger"
+      : summaryQuery.isError || statusQuery.isError || ["LIMITED", "STALE"].includes(contextFeedStatus)
+      ? "warning"
+      : summaryQuery.isPending || statusQuery.isPending || summaryQuery.isFetching || statusQuery.isFetching
+        ? "info"
+        : "positive";
+  const liveUpdateDetail = latestConsoleDataAt
+    ? `화면 수신 ${formatDateTime(new Date(latestConsoleDataAt).toISOString())} · 엔진 ${formatNumber(livePollIntervalMs / 1_000, 1)}초 · 상세 ${formatNumber(summaryPollIntervalMs / 1_000, 0)}초`
+    : "첫 상태 수신 대기";
+  const strategyCapitalPolicy = currentState.strategy_capital_policy ?? null;
+  const operationalOrders = currentState.operational_order_summary ?? null;
+  const executionLimits = currentState.execution_limits ?? null;
+  const contextWatchCount = currentState.context_watch_count ?? currentState.live_watch_set?.count ?? displayWatchBoard.length;
+  const contextLiveCount = currentState.context_live_count ?? currentState.live_watch_set?.live_count ?? 0;
+  const candidateSnapshotCount = currentState.candidate_snapshot_count
+    ?? currentSummary.total_candidates
+    ?? currentState.candidate_count
+    ?? (summary ? derivedCandidates.length : null);
+  const cycleActionableCount = currentState.last_cycle_summary?.actionable_count;
+  const actionableCandidateDetail = candidateSnapshotStale
+    ? "통과 집계 대기"
+    : cycleActionableCount != null
+      ? `직전 통과 ${formatNumber(cycleActionableCount, 0)}`
+      : summary
+        ? `상위 ${formatNumber(Math.min(30, derivedCandidates.length), 0)}개 중 통과 ${formatNumber(displayBuyReviewCandidates.length, 0)}`
+        : "통과 집계 대기";
+  const strategyCapitalValue = strategyCapitalPolicy?.enabled
+    ? `${formatNumber(strategyCapitalPolicy.strategy_remaining_capital_krw, 0)} / ${formatNumber(strategyCapitalPolicy.strategy_planning_capital_krw, 0)}원`
+    : "실거래 기준 대기";
+  const strategyCapitalDetail = strategyCapitalPolicy?.enabled
+    ? `신규매수 중단 ${formatNumber(strategyCapitalPolicy.stop_new_buys_at_or_below_krw, 0)}원 · 실제 가능 ${formatNumber(strategyCapitalPolicy.executable_cash_krw, 0)}원`
+    : "전략 계획자금은 실거래 상태에서 계산";
+  const dailyBudgetReady = dailyBuyBudget.cap_krw != null;
+  const dailyBudgetBasis = dailyBuyBudget.reason
+    ? localizeReason(dailyBuyBudget.reason)
+    : dailyBudgetReady
+      ? `${regimeLabel(dailyBuyBudget.regime_name)} · 장세 강도와 계좌자산 기준`
+      : "장세·계좌 상태 수신 대기";
+  const dailyBudgetValue = dailyBudgetReady
+    ? `${formatNumber(dailyBuyBudget.committed_krw, 0)} / ${formatNumber(dailyBuyBudget.cap_krw, 0)}원`
+    : "한도 계산 대기";
+  const maxNewBuysPerCycle = executionLimits?.max_new_buys_per_cycle
+    ?? (summary ? currentState.max_new_buys_per_cycle : null);
+  const effectiveCycleBuyCap = currentState.last_cycle_summary?.cycle_buy_cap;
+  const cycleBuyCapDetail = effectiveCycleBuyCap != null
+    ? `직전 사이클 ${formatNumber(effectiveCycleBuyCap, 0)}건`
+    : `설정 상한 ${formatNumber(maxNewBuysPerCycle, 0)}건`;
+  const ctxTopRiskDetail = contextRiskSummary.maxScore == null
+    ? "CTX 집계 대기"
+    : `최고 ${formatNumber(contextRiskSummary.maxScore, 0)} · ${contextRiskSummary.topRiskName}`;
+  const orderSummaryValue = operationalOrders
+    ? `체결 ${formatNumber(operationalOrders.filled, 0)} · 대기 ${formatNumber(operationalOrders.pending, 0)}`
+    : "거래 집계 대기";
+  const blockedOrderAttempts = operationalOrders?.blocked_attempts ?? 0;
+  const orderSummaryDetail = operationalOrders
+    ? `주문 ${formatNumber(operationalOrders.broker_order_total, 0)} · 실패 ${formatNumber(operationalOrders.rejected_or_failed, 0)} · 차단 ${formatNumber(blockedOrderAttempts, 0)} · 보유 ${formatNumber(currentState.positions_open ?? positions.length, 0)}`
+    : summary
+      ? `최근 주문 ${formatNumber(orders.length, 0)} · 보유 ${formatNumber(positions.length, 0)}`
+      : "상세 상태 수신 대기";
   const sharedStatusItems = [
-    ["계좌", compactAccountRef(currentAccount.resolved_account_no, currentAccount.account_hint) || disconnectedAccountLabel(currentAccount), currentAccount.connected ? "동일 계좌 사용" : "로그인 필요", currentAccount.connected ? "positive" : "warning"],
-    ["단기 엔진", engineStateLabel, `${formatNumber(displayBuyReviewCandidates.length, 0)}개 통과`, engineActive ? "positive" : "muted"],
-    ["장기 엔진", longtermStatusLabel, longtermBoard?.refresh_policy?.rebalance_interval ? `주기 ${longtermBoard.refresh_policy.rebalance_interval}` : "종가 재평가형", longtermStatusTone],
-    ["운용 규칙", "버킷 분리", "포지션 공유 금지", "info"],
+    ["단기 엔진", currentState.cycle_stalled ? "사이클 지연" : engineStateLabel, `주문전송 ${gatewayLiveOrdersSummaryValue} · 마지막 ${formatDateTime(currentState.last_cycle_at)}`, currentState.cycle_stalled ? "danger" : engineActive ? "positive" : "muted"],
+    ["장기 엔진", longtermStatusLabel, longtermBoard?.refresh_policy?.rebalance_interval ? `주기 ${longtermRebalanceLabel(longtermBoard.refresh_policy.rebalance_interval)}` : "종가 재평가형", longtermStatusTone],
+    ["모니터링", `${formatNumber(contextLiveCount, 0)} / ${formatNumber(contextWatchCount, 0)}개`, `CTX ${runtimeTokenLabel(currentState.context_feed_status)} · 후보 ${formatNumber(candidateSnapshotCount, 0)} · ${actionableCandidateDetail}`, ["LIVE", "READY"].includes(contextFeedStatus) ? "positive" : "warning"],
+    ["CTX 위험 방어", `${contextBrakeChecked ? "ON" : "OFF"} · ${contextRiskSummary.label}`, `${ctxTopRiskDetail} · 주문 추격 진행률 아님`, contextRiskSummary.tone],
+    ["오늘 거래", orderSummaryValue, orderSummaryDetail, operationalOrders?.rejected_or_failed || blockedOrderAttempts ? "warning" : "info"],
+    ["전략자금", strategyCapitalValue, strategyCapitalDetail, strategyCapitalPolicy?.new_buys_allowed === false ? "warning" : "info"],
+    ["신규매수 한도", dailyBudgetValue, `${dailyBudgetBasis} · ${cycleBuyCapDetail}`, dailyBuyBudget.regime_name === "risk_off" || !dailyBudgetReady ? "warning" : "info"],
+    ["추천 가중치", summary && runtimeProfileApplied ? weightsLabel(appliedCandidateScoreWeights) : "적용 확인 중", `${premarketPolicyStatusText} · ${candidateAppliedAtText}`, premarketPolicyHasIssue || !runtimeProfileApplied ? "warning" : "info"],
   ] as const;
   const operatorPolicyLine = "동일 계좌 사용 · 버킷 분리 · 포지션 공유 금지";
   const renderCandidateEmptyState = (title: string) =>
@@ -3071,9 +3026,7 @@ export function AutoTradePage() {
         tableClassName="data-table insight-table autotrade-table autotrade-table-dense autotrade-candidate-table"
         renderNameCell={(row) => (
           <div className="cell-stack">
-            <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-              {row.name || row.code}
-            </button>
+            <strong>{row.name || row.code}</strong>
             <span className="cell-subtle">
               {tradeSetupLabel(row.trade_setup) ? `${tradeSetupLabel(row.trade_setup)} · ${row.group_key || row.code}` : row.group_key || row.code}
             </span>
@@ -3138,8 +3091,15 @@ export function AutoTradePage() {
             </div>
           ))}
         </section>
-        {operatorHeadlineSummary ? <p className="scan-headline-summary autotrade-headline-summary">{operatorHeadlineSummary}</p> : null}
-        <div className="autotrade-shared-status-strip" aria-label="엔진 공통 상태">
+        {operatorHeadlineSummary ? <p className="autotrade-headline-summary">{operatorHeadlineSummary}</p> : null}
+        <div className="autotrade-live-status-head">
+          <div>
+            <strong>실시간 엔진 현황</strong>
+            <span>{liveUpdateDetail}</span>
+          </div>
+          <StatusBadge tone={liveUpdateTone}>{liveUpdateLabel}</StatusBadge>
+        </div>
+        <div className="autotrade-shared-status-strip autotrade-live-status-strip" aria-label="실시간 엔진 현황">
           {sharedStatusItems.map(([label, value, detail, tone]) => (
             <div key={label} className={`autotrade-shared-status-item is-${tone}` as const}>
               <span>{label}</span>
@@ -3353,6 +3313,7 @@ export function AutoTradePage() {
                   <span>{regimeLabel(dailyBuyBudget.regime_name)} · 목표 {formatNumber(dailyBuyBudget.target_krw, 0)}원</span>
                 </p>
                 <p className="autotrade-section-meta-support">{dailyBuyBudgetDetail}</p>
+                <p className="autotrade-section-meta-support">근거 · {dailyBudgetBasis}</p>
                 <p className="autotrade-section-meta-support">
                   장세 강도와 계좌자산에 따라 자동 설정되는 집행 상한입니다. 목표치는 매수를 강제하지 않습니다.
                 </p>
@@ -3448,9 +3409,7 @@ export function AutoTradePage() {
                           tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
                           renderNameCell={(row) => (
                             <div className="cell-stack">
-                              <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                                {row.name || row.code}
-                              </button>
+                              <strong>{row.name || row.code}</strong>
                               <span className="cell-subtle">{row.code}{row.non_universe_position ? " · 운영 외부" : ""}</span>
                             </div>
                           )}
@@ -3514,9 +3473,7 @@ export function AutoTradePage() {
                           tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
                           renderNameCell={(row) => (
                             <div className="cell-stack">
-                              <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                                {row.name || row.code}
-                              </button>
+                              <strong>{row.name || row.code}</strong>
                               <span className="cell-subtle">{row.code}{row.non_universe_order ? " · 운영 외부" : ""}</span>
                             </div>
                           )}
@@ -3570,8 +3527,6 @@ export function AutoTradePage() {
               onStopEngine={() => void runLongTermEngineAction("stop")}
               onRunCloseCycle={() => void runLongTermEngineAction("close")}
               onRunNextSessionOrders={() => void runLongTermEngineAction("orders")}
-              onOpenIndustry={openLongTermIndustry}
-              onOpenStock={openDetail}
             />
           </div>
 

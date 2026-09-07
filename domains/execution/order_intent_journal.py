@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+from common.json_store_utils import JsonStoreUnavailableError, json_path_lock, save_json_dict
 
 _KST = timezone(timedelta(hours=9))
 TERMINAL_STATUSES = {"ACCEPTED", "REJECTED", "FILLED", "CANCELLED", "EXPIRED"}
@@ -52,20 +55,86 @@ class OrderIntentJournal:
     def __init__(self, path: str | Path = "cache/gateway_order_intents.json") -> None:
         self.path = Path(path)
 
-    def load(self) -> dict[str, dict[str, Any]]:
-        if not self.path.exists():
-            return {}
+    @property
+    def _backup_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.bak{self.path.suffix}")
+
+    @property
+    def _initialized_marker_path(self) -> Path:
+        return self.path.with_name(f".{self.path.name}.initialized")
+
+    def _unavailable(self, reason: str) -> JsonStoreUnavailableError:
+        return JsonStoreUnavailableError(f"unavailable order intent journal ({reason}): {self.path}")
+
+    def _read_payload(self, path: Path, *, label: str) -> dict[str, Any]:
         try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise self._unavailable(f"{label}_unreadable") from exc
         if not isinstance(payload, dict):
+            raise self._unavailable(f"{label}_root_not_object")
+        return payload
+
+    def _write_initialized_marker(self) -> None:
+        marker = self._initialized_marker_path
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with marker.open("x", encoding="ascii") as handle:
+                handle.write("order-intent-journal-v1\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except FileExistsError:
+            return
+
+    def _verify_primary_and_backup(self) -> dict[str, Any]:
+        if not self.path.exists():
+            raise self._unavailable("primary_missing")
+        if not self._backup_path.exists():
+            raise self._unavailable("backup_missing")
+        primary = self._read_payload(self.path, label="primary")
+        backup = self._read_payload(self._backup_path, label="backup")
+        if primary != backup:
+            raise self._unavailable("primary_backup_mismatch")
+        return primary
+
+    def _load_payload(self) -> dict[str, Any]:
+        primary_exists = self.path.exists()
+        backup_exists = self._backup_path.exists()
+        marker_exists = self._initialized_marker_path.exists()
+        if not primary_exists:
+            if marker_exists or backup_exists:
+                raise self._unavailable("primary_missing_after_initialization")
             return {}
-        return {str(key): dict(value) for key, value in payload.items() if isinstance(value, dict)}
+
+        primary = self._read_payload(self.path, label="primary")
+        if not marker_exists:
+            if backup_exists:
+                backup = self._read_payload(self._backup_path, label="backup")
+                if primary != backup:
+                    raise self._unavailable("legacy_primary_backup_mismatch")
+            # One-time migration for a valid pre-marker journal. Establish the
+            # persistent initialization evidence before repairing its backup.
+            self._write_initialized_marker()
+            save_json_dict(self.path, primary, module_name="order_intent_journal")
+        return self._verify_primary_and_backup()
+
+    def _save_payload(self, payload: dict[str, Any]) -> None:
+        # The marker is written first. If the subsequent primary/backup write
+        # is interrupted, the next process must fail closed instead of treating
+        # the missing journal as a never-used store.
+        self._write_initialized_marker()
+        save_json_dict(self.path, payload, module_name="order_intent_journal")
+        self._verify_primary_and_backup()
+
+    def load(self) -> dict[str, dict[str, Any]]:
+        with json_path_lock(self.path):
+            payload = self._load_payload()
+            return {str(key): dict(value) for key, value in payload.items() if isinstance(value, dict)}
 
     def save(self, entries: dict[str, dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(entries, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
+        with json_path_lock(self.path):
+            self._load_payload()
+            self._save_payload(entries)
 
     def get(self, idempotency_key: str) -> dict[str, Any] | None:
         key = str(idempotency_key or "").strip()
@@ -86,33 +155,36 @@ class OrderIntentJournal:
         key = str(idempotency_key or "").strip()
         if not key:
             raise ValueError("idempotency_key is required")
-        entries = self.load()
-        existing = entries.get(key)
-        if isinstance(existing, dict):
-            return dict(existing)
-        entry = {
-            "idempotency_key": key,
-            "request_id": uuid.uuid4().hex,
-            "status": "PREPARED",
-            "request": dict(request),
-            "created_at": _now_iso(),
-            "updated_at": _now_iso(),
-        }
-        entries[key] = entry
-        self.save(entries)
-        return dict(entry)
+
+        with json_path_lock(self.path):
+            entries = self._load_payload()
+            existing = entries.get(key)
+            if isinstance(existing, dict):
+                return dict(existing)
+            entries[key] = {
+                "idempotency_key": key,
+                "request_id": uuid.uuid4().hex,
+                "status": "PREPARED",
+                "request": dict(request),
+                "created_at": _now_iso(),
+                "updated_at": _now_iso(),
+            }
+            self._save_payload(entries)
+            return dict(entries[key])
 
     def update(self, idempotency_key: str, **updates: Any) -> dict[str, Any]:
         key = str(idempotency_key or "").strip()
-        entries = self.load()
-        entry = dict(entries.get(key) or {})
-        if not entry:
-            raise KeyError(key)
-        entry.update(updates)
-        entry["updated_at"] = _now_iso()
-        entries[key] = entry
-        self.save(entries)
-        return dict(entry)
+
+        with json_path_lock(self.path):
+            entries = self._load_payload()
+            entry = dict(entries.get(key) or {})
+            if not entry:
+                raise KeyError(key)
+            entry.update(updates)
+            entry["updated_at"] = _now_iso()
+            entries[key] = entry
+            self._save_payload(entries)
+            return dict(entry)
 
     def mark_submitting(self, idempotency_key: str) -> dict[str, Any]:
         return self.update(idempotency_key, status="SUBMITTING")

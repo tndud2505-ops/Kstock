@@ -11,25 +11,22 @@ HARNESS = ROOT / ".workbench"
 
 
 class WebSurfaceSplitContractTest(unittest.TestCase):
-    def test_operator_web_keeps_public_safe_and_operator_pages_in_separate_folders(self) -> None:
+    def test_operator_web_is_autotrade_only(self) -> None:
         expected_files = [
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx",
             OPERATOR_WEB / "src" / "pages" / "operator" / "AutoTradePage.tsx",
+            OPERATOR_WEB / "src" / "pages" / "operator" / "LongTermEnginePanel.tsx",
         ]
         for path in expected_files:
-            self.assertTrue(path.is_file(), f"missing split operator page file: {path}")
+            self.assertTrue(path.is_file(), f"missing operator page file: {path}")
 
         app_content = (OPERATOR_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
-        self.assertIn("../pages/public-safe/ScanPage", app_content)
-        self.assertIn("../pages/public-safe/SimulationPage", app_content)
-        self.assertIn("../pages/public-safe/LongTermPage", app_content)
-        self.assertIn("../pages/public-safe/StockDetailPage", app_content)
         self.assertIn("../pages/operator/AutoTradePage", app_content)
-        self.assertIn('path="/simulation"', app_content)
-        self.assertIn('path="/longterm/:industry"', app_content)
+        self.assertIn('path="/autotrade"', app_content)
+        self.assertIn('path="*"', app_content)
+        self.assertIn('to="/autotrade"', app_content)
+        self.assertFalse((OPERATOR_WEB / "src" / "pages" / "public-safe").exists())
+        for route in ("/scanner", "/anomaly", "/rs", "/simulation", "/longterm", "/stocks"):
+            self.assertNotIn(route, app_content)
 
     def test_harness_exposes_local_public_and_split_validators(self) -> None:
         expected_files = [
@@ -44,36 +41,41 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing web split validator file: {path}")
 
-    def test_local_web_validator_tracks_simulation_as_public_safe_surface(self) -> None:
+        split_validator = (
+            HARNESS / "validators" / "validate_web_surface_split.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn("$LASTEXITCODE -ne 0", split_validator)
+
+    def test_local_web_validator_tracks_autotrade_only_surface(self) -> None:
         validator = (
             HARNESS / "sites" / "kiwom-local-web" / "validators" / "validate_local_web_service.ps1"
         ).read_text(encoding="utf-8")
         local_readme = (HARNESS / "sites" / "kiwom-local-web" / "README.md").read_text(encoding="utf-8")
 
         for token in (
-            "KIWOMWEB\\src\\pages\\public-safe\\SimulationPage.tsx",
-            "simulation",
-            "public-safe",
+            "AutoTradePage.tsx",
+            "LongTermEnginePanel.tsx",
+            "/autotrade",
+            '"start_url": "/autotrade"',
         ):
             self.assertIn(token, validator)
 
-        self.assertIn("SimulationPage.tsx", local_readme)
+        for token in ("/autotrade", "AutoTradePage.tsx", "LongTermEnginePanel.tsx"):
+            self.assertIn(token, local_readme)
+        for route in ("/scanner", "/anomaly", "/rs", "/simulation", "/longterm", "/stocks"):
+            self.assertNotIn(route, local_readme)
 
-    def test_public_web_validator_enforces_adsense_ownership_contract(self) -> None:
+    def test_public_web_validator_delegates_to_python_data_quality_owner(self) -> None:
         content = (HARNESS / "sites" / "kiwom-public-web" / "validators" / "validate_public_web_service.ps1").read_text(
             encoding="utf-8"
         )
 
         for token in (
-            "public-web\\public\\ads.txt",
-            "google-adsense-account",
-            "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
-            "ca-pub-",
-            "pub-",
-            "AdSense meta tag is missing",
-            "AdSense global script must be absent during review",
-            "ads.txt must contain exactly one Google AdSense publisher line",
-            "AdSense meta client id does not match ads.txt publisher id",
+            "scripts\\verify_public_data_quality.py",
+            '"--data-root"',
+            '"--release-profile"',
+            '"--minimum-stock-coverage-ratio"',
+            "intentionally owns no validation rules",
         ):
             self.assertIn(token, content)
 

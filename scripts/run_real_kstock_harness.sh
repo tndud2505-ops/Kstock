@@ -137,13 +137,6 @@ if [[ "$EVENT" == "open_check" ]]; then
 fi
 
 if [[ "$CACHE_ONLY" == "false" ]]; then
-  runtime_lock_path="$PROJECT_ROOT/tmp/aws_runtime_recreation.lock"
-  mkdir -p -- "$(dirname -- "$runtime_lock_path")"
-  exec {runtime_lock_fd}>"$runtime_lock_path"
-  flock -n "$runtime_lock_fd" || {
-    echo "KSTOCK runtime recreation lock is already held." >&2
-    exit 1
-  }
   public_api_before="$(docker compose ps -q public-api 2>/dev/null || true)"
   docker compose up -d --wait public-api | tee "$LOG_PATH"
   public_api_after="$(docker compose ps -q public-api)"
@@ -155,8 +148,6 @@ if [[ "$CACHE_ONLY" == "false" ]]; then
     docker compose up -d --no-build --force-recreate --no-deps --wait morning-pipeline public-research-scheduler \
       | tee -a "$LOG_PATH"
   fi
-  flock -u "$runtime_lock_fd"
-  eval "exec ${runtime_lock_fd}>&-"
 else
   : >"$LOG_PATH"
 fi

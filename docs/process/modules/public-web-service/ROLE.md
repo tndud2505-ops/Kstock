@@ -13,8 +13,8 @@ account, order, Gateway, risk, autotrade, or AI Lab controls.
 ## Owned Surface
 
 - `public-web/`
-- `ui-shared/` public-safe components and read models used by `public-web` and
-  the local operator scanner/simulation/long-term views
+- `ui-shared/` public-safe components and read models used by `public-web`,
+  plus generic presentation primitives explicitly reused by local `/autotrade`
 - `platform/api/public_api.py` public read-only API contracts
 - `scripts/*public_pages*`
 - `.workbench/sites/kiwom-public-web/`

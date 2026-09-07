@@ -2287,6 +2287,40 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         )
         self.assertEqual(summary["market_regime"]["context_weakening_score"], 0.0)
 
+    def test_broker_account_context_rechecks_persisted_buy_pause_at_submit_boundary(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "RUNNING",
+                "mode": "real",
+                "new_buys_paused": True,
+                "new_buys_paused_reason": "public_trading_data_not_ready",
+            }
+        )
+        service.get_account_auth_status = lambda: {"resolved_account_no": "masked"}
+        service._ensure_primary_ready_payload = lambda payload, timeout_sec: payload
+        service._build_autotrade_readiness = lambda **_kwargs: {
+            "live_ready": True,
+            "live_blockers": [],
+        }
+
+        buy_context = web_shell_service.WebShellService._get_broker_account_context(
+            service,
+            side="buy",
+        )
+        sell_context = web_shell_service.WebShellService._get_broker_account_context(
+            service,
+            side="sell",
+        )
+
+        self.assertFalse(buy_context["live_ready"])
+        self.assertEqual(
+            buy_context["reason"],
+            "public_trading_data_not_ready",
+        )
+        self.assertTrue(sell_context["live_ready"])
+        self.assertEqual(sell_context["reason"], "")
+
     def test_run_once_0841_disk_profile_mismatch_monitors_before_apply_without_buying(
         self,
     ) -> None:
@@ -2641,7 +2675,18 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
     def test_set_new_buys_paused_persists_operator_brake_state(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
-        service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "RUNNING",
+                "mode": "real",
+                "live_watch_set": {
+                    "feed_status": "LIVE",
+                    "feed_reason": "quotes_ready",
+                    "count": 12,
+                    "live_count": 9,
+                },
+            }
+        )
         service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
         service.get_autotrade_state = lambda: service.state_store.load()
 
@@ -2668,8 +2713,33 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "test",
         )
         self.assertIsNotNone(enabled_control["new_buys_paused_updated_at"])
+        self.assertEqual(enabled_control["context_feed_status"], "LIVE")
+        self.assertEqual(enabled_control["context_feed_reason"], "quotes_ready")
+        self.assertEqual(enabled_control["context_watch_count"], 12)
+        self.assertEqual(enabled_control["context_live_count"], 9)
         self.assertFalse(disabled["new_buys_paused"])
         self.assertEqual(disabled["new_buys_paused_reason"], "risk_exit_done")
+
+        service.state_store.save(
+            {
+                **service.state_store.load(),
+                "live_watch_set": {
+                    "feed_status": "IDLE",
+                    "feed_reason": "watch_empty",
+                    "count": 0,
+                    "live_count": 0,
+                },
+                "last_cycle_summary": {
+                    "context_watch_count": 12,
+                    "context_live_count": 9,
+                },
+            }
+        )
+        empty_control = web_shell_service.WebShellService.get_autotrade_control_state(
+            service
+        )
+        self.assertEqual(empty_control["context_watch_count"], 0)
+        self.assertEqual(empty_control["context_live_count"], 0)
 
     def test_stopped_state_without_stop_timestamp_does_not_cancel_active_cycle(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

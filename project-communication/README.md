@@ -82,7 +82,7 @@ These are the current operator-facing communication entrypoints:
 
 ## Review Status
 
-Document roles and stable code contracts were rechecked on 2026-08-01.
+Document roles and stable code contracts were rechecked on 2026-09-05.
 Volatile AWS counts, service state, and real order/fill evidence must still be
 confirmed from the latest runtime audit and daily-history evidence.
 

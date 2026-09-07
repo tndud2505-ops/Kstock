@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-09-04
+Last updated: 2026-09-07
 
 ## Purpose
 
@@ -26,6 +26,29 @@ settings because `KIWOM_LINUX_PIPELINE_RECOVER_ON_START=0`; a container
 recreation waits for the next 06:20/16:20 schedule instead of launching an
 expensive public replay at startup. Set the recovery flag to `1` only for an
 intentional immediate retry after the underlying failure has been fixed.
+
+## AWS Boot Automation Contract
+
+The AWS boot owner is `deployment/kstock-public-pipeline.service`. Despite the
+legacy service name, its `ExecStart` runs the full checked-out Compose stack with
+`docker compose up -d --no-build --wait` under `tmp/aws_runtime_recreation.lock`.
+That stack must include `public-api`, `trading-api`, `morning-pipeline`,
+`public-research-scheduler`, and `trading-scheduler`.
+
+`morning-pipeline` owns the public data and Cloudflare Pages release cadence. In
+the production Compose path it must not pass `--skip-deploy`, and it must keep
+`KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED=0` so public deployment never
+duplicates private trading events.
+
+`trading-scheduler` owns the private engine clocks. It may start or recover the
+short-term and long-term lanes only through their existing readiness, pause,
+commit, account, reconciliation, idempotency, and explicit live-confirmation
+gates. Repository defaults and public deploys must not silently turn live order
+authority on.
+
+Local workstation URLs such as `http://127.0.0.1:8000/autotrade` are operator
+verification aids only. They are not AWS boot, deployment, or live-readiness
+receipts.
 
 The ordinary `morning` event may start or retry only before the existing 08:40
 autotrade start clock. Once private trading owns the day, an aged scan does not
@@ -353,6 +376,47 @@ retaining the brakes for operator inspection.
 `scripts/run_aws_source_handoff.sh`. Before the normal source handoff it makes
 one optional attempt to move the expensive public feature-tape calculation off
 the AWS host:
+
+When AWS reachability is uncertain, run the wrapper in read-only preflight mode
+first:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_aws_release_handoff.py `
+  --ssh-host ubuntu@CURRENT_LIGHTSAIL_IP `
+  --ssh-key $env:USERPROFILE\.ssh\LightsailDefaultKey-ap-northeast-2.pem `
+  --target-ref refs/heads/main `
+  --mode stage-only `
+  --preflight-only
+```
+
+This validates local inputs and remote prerequisites only. It does not build,
+upload, invoke source handoff, recreate services, deploy Pages, or touch broker
+state.
+
+GitHub `main` publication is not itself an AWS runtime activation or public
+Pages deployment. `.github/workflows/aws-release-handoff.yml` provides the
+optional GitHub-to-AWS lane, but it is fail-closed by default: main-push handoff
+runs only when repository variables set `KSTOCK_AWS_AUTO_HANDOFF=1` and
+`KSTOCK_AWS_AUTO_HANDOFF_CONFIRM=KSTOCK_AWS_HANDOFF`, choose
+`KSTOCK_AWS_AUTO_HANDOFF_MODE=stage-only` or `full`, and the
+`KSTOCK_AWS_SSH_HOST` and `KSTOCK_AWS_SSH_KEY` secrets are present. Manual dispatch
+defaults to `--preflight-only`; a non-preflight dispatch requires the exact
+`KSTOCK_AWS_HANDOFF` confirmation input. A production source change otherwise
+enters AWS through this handoff path and then the AWS systemd/Compose owners run
+`morning-pipeline` and `trading-scheduler`.
+
+Use `scripts/configure_github_aws_handoff.ps1` to install those GitHub
+variables/secrets after the current Lightsail SSH target is known. It defaults
+`KSTOCK_AWS_AUTO_HANDOFF` to `0`; enabling automatic handoff requires
+`-EnableAutoHandoff -ConfirmProductionHandoff KSTOCK_AWS_HANDOFF`. Use
+`-RunPreflight` first so the workflow validates SSH and remote prerequisites
+before any real source handoff.
+
+If the current Lightsail IP is uncertain, use
+`scripts/discover_aws_lightsail_kstock_host.ps1` from an environment with AWS
+CLI credentials. It only calls `aws lightsail get-instances`; with
+`-RunPreflight` it then calls the existing release wrapper in `--preflight-only`
+mode for discovered candidates.
 
 1. AWS seals the current active-universe file, exact source shadow,
    `latest_scan.json`, and every active symbol's daily cache into a deterministic

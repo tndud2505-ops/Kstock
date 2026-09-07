@@ -3764,9 +3764,13 @@ class WebShellService:
             await asyncio.sleep(delay)
 
     def _save_state_patch(self, **updates: Any) -> dict[str, Any]:
-        state = self.state_store.load()
-        state.update(updates)
-        self.state_store.save(state)
+        update = getattr(self.state_store, "update", None)
+        if callable(update):
+            state = update(updates)
+        else:
+            state = self.state_store.load()
+            state.update(updates)
+            self.state_store.save(state)
         self._invalidate_autotrade_summary_cache()
         return state
 
@@ -13328,10 +13332,19 @@ class WebShellService:
             timeout_sec=20.0,
         )
         readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview, order_side=side)
+        blockers = list(readiness["live_blockers"])
+        live_ready = bool(readiness["live_ready"])
+        if str(side or "").strip().lower() == "buy":
+            buys_paused, pause_reason = self._new_buys_paused_context(
+                self.state_store.load()
+            )
+            if buys_paused:
+                blockers.append(pause_reason or "new_buys_paused")
+                live_ready = False
         return {
             "account_no": str(overview.get("resolved_account_no") or "").strip(),
-            "live_ready": readiness["live_ready"],
-            "reason": "; ".join(readiness["live_blockers"]) if readiness["live_blockers"] else "",
+            "live_ready": live_ready and not blockers,
+            "reason": "; ".join(blockers),
         }
 
     def set_autotrade_mode(self, *, mode: str) -> dict[str, Any]:
@@ -14114,17 +14127,53 @@ class WebShellService:
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
         paused, pause_reason = self._new_buys_paused_context(state)
         stall = _autotrade_cycle_stall_context(state)
+        live_watch_set = (
+            state.get("live_watch_set")
+            if isinstance(state.get("live_watch_set"), dict)
+            else {}
+        )
+        last_cycle_summary = (
+            state.get("last_cycle_summary")
+            if isinstance(state.get("last_cycle_summary"), dict)
+            else {}
+        )
         return {
             "generated_at": _now_iso(),
             "engine_state": engine_state,
             "is_engine_active": self._is_engine_active_state(engine_state),
             "mode": self._normalize_autotrade_mode(state.get("mode", "paper")),
+            "last_updated_at": state.get("last_updated_at"),
+            "cycle_count": _safe_int(state.get("cycle_count"), 0),
             "context_brake_enabled": self._context_brake_enabled_from_state(state),
-            "context_feed_status": state.get("context_feed_status"),
+            "live_watch_set": live_watch_set,
+            "context_feed_status": (
+                live_watch_set.get("feed_status")
+                or last_cycle_summary.get("context_feed_status")
+                or "OFF"
+            ),
+            "context_feed_reason": (
+                live_watch_set.get("feed_reason")
+                or last_cycle_summary.get("context_feed_reason")
+            ),
+            "context_watch_count": _safe_int(
+                live_watch_set.get("count")
+                if "count" in live_watch_set
+                else last_cycle_summary.get("context_watch_count", 0),
+                0,
+            ),
+            "context_live_count": _safe_int(
+                live_watch_set.get("live_count")
+                if "live_count" in live_watch_set
+                else last_cycle_summary.get("context_live_count", 0),
+                0,
+            ),
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_at": state.get("last_cycle_at"),
+            "last_cycle_error": state.get("last_cycle_error"),
             "cycle_stalled": bool(stall.get("stalled")),
             "cycle_stalled_reason": stall.get("reason"),
+            "cycle_stalled_for_seconds": stall.get("stalled_for_seconds"),
+            "cycle_stall_threshold_seconds": stall.get("threshold_seconds"),
             "new_buys_paused": paused,
             "sell_only": paused,
             "new_buys_paused_reason": pause_reason or None,

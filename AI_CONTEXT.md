@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-04
+Last updated: 2026-09-05
 
 ## Purpose
 
@@ -24,13 +24,16 @@ Code and explicit user-approved decisions win when a document disagrees.
 
 ## Current Product And Runtime Shape
 
-- `KIWOMWEB` is the private/local operator console. `/autotrade` remains
-  operator-only.
+- `KIWOMWEB` is the private/local trading-engine console. Its only active route
+  is `/autotrade`; every unknown local path redirects there. Scanner, anomaly,
+  RS, simulation, long-term research, and stock-detail browsing live only in
+  `public-web`.
 - `public-web` is the public read-only KSTOCK product. Public-safe data must not
   expose account, order, position, execution, broker, or private research state.
-- `ui-shared` owns shared read-only scanner, anomaly, RS, simulation, long-term,
-  methodology, and stock-detail UI primitives. Shared code does not grant a
-  public route or execution authority.
+- `ui-shared` owns public read-only scanner, anomaly, RS, simulation, long-term,
+  methodology, and stock-detail UI primitives, plus generic display primitives
+  reused by the local engine console. Shared code does not grant a local route,
+  public route, or execution authority.
 - Public methodology is canonical at `/methodology`; `/manual` is a permanent
   redirect. `/anomaly` is enabled; `/news` remains disabled and returns a real
   404.

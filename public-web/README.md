@@ -10,6 +10,23 @@ research surface.
 - no account, order, gateway, or autotrade controls
 - expects a separate hosted public API
 
+## Current stock-detail UX contract
+
+- `/stocks/:code` opens the full daily chart directly; there is no intermediate
+  public detail page and no `?view=chart` requirement.
+- Returning from the chart restores the originating stock-search location when
+  available.
+- Desktop chart controls stay in one compact row. Do not restore a standalone
+  candle-only toggle or chart-wide reset control.
+- Keep drawing undo/clear as drawing tools, not as chart-mode controls.
+- Use only the approved Kakao AdFit 300x250 detail unit
+  `DAN-GTqJvgn78A4iTE9E` in the information rail. Do not request a hidden
+  160x600 unit behind the chart, and remove the slot on no-fill.
+- Do not restore repeated browser-setting, order, score/recommendation,
+  return-methodology, raw ISO timestamp, or daily-session helper sentences.
+- These display rules do not change the objective short-sale v3 calculation or
+  grant broker, order, autotrade, or execution authority.
+
 ## Canonical pre-deploy site harness
 
 In this workspace, the user term `사이트` means the current undeployed KSTOCK
@@ -62,7 +79,8 @@ VITE_API_BASE=https://your-public-api.example.com
 If `VITE_API_BASE` is empty in a production Pages bundle, the app reads the
 static JSON files in `public/data/` first. That mode is launch-safe after the
 exporter has written parseable core indexes and a coherent accepted
-detail/chart set above the configured coverage floor.
+non-zero detail/chart set. A positive coverage floor applies only when a
+special release explicitly requests one.
 
 Notes:
 
@@ -154,11 +172,12 @@ values. Public API launch scripts also force research-only mode.
 That writes the read-only scanner, long-term research, and healthy stock
 detail/chart JSON pairs into a staging directory. Isolated invalid pairs are
 quarantined with a reason; the accepted subset replaces
-`public-web/public/data/` only when its coverage is at least 90% by default.
+`public-web/public/data/` when it is coherent and contains at least one accepted
+stock. A special release may explicitly request a higher coverage floor.
 
 The exporter still fails on an unreadable core index, zero accepted stocks,
-below-floor coverage, stale core data, private-field leakage, or integrity
-failure. A changed count, compatible version label, or one rejected detail is
+an explicitly requested floor violation, stale core data, private-field leakage,
+or integrity failure. A changed count, compatible version label, or one rejected detail is
 reported rather than forcing every successful artifact to be rebuilt.
 `StockDetailLimit`, `ExpectedStockCount`, and `MinScanRows` may be supplied for
 an explicit rehearsal, but their production defaults are resolved from the

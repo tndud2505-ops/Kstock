@@ -10,5 +10,4 @@ PyQt5
 pykiwoom
 pykrx
 pywin32
-requests>=2.31,<3
 uvicorn

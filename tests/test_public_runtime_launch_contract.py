@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+import importlib.util
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.verify_kstock_public_site_browser import _classify_replay_requests
 
@@ -13,6 +17,15 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
     def _read(self, path: Path) -> str:
         self.assertTrue(path.exists(), f"missing file: {path}")
         return path.read_text(encoding="utf-8")
+
+    def _load_public_api_module(self):
+        path = ROOT / "platform" / "api" / "public_api.py"
+        spec = importlib.util.spec_from_file_location("test_kiwoom_platform_public_api", path)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
     def test_public_api_wrapper_uses_workspace_runtime_signature_and_port_8100(self) -> None:
         content = self._read(ROOT / "public_api.py")
@@ -31,6 +44,39 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         self.assertIn("allow_origins=_cors_origins_from_env()", content)
         self.assertIn("lifespan=_public_api_lifespan", content)
         self.assertNotIn('@app.on_event("startup")', content)
+
+    def test_public_api_lifespan_blocks_operator_import_without_research_only_mode(self) -> None:
+        public_api_module = self._load_public_api_module()
+
+        async def enter_lifespan() -> None:
+            async with public_api_module._public_api_lifespan(public_api_module.app):
+                pass
+
+        for value in (None, "0"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {}, clear=False):
+                if value is None:
+                    os.environ.pop("KIWOM_RESEARCH_ONLY_API", None)
+                else:
+                    os.environ["KIWOM_RESEARCH_ONLY_API"] = value
+                with mock.patch.object(public_api_module, "_load_operator_api") as load_operator_api:
+                    with self.assertRaisesRegex(RuntimeError, "KIWOM_RESEARCH_ONLY_API=1"):
+                        asyncio.run(enter_lifespan())
+                    load_operator_api.assert_not_called()
+
+    def test_public_api_lifespan_loads_operator_helpers_in_research_only_mode(self) -> None:
+        public_api_module = self._load_public_api_module()
+
+        async def enter_lifespan() -> None:
+            async with public_api_module._public_api_lifespan(public_api_module.app):
+                pass
+
+        with mock.patch.dict(os.environ, {"KIWOM_RESEARCH_ONLY_API": "1"}), mock.patch.object(
+            public_api_module,
+            "_load_operator_api",
+        ) as load_operator_api:
+            asyncio.run(enter_lifespan())
+
+        load_operator_api.assert_called_once_with()
 
     def test_public_api_env_and_foreground_runner_exist(self) -> None:
         env_example = self._read(ROOT / "public_api.env.example")

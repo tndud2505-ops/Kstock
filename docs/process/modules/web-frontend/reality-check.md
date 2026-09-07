@@ -1,19 +1,15 @@
-# Web Frontend Reality Check
+# Local Trading-Engine Frontend Reality Check
 
-## Confirm Before Claiming UI Truth
+Before claiming the local UI is ready, confirm:
 
-1. `KIWOMWEB/dist` is the build being served.
-2. `/scanner`, `/longterm`, `/longterm/:industry`, `/stocks/:code`, and
-   `/autotrade` really load.
-3. `KIWOMWEB/src/app/App.tsx` imports the active split routes directly.
-4. The shared long-term contract still matches the API payload and rendered UI.
-5. The local-site validator and split-surface validator still pass.
+1. `KIWOMWEB/dist/index.html` exists and is the current build.
+2. `/autotrade` renders the short-term and long-term engine lanes.
+3. Unknown local paths redirect to `/autotrade`.
+4. `KIWOMWEB/src/pages/public-safe/` and deleted public read APIs are absent.
+5. Candidate, position, and order rows do not navigate to removed local routes.
+6. Desktop and mobile renders show no fatal console error or first-view overflow.
+7. Validation did not call the broker or operate the live engine.
 
-## Current Risk Pattern
-
-- Shim pages under `KIWOMWEB/src/pages/*.tsx` can make old paths look active
-  when they are not.
-- The legacy long-term helper folder can be mistaken for the current route
-  truth if a reviewer skips the public-safe container and shared components.
-- Build success alone is not enough. Long-term needs route render checks on both
-  `/longterm` and `/longterm/:industry`.
+Build success alone is insufficient: the production bundle and rendered route
+must both be checked. Public research route verification belongs to the
+`public-web` harness.

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="KIWOM 공개 웹, 로컬 운영 UI, private REST 실행기와 공개 데이터 파이프라인의 책임 경계를 설명하는 현재 운영 가이드" />
+    <meta name="description" content="KIWOM 공개 사이트와 로컬 매매엔진 콘솔, private REST 실행기와 공개 데이터 파이프라인의 책임 경계를 설명하는 현재 운영 가이드" />
     <title>KIWOM 공개·로컬·REST 운영 경계</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
@@ -273,18 +273,18 @@
       <div class="slides">
         <section data-tab="결론">
           <div class="eyebrow">Decision</div>
-          <h1>웹과 로컬은 분리하고, 읽기 전용 데이터는 REST로 자동 공급한다</h1>
+          <h1>사이트는 조회 전용, 로컬은 매매엔진 전용으로 분리한다</h1>
           <p class="lead">
             공개 사이트와 키움 실행 런타임은 책임이 다르다. 사용자가 보는 검색과
             산업군·공매도 경험은 같은 기준으로 맞춘다. Linux는 공개 데이터 수집과
             Pages 배포를 맡고, 별도 private trading-api가 선택적으로 자동매매를 맡는다.
             전체 운영 정본은 <a href="kstock-operations-data-trading-handbook.html">KSTOCK 운영·데이터·매매 전략 핸드북</a>이다.
           </p>
-          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-07-31 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
+          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-09-05 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
           <div class="grid-3">
             <div class="fact"><span>공개 웹</span><strong>검색 · 공매도 · 시뮬레이션 · 롱텀 · 종목상세</strong></div>
-            <div class="fact"><span>로컬 앱</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 자동매매</strong></div>
-            <div class="fact"><span>공유 코어</span><strong>read-only public-safe UI</strong></div>
+            <div class="fact"><span>로컬 앱</span><strong>실시간 단기·장기 매매엔진 콘솔</strong></div>
+            <div class="fact"><span>공유 코어</span><strong>공개 조회 UI + 일반 표시 컴포넌트</strong></div>
           </div>
         </section>
 
@@ -310,17 +310,13 @@
             </div>
             <div class="panel">
               <h3>로컬 앱</h3>
-              <p>운영자가 키움 세션과 실행 상태를 보는 로컬 콘솔이다.</p>
+              <p>운영자가 단기·장기 매매엔진 상태와 거래 근거를 실시간으로 보는 전용 콘솔이다.</p>
               <ul>
-                <li><code>/scanner</code>: 공개 웹과 같은 검색 경험</li>
-                <li><code>/anomaly</code>: 공개 웹과 같은 이상징후 읽기 경험</li>
-                <li><code>/rs</code>: 공개 웹과 같은 RS 리더보드 경험</li>
-                <li><code>/simulation</code>: 공개 웹과 같은 리플레이 경험</li>
-                <li><code>/longterm</code>: 공개 웹과 같은 산업군 시작점</li>
-                <li><code>/longterm/:industry</code>: 공개 웹과 같은 산업군 상세 흐름</li>
-                <li>공유 manual guidance UI는 현재 공개 웹에서만 노출한다.</li>
-                <li><code>/stocks/:code</code>: 공개 웹과 같은 종목 상세 읽기 경험</li>
-                <li><code>/autotrade</code>: 로컬 자동매매 운영</li>
+                <li><code>/autotrade</code>: 유일한 로컬 화면</li>
+                <li>엔진 상태, 모니터링 종목 수, 후보, 포지션, 주문, 거래 기록을 표시한다.</li>
+                <li>현재 가중치·매매 한도·설정 근거와 CTX 추격 상태를 함께 보여준다.</li>
+                <li>다른 로컬 경로는 모두 <code>/autotrade</code>로 이동한다.</li>
+                <li>검색·공매도·RS·시뮬레이션·롱텀 연구·종목상세는 공개 사이트에서만 제공한다.</li>
               </ul>
             </div>
           </div>
@@ -328,7 +324,7 @@
 
         <section data-tab="공유 UI">
           <div class="eyebrow">Shared UI</div>
-          <h2><code>ui-shared</code>는 읽기 전용 화면만 담는다</h2>
+          <h2><code>ui-shared</code>는 공개 조회 UI와 일반 표시 도구를 담는다</h2>
           <div class="flow">
             <div class="flow-step"><strong>검색</strong>종목명, 코드, 산업군, 점수, 상세 진입</div>
             <div class="flow-step"><strong>공매도</strong>대차잔고와 공매도 거래량·비중</div>
@@ -359,13 +355,13 @@
               <tr>
                 <td><code>api_server.py</code></td>
                 <td>로컬 운영 API</td>
-                 <td>검색/시뮬레이션/롱텀/종목상세 읽기 + 자동매매 운영 상태</td>
+                <td>단기·장기 매매엔진, 계좌, 후보, 포지션, 주문 운영 상태</td>
                 <td>AI Lab route 복구, 공개 웹 노출</td>
               </tr>
               <tr>
                 <td><code>ui-shared</code></td>
-                <td>양쪽 앱의 읽기 UI/API factory</td>
-                <td>public-safe read model</td>
+                <td>공개 조회 UI와 일반 표시 컴포넌트</td>
+                <td>public read model, table, status badge, section layout</td>
                 <td>실행/계좌/주문 의존성</td>
               </tr>
             </tbody>
@@ -538,8 +534,8 @@
               <h3>테스트 계약</h3>
               <ul>
                 <li>공개 웹에는 <code>/autotrade</code>, 계좌, Gateway, AI Lab이 없다.</li>
-                <li>로컬에는 검색, 공매도, 시뮬레이션, 롱텀, 종목상세, 자동매매가 있다.</li>
-                <li>검색/공매도/시뮬레이션/롱텀/종목상세는 <code>ui-shared</code> 읽기 코어를 재사용한다.</li>
+                <li>로컬에는 <code>/autotrade</code>만 있고 다른 경로는 그 화면으로 이동한다.</li>
+                <li>로컬의 공개 조회 페이지와 전용 API 코드는 제거된 상태여야 한다.</li>
                 <li>REST 스냅샷이 오래됐거나 불완전하면 새 배포를 막는다.</li>
               </ul>
             </div>
@@ -548,7 +544,8 @@
               <ul>
                 <li>공개: <code>/</code>(scanner), <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/methodology</code>, 정책 페이지. <code>/scanner</code>는 <code>/</code>로 301 이동</li>
                 <li><code>/manual</code>은 영구 이동, <code>/news</code>는 404여야 한다.</li>
-                <li>로컬: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
+                <li>로컬: <code>/autotrade</code>에서 단기·장기 엔진 화면이 함께 보여야 한다.</li>
+                <li>로컬의 다른 경로는 <code>/autotrade</code>로 이동해야 한다.</li>
                 <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>
               </ul>
             </div>
@@ -564,7 +561,7 @@
             <div class="fact"><span>주문과 연결되나?</span><strong>autotrade boundary</strong><p>공개 웹에 절대 넣지 않는다.</p></div>
           </div>
           <p class="note">
-            새 기능이 검색/공매도/롱텀을 바꾸면 public/local 양쪽 화면과 계약 테스트를 같이 본다.
+            검색·공매도·롱텀 연구 기능은 public-web만 바꾸고, 로컬은 매매엔진 운영 정보에 집중한다.
             자동매매를 바꾸면 실행 안전 리뷰와 rollback 경로가 먼저다.
           </p>
         </section>

@@ -7,11 +7,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 AUTOTRADE_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "operator" / "AutoTradePage.tsx"
 AUTOTRADE_LONGTERM_PANEL = ROOT / "KIWOMWEB" / "src" / "pages" / "operator" / "LongTermEnginePanel.tsx"
-SIDENAV = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "SideNav.tsx"
-LONGTERM_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "LongTermPage.tsx"
-LONGTERM_INDUSTRY_EXPLORER = ROOT / "ui-shared" / "components" / "LongTermIndustryExplorer.tsx"
-SCAN_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "ScanPage.tsx"
-TOP_STATUS = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "TopStatusBar.tsx"
 AUTOTRADE_OPERATOR_SUMMARY = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeOperatorSummary.ts"
 AUTOTRADE_SCAN_STATUS = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeScanStatus.ts"
 AUTOTRADE_TYPES = ROOT / "KIWOMWEB" / "src" / "types" / "autotrade.ts"
@@ -21,9 +16,8 @@ WEB_SHELL_SERVICE = ROOT / "platform" / "api" / "web_shell_service.py"
 AUTOTRADE_SCORE_BASIS_HARNESS = (
     ROOT / "scripts" / "verify_autotrade_score_basis_harness.py"
 )
-APP_LAYOUT = ROOT / "KIWOMWEB" / "src" / "app" / "AppLayout.tsx"
+APP = ROOT / "KIWOMWEB" / "src" / "app" / "App.tsx"
 GLOBAL_CSS = ROOT / "KIWOMWEB" / "src" / "styles" / "global.css"
-LONGTERM_WORKSPACE = ROOT / "ui-shared" / "components" / "LongTermStockWorkspace.tsx"
 
 
 class OperatorUiCopyContractTests(unittest.TestCase):
@@ -31,17 +25,16 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         return path.read_text(encoding="utf-8")
 
     def test_autotrade_connection_fallback_uses_kiwoom_not_api(self) -> None:
-        for path in (TOP_STATUS, AUTOTRADE_PAGE, AUTOTRADE_OPERATOR_SUMMARY):
+        for path in (AUTOTRADE_PAGE, AUTOTRADE_OPERATOR_SUMMARY):
             content = self.read(path)
             self.assertNotIn("API 연결 확인", content)
             self.assertIn("키움 연결 확인", content)
 
     def test_autotrade_exposes_real_only_engine_and_triage_tabs(self) -> None:
         content = self.read(AUTOTRADE_PAGE)
-        sidenav = self.read(SIDENAV)
-        top_status = self.read(TOP_STATUS)
+        app = self.read(APP)
         operator_summary = self.read(AUTOTRADE_OPERATOR_SUMMARY)
-        combined = content + sidenav + top_status + operator_summary
+        combined = content + app + operator_summary
 
         for token in (
             '"buyReview"',
@@ -52,7 +45,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             'const [pendingContextBrakeEnabled, setPendingContextBrakeEnabled] = useState<boolean | null>(null);',
             "checked={contextBrakeChecked}",
             "commandUtilityRefreshDetail",
-            'to: "/autotrade"',
+            'path="/autotrade"',
         ):
             self.assertIn(token, combined)
 
@@ -63,7 +56,6 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         content = self.read(AUTOTRADE_PAGE)
         for token in (
             "const openGatewaySessionConsole = () => {",
-            'const disconnectedConnectAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("connect");',
             'const disconnectedPrepareAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("prepare");',
             'title={connectionMatrixActionLabel}',
             'onClick={disconnectedPrepareAction}',
@@ -72,46 +64,6 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             self.assertIn(token, content)
 
         self.assertNotIn("readinessBannerUsesStatusRefresh", content)
-
-    def test_longterm_uses_shared_public_safe_workspace_only(self) -> None:
-        page = self.read(LONGTERM_PAGE)
-        workspace = self.read(LONGTERM_WORKSPACE)
-        explorer = self.read(LONGTERM_INDUSTRY_EXPLORER)
-
-        for token in (
-            "<LongTermStockWorkspace",
-            "candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}",
-            "selectedIndustry={requestedIndustry || null}",
-            'queryKey: ["local", "longterm", "summary"]',
-            'queryKey: ["local", "longterm", "taxonomy"]',
-        ):
-            self.assertIn(token, page)
-
-        for token in (
-            "longterm-stock-workspace",
-            "selectedIndustry",
-        ):
-            self.assertIn(token, workspace)
-
-        self.assertIn("industry-turnaround-summary", explorer)
-
-        for forbidden in (
-            "pages/longterm",
-            "LongTermSharedUi",
-            "CandidateTab",
-            "LongTermResearchTabs",
-            "LongTermReviewPanels",
-        ):
-            self.assertNotIn(forbidden, page)
-
-    def test_scan_reduces_internal_copy_and_raw_group_key_surface(self) -> None:
-        content = self.read(SCAN_PAGE)
-        self.assertNotIn('eyebrow="Signal Workbench"', content)
-        self.assertNotIn('{row.group_key || row.group || "--"}', content)
-        self.assertIn("openHelpContextMenu", content)
-        self.assertIn("ScannerResultsTable", content)
-        self.assertNotIn("ScannerPublicOverview", content)
-        self.assertNotIn("compareRule", content)
 
     def test_autotrade_scan_status_separates_cache_due_from_real_stale(self) -> None:
         page = self.read(AUTOTRADE_PAGE)
@@ -267,7 +219,6 @@ class OperatorUiCopyContractTests(unittest.TestCase):
 
         for token in (
             'candidatePriceSourceLabel(',
-            'candidatePriceSourceTone(',
             'candidateGroupLiveLabel(',
             'candidateGroupExposureSummary(',
             '"엔진 통과"',
@@ -297,13 +248,13 @@ class OperatorUiCopyContractTests(unittest.TestCase):
 
     def test_autotrade_hero_summary_uses_public_hero_stats_markup_without_ui_shared_runtime(self) -> None:
         content = self.read(AUTOTRADE_PAGE)
-        layout = self.read(APP_LAYOUT)
+        app = self.read(APP)
 
         self.assertIn("const operatorHeroPrimaryCards = operatorHeroCards.slice(0, 4);", content)
         self.assertIn("const operatorHeadlineSummary = [", content)
         self.assertIn('className={`autotrade-hero-stat is-${item.tone}`}', content)
         self.assertIn('<section className="hero-stats autotrade-hero-stats"', content)
-        self.assertIn('className="scan-headline-summary autotrade-headline-summary"', content)
+        self.assertIn('className="autotrade-headline-summary"', content)
         self.assertIn('import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";', content)
         self.assertIn("<ScannerResultsTable", content)
         self.assertIn("signal_state: candidateSignalState(row)", content)
@@ -311,8 +262,8 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         self.assertNotIn("ui-shared", content)
         self.assertNotIn("MetricCard", content)
         self.assertNotIn('<table className="data-table insight-table autotrade-table autotrade-table-dense autotrade-candidate-table">', content)
-        self.assertIn("공개 웹 쉘 기반 · 자동매매 전용 화면", layout)
-        self.assertIn("공개 웹 쉘과 같은 바깥 구조를 쓰되 계좌, 주문, Gateway 상태와 실행 제어는 이 화면에만 둡니다.", layout)
+        self.assertIn('className="operator-shell"', app)
+        self.assertIn('className="operator-content"', app)
 
     def test_autotrade_embeds_separate_longterm_engine_lane(self) -> None:
         page = self.read(AUTOTRADE_PAGE)
@@ -343,25 +294,20 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             self.assertIn(token, page + longterm_panel)
 
 
-    def test_local_layout_uses_public_shell_tokens_and_autotrade_adopts_public_workspace_panel(self) -> None:
-        layout = self.read(APP_LAYOUT)
-        sidenav = self.read(SIDENAV)
+    def test_local_layout_is_autotrade_only_and_keeps_shared_operator_primitives(self) -> None:
+        app = self.read(APP)
         page = self.read(AUTOTRADE_PAGE)
 
         for token in (
-            "public-shell",
-            "public-header",
-            "public-body",
-            "public-content",
-            "public-footer",
+            'path="/autotrade"',
+            '<Navigate to="/autotrade" replace />',
+            'className="operator-shell"',
+            'className="operator-content"',
         ):
-            self.assertIn(token, layout)
+            self.assertIn(token, app)
 
-        for token in (
-            "public-side-rail",
-            "brand-mark",
-        ):
-            self.assertIn(token, sidenav)
+        for removed_route in ('path="/scanner"', 'path="/anomaly"', 'path="/simulation"', 'path="/rs"', 'path="/stocks/:code"', 'path="/longterm"'):
+            self.assertNotIn(removed_route, app)
 
         for token in (
             '<Panel',
@@ -396,7 +342,6 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             ".autotrade-command-engine-panel",
             ".autotrade-shell-panel {",
             ".autotrade-shell-body {",
-            ".autotrade-operator-shell {",
             ".autotrade-section-shell {",
             ".autotrade-open-section.toolbar-block {",
             ".autotrade-headline-summary",
@@ -422,7 +367,6 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             ".autotrade-engine-table-actions",
             ".autotrade-engine-detail-table",
             ".autotrade-control-item-action",
-            ".autotrade-maintenance-row",
         ):
             self.assertIn(token, css)
 
@@ -706,26 +650,14 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         ):
             self.assertIn(token, page)
 
-    def test_autotrade_shell_keeps_public_footer_structure_without_route_footer_variant(self) -> None:
-        layout = self.read(APP_LAYOUT)
-        sidenav = self.read(SIDENAV)
+    def test_autotrade_shell_has_no_public_navigation_or_footer(self) -> None:
+        app = self.read(APP)
         css = self.read(GLOBAL_CSS)
 
-        for token in (
-            'const showRailBrand = !isAutotradeRoute;',
-            '{showRailBrand ? (',
-            'const surfaceLabel = isOperatorOnlyRoute ? "operator" : "public-safe";',
-            'className="public-footer public-footer-local"',
-            '<span>{surfaceLabel}</span>',
-        ):
-            self.assertIn(token, layout + sidenav + css)
-
-        self.assertNotIn("is-autotrade-footer", layout + css)
-
-        self.assertNotIn('queryKey: ["autotrade", "status"]', sidenav)
-        self.assertNotIn('queryKey: ["account", "auth-status"]', sidenav)
-        self.assertNotIn("getAutoTradeOperatorSummary", sidenav)
-        self.assertNotIn("public-side-summary-row is-", sidenav)
+        for token in ("public-header", "public-nav", "public-side-rail", "public-footer"):
+            self.assertNotIn(token, app)
+        self.assertIn(".operator-shell", css)
+        self.assertIn(".operator-content", css)
 
 
 if __name__ == "__main__":

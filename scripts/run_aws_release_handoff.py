@@ -93,6 +93,20 @@ for part in os.path.relpath(target, root).split(os.sep):
 """.strip()
 
 
+def _openssh_tool(name: str) -> str:
+    resolved = shutil.which(name)
+    if resolved:
+        return resolved
+    if os.name == "nt":
+        system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        executable = f"{name}.exe"
+        for system_dir in ("Sysnative", "System32"):
+            candidate = system_root / system_dir / "OpenSSH" / executable
+            if candidate.is_file():
+                return str(candidate)
+    return name
+
+
 def _run(
     command: Sequence[str],
     *,
@@ -140,22 +154,32 @@ def _validate_connection_values(
         raise ValueError("target ref is invalid")
 
 
-def _ssh_prefix(ssh_host: str, ssh_key: Path) -> list[str]:
-    return [
-        "ssh",
+def _ssh_prefix(
+    ssh_host: str,
+    ssh_key: Path,
+    *,
+    connect_timeout_seconds: int | None = None,
+) -> list[str]:
+    command = [
+        _openssh_tool("ssh"),
         "-i",
         str(Path(ssh_key).resolve()),
         "-o",
         "BatchMode=yes",
         "-o",
         "StrictHostKeyChecking=accept-new",
-        ssh_host,
     ]
+    if connect_timeout_seconds is not None:
+        if connect_timeout_seconds <= 0:
+            raise ValueError("SSH connect timeout must be positive")
+        command.extend(["-o", f"ConnectTimeout={connect_timeout_seconds}"])
+    command.append(ssh_host)
+    return command
 
 
 def _scp_prefix(ssh_key: Path) -> list[str]:
     return [
-        "scp",
+        _openssh_tool("scp"),
         "-i",
         str(Path(ssh_key).resolve()),
         "-o",
@@ -171,9 +195,17 @@ def _remote(
     ssh_host: str,
     ssh_key: Path,
     timeout: int = 3600,
+    connect_timeout_seconds: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return _run(
-        [*_ssh_prefix(ssh_host, ssh_key), shlex.join(list(tokens))],
+        [
+            *_ssh_prefix(
+                ssh_host,
+                ssh_key,
+                connect_timeout_seconds=connect_timeout_seconds,
+            ),
+            shlex.join(list(tokens)),
+        ],
         timeout=timeout,
     )
 
@@ -634,6 +666,72 @@ def invoke_remote_source_handoff(
     _remote(command, ssh_host=ssh_host, ssh_key=ssh_key, timeout=4 * 60 * 60)
 
 
+def remote_preflight_command(remote_project_root: str) -> list[str]:
+    quoted_root = shlex.quote(remote_project_root)
+    script = f"""
+set -euo pipefail
+root={quoted_root}
+cd "$root"
+test -d .git
+test -f compose.yaml
+test -f scripts/run_aws_source_handoff.sh
+test -f scripts/run_aws_deploy_harness.sh
+test -f deployment/install_kstock_service.sh
+test -f deployment/kstock-public-pipeline.service
+test -f kiwoom.rest.execution.allowlist.env
+config_home="${{KSTOCK_CONFIG_HOME:-${{XDG_CONFIG_HOME:-$HOME/.config}}/kstock}}"
+runtime_env="${{KSTOCK_RUNTIME_ENV_FILE:-$config_home/runtime.env}}"
+test -f "$runtime_env"
+command -v flock >/dev/null
+command -v docker >/dev/null
+docker compose version >/dev/null
+remote_head="$(git rev-parse --verify HEAD)"
+printf 'remote_head=%s\\n' "$remote_head"
+printf 'runtime_env=present\\n'
+printf 'source_handoff=present\\n'
+printf 'docker_compose=present\\n'
+""".strip()
+    return ["bash", "-lc", script]
+
+
+def run_release_handoff_preflight(
+    *,
+    project_root: Path,
+    ssh_host: str,
+    ssh_key: Path,
+    remote_project_root: str,
+    target_ref: str,
+    mode: str,
+    ssh_connect_timeout_seconds: int,
+) -> dict[str, Any]:
+    root = Path(project_root).resolve()
+    key = Path(ssh_key).resolve()
+    _validate_connection_values(
+        ssh_host=ssh_host,
+        remote_project_root=remote_project_root,
+        target_ref=target_ref,
+    )
+    if mode not in {"full", "stage-only"}:
+        raise ValueError("release handoff mode is invalid")
+    if not key.is_file():
+        raise ValueError("SSH key is missing")
+    target_commit = _resolve_target_commit(root, target_ref)
+    remote_result = _remote(
+        remote_preflight_command(remote_project_root),
+        ssh_host=ssh_host,
+        ssh_key=key,
+        timeout=max(30, ssh_connect_timeout_seconds + 10),
+        connect_timeout_seconds=ssh_connect_timeout_seconds,
+    )
+    return {
+        "ok": True,
+        "target_commit": target_commit,
+        "remote_preflight": "ok",
+        "remote_stdout_tail": (remote_result.stdout or "")[-4000:],
+        "source_handoff_invoked": False,
+    }
+
+
 def run_release_handoff(
     *,
     project_root: Path,
@@ -711,21 +809,58 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--remote-project-root", default="/home/ubuntu/Kstock")
     parser.add_argument("--target-ref", required=True)
     parser.add_argument("--mode", choices=("full", "stage-only"), required=True)
+    parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help="validate local inputs and read-only AWS SSH prerequisites without uploading or invoking handoff",
+    )
+    parser.add_argument(
+        "--ssh-connect-timeout-seconds",
+        type=int,
+        default=15,
+        help="bounded SSH connect timeout used by --preflight-only",
+    )
     parser.add_argument("handoff_options", nargs="*")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    result = run_release_handoff(
-        project_root=args.project_root,
-        ssh_host=args.ssh_host,
-        ssh_key=args.ssh_key,
-        remote_project_root=args.remote_project_root,
-        target_ref=args.target_ref,
-        mode=args.mode,
-        extra_options=args.handoff_options,
-    )
+    try:
+        if args.preflight_only:
+            result = run_release_handoff_preflight(
+                project_root=args.project_root,
+                ssh_host=args.ssh_host,
+                ssh_key=args.ssh_key,
+                remote_project_root=args.remote_project_root,
+                target_ref=args.target_ref,
+                mode=args.mode,
+                ssh_connect_timeout_seconds=args.ssh_connect_timeout_seconds,
+            )
+        else:
+            result = run_release_handoff(
+                project_root=args.project_root,
+                ssh_host=args.ssh_host,
+                ssh_key=args.ssh_key,
+                remote_project_root=args.remote_project_root,
+                target_ref=args.target_ref,
+                mode=args.mode,
+                extra_options=args.handoff_options,
+            )
+    except Exception as exc:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "error": str(exc)[:4000],
+                    "preflight_only": bool(args.preflight_only),
+                    "source_handoff_invoked": False,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        )
+        return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 

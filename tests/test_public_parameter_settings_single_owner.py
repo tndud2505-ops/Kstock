@@ -38,7 +38,6 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     assert not (ROOT / "ui-shared/components/AnomalySimulationSettingsEditor.tsx").exists()
     for stylesheet in (
         _read("public-web/src/styles/global.css"),
-        _read("KIWOMWEB/src/styles/global.css"),
     ):
         assert "anomaly-score-settings" not in stylesheet
         assert "anomaly-formula-editor" not in stylesheet
@@ -48,13 +47,11 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
 def test_public_pages_read_the_central_contract_without_mount_writes() -> None:
     scanner = _read("public-web/src/pages/public/ScannerPage.tsx")
     simulation = _read("public-web/src/pages/public/SimulationPage.tsx")
-    local_scanner = _read("KIWOMWEB/src/pages/public-safe/ScanPage.tsx")
     rs_workspace = _read("ui-shared/components/RsLeaderboardWorkspace.tsx")
 
-    for source in (scanner, simulation, local_scanner, rs_workspace):
+    for source in (scanner, simulation, rs_workspace):
         assert "readPublicParameterSettings" in source
-    for source in (scanner, local_scanner):
-        assert "writeSharedRsScoreSettings" not in source
+    assert "writeSharedRsScoreSettings" not in scanner
     for source in (scanner, simulation):
         assert "writeAnomalySimulationSettings" not in source
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner

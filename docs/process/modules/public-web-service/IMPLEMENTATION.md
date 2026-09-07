@@ -27,11 +27,21 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Simulation: short-term replay and weight/range validation at `/simulation`.
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Short-selling/anomaly: REST-backed lending and short-sale summary at `/anomaly`.
-- Stock detail: chart snapshot, score breakdown, same-group comparison.
-- Stock detail may open the same route with `?view=chart` as a full-screen
-  chart workspace. This mode reuses the existing detail and daily-chart
-  payloads, keeps the standard detail as the default, and must not imply
-  realtime, intraday-bar, order, broker, or execution capability.
+- Stock detail: `/stocks/:code` directly renders the full daily-chart workspace
+  with score breakdowns and objective observations. There is no intermediate
+  public detail screen and `?view=chart` is not required. Returning from the
+  workspace restores the originating stock-search location when available.
+- The full-chart controls stay in one compact horizontal row on desktop. Do not
+  restore a standalone candle-only (`봉만`/`캔들`) toggle or chart-wide `전체`
+  reset control; drawing undo and drawing-clear remain separate tools.
+- The workspace reuses the existing detail and daily-chart payloads and must not
+  imply realtime, intraday-bar, order, broker, or execution capability.
+- The approved detail advertisement is the Kakao AdFit 300x250 unit
+  `DAN-GTqJvgn78A4iTE9E` in the information rail. Do not request a hidden
+  160x600 unit behind the chart; remove the slot when AdFit reports no fill.
+- Keep the chart copy concise. Do not restore repeated browser-setting, order,
+  score/recommendation, return-methodology, raw ISO timestamp, or daily-session
+  helper sentences when the adjacent labels already convey the information.
 - The full-chart `gap20` and `gap60` values are signed percentages calculated
   as `(current price / moving average - 1) * 100`. Render them as
   `20일선 대비 +2.67%` and `60일선 대비 -1.25%`; never omit the sign meaning
@@ -56,21 +66,24 @@ Canonical route rules:
 ## Shared UI Boundary
 
 `ui-shared/` contains read-only components and public API factories used by
-both `public-web` and the public-safe local `KIWOMWEB`
-scanner/anomaly/simulation/long-term screens. Shared components must not import
-operator API clients, account types, autotrade controls, broker state, Gateway
-controls, or AI Lab clients.
+`public-web`. The local `/autotrade` console may reuse generic presentation
+primitives, but that reuse does not create a local public route. Shared
+components must not import operator API clients, account types, autotrade
+controls, broker state, Gateway controls, or AI Lab clients.
 
 Keep app responsibility separate:
 
-- `public-web`: scanner, RS, simulation, long-term, anomaly, methodology, stock detail.
-- `KIWOMWEB`: scanner, anomaly, simulation, long-term, stock detail, local-only autotrade.
-- `ui-shared`: reusable read-only UI/read-model/API factory code only.
+- `public-web`: scanner, RS, simulation, long-term research, anomaly,
+  methodology, and stock detail.
+- `KIWOMWEB`: `/autotrade` only, including the short-term engine console and
+  its embedded long-term execution lane.
+- `ui-shared`: reusable read-only UI/read-model/API factory code plus generic
+  presentation primitives; it owns no route.
 
 Shared scanner/recommendation display, short-term simulation replay,
 long-term industry exploration, and the public-safe stock chart should live in
-`ui-shared`. App pages should pass policy through props, such as local stock
-detail showing 120 days while public stock detail may offer 240 days.
+`ui-shared` and be routed by `public-web`. `KIWOMWEB` may reuse table or section
+rendering inside `/autotrade`, but it must not recreate these public pages.
 
 The current long-term shared UI truth is:
 
@@ -236,9 +249,9 @@ the public long-term product.
   scanner cannot call account, submit, or cancel methods through this boundary.
   They are not the scheduled default.
 - Public stock detail does not render the news/disclosure evidence panel. The
-  shared workspace defaults event evidence off, while the local operator page
-  opts in explicitly. The underlying read-model contract remains intact for
-  operator use, and static validation rejects generic placeholder copy.
+  shared workspace defaults event evidence off, while the underlying read-model
+  contract remains available for future public research work. `KIWOMWEB` has no
+  local stock-detail route. Static validation rejects generic placeholder copy.
 - `scripts/ensure_public_api_server.ps1` and
   `scripts/run_public_api_server.ps1` force `KIWOM_RESEARCH_ONLY_API=1`. The
   public API therefore cannot use the direct broker fallback or operator web

@@ -42,10 +42,9 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         self.assertIn("current === date ? null : date", source)
         self.assertIn("onPointerCancel={cancelDrag}", source)
 
-    def test_shared_styles_define_korean_market_colors_and_are_loaded_by_both_apps(self) -> None:
+    def test_shared_styles_define_korean_market_colors_and_are_loaded_by_public_app(self) -> None:
         styles = CHART_STYLES.read_text(encoding="utf-8")
         public_main = (ROOT / "public-web" / "src" / "main.tsx").read_text(encoding="utf-8")
-        operator_main = (ROOT / "KIWOMWEB" / "src" / "main.tsx").read_text(encoding="utf-8")
 
         self.assertRegex(styles, r"--chart-up-color:\s*#[0-9a-fA-F]{6}")
         self.assertRegex(styles, r"--chart-down-color:\s*#[0-9a-fA-F]{6}")
@@ -62,7 +61,29 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
             ),
         )
         self.assertIn("../../ui-shared/styles/stockDetailV2.css", public_main)
-        self.assertIn("../../ui-shared/styles/stockDetailV2.css", operator_main)
+
+    def test_volume_band_is_visibly_labeled_without_covering_chart_data(self) -> None:
+        source = CHART.read_text(encoding="utf-8")
+        styles = CHART_STYLES.read_text(encoding="utf-8")
+
+        self.assertIn('className="chart-volume-surface"', source)
+        self.assertIn('className="chart-volume-baseline"', source)
+        self.assertIn('className="chart-volume-label"', source)
+        self.assertIn("거래량", source)
+        self.assertIn(".chart-volume-surface", styles)
+        self.assertIn(".chart-volume-baseline", styles)
+        self.assertIn(".chart-volume-label", styles)
+
+    def test_full_chart_controls_stay_in_one_row_without_candle_legend(self) -> None:
+        source = CHART.read_text(encoding="utf-8")
+
+        self.assertIn('className="chart-controls"', source)
+        self.assertIn('aria-label="차트 확대 축소"', source)
+        self.assertIn("availableLegendItems.map", source)
+        self.assertNotIn('<i className="legend-swatch is-candle" /> 캔들', source)
+        self.assertNotIn("\n              전체\n", source)
+        self.assertNotIn("toggleCandleOnly", source)
+        self.assertNotIn('className="chart-reset-button" onClick', source)
 
 
 if __name__ == "__main__":

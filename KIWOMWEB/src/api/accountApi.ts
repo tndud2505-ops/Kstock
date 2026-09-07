@@ -1,12 +1,8 @@
 import { apiRequest } from "./client";
-import type { AccountConfigPayload, AccountOverview } from "../types/account";
+import type { AccountOverview } from "../types/account";
 
 export function fetchAccountAuthStatus() {
   return apiRequest<AccountOverview>("/api/account/auth-status");
-}
-
-export function fetchAccountOverview() {
-  return apiRequest<AccountOverview>("/api/account/overview");
 }
 
 export function refreshAccountOverview() {
@@ -42,12 +38,5 @@ export function connectAccountApi() {
 export function prepareAccountSession() {
   return apiRequest<AccountOverview>("/api/account/prepare", {
     method: "POST",
-  });
-}
-
-export function saveAccountConfig(payload: AccountConfigPayload) {
-  return apiRequest<AccountOverview>("/api/account/runtime-credentials", {
-    method: "POST",
-    body: JSON.stringify(payload),
   });
 }
