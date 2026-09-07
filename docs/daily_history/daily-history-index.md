@@ -24,7 +24,9 @@ Use this index before reading individual daily files.
   fail-closed GitHub-to-AWS release-handoff workflow so `main` pushes can become
   automatic AWS handoffs only after explicit repo variables, confirmation, and
   SSH secrets are configured, including an explicit `stage-only` or `full` mode;
-  manual runs default to read-only preflight.
+  manual runs default to read-only preflight. The first push-triggered run
+  executed only the policy job and skipped AWS handoff because those variables
+  are not configured.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
