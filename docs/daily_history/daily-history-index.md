@@ -16,7 +16,8 @@ Use this index before reading individual daily files.
   public/private Compose stack, while public deployment and private trading
   clocks stay separated. The contract merge was pushed to GitHub `main`; AWS
   source handoff/deploy was not run because both documented Lightsail SSH hosts
-  timed out from the workstation.
+  timed out from the workstation, even though the Cloudflare public site stayed
+  reachable.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
