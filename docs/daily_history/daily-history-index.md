@@ -33,7 +33,15 @@ Use this index before reading individual daily files.
   handoff job because auto-handoff variables were unconfigured. Non-secret
   repository variables are now explicitly disabled; AWS SSH secrets remain
   unset. A manual preflight-only dispatch failed before AWS access at the
-  missing-SSH-secret guard, proving the handoff wrapper was not invoked.
+  missing-SSH-secret guard, proving the handoff wrapper was not invoked. Later
+  recovered the actual Lightsail host, deployed the trading normalization as
+  AWS `9008af81`, restored live quotes to 32/32 and nine-position monitoring,
+  and passed private readiness/live-order audit. The increased 50m planning,
+  1m/order, 10,000-share, and four/cycle ceilings are applied, while defensive
+  policy and the scheduler-owned public-data pause correctly keep effective new
+  BUY at zero until a qualifying public checkpoint. The separate collector
+  token request remains a public-pipeline warning; no test order, cancel,
+  manual pause release, or Cloudflare deploy was used.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release

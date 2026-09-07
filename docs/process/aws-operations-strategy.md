@@ -62,10 +62,32 @@ Private account readiness is not a public-pipeline success condition. At the
 private gateway and refresh account/order/position caches even when the current
 public pipeline artifact is failed or missing. That path still requires the
 explicit Linux autotrade and live-confirmation flags and is disabled by the
-scheduler pause file. A failed public pipeline remains a hard stop before
-engine start or any new BUY. The daily refresh marker is revalidated against
-connected, resolved-account, financial-snapshot-ready gateway state; failed
-refreshes use their own cooldown and do not consume the engine-start retry.
+scheduler pause file. A failed public trading-data pipeline must keep new BUY
+paused, but it must not stop an already active engine from obtaining live quotes
+and monitoring existing positions for protective SELL decisions. The daily
+refresh marker is revalidated against connected, resolved-account,
+financial-snapshot-ready gateway state; failed refreshes use their own cooldown
+and do not consume the engine-start retry.
+
+The public partitioned feature tape is simulation/site output, not a trading
+data stage. Its failure cannot block live monitoring or contaminate trading
+readiness when the daily, scan, anomaly, long-term, and exact membership gates
+are coherent. Scheduled `startup`, `morning`, and `post_close` runs may reuse a
+last-known-good tape only under the bounded exit-42, no-order-authority, exact
+identity, coherent-count, mismatch, and age checks. Manual runs remain strict.
+
+In live-order mode, current-price reads must reuse the REST execution adapter's
+verified OAuth token. The read-only market-data delegate remains available for
+daily bars but must not issue a second token for live quotes inside the trading
+process. A separate collector token failure remains a collection failure and
+retains the scheduler-owned BUY pause; it does not justify stopping position
+monitoring or manually releasing the pause.
+
+Staged activation may finish while the scheduler has re-engaged a data pause
+only when the engine is real, active, and non-stalled, the durable brake is
+released, and the API pause has the exact owner
+`linux_autotrade_scheduler` and reason `public_trading_data_not_ready`. Any
+other pause owner/reason combination remains an activation failure.
 
 ### Public weight-research schedule
 
