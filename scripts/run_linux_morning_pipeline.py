@@ -96,7 +96,6 @@ FIXED_IP_CHECK_DEFAULT_RETRIES = 2
 FIXED_IP_CHECK_MAX_RETRIES = 4
 FIXED_IP_CHECK_TIMEOUT_SECONDS = 5
 FIXED_IP_CHECK_INITIAL_BACKOFF_SECONDS = 0.25
-PARTITIONED_TAPE_FALLBACK_MAX_AGE_DAYS = 7
 PARTITIONED_TAPE_FALLBACK_EVENTS = frozenset({"startup", "morning", "post_close"})
 
 
@@ -872,7 +871,7 @@ def _reuse_last_good_partitioned_tape(
     active_universe_path: Path,
     now: datetime,
 ) -> dict[str, object]:
-    """Allow a public-only tape to lag briefly without blocking current site data."""
+    """Reuse dated historical replay without certifying current trading data."""
 
     status_path = project_root / "tmp" / "live_partitioned_feature_tape.last.json"
     descriptor_path = project_root / "cache" / "public_feature_tape_set_descriptor.json"
@@ -936,8 +935,11 @@ def _reuse_last_good_partitioned_tape(
     except ValueError as exc:
         raise RuntimeError("last-known-good public feature tape session is invalid") from exc
     age_days = (now.astimezone(KST).date() - tape_date).days
-    if age_days < 0 or age_days > PARTITIONED_TAPE_FALLBACK_MAX_AGE_DAYS:
-        raise RuntimeError("last-known-good public feature tape is stale")
+    if age_days < 0:
+        raise RuntimeError("last-known-good public feature tape session is in the future")
+    # This sealed tape is historical, public-only replay. Its real session and
+    # age remain visible below; age alone must not block fresh scanner data.
+    # Current-data readiness and live profile adoption retain their own gates.
 
     raw_tape_root = str(tape_status.get("tape_root") or "")
     if raw_tape_root.startswith("/app/"):

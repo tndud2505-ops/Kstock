@@ -392,7 +392,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             "linux_morning_pipeline.lock",
         )
 
-    def test_post_close_can_reuse_only_a_recent_exact_public_simulation_tape(self) -> None:
+    def test_post_close_reuses_dated_exact_public_tape_but_rejects_future_or_tampered(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             (root / "tmp").mkdir()
@@ -454,6 +454,23 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual(reused["status"], "degraded_reused_last_known_good")
             self.assertEqual(reused["age_days"], 1)
             self.assertFalse(reused["orders_authorized"])
+
+            historical = pipeline._reuse_last_good_partitioned_tape(
+                project_root=root,
+                active_universe_path=active_path,
+                now=datetime.fromisoformat("2026-09-08T08:15:00+09:00"),
+            )
+            self.assertEqual(historical["tape_as_of_session"], "20260825")
+            self.assertEqual(historical["age_days"], 14)
+            self.assertEqual(historical["status"], "degraded_reused_last_known_good")
+            self.assertTrue(historical["public_simulation_only"])
+            self.assertFalse(historical["orders_authorized"])
+            with self.assertRaisesRegex(RuntimeError, "in the future"):
+                pipeline._reuse_last_good_partitioned_tape(
+                    project_root=root,
+                    active_universe_path=active_path,
+                    now=datetime.fromisoformat("2026-08-24T18:00:00+09:00"),
+                )
 
             descriptor["orders_authorized"] = True
             (root / "cache" / "public_feature_tape_set_descriptor.json").write_text(
