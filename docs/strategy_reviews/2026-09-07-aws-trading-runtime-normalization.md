@@ -53,6 +53,24 @@ Nine current holdings also exceeded the defensive target of six, the actionable
 candidate count was zero, and the public-data BUY pause was active. Therefore
 the correct current result is no new BUY despite the larger configured limits.
 
+Follow-up capacity audit: the fast seed overlay still provides defensive,
+neutral, and good position targets of 6/9/12 and cycle caps of 1/2/3. The
+separate daily market overlay retains the approved 0/1/2 new-BUY count policy;
+the August 24 capacity restoration and August 26 capital increase explicitly
+left daily risk limits unchanged. At the follow-up read, raw market strength
+33.825 was weaker than smoothed 68.1379, so the effective daily count was zero.
+The fallback profile's base day-count of one is not today's effective limit.
+Risk preflight enforces that zero even when the fast cycle ceiling is one.
+The execution counter counts eligible BUY order records, not unique symbols,
+so operator wording should describe daily BUY counts rather than promise a
+number of distinct new symbols.
+That counter is short-term-only. Long-term next-session execution uses its
+separate plan and lane allocation within the shared daily/rolling KRW budget;
+it does not use the short-term daily count gate. The long-term default of ten
+selected positions is a planning bound, not a global cap to add to twelve.
+Existing-position monitoring still iterates all holdings, including holdings
+above the regime target; that target is not a forced-liquidation instruction.
+
 ## Root causes and durable fixes
 
 1. A public simulation-only partitioned feature tape had two daily-cache
@@ -87,7 +105,35 @@ checkpoint; it was not manually released here. The partitioned research warning
 and long-term review-log cleanup warning are also still open and do not grant or
 remove order authority.
 
-## Verification
+## Collector authentication follow-up
+
+- Canonical fix: `33d08621a`; AWS source bridge:
+  `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`.
+- On the same AWS collector and credentials, the urllib OAuth transport
+  returned HTTP 400 HTML while requests authenticated successfully. The
+  read-only default now uses requests with redirects disabled and sanitized
+  network exceptions. All 25 market-data client tests passed.
+- The five-service stage completed with exact source identity, healthy
+  containers, and zero deployment orders. Activation subsequently retained
+  BUY brakes because the anomaly receipt's `expected_as_of_date` was stale.
+  Its existing recovery path started guarded position monitoring (nine
+  positions, zero pending orders).
+- A no-deploy morning collection is running against the scheduler-owned
+  `tmp/linux_pipeline_morning.last.json`, using loopback public API
+  `http://127.0.0.1:8100`. Both daily partitions completed all 1,983 symbols
+  with zero failures and provider-confirmed 20260907 data (1,978 refreshed,
+  three reused, two existing public-chart fallbacks). The anomaly stage is
+  running; its first progress was short_sale 100/1983 with seven failures,
+  which is not yet a terminal coverage verdict. Final collection and
+  activation are pending; this is not a completed BUY recovery receipt.
+- Thread heartbeat `aws` continues this bounded recovery every five minutes:
+  observe the existing collector, resolve actual failures, retry the existing
+  staged activation after valid data, verify runtime and brake ownership,
+  and disable itself on completion. It must not start duplicate collection,
+  synthesize readiness, increase limits, or use test orders.
+- Additional existing REST execution factory/adapter tests: 47 passed.
+
+## Earlier normalization verification
 
 - 280 runtime/scheduler/pipeline/AWS/order tests passed, 7 skipped.
 - 48 REST execution-adapter tests passed.
