@@ -14,7 +14,9 @@ Use this index before reading individual daily files.
   deployed to Cloudflare Pages using existing static Friday data. Also added an
   AWS boot automation contract proving the systemd boot owner starts the full
   public/private Compose stack, while public deployment and private trading
-  clocks stay separated.
+  clocks stay separated. The contract merge was pushed to GitHub `main`; AWS
+  source handoff/deploy was not run because both documented Lightsail SSH hosts
+  timed out from the workstation.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
