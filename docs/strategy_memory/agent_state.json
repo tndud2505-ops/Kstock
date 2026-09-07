@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-09-07",
-  "last_run_status": "aws_runtime_normalized_live_quotes_with_scheduler_owned_data_pause",
+  "last_run_status": "aws_collector_recovery_pending_deploy_owned_buy_pause_daily_cap5_tested_not_deployed",
   "review_run_count": 40,
   "current_contract": {
     "universe": "The current sealed AWS calculation, public v3 release, and execution allowlist contain 1,983 symbols with fingerprint 7dbac2a133e19b7e22d8a097a9724e514d91fdd5a4f0b95a5938ec3f4f00ce75. The Sunday partitioned lane evaluates dynamic membership, but its report cannot itself promote, connect to runtime, or authorize orders. Normal broker/risk gates own live authority. PIT membership and physical low-memory Android evidence still limit historical and browser claims.",

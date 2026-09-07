@@ -885,11 +885,12 @@ def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity()
             ),
             "gap20": gap20,
         }
-        for code, gap20 in (("A", 1), ("B", 1), ("C", 1), ("D", -1))
+        for code, gap20 in (("A", 1), ("B", 1), ("C", 1), ("D", 1), ("E", 1), ("F", -1))
     ]
     strong = build_default_shortterm_profile()
     strong.update(
         {
+            "top_k": 6,
             "minimum_total_score": 53,
             "minimum_risk_reward": 1.5,
             "round_trip_cost_bps": 0,
@@ -901,20 +902,20 @@ def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity()
     neutral = deepcopy(strong)
     neutral["daily_overlay_parameters"]["shortterm"]["new_buy_count"][
         "anchor_market_strength"
-    ] = 80
+    ] = 90
 
     strong_result = evaluate_shortterm_buy_activity_profile(rows, strong)
     neutral_result = evaluate_shortterm_buy_activity_profile(rows, neutral)
 
-    assert strong_result["trade_count"] == 2
-    assert neutral_result["trade_count"] == 1
+    assert strong_result["trade_count"] == 4  # Concurrent research positions remain separately capped.
+    assert neutral_result["trade_count"] == 3
     assert strong_result["buy_activity_replay"]["sessions"] == [
         {
             "session": "2026-01-01",
-            "strength": 75.0,
-            "daily_limit": 2,
+            "strength": 83.333333,
+            "daily_limit": 5,
             "cycle_limit": 1,
-            "input_count": 4,
+            "input_count": 6,
         }
     ]
     assert strong_result["buy_activity_replay"][
@@ -1211,7 +1212,7 @@ def test_combined_deployment_evaluator_allows_two_strong_market_buys_across_cycl
         result["overlay_state_replay"]["sessions"][0][
             "shortterm_maximum_new_buys_per_day"
         ]
-        == 2
+        == 4
     )
 
 

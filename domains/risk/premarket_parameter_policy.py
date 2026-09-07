@@ -6,7 +6,7 @@ import math
 from copy import deepcopy
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from domains.anomaly.scoring_policy import (
     normalize_anomaly_risk_weights,
@@ -330,8 +330,9 @@ def shortterm_buy_count_limits(
     maximum_positions: int,
     base_daily_limit: int,
     base_cycle_limit: int,
+    daily_buy_limits: Mapping[str, int] | None = None,
 ) -> tuple[int, int]:
-    """Return the shared weak/neutral/strong 0/1/2 BUY limits."""
+    """Resolve daily BUY capacity separately from concurrent position capacity."""
 
     strength = max(0.0, min(100.0, float(market_strength)))
     neutral = max(0.0, min(100.0, float(neutral_market_strength)))
@@ -339,6 +340,14 @@ def shortterm_buy_count_limits(
     positions = max(0, int(maximum_positions))
     daily_anchor = max(0, int(base_daily_limit))
     cycle_anchor = max(0, int(base_cycle_limit))
+    if daily_buy_limits is not None:
+        # Operator capacity is not learned sizing or a concurrent-position cap.
+        daily = (
+            0 if strength < neutral
+            else int(daily_buy_limits["neutral"]) if strength < strong
+            else int(daily_buy_limits["strong"])
+        )
+        return daily, min(daily, cycle_anchor)
     if strength < neutral:
         daily = 0
     elif strength < strong:
@@ -393,6 +402,18 @@ def load_premarket_parameter_config_from_payload(
 
     if int(daily_overlay.get("schema_version") or 0) != 1:
         raise ValueError("daily_overlay.schema_version must be 1.")
+    daily_buy_limits = daily_overlay.get("daily_buy_limits", {"neutral": 1, "strong": 2})
+    if not isinstance(daily_buy_limits, dict):
+        raise ValueError("daily_overlay.daily_buy_limits must be an object.")
+    daily_counts = {}
+    for band in ("neutral", "strong"):
+        value = _finite_number(daily_buy_limits.get(band), field=f"daily_buy_limits.{band}")
+        if isinstance(daily_buy_limits.get(band), bool) or value != int(value):
+            raise ValueError("Daily BUY limits must be integer counts.")
+        daily_counts[band] = int(value)
+    if not 0 <= daily_counts["neutral"] <= daily_counts["strong"] <= 8:
+        raise ValueError("Daily BUY limits must satisfy 0 <= neutral <= strong <= 8.")
+    normalized["daily_overlay"]["daily_buy_limits"] = daily_counts
     if not isinstance(daily_overlay.get("weekly_search_enabled"), bool):
         raise ValueError("daily overlay weekly_search_enabled must be boolean.")
     weekly_contract = daily_overlay.get("weekly_profile_contract")
@@ -1198,7 +1219,11 @@ def _apply_daily_market_overlay(
         longterm_profile=longterm_profile,
         config=config,
     )
-    parameters_fingerprint = _payload_fingerprint(parameters)
+    daily_buy_limits = config["daily_overlay"]["daily_buy_limits"]
+    parameters_fingerprint = _payload_fingerprint({
+        "parameters": parameters,
+        "daily_buy_limits": daily_buy_limits,
+    })
     short_anchor = {
         "minimum_total_score": _finite_number(
             shortterm_profile.get("minimum_total_score"),
@@ -1326,6 +1351,7 @@ def _apply_daily_market_overlay(
         maximum_positions=short_anchor["maximum_positions"],
         base_daily_limit=short_anchor["maximum_new_buys_per_day"],
         base_cycle_limit=short_anchor["maximum_new_buys_per_cycle"],
+        daily_buy_limits=daily_buy_limits,
     )
     base_day_count = max(0, int(short_anchor["maximum_new_buys_per_day"]))
     count_multiplier = (
@@ -1347,7 +1373,7 @@ def _apply_daily_market_overlay(
             ),
         )
         if prior_compatible
-        else short_anchor["maximum_new_buys_per_day"]
+        else daily_buy_limits["neutral"]
     )
     previous_cycle_count = (
         max(
@@ -1450,6 +1476,7 @@ def _apply_daily_market_overlay(
         ),
         "anchor_fingerprint": anchor_fingerprint,
         "parameters_fingerprint": parameters_fingerprint,
+        "daily_buy_limits": deepcopy(daily_buy_limits),
         "parameter_source": deepcopy(provenance),
         "provenance": provenance,
         "prior_day": {

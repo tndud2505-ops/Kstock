@@ -1,6 +1,15 @@
 # 2026-09-07 AWS Trading Runtime Normalization
 
-## Verdict
+## Current verdict (supersedes the earlier activation below)
+
+AWS source is `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`. The subsequent
+activation failed on anomaly `expected_as_of_date`; BUY remains paused under
+`aws_deploy_failure`, owner `aws_deploy_harness`. Guarded monitoring is active;
+after market close the engine is PAUSED. Nine positions and zero pending orders
+were observed at 16:09 KST. The no-deploy collector is still running. This is
+not full BUY/SELL recovery, and the new daily cap has not been deployed.
+
+## Earlier activation verdict (historical)
 
 The AWS short-term engine is active again and existing-position monitoring is
 using live Kiwoom REST quotes. The final private audit passed with
@@ -130,7 +139,33 @@ remove order authority.
   observe the existing collector, resolve actual failures, retry the existing
   staged activation after valid data, verify runtime and brake ownership,
   and disable itself on completion. It must not start duplicate collection,
-  synthesize readiness, increase limits, or use test orders.
+  synthesize readiness or use test orders. The later explicit daily-cap approval
+  below supersedes the earlier prohibition on changing that particular limit.
+
+## Approved daily BUY ceiling and SELL/fault verification
+
+The operator approved a daily maximum of five short-term BUY orders. Checked-in
+`daily_overlay.daily_buy_limits` now targets weak/neutral/strong 0/3/5, separately
+from concurrent positions. The existing +1 per day stabilizer and no same-session
+relaxation remain: a fresh strong session can apply four, then five on the next
+qualifying session. Target and effective counts remain distinct in receipts.
+Working/top-up BUY orders consume the count; SELL does not refund it. Existing
+cash, risk, position, pending-order and readiness gates remain authoritative.
+Runtime and replay use the same helper and fingerprint the operator limits.
+
+Verification: 188 policy/replay/risk/runtime-profile tests passed; 14 selected
+fault/SELL tests plus 18 subtests passed. They cover stale-data BUY-only fencing,
+missing-quote SELL skip, timeout/pending duplicate prevention, cancel-before-
+reprice, public-only failure isolation and pause ownership. ATR-null uses the
+existing percentage trailing fallback. Today's actual evidence is one filled
+10-share stop-loss SELL of 104700, no BUY, and nine protected positions.
+
+The cached holdings valuation was KRW 5,066,128 and orderable cash KRW 13,570,361.
+KRW 50 million planning capital is not confirmed deposited capital. Whether the
+two-month KRW 30–40 million goal means stock exposure or total account equity is
+awaiting operator clarification; no return, funding or forced-buy assumption was
+implemented. SELL rules remain unchanged. Rollback: restore operator daily limits
+to neutral=1/strong=2 and use the existing staged source/activation transaction.
 - Additional existing REST execution factory/adapter tests: 47 passed.
 
 ## Earlier normalization verification

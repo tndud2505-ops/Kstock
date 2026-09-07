@@ -10,6 +10,7 @@ from statistics import mean, pstdev
 from typing import Any, Callable, Iterable, Mapping
 
 from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
     normalize_allocation_parameters,
     shortterm_buy_count_limits,
 )
@@ -1533,6 +1534,7 @@ def evaluate_shortterm_buy_activity_profile(
     neutral = _number(counts.get("zero_count_market_strength"), 50.0)
     strong = _number(counts.get("anchor_market_strength"), 80.0)
     maximum_multiplier = _number(counts.get("maximum_multiplier"), 2.0)
+    daily_buy_limits = load_premarket_parameter_config()["daily_overlay"]["daily_buy_limits"]
     annotated: list[dict[str, Any]] = []
     session_strengths: list[dict[str, Any]] = []
     for session in sorted(grouped):
@@ -1561,6 +1563,7 @@ def evaluate_shortterm_buy_activity_profile(
             base_cycle_limit=int(
                 _number(profile.get("maximum_new_buys_per_cycle"), 1)
             ),
+            daily_buy_limits=daily_buy_limits,
         )
         session_strengths.append(
             {
@@ -3730,6 +3733,7 @@ def evaluate_shared_deployment_profile(
     )
 
     overlay = normalize_daily_overlay_parameters(profile.get("daily_overlay_parameters"))
+    daily_buy_limits = load_premarket_parameter_config()["daily_overlay"]["daily_buy_limits"]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in observations:
         session = str(row.get("session") or row.get("date") or "")
@@ -3796,7 +3800,7 @@ def evaluate_shared_deployment_profile(
     previous_day_count = int(
         _number(
             initial_short_state.get("maximum_new_buys_per_day"),
-            int(shortterm_profile.get("maximum_new_buys_per_day") or 0),
+            int(daily_buy_limits["neutral"]),
         )
     )
     previous_cycle_count = int(
@@ -3904,6 +3908,7 @@ def evaluate_shared_deployment_profile(
             base_cycle_limit=int(
                 shortterm_profile.get("maximum_new_buys_per_cycle") or 0
             ),
+            daily_buy_limits=daily_buy_limits,
         )
         daily_increase = int(buy_parameters["maximum_daily_increase"])
         effective_day = (

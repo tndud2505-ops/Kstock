@@ -331,6 +331,7 @@
   },
   "daily_overlay": {
     "schema_version": 1,
+    "daily_buy_limits": {"neutral": 3, "strong": 5},
     "weekly_search_enabled": true,
     "weekly_profile_contract": {
       "lane_field": "daily_overlay_parameters",
