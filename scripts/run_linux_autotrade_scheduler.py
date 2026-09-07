@@ -1136,6 +1136,12 @@ class LinuxAutotradeScheduler:
         allow_terminal_recovery: bool = False,
         force: bool = False,
     ) -> bool | None:
+        # During an owned source transition the old image sees the new Git
+        # checkout. Defer without replacing valid collection/resume evidence
+        # with a transient dirty-source preflight failure.
+        transition = self.root / "tmp" / "prebuild_image_tag_restore.required"
+        if transition.exists() or transition.is_symlink():
+            return None
         reused_startup = self._reuse_startup_as_post_close(event, now)
         if reused_startup is not None:
             return reused_startup

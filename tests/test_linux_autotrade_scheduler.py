@@ -1525,6 +1525,26 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(status["ok"])
             self.assertFalse(scheduler.runtime_status["last_pipeline"]["ok"])
 
+    def test_source_transition_preserves_collection_receipt_before_preflight(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            receipt = b'{"event":"morning","failed_stage":"public_static_export","stages":{"rest_daily_core":{"exit_code":0}}}'
+            status_path.write_bytes(receipt)
+            marker = root / "tmp" / "prebuild_image_tag_restore.required"
+            marker.write_text("status=source_transition_in_progress\n", encoding="utf-8")
+            with mock.patch.object(scheduler_module, "_production_preflight_error") as preflight, mock.patch.object(
+                scheduler_module, "_run_pipeline"
+            ) as pipeline:
+                self.assertIsNone(scheduler._run_scheduled_pipeline(
+                    "morning", datetime(2026, 7, 20, 8, 20, tzinfo=KST), force=True
+                ))
+            preflight.assert_not_called()
+            pipeline.assert_not_called()
+            self.assertEqual(status_path.read_bytes(), receipt)
+
     def test_pipeline_gate_rejects_stale_or_incomplete_status(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
