@@ -32,7 +32,8 @@ Use this index before reading individual daily files.
   for AWS CLI environments. The latest helper push again skipped the AWS
   handoff job because auto-handoff variables were unconfigured. Non-secret
   repository variables are now explicitly disabled; AWS SSH secrets remain
-  unset.
+  unset. A manual preflight-only dispatch failed before AWS access at the
+  missing-SSH-secret guard, proving the handoff wrapper was not invoked.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
