@@ -167,10 +167,15 @@ under an assumed KRW 50 million account, not guaranteed total-equity growth.
 The existing account harness now reports this advisory session-40 goal after
 SELLs. Synthetic evidence is in
 `C:/DeVelop/KIWOM_Data/strategy-reviews/2026-09-07-holdings-goal-scenarios.json`.
-Five scenarios ran; strong/outage/protective-SELL end at KRW 12 million because
-the current ledger cannot top up twelve positions with the KRW 1 million order
-ceiling. Weak stays in cash; pending is not counted as holdings. This exposes a
-simulation parity gap, not evidence to raise live risk limits. Allocation curve,
+Five scenarios ran; strong/outage/protective-SELL end at KRW 12 million under
+the twelve-position/KRW1m-order assumptions. The subsequent parity fix confirmed
+that live top-up also repairs only positions below the effective minimum; it
+does not generally scale existing holdings. Replay now shares that eligibility,
+preserves protective plans/marks, uses explicit50m planning capital/cost exposure,
+releases cancelled unfilled money, handles cumulative partial fills and recycles
+SELL proceeds next session. 147 focused tests passed. Weak stays in cash; pending
+is not counted as holdings. General scaling and a broader capacity policy were
+not introduced. Daily-bar/lane/readiness limitations remain. Allocation curve,
 rolling caps and SELL rules remain unchanged. Rollback: restore operator daily limits
 to neutral=1/strong=2 and use the existing staged source/activation transaction.
 - Additional existing REST execution factory/adapter tests: 47 passed.

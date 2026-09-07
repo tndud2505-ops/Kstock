@@ -198,6 +198,8 @@ def _account_replay_evidence(
         "reserved_cash": replay_result.get("reserved_cash"),
         "available_cash": replay_result.get("available_cash"),
         "realized_pnl": replay_result.get("realized_pnl"),
+        "planning_capital_krw": replay_result.get("planning_capital_krw"),
+        "allocation_basis": replay_result.get("allocation_basis"),
         "holdings_goal": _holdings_goal_evidence(replay_result),
         "costs": deepcopy(replay_result.get("costs")),
         "candidate_specific": evidence.get("candidate_specific") is True,
@@ -643,11 +645,11 @@ def _profile_allocation_snapshot(
         "shared_daily_buy_cap_ratio": round(shared_cap, 6),
         "shared_daily_soft_buy_ratio": round(min(ramp_cap, shared_cap), 6),
         "shared_rolling_5_buy_cap_ratio": round(
-            min(rolling_5, max(0.0, target - committed), max(0.0, ceiling - committed)),
+            rolling_5,
             6,
         ),
         "shared_rolling_20_buy_cap_ratio": round(
-            min(rolling_20, max(0.0, target - committed), max(0.0, ceiling - committed)),
+            rolling_20,
             6,
         ),
         "ramp_sessions": float(parameters["ramp_sessions"]),

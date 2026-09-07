@@ -6,6 +6,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Iterable, Mapping
 
+from domains.execution.order_logic_domain import existing_position_top_up_context
+
 
 _ZERO = Decimal("0")
 _BPS = Decimal("10000")
@@ -16,10 +18,9 @@ _MONEY_QUANTUM = Decimal("0.000001")
 class AccountLedgerReplayPolicy:
     """Policy inputs for a research-only, stateful account replay.
 
-    BUY caps apply to committed order notional when an order is accepted.
-    Cancellation does not erase accepted turnover. A completed SELL releases
-    its cost-basis capital from rolling caps on the next session, while the
-    same-session gross BUY cap remains unchanged.
+    Money usage is filled notional plus working reservations. Cancellation
+    releases unfilled money, not the accepted-order event/count. Completed
+    SELL proceeds recycle rolling capacity from the next session only.
     """
 
     max_positions: int
@@ -29,8 +30,15 @@ class AccountLedgerReplayPolicy:
     buy_cost_bps: float = 0.0
     sell_cost_bps: float = 0.0
     target_1_sell_fraction: float = 0.5
+    planning_capital_krw: float | None = None
+    strategy_remaining_capital_stop_krw: float = 500_000.0
+    minimum_position_notional_krw: float = 0.0
 
     def __post_init__(self) -> None:
+        if self.planning_capital_krw is not None:
+            _positive_decimal(self.planning_capital_krw, "planning_capital_krw")
+        if _decimal(self.strategy_remaining_capital_stop_krw) < _ZERO or _decimal(self.minimum_position_notional_krw) < _ZERO:
+            raise ValueError("capital floor and minimum position must be nonnegative")
         if self.max_positions <= 0:
             raise ValueError("max_positions must be positive")
         caps = (
@@ -186,6 +194,8 @@ def _normalize_position(row: Mapping[str, Any], *, prefix: str) -> dict[str, Any
         "partial_taken": _boolean(row.get("partial_taken", False), f"{prefix}.partial_taken"),
         "remaining_buy_cost": remaining_buy_cost,
         "mark_price": avg_price,
+        "partial_fill_cleanup_required": _boolean(row.get("partial_fill_cleanup_required", False), f"{prefix}.partial_fill_cleanup_required"),
+        "partial_fill_below_minimum_notional": _boolean(row.get("partial_fill_below_minimum_notional", False), f"{prefix}.partial_fill_below_minimum_notional"),
     }
 
 
@@ -521,14 +531,20 @@ def replay_account_ledger(
                 update_prefix = f"{prefix}.pending_updates[{update_index}]"
                 order_id = _text(update_raw.get("order_id"), f"{update_prefix}.order_id")
                 status = str(update_raw.get("status") or "").strip().lower()
-                if status not in {"filled", "cancelled"}:
-                    raise _InputProblem(f"{update_prefix}.status:must_be_filled_or_cancelled")
+                if status not in {"filled", "cancelled", "partially_filled"}:
+                    raise _InputProblem(f"{update_prefix}.status:unsupported")
                 fill_price = None
-                if status == "filled":
+                if status != "cancelled" or update_raw.get("fill_price") is not None:
                     fill_price = _positive_decimal(
                         update_raw.get("fill_price"), f"{update_prefix}.fill_price"
                     )
-                updates.append({"order_id": order_id, "status": status, "fill_price": fill_price})
+                filled_quantity = (
+                    _nonnegative_int(update_raw["filled_quantity"], f"{update_prefix}.filled_quantity")
+                    if "filled_quantity" in update_raw else None
+                )
+                if status == "partially_filled" and filled_quantity is None:
+                    raise _InputProblem(f"{update_prefix}.filled_quantity:required_cumulative_quantity")
+                updates.append({"order_id": order_id, "status": status, "fill_price": fill_price, "filled_quantity": filled_quantity})
             orders = [
                 _normalize_buy(order_raw, prefix=f"{prefix}.buy_orders[{order_index}]")
                 for order_index, order_raw in enumerate(raw.get("buy_orders", ()))
@@ -754,6 +770,28 @@ def replay_account_ledger(
     total_buy_cost = _ZERO
     total_sell_cost = _ZERO
     realized_pnl = _ZERO
+    terminal_updates: dict[str, dict[str, Any]] = {}
+    accepted_order_ids = set(pending_buys)
+
+    def apply_buy_fill(order: dict[str, Any], quantity: int, price: Decimal, cost: Decimal, session_date: str) -> None:
+        existing = positions.get(order["code"])
+        if existing is not None:
+            total_quantity = existing["quantity"] + quantity
+            existing["avg_price"] = (
+                (existing["avg_price"] * existing["quantity"] + price * quantity) / total_quantity
+            ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            existing["quantity"] = total_quantity
+            existing["highest_price"] = max(existing["highest_price"], price)
+            existing["remaining_buy_cost"] += cost
+            # Session OHLC already marked the existing holding before fills.
+        else:
+            positions[order["code"]] = {
+                **order, "quantity": quantity, "avg_price": price,
+                "opened_on": session_date, "holding_sessions": 0,
+                "highest_price": price, "partial_taken": False,
+                "remaining_buy_cost": cost,
+                "mark_price": bars[order["code"]]["close"] if order["code"] in bars else price,
+            }
 
     def rolling_committed(current_date: str, window: int) -> Decimal:
         eligible = [item for item in session_calendar if item <= current_date]
@@ -788,7 +826,7 @@ def replay_account_ledger(
         cash += gross - sell_cost
         total_sell_cost += sell_cost
         realized_pnl += pnl
-        released_capital = position["avg_price"] * quantity
+        released_capital = gross
         recycled_sell_by_date[session_date] = (
             recycled_sell_by_date.get(session_date, _ZERO) + released_capital
         )
@@ -831,9 +869,15 @@ def replay_account_ledger(
         starting_committed_exposure = (
             starting_market_value + starting_reserved_notional
         )
+        allocation_capital = starting_equity
+        if policy.planning_capital_krw is not None:
+            allocation_capital = _decimal(policy.planning_capital_krw)
+            starting_committed_exposure = sum(
+                (position["avg_price"] * position["quantity"] for position in positions.values()), _ZERO
+            ) + starting_reserved_notional
         starting_exposure_ratio = (
-            starting_committed_exposure / starting_equity
-            if starting_equity > _ZERO
+            starting_committed_exposure / allocation_capital
+            if allocation_capital > _ZERO
             else Decimal("1") if starting_committed_exposure > _ZERO else _ZERO
         )
         allocation_override = normalized_allocation_overrides.get(session_date)
@@ -850,24 +894,20 @@ def replay_account_ledger(
                 allocation_override["daily_hard_buy_ratio"],
                 exposure_gap,
             )
-            effective_rolling_5 = min(
-                allocation_override["rolling_5_buy_ratio"],
-                exposure_gap,
-            )
-            effective_rolling_20 = min(
-                allocation_override["rolling_20_buy_ratio"],
-                exposure_gap,
-            )
+            effective_rolling_5 = allocation_override["rolling_5_buy_ratio"]
+            effective_rolling_20 = allocation_override["rolling_20_buy_ratio"]
             active_ratio_caps[session_date] = {
-                "daily_committed_buy_cap": starting_equity * effective_daily,
+                "daily_committed_buy_cap": allocation_capital * effective_daily,
                 "rolling_5_session_committed_buy_cap": (
-                    starting_equity * effective_rolling_5
+                    allocation_capital * effective_rolling_5
                 ),
                 "rolling_20_session_committed_buy_cap": (
-                    starting_equity * effective_rolling_20
+                    allocation_capital * effective_rolling_20
                 ),
             }
             allocation_cap_evidence = {
+                "allocation_capital_krw": _money(allocation_capital),
+                "exposure_basis": "cost" if policy.planning_capital_krw is not None else "market_value",
                 "starting_committed_exposure": _money(starting_committed_exposure),
                 "starting_exposure_ratio": float(starting_exposure_ratio),
                 "target_exposure_ratio": float(target),
@@ -882,14 +922,14 @@ def replay_account_ledger(
         if ratios is not None and allocation_override is None:
             active_ratio_caps[session_date] = {
                 "daily_committed_buy_cap": (
-                    starting_equity * ratios["daily_committed_buy_cap_ratio"]
+                    allocation_capital * ratios["daily_committed_buy_cap_ratio"]
                 ),
                 "rolling_5_session_committed_buy_cap": (
-                    starting_equity
+                    allocation_capital
                     * ratios["rolling_5_session_committed_buy_cap_ratio"]
                 ),
                 "rolling_20_session_committed_buy_cap": (
-                    starting_equity
+                    allocation_capital
                     * ratios["rolling_20_session_committed_buy_cap_ratio"]
                 ),
             }
@@ -909,6 +949,11 @@ def replay_account_ledger(
             bar = bars.get(code)
             position["holding_sessions"] += 1
             position["mark_price"] = bar["close"]
+            if position.get("partial_fill_cleanup_required"):
+                if not any(item["code"] == code for item in pending_buys.values()):
+                    sell_position(code=code, quantity=position["quantity"], price=bar["open"],
+                                  reason="under_minimum_partial_fill_cleanup", session_date=session_date)
+                continue
             stop_price = position["stop_loss"]
             if position["partial_taken"]:
                 trailing_price = position["highest_price"] * (
@@ -972,60 +1017,75 @@ def replay_account_ledger(
         for update in session["pending_updates"]:
             pending = pending_buys.get(update["order_id"])
             if pending is None:
+                if terminal_updates.get(update["order_id"]) == update:
+                    continue
                 dynamic_blockers.append(
                     f"{session_date}:pending_update_unknown_order:{update['order_id']}"
                 )
                 break
-            if update["status"] == "cancelled":
-                del pending_buys[update["order_id"]]
-                append_event(
-                    "buy_cancel",
-                    session_date,
-                    order_id=update["order_id"],
-                    code=pending["code"],
-                )
-                continue
-            fill_price = update["fill_price"]
+            original_qty = pending.get("original_quantity", pending["quantity"])
+            prior_filled = pending.get("filled_quantity", 0)
+            prior_notional = pending.get("filled_notional", _ZERO)
+            cumulative_qty = update["filled_quantity"]
+            if cumulative_qty is None:
+                cumulative_qty = original_qty if update["status"] == "filled" else prior_filled
+            if not prior_filled <= cumulative_qty <= original_qty or (
+                update["status"] == "filled" and cumulative_qty != original_qty
+            ) or (update["status"] == "partially_filled" and not 0 < cumulative_qty < original_qty):
+                dynamic_blockers.append(f"{session_date}:invalid_cumulative_fill:{update['order_id']}")
+                break
+            cumulative_notional = (
+                update["fill_price"] * cumulative_qty
+                if update["fill_price"] is not None else prior_notional
+            )
+            delta_qty = cumulative_qty - prior_filled
+            gross = cumulative_notional - prior_notional
+            if (delta_qty == 0 and gross != _ZERO) or (delta_qty > 0 and (gross <= _ZERO or update["fill_price"] is None)):
+                dynamic_blockers.append(f"{session_date}:invalid_cumulative_fill_price:{update['order_id']}")
+                break
+            fill_price = gross / delta_qty if delta_qty else pending["limit_price"]
             if fill_price > pending["limit_price"]:
                 dynamic_blockers.append(
                     f"{session_date}:pending_fill_above_limit:{update['order_id']}"
                 )
                 break
-            if pending["code"] in positions:
+            if pending["code"] in positions and not (pending.get("is_top_up") or prior_filled):
                 dynamic_blockers.append(
                     f"{session_date}:pending_fill_overlaps_position:{pending['code']}"
                 )
                 break
-            gross = fill_price * pending["quantity"]
             buy_cost = _cost(gross, buy_cost_bps)
-            if gross + buy_cost > cash:
+            other_reserved = sum((item["limit_price"] * item["quantity"] + _cost(item["limit_price"] * item["quantity"], buy_cost_bps)
+                                  for order_id, item in pending_buys.items() if order_id != update["order_id"]), _ZERO)
+            if gross + buy_cost > cash - other_reserved:
                 dynamic_blockers.append(
                     f"{session_date}:pending_fill_exceeds_cash:{update['order_id']}"
                 )
                 break
             cash -= gross + buy_cost
             total_buy_cost += buy_cost
-            positions[pending["code"]] = {
-                **pending,
-                "avg_price": fill_price,
-                "opened_on": session_date,
-                "holding_sessions": 0,
-                "highest_price": fill_price,
-                "partial_taken": False,
-                "remaining_buy_cost": buy_cost,
-                "mark_price": fill_price,
-            }
-            del pending_buys[update["order_id"]]
-            append_event(
-                "buy_fill",
-                session_date,
-                order_id=update["order_id"],
-                code=pending["code"],
-                quantity=pending["quantity"],
-                price=fill_price,
-                cost=buy_cost,
-                source="pending_update",
-            )
+            remaining_qty = original_qty - cumulative_qty
+            old_usage = prior_notional + pending["quantity"] * pending["limit_price"]
+            new_usage = cumulative_notional + (remaining_qty * pending["limit_price"] if update["status"] != "cancelled" else _ZERO)
+            committed_by_date[pending["submitted_on"]] += new_usage - old_usage
+            if delta_qty:
+                apply_buy_fill(pending, delta_qty, fill_price, buy_cost, session_date)
+                append_event("buy_fill", session_date, order_id=update["order_id"], code=pending["code"],
+                             quantity=delta_qty, price=fill_price, cost=buy_cost, source="pending_update")
+            pending.update(original_quantity=original_qty, filled_quantity=cumulative_qty,
+                           filled_notional=cumulative_notional, quantity=remaining_qty)
+            if update["status"] in {"filled", "cancelled"}:
+                terminal_updates[update["order_id"]] = dict(update)
+                del pending_buys[update["order_id"]]
+                if update["status"] == "cancelled":
+                    append_event("buy_cancel", session_date, order_id=update["order_id"], code=pending["code"])
+                    held = positions.get(pending["code"])
+                    minimum = _decimal(policy.minimum_position_notional_krw)
+                    if (held and minimum > _ZERO and original_qty * pending["limit_price"] >= minimum
+                            and 0 < held["quantity"] < original_qty
+                            and held["avg_price"] * held["quantity"] < minimum):
+                        held["partial_fill_cleanup_required"] = True
+                        held["partial_fill_below_minimum_notional"] = True
         if dynamic_blockers:
             break
 
@@ -1153,13 +1213,22 @@ def replay_account_ledger(
             order_id = order["order_id"]
             committed = order["limit_price"] * order["quantity"]
             projected_codes = set(positions) | {item["code"] for item in pending_buys.values()}
+            existing = positions.get(code)
+            top_up = existing_position_top_up_context(
+                position={**existing, "qty": existing["quantity"]} if existing else None,
+                current_price=float(order["limit_price"]),
+                minimum_order_notional=policy.minimum_position_notional_krw,
+            )
+            is_top_up = bool(top_up.get("allowed")) and order["quantity"] == top_up.get("minimum_position_top_up_qty")
             block_reason = None
-            if order_id in pending_buys:
+            if order_id in accepted_order_ids:
                 block_reason = "duplicate_order_id"
-            elif code in projected_codes:
+            elif any(item["code"] == code for item in pending_buys.values()) or (existing is not None and not is_top_up):
                 block_reason = "existing_or_pending_position"
-            elif len(projected_codes) >= max_positions_for(session_date):
+            elif not is_top_up and len(projected_codes) >= max_positions_for(session_date):
                 block_reason = "max_positions"
+            elif not is_top_up and committed < _decimal(policy.minimum_position_notional_krw):
+                block_reason = "minimum_order_notional"
             elif committed_by_date.get(session_date, _ZERO) + committed > cap_for(
                 session_date,
                 "daily_committed_buy_cap",
@@ -1189,6 +1258,14 @@ def replay_account_ledger(
             )
             if block_reason is None and required_cash > cash - current_reserved:
                 block_reason = "available_cash"
+            if block_reason is None and policy.planning_capital_krw is not None:
+                deployed_cost = sum((position["avg_price"] * position["quantity"] for position in positions.values()), _ZERO)
+                working_notional = sum((item["limit_price"] * item["quantity"] for item in pending_buys.values()), _ZERO)
+                remaining_capital = _decimal(policy.planning_capital_krw) - deployed_cost - working_notional
+                if remaining_capital <= _decimal(policy.strategy_remaining_capital_stop_krw):
+                    block_reason = "strategy_remaining_capital_at_or_below_stop_floor"
+                elif committed > remaining_capital:
+                    block_reason = "strategy_remaining_capital"
             if block_reason is not None:
                 append_event(
                     "buy_blocked",
@@ -1200,6 +1277,8 @@ def replay_account_ledger(
                 )
                 continue
 
+            accepted_order_ids.add(order_id)
+            order["is_top_up"] = is_top_up
             committed_by_date[session_date] = committed_by_date.get(session_date, _ZERO) + committed
             if order["status"] == "pending":
                 order["submitted_on"] = session_date
@@ -1218,24 +1297,13 @@ def replay_account_ledger(
 
             fill_price = order["fill_price"]
             gross = fill_price * order["quantity"]
+            committed_by_date[session_date] += gross - committed
             buy_cost = _cost(gross, buy_cost_bps)
             cash -= gross + buy_cost
             total_buy_cost += buy_cost
-            positions[code] = {
-                **order,
-                "avg_price": fill_price,
-                "opened_on": session_date,
-                "holding_sessions": 0,
-                "highest_price": fill_price,
-                "partial_taken": False,
-                "remaining_buy_cost": buy_cost,
-                "mark_price": (
-                    bars[code]["close"]
-                    if order.get("research_hypothetical") is True
-                    and code in bars
-                    else fill_price
-                ),
-            }
+            apply_buy_fill(order, order["quantity"], fill_price, buy_cost, session_date)
+            if order.get("research_hypothetical") is True and code in bars:
+                positions[code]["mark_price"] = bars[code]["close"]
             append_event(
                 "buy_fill",
                 session_date,
@@ -1243,7 +1311,7 @@ def replay_account_ledger(
                 code=code,
                 quantity=order["quantity"],
                 price=fill_price,
-                committed_notional=committed,
+                committed_notional=gross,
                 cost=buy_cost,
                 source=(
                     "research_hypothetical_intent"
@@ -1366,6 +1434,7 @@ def replay_account_ledger(
             "highest_price": _money(position["highest_price"]),
             "partial_taken": position["partial_taken"],
             "holding_sessions": position["holding_sessions"],
+            "opened_on": position["opened_on"],
             "max_holding_sessions": position["max_holding_sessions"],
         }
         for code, position in sorted(positions.items())
@@ -1377,6 +1446,7 @@ def replay_account_ledger(
             "quantity": pending["quantity"],
             "limit_price": _money(pending["limit_price"]),
             "submitted_on": pending["submitted_on"],
+            "filled_quantity": pending.get("filled_quantity", 0),
             "reserved_cash": _money(
                 pending["limit_price"] * pending["quantity"]
                 + _cost(pending["limit_price"] * pending["quantity"], buy_cost_bps)
@@ -1388,6 +1458,9 @@ def replay_account_ledger(
         "completeness": True,
         "blockers": [],
         "processed_session_count": len(session_reports),
+        "planning_capital_krw": policy.planning_capital_krw,
+        "allocation_basis": "fixed_capital_cost_exposure" if policy.planning_capital_krw is not None else "mark_equity",
+        "minimum_position_notional_krw": policy.minimum_position_notional_krw,
         "initial_cash": _money(_decimal(initial_cash)),
         "ending_cash": _money(cash),
         "reserved_cash": _money(reserved_cash),
@@ -1481,7 +1554,7 @@ def summarize_holdings_goal(
     adaptive_target = None
     try:
         if checkpoint and isinstance(allocation, Mapping) and allocation.get("target_exposure_ratio") is not None:
-            adaptive_target = _decimal(checkpoint["starting_equity"]) * _decimal(allocation["target_exposure_ratio"])
+            adaptive_target = _decimal(allocation.get("allocation_capital_krw", checkpoint["starting_equity"])) * _decimal(allocation["target_exposure_ratio"])
     except (KeyError, TypeError, ValueError):
         pass
     events = replay.get("events")

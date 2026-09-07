@@ -131,15 +131,148 @@ def test_pending_reservation_and_committed_caps_are_stateful() -> None:
     assert result["pending_buy_count"] == 0
     assert result["costs"]["buy"] == 3.6
     assert result["committed_buy_by_session"] == [
-        {"date": "2026-07-01", "amount": 400.0},
+        {"date": "2026-07-01", "amount": 360.0},
         {"date": "2026-07-02", "amount": 0.0},
     ]
     assert result["sessions"][0]["reserved_cash"] == 404.0
     assert result["sessions"][0]["available_cash"] == 596.0
     assert [event["reason"] for event in result["events"] if event["event"] == "buy_blocked"] == [
-        "daily_committed_buy_cap",
-        "rolling_5_session_committed_buy_cap",
+        "daily_committed_buy_cap", "rolling_5_session_committed_buy_cap",
     ]
+
+
+def test_minimum_top_up_preserves_existing_plan_and_does_not_consume_position_slot() -> None:
+    position = _position("A", partial_taken=True)
+    result = replay_account_ledger(
+        initial_cash=1000, initial_positions=[position],
+        sessions=[dict(date="2026-07-02", bars=[_bar("A", 101, 101, 101, 101)],
+                       buy_orders=[_buy("top", "A", 2, 100, status="filled", fill_price=95)])],
+        policy=_policy(max_positions=1, minimum_position_notional_krw=300),
+    )
+    assert result["completeness"] is True
+    held = result["positions"][0]
+    assert held["quantity"] == 3 and held["avg_price"] == 96.6667
+    assert held["stop_loss"] == position["stop_loss"]
+    assert held["target_2"] == position["target_2"]
+    assert held["partial_taken"] is True
+    assert held["opened_on"] == position["opened_on"]
+    assert result["market_value"] == 303
+    for changed in (dict(position, quantity=3), dict(position, partial_fill_cleanup_required=True)):
+        blocked = replay_account_ledger(
+            initial_cash=1000, initial_positions=[changed],
+            sessions=[dict(date="2026-07-02", bars=[_bar("A",101,101,101,101)],
+                           buy_orders=[_buy("top", "A", 2, 100, status="filled")])],
+            policy=_policy(minimum_position_notional_krw=300),
+        )
+        expected = "minimum_order_notional" if changed.get("partial_fill_cleanup_required") else "existing_or_pending_position"
+        assert any(e.get("reason") == expected for e in blocked["events"])
+
+
+def test_partial_fill_duplicate_then_cancel_matches_live_money_budget() -> None:
+    from datetime import datetime
+    from domains.risk.daily_buy_budget_policy import KST, buy_budget_usage_for_recent_sessions
+    partial = dict(order_id="A-1", status="partially_filled", filled_quantity=1, fill_price=95)
+    result = replay_account_ledger(
+        initial_cash=1000,
+        sessions=[
+            dict(date="2026-07-01", bars=[], buy_orders=[_buy("A-1", "A", 2, 100)]),
+            dict(date="2026-07-02", bars=[], pending_updates=[partial, dict(partial)]),
+            dict(date="2026-07-03", bars=[_bar("A",100,100,100,100)],
+                 pending_updates=[dict(order_id="A-1",status="cancelled")]),
+        ], policy=_policy(),
+    )
+    assert result["completeness"] is True
+    assert result["positions"][0]["quantity"] == 1
+    assert result["ending_cash"] == 904.05
+    assert result["sessions"][1]["reserved_cash"] == 101
+    assert result["reserved_cash"] == 0
+    assert len([e for e in result["events"] if e["event"] == "buy_fill"]) == 1
+    live_rows = [dict(action="BUY", ts="2026-07-01", qty=2, filled_qty=1,
+                      remaining_qty=0, status="CANCELLED", submitted_price=100, fill_price=95)]
+    oracle = buy_budget_usage_for_recent_sessions(live_rows, sessions=5, now=datetime(2026,7,3,tzinfo=KST))
+    assert result["sessions"][-1]["committed_buy"]["rolling_5_sessions"] == oracle["committed_krw"] == 95
+    assert len([e for e in result["events"] if e["event"] == "buy_pending"]) == 1
+
+
+def test_pending_top_up_changes_position_only_as_fills_arrive() -> None:
+    original = _position("A")
+    result = replay_account_ledger(initial_cash=1000, initial_positions=[original],
+        policy=_policy(max_positions=1, minimum_position_notional_krw=300), sessions=[
+            dict(date="2026-07-02",bars=[_bar("A",100,100,100,100)],buy_orders=[_buy("top","A",2,100)]),
+            dict(date="2026-07-03",bars=[_bar("A",100,100,100,100)],
+                 pending_updates=[dict(order_id="top",status="partially_filled",filled_quantity=1,fill_price=95)]),
+            dict(date="2026-07-06",bars=[_bar("A",100,100,100,100)],
+                 pending_updates=[dict(order_id="top",status="filled",filled_quantity=2,fill_price=96)]),
+        ])
+    assert result["completeness"] is True
+    assert [s["market_value"] for s in result["sessions"]] == [100,200,300]
+    assert result["positions"][0]["avg_price"] == 97.3333
+    assert result["positions"][0]["opened_on"] == original["opened_on"]
+    assert result["positions"][0]["target_2"] == original["target_2"]
+    assert result["ending_cash"] == 806.08
+
+
+def test_fixed_capital_uses_cost_basis_and_does_not_shrink_rolling_cap_to_gap() -> None:
+    allocation = dict(target_exposure_ratio=.5, ceiling_ratio=.6, daily_hard_buy_ratio=.2,
+                      rolling_5_buy_ratio=.3, rolling_20_buy_ratio=.4, ramp_sessions=40)
+    result = replay_account_ledger(
+        initial_cash=900, initial_positions=[_position("A", quantity=4, target_1=300, target_2=400)],
+        sessions=[dict(date="2026-07-02", bars=[_bar("A",200,200,200,200)], buy_orders=[])],
+        session_allocation_overrides={"2026-07-02":allocation},
+        policy=_policy(planning_capital_krw=1000, strategy_remaining_capital_stop_krw=0),
+    )
+    cap = result["sessions"][0]["allocation_cap_evidence"]
+    assert cap["allocation_capital_krw"] == 1000
+    assert cap["starting_committed_exposure"] == 400
+    assert cap["starting_exposure_ratio"] == .4
+    assert cap["effective_daily_buy_cap_ratio"] == .1
+    assert cap["effective_rolling_20_buy_cap_ratio"] == .4
+    assert result["market_value"] == 800
+
+
+def test_partial_terminal_cleanup_cannot_be_repaired_by_top_up() -> None:
+    result = replay_account_ledger(initial_cash=1000, policy=_policy(minimum_position_notional_krw=300), sessions=[
+        dict(date="2026-07-01", bars=[], buy_orders=[_buy("a", "A", 3, 100)]),
+        dict(date="2026-07-02", bars=[], pending_updates=[dict(order_id="a",status="partially_filled",filled_quantity=1,fill_price=100)]),
+        dict(date="2026-07-03", bars=[_bar("A",100,100,100,100)],
+             pending_updates=[dict(order_id="a",status="cancelled")],
+             buy_orders=[_buy("top", "A", 2, 100, status="filled")]),
+        dict(date="2026-07-06", bars=[_bar("A",100,100,100,100)]),
+    ])
+    assert result["completeness"] is True
+    assert sum(e.get("quantity",0) for e in result["events"] if e["event"] == "buy_fill") == 1
+    assert any(e.get("reason") == "existing_or_pending_position" for e in result["events"])
+    assert any(e.get("reason") == "under_minimum_partial_fill_cleanup" for e in result["events"])
+
+
+def test_fixed_capital_floor_and_order_room_are_separate_from_cash() -> None:
+    for held_qty, buy_qty, expected in ((9,1,"strategy_remaining_capital_at_or_below_stop_floor"),
+                                        (8,1,None), (8,3,"strategy_remaining_capital")):
+        result = replay_account_ledger(
+            initial_cash=10000, initial_positions=[_position("A",quantity=held_qty)],
+            sessions=[dict(date="2026-07-02", bars=[_bar("A",100,100,100,100)],
+                           buy_orders=[_buy("b","B",buy_qty,100,status="filled")])],
+            policy=_policy(planning_capital_krw=1000,strategy_remaining_capital_stop_krw=100),
+        )
+        assert result["completeness"] is True
+        assert result["events"][-1].get("reason") == expected
+        assert (result["events"][-1]["event"] == "buy_fill") is (expected is None)
+
+
+def test_cumulative_fill_average_and_terminal_duplicate_do_not_double_debit() -> None:
+    final = dict(order_id="a",status="filled",filled_quantity=4,fill_price=96)
+    result = replay_account_ledger(initial_cash=1000,policy=_policy(),sessions=[
+        dict(date="2026-07-01",bars=[],buy_orders=[_buy("a","A",4,100)]),
+        dict(date="2026-07-02",bars=[],pending_updates=[dict(order_id="a",status="partially_filled",filled_quantity=2,fill_price=95)]),
+        dict(date="2026-07-03",bars=[_bar("A",100,100,100,100)],pending_updates=[final]),
+        dict(date="2026-07-06",bars=[_bar("A",100,100,100,100)],pending_updates=[dict(final)]),
+    ])
+    assert result["completeness"] is True
+    assert result["ending_cash"] == 612.16
+    assert result["positions"][0]["quantity"] == 4
+    assert result["positions"][0]["avg_price"] == 96
+    assert result["reserved_cash"] == 0
+    assert [e["price"] for e in result["events"] if e["event"] == "buy_fill"] == [95,97]
 
 
 def test_twenty_session_cap_uses_prior_zero_sessions_and_does_not_manufacture_room() -> None:
@@ -180,7 +313,7 @@ def test_twenty_session_cap_uses_prior_zero_sessions_and_does_not_manufacture_ro
     assert result["sessions"][0]["committed_buy"]["rolling_20_sessions"] == 800
 
 
-def test_initial_pending_buy_reserves_cash_and_cancel_does_not_restore_committed_cap() -> None:
+def test_initial_pending_cancel_releases_unfilled_money_reservation() -> None:
     initial_pending = [
         {
             **_buy("A-1", "000001", 2, 100),
@@ -205,14 +338,13 @@ def test_initial_pending_buy_reserves_cash_and_cancel_does_not_restore_committed
 
     assert result["completeness"] is True
     assert result["ending_cash"] == 1_000
-    assert result["reserved_cash"] == 0
-    assert result["pending_buy_count"] == 0
+    assert result["reserved_cash"] == 505
+    assert result["pending_buy_count"] == 1
     assert result["committed_buy_by_session"] == [
-        {"date": "2026-07-01", "amount": 200.0},
-        {"date": "2026-07-02", "amount": 0.0},
+        {"date": "2026-07-01", "amount": 0.0},
+        {"date": "2026-07-02", "amount": 500.0},
     ]
-    assert [event["event"] for event in result["events"]] == ["buy_cancel", "buy_blocked"]
-    assert result["events"][-1]["reason"] == "rolling_5_session_committed_buy_cap"
+    assert [event["event"] for event in result["events"]] == ["buy_cancel", "buy_pending"]
 
 
 def test_completed_sell_recycles_rolling_cap_on_the_next_replay_session() -> None:
@@ -279,7 +411,7 @@ def test_completed_sell_recycles_rolling_cap_on_the_next_replay_session() -> Non
     )
     assert result["recycled_sell_by_session"] == [
         {"date": "2026-07-01", "amount": 0.0},
-        {"date": "2026-07-02", "amount": 500.0},
+        {"date": "2026-07-02", "amount": 650.0},
         {"date": "2026-07-03", "amount": 0.0},
     ]
 

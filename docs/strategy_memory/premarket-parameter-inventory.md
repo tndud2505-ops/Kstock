@@ -278,13 +278,33 @@ Run the existing harness's offline capacity scenarios:
 
 These synthetic scenarios cover strong/weak markets, absent BUY intents during
 data outages, a protective SELL, and pending/cash reservation. They are not a
-historical return backtest or runtime readiness proof. The current ledger lacks
-live top-ups, uses mark equity instead of fixed planning capital/cost exposure,
-and differs in rolling-gap sizing. The live curve/rolling limits were therefore
-not raised from these results. At maximum strength the current target/ceiling
-is KRW 35/37.5 million, but the 20-session net BUY limit is KRW 8 million.
-Align top-up and capital semantics before using this harness to approve a
-faster operating curve. Goal reporting does not mean that curve was deployed.
+historical return backtest or runtime readiness proof. The ledger now supports
+the exact live minimum-position top-up eligibility through the shared pure
+helper: it repairs a position below the effective minimum (normally100/200/300k),
+not general pyramiding. It preserves average-cost merging, original stops,
+targets, opened date, partial state and the current mark. Terminal partial fills
+below minimum become cleanup-only rather than a new top-up opportunity.
+
+The50m scenarios explicitly set `policy.planning_capital_krw=50000000`, use
+cost holdings plus working reservations for exposure and retain actual cash
+as an independent ceiling. The remaining-capital stop defaults to500k. Historical
+equity-based replay remains available when planning capital is omitted.
+Rolling caps are independent of the remaining exposure gap. Money usage follows
+filled notional plus working reservation: cancellation releases unfilled money,
+price improvement uses actual fill cost, and gross SELL proceeds recycle from
+the next session. Cancellation does not erase the accepted-order event/count.
+Pending updates accept cumulative `filled_quantity` and cumulative-average
+`fill_price`; identical partial/terminal updates do not double debit cash.
+
+The remaining evidence limitations are daily-bar ordering, simplified count
+stabilization, lane budgets and broker/account/quote readiness. Initial partially
+filled pending snapshots are not synthesized from incomplete input. Live curve,
+rolling caps and general-add authority are unchanged. The12-position,1m/order
+flat-price scenario still ends at12m because neither live nor replay permits
+general additions to already adequately funded positions. This is a capacity
+limit under those assumptions, not a simulator failure or proof about every
+combined short/long portfolio. Reaching30–40m needs a separately specified
+capacity/position-sizing policy, not a top-up parity fix or forced BUY.
 
 Existing holdings above a target or ceiling stop new-BUY capacity. Market
 strength, target exposure, and anomaly data never force a SELL.

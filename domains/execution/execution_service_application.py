@@ -13,7 +13,7 @@ from domains.execution.broker_client_infra import (
     exact_live_order_identity,
 )
 from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
-from domains.execution.order_logic_domain import build_order_plan, in_entry_range
+from domains.execution.order_logic_domain import build_order_plan, in_entry_range, existing_position_top_up_context
 from domains.execution.order_store_infra import OrderStore
 from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
@@ -836,34 +836,10 @@ class ExecutionService:
         current_price: float,
         minimum_order_notional: float | None,
     ) -> dict[str, Any]:
-        if not isinstance(position, dict) or not position:
-            return {"has_position": False, "allowed": False}
-        minimum_notional = max(0.0, float(minimum_order_notional or 0.0))
-        qty = int(position.get("qty") or 0)
-        current_notional = max(0.0, float(qty) * float(current_price or 0.0))
-        base = {
-            "has_position": True,
-            "allowed": False,
-            "minimum_position_notional": round(minimum_notional, 4),
-            "existing_position_notional": round(current_notional, 4),
-            "existing_position_qty": qty,
-        }
-        if bool(position.get("partial_fill_cleanup_required")) or bool(position.get("partial_fill_below_minimum_notional")):
-            return {**base, "reason": "Under-minimum partial fill cleanup is required before adding."}
-        if minimum_notional <= 0.0 or qty <= 0 or float(current_price or 0.0) <= 0.0:
-            return {**base, "reason": "Position already exists for this symbol."}
-        if current_notional >= minimum_notional:
-            return {**base, "reason": "Position already exists for this symbol."}
-        needed_qty = int(math.ceil((minimum_notional - current_notional) / float(current_price)))
-        if needed_qty <= 0:
-            return {**base, "reason": "Position already exists for this symbol."}
-        return {
-            **base,
-            "allowed": True,
-            "reason": "minimum_position_notional_top_up",
-            "minimum_position_top_up_qty": needed_qty,
-            "target_position_notional_after_buy": round((float(qty) + float(needed_qty)) * float(current_price), 4),
-        }
+        return existing_position_top_up_context(
+            position=position, current_price=current_price,
+            minimum_order_notional=minimum_order_notional,
+        )
 
     def set_mode(self, mode: str) -> None:
         self.broker.set_mode(self._normalize_mode(mode))

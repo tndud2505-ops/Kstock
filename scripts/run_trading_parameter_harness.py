@@ -1880,6 +1880,8 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             session_allocation_overrides=None if scenario == "pending_cash" else overrides,
             policy=AccountLedgerReplayPolicy(
                 max_positions=12,
+                planning_capital_krw=capital,
+                minimum_position_notional_krw=300000,
                 daily_committed_buy_cap=capital * strong_allocation["daily_hard_buy_ratio"],
                 rolling_5_session_committed_buy_cap=capital * strong_allocation["rolling_5_buy_ratio"],
                 rolling_20_session_committed_buy_cap=capital * strong_allocation["rolling_20_buy_ratio"],
@@ -1902,10 +1904,9 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             "synthetic_weekdays_and_flat_prices_not_historical_market_evidence",
             "readiness_is_modeled_by_absent_buy_intents_not_live_gate_proof",
             "count_stabilization_is_simplified_not_a_full_runtime_replay",
-            "ledger_has_no_topups_unlike_live_execution",
-            "ledger_uses_mark_equity_live_uses_fixed_planning_capital_and_cost",
+            "topups_only_repair_under_minimum_positions_not_general_scaling",
             "not_a_full_intraday_broker_risk_or_shortterm_longterm_parity_proof",
-            "one_million_per_order_and_twelve_positions_without_topups_limit_holdings",
+            "one_million_per_order_and_twelve_positions_limit_funded_cost_without_general_adds",
         ],
     }
 
