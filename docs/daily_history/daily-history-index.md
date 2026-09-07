@@ -30,7 +30,9 @@ Use this index before reading individual daily files.
   handoff to disabled and can launch a preflight-only workflow after the current
   Lightsail SSH target is known, plus a read-only Lightsail discovery helper
   for AWS CLI environments. The latest helper push again skipped the AWS
-  handoff job because auto-handoff variables remain unconfigured.
+  handoff job because auto-handoff variables were unconfigured. Non-secret
+  repository variables are now explicitly disabled; AWS SSH secrets remain
+  unset.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release
