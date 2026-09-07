@@ -28,7 +28,8 @@ Use this index before reading individual daily files.
   executed only the policy job and skipped AWS handoff because those variables
   are not configured. Added a guarded GitHub setup helper that defaults auto
   handoff to disabled and can launch a preflight-only workflow after the current
-  Lightsail SSH target is known.
+  Lightsail SSH target is known, plus a read-only Lightsail discovery helper
+  for AWS CLI environments.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release

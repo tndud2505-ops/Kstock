@@ -412,6 +412,12 @@ variables/secrets after the current Lightsail SSH target is known. It defaults
 `-RunPreflight` first so the workflow validates SSH and remote prerequisites
 before any real source handoff.
 
+If the current Lightsail IP is uncertain, use
+`scripts/discover_aws_lightsail_kstock_host.ps1` from an environment with AWS
+CLI credentials. It only calls `aws lightsail get-instances`; with
+`-RunPreflight` it then calls the existing release wrapper in `--preflight-only`
+mode for discovered candidates.
+
 1. AWS seals the current active-universe file, exact source shadow,
    `latest_scan.json`, and every active symbol's daily cache into a deterministic
    input package with a content-addressed receipt.

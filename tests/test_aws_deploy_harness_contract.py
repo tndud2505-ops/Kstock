@@ -569,6 +569,27 @@ exit 137
         self.assertIn("workflow\",", content)
         self.assertIn("preflight_only=true", content)
 
+    def test_lightsail_discovery_helper_is_read_only_and_preflight_only(self) -> None:
+        content = (
+            ROOT / "scripts" / "discover_aws_lightsail_kstock_host.ps1"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('"lightsail",', content)
+        self.assertIn('"get-instances"', content)
+        self.assertIn("publicIpAddress", content)
+        self.assertIn("--preflight-only", content)
+        self.assertIn("scripts\\run_aws_release_handoff.py", content)
+        self.assertIn('ValidateSet("stage-only", "full")', content)
+        for forbidden in (
+            "start-instance",
+            "stop-instance",
+            "reboot-instance",
+            "open-instance-public-ports",
+            "put-instance-public-ports",
+            "delete-instance",
+        ):
+            self.assertNotIn(forbidden, content)
+
     def test_aws_boot_unit_starts_the_public_and_private_automation_stack(self) -> None:
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         unit = (ROOT / "deployment" / "kstock-public-pipeline.service").read_text(
