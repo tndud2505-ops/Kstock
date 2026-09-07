@@ -1,6 +1,15 @@
 # 2026-09-07 AWS Trading Runtime Normalization
 
-## Verdict
+## Current verdict (supersedes the earlier activation below)
+
+AWS source is `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`. The subsequent
+activation failed on anomaly `expected_as_of_date`; BUY remains paused under
+`aws_deploy_failure`, owner `aws_deploy_harness`. Guarded monitoring is active;
+after market close the engine is PAUSED. Nine positions and zero pending orders
+were observed at 16:09 KST. The no-deploy collector is still running. This is
+not full BUY/SELL recovery, and the new daily cap has not been deployed.
+
+## Earlier activation verdict (historical)
 
 The AWS short-term engine is active again and existing-position monitoring is
 using live Kiwoom REST quotes. The final private audit passed with
@@ -53,6 +62,24 @@ Nine current holdings also exceeded the defensive target of six, the actionable
 candidate count was zero, and the public-data BUY pause was active. Therefore
 the correct current result is no new BUY despite the larger configured limits.
 
+Follow-up capacity audit: the fast seed overlay still provides defensive,
+neutral, and good position targets of 6/9/12 and cycle caps of 1/2/3. The
+separate daily market overlay retains the approved 0/1/2 new-BUY count policy;
+the August 24 capacity restoration and August 26 capital increase explicitly
+left daily risk limits unchanged. At the follow-up read, raw market strength
+33.825 was weaker than smoothed 68.1379, so the effective daily count was zero.
+The fallback profile's base day-count of one is not today's effective limit.
+Risk preflight enforces that zero even when the fast cycle ceiling is one.
+The execution counter counts eligible BUY order records, not unique symbols,
+so operator wording should describe daily BUY counts rather than promise a
+number of distinct new symbols.
+That counter is short-term-only. Long-term next-session execution uses its
+separate plan and lane allocation within the shared daily/rolling KRW budget;
+it does not use the short-term daily count gate. The long-term default of ten
+selected positions is a planning bound, not a global cap to add to twelve.
+Existing-position monitoring still iterates all holdings, including holdings
+above the regime target; that target is not a forced-liquidation instruction.
+
 ## Root causes and durable fixes
 
 1. A public simulation-only partitioned feature tape had two daily-cache
@@ -87,7 +114,61 @@ checkpoint; it was not manually released here. The partitioned research warning
 and long-term review-log cleanup warning are also still open and do not grant or
 remove order authority.
 
-## Verification
+## Collector authentication follow-up
+
+- Canonical fix: `33d08621a`; AWS source bridge:
+  `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`.
+- On the same AWS collector and credentials, the urllib OAuth transport
+  returned HTTP 400 HTML while requests authenticated successfully. The
+  read-only default now uses requests with redirects disabled and sanitized
+  network exceptions. All 25 market-data client tests passed.
+- The five-service stage completed with exact source identity, healthy
+  containers, and zero deployment orders. Activation subsequently retained
+  BUY brakes because the anomaly receipt's `expected_as_of_date` was stale.
+  Its existing recovery path started guarded position monitoring (nine
+  positions, zero pending orders).
+- A no-deploy morning collection is running against the scheduler-owned
+  `tmp/linux_pipeline_morning.last.json`, using loopback public API
+  `http://127.0.0.1:8100`. Both daily partitions completed all 1,983 symbols
+  with zero failures and provider-confirmed 20260907 data (1,978 refreshed,
+  three reused, two existing public-chart fallbacks). The anomaly stage is
+  running; its first progress was short_sale 100/1983 with seven failures,
+  which is not yet a terminal coverage verdict. Final collection and
+  activation are pending; this is not a completed BUY recovery receipt.
+- Thread heartbeat `aws` continues this bounded recovery every five minutes:
+  observe the existing collector, resolve actual failures, retry the existing
+  staged activation after valid data, verify runtime and brake ownership,
+  and disable itself on completion. It must not start duplicate collection,
+  synthesize readiness or use test orders. The later explicit daily-cap approval
+  below supersedes the earlier prohibition on changing that particular limit.
+
+## Approved daily BUY ceiling and SELL/fault verification
+
+The operator approved a daily maximum of five short-term BUY orders. Checked-in
+`daily_overlay.daily_buy_limits` now targets weak/neutral/strong 0/3/5, separately
+from concurrent positions. The existing +1 per day stabilizer and no same-session
+relaxation remain: a fresh strong session can apply four, then five on the next
+qualifying session. Target and effective counts remain distinct in receipts.
+Working/top-up BUY orders consume the count; SELL does not refund it. Existing
+cash, risk, position, pending-order and readiness gates remain authoritative.
+Runtime and replay use the same helper and fingerprint the operator limits.
+
+Verification: 188 policy/replay/risk/runtime-profile tests passed; 14 selected
+fault/SELL tests plus 18 subtests passed. They cover stale-data BUY-only fencing,
+missing-quote SELL skip, timeout/pending duplicate prevention, cancel-before-
+reprice, public-only failure isolation and pause ownership. ATR-null uses the
+existing percentage trailing fallback. Today's actual evidence is one filled
+10-share stop-loss SELL of 104700, no BUY, and nine protected positions.
+
+The cached holdings valuation was KRW 5,066,128 and orderable cash KRW 13,570,361.
+KRW 50 million planning capital is not confirmed deposited capital. Whether the
+two-month KRW 30–40 million goal means stock exposure or total account equity is
+awaiting operator clarification; no return, funding or forced-buy assumption was
+implemented. SELL rules remain unchanged. Rollback: restore operator daily limits
+to neutral=1/strong=2 and use the existing staged source/activation transaction.
+- Additional existing REST execution factory/adapter tests: 47 passed.
+
+## Earlier normalization verification
 
 - 280 runtime/scheduler/pipeline/AWS/order tests passed, 7 skipped.
 - 48 REST execution-adapter tests passed.

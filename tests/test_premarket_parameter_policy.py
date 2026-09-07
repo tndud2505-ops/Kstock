@@ -734,7 +734,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
 
     assert first_good["daily_overlay"]["shortterm"]["effective"] == {
         "minimum_total_score": 55.0,
-        "maximum_new_buys_per_day": 2,
+        "maximum_new_buys_per_day": 4,
         "maximum_new_buys_per_cycle": 1,
     }
     assert repeated_same_session["daily_overlay"]["prior_day"] == {
@@ -747,7 +747,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
     ] == 55.0
     assert repeated_same_session["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 4
     assert second_good["daily_overlay"]["prior_day"]["compatible"] is True
     assert second_good["daily_overlay"]["prior_day"]["same_session"] is False
     assert second_good["effective"]["shortterm_profile"][
@@ -755,7 +755,10 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
     ] == 55.0
     assert second_good["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 5
+    assert first_good["daily_overlay"]["shortterm"]["target"]["maximum_new_buys_per_day"] == 5
+    assert first_good["daily_overlay"]["shortterm"]["anchor"]["maximum_positions"] == 4
+    assert first_good["daily_overlay"]["daily_buy_limits"] == {"neutral": 3, "strong": 5}
     assert weak["effective"]["shortterm_profile"][
         "minimum_total_score"
     ] == 55.0
@@ -795,10 +798,10 @@ def test_daily_overlay_reuses_existing_three_candidates_for_distinct_buy_limits(
 
     assert neutral["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 1
+    ] == 3
     assert strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 4
     assert strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_cycle"
     ] == 1
@@ -811,7 +814,7 @@ def test_daily_overlay_reuses_existing_three_candidates_for_distinct_buy_limits(
     )
     assert moderately_strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 1
+    ] == 3
     assert moderately_strong["effective"]["shortterm_profile"][
         "maximum_new_buys_per_cycle"
     ] == 1
@@ -876,6 +879,35 @@ def test_daily_overlay_uses_smoothed_strength_when_market_improves() -> None:
     )
 
 
+@pytest.mark.parametrize("strength,expected", [(0, 0), (49.999, 0), (50, 3), (79.999, 3), (80, 5), (100, 5)])
+def test_operator_daily_capacity_is_independent_of_learned_position_and_multiplier_caps(strength, expected) -> None:
+    limits = load_premarket_parameter_config()["daily_overlay"]["daily_buy_limits"]
+    assert shortterm_buy_count_limits(
+        market_strength=strength, neutral_market_strength=50, strong_market_strength=80,
+        maximum_multiplier=100, maximum_positions=4, base_daily_limit=100,
+        base_cycle_limit=1, daily_buy_limits=limits,
+    ) == (expected, min(expected, 1))
+
+
+@pytest.mark.parametrize("limits", [{"neutral": 3, "strong": 9}, {"neutral": 6, "strong": 5}, {"neutral": 2.5, "strong": 5}])
+def test_invalid_operator_daily_limits_are_rejected(limits) -> None:
+    config = load_premarket_parameter_config()
+    config["daily_overlay"]["daily_buy_limits"] = limits
+    with pytest.raises(ValueError):
+        load_premarket_parameter_config_from_payload(config)
+
+
+def test_tampered_previous_daily_capacity_cannot_relax_current_limit() -> None:
+    ready = {"profile_fresh": True, "market_data_fresh": True, "account_equity_ready": True, "position_snapshot_ready": True}
+    runtime = _validated_runtime_profile()
+    previous = build_premarket_parameter_policy(runtime_profile=runtime, market_strength=100, readiness=ready, session_date="2026-07-31")
+    previous["daily_overlay"]["shortterm"]["stabilized"]["maximum_new_buys_per_day"] = 8
+    current = build_premarket_parameter_policy(runtime_profile=runtime, market_strength=100, readiness=ready, previous_policy=previous, session_date="2026-07-31")
+    assert current["daily_overlay"]["prior_day"]["reason"] == "previous_overlay_fingerprint_invalid"
+    assert current["daily_overlay"]["shortterm"]["target"]["maximum_new_buys_per_day"] == 5
+    assert current["daily_overlay"]["shortterm"]["effective"]["maximum_new_buys_per_day"] == 4
+
+
 def test_daily_overlay_fail_closes_buy_counts_and_caps() -> None:
     policy = build_premarket_parameter_policy(
         runtime_profile=_validated_runtime_profile(),
@@ -931,7 +963,7 @@ def test_daily_overlay_fail_closes_buy_counts_and_caps() -> None:
     assert recovered["daily_overlay"]["prior_day"]["same_session"] is True
     assert recovered["effective"]["shortterm_profile"][
         "maximum_new_buys_per_day"
-    ] == 2
+    ] == 4
 
 
 def test_daily_overlay_changes_only_longterm_entry_and_add_thresholds() -> None:

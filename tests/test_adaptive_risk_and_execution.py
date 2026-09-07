@@ -23,6 +23,19 @@ _KST = timezone(timedelta(hours=9))
 
 
 class AdaptiveRiskAndExecutionTests(unittest.TestCase):
+    def test_daily_buy_capacity_counts_working_topups_and_does_not_refund_sells(self) -> None:
+        today = datetime.now(_KST).isoformat()
+        rows = [
+            {"ts": today, "action": "BUY", "code": "A", "status": "FILLED", "strategy_scope": "shortterm"},
+            {"ts": today, "action": "SELL", "code": "A", "status": "FILLED", "strategy_scope": "shortterm"},
+            {"ts": today, "action": "BUY", "code": "A", "status": "SUBMITTED", "fill_pending": True, "strategy_scope": "shortterm"},
+            {"ts": today, "action": "BUY", "code": "B", "status": "REJECTED", "strategy_scope": "shortterm"},
+            {"ts": today, "action": "BUY", "code": "C", "status": "FILLED", "strategy_scope": "longterm"},
+        ]
+        service = object.__new__(ExecutionService)
+        service.order_store = SimpleNamespace(list_recent=lambda limit: rows)
+        self.assertEqual(service._buy_count_today_total(), 2)
+
     class _RecordingBroker:
         def __init__(self) -> None:
             self.mode = "paper"
