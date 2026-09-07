@@ -393,6 +393,12 @@ This validates local inputs and remote prerequisites only. It does not build,
 upload, invoke source handoff, recreate services, deploy Pages, or touch broker
 state.
 
+GitHub `main` publication is not itself an AWS runtime activation or public
+Pages deployment. The repository's current GitHub workflow is PR/dispatch Docker
+smoke only; a production source change enters AWS through this handoff path and
+then the AWS systemd/Compose owners run `morning-pipeline` and
+`trading-scheduler`.
+
 1. AWS seals the current active-universe file, exact source shadow,
    `latest_scan.json`, and every active symbol's daily cache into a deterministic
    input package with a content-addressed receipt.
