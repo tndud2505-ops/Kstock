@@ -198,6 +198,7 @@ def _account_replay_evidence(
         "reserved_cash": replay_result.get("reserved_cash"),
         "available_cash": replay_result.get("available_cash"),
         "realized_pnl": replay_result.get("realized_pnl"),
+        "holdings_goal": _holdings_goal_evidence(replay_result),
         "costs": deepcopy(replay_result.get("costs")),
         "candidate_specific": evidence.get("candidate_specific") is True,
         "session_cap_overrides_applied": (
@@ -261,6 +262,15 @@ def _account_replay_evidence(
         ),
         "account_pnl_evaluable": complete,
     }
+
+
+def _holdings_goal_evidence(replay_result: Mapping[str, Any]) -> dict[str, Any]:
+    from domains.strategy_parameters.account_ledger_replay import summarize_holdings_goal
+
+    return summarize_holdings_goal(
+        replay_result,
+        **load_premarket_parameter_config()["evaluation"]["holdings_goal"],
+    )
 
 
 def _optimizer_coverage_evidence(
@@ -609,7 +619,6 @@ def _profile_allocation_snapshot(
         0.0,
         min(
             daily_hard,
-            ramp_cap,
             target - committed,
             ceiling - committed,
         ),
@@ -632,6 +641,7 @@ def _profile_allocation_snapshot(
         "lane_share_ratio": round(lane_share, 6),
         "lane_daily_buy_cap_ratio": round(shared_cap * lane_share, 6),
         "shared_daily_buy_cap_ratio": round(shared_cap, 6),
+        "shared_daily_soft_buy_ratio": round(min(ramp_cap, shared_cap), 6),
         "shared_rolling_5_buy_cap_ratio": round(
             min(rolling_5, max(0.0, target - committed), max(0.0, ceiling - committed)),
             6,

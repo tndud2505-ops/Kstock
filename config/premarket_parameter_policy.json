@@ -374,6 +374,12 @@
     }
   },
   "evaluation": {
+    "holdings_goal": {
+      "planning_capital_krw": 50000000,
+      "horizon_sessions": 40,
+      "target_min_ratio": 0.60,
+      "target_max_ratio": 0.80
+    },
     "search": {
       "shortterm_interaction_profiles": 144,
       "longterm_interaction_profiles": 144,

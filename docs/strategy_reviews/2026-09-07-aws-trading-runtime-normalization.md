@@ -161,10 +161,17 @@ existing percentage trailing fallback. Today's actual evidence is one filled
 10-share stop-loss SELL of 104700, no BUY, and nine protected positions.
 
 The cached holdings valuation was KRW 5,066,128 and orderable cash KRW 13,570,361.
-KRW 50 million planning capital is not confirmed deposited capital. Whether the
-two-month KRW 30–40 million goal means stock exposure or total account equity is
-awaiting operator clarification; no return, funding or forced-buy assumption was
-implemented. SELL rules remain unchanged. Rollback: restore operator daily limits
+KRW 50 million planning capital is not confirmed deposited capital. The operator
+subsequently clarified that the two-month KRW 30–40 million goal is stock holdings
+under an assumed KRW 50 million account, not guaranteed total-equity growth.
+The existing account harness now reports this advisory session-40 goal after
+SELLs. Synthetic evidence is in
+`C:/DeVelop/KIWOM_Data/strategy-reviews/2026-09-07-holdings-goal-scenarios.json`.
+Five scenarios ran; strong/outage/protective-SELL end at KRW 12 million because
+the current ledger cannot top up twelve positions with the KRW 1 million order
+ceiling. Weak stays in cash; pending is not counted as holdings. This exposes a
+simulation parity gap, not evidence to raise live risk limits. Allocation curve,
+rolling caps and SELL rules remain unchanged. Rollback: restore operator daily limits
 to neutral=1/strong=2 and use the existing staged source/activation transaction.
 - Additional existing REST execution factory/adapter tests: 47 passed.
 

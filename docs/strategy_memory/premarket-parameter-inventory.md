@@ -252,17 +252,39 @@ search axis, evaluated with the target curve, BUY pace, lane split, and daily
 response on the same combined account ledger.
 
 At the same equity, the curve's uncapped policy limits are 200,000 / 600,000 /
-800,000 KRW at strengths 25 / 75 / 100. They are not the executable daily
-limits. From zero exposure, the effective 60-session ramp caps are 50,000 /
-about 183,333 / about 233,333 KRW, respectively. Holdings and working BUY
-reservations are subtracted first;
-the executable cap is the minimum of the policy limit, target divided by ramp
-sessions, remaining target gap, and ceiling room. The target-gap term closes
-the final partial session without
-overshoot. Actual BUY may therefore be lower or zero. A strong market raises
-the multi-month destination instead of requiring 700,000 KRW of purchases in a
-day. With constant equity and market strength, the stateless ramp can reach the
-target from cash within 60 trading sessions instead of asymptotically slowing.
+800,000 KRW at strengths 25 / 75 / 100. The target/ramp amount is a soft pace,
+not another hard turnover cap. Holdings and working BUY reservations reduce
+target/ceiling room; daily and rolling budgets, actual cash and risk still cap
+execution. Neither the 60-session default ramp nor a 40-session comparison
+guarantees reaching a destination. SELL can reopen exposure room, and verified
+prior-session SELL capital can recycle rolling budget; same-day gross BUY
+amount/count is not refunded. The replay snapshot now also keeps soft pace
+separate from hard capacity.
+
+### Operator holdings goal (2026-09-07)
+
+`evaluation.holdings_goal` binds the user's assumed KRW 50 million account to
+an advisory KRW 30–40 million filled-stock valuation at session 40 (a rough
+two-month proxy, not a calendar deadline). The account evidence reports that
+checkpoint after SELLs, separately from cash, reservations, total equity and
+the adaptive market target. Shortfall is a warning, never a promotion objective,
+forced BUY/SELL or a reason to loosen broker cash, risk or quality gates.
+
+Run the existing harness's offline capacity scenarios:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_trading_parameter_harness.py --holdings-goal-scenarios --output C:/DeVelop/KIWOM_Data/strategy-reviews/2026-09-07-holdings-goal-scenarios.json
+```
+
+These synthetic scenarios cover strong/weak markets, absent BUY intents during
+data outages, a protective SELL, and pending/cash reservation. They are not a
+historical return backtest or runtime readiness proof. The current ledger lacks
+live top-ups, uses mark equity instead of fixed planning capital/cost exposure,
+and differs in rolling-gap sizing. The live curve/rolling limits were therefore
+not raised from these results. At maximum strength the current target/ceiling
+is KRW 35/37.5 million, but the 20-session net BUY limit is KRW 8 million.
+Align top-up and capital semantics before using this harness to approve a
+faster operating curve. Goal reporting does not mean that curve was deployed.
 
 Existing holdings above a target or ceiling stop new-BUY capacity. Market
 strength, target exposure, and anomaly data never force a SELL.

@@ -964,13 +964,18 @@ def test_shortterm_harness_consumes_weekly_allocation_ramp_and_curve() -> None:
     slow_result = evaluate_shortterm_profile(rows, slow)
 
     assert fast_result["trade_count"] == 2
-    assert slow_result["trade_count"] == 0
+    assert slow_result["trade_count"] == fast_result["trade_count"]
+    from domains.strategy_parameters.evaluation_harness import _profile_allocation_snapshot
+    fast_snapshot = _profile_allocation_snapshot(rows[0], fast, lane="shortterm")
+    slow_snapshot = _profile_allocation_snapshot(rows[0], slow, lane="shortterm")
+    assert fast_snapshot["shared_daily_soft_buy_ratio"] > slow_snapshot["shared_daily_soft_buy_ratio"]
+    assert fast_snapshot["shared_daily_buy_cap_ratio"] == slow_snapshot["shared_daily_buy_cap_ratio"]
     assert fast_result["allocation_parameter_evidence"]["status"] == (
         "evaluated_from_market_context"
     )
     assert fast_result["allocation_parameter_evidence"][
         "average_lane_daily_buy_cap_ratio"
-    ] > slow_result["allocation_parameter_evidence"][
+    ] == slow_result["allocation_parameter_evidence"][
         "average_lane_daily_buy_cap_ratio"
     ]
 
@@ -1057,7 +1062,7 @@ def test_longterm_harness_consumes_weekly_allocation_weights_and_ramp() -> None:
     slow_result = evaluate_longterm_profile(rows, slow)
     weighted_result = evaluate_longterm_profile(rows, risk_weighted)
 
-    assert fast_result["candidate_count"] > slow_result["candidate_count"]
+    assert fast_result["candidate_count"] == slow_result["candidate_count"]
     assert fast_result["allocation_parameter_evidence"][
         "average_target_exposure_ratio"
     ] != weighted_result["allocation_parameter_evidence"][

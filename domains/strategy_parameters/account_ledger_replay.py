@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import Counter
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Iterable, Mapping
@@ -1440,7 +1441,87 @@ def replay_account_ledger(
     }
 
 
+def summarize_holdings_goal(
+    replay: Mapping[str, Any],
+    *,
+    planning_capital_krw: float,
+    horizon_sessions: int,
+    target_min_ratio: float,
+    target_max_ratio: float,
+) -> dict[str, Any]:
+    """Advisory stock-exposure goal, never a return objective or order gate."""
+    capital = _positive_decimal(planning_capital_krw, "planning_capital_krw")
+    horizon = _positive_int(horizon_sessions, "horizon_sessions")
+    low, high = _decimal(target_min_ratio), _decimal(target_max_ratio)
+    if not _ZERO < low <= high <= Decimal("1"):
+        raise ValueError("holdings goal ratios require 0 < min <= max <= 1")
+    minimum, maximum = capital * low, capital * high
+    raw_rows = replay.get("sessions")
+    rows = raw_rows if isinstance(raw_rows, list) else []
+    complete = replay.get("completeness") is True
+    valid = complete and bool(rows)
+    try:
+        dates = [_iso_date(row.get("date"), "goal.session.date") for row in rows]
+        values = [_decimal(row.get("market_value")) for row in rows]
+        valid = valid and dates == sorted(set(dates)) and all(value >= _ZERO for value in values)
+        if replay.get("processed_session_count") is not None:
+            valid = valid and replay["processed_session_count"] == len(rows)
+    except (AttributeError, TypeError, ValueError):
+        valid = False
+    checkpoint = rows[min(horizon, len(rows)) - 1] if valid else None
+    value = _decimal(checkpoint["market_value"]) if checkpoint else None
+    status = (
+        "not_evaluable" if value is None
+        else "in_progress" if len(rows) < horizon
+        else "below_goal" if value < minimum
+        else "above_goal" if value > maximum
+        else "within_goal"
+    )
+    allocation = (checkpoint.get("allocation_cap_evidence") or {}) if checkpoint else {}
+    adaptive_target = None
+    try:
+        if checkpoint and isinstance(allocation, Mapping) and allocation.get("target_exposure_ratio") is not None:
+            adaptive_target = _decimal(checkpoint["starting_equity"]) * _decimal(allocation["target_exposure_ratio"])
+    except (KeyError, TypeError, ValueError):
+        pass
+    events = replay.get("events")
+    events = events if isinstance(events, list) else []
+    return {
+        "status": status,
+        "metric": "filled_stock_market_value_after_sells",
+        "evidence_warning": None if valid else "incomplete_or_invalid_session_holdings",
+        "planning_capital_krw": _money(capital),
+        "horizon_sessions": horizon,
+        "observed_sessions": len(rows),
+        "checkpoint_date": checkpoint.get("date") if checkpoint else None,
+        "target_min_krw": _money(minimum),
+        "target_max_krw": _money(maximum),
+        "checkpoint_holdings_krw": _money(value) if value is not None else None,
+        "shortfall_krw": _money(max(_ZERO, minimum - value)) if value is not None else None,
+        "checkpoint_cash_krw": checkpoint.get("cash") if checkpoint else None,
+        "checkpoint_reserved_cash_krw": checkpoint.get("reserved_cash") if checkpoint else None,
+        "checkpoint_total_equity_krw": checkpoint.get("equity") if checkpoint else None,
+        "checkpoint_adaptive_target_krw": _money(adaptive_target) if adaptive_target is not None else None,
+        "buy_block_reasons": dict(Counter(
+            str(event.get("reason")) for event in events
+            if isinstance(event, Mapping) and event.get("event") in {"buy_blocked", "research_intent_blocked"}
+        )),
+        "advisory_only": True,
+        "orders_authorized": False,
+        "promotion_eligible": False,
+        "forced_buy": False,
+        "forced_sell": False,
+        "limitations": [
+            "40_sessions_is_a_two_month_proxy_not_a_calendar_deadline",
+            "planning_capital_is_not_confirmed_broker_cash",
+            "market_value_goal_is_not_cost_based_runtime_capital",
+            "goal_shortfall_never_relaxes_cash_risk_or_sell_rules",
+        ],
+    }
+
+
 __all__ = [
     "AccountLedgerReplayPolicy",
     "replay_account_ledger",
+    "summarize_holdings_goal",
 ]

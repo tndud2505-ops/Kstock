@@ -127,8 +127,10 @@ complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 while internal-weight learning continues on one sealed sample of at most 1,000
 symbols; the current sample contains 946. Applying the learned profile never
 expands the execution universe by itself. The learned base limits remain
-`4 positions / 1 per cycle`; the daily overlay can raise the daily BUY cap to
-`2`. The separately selected `seed_15m_fast` deployment overlay can raise only
+`4 positions / 1 per cycle`; the operator daily overlay now targets
+`0 / 3 / 5` for weak/neutral/strong with bounded daily stabilization. This
+checked-in policy still requires an actual deployment/consumer receipt.
+The separately selected `seed_15m_fast` deployment overlay can raise only
 the effective position/cycle targets described below, without rewriting the
 learned profile. A cache built against an earlier fallback is
 rejected by config fingerprint and cannot become the active profile.

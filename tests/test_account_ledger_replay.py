@@ -5,7 +5,48 @@ from copy import deepcopy
 from domains.strategy_parameters.account_ledger_replay import (
     AccountLedgerReplayPolicy,
     replay_account_ledger,
+    summarize_holdings_goal,
 )
+
+
+def test_holdings_goal_uses_session_40_after_sells_not_turnover_or_pending() -> None:
+    from scripts.run_trading_parameter_harness import run_holdings_goal_scenarios
+
+    report = run_holdings_goal_scenarios()
+    assert report["orders_authorized"] is False
+    assert report["promotion_eligible"] is False
+    for scenario in report["scenarios"].values():
+        assert scenario["completeness"] is True
+        goal = scenario["goal"]
+        assert goal["observed_sessions"] == 40
+        assert goal["checkpoint_holdings_krw"] == scenario["sessions"][39]["market_value"]
+        assert goal["forced_buy"] is False and goal["forced_sell"] is False
+        assert goal["target_min_krw"] == 30000000
+        assert goal["target_max_krw"] == 40000000
+    weak = report["scenarios"]["weak_market"]
+    assert not any(event["event"] == "buy_fill" for event in weak["events"])
+    sell = report["scenarios"]["protective_sell"]
+    assert any(event["event"] == "sell" for event in sell["events"])
+    assert sell["goal"]["status"] == "below_goal"
+    pending = report["scenarios"]["pending_cash"]
+    assert any(event["event"] == "buy_pending" for event in pending["events"])
+    assert any(event.get("reason") == "available_cash" for event in pending["events"])
+    assert pending["goal"]["checkpoint_holdings_krw"] == 0
+    assert pending["goal"]["checkpoint_reserved_cash_krw"] > 0
+    outage = report["scenarios"]["data_outage"]
+    outage_dates = {row["date"] for row in outage["sessions"][10:20]}
+    assert not any(event["event"] == "buy_fill" and event["date"] in outage_dates for event in outage["events"])
+
+
+def test_incomplete_or_short_goal_evidence_never_claims_deadline_success() -> None:
+    goal = dict(planning_capital_krw=50000000, horizon_sessions=40,
+                target_min_ratio=.6, target_max_ratio=.8)
+    row = dict(date="2026-01-05", market_value=35000000, cash=15000000,
+               reserved_cash=0, equity=50000000)
+    assert summarize_holdings_goal(dict(completeness=False, sessions=[row]), **goal)["status"] == "not_evaluable"
+    assert summarize_holdings_goal(dict(completeness=True, sessions=[row]), **goal)["status"] == "in_progress"
+    for invalid in (1, [None], [dict(row, market_value="nan")], [dict(row, market_value=-1)], [row, row]):
+        assert summarize_holdings_goal(dict(completeness=True, sessions=invalid), **goal)["status"] == "not_evaluable"
 
 
 def _policy(**overrides) -> AccountLedgerReplayPolicy:
