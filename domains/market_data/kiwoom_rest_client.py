@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import unquote, urlsplit
 
 import pandas as pd
+import requests
 
 
 KST = timezone(timedelta(hours=9))
@@ -189,6 +190,20 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _RequestsSession:
+    def __init__(self) -> None:
+        self._session = requests.Session()
+
+    def request(self, *, allow_redirects: bool = False, **kwargs: Any) -> requests.Response:
+        if allow_redirects:
+            raise KiwoomRestHttpError("Kiwoom REST redirects must remain disabled")
+        try:
+            return self._session.request(allow_redirects=False, **kwargs)
+        except requests.exceptions.RequestException:
+            # Requests exceptions may retain credential-bearing request details.
+            raise KiwoomRestNetworkError("Kiwoom REST network request failed") from None
+
+
 class _UrllibSession:
     def request(
         self,
@@ -265,7 +280,7 @@ class KiwoomRestTransport:
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self.config = config
-        self._session = session or _UrllibSession()
+        self._session = session if session is not None else _RequestsSession()
         self._sleeper = sleeper
         self._monotonic = monotonic
         self._now = now or (lambda: datetime.now(KST))

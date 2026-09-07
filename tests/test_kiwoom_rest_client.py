@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import os
 import tempfile
+import traceback
 import unittest
 import urllib.error
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 import pandas as pd
+import requests
 
 from domains.market_data.kiwoom_rest_client import (
     KiwoomRestAuthenticationError,
@@ -75,6 +77,38 @@ def _config() -> KiwoomRestConfig:
 
 
 class KiwoomRestTransportTest(unittest.TestCase):
+    def test_default_requests_transport_preserves_read_only_timeout_and_redirect_policy(self) -> None:
+        session = _FakeSession([
+            _FakeResponse({"token": "test-token", "expires_dt": "20991231235959"}),
+            _FakeResponse({"return_code": 0}),
+        ])
+        with patch("domains.market_data.kiwoom_rest_client.requests.Session", return_value=session):
+            transport = KiwoomRestTransport(_config(), sleeper=lambda _: None)
+            transport.request("ka10099", "/api/dostk/stkinfo", {})
+            with self.assertRaises(KiwoomRestReadOnlyViolation):
+                transport.request("kt10000", "/api/dostk/ordr", {})
+        self.assertEqual(len(session.calls), 2)
+        self.assertTrue(all(call["allow_redirects"] is False for call in session.calls))
+        self.assertTrue(all(call["timeout"] == 3.0 for call in session.calls))
+
+    def test_default_requests_network_retries_do_not_expose_request_secrets(self) -> None:
+        secret = "test-app-secret-value"
+        session = _FakeSession([
+            requests.exceptions.ConnectionError(f"request failed with secretkey={secret}")
+            for _ in range(3)
+        ])
+        with patch("domains.market_data.kiwoom_rest_client.requests.Session", return_value=session):
+            transport = KiwoomRestTransport(_config(), sleeper=lambda _: None)
+            try:
+                transport.ensure_token()
+            except KiwoomRestAuthenticationError:
+                diagnostic = traceback.format_exc()
+            else:
+                self.fail("expected sanitized network failure")
+        self.assertNotIn(secret, diagnostic)
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(transport.retry_metrics()["by_api"], {"oauth2": 2})
+
     def test_urllib_transport_preserves_302_instead_of_following_to_html(self) -> None:
         location = "http://api.kiwoom.com/start.html?secret=query-value"
         redirect_error = urllib.error.HTTPError(
