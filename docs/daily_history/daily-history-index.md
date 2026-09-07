@@ -17,7 +17,10 @@ Use this index before reading individual daily files.
   clocks stay separated. The contract merge was pushed to GitHub `main`; AWS
   source handoff/deploy was not run because both documented Lightsail SSH hosts
   timed out from the workstation, even though the Cloudflare public site stayed
-  reachable.
+  reachable. Added a read-only AWS release-handoff preflight so the next attempt
+  can check remote prerequisites before any upload, service recreation, deploy,
+  broker call, or live-order path; the preflight now reports bounded JSON and
+  confirms source handoff was not invoked when SSH times out.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release

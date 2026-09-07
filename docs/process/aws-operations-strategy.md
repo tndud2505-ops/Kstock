@@ -377,6 +377,22 @@ retaining the brakes for operator inspection.
 one optional attempt to move the expensive public feature-tape calculation off
 the AWS host:
 
+When AWS reachability is uncertain, run the wrapper in read-only preflight mode
+first:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_aws_release_handoff.py `
+  --ssh-host ubuntu@CURRENT_LIGHTSAIL_IP `
+  --ssh-key $env:USERPROFILE\.ssh\LightsailDefaultKey-ap-northeast-2.pem `
+  --target-ref refs/heads/main `
+  --mode stage-only `
+  --preflight-only
+```
+
+This validates local inputs and remote prerequisites only. It does not build,
+upload, invoke source handoff, recreate services, deploy Pages, or touch broker
+state.
+
 1. AWS seals the current active-universe file, exact source shadow,
    `latest_scan.json`, and every active symbol's daily cache into a deterministic
    input package with a content-addressed receipt.
