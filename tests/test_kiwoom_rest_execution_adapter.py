@@ -572,6 +572,21 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertEqual(session.calls[1]["url"], "https://api.kiwoom.com/api/dostk/stkinfo")
         self.assertEqual(session.calls[1]["json"], {"stk_cd": "005930"})
 
+    def test_current_price_reuses_execution_token_when_daily_delegate_is_present(self) -> None:
+        class _DailyClient:
+            def get_current_price(self, _code: str) -> float:
+                raise AssertionError("live quotes must not issue a second market-data token")
+
+        adapter, session = _adapter(
+            [_token_response(), _FakeResponse({"return_code": 0, "cur_prc": "72,100"})],
+            live_orders_enabled=True,
+            market_data_client=_DailyClient(),
+        )
+
+        self.assertEqual(adapter.get_current_price("005930"), 72_100.0)
+        self.assertEqual(sum(call["url"].endswith("/oauth2/token") for call in session.calls), 1)
+        self.assertEqual(session.calls[1]["headers"]["api-id"], "ka10001")
+
     def test_daily_read_is_explicitly_delegated(self) -> None:
         class _DailyClient:
             def __init__(self) -> None:
