@@ -11,7 +11,10 @@ Use this index before reading individual daily files.
   performance chart/table for unclassified industry buckets. This preserves the
   public read-only calculation boundary and changes no broker, order, strategy,
   or service behavior; the UI-only bundle was merged to `main`, pushed, and
-  deployed to Cloudflare Pages using existing static Friday data.
+  deployed to Cloudflare Pages using existing static Friday data. Also added an
+  AWS boot automation contract proving the systemd boot owner starts the full
+  public/private Compose stack, while public deployment and private trading
+  clocks stay separated.
 
 - [2026-09-05](2026-09-05.md): Completed bounded account-evidence,
   order-journal, Linux lock, Docker rehearsal, and public partial-release

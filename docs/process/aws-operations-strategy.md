@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-09-04
+Last updated: 2026-09-07
 
 ## Purpose
 
@@ -26,6 +26,29 @@ settings because `KIWOM_LINUX_PIPELINE_RECOVER_ON_START=0`; a container
 recreation waits for the next 06:20/16:20 schedule instead of launching an
 expensive public replay at startup. Set the recovery flag to `1` only for an
 intentional immediate retry after the underlying failure has been fixed.
+
+## AWS Boot Automation Contract
+
+The AWS boot owner is `deployment/kstock-public-pipeline.service`. Despite the
+legacy service name, its `ExecStart` runs the full checked-out Compose stack with
+`docker compose up -d --no-build --wait` under `tmp/aws_runtime_recreation.lock`.
+That stack must include `public-api`, `trading-api`, `morning-pipeline`,
+`public-research-scheduler`, and `trading-scheduler`.
+
+`morning-pipeline` owns the public data and Cloudflare Pages release cadence. In
+the production Compose path it must not pass `--skip-deploy`, and it must keep
+`KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED=0` so public deployment never
+duplicates private trading events.
+
+`trading-scheduler` owns the private engine clocks. It may start or recover the
+short-term and long-term lanes only through their existing readiness, pause,
+commit, account, reconciliation, idempotency, and explicit live-confirmation
+gates. Repository defaults and public deploys must not silently turn live order
+authority on.
+
+Local workstation URLs such as `http://127.0.0.1:8000/autotrade` are operator
+verification aids only. They are not AWS boot, deployment, or live-readiness
+receipts.
 
 The ordinary `morning` event may start or retry only before the existing 08:40
 autotrade start clock. Once private trading owns the day, an aged scan does not
