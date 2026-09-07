@@ -13332,10 +13332,19 @@ class WebShellService:
             timeout_sec=20.0,
         )
         readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview, order_side=side)
+        blockers = list(readiness["live_blockers"])
+        live_ready = bool(readiness["live_ready"])
+        if str(side or "").strip().lower() == "buy":
+            buys_paused, pause_reason = self._new_buys_paused_context(
+                self.state_store.load()
+            )
+            if buys_paused:
+                blockers.append(pause_reason or "new_buys_paused")
+                live_ready = False
         return {
             "account_no": str(overview.get("resolved_account_no") or "").strip(),
-            "live_ready": readiness["live_ready"],
-            "reason": "; ".join(readiness["live_blockers"]) if readiness["live_blockers"] else "",
+            "live_ready": live_ready and not blockers,
+            "reason": "; ".join(blockers),
         }
 
     def set_autotrade_mode(self, *, mode: str) -> dict[str, Any]:

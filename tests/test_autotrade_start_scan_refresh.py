@@ -2287,6 +2287,40 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         )
         self.assertEqual(summary["market_regime"]["context_weakening_score"], 0.0)
 
+    def test_broker_account_context_rechecks_persisted_buy_pause_at_submit_boundary(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "RUNNING",
+                "mode": "real",
+                "new_buys_paused": True,
+                "new_buys_paused_reason": "public_trading_data_not_ready",
+            }
+        )
+        service.get_account_auth_status = lambda: {"resolved_account_no": "masked"}
+        service._ensure_primary_ready_payload = lambda payload, timeout_sec: payload
+        service._build_autotrade_readiness = lambda **_kwargs: {
+            "live_ready": True,
+            "live_blockers": [],
+        }
+
+        buy_context = web_shell_service.WebShellService._get_broker_account_context(
+            service,
+            side="buy",
+        )
+        sell_context = web_shell_service.WebShellService._get_broker_account_context(
+            service,
+            side="sell",
+        )
+
+        self.assertFalse(buy_context["live_ready"])
+        self.assertEqual(
+            buy_context["reason"],
+            "public_trading_data_not_ready",
+        )
+        self.assertTrue(sell_context["live_ready"])
+        self.assertEqual(sell_context["reason"], "")
+
     def test_run_once_0841_disk_profile_mismatch_monitors_before_apply_without_buying(
         self,
     ) -> None:

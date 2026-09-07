@@ -97,6 +97,7 @@ FIXED_IP_CHECK_MAX_RETRIES = 4
 FIXED_IP_CHECK_TIMEOUT_SECONDS = 5
 FIXED_IP_CHECK_INITIAL_BACKOFF_SECONDS = 0.25
 PARTITIONED_TAPE_FALLBACK_MAX_AGE_DAYS = 7
+PARTITIONED_TAPE_FALLBACK_EVENTS = frozenset({"startup", "morning", "post_close"})
 
 
 @contextmanager
@@ -965,6 +966,31 @@ def _reuse_last_good_partitioned_tape(
     }
 
 
+def _partial_tape_fallback_allowed(
+    *,
+    event: str,
+    stage_name: str,
+    return_code: int,
+    attempt: Mapping[str, object] | None,
+    expected_scan_count: int,
+) -> bool:
+    if not isinstance(attempt, Mapping) or expected_scan_count <= 0:
+        return False
+    maximum_partial_lag = max(20, int(expected_scan_count * 0.01))
+    mismatched_count = int(attempt.get("mismatched_count") or 0)
+    modal_count = int(attempt.get("modal_count") or 0)
+    return bool(
+        event in PARTITIONED_TAPE_FALLBACK_EVENTS
+        and stage_name == "public_partitioned_feature_tape"
+        and return_code == PARTITIONED_TAPE_CALENDAR_MISMATCH_EXIT_CODE
+        and attempt.get("error_code") == "daily_cache_calendar_mismatch"
+        and attempt.get("public_simulation_only") is True
+        and attempt.get("orders_authorized") is False
+        and 0 < mismatched_count <= maximum_partial_lag
+        and modal_count + mismatched_count == expected_scan_count
+    )
+
+
 def _terminate_stage_process_tree(
     process: subprocess.Popen[str],
     *,
@@ -1566,19 +1592,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 attempt = json.loads(attempt_path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError, json.JSONDecodeError):
                 attempt = None
-            maximum_partial_lag = max(20, int(expected_scan_count * 0.01))
-            if not (
-                args.event == "post_close"
-                and name == "public_partitioned_feature_tape"
-                and exc.returncode == PARTITIONED_TAPE_CALENDAR_MISMATCH_EXIT_CODE
-                and isinstance(attempt, dict)
-                and attempt.get("error_code") == "daily_cache_calendar_mismatch"
-                and attempt.get("public_simulation_only") is True
-                and attempt.get("orders_authorized") is False
-                and 0 < int(attempt.get("mismatched_count") or 0) <= maximum_partial_lag
-                and int(attempt.get("modal_count") or 0)
-                + int(attempt.get("mismatched_count") or 0)
-                == expected_scan_count
+            if not _partial_tape_fallback_allowed(
+                event=pipeline_event,
+                stage_name=name,
+                return_code=exc.returncode,
+                attempt=attempt,
+                expected_scan_count=expected_scan_count,
             ):
                 raise
             fallback = _reuse_last_good_partitioned_tape(
