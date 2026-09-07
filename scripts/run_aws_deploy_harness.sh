@@ -1309,10 +1309,18 @@ if state.get("is_engine_active") is not True:
     raise SystemExit("scheduler heartbeat fallback requires an active engine")
 if state.get("cycle_stalled") is True:
     raise SystemExit("scheduler heartbeat fallback rejects a stalled engine")
-if state.get("new_buys_paused") is not False:
+api_buy_pause = state.get("new_buys_paused")
+scheduler_owned_data_pause = bool(
+    api_buy_pause is True
+    and str(state.get("new_buys_paused_updated_by") or "") == "linux_autotrade_scheduler"
+    and str(state.get("new_buys_paused_reason") or "") == "public_trading_data_not_ready"
+)
+if api_buy_pause is not False and not scheduler_owned_data_pause:
     raise SystemExit("scheduler heartbeat fallback requires the API BUY pause released")
 if gateway.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("scheduler heartbeat fallback requires the durable BUY brake released")
+if scheduler_owned_data_pause:
+    print("scheduler_active_observation=scheduler_owned_data_pause")
 PY
   fi
   echo "$observation"
