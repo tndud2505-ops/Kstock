@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -532,6 +533,58 @@ exit 137
         )
         self.assertIn("docker compose ps --format json trading-scheduler", content)
         self.assertIn("docker compose ps --format json public-research-scheduler", content)
+
+    def test_aws_boot_unit_starts_the_public_and_private_automation_stack(self) -> None:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        unit = (ROOT / "deployment" / "kstock-public-pipeline.service").read_text(
+            encoding="utf-8"
+        )
+        installer = (
+            ROOT / "deployment" / "install_kstock_service.sh"
+        ).read_text(encoding="utf-8")
+
+        def service_block(name: str) -> str:
+            match = re.search(
+                rf"(?ms)^  {re.escape(name)}:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
+                compose,
+            )
+            self.assertIsNotNone(match, f"compose service is missing: {name}")
+            return match.group("body")
+
+        expected_services = (
+            "public-api",
+            "trading-api",
+            "morning-pipeline",
+            "public-research-scheduler",
+            "trading-scheduler",
+        )
+        for service in expected_services:
+            self.assertIn("restart: unless-stopped", service_block(service))
+
+        self.assertIn(
+            "exec /usr/bin/docker compose up -d --no-build --wait",
+            unit,
+        )
+        self.assertIn(
+            "exec $DOCKER_BIN compose up -d --no-build --wait",
+            installer,
+        )
+        self.assertIn("sudo systemctl enable --now kstock-public-pipeline", installer)
+
+        public_scheduler = service_block("morning-pipeline")
+        self.assertIn("public-api:\n        condition: service_healthy", public_scheduler)
+        self.assertIn("scripts.run_linux_autotrade_scheduler", public_scheduler)
+        self.assertIn('KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED: "0"', public_scheduler)
+        self.assertIn('KIWOM_LINUX_PIPELINE_RUN_ON_START: "0"', public_scheduler)
+        self.assertIn('KIWOM_LINUX_AUTOTRADE_RUN_ON_START: "0"', public_scheduler)
+        self.assertIn('KIWOM_LINUX_PIPELINE_RECOVER_ON_START: "0"', public_scheduler)
+        self.assertNotIn("--skip-deploy", public_scheduler)
+
+        private_scheduler = service_block("trading-scheduler")
+        self.assertIn("trading-api:\n        condition: service_healthy", private_scheduler)
+        self.assertIn("scripts.run_linux_trading_scheduler", private_scheduler)
+        self.assertIn("linux_trading_orchestrator.last.json", private_scheduler)
+        self.assertNotIn("scripts.run_linux_autotrade_scheduler", private_scheduler)
 
     def test_full_and_quick_modes_have_distinct_scopes(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
