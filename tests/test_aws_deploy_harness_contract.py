@@ -1129,6 +1129,13 @@ exit 137
             content,
         )
         self.assertIn(
+            'scheduler_active_observation=scheduler_owned_data_pause',
+            content,
+        )
+        self.assertIn('new_buys_paused_updated_by', content)
+        self.assertIn('"linux_autotrade_scheduler"', content)
+        self.assertIn('"public_trading_data_not_ready"', content)
+        self.assertIn(
             "set_current_new_buys_pause true aws_activate_staged_observation_failed",
             content,
         )
