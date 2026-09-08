@@ -62,11 +62,20 @@ def _price(row: dict[str, Any], *keys: str) -> float:
 
 def _strategy_scope(row: dict[str, Any]) -> str:
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
-    return str(
-        row.get("strategy_scope")
-        or metadata.get("strategy_scope")
-        or ""
-    ).strip().lower()
+    for value in (row.get("strategy_scope"), metadata.get("strategy_scope")):
+        explicit = str(value or "").strip().lower()
+        if explicit:
+            return explicit
+    # Historical ExecutionService BUY rows predate the persisted scope field.
+    # Their exact engine-owned reason identifies the short-term lane. Count
+    # fills/reservations at read time; never rewrite broker receipts or guess
+    # the lane of unrelated/manual orders.
+    if (
+        str(row.get("action") or row.get("side") or "").strip().upper() == "BUY"
+        and str(row.get("reason") or "").strip().lower() == "rule_engine_buy"
+    ):
+        return "shortterm"
+    return ""
 
 
 def _recent_business_session_dates(

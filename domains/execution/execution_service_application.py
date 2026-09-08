@@ -721,6 +721,7 @@ class ExecutionService:
             payload["metadata"] = identity_metadata
         if strategy_context:
             for key in (
+                "strategy_scope",
                 "group_key",
                 "stop_loss",
                 "target_1",
@@ -1484,6 +1485,7 @@ class ExecutionService:
             **broker_submit_kwargs,
         )
         strategy_context = {
+            "strategy_scope": "shortterm",
             "group_key": getattr(candidate, "group_key", ""),
             "stop_loss": getattr(candidate, "stop_loss", None),
             "target_1": getattr(candidate, "target_1", None),
