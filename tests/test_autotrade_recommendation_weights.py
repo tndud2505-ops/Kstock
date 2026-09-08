@@ -1251,7 +1251,7 @@ def test_runtime_profile_trade_values_are_bounded_before_all_consumers() -> None
     assert context["shortterm_profile"]["minimum_total_score"] == 50.0
     assert context["shortterm_profile"]["minimum_risk_reward"] == 1.3
     assert context["shortterm_profile"]["wait_now_tolerance_pct"] == 1.0
-    assert context["shortterm_profile"]["maximum_positions"] == 12
+    assert context["shortterm_profile"]["maximum_positions"] == 24
     assert context["shortterm_profile"]["maximum_new_buys_per_day"] == 8
     assert context["shortterm_profile"]["maximum_new_buys_per_cycle"] == 4
 
