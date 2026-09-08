@@ -1,8 +1,11 @@
 import asyncio
 import unittest
+import threading
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+
+from domains.execution.kiwoom_rest_execution_factory import KiwoomRestLiveGeneralClient
 
 
 _MODULE_PATH = Path(__file__).resolve().parents[1] / "platform" / "api" / "web_shell_service.py"
@@ -101,6 +104,61 @@ class RestWebShellAccountContractTests(unittest.TestCase):
         service._runtime_account_password = None
         service._runtime_credentials_updated_at = None
         return service
+
+    def test_complete_account_bundle_recovers_readiness_after_transient_failure(self) -> None:
+        class BatchClient(_RestClient):
+            _record_readiness = KiwoomRestLiveGeneralClient._record_readiness
+            _begin_readiness_cycle = KiwoomRestLiveGeneralClient._begin_readiness_cycle
+            _record_read_failure = KiwoomRestLiveGeneralClient._record_read_failure
+
+            def __init__(self, fail_holdings=False):
+                super().__init__()
+                self._general_lock = threading.Lock()
+                self._readiness_parts = set()
+                self._financial_snapshot_ready = False
+                self._last_preflight_error = 'The read operation timed out'
+                self.account_reads = 0
+                self.fail_holdings = fail_holdings
+
+            def get_account_numbers(self):
+                self.account_reads += 1
+                self._begin_readiness_cycle()
+                self._record_readiness('accounts')
+                return super().get_account_numbers()
+
+            def get_account_overview(self, **_kwargs):
+                self._record_readiness('overview')
+                return {'deposit': 2_000_000, 'orderable_cash': 2_000_000}
+
+            def get_account_holdings(self, **_kwargs):
+                if self.fail_holdings:
+                    error = RuntimeError('holdings failed')
+                    self._record_read_failure(error)
+                    raise error
+                self._record_readiness('holdings')
+                return []
+
+            def get_open_orders(self, **_kwargs):
+                self._record_readiness('open_orders')
+                return []
+
+            def get_recent_order_history(self, **_kwargs):
+                self._record_readiness('history')
+                return []
+
+        for fail_holdings in (False, True):
+            with self.subTest(fail_holdings=fail_holdings):
+                client = BatchClient(fail_holdings)
+                service = self._service(client)
+                result = service._load_live_account_bundle_from_primary_session(
+                    account_hint='1234567890', password='', credential_source='runtime',
+                    include_snapshot=True, include_holdings=True, include_open_orders=True,
+                    include_order_history=True, order_date='20260908',
+                )
+                self.assertEqual(client.account_reads, 1)
+                self.assertEqual(client._financial_snapshot_ready, not fail_holdings)
+                self.assertEqual(bool(result['errors']), fail_holdings)
+                self.assertEqual(client._last_preflight_error, 'holdings failed' if fail_holdings else '')
 
     def test_rest_provider_never_requires_password_window(self) -> None:
         service = self._service()

@@ -8788,7 +8788,10 @@ class WebShellService:
             server_gubun = self.client.get_server_gubun() if connected and hasattr(self.client, "get_server_gubun") else ""
         except Exception:
             server_gubun = ""
-        account_service = AccountService(self.client, account_no=account_hint, password=password)
+        account_service = AccountService(
+            self.client, account_no=account_hint, password=password,
+            account_numbers=accounts,
+        )
         resolved_account_no = account_service.resolve_account_no() if connected else None
 
         snapshot_dict: dict[str, Any] | None = None

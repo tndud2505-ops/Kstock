@@ -1,11 +1,14 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-07
+Last updated: 2026-09-08
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-09-08](2026-09-08.md): Preserved public daily history, resumed the sealed
+  public release, and repaired short-term BUY attribution/account recovery without
+  changing approved limits or activating the pending daily model.
 - [2026-09-07](2026-09-07.md): Added visible public stock-detail help for
   score, chart, market, and short-sale/lending labels, and hid the industry
   performance chart/table for unclassified industry buckets. This preserves the

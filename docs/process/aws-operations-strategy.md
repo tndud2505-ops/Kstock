@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-09-07
+Last updated: 2026-09-08
 
 ## Purpose
 
@@ -350,6 +350,23 @@ not prevent Kiwoom from revoking or expiring an App Key; an operator-provided
 replacement is still required in that case.
 
 ## Atomic Source Handoff
+
+An unhealthy trading-scheduler may enter the existing source handoff only after
+its current heartbeat is verified, the API BUY pause is observed before and
+after a fresh account preparation, all account/holdings/order-history queries
+complete for the same resolved account, and broker/local pending counts are
+zero. This is deployment admission, not an engine-start or order-authority
+exception. It is state-based during and outside the market session. The normal
+transaction still owns durable BUY fences, engine quiescence, exact pre/post
+reconciliation, rollback images and final activation. A stale gateway error may
+remain visible until the corrected runtime starts; never clear it by editing a
+status file or weaken the ordinary live healthcheck.
+
+A primary-session account bundle resolves account identity once and reuses that
+fresh result only inside the bundle. Re-resolving between its holdings,
+open-order and history queries used to reset REST readiness after each read,
+making a recovered timeout appear permanent. Failed or incomplete queries still
+invalidate readiness; the complete next bundle must succeed before recovery.
 
 Never run a manual `git checkout` on the active AWS checkout while containers
 still execute another commit. A new Git bundle is activated only through:

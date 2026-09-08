@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import io
 import json
 import re
 import sqlite3
@@ -64,7 +65,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_source_handoff_bootstrap_keeps_afterhours_proof_fail_closed(self) -> None:
+    def test_source_handoff_bootstrap_keeps_paused_recovery_fail_closed(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
@@ -73,15 +74,74 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         end = content.index("\ndegraded_staged_trading_scheduler_is_safe() {", start)
         function_text = content[start:end]
-        self.assertIn('time(8, 20) <= now.time().replace(tzinfo=None) <= time(15, 45)', function_text)
+        self.assertNotIn('time(8, 20)', function_text)
         self.assertIn('fetch("/api/strategy/health")', function_text)
         self.assertIn('fetch("/api/gateway/status")', function_text)
         self.assertIn('fetch("/api/autotrade/control-state")', function_text)
-        self.assertIn('type(live_open) is int', function_text)
-        self.assertIn('type(pending) is int', function_text)
-        self.assertIn('type(working) is int', function_text)
-        self.assertIn('strategy.get("is_engine_active") is False', function_text)
-        self.assertIn('control.get("is_engine_active") is False', function_text)
+        self.assertIn('strategy.get("new_buys_paused") is True', function_text)
+        self.assertIn('control.get("new_buys_paused") is True', function_text)
+        self.assertIn('prepared.get("account_queries_complete") is True', function_text)
+        self.assertIn('prepared.get("open_orders") == []', function_text)
+
+    def test_source_and_deploy_recovery_execute_against_current_broker_evidence(self) -> None:
+        fixtures = (
+            ('scripts/run_aws_source_handoff.sh', 'authenticated_trading_scheduler_health_is_safe() {'),
+            ('scripts/run_aws_deploy_harness.sh', 'authenticated_source_handoff_trading_scheduler_is_safe() {'),
+        )
+        for relative, function in fixtures:
+            content = (ROOT / relative).read_text(encoding='utf-8')
+            body = content.split(function, 1)[1].split("<<'PY'\n", 1)[1].split('\nPY', 1)[0]
+            for problem in (None, 'unpaused', 'pending', 'prepare_failed', 'wrong_account',
+                            'missing_holdings', 'broker_pending', 'reconciliation', 'stale',
+                            'pause_released_during_prepare'):
+                with self.subTest(script=relative, problem=problem):
+                    observed = datetime.now(timezone.utc)
+                    heartbeat = observed - timedelta(minutes=10 if problem == 'stale' else 0)
+                    scheduler = {'status': 'running', 'ok': True, 'heartbeat_at': heartbeat.isoformat()}
+                    prepared = {
+                        'prepare_completed': True, 'account_queries_complete': True,
+                        'connected': True, 'financial_snapshot_ready': True,
+                        'auth_status': 'ready', 'server_mode': 'real',
+                        'resolved_account_no': '12345678', 'holdings': [],
+                        'open_orders': [], 'order_history': [],
+                    }
+                    if problem == 'prepare_failed':
+                        prepared['prepare_completed'] = False
+                    if problem == 'wrong_account':
+                        prepared['resolved_account_no'] = '87654321'
+                    if problem == 'missing_holdings':
+                        prepared.pop('holdings')
+                    if problem == 'broker_pending':
+                        prepared['open_orders'] = [{'order_no': 'pending'}]
+                    if problem == 'reconciliation':
+                        prepared['reconciliation_required'] = True
+                    calls = []
+
+                    def fake_urlopen(request, **_kwargs):
+                        route = request.full_url.rsplit('/api/', 1)[1]
+                        calls.append((request.get_method(), route))
+                        prepared_already = ('POST', 'account/prepare') in calls
+                        paused = problem != 'unpaused' and not (
+                            problem == 'pause_released_during_prepare' and prepared_already)
+                        if route == 'account/prepare':
+                            payload = prepared
+                        elif route == 'gateway/status':
+                            payload = {'connected': True, 'resolved_account_no': '12345678',
+                                       'last_gateway_error': 'old timeout'}
+                        else:
+                            payload = {'new_buys_paused': paused, 'pending_orders_count':
+                                       1 if problem == 'pending' else 0, 'working_live_orders_count': 0}
+                        return io.BytesIO(json.dumps({'ok': True, 'data': payload}).encode())
+
+                    with patch('pathlib.Path.read_text', return_value=json.dumps(scheduler)), \
+                         patch('urllib.request.urlopen', side_effect=fake_urlopen):
+                        with self.assertRaises(SystemExit) as stopped:
+                            exec(compile(body, relative, 'exec'), {})
+                    self.assertEqual(stopped.exception.code, 0 if problem is None else 1)
+                    self.assertTrue(all(method == 'GET' or route == 'account/prepare'
+                                        for method, route in calls))
+                    if problem in {'unpaused', 'pending', 'stale'}:
+                        self.assertNotIn(('POST', 'account/prepare'), calls)
 
     def test_sealed_build_context_excludes_runtime_state(self) -> None:
         harness = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
