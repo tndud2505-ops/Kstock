@@ -13,6 +13,13 @@ def test_holdings_goal_uses_session_40_after_sells_not_turnover_or_pending() -> 
     from scripts.run_trading_parameter_harness import run_holdings_goal_scenarios
 
     report = run_holdings_goal_scenarios()
+    from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
+
+    configured_capacity = load_premarket_parameter_config()["shortterm"]["trade"]["defaults"]["maximum_positions"]
+    assert report["scope"] == "shortterm_only_capacity_stress"
+    assert report["position_capacity"] == configured_capacity
+    strong = report["scenarios"]["strong_cash_start"]
+    assert 12 < max(row["position_count"] for row in strong["sessions"]) <= configured_capacity
     assert report["orders_authorized"] is False
     assert report["promotion_eligible"] is False
     for scenario in report["scenarios"].values():

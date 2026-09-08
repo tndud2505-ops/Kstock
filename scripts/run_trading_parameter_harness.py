@@ -1809,7 +1809,7 @@ def run_harness(
 
 
 def run_holdings_goal_scenarios() -> dict[str, Any]:
-    """Synthetic capacity checks on the existing ledger, not a profit backtest."""
+    """Short-lane synthetic stress checks, not combined holdings or profit proof."""
     from domains.risk.premarket_parameter_policy import interpolate_allocation_parameters, shortterm_buy_count_limits
     from domains.strategy_parameters.account_ledger_replay import (
         AccountLedgerReplayPolicy, replay_account_ledger, summarize_holdings_goal,
@@ -1818,6 +1818,8 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
     config = load_premarket_parameter_config()
     goal = config["evaluation"]["holdings_goal"]
     capital = goal["planning_capital_krw"]
+    shortterm_defaults = config["shortterm"]["trade"]["defaults"]
+    position_capacity = int(shortterm_defaults["maximum_positions"])
     strong_allocation = interpolate_allocation_parameters(100, config=config)
     dates = []
     cursor = date(2026, 1, 5)
@@ -1825,7 +1827,7 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
         if cursor.weekday() < 5:
             dates.append(cursor.isoformat())
         cursor += timedelta(days=1)
-    codes = [f"SYN{index:03}" for index in range(12)]
+    codes = [f"SYN{index:03}" for index in range(position_capacity)]
     reports = {}
     for scenario in ("strong_cash_start", "weak_market", "data_outage", "protective_sell", "pending_cash"):
         sessions, overrides = [], {}
@@ -1835,7 +1837,9 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             daily, _ = shortterm_buy_count_limits(
                 market_strength=strength, neutral_market_strength=50,
                 strong_market_strength=80, maximum_multiplier=2,
-                maximum_positions=12, base_daily_limit=1, base_cycle_limit=3,
+                maximum_positions=position_capacity,
+                base_daily_limit=shortterm_defaults["maximum_new_buys_per_day"],
+                base_cycle_limit=shortterm_defaults["maximum_new_buys_per_cycle"],
                 daily_buy_limits=config["daily_overlay"]["daily_buy_limits"],
             )
             # Conservative first-session stabilization; subsequent strong days use five.
@@ -1880,7 +1884,7 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             # Cash stress deliberately uses planning caps with less actual cash.
             session_allocation_overrides=None if scenario == "pending_cash" else overrides,
             policy=AccountLedgerReplayPolicy(
-                max_positions=12,
+                max_positions=position_capacity,
                 planning_capital_krw=capital,
                 minimum_position_notional_krw=300000,
                 daily_committed_buy_cap=capital * strong_allocation["daily_hard_buy_ratio"],
@@ -1900,6 +1904,8 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
     return {
         "status": "research_only", "config_fingerprint": canonical_fingerprint(config),
         "goal": goal, "scenarios": reports,
+        "scope": "shortterm_only_capacity_stress",
+        "position_capacity": position_capacity,
         "orders_authorized": False, "promotion_eligible": False,
         "limitations": [
             "synthetic_weekdays_and_flat_prices_not_historical_market_evidence",
@@ -1907,7 +1913,7 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             "count_stabilization_is_simplified_not_a_full_runtime_replay",
             "topups_only_repair_under_minimum_positions_not_general_scaling",
             "not_a_full_intraday_broker_risk_or_shortterm_longterm_parity_proof",
-            "one_million_per_order_and_twelve_positions_limit_funded_cost_without_general_adds",
+            "shortterm_configured_capacity_and_one_million_orders_do_not_model_combined_longterm_exposure",
         ],
     }
 
