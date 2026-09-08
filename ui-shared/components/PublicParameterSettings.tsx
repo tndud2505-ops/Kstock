@@ -454,7 +454,7 @@ export function PublicParameterSettings({
             </ParameterGroup>
 
             <ParameterGroup title="선행·후행 산식" description="일봉 기반 1~5거래일 시차 분석">
-              <p className="public-parameter-note">과거 선행 관계와 현재 반응을 합산한 0~100점입니다. 내부 산식은 고정이며, 후보 종합점수의 선행·후행 비중을 조절할 수 있습니다.</p>
+              <p className="public-parameter-note">유효한 선행·후행 점수 중 높은 하나를 0~100점으로 반영합니다. 내부 산식은 고정이며, 후보 종합점수의 선행·후행 비중을 조절할 수 있습니다.</p>
             </ParameterGroup>
 
             <ParameterGroup title="공매도·대차 점수" description="위험점수와 연구용 추천 감점 기준">

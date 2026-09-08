@@ -82,6 +82,7 @@ COLLECTION_RESUME_FAILURE_STAGES = frozenset(
         "public_web_build",
         "public_bundle_quality",
         "public_release_receipt_dist_verify",
+        "public_dist_quarantine",
         "public_smoke",
         "public_deploy",
     }
@@ -1139,6 +1140,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     public_data_root = project_root / "public-web" / "public" / "data"
     active_reference_path = resolve_tradable_core_reference_path(project_root=project_root)
     release_receipt_path = project_root / "cache" / "public_static_release_receipt.json"
+    quality_report_path = project_root / "tmp" / "public_pages_quality_report.json"
     collection_stage_names = [
         "rest_daily_core",
         "rest_scan_core",
@@ -1167,6 +1169,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "120",
             "--expected-longterm-count",
             str(count),
+            "--report-path",
+            str(quality_report_path),
         ]
 
     def anomaly_command(universe_path: Path, count: int) -> list[str]:
@@ -1446,6 +1450,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         ) + [
             "public_web_build",
             "public_release_receipt_dist_verify",
+            "public_dist_quarantine",
         ]
         if not skip_deploy:
             status["planned_stages"].extend(
@@ -1808,6 +1813,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     frontend_root = project_root / "public-web"
     build_environment = _without_secrets(environment)
     build_environment["VITE_API_BASE"] = ""
+    build_environment["KSTOCK_QUALITY_REPORT"] = str(quality_report_path)
     status["current_stage"] = "public_web_build"
     status["current_stage_started_at"] = datetime.now(KST).isoformat()
     _write_status(status_path, status)
@@ -1849,8 +1855,27 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     status.pop("current_stage", None)
     status.pop("current_stage_started_at", None)
+    # Match the existing Windows release path: first verify the untouched
+    # source copy, then remove only the validator's rejected stock artifacts.
+    dist_root = frontend_root / "dist"
+    status["current_stage"] = "public_dist_quarantine"
+    status["current_stage_started_at"] = datetime.now(KST).isoformat()
+    _write_status(status_path, status)
+    _run_stage(
+        "public_dist_quarantine",
+        [python, script("quarantine_public_pages_dist.py"),
+         "--dist-root", str(dist_root), "--quality-report", str(quality_report_path)],
+        cwd=project_root,
+        environment=build_environment,
+        status=status,
+        status_path=status_path,
+        timeout_seconds=stage_timeout_seconds,
+        log_path=log_path,
+    )
+    status.pop("current_stage", None)
+    status.pop("current_stage_started_at", None)
+    _write_status(status_path, status)
     if not skip_deploy:
-        dist_root = frontend_root / "dist"
         dist_release_receipt_path = dist_root / ".kstock-release-receipt.json"
         smoke_receipt_path = project_root / "tmp" / "kstock_sealed_dist_smoke_receipt.json"
         status["current_stage"] = "public_dist_seal"
@@ -1868,6 +1893,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 str(dist_root / "data"),
                 "--source-data-root",
                 str(public_data_root),
+                "--quality-report",
+                str(quality_report_path),
                 "--receipt",
                 str(dist_release_receipt_path),
                 "--git-commit",

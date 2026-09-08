@@ -84,9 +84,20 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
     accepted_count = len(filtered_exports)
     manifest["stock_exports"] = filtered_exports
     manifest["partial_release"] = partial
+    manifest["total_stock_count"] = accepted_count
     manifest["successful_detail_count"] = accepted_count
     manifest["chart_count"] = accepted_count
     manifest["warning_count"] = int(manifest.get("warning_count") or 0) + len(rejected_codes)
+    contract = manifest.get("deployment_contract")
+    if isinstance(contract, dict):
+        contract.update({
+            "accepted_stock_count": accepted_count,
+            "rejected_stock_count": len(rejected_codes),
+            "total_stock_count": accepted_count,
+            "successful_detail_count": accepted_count,
+            "chart_count": accepted_count,
+            "warning_count": manifest["warning_count"],
+        })
     manifest_warnings = manifest.get("warnings")
     if not isinstance(manifest_warnings, list):
         manifest_warnings = []

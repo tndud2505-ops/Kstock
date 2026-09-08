@@ -1125,7 +1125,7 @@ export function ScannerPage() {
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
     : hasModelDataIssue
-      ? "선행·후행 일봉 분석 자료를 준비 중입니다. 구형 RS 결과는 대신 표시하지 않습니다."
+      ? "선행·후행 일봉 분석으로 다시 계산한 자료가 필요합니다. 구형 RS 결과는 대신 표시하지 않습니다."
     : hasDataConnectionIssue
       ? "잠시 후 다시 확인해주세요."
       : "검색어나 필터를 바꿔 다시 확인해보세요.";
@@ -1763,7 +1763,7 @@ export function ScannerPage() {
               ),
             },
           ]}
-          emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : hasModelDataIssue ? "분석 자료 준비 중" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
+          emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : hasModelDataIssue ? "새 분석 자료 필요" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
           emptyDescription={resolvedScannerEmptyDescription}
         />
         {totalPages > 1 ? (

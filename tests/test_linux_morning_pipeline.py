@@ -930,6 +930,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "public_release_receipt_write",
                     "public_web_build",
                     "public_release_receipt_dist_verify",
+                    "public_dist_quarantine",
                 ],
             )
             self.assertNotIn("public_deploy", payload["planned_stages"])
@@ -1031,6 +1032,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "public_source_quality",
                     "public_web_build",
                     "public_release_receipt_dist_verify",
+                    "public_dist_quarantine",
                 ],
             )
 
@@ -1095,9 +1097,15 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "public_source_quality",
                     "public_web_build",
                     "public_release_receipt_dist_verify",
+                    "public_dist_quarantine",
                 ],
             )
             commands = [call.args[1] for call in run_stage.call_args_list]
+            calls = {call.args[0]: call for call in run_stage.call_args_list}
+            report = str(root / "tmp" / "public_pages_quality_report.json")
+            self.assertIn(report, calls["public_source_quality"].args[1])
+            self.assertEqual(calls["public_web_build"].kwargs["environment"]["KSTOCK_QUALITY_REPORT"], report)
+            self.assertIn(report, calls["public_dist_quarantine"].args[1])
             flattened = " ".join(part for command in commands for part in command)
             self.assertNotIn("refresh_public_", flattened)
             self.assertNotIn("export_public_pages_static_snapshots.py", flattened)
