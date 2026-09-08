@@ -704,7 +704,7 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "stockRecovery: 45" not in longterm
     assert "위험점수 / 추천 감점" in anomaly
     assert "수급 관찰점수" not in anomaly
-    assert "점수 산정 가능" in anomaly
+    assert "점수 산정 가능" not in anomaly
     assert 'title="공매도·대차 점수"' in common_settings
     assert 'label="최대 감점"' in common_settings
     assert 'label="오늘"' not in anomaly

@@ -395,8 +395,6 @@ def _verify_central_anomaly_route_propagation(
         raise RuntimeError(
             "central short-sale settings do not explain the research-only boundary"
         )
-    anomaly_meta_locator = page.locator(".anomaly-toolbar-meta").first
-    anomaly_meta_locator.wait_for(state="visible")
     observed_penalties = page.locator(
         ".anomaly-hub-table tbody td.is-emphasis:not(.is-unavailable)"
     )
@@ -413,15 +411,6 @@ def _verify_central_anomaly_route_propagation(
             else None
         ),
         detail="central public-parameter change event",
-    )
-    expected_meta = f"최대 {changed_value:.1f}점"
-    anomaly_meta = _wait_for(
-        lambda: (
-            text
-            if expected_meta in (text := anomaly_meta_locator.inner_text())
-            else None
-        ),
-        detail="anomaly screen event-driven setting update",
     )
     penalty_after = ""
     if penalty_before:
@@ -463,7 +452,6 @@ def _verify_central_anomaly_route_propagation(
     checks["central_anomaly_settings"] = {
         "changed_max_penalty": changed_value,
         "change_event_count": event_count,
-        "anomaly_meta": anomaly_meta,
         "penalty_before": penalty_before,
         "penalty_after": penalty_after,
         "preserved_routes": preserved_routes,

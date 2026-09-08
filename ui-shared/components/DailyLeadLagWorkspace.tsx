@@ -89,9 +89,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   return <section className="rs-workspace daily-lead-lag-workspace">
     <div className="rs-toolbar">
       <label>검색 <input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목·업종·선행주" /></label>
-      {!isLoading && !error && compatibleRows.length > 0 ? <span>{selected.length.toLocaleString()}종목 · 일봉 기준</span> : null}
     </div>
-    <p className="daily-lead-lag-intro">선행주 → 시차 → 후행주를 표시합니다. 관계 행을 열면 현재 단계와 판정 기준을 확인할 수 있습니다.</p>
     {isLoading ? <p role="status">선행·후행 분석을 불러오는 중입니다.</p> : error || !compatibleRows.length ?
       <p role="status">선행·후행 일봉 분석 자료를 준비 중입니다. 구형 RS 결과는 대신 표시하지 않습니다.</p> :
       !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> :

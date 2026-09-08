@@ -12776,12 +12776,6 @@ a:focus-visible {
   max-width: 100%;
 }
 
-.daily-lead-lag-intro {
-  max-width: 72ch;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
 .daily-lead-lag-table {
   max-height: min(70vh, 58rem);
   overflow: auto;
@@ -12995,11 +12989,6 @@ a:focus-visible {
 
   .public-parameter-reference dl div:nth-child(n + 3) {
     border-top: 1px solid var(--line);
-  }
-
-  .daily-lead-lag-intro {
-    margin-bottom: 0.55rem;
-    font-size: 0.76rem;
   }
 
   .daily-lead-lag-desktop {
@@ -14414,21 +14403,6 @@ a:focus-visible {
   outline: 2px solid rgba(165, 82, 58, 0.12);
 }
 
-.anomaly-toolbar-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.85rem;
-  justify-content: flex-end;
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.anomaly-data-availability {
-  flex-basis: 100%;
-  text-align: right;
-}
-
 .anomaly-method-note {
   margin: 0;
   color: var(--muted);
@@ -14827,14 +14801,6 @@ a.anomaly-hub-stock-link:hover strong {
 
   .anomaly-search-field {
     width: 100%;
-  }
-
-  .anomaly-toolbar-meta {
-    justify-content: flex-start;
-  }
-
-  .anomaly-data-availability {
-    text-align: left;
   }
 
   .anomaly-hub-table {

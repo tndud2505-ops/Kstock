@@ -104,6 +104,8 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertIn("<DailyLeadLagWorkspace", page)
         self.assertIn('initialSearch={params.get("q") ?? ""}', page)
         self.assertNotIn("RsLeaderboardWorkspace", page)
+        self.assertNotIn("종목 · 일봉 기준", source)
+        self.assertNotIn("daily-lead-lag-intro", source)
         self.assertNotIn("rsGapDetail", source)
         self.assertNotIn("rsSimilarityDetail", source)
 

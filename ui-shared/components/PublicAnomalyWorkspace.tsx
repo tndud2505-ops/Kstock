@@ -9,9 +9,6 @@ import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   computePublicAnomalyPenaltyMetrics,
-  normalizeAnomalyCompositeWeights,
-  normalizeAnomalyPeriodWeights,
-  normalizeAnomalyShortEvidenceWeights,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
@@ -252,23 +249,6 @@ function tradeValueMultipleLabel(value: number | null | undefined) {
     : LABEL_NOT_OBSERVED;
 }
 
-function sensitivityLabel(value: PublicAnomalySimulationSettings["riskRangeScale"]) {
-  if (value === 0.8) return "빠르게";
-  if (value === 1.2) return "완만하게";
-  return "기본";
-}
-
-function aggregateAvailabilityLabel(
-  observedCount: number,
-  totalCount: number,
-  statuses: Array<string | null | undefined>,
-) {
-  if (totalCount > 0 && observedCount === totalCount) return "제공";
-  if (observedCount > 0) return `${formatInteger(observedCount)}/${formatInteger(totalCount)} 제공`;
-  if (totalCount > 0 && statuses.every((status) => status === "not_collected")) return "미수집";
-  return LABEL_NOT_OBSERVED;
-}
-
 type AnomalyObservationItem = {
   label: string;
   value: string;
@@ -504,10 +484,6 @@ export function PublicAnomalyWorkspace({
     () => readAnomalySimulationSettings(configuredSettings, profileFingerprint),
   );
   const [hasResolvedInitialSort, setHasResolvedInitialSort] = useState(() => Boolean(readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort)));
-  const normalizedMaxPenalty = displaySettings.maxPenalty;
-  const displayPeriodWeights = normalizeAnomalyPeriodWeights(displaySettings);
-  const displayCompositeWeights = normalizeAnomalyCompositeWeights(displaySettings);
-  const displayEvidenceWeights = normalizeAnomalyShortEvidenceWeights(displaySettings);
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
     [summary, universeRows],
@@ -538,36 +514,12 @@ export function PublicAnomalyWorkspace({
       const compared = compareNullable(...values[sortKey], sortDirection);
       return compared || left.row.name.localeCompare(right.row.name, "ko");
     });
-  }, [displaySettings, mergedRows, normalizedMaxPenalty, normalizedSearch, sortDirection, sortKey]);
+  }, [displaySettings, mergedRows, normalizedSearch, sortDirection, sortKey]);
 
   const pageCount = Math.max(1, Math.ceil(rankedRows.length / ANOMALY_PAGE_SIZE));
   const visibleRows = rankedRows.slice(pageIndex * ANOMALY_PAGE_SIZE, (pageIndex + 1) * ANOMALY_PAGE_SIZE);
   const riskScoreAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).riskScore !== null).length;
   const observedShortCount = mergedRows.filter((row) => row.short_component_status === "observed").length;
-  const observedLoanCount = mergedRows.filter((row) => row.loan_component_status === "observed").length;
-  const observedValueCount = mergedRows.filter((row) => (
-    hasNumber(row.short_trade_value_ratio) || hasNumber(row.short_trade_value_40d_multiple)
-  )).length;
-  const totalAvailabilityCount = mergedRows.length;
-  const shortAvailabilityLabel = aggregateAvailabilityLabel(
-    observedShortCount,
-    totalAvailabilityCount,
-    mergedRows.map((row) => row.short_component_status),
-  );
-  const loanAvailabilityLabel = aggregateAvailabilityLabel(
-    observedLoanCount,
-    totalAvailabilityCount,
-    mergedRows.map((row) => row.loan_component_status),
-  );
-  const valueAvailabilityLabel = aggregateAvailabilityLabel(
-    observedValueCount,
-    totalAvailabilityCount,
-    mergedRows.map((row) => (
-      row.risk_policy_version === "short-value-loan-composite-risk-v3"
-        ? "missing"
-        : "not_collected"
-    )),
-  );
 
   useEffect(() => {
     const syncSharedParameterSettings = () => {
@@ -676,29 +628,6 @@ export function PublicAnomalyWorkspace({
     </div>
   );
 
-  const evidenceWeights = displayEvidenceWeights as typeof displayEvidenceWeights & {
-    trade_value_ratio?: number;
-  };
-  const toolbarMeta = (
-    <div className="anomaly-toolbar-meta" aria-live="polite">
-      <PublicInfoHint
-        label="공매도·대차 점수"
-        detail={(
-          <>
-            <p>{`거래량 기간 비중: 당일 ${Math.round(displayPeriodWeights.short_today)}% · 5일 ${Math.round(displayPeriodWeights.short_5d)}% · 20일 ${Math.round(displayPeriodWeights.short_20d)}%`}</p>
-            <p>{`공매도 근거 비중: 거래량 ${Math.round(evidenceWeights.volume_ratio_flow)}% · 거래대금 비중 ${Math.round(evidenceWeights.trade_value_ratio ?? 0)}% · 40일 대비 ${Math.round(evidenceWeights.trade_value_spike)}%`}</p>
-            <p>{`위험점수 비중: 공매도 근거 ${Math.round(displayCompositeWeights.short_flow)}% · 대차잔고 ${Math.round(displayCompositeWeights.loan_balance)}%`}</p>
-            <p>{`추천 감점 = 위험점수 × ${formatNumber(normalizedMaxPenalty, 1)} ÷ 100`}</p>
-          </>
-        )}
-      >
-        <span>{`위험점수 0~100 · 추천 감점 최대 ${formatNumber(normalizedMaxPenalty, 1)}점 · 민감도 ${sensitivityLabel(displaySettings.riskRangeScale)}`}</span>
-      </PublicInfoHint>
-      <span>{`${formatInteger(rankedRows.length)} / ${formatInteger(mergedRows.length)}종목 · ${formatInteger(riskScoreAvailableCount)}종목 점수 산정 가능`}</span>
-      <span className="anomaly-data-availability">{`자료 상태: 거래량 ${shortAvailabilityLabel} · 대차 ${loanAvailabilityLabel} · 거래대금 ${valueAvailabilityLabel} · 순보유잔고·과열 지정 미수집`}</span>
-    </div>
-  );
-
   if (isLoading && !mergedRows.length) {
     return (
       <section className="anomaly-hub">
@@ -742,7 +671,6 @@ export function PublicAnomalyWorkspace({
               />
             </label>
           )}
-          meta={toolbarMeta}
           mobileSort={publicMobileSortControls}
         />
       ) : (
@@ -793,7 +721,6 @@ export function PublicAnomalyWorkspace({
                 {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
               </button>
             </div>
-            {toolbarMeta}
           </div>
         </>
       )}
