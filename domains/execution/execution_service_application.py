@@ -1026,6 +1026,7 @@ class ExecutionService:
         strategy_deployed_capital: float | None = None,
         strategy_remaining_capital: float | None = None,
         strategy_remaining_stop_floor: float | None = None,
+        strategy_shortterm_deployed_capital: float | None = None,
     ) -> dict[str, Any]:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
@@ -1068,10 +1069,19 @@ class ExecutionService:
                 errors.append("strategy remaining capital does not match planning minus deployed capital")
             if account_equity is None or abs(float(account_equity) - planning_capital) > 1.0:
                 errors.append("strategy equity must match fixed planning capital")
+            try:
+                shortterm_deployed = float(
+                    deployed_capital if strategy_shortterm_deployed_capital is None else strategy_shortterm_deployed_capital
+                )
+            except (TypeError, ValueError):
+                shortterm_deployed = float("nan")
+            if not math.isfinite(shortterm_deployed) or not 0.0 <= shortterm_deployed <= deployed_capital:
+                errors.append("short-term deployed capital must be finite and within the account total")
             strategy_capital_policy = {
                 "policy_version": "fixed-strategy-capital-v1",
                 "strategy_planning_capital_krw": round(planning_capital, 4),
                 "strategy_deployed_capital_krw": round(deployed_capital, 4),
+                "shortterm_deployed_capital_krw": round(shortterm_deployed, 4),
                 "strategy_remaining_capital_krw": round(remaining_capital, 4),
                 "stop_new_buys_at_or_below_krw": round(stop_floor, 4),
                 "errors": errors,
@@ -1126,7 +1136,7 @@ class ExecutionService:
                 min(
                     1.0,
                     float(
-                        strategy_capital_policy["strategy_deployed_capital_krw"]
+                        strategy_capital_policy["shortterm_deployed_capital_krw"]
                     )
                     / equity_base,
                 ),

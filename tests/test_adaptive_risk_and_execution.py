@@ -1757,6 +1757,46 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertIn("strategy equity must match fixed planning capital", result["blockers"])
         self.assertEqual(broker.buy_calls, [])
 
+    def test_shortterm_target_does_not_double_count_longterm_capital(self) -> None:
+        from domains.risk.premarket_parameter_policy import build_premarket_parameter_policy, load_premarket_parameter_config
+
+        policy = build_premarket_parameter_policy(
+            account_equity_krw=50_000_000, current_invested_notional_krw=30_000_000,
+            market_strength=100, session_date="2026-09-08",
+            readiness={key: True for key in load_premarket_parameter_config()["premarket"]["required_readiness"]},
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(), order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"), broker_client=broker,
+            )
+            execution.start("real")
+            execution.apply_runtime_parameters(
+                shortterm_profile=policy["shortterm"]["effective_profile"],
+                active_allocation_parameters=policy["active_allocation_parameters"],
+            )
+            arguments = dict(
+                candidate=replace(self._fixed_capital_candidate(), entry_min=9_900, entry_max=10_100, stop_loss=9_600, target_1=10_800, target_2=11_200),
+                available_cash=20_000_000, account_equity=50_000_000, current_price=10_000,
+                current_group_count=0, actionable_candidates_count=5, top_candidate_score=70,
+                snapshot_age_minutes=1, now=datetime(2026, 9, 8, 11, 0, tzinfo=_KST),
+                capital_deployment_profile="seed_15m_fast", max_order_value=1_000_000,
+                strategy_planning_capital=50_000_000, strategy_deployed_capital=30_000_000,
+                strategy_remaining_capital=20_000_000, strategy_remaining_stop_floor=500_000,
+            )
+            legacy = execution.evaluate_and_buy(**arguments)
+            self.assertFalse(legacy["ok"], legacy)
+            invalid = execution.evaluate_and_buy(**arguments, strategy_shortterm_deployed_capital=30_000_001)
+            self.assertFalse(invalid["ok"], invalid)
+            self.assertEqual(broker.buy_calls, [])
+            funded = execution.evaluate_and_buy(**arguments, strategy_shortterm_deployed_capital=14_000_000)
+            self.assertTrue(funded["ok"], funded)
+            self.assertLessEqual(funded["order_plan"]["notional"], 1_000_000)
+            self.assertEqual(len(broker.buy_calls), 1)
+
     def test_record_order_lifts_exact_broker_identity_for_same_session_history(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

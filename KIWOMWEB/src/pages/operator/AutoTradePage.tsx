@@ -34,6 +34,7 @@ import { getAutoTradeOperatorSummary } from "../../utils/autotradeOperatorSummar
 import { getAutoTradeScanStatusMeta } from "../../utils/autotradeScanStatus";
 import { localizeSystemReason } from "../../utils/localizeSystemReason";
 import { LongTermEnginePanel } from "./LongTermEnginePanel";
+import { PortfolioFundingOverview } from "./PortfolioFundingOverview";
 
 type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
 type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "scan" | "start" | "stop" | "liveOrders" | "longtermStart" | "longtermStop" | "longtermClose" | "longtermOrders";
@@ -2947,7 +2948,6 @@ export function AutoTradePage() {
   const liveUpdateDetail = latestConsoleDataAt
     ? `화면 수신 ${formatDateTime(new Date(latestConsoleDataAt).toISOString())} · 엔진 ${formatNumber(livePollIntervalMs / 1_000, 1)}초 · 상세 ${formatNumber(summaryPollIntervalMs / 1_000, 0)}초`
     : "첫 상태 수신 대기";
-  const strategyCapitalPolicy = currentState.strategy_capital_policy ?? null;
   const operationalOrders = currentState.operational_order_summary ?? null;
   const executionLimits = currentState.execution_limits ?? null;
   const contextWatchCount = currentState.context_watch_count ?? currentState.live_watch_set?.count ?? displayWatchBoard.length;
@@ -2964,12 +2964,6 @@ export function AutoTradePage() {
       : summary
         ? `상위 ${formatNumber(Math.min(30, derivedCandidates.length), 0)}개 중 통과 ${formatNumber(displayBuyReviewCandidates.length, 0)}`
         : "통과 집계 대기";
-  const strategyCapitalValue = strategyCapitalPolicy?.enabled
-    ? `${formatNumber(strategyCapitalPolicy.strategy_remaining_capital_krw, 0)} / ${formatNumber(strategyCapitalPolicy.strategy_planning_capital_krw, 0)}원`
-    : "실거래 기준 대기";
-  const strategyCapitalDetail = strategyCapitalPolicy?.enabled
-    ? `신규매수 중단 ${formatNumber(strategyCapitalPolicy.stop_new_buys_at_or_below_krw, 0)}원 · 실제 가능 ${formatNumber(strategyCapitalPolicy.executable_cash_krw, 0)}원`
-    : "전략 계획자금은 실거래 상태에서 계산";
   const dailyBudgetReady = dailyBuyBudget.cap_krw != null;
   const dailyBudgetBasis = dailyBuyBudget.reason
     ? localizeReason(dailyBuyBudget.reason)
@@ -3003,7 +2997,6 @@ export function AutoTradePage() {
     ["모니터링", `${formatNumber(contextLiveCount, 0)} / ${formatNumber(contextWatchCount, 0)}개`, `CTX ${runtimeTokenLabel(currentState.context_feed_status)} · 후보 ${formatNumber(candidateSnapshotCount, 0)} · ${actionableCandidateDetail}`, ["LIVE", "READY"].includes(contextFeedStatus) ? "positive" : "warning"],
     ["CTX 위험 방어", `${contextBrakeChecked ? "ON" : "OFF"} · ${contextRiskSummary.label}`, `${ctxTopRiskDetail} · 주문 추격 진행률 아님`, contextRiskSummary.tone],
     ["오늘 거래", orderSummaryValue, orderSummaryDetail, operationalOrders?.rejected_or_failed || blockedOrderAttempts ? "warning" : "info"],
-    ["전략자금", strategyCapitalValue, strategyCapitalDetail, strategyCapitalPolicy?.new_buys_allowed === false ? "warning" : "info"],
     ["신규매수 한도", dailyBudgetValue, `${dailyBudgetBasis} · ${cycleBuyCapDetail}`, dailyBuyBudget.regime_name === "risk_off" || !dailyBudgetReady ? "warning" : "info"],
     ["추천 가중치", summary && runtimeProfileApplied ? weightsLabel(appliedCandidateScoreWeights) : "적용 확인 중", `${premarketPolicyStatusText} · ${candidateAppliedAtText}`, premarketPolicyHasIssue || !runtimeProfileApplied ? "warning" : "info"],
   ] as const;
@@ -3108,6 +3101,7 @@ export function AutoTradePage() {
             </div>
           ))}
         </div>
+        <PortfolioFundingOverview state={currentState} positions={positions} />
         <div className="autotrade-policy-strip" role="note">
           <span>{operatorPolicyLine}</span>
         </div>

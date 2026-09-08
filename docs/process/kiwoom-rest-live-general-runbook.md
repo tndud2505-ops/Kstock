@@ -124,12 +124,12 @@ collection.
 
 ## Deploy owner
 
-The current Windows Task Scheduler entry `KIWOM Public Pages Daily Deploy` is
-still registered as `Ready`, but its action points to a missing repository-root
-script, `scripts/daily_public_pages_deploy.ps1`. It is not a
-working deploy path in the current workstation state. Before AWS cutover,
-disable or remove that stale task and keep the Linux scheduler as the single
-Cloudflare Pages deploy owner.
+The obsolete Windows Task Scheduler entry `KIWOM Public Pages Daily Deploy`
+was verified and disabled on 2026-09-08: it targeted a deleted historical
+checkout and its previous evening run had failed. The task definition is
+preserved for recovery, not deleted. Keep the AWS Linux scheduler as the
+single automatic Cloudflare Pages owner; do not re-enable the Windows task
+without repairing its target and explicitly transferring ownership.
 
 ## Start and rollback
 

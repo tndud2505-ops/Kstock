@@ -81,6 +81,12 @@ export type AutoTradeRegimeDeploymentParameters = {
   rolling_20_session_buy_cap_ratio?: number | null;
   minimum_order_notional_ratio?: number | null;
   target_position_count?: number | null;
+  shortterm_target_position_count?: number | null;
+  longterm_target_position_count?: number | null;
+  shortterm_position_notional_krw?: number | null;
+  longterm_position_notional_krw?: number | null;
+  target_gap_krw?: number | null;
+  ramp_sessions?: number | null;
   max_new_buys_per_cycle?: number | null;
   promotion_confirmation_sessions?: number | null;
   demotion_confirmation_sessions?: number | null;
@@ -136,6 +142,15 @@ export type AutoTradePremarketParameterApplication = {
 };
 
 export type AutoTradePremarketParameterPolicy = {
+  orders_ready?: boolean;
+  evaluation?: {
+    holdings_goal?: {
+      planning_capital_krw?: number;
+      horizon_sessions?: number;
+      target_min_ratio?: number;
+      target_max_ratio?: number;
+    };
+  };
   schema_version?: number;
   policy_id?: string | null;
   profile_id?: string | null;

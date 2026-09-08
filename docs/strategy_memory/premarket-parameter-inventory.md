@@ -240,13 +240,13 @@ consumer marker/preview, not stored profile presence, as live-application truth.
 |---:|---:|---:|---:|---:|
 | 0 | 10% / 15% | 30% | 0.5% | 1% / 2% |
 | 25 | 15% / 20% | 35% | 1% | 2% / 4% |
-| 50 | 35% / 45% | 50% | 2% | 4% / 8% |
-| 75 | 55% / 65% | 55% | 3% | 7% / 12% |
-| 100 | 70% / 75% | 60% | 4% | 10% / 16% |
+| 50 | 35% / 45% | 50% | 2% | 5% / 17.5% |
+| 75 | 60% / 65% | 55% | 3% | 7.5% / 30% |
+| 100 | 80% / 80% | 60% | 4% | 10% / 40% |
 
 Values between rows are linearly interpolated. For 20,000,000 KRW, strength 25
-targets 3,000,000 KRW and strength 100 targets 14,000,000 KRW. These are
-portfolio destinations, not mandatory spend. The checked-in default ramp is 60
+targets 3,000,000 KRW and strength 100 targets 16,000,000 KRW. These are
+portfolio destinations, not mandatory spend. The checked-in default ramp is 40
 trading sessions. The 20/40/60/80-session values are an active shared weekly
 search axis, evaluated with the target curve, BUY pace, lane split, and daily
 response on the same combined account ledger.

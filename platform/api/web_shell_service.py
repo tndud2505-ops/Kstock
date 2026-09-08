@@ -66,7 +66,7 @@ from domains.recommendation.scoring_logic_domain import (
 )
 from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata, strategy_code_version
 from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
-from domains.risk.risk_service_application import RiskService
+from domains.risk.risk_service_application import FUNDED_MAX_OPEN_POSITIONS, RiskService
 from domains.risk.daily_buy_budget_policy import daily_buy_budget_usage_today
 from domains.risk.premarket_parameter_policy import (
     build_premarket_parameter_policy,
@@ -108,7 +108,7 @@ _AUTOTRADE_SUMMARY_CACHE_TTL_SEC = 10.0
 _AUTOTRADE_SUMMARY_CACHE_ACTIVE_TTL_SEC = 2.0
 _ACTIVE_CYCLE_STALL_THRESHOLD_SEC = 180.0
 # Keep the live CTX watch universe compact because Gateway quotes are still fetched per symbol.
-_LIVE_WATCH_SET_LIMIT = 32
+_LIVE_WATCH_SET_LIMIT = 48
 _CONTEXT_WATCH_SET_LIMIT = _LIVE_WATCH_SET_LIMIT
 _CONTEXT_WATCH_GROUP_SAMPLE = 2
 _CONTEXT_MARKET_PROXY_CODES = ("069500", "229200")
@@ -602,7 +602,7 @@ def _bounded_runtime_shortterm_profile(
         "maximum_positions",
         fallback=12,
         minimum=1,
-        maximum=12,
+        maximum=FUNDED_MAX_OPEN_POSITIONS,
     )
     shortterm["maximum_new_buys_per_day"] = bounded_count(
         "maximum_new_buys_per_day",
@@ -1500,6 +1500,11 @@ def _strategy_capital_policy_trace(
         pending_orders=pending_orders,
     )
     errors.extend(str(error) for error in commitments.get("errors") or [])
+    shortterm_commitments = _exact_strategy_capital_commitments(
+        positions=[row for row in (positions if isinstance(positions, list) else []) if isinstance(row, dict) and is_shortterm_owned(row, include_unscoped=True)],
+        pending_orders=[row for row in (pending_orders if isinstance(pending_orders, list) else []) if isinstance(row, dict) and is_shortterm_owned(row, include_unscoped=True)],
+    )
+    errors.extend(str(error) for error in shortterm_commitments.get("errors") or [])
     ready = bool(not errors and planning_capital is not None and stop_floor is not None)
     deployed = float(commitments.get("deployed_capital_krw") or 0.0)
     remaining = (
@@ -1531,6 +1536,7 @@ def _strategy_capital_policy_trace(
             "working_buy_reservations_krw"
         ),
         "strategy_deployed_capital_krw": round(deployed, 4),
+        "shortterm_deployed_capital_krw": shortterm_commitments.get("deployed_capital_krw"),
         "strategy_remaining_capital_krw": round(remaining, 4),
         "stop_new_buys_at_or_below_krw": (
             round(float(stop_floor), 4) if stop_floor is not None else None
@@ -1595,6 +1601,10 @@ def _reserve_strategy_capital_for_cycle(
             ),
         }
     )
+    if "shortterm_deployed_capital_krw" in trace:
+        result["shortterm_deployed_capital_krw"] = round(
+            float(trace["shortterm_deployed_capital_krw"] or 0.0) + reservation, 4,
+        )
     return result
 
 
@@ -12760,6 +12770,10 @@ class WebShellService:
                     )
                     if mode == "real"
                     else None
+                ),
+                strategy_shortterm_deployed_capital=(
+                    strategy_capital_policy.get("shortterm_deployed_capital_krw")
+                    if mode == "real" else None
                 ),
                 strategy_remaining_capital=(
                     strategy_capital_policy.get(

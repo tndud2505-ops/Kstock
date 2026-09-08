@@ -49,6 +49,16 @@ Code and explicit user-approved decisions win when a document disagrees.
 
 ## Current Trading And Safety Truth
 
+- September 8 holdings-capacity implementation: the 50m planning base targets
+  30-40m combined stock exposure in favorable strength 75-100, with a 40-session
+  soft pace. The ready seed_50m lane derives funded short-term slots up to 24;
+  long-term capacity is 16. The 20-session BUY caps now support that pace.
+  Actual cash and the 1m single-BUY ceiling remain unchanged. Short-term sizing
+  uses its own cost/reservations, not long-term exposure; combined cash/target
+  checks still include both. The watch set has room for 40 holdings plus pending
+  orders. These are capacity settings, not guaranteed fills or returns. See the
+  September 8 daily-history deployment receipt for actual activation status.
+
 - Real short-term execution now uses a fixed `50,000,000 KRW` strategy-planning
   base and stops new BUYs when exact remaining strategy capital is at or below
   `500,000 KRW`. Holdings at average cost and working BUY reservations consume

@@ -145,6 +145,36 @@ class _BlockingRiskService:
 
 
 class AutoTradeContextContractTests(unittest.TestCase):
+    def test_runtime_consumer_preserves_funded_capacity_with_hard_ceiling(self) -> None:
+        bounded = _WEB_SHELL_SERVICE_MODULE._bounded_runtime_shortterm_profile
+        self.assertEqual(bounded({"maximum_positions": 24})["maximum_positions"], 24)
+        self.assertEqual(bounded({"maximum_positions": 999})["maximum_positions"], 24)
+        self.assertEqual(bounded({})["maximum_positions"], 12)
+
+    def test_expanded_watch_set_keeps_all_funded_positions_and_pending_orders(self) -> None:
+        service = object.__new__(WebShellService)
+        positions = [{"code": f"{index:06d}"} for index in range(1, 41)]
+        pending = [{"code": f"{index:06d}"} for index in range(41, 46)]
+        codes = service._live_price_watch_codes(positions=positions, pending_orders=pending)
+        self.assertTrue({row["code"] for row in positions + pending}.issubset(codes))
+        self.assertLessEqual(len(codes), 48)
+
+    def test_capital_receipt_separates_lanes_and_reserves_short_cycle_once(self) -> None:
+        trace = _strategy_capital_policy_trace(
+            mode="real", broker_orderable_cash_krw=20_000_000,
+            positions=[
+                {"code": "005930", "qty": 140, "avg_price": 100_000, "strategy_scope": "shortterm"},
+                {"code": "000660", "qty": 160, "avg_price": 100_000, "strategy_scope": "longterm"},
+            ], pending_orders=[],
+        )
+        self.assertTrue(trace["ready"], trace)
+        self.assertEqual(trace["strategy_deployed_capital_krw"], 30_000_000)
+        self.assertEqual(trace["shortterm_deployed_capital_krw"], 14_000_000)
+        reserved = _reserve_strategy_capital_for_cycle(trace, reserved_notional_krw=1_000_000)
+        self.assertEqual(reserved["strategy_deployed_capital_krw"], 31_000_000)
+        self.assertEqual(reserved["shortterm_deployed_capital_krw"], 15_000_000)
+        self.assertEqual(trace["shortterm_deployed_capital_krw"], 14_000_000)
+
     def test_longterm_buy_submit_uses_account_wide_fixed_capital_gate(self) -> None:
         service = object.__new__(WebShellService)
         service.current_strategy_capital_policy = lambda **_: {
@@ -1324,7 +1354,7 @@ class AutoTradeContextContractTests(unittest.TestCase):
             state["premarket_parameter_policy"]["regimes"]["good"][
                 "exposure_floor_krw"
             ],
-            35_000_000.0,
+            40_000_000.0,
         )
         self.assertEqual(
             state["premarket_parameter_policy_status"],

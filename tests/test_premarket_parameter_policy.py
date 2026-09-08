@@ -133,7 +133,7 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     assert active["target_exposure_ratio"] == 0.15
     assert active["target_exposure_krw"] == 3_000_000.0
     assert active["exposure_ceiling_krw"] == 4_000_000.0
-    assert active["ramp_sessions"] == 60
+    assert active["ramp_sessions"] == 40
     assert policy["orders_ready"] is False
     assert active["display_reference_only"] is True
     assert active["daily_new_buy_hard_krw"] > 0.0
@@ -160,7 +160,7 @@ def test_active_allocation_caps_daily_buys_by_positive_target_gap() -> None:
     assert active["committed_exposure_krw"] == 2_980_000.0
     assert active["target_gap_krw"] == 20_000.0
     assert active["ceiling_remaining_krw"] == 1_020_000.0
-    assert active["effective_ramp_daily_buy_cap_krw"] == 50_000.0
+    assert active["effective_ramp_daily_buy_cap_krw"] == 75_000.0
     assert active["daily_new_buy_soft_krw"] == 20_000.0
     assert active["daily_new_buy_hard_krw"] == 20_000.0
     assert active["forced_sell_to_target"] is False
@@ -181,7 +181,7 @@ def test_at_or_above_target_blocks_new_buy_caps_without_forcing_sell() -> None:
     assert active["forced_sell_to_target"] is False
 
 
-def test_good_market_turnover_cap_is_separate_from_sixty_session_exposure_pace() -> None:
+def test_good_market_turnover_cap_is_separate_from_forty_session_exposure_pace() -> None:
     policy = build_premarket_parameter_policy(
         account_equity_krw=20_000_000,
         market_strength=100,
@@ -196,9 +196,9 @@ def test_good_market_turnover_cap_is_separate_from_sixty_session_exposure_pace()
     )
 
     active = policy["active_allocation_parameters"]
-    expected_ramp_cap = active["target_exposure_krw"] / 60
-    assert active["ramp_sessions"] == 60
-    assert active["target_exposure_krw"] == 14_000_000.0
+    expected_ramp_cap = active["target_exposure_krw"] / 40
+    assert active["ramp_sessions"] == 40
+    assert active["target_exposure_krw"] == 16_000_000.0
     assert active["uncapped_policy_daily_hard_buy_krw"] == 800_000.0
     assert active["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
         expected_ramp_cap
@@ -211,7 +211,7 @@ def test_good_market_turnover_cap_is_separate_from_sixty_session_exposure_pace()
         account_equity_krw=20_000_000,
         market_strength=100,
         ramp_sessions=60,
-        current_invested_notional_krw=14_000_001,
+        current_invested_notional_krw=16_000_001,
         readiness={
             "profile_fresh": True,
             "market_data_fresh": True,
@@ -230,7 +230,7 @@ def test_good_market_turnover_cap_is_separate_from_sixty_session_exposure_pace()
 
 def test_fixed_strength_turnover_cap_reaches_target_without_exceeding_it() -> None:
     committed_krw = 0.0
-    target_krw = 14_000_000.0
+    target_krw = 16_000_000.0
 
     for _ in range(60):
         active = build_premarket_parameter_policy(
@@ -250,7 +250,7 @@ def test_fixed_strength_turnover_cap_reaches_target_without_exceeding_it() -> No
 
     assert committed_krw == pytest.approx(target_krw, abs=0.01)
     assert active["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
-        target_krw / 60
+        target_krw / 40
     )
 
 
@@ -268,7 +268,7 @@ def test_market_strength_scales_exposure_target_and_daily_turnover_separately() 
 
     assert weak["target_exposure_ratio"] == 0.10
     assert weak["daily_turnover_buy_cap_krw"] == 100_000.0
-    assert strong["target_exposure_ratio"] == 0.70
+    assert strong["target_exposure_ratio"] == 0.80
     assert strong["daily_turnover_buy_cap_krw"] == 800_000.0
 
 
@@ -322,7 +322,7 @@ def test_checked_in_score_fallback_keeps_ready_market_allocation_dynamic() -> No
     assert active["target_exposure_ratio"] > 0.60
     assert active["daily_new_buy_hard_krw"] > 0.0
     assert active["rolling_20_session_buy_cap_krw"] > 0.0
-    assert active["ramp_sessions"] == 60
+    assert active["ramp_sessions"] == 40
 
 
 def test_atomic_automatic_apply_falls_back_when_readiness_is_incomplete() -> None:
@@ -339,7 +339,7 @@ def test_atomic_automatic_apply_falls_back_when_readiness_is_incomplete() -> Non
 
     assert policy["fallback_used"] is True
     assert policy["atomic_application"]["status"] == "fallback_applied"
-    assert policy["effective"]["ramp_sessions"] == 60
+    assert policy["effective"]["ramp_sessions"] == 40
     assert "market_data_fresh" in policy["fallback_reasons"]
     assert policy["orders_ready"] is False
     assert policy["active_allocation_parameters"][
@@ -493,7 +493,7 @@ def test_promoted_allocation_profile_drives_market_strength_curve_and_ramp() -> 
     assert policy["fallback_used"] is False
     assert policy["requested"]["market_strength"] == 70.0
     assert active["market_strength"] == 70.0
-    assert active["target_exposure_ratio"] == pytest.approx(0.5865)
+    assert active["target_exposure_ratio"] == pytest.approx(0.6005)
     assert active["ramp_sessions"] == 40
     assert active["target_is_mandatory"] is False
     assert active["forced_sell_to_target"] is False
@@ -528,7 +528,7 @@ def test_promoted_lane_allocation_mismatch_falls_back_atomically() -> None:
     longterm = lane_profile(checked_in, "longterm")
     shortterm["profile_id"] = "short-allocation"
     longterm["profile_id"] = "long-allocation"
-    longterm["allocation_parameters"]["ramp_sessions"] = 40
+    longterm["allocation_parameters"]["ramp_sessions"] = 60
     runtime = build_runtime_profile_from_harness(
         {
             "automatic_promotion": {
@@ -757,7 +757,7 @@ def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
         "maximum_new_buys_per_day"
     ] == 5
     assert first_good["daily_overlay"]["shortterm"]["target"]["maximum_new_buys_per_day"] == 5
-    assert first_good["daily_overlay"]["shortterm"]["anchor"]["maximum_positions"] == 4
+    assert first_good["daily_overlay"]["shortterm"]["anchor"]["maximum_positions"] == 24
     assert first_good["daily_overlay"]["daily_buy_limits"] == {"neutral": 3, "strong": 5}
     assert weak["effective"]["shortterm_profile"][
         "minimum_total_score"
@@ -1107,6 +1107,106 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
         "anomaly_forced_sell_enabled": False,
     }
     assert len(policy["config_fingerprint"]) == 64
+
+
+def test_fifty_million_goal_has_funded_slots_and_forty_session_capacity() -> None:
+    from domains.risk.risk_service_application import RiskService
+
+    policy = build_premarket_parameter_policy(
+        account_equity_krw=50_000_000,
+        market_strength=100,
+        readiness={key: True for key in load_premarket_parameter_config()["premarket"]["required_readiness"]},
+        session_date="2026-09-08",
+    )
+    allocation = policy["active_allocation_parameters"]
+    assert allocation["ramp_sessions"] == 40
+    assert 30_000_000 <= allocation["target_exposure_krw"] <= 40_000_000
+    assert allocation["shortterm_target_position_count"] == 24
+    assert allocation["longterm_target_position_count"] == 16
+    assert allocation["rolling_20_session_buy_cap_krw"] * 2 >= allocation["target_exposure_krw"]
+    assert allocation["shortterm_position_notional_krw"] == 1_000_000
+    risk = RiskService()
+    receipt = risk.apply_runtime_parameters(
+        shortterm_profile=policy["shortterm"]["effective_profile"],
+        active_allocation_parameters=allocation,
+    )
+    assert receipt["orders_authorized"] is False
+    capital = risk.build_capital_profile(account_equity=50_000_000)
+    regime = risk.assess_market_regime(
+        actionable_candidates_count=5, top_candidate_score=70,
+        consecutive_stop_losses=0, daily_realized_pnl=0,
+        capital_deployment_profile="seed_15m_fast", capital_profile_name=capital.name,
+    )
+    assert capital.max_open_positions == 24
+    assert regime.target_position_count == 24
+    assert risk.build_capital_profile(account_equity=10_000_000).max_open_positions == 12
+    blocked = build_premarket_parameter_policy(
+        account_equity_krw=50_000_000, market_strength=100,
+        readiness={key: False for key in load_premarket_parameter_config()["premarket"]["required_readiness"]},
+        session_date="2026-09-08",
+    )
+    risk.apply_runtime_parameters(
+        shortterm_profile=blocked["shortterm"]["effective_profile"],
+        active_allocation_parameters=blocked["active_allocation_parameters"],
+    )
+    assert risk.config.runtime_target_position_count == 0
+    assert risk.config.runtime_daily_new_buy_cap_krw == 0
+    assert risk.build_capital_profile(account_equity=50_000_000).max_open_positions == 12
+    risk.apply_runtime_parameters(shortterm_profile=None, active_allocation_parameters=None)
+    assert risk.build_capital_profile(account_equity=50_000_000).max_open_positions == 12
+
+
+@pytest.mark.parametrize("outage_sessions,protective_sell", [(set(), False), ({5, 6, 7}, False), (set(), True)])
+def test_goal_capacity_uses_real_budget_reader_over_forty_sessions(outage_sessions, protective_sell) -> None:
+    """Capacity only: abundant qualified signals and flat prices are synthetic."""
+    from datetime import datetime, timedelta, timezone
+    from domains.risk.daily_buy_budget_policy import shared_buy_budget_limits
+
+    now = datetime(2026, 9, 8, 11, 0, tzinfo=timezone(timedelta(hours=9)))
+    rows, holdings = [], []
+    config = load_premarket_parameter_config()
+    for session in range(40):
+        if session:
+            now += timedelta(days=1)
+            while now.weekday() >= 5:
+                now += timedelta(days=1)
+        if protective_sell and session == 15 and holdings:
+            sold = holdings.pop(0)
+            rows.append({**sold, "action": "SELL", "ts": now.isoformat(), "order_id": f"sell-{session}"})
+        ready = session not in outage_sessions
+        for lane in ("shortterm", "longterm"):
+            invested = sum(row["qty"] * row["price"] for row in holdings)
+            policy = build_premarket_parameter_policy(
+                account_equity_krw=50_000_000, market_strength=100,
+                current_invested_notional_krw=invested,
+                readiness={key: ready for key in config["premarket"]["required_readiness"]},
+                session_date=now.date(),
+            )
+            allocation = policy["active_allocation_parameters"]
+            limits = shared_buy_budget_limits(
+                rows, daily_cap_krw=allocation["daily_new_buy_hard_krw"],
+                rolling_5_session_cap_krw=allocation["rolling_5_session_buy_cap_krw"],
+                rolling_20_session_cap_krw=allocation["rolling_20_session_buy_cap_krw"],
+                now=now, strategy_scope=lane,
+                strategy_share_ratio=allocation["shortterm_share_ratio"] if lane == "shortterm" else allocation["longterm_share_ratio"],
+            )
+            if not ready:
+                assert limits["effective_remaining_krw"] == 0
+                continue
+            lane_holdings = [row for row in holdings if row["strategy_scope"] == lane]
+            if len(lane_holdings) >= allocation[f"{lane}_target_position_count"]:
+                continue
+            quantity = int(min(1_000_000, limits["effective_remaining_krw"], 50_000_000 - invested) / 10_000)
+            if quantity < 20:
+                continue
+            row = {"code": f"{lane}-{session}", "order_id": f"{lane}-{session}", "action": "BUY", "status": "FILLED", "qty": quantity, "filled_qty": quantity, "price": 10_000, "fill_price": 10_000, "ts": now.isoformat(), "strategy_scope": lane}
+            rows.append(row)
+            holdings.append(row)
+    value = sum(row["qty"] * row["price"] for row in holdings)
+    assert 30_000_000 <= value <= 40_000_000
+    assert len(holdings) > 12
+    assert len([row for row in holdings if row["strategy_scope"] == "shortterm"]) <= 24
+    assert len([row for row in holdings if row["strategy_scope"] == "longterm"]) <= 16
 
 
 def test_policy_id_is_stable_for_same_effective_inputs() -> None:
