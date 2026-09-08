@@ -1,6 +1,6 @@
 # KIWOM Operating System
 
-Last updated: 2026-08-24
+Last updated: 2026-09-08
 
 This is the main operating structure for KIWOM agents. Its purpose is to make
 future work faster, more critical, and less dependent on the user remembering
@@ -88,16 +88,10 @@ low-value if nobody should start there anymore.
 
 ## First Reading Path
 
-For almost every KIWOM task, read in this order:
-
-1. `AGENTS.md`
-2. `AI_CONTEXT.md`
-3. `docs/project-map.md`
-4. `docs/process/operating-system.md`
-5. `docs/strategy_memory/strategy-catalog.md` when strategy behavior matters
-
-Do not crawl the whole repo first. Use the map and this file to choose the
-smallest useful code and evidence set.
+The single entry policy is `AGENTS.md#start-here`: safety rules, the matching
+project-map route, then relevant code/tests. Current-state notes and detailed
+process sections are read on demand. Do not maintain another mandatory full
+reading list here or in compatibility hubs.
 
 ## Knowledge Layers
 
@@ -141,7 +135,7 @@ Use the repo root as the Internal Vault and keep existing durable docs in place.
   vault-entry lanes, not replacements for `docs/` or `wiki/`.
 - `90_Templates/` stores note templates and frontmatter conventions.
 - `.workbench/` is outside the wiki layer. It owns validators, review/result
-  artifacts, site checks, candidates, and promotion counters.
+  artifacts, site checks, candidates, and historical promotion evidence.
 - New vault notes get frontmatter first. Existing core docs can be upgraded
   progressively when the surrounding workflow is already being touched.
 - Raw record layers stay in `docs/daily_history/`, `docs/decision_history/`,
@@ -420,42 +414,27 @@ project knowledge base.
   `.workbench/routing/routing-candidates/` for unpromoted workflow ideas.
 - Keep `.workbench/events/` optional; use it only for incidents or other
   high-risk work that benefits from append-only chronology.
-- Do not save a workbench artifact after every task. First classify the
-  work as `auto_create`, `ask_user`, or `skip`. Use
-  `scripts\recommend_workbench_capture.ps1` to make that recommendation from
-  change size, risk, rollback sensitivity, verification value, and repeated
-  pattern signals.
-- Default to `skip` for routine docs-only edits, small UI wording changes,
-  ordinary passing test runs, and one-off implementation notes. Save harness
-  artifacts mainly for broad changes, high-risk trading/session work, rollback
-  sensitive changes, repeatable verification evidence, or repeated workflow
-  patterns.
-- When a meaningful review is already complete and the evidence should become
-  reusable project memory, use
-  `scripts\capture_post_review_artifacts.ps1` to save the workbench review,
-  save the validation result when useful, and push any real next-session risk
-  into `docs\strategy_memory\agent_state.json`.
-- `scripts\capture_post_review_artifacts.ps1` must not be treated as a
-  write-everything button. Use `-SaveReview`, `-SaveResult`, and
-  `-UpdateDailyHistory` only when that layer is actually warranted.
-- When the same structural feedback repeats, the workbench should not stop at
-  review storage. Record a promotion key and target layer so repeated evidence
-  can accumulate in `.workbench\memory\promotion-ledger.json` and auto-create a
-  candidate draft once the repetition threshold is met. Use `2` by default for
-  `global-skill` or `agents-rule` targets, and `3` by default for
-  `project-local-skill` or `strategy-memory` targets unless the case needs an
-  explicit override.
-- For repeated `blocked-pattern` capture, use a three-strike default even when
-  the final target is global. This is for cases where the project keeps
-  getting stuck on the same unblock problem and should promote that workaround
-  or rule.
-- For repeated `forbidden-pattern` capture, use a three-strike default and
-  auto-create a `.workbench/ban-harness-candidates/` draft. That folder name
-  is kept for legacy compatibility; the repeated `do not do this` lesson
-  should graduate into a validator, guard, or hard-stop rule candidate.
-- If a skill or routing candidate clearly meets its promotion threshold,
-  automatically raise a promotion suggestion in the current review or final
-  response, but still require explicit approval before promotion.
+- Default to no extra workbench artifact. File count and routine passing
+  validation do not justify a record or a user approval question.
+- Save important decisions in existing durable docs/daily history. For safety
+  or recovery work, `scripts/recommend_workbench_capture.ps1` recommends one
+  review; explicitly valuable reusable evidence can recommend one result.
+- `scripts/capture_post_review_artifacts.ps1` saves a review for
+  `-HighRisk` / `-RollbackNeeded` or explicit `-SaveReview`. Results require
+  `-SaveResult`; daily history requires `-UpdateDailyHistory`. Passing
+  `-Validation` alone writes neither a review nor a result.
+- Repeated capture no longer increments counters or creates rule
+  candidates. Legacy `-Promotion*` inputs are accepted without mutation;
+  existing ledgers/candidates remain historical evidence.
+- Propose a candidate only when independent cases and demonstrated practical
+  benefit justify it. Use the existing artifact helper if a draft is useful;
+  explicit approval still owns promotion into skills or permanent rules.
+- Optional support folders and candidate prose fields are advisory. Keep
+  unreadable JSON/data-integrity and wrong-checkout checks blocking.
+- Test-catalog completeness belongs to `tests/test_suite_catalog.py`.
+  Collection only marks selected tests and warns about unknown classifications;
+  directly selected tests still execute. Named lanes still need catalog
+  maintenance; unknown tests are not silently assigned a safety lane.
 
 ## Document Cleanup Rule
 

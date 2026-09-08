@@ -212,7 +212,12 @@
       .controls { right: 14px !important; }
       .progress { width: 100% !important; }
 
+      #development-harness ul { font-size: 0.62em; line-height: 1.5; word-break: keep-all; }
+
       @media (max-width: 900px) {
+        #development-harness h2 { font-size: 28px; line-height: 1.25; word-break: keep-all; }
+        #development-harness ul { font-size: 22px; }
+        #development-harness .lead { font-size: 18px; }
         .slide-sidebar { display: none; }
         .reveal { width: 100%; }
         .reveal .slides { width: 100%; margin-right: 0; }
@@ -767,6 +772,21 @@
             <div class="metric"><span>공개 replay</span><strong>13.69MB gzip</strong><small>238,178행 · Worker 초기화 809.7ms</small></div>
           </div>
           <div class="rule stop"><strong>현재 경계</strong><p>2026-08-07 장외 점검에서 5개 컨테이너는 healthy, 계좌 인증은 ready, 보유 3건·미체결 0건·당일 주문 0건이었습니다. 공개 사이트는 946종목 replay를 한 gzip 파일로 제공하고 검색·RS 조절·시뮬레이션 재계산이 통과했습니다. 2026-08-08 로컬 36개 가중치 학습은 287.01MiB 피크로 완료됐고 R2 946종목 객체·공개 도메인·미리보기 canary도 통과했습니다. 운영 Pages 전환과 AWS 2,000종목 전환은 아직 하지 않았습니다. OAuth·membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 주문은 열리지 않습니다.</p></div>
+        </section>
+
+        <section id="development-harness" data-group="운영" data-tab="개발 하네스">
+          <h2>개발 절차는 가볍게, 사고를 막는 검사는 그대로</h2>
+          <p class="lead">모델 성능과 관계없이 적용하는 개발 규칙입니다. 실전 매매·배포 권한은 바꾸지 않습니다.</p>
+          <ul>
+            <li><strong>기록:</strong> 파일 수가 아니라 중요한 결정·안전·복구 근거만 남깁니다.</li>
+            <li><strong>테스트:</strong> 분류표 검사는 별도로 유지하고, 개별 테스트는 계속 실행합니다.</li>
+            <li><strong>문서:</strong> 선택 폴더·설명 형식 누락은 경고로 알립니다. 손상된 JSON은 차단합니다.</li>
+            <li><strong>시작:</strong> 핵심 안전규칙과 해당 작업 경로를 먼저 읽고, 현재 상태·상세 문서는 필요할 때 엽니다.</li>
+            <li><strong>규칙 후보:</strong> 반복 기록을 자동 집계하지 않습니다. 독립 사례와 개선 효과를 검토한 뒤 제안하고, 적용은 승인 후에 합니다.</li>
+          </ul>
+          <p class="lead">기준: 2026-09-08 승인한 하네스 축소와 로컬 코드.
+            <a href="../docs/process/operating-system.md#workbench-rule">운영 규칙</a>이 절차를 정하고,
+            실제 주문·계좌·중복 방지·무결성·복구 검사는 기존 코드가 계속 수행합니다.</p>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">

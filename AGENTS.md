@@ -5,15 +5,16 @@ order, and autotrade change as potentially loss-making until verified.
 
 ## Start Here
 
-Before broad repository search, read:
+Start with this file's safety rules, then the matching **Task Routing** section
+of `docs/project-map.md` and the named code/tests. Do not read every entry doc
+or scan all folders for each task.
 
-1. `AI_CONTEXT.md`
-2. `docs/project-map.md`
-3. `docs/process/operating-system.md`
-4. The code paths named by the project map for the current task
-
-Do not scan all folders by default. Use the context map to choose the smallest
-useful code and document set.
+- Read `AI_CONTEXT.md` when current runtime, deployment, strategy state, or
+  handoff status matters.
+- Read the relevant section of `docs/process/operating-system.md` for process,
+  review, memory, or authority decisions. It owns the detailed operating rules.
+- Read task-specific broker, execution, risk, or deployment runbooks before
+  touching those boundaries. A shorter entry path never skips safety evidence.
 
 ## Operating Principles
 
@@ -142,20 +143,13 @@ For these requests:
 6. Separate confirmed runtime/code facts from inference and do not turn review
    findings into live behavior without explicit approval.
 
-## Required Reading By Task
+## Task-Specific Reading
 
-- Feature change: `AI_CONTEXT.md`, `docs/project-map.md`,
-  `docs/process/operating-system.md`, relevant code.
-- Trading strategy: `docs/process/operating-system.md`,
-  `docs/strategy_memory/strategy-catalog.md`, strategy memory.
-- Review or multi-agent work: `docs/process/operating-system.md`.
-- Research/news/disclosure work: `docs/research/source-registry.md`.
-- Documentation cleanup: `docs/process/operating-system.md`.
-- Obsidian / knowledge routing: `00_Hubs/00_Internal_Vault_Home.md`,
-  `00_Hubs/10_Request_Routing.md`, `docs/process/operating-system.md`.
-- AI memory/self-learning: `docs/process/operating-system.md`,
-  `docs/strategy_memory/agent_state.json`.
-- UI verification: `docs/process/operating-system.md`.
+`docs/project-map.md#task-routing` is the single task-to-code/runbook map.
+Use its matching section only. Trading/UI review triggers above still apply.
+Knowledge-layer details live in
+`docs/process/operating-system.md#knowledge-layers`; do not repeat the entire
+routing path in every hub or handoff.
 
 ## Handoff Contract
 

@@ -40,8 +40,7 @@ site-specific support, candidate, or promotion file for the current task.
 
 - `events/`: append-only traces for incidents, live-session safety work, or
   other high-risk tasks that need explicit chronology
-- `memory/`: pointer-only support when the project already has an established
-  memory layout
+- `memory/`: pointers and retained historical promotion evidence; no active counters
 
 ## Promotion Boundary
 
@@ -80,82 +79,26 @@ Do not auto-promote directly into any durable layer without explicit approval.
 - Create a routing candidate draft:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_workbench_artifact.ps1 -Kind routing-candidate -Slug example-route`
 
-## Practical Thresholds
+## Capture And Promotion
 
-### Capture Decision Flow
+The policy owner is
+`docs/process/operating-system.md#workbench-rule`.
 
-- `auto_create`: the artifact is clearly worth keeping; create it now
-- `ask_user`: the artifact might help, but ask once before adding paperwork
-- `skip`: do not create a workbench artifact for this work
+- Default: no extra artifact and no paperwork approval question.
+- File count and repetition flags are compatibility inputs only.
+- Safety/recovery work warrants one review; reusable results need explicit
+  selection. Routine passing validation does not cause extra files.
+- `capture_post_review_artifacts.ps1` saves a review for `-HighRisk`,
+  `-RollbackNeeded`, or `-SaveReview`; results require `-SaveResult`.
+  Daily history remains opt-in with `-UpdateDailyHistory`, and real next-session
+  risks remain opt-in with `-FollowUp`.
+- Automatic promotion counters and count-triggered candidate creation are
+  retired. Existing ledgers and candidates are retained, not erased.
+- Draft a candidate through `new_workbench_artifact.ps1` only when independent
+  evidence and demonstrated benefit warrant a reusable rule. Permanent
+  promotion still requires explicit approval.
+- The validator reports optional folder and prose-format gaps as warnings.
+  Invalid JSON and missing core checkout entrypoints still fail.
 
-Use `scripts\recommend_workbench_capture.ps1` to drive that decision. The
-intended workflow is:
-
-- high-value work creates its own draft
-- medium-value work asks the user briefly
-- low-value work leaves no workbench record
-
-For the web split, prefer this storage boundary:
-
-- `kiwom-local-web/`: local operator screen reviews and validator evidence
-- `kiwom-public-web/`: public read-only site reviews and validator evidence
-- root `.workbench/validators/validate_web_surface_split.ps1`: cross-surface
-  boundary enforcement
-
-The local operator surface may reuse the same shell language and presentation
-primitives as the public product, but that does not mean the same component
-tree or content parity. Local workbench checks must still preserve the
-autotrade/account/order/Gateway behavior boundary.
-
-When a meaningful review is already complete, use
-`scripts\capture_post_review_artifacts.ps1` to store the review/result only
-when the recommender says `auto_create` or when you pass `-SaveReview` /
-`-SaveResult`. It pushes real follow-up risk into
-`docs\strategy_memory\agent_state.json` when `-FollowUp` is supplied. Pass
-`-UpdateDailyHistory` only for meaningful durable project history.
-
-When the same structural feedback repeats, pass promotion fields to
-`scripts\capture_post_review_artifacts.ps1` so the capture flow can:
-
-- count repeated occurrences in `.workbench\memory\promotion-ledger.json`
-- classify the intended promotion layer
-- auto-create a skill candidate draft once the repetition threshold is met
-- treat repeated `blocked-pattern` capture as a three-strike auto-promotion
-  flow for unblock rules
-- treat repeated `forbidden-pattern` capture as a three-strike auto-promotion
-  flow into `.workbench/ban-harness-candidates/` (legacy compatibility folder
-  name)
-- use `2` as the default threshold for `global-skill` and `agents-rule`
-- use `3` as the default threshold for `project-local-skill` and `strategy-memory`
-- allow explicit override with `-PromotionThreshold` when a case truly needs it
-
-### Save A Result When
-
-- the failure reason matters
-- the artifact can help prevent regression
-- the output is useful for later reproduction
-- the output is useful for benchmark or before-after comparison
-
-Do not save every routine success result.
-
-### Promote A Skill Candidate When
-
-- the same problem or workflow repeated enough to clear its target threshold
-- the pattern is general enough to reuse
-- it is not tightly bound to one file, one machine, or one person's situation
-- real validation showed that the workflow helped
-
-When these conditions appear satisfied, automatically propose promotion in the
-current review or final response. Still require explicit approval before
-changing the actual target layer.
-
-### Promote A Routing Candidate When
-
-- the same wording or failure type repeated
-- using a specific skill materially improved resolution
-- the trigger is narrow enough to avoid noisy over-routing
-
-When these conditions appear satisfied, automatically propose promotion in the
-current review or final response. Still require explicit approval before
-turning the candidate into an approved routing rule or always-on project
-behavior.
+Site-specific validation remains in the appropriate local/public site folder;
+cross-surface checks continue to protect the public/private boundary.

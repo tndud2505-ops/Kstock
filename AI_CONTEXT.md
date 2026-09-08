@@ -12,14 +12,8 @@ review memory.
 This file is the compact current-state entrypoint. It is not a command runbook,
 full file map, or strategy specification.
 
-Read in this order:
-
-1. `AI_CONTEXT.md`
-2. `docs/project-map.md`
-3. `docs/process/operating-system.md`
-4. the task-specific strategy, process, module, code, and test paths selected by
-   the project map
-
+Reading scope is owned by `AGENTS.md#start-here`. Consult this file when
+current runtime or handoff state matters, not for every small code edit.
 Code and explicit user-approved decisions win when a document disagrees.
 
 ## Current Product And Runtime Shape
@@ -259,24 +253,8 @@ deployment commands unless the user request authorizes that operation.
 
 ## Knowledge Architecture
 
-- Internal Vault: repository root, currently `C:\DeVelop\Kstock`
-- reusable external knowledge: `C:\DeVelop\Common_Knowledge_Vault`
-- raw logs, screenshots, CSV/JSON, and large evidence:
-  `C:\DeVelop\KIWOM_Data`
-- `.workbench/`: validation and review support only, excluded from default reads
-
-Durable layers:
-
-- routing: `docs/project-map.md`, `wiki/`, `00_Hubs/`
-- operating rules: `docs/process/operating-system.md`
-- decisions: `docs/decision_history/`
-- daily change evidence: `docs/daily_history/`
-- strategy review evidence: `docs/strategy_reviews/`
-- repeated lessons: `docs/strategy_memory/durable-strategy-memory.md`
-- open hypotheses: `docs/strategy_memory/review-curriculum.md`
-- compact next-session state: `docs/strategy_memory/agent_state.json`
-- operator communication: `project-communication/README.md` and
-  `70_Communication/00_Hub.md`
+See `docs/process/operating-system.md#knowledge-layers` for storage and trust
+boundaries, and `docs/project-map.md#task-routing` for task-specific paths.
 
 The active reusable trading-review procedure is
 `.agents/skills/kiwom-trading-review-agent/SKILL.md`.
@@ -327,14 +305,5 @@ debug JSONL files must not be loaded into model context.
 
 ## Preferred Workflow
 
-1. Classify the request with `docs/process/operating-system.md`.
-2. Read only the relevant sources selected by `docs/project-map.md`.
-3. Separate code facts, document facts, runtime evidence, inference, and unknowns.
-4. Challenge trading benefit before changing money behavior.
-5. Prefer warning/scoring/review-first changes before execution blocks or
-   automatic promotion.
-6. Verify with the smallest relevant tests, contracts, data checks, and rendered
-   UI checks.
-7. Update decision history when the why changes; update daily history for
-   meaningful feature, strategy, operations, or governance changes.
-8. Keep `agent_state.json` compact and do not copy raw logs into durable docs.
+Follow `AGENTS.md#start-here` and the relevant operating-system section.
+Keep current status here; keep change rationale and evidence in daily history.

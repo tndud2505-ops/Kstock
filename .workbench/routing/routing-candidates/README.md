@@ -8,7 +8,7 @@ Promote only when:
 - routing to a specific skill improved resolution
 - the trigger stays narrow enough to avoid over-routing
 
-If those thresholds look satisfied, automatically raise a promotion suggestion
-in the current review or final response.
+Propose promotion when independent evidence shows useful routing improvement.
+Repeated capture counts do not create candidates or establish that benefit.
 
 Do not promote without explicit approval.

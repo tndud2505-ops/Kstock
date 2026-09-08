@@ -35,15 +35,10 @@ Use this layer for project truth:
 
 ## Start Here
 
-1. [AGENTS.md](../AGENTS.md)
-2. [AI_CONTEXT.md](../AI_CONTEXT.md)
-3. [docs/project-map.md](../docs/project-map.md)
-4. [docs/process/operating-system.md](../docs/process/operating-system.md)
-5. [project-communication/README.md](../project-communication/README.md) when
-   operator-facing communication or HTML guide truth is relevant
-6. [wiki/index.md](../wiki/index.md) when project-understanding navigation is
-   needed
-7. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md) when strategy behavior matters
+Follow [AGENTS.md — Start Here](../AGENTS.md#start-here), then only the
+matching [project-map route](../docs/project-map.md#task-routing).
+Current-state notes, process sections, and wiki pages are opened when the task
+needs them; this hub adds no mandatory reading chain.
 
 ## Vault Lanes
 

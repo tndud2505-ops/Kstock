@@ -1,9 +1,12 @@
 # KIWOM Project Map
 
-Last updated: 2026-07-31
+Last updated: 2026-09-08
 
-Use this map to avoid blind repository-wide exploration. Start with the task
-type, read the listed docs, then inspect only the relevant code paths.
+Use only the matching Task Routing section after `AGENTS.md#start-here`.
+The lists below are lookup/reference paths, not a requirement to read this
+whole file or every entry document. Read current-state and process details
+only when they matter to the task. Safety runbooks remain required for their
+respective authority boundaries.
 
 ## Root Entry Points
 
@@ -28,8 +31,9 @@ type, read the listed docs, then inspect only the relevant code paths.
   fast curated core and exposes `safety`, `strategy`, `contract`, `ui`, `ops`,
   `tooling`, `slow`, and `full` lanes.
 - `shared/testing/suite_catalog.py` and `tests/conftest.py`: explicit
-  one-primary-lane test catalog plus pytest marker enforcement. New, renamed,
-  or deleted tests must keep this catalog aligned.
+  one-primary-lane test catalog plus pytest markers. Catalog completeness is
+  checked separately by `tests/test_suite_catalog.py`; individual test runs
+  are not blocked by unrelated catalog drift.
 - `requirements-dev.txt`: reproducible local test dependency entrypoint layered
   over the runtime requirements.
 - `scripts/run_wiki_code_rag.py`: wiki-seeded code GraphRAG MVP. It reads the
@@ -43,7 +47,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   whether wiki-seeded routing still maps representative project tasks to the
   right docs, code, tests, and scripts.
 - `.workbench/content-map.md`: workbench-only routing for validators, review
-  artifacts, result artifacts, site checks, candidates, and promotion counters.
+  artifacts, result artifacts, site checks, candidates, and historical promotion evidence.
 - `docs/process/operating-system.md`: review board, document cleanup, memory,
   critical thinking, and verification structure.
 - `docs/process/aws-operations-strategy.md`: AWS service ownership, token
@@ -527,7 +531,7 @@ Likely docs:
 - `60_Operations/`
 - `70_Communication/`
 - `.workbench/content-map.md` only when the task is about validators, review
-  artifacts, result artifacts, site checks, candidates, or promotion counters
+  artifacts, result artifacts, site checks, candidates, or historical promotion evidence
 - `docs/process/task-validation-matrix.md` when choosing minimum verification
   for a docs, wiki, workbench, or governance change
 

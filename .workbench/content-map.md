@@ -9,7 +9,7 @@ project truth.
 ## Fast Path
 
 1. Read this file when workbench support is needed.
-2. Read `README.md` for the workbench boundary and capture thresholds.
+2. Read `README.md` for the workbench boundary and capture decisions.
 3. Read the smallest validator, site workbench, review, result, or candidate file
    needed for the task.
 4. Return durable lessons to `docs/`, `wiki/`, `00_Hubs/`, daily history, decision
@@ -22,7 +22,7 @@ project truth.
 - `00_Hubs/` and `10_Project_Truth/` through `70_Communication/` are
   compatibility and vault-entry lanes.
 - `.workbench/` owns validation support, concise review artifacts, candidate
-  workflows, and promotion counters.
+  workflows, and historical promotion evidence.
 - `docs/` remains the durable source-of-truth layer.
 - `C:\DeVelop\KIWOM_Data` remains the raw evidence layer for logs,
   screenshots, CSV, JSON, replay exports, and large artifacts.
@@ -31,7 +31,7 @@ project truth.
 
 | Need | Read |
 | --- | --- |
-| Workbench boundary or capture thresholds | `README.md` |
+| Workbench boundary or capture decisions | `README.md` |
 | Repeatable validation commands | `validators/README.md` |
 | Build, test, smoke, triage, or doc-review checks | `validators/*.md` |
 | Public/local web surface validation | `sites/<site>/README.md` and `sites/<site>/validators/` |
@@ -42,7 +42,7 @@ project truth.
 | Unpromoted project-local workflow ideas | `skill-candidates/README.md` |
 | Unpromoted forbidden-pattern guard candidates (legacy compatibility folder name) | `ban-harness-candidates/README.md` |
 | Unpromoted routing ideas | `routing/routing-candidates/README.md` |
-| Repeated promotion counters | `memory/README.md` and `memory/promotion-ledger.json` |
+| Repeated historical promotion evidence | `memory/README.md` and `memory/promotion-ledger.json` |
 | High-risk chronology or incident trace | `events/README.md` |
 
 ## What Not To Store Here

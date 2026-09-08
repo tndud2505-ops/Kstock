@@ -34,9 +34,6 @@ _SKIP_DIR_NAMES = {
 }
 _CORE_ENTRY_DOCS = [
     "AGENTS.md",
-    "AI_CONTEXT.md",
-    "docs/project-map.md",
-    "docs/process/operating-system.md",
 ]
 _ROUTE_ALIASES = {
     "scan-sector-context-weakening": (

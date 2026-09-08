@@ -51,85 +51,20 @@ function Get-RecommendationPath {
 $projectRootPath = [System.IO.Path]::GetFullPath($ProjectRoot)
 $reasons = New-Object System.Collections.Generic.List[string]
 $secondaryKinds = New-Object System.Collections.Generic.List[string]
-$score = 0
-
-if ($ChangedFiles -ge 5) {
-    $score += 4
-    $reasons.Add(("changed_files={0} is broad enough to justify a saved review" -f $ChangedFiles))
-}
-elseif ($ChangedFiles -ge 3) {
-    $score += 2
-    $reasons.Add(("changed_files={0} is large enough to consider a saved review" -f $ChangedFiles))
-}
-
-if ($HighRisk) {
-    $score += 4
-    $reasons.Add("high-risk change should leave a review trail")
-}
-
-if ($RollbackNeeded) {
-    $score += 2
-    $reasons.Add("rollback path matters for this change")
-}
-
-if ($VerificationWorthSaving) {
-    $score += 2
-    $reasons.Add("verification evidence looks worth saving")
-}
-
-if ($RepeatedWorkflow) {
-    $score += 4
-    $reasons.Add("workflow repeated enough to consider a reusable skill candidate")
-}
-
-if ($RepeatedFailurePattern) {
-    $score += 4
-    $reasons.Add("failure pattern repeated enough to consider a routing candidate")
-}
-
+# Legacy size/repetition inputs remain accepted; they do not justify paperwork.
 $recommendedKind = "none"
-if ($RepeatedFailurePattern) {
-    $recommendedKind = "routing-candidate"
-}
-elseif ($RepeatedWorkflow) {
-    $recommendedKind = "skill-candidate"
-}
-elseif ($HighRisk -or $RollbackNeeded -or $ChangedFiles -ge 3) {
+if ($HighRisk -or $RollbackNeeded) {
     $recommendedKind = "review"
+    $reasons.Add("safety or recovery evidence should leave a review trail")
 }
 elseif ($VerificationWorthSaving) {
     $recommendedKind = "result"
+    $reasons.Add("the caller identified reusable verification evidence")
 }
-
-if ($recommendedKind -eq "review" -and $VerificationWorthSaving) {
-    $secondaryKinds.Add("result")
-}
-
-$action = "skip"
-if ($recommendedKind -ne "none") {
-    if ($score -ge 4) {
-        $action = "auto_create"
-    }
-    elseif ($score -ge 2) {
-        $action = "ask_user"
-    }
-}
-
+$action = $(if ($recommendedKind -eq "none") { "skip" } else { "auto_create" })
+# Retained output fields for callers; no score thresholds or approval prompt.
+$score = 0
 $userPrompt = ""
-switch ($recommendedKind) {
-    "review" {
-        $userPrompt = "This change looks worth a `.workbench/reviews/` note. Create it?"
-    }
-    "result" {
-        $userPrompt = "This verification looks worth saving in `.workbench/results/`. Create it?"
-    }
-    "skill-candidate" {
-        $userPrompt = "This workflow looks reusable. Capture it as a `.workbench/skill-candidates/` draft?"
-    }
-    "routing-candidate" {
-        $userPrompt = "This repeated failure pattern looks reusable. Capture it as a `.workbench/routing/routing-candidates/` draft?"
-    }
-}
 
 $createdPath = $null
 if ($CreateDraft -and $action -eq "auto_create" -and $recommendedKind -ne "none") {

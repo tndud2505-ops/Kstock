@@ -10,13 +10,9 @@ Use this folder for:
 - dated change decks that explain a specific refactor or policy shift
 - UX concept boards that help compare directions before implementation
 
-Do not treat these files as the primary source of truth. Confirm current meaning
-from:
-
-1. `AGENTS.md`
-2. `AI_CONTEXT.md`
-3. `docs/project-map.md`
-4. `docs/process/operating-system.md`
+Do not treat these files as the primary source of truth. Follow
+`AGENTS.md#start-here` and the matching project-map route. Consult current
+runtime notes only when status matters; the operating system owns process rules.
 
 ## Current Structure Decision
 

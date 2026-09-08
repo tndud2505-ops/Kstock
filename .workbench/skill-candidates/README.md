@@ -4,13 +4,13 @@ Store repeated workflow or structural-rule ideas here before promotion.
 
 Promote only when:
 
-- the same workflow repeated at least two or three times
+- independent cases demonstrate a reusable problem, not repeated capture calls
 - the pattern is general enough to reuse
 - it is not too tightly bound to a single file, machine, or person
 - real validation showed practical value
 
-If those thresholds look satisfied, automatically raise a promotion suggestion
-in the current review or final response.
+Propose promotion when the evidence and practical benefit justify it, not
+because a counter reached a threshold. Capture does not auto-create candidates.
 
 Candidate targets are not limited to project-local skills. A candidate may
 propose promotion into:

@@ -143,50 +143,19 @@ class WorkbenchScriptTests(unittest.TestCase):
             self.assertEqual(payload["recommended_kind"], "none")
             self.assertEqual(payload["score"], 0)
 
-    def test_recommender_asks_user_for_medium_sized_review(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = _create_minimal_workbench_project(Path(temp_dir))
-
-            result = _run_powershell(
-                [
-                    "-File",
-                    str(RECOMMENDER_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-ChangedFiles",
-                    "3",
-                    "-Format",
-                    "json",
-                ]
-            )
-
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            payload = json.loads(result.stdout)
-            self.assertEqual(payload["action"], "ask_user")
-            self.assertEqual(payload["recommended_kind"], "review")
-            self.assertIn("Create it?", payload["user_prompt"])
-
-    def test_recommender_auto_creates_for_very_broad_change(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = _create_minimal_workbench_project(Path(temp_dir))
-
-            result = _run_powershell(
-                [
-                    "-File",
-                    str(RECOMMENDER_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-ChangedFiles",
-                    "8",
-                    "-Format",
-                    "json",
-                ]
-            )
-
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            payload = json.loads(result.stdout)
-            self.assertEqual(payload["action"], "auto_create")
-            self.assertEqual(payload["recommended_kind"], "review")
+    def test_recommender_ignores_file_count_and_repetition_without_risk(self) -> None:
+        for extra in (["-ChangedFiles", "3"], ["-ChangedFiles", "5"],
+                      ["-ChangedFiles", "100"], ["-RepeatedWorkflow"],
+                      ["-RepeatedFailurePattern"]):
+            with self.subTest(extra=extra):
+                result = _run_powershell([
+                    "-File", str(RECOMMENDER_SCRIPT), *extra, "-Format", "json",
+                ])
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                payload = json.loads(result.stdout)
+                self.assertEqual(payload["action"], "skip")
+                self.assertEqual(payload["recommended_kind"], "none")
+                self.assertEqual(payload["user_prompt"], "")
 
     def test_recommender_can_auto_create_high_risk_review_draft(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -219,26 +188,17 @@ class WorkbenchScriptTests(unittest.TestCase):
             self.assertTrue(payload["created_path"])
             self.assertTrue(Path(payload["created_path"]).exists())
 
-    def test_recommender_auto_suggests_skill_candidate_for_repeated_workflow(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = _create_minimal_workbench_project(Path(temp_dir))
-
-            result = _run_powershell(
-                [
-                    "-File",
-                    str(RECOMMENDER_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-RepeatedWorkflow",
-                    "-Format",
-                    "json",
-                ]
-            )
-
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            payload = json.loads(result.stdout)
-            self.assertEqual(payload["action"], "auto_create")
-            self.assertEqual(payload["recommended_kind"], "skill-candidate")
+    def test_recommender_retains_recovery_and_explicit_evidence_capture(self) -> None:
+        for flag, kind in (("-RollbackNeeded", "review"), ("-VerificationWorthSaving", "result")):
+            with self.subTest(flag=flag):
+                result = _run_powershell([
+                    "-File", str(RECOMMENDER_SCRIPT), flag, "-Format", "json",
+                ])
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                payload = json.loads(result.stdout)
+                self.assertEqual(payload["action"], "auto_create")
+                self.assertEqual(payload["recommended_kind"], kind)
+                self.assertEqual(payload["user_prompt"], "")
 
     def test_post_review_capture_does_not_write_daily_history_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -257,7 +217,7 @@ class WorkbenchScriptTests(unittest.TestCase):
                     "-Date",
                     "2026-05-28",
                     "-ChangedFiles",
-                    "1",
+                    "100",
                     "-Validation",
                     "docs lint passed",
                     "-ChangeSummary",
@@ -406,337 +366,32 @@ class WorkbenchScriptTests(unittest.TestCase):
             )
             self.assertEqual(agent_state["watch_items_for_next_session"].count(followup), 1)
 
-    def test_post_review_capture_tracks_repeated_promotion_feedback_and_creates_candidate(self) -> None:
+    def test_repeated_capture_preserves_legacy_ledger_without_creating_rules(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = _create_minimal_workbench_project(Path(temp_dir))
-            promotion_key = "operator-deck-provenance-rules"
-            target_path = r"C:\Users\local-user\.codex\skills\project-communication-html-decks\SKILL.md"
-
-            first = _run_powershell(
-                [
-                    "-File",
-                    str(POST_REVIEW_CAPTURE_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-Slug",
-                    "operator-deck-pass-1",
-                    "-Title",
-                    "Operator deck provenance split pass",
-                    "-Date",
-                    "2026-05-30",
-                    "-ChangedFiles",
-                    "4",
-                    "-Validation",
-                    "headless Edge DOM render passed",
-                    "-ChangeSummary",
-                    "separated provider inputs from heuristic and LLM explanation wording",
-                    "-PromotionKey",
-                    promotion_key,
-                    "-PromotionTargetType",
-                    "global-skill",
-                    "-PromotionTargetPath",
-                    target_path,
-                    "-PromotionReason",
-                    "operator deck rules must show who classified the value and whether it came from API, rules, heuristic, or direct LLM",
-                    "-Format",
-                    "json",
-                ]
-            )
-            second = _run_powershell(
-                [
-                    "-File",
-                    str(POST_REVIEW_CAPTURE_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-Slug",
-                    "operator-deck-pass-2",
-                    "-Title",
-                    "Operator deck terminology and provenance rerun",
-                    "-Date",
-                    "2026-05-30",
-                    "-ChangedFiles",
-                    "4",
-                    "-Validation",
-                    "headless Edge DOM render passed",
-                    "-ChangeSummary",
-                    "added glossary and repeated source-of-truth vs explanation split",
-                    "-PromotionKey",
-                    promotion_key,
-                    "-PromotionTargetType",
-                    "global-skill",
-                    "-PromotionTargetPath",
-                    target_path,
-                    "-PromotionReason",
-                    "operator deck rules must show who classified the value and whether it came from API, rules, heuristic, or direct LLM",
-                    "-Format",
-                    "json",
-                ]
-            )
-
-            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-
-            first_payload = json.loads(first.stdout)
-            second_payload = json.loads(second.stdout)
-            self.assertEqual(first_payload["promotion_occurrence_count"], 1)
-            self.assertEqual(first_payload["promotion_effective_threshold"], 2)
-            self.assertFalse(first_payload["promotion_candidate_created"])
-            self.assertEqual(second_payload["promotion_occurrence_count"], 2)
-            self.assertEqual(second_payload["promotion_effective_threshold"], 2)
-            self.assertTrue(second_payload["promotion_candidate_created"])
-
-            ledger_path = Path(second_payload["promotion_ledger_path"])
-            self.assertTrue(ledger_path.exists())
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual(ledger[promotion_key]["occurrence_count"], 2)
-            self.assertEqual(ledger[promotion_key]["effective_threshold"], 2)
-            self.assertEqual(ledger[promotion_key]["target_type"], "global-skill")
-            self.assertEqual(ledger[promotion_key]["target_path"], target_path)
-
-            candidate_path = Path(second_payload["promotion_candidate_path"])
-            self.assertTrue(candidate_path.exists())
-            candidate_text = candidate_path.read_text(encoding="utf-8")
-            self.assertIn("- Name: operator-deck-provenance-rules", candidate_text)
-            self.assertIn("- Promotion recommendation: auto-propose", candidate_text)
-            self.assertIn("- Promotion trigger met: yes", candidate_text)
-            self.assertIn(target_path, candidate_text)
-
-    def test_post_review_capture_uses_default_threshold_three_for_project_local_skill(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = _create_minimal_workbench_project(Path(temp_dir))
-            promotion_key = "project-local-operator-copy-rules"
-            target_path = r".agents\skills\operator-copy-defaults\SKILL.md"
-
-            first = _run_powershell(
-                [
-                    "-File",
-                    str(POST_REVIEW_CAPTURE_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-Slug",
-                    "operator-copy-pass-1",
-                    "-Title",
-                    "Project-local operator copy pass 1",
-                    "-Date",
-                    "2026-05-30",
-                    "-ChangedFiles",
-                    "2",
-                    "-Validation",
-                    "deck render passed",
-                    "-ChangeSummary",
-                    "clarified operator-facing copy",
-                    "-PromotionKey",
-                    promotion_key,
-                    "-PromotionTargetType",
-                    "project-local-skill",
-                    "-PromotionTargetPath",
-                    target_path,
-                    "-PromotionReason",
-                    "project-local operator copy defaults should persist across repeated communication passes",
-                    "-Format",
-                    "json",
-                ]
-            )
-            second = _run_powershell(
-                [
-                    "-File",
-                    str(POST_REVIEW_CAPTURE_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-Slug",
-                    "operator-copy-pass-2",
-                    "-Title",
-                    "Project-local operator copy pass 2",
-                    "-Date",
-                    "2026-05-30",
-                    "-ChangedFiles",
-                    "2",
-                    "-Validation",
-                    "deck render passed",
-                    "-ChangeSummary",
-                    "repeated operator-facing copy cleanup",
-                    "-PromotionKey",
-                    promotion_key,
-                    "-PromotionTargetType",
-                    "project-local-skill",
-                    "-PromotionTargetPath",
-                    target_path,
-                    "-PromotionReason",
-                    "project-local operator copy defaults should persist across repeated communication passes",
-                    "-Format",
-                    "json",
-                ]
-            )
-            third = _run_powershell(
-                [
-                    "-File",
-                    str(POST_REVIEW_CAPTURE_SCRIPT),
-                    "-ProjectRoot",
-                    str(project_root),
-                    "-Slug",
-                    "operator-copy-pass-3",
-                    "-Title",
-                    "Project-local operator copy pass 3",
-                    "-Date",
-                    "2026-05-30",
-                    "-ChangedFiles",
-                    "2",
-                    "-Validation",
-                    "deck render passed",
-                    "-ChangeSummary",
-                    "third repeated operator-facing copy cleanup",
-                    "-PromotionKey",
-                    promotion_key,
-                    "-PromotionTargetType",
-                    "project-local-skill",
-                    "-PromotionTargetPath",
-                    target_path,
-                    "-PromotionReason",
-                    "project-local operator copy defaults should persist across repeated communication passes",
-                    "-Format",
-                    "json",
-                ]
-            )
-
-            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
-
-            first_payload = json.loads(first.stdout)
-            second_payload = json.loads(second.stdout)
-            third_payload = json.loads(third.stdout)
-            self.assertEqual(first_payload["promotion_effective_threshold"], 3)
-            self.assertEqual(second_payload["promotion_effective_threshold"], 3)
-            self.assertEqual(third_payload["promotion_effective_threshold"], 3)
-            self.assertEqual(first_payload["promotion_occurrence_count"], 1)
-            self.assertEqual(second_payload["promotion_occurrence_count"], 2)
-            self.assertEqual(third_payload["promotion_occurrence_count"], 3)
-            self.assertFalse(first_payload["promotion_candidate_created"])
-            self.assertFalse(second_payload["promotion_candidate_created"])
-            self.assertTrue(third_payload["promotion_candidate_created"])
-
-            ledger_path = Path(third_payload["promotion_ledger_path"])
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual(ledger[promotion_key]["effective_threshold"], 3)
-            self.assertEqual(ledger[promotion_key]["occurrence_count"], 3)
-
-    def test_post_review_capture_uses_three_strikes_for_blocked_pattern_even_on_global_target(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = _create_minimal_workbench_project(Path(temp_dir))
-            promotion_key = "gateway-session-restart-blockers"
-            target_path = r"docs\process\kiwoom-session-gateway-plan.md"
-
-            payloads = []
-            for attempt in range(1, 4):
-                result = _run_powershell(
-                    [
-                        "-File",
-                        str(POST_REVIEW_CAPTURE_SCRIPT),
-                        "-ProjectRoot",
-                        str(project_root),
-                        "-Slug",
-                        f"gateway-blocked-pass-{attempt}",
-                        "-Title",
-                        f"Gateway blocked pass {attempt}",
-                        "-Date",
-                        "2026-06-25",
-                        "-ChangedFiles",
-                        "2",
-                        "-Validation",
-                        "blocked-path review captured",
-                        "-ChangeSummary",
-                        "gateway restart kept failing because live session evidence was missing",
-                        "-PromotionKey",
-                        promotion_key,
-                        "-PromotionPatternType",
-                        "blocked-pattern",
-                        "-PromotionTargetType",
-                        "global-skill",
-                        "-PromotionTargetPath",
-                        target_path,
-                        "-PromotionReason",
-                        "Repeated blocked session-restart pattern should become a reusable unblock rule",
-                        "-Format",
-                        "json",
-                    ]
-                )
+            ledger = project_root / ".workbench" / "memory" / "promotion-ledger.json"
+            original = '{"same-review": {"occurrence_count": 2}}\n'
+            ledger.write_text(original, encoding="utf-8")
+            before = {p.relative_to(project_root) for p in project_root.rglob("*") if p.is_file()}
+            for _ in range(3):
+                result = _run_powershell([
+                    "-File", str(POST_REVIEW_CAPTURE_SCRIPT),
+                    "-ProjectRoot", str(project_root),
+                    "-Slug", "same-review", "-Title", "Same review",
+                    "-PromotionKey", "same-review",
+                    "-PromotionTargetType", "global-skill",
+                    "-PromotionTargetPath", "unused-skill",
+                    "-PromotionThreshold", "1", "-Format", "json",
+                ])
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                payloads.append(json.loads(result.stdout))
+                payload = json.loads(result.stdout)
+                self.assertFalse(payload["promotion_candidate_created"])
+                self.assertEqual(payload["promotion_status"], "manual_evidence_review")
+            self.assertEqual(ledger.read_text(encoding="utf-8"), original)
+            after = {p.relative_to(project_root) for p in project_root.rglob("*") if p.is_file()}
+            self.assertEqual(after, before)
 
-            self.assertEqual(payloads[0]["promotion_effective_threshold"], 3)
-            self.assertEqual(payloads[1]["promotion_effective_threshold"], 3)
-            self.assertEqual(payloads[2]["promotion_effective_threshold"], 3)
-            self.assertFalse(payloads[0]["promotion_candidate_created"])
-            self.assertFalse(payloads[1]["promotion_candidate_created"])
-            self.assertTrue(payloads[2]["promotion_candidate_created"])
-            self.assertEqual(payloads[2]["promotion_candidate_kind"], "skill-candidate")
-
-            ledger_path = Path(payloads[2]["promotion_ledger_path"])
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual(ledger[promotion_key]["pattern_type"], "blocked-pattern")
-            self.assertEqual(ledger[promotion_key]["candidate_kind"], "skill-candidate")
-            self.assertEqual(ledger[promotion_key]["effective_threshold"], 3)
-
-    def test_post_review_capture_promotes_forbidden_pattern_into_ban_harness_candidate(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_root = _create_minimal_workbench_project(Path(temp_dir))
-            promotion_key = "forbid-gateway-restart-while-live"
-            target_path = r".workbench\validators\ban-harness-candidates\forbid-gateway-restart-while-live.md"
-
-            payloads = []
-            for attempt in range(1, 4):
-                result = _run_powershell(
-                    [
-                        "-File",
-                        str(POST_REVIEW_CAPTURE_SCRIPT),
-                        "-ProjectRoot",
-                        str(project_root),
-                        "-Slug",
-                        f"forbidden-pass-{attempt}",
-                        "-Title",
-                        f"Forbidden restart pass {attempt}",
-                        "-Date",
-                        "2026-06-25",
-                        "-ChangedFiles",
-                        "2",
-                        "-Validation",
-                        "forbidden-path review captured",
-                        "-ChangeSummary",
-                        "never restart gateway while live positions or unverifiable state exist",
-                        "-PromotionKey",
-                        promotion_key,
-                        "-PromotionPatternType",
-                        "forbidden-pattern",
-                        "-PromotionTargetType",
-                        "agents-rule",
-                        "-PromotionTargetPath",
-                        target_path,
-                        "-PromotionReason",
-                        "Repeated forbidden live-session restart pattern should become a ban harness candidate",
-                        "-Format",
-                        "json",
-                    ]
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                payloads.append(json.loads(result.stdout))
-
-            self.assertEqual(payloads[2]["promotion_effective_threshold"], 3)
-            self.assertTrue(payloads[2]["promotion_candidate_created"])
-            self.assertEqual(payloads[2]["promotion_candidate_kind"], "ban-harness-candidate")
-
-            ledger_path = Path(payloads[2]["promotion_ledger_path"])
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual(ledger[promotion_key]["pattern_type"], "forbidden-pattern")
-            self.assertEqual(ledger[promotion_key]["candidate_kind"], "ban-harness-candidate")
-            candidate_path = Path(payloads[2]["promotion_candidate_path"])
-            self.assertTrue(candidate_path.exists())
-            self.assertIn(".workbench\\ban-harness-candidates\\", str(candidate_path))
-            candidate_text = candidate_path.read_text(encoding="utf-8")
-            self.assertIn("- Name: forbid-gateway-restart-while-live", candidate_text)
-            self.assertIn("- Promotion recommendation: auto-propose", candidate_text)
-            self.assertIn("- Promotion trigger met: yes", candidate_text)
-
-    def test_validator_rejects_candidate_missing_required_fields(self) -> None:
+    def test_validator_warns_for_candidate_format(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = _create_minimal_workbench_project(Path(temp_dir))
             candidate = project_root / ".workbench" / "skill-candidates" / "broken-candidate.md"
@@ -764,14 +419,17 @@ class WorkbenchScriptTests(unittest.TestCase):
                 ]
             )
 
-            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("broken-candidate.md", result.stdout)
+            self.assertIn("WARNING:", result.stdout)
             self.assertIn("Promotion recommendation", result.stdout)
 
-    def test_validator_rejects_missing_triage_note(self) -> None:
+    def test_validator_warns_for_optional_notes_and_event_folder(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = _create_minimal_workbench_project(Path(temp_dir))
             (project_root / ".workbench" / "validators" / "triage.md").unlink()
+            (project_root / ".workbench" / "events" / "README.md").unlink()
+            (project_root / ".workbench" / "events").rmdir()
 
             result = _run_powershell(
                 [
@@ -782,8 +440,9 @@ class WorkbenchScriptTests(unittest.TestCase):
                 ]
             )
 
-            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn(".workbench/validators/triage.md", result.stdout)
+            self.assertIn("WARNING:", result.stdout)
 
     def test_validator_rejects_invalid_promotion_ledger_json(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

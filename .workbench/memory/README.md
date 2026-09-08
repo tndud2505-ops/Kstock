@@ -1,21 +1,10 @@
 # Memory Pointer
 
-This project already has an established memory layout.
+Durable truth remains in `docs/strategy_memory/`, `docs/daily_history/`,
+`docs/decision_history/`, and `docs/strategy_reviews/`.
 
-Official durable memory lives in:
+`promotion-ledger.json`, when present, is historical evidence. Capture no
+longer increments it or creates rule candidates from a repetition threshold.
+Do not delete old evidence or treat its counts as current approval authority.
 
-- `docs/strategy_memory/`
-- `docs/daily_history/`
-- `docs/decision_history/`
-- `docs/strategy_reviews/`
-
-Do not create a second durable memory source under `.workbench/memory/` unless a
-future project explicitly lacks those structures.
-
-One exception is lightweight workbench support state such as:
-
-- `promotion-ledger.json`: repeated feedback counters and target-layer metadata
-  used only to decide when a candidate draft should be auto-created
-  - `blocked-pattern` defaults to a 3-strike skill-candidate promotion flow
-  - `forbidden-pattern` defaults to a 3-strike ban-harness-candidate
-    promotion flow
+Current policy: `docs/process/operating-system.md#workbench-rule`.

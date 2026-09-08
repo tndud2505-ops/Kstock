@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-07
+Last updated: 2026-09-08
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-08 harness simplification](2026-09-08.md): Removed file-count
+  paperwork and automatic repetition counters/candidates; focused tests no
+  longer depend on global catalog alignment. Optional support format is
+  advisory, task entry reading is scoped, and money/authority/integrity/
+  recovery boundaries remain unchanged.
 
 - [2026-09-07](2026-09-07.md): Added visible public stock-detail help for
   score, chart, market, and short-sale/lending labels, and hid the industry

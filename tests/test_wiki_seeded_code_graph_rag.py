@@ -55,6 +55,9 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
         result = self.retriever.retrieve("public longterm industry explorer ui update", top_k=10)
 
         self.assertEqual(result.route_key, "web-ui")
+        self.assertIn("AGENTS.md", result.docs_to_read)
+        self.assertNotIn("AI_CONTEXT.md", result.docs_to_read)
+        self.assertNotIn("docs/process/operating-system.md", result.docs_to_read)
         self.assertIn("docs/process/modules/web-frontend/ROLE.md", result.docs_to_read)
         self.assertIn(
             "docs/process/modules/public-web-service/ROLE.md",
