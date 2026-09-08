@@ -47,12 +47,14 @@ if not stat.S_ISREG(observed.st_mode) or observed.st_uid != os.getuid():
     raise SystemExit("refused: partial upload is not an owned regular file")
 if digest(partial) != expected:
     raise SystemExit("refused: partial upload sha256 mismatch")
+os.chmod(partial, 0o600, follow_symlinks=False)
 try:
     os.link(partial, final, follow_symlinks=False)
 except FileExistsError:
     existing = os.lstat(final)
     if not stat.S_ISREG(existing.st_mode) or existing.st_uid != os.getuid() or digest(final) != expected:
         raise SystemExit("refused: existing upload identity conflicts")
+    os.chmod(final, 0o600, follow_symlinks=False)
 os.unlink(partial)
 """.strip()
 

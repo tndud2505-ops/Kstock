@@ -1,9 +1,31 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from scripts import run_aws_release_handoff as handoff
+
+
+def test_source_upload_fixes_permissions_before_publication(tmp_path):
+    partial, final = tmp_path / "upload.partial", tmp_path / "target.sh"
+    partial.write_bytes(b"#!/bin/sh\nexit 0\n")
+    digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+    if os.name == "nt":
+        # Linux owns the permission contract; retain a bounded source assertion
+        # here and exercise fchmod/mode semantics in the Linux deployment test.
+        assert 'os.chmod(partial, 0o600' in handoff._REMOTE_PUBLISH_SCRIPT
+        assert handoff._REMOTE_PUBLISH_SCRIPT.index('os.chmod(partial') < handoff._REMOTE_PUBLISH_SCRIPT.index('os.link(partial')
+        return
+    partial.chmod(0o666)
+    subprocess.run([sys.executable, "-c", handoff._REMOTE_PUBLISH_SCRIPT,
+                    str(partial), str(final), digest], check=True)
+    assert final.stat().st_mode & 0o777 == 0o600
+    assert final.read_bytes() == b"#!/bin/sh\nexit 0\n"
+    assert not partial.exists()
 
 
 
