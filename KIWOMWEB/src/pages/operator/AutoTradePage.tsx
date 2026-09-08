@@ -173,20 +173,20 @@ function anomalyWeightsKey(weights?: Partial<AutoTradeAnomalyRiskWeights> | null
 }
 
 function premarketPolicyStatusLabel(status?: string | null, fallbackUsed = false) {
-  if (fallbackUsed || status === "fallback_ready" || status === "fallback_preview") return "안전 기본값 적용";
-  if (status === "ready") return "장전 자동 설정 완료";
+  if (fallbackUsed || status === "fallback_ready" || status === "fallback_preview") return "안전 기본값 준비";
+  if (status === "ready") return "엔진 적용 확인 중";
   if (status === "automatic_preview") return "장전 자동 설정 미리보기";
   if (status === "blocked_readiness") return "계좌·시장 준비 대기";
   if (status === "config_error") return "설정 검증 실패";
   return "상태 확인 중";
 }
 
-function weightOptimizationStatusLabel(status?: string | null) {
+function weightOptimizationStatusLabel(status?: string | null, runtimeApplied = false) {
   if (
     status === "runtime_profile_applied"
     || status === "already_active_profile"
     || status === "runtime_consumers_restored"
-  ) return "런타임 프로필 적용 완료";
+  ) return runtimeApplied ? "런타임 프로필 적용 완료" : "엔진 적용 확인 중";
   if (status === "ok") return "검증 완료";
   if (status === "running") return "시뮬레이션 실행 중";
   if (status === "staged") return "다음 장 적용 대기";
@@ -2014,6 +2014,7 @@ export function AutoTradePage() {
     : null;
   const weightOptimizationStatusText = weightOptimizationStatusLabel(
     runtimeProfileApplied ? "runtime_profile_applied" : weightOptimizationStatus,
+    runtimeProfileApplied,
   );
   const weightOptimizationReasonText = weightOptimizationReasonLabel(weightOptimizationResult?.reason);
   const automaticPromotionStatusText = runtimeProfileApplied
@@ -2066,7 +2067,7 @@ export function AutoTradePage() {
         ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
         : "자동 검증 통과 · 단기·장기 점수·진입 프로필 적용"
       : premarketParameterPolicy?.fallback_used
-        ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
+        ? `자동 검증 미통과 · 안전 기본값 준비${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
         : premarketParameterPolicy?.atomic_application?.all_required_parameters_present
           ? "자동 검증 통과 · 단기·장기 점수·진입 프로필 설정"
           : "자동 검증 상태 확인 중";
@@ -3217,7 +3218,7 @@ export function AutoTradePage() {
                 <p className="autotrade-section-meta-support">{scanSummaryInlineText || "실시간 후보, 감시, 차단, 보유 기록을 한 화면에서 봅니다."}</p>
               </WorkspaceMetaPanel>
 
-              <WorkspaceMetaPanel tone={premarketPolicyHasIssue || anomalyRiskWeightDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
+              <WorkspaceMetaPanel tone={!runtimeProfileApplied || premarketPolicyHasIssue || anomalyRiskWeightDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
                 <div className="autotrade-score-basis-grid">
                   <div className="autotrade-score-basis-controls">
                     <p className="autotrade-section-meta-line">
@@ -3226,10 +3227,10 @@ export function AutoTradePage() {
                       <span>{premarketPolicyStatusText}</span>
                     </p>
                     <p className="autotrade-section-meta-support">
-                      {regimeLabel(premarketParameterPolicy?.selected_regime)} · 장세 강도 {formatNumber(premarketParameterPolicy?.market_strength, 1)} · {weightsLabel(appliedCandidateScoreWeights)}
+                      {regimeLabel(premarketParameterPolicy?.selected_regime)} · 장세 강도 {formatNumber(premarketParameterPolicy?.market_strength, 1)} · {runtimeProfileApplied ? weightsLabel(appliedCandidateScoreWeights) : "새 기준 적용 확인 중"}
                     </p>
                     <p className="autotrade-section-meta-support">
-                      적용 {candidateAppliedAtText} · 스캔 {formatDateTime(candidateBasisScannedAt)} · 후보 {formatNumber(currentState.candidate_snapshot_count ?? currentState.candidate_count, 0)}
+                      {runtimeProfileApplied ? `적용 ${candidateAppliedAtText}` : "적용 대기"} · 스캔 {formatDateTime(candidateBasisScannedAt)} · 후보 {formatNumber(currentState.candidate_snapshot_count ?? currentState.candidate_count, 0)}
                     </p>
                   </div>
 

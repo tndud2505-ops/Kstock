@@ -14723,6 +14723,11 @@ class WebShellService:
                 else None
             ),
             "runtime_parameter_profile_fingerprint": state.get("runtime_parameter_profile_fingerprint"),
+            "runtime_parameter_profile_status": state.get("runtime_parameter_profile_status"),
+            "runtime_parameter_profile_source": state.get("runtime_parameter_profile_source"),
+            "runtime_parameter_profile_fallback_used": state.get("runtime_parameter_profile_fallback_used"),
+            "runtime_parameter_profile_fallback_reasons": state.get("runtime_parameter_profile_fallback_reasons"),
+            "runtime_parameter_profile_applied_at": state.get("runtime_parameter_profile_applied_at"),
             "runtime_parameter_consumers_current": bool(
                 self._runtime_parameter_consumers_current(state)
             ),
