@@ -906,6 +906,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             shell,
         )
         self.assertIn('--event "$PIPELINE_EVENT"', shell)
+        self.assertIn('elif [[ "$EVENT" == "startup" ]]; then', shell)
+        self.assertIn('STATUS_PATH="/app/tmp/linux_pipeline_startup.last.json"', shell)
 
     def test_real_harness_rebinds_shared_network_services_if_public_api_changes(self) -> None:
         root = Path(__file__).resolve().parents[1]

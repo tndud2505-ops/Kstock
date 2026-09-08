@@ -219,6 +219,8 @@ For the initial schema transition use the existing staged preparation boundary:
 source handoff in `stage-only` (keep its automatic activation timer), then a single
 canonical collection/scan/public build-and-deploy run with live order flags forced
 off and the normal startup pipeline receipt path, then guarded `activate-staged`.
+Use `scripts/run_real_kstock_harness.sh startup --deploy`; it preserves credential
+verification and runtime-recreation locking and writes the real startup receipt.
 Do not use `deploy_cached` to migrate score semantics: it cannot generate new scans.
 Do not synthesize or copy success receipts. The existing pipeline must write its
 own verified receipt consumed by the normal scheduler. A source-only healthy stack

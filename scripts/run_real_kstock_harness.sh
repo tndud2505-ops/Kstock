@@ -4,8 +4,8 @@ set -euo pipefail
 EVENT="${1:-}"
 DEPLOY="${2:-}"
 LIVE_CHECK="${3:-}"
-if [[ "$EVENT" != "morning" && "$EVENT" != "post_close" && "$EVENT" != "deploy_cached" && "$EVENT" != "open_check" && "$EVENT" != "audit" ]]; then
-  echo "Usage: $0 {morning|post_close|deploy_cached|open_check|audit} [--deploy] [--require-live-orders]" >&2
+if [[ "$EVENT" != "startup" && "$EVENT" != "morning" && "$EVENT" != "post_close" && "$EVENT" != "deploy_cached" && "$EVENT" != "open_check" && "$EVENT" != "audit" ]]; then
+  echo "Usage: $0 {startup|morning|post_close|deploy_cached|open_check|audit} [--deploy] [--require-live-orders]" >&2
   exit 2
 fi
 CACHE_ONLY=false
@@ -69,6 +69,8 @@ fi
 
 if [[ "$EVENT" == "open_check" ]]; then
   STATUS_PATH="/app/tmp/linux_orchestrator.last.json"
+elif [[ "$EVENT" == "startup" ]]; then
+  STATUS_PATH="/app/tmp/linux_pipeline_startup.last.json"
 else
   STATUS_PATH="/app/tmp/real_kstock_harness.${EVENT}.last.json"
 fi
