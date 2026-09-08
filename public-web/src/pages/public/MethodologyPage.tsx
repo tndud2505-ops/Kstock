@@ -33,7 +33,7 @@ type FilterManualGroup = {
   items: FilterManualItem[];
 };
 
-type MethodologyView = "scanner" | "simulation" | "rs" | "industry" | "loan" | "short-sale";
+type MethodologyView = "scanner" | "rs" | "industry" | "loan" | "short-sale";
 
 
 type ScreenGuideStepDetail = {
@@ -101,7 +101,7 @@ const chartTypeItems: FilterManualItem[] = [
     label: "최근 20일 고점 근처",
     badge: "차트 유형 1/5",
     headline: "현재가가 최근 20일 고점에서 4% 이내에 있는 후보입니다.",
-    setting: "20·60일선 기울기, 20일선 위치, 최근 고점 거리와 거래량 비율을 함께 반영합니다.",
+    setting: "이 조건들은 유형 분류에만 사용합니다. 후보 종합점수에는 분류된 유형값만 반영합니다.",
     chartExample: "최근 20일 고점이 10,000원이고 현재가가 9,700원이면 고점에서 3% 아래입니다.",
     startValues: [
       "최근 20일 고점 거리 0~4%.",
@@ -118,7 +118,7 @@ const chartTypeItems: FilterManualItem[] = [
     label: "단기 흐름 회복 후보",
     badge: "차트 유형 2/5",
     headline: "이평선 배열이 혼조인 상태에서 20일선 기울기와 최근 반등이 개선된 후보입니다.",
-    setting: "20·60일선 기울기, 이평선 거리, 최근 20일 저점 대비 반등과 ATR을 함께 반영합니다.",
+    setting: "이 조건들은 유형 분류에만 사용합니다. 이동평균·ATR은 유형점수에 다시 더하지 않습니다.",
     chartExample: "방향이 섞인 상태에서 현재가가 20일선 부근으로 회복하고 최근 저점보다 5% 이상 오른 흐름입니다.",
     startValues: [
       "20일선 거리 -2.5%~+4%.",
@@ -135,7 +135,7 @@ const chartTypeItems: FilterManualItem[] = [
     label: "눌림목 후보",
     badge: "차트 유형 3/5",
     headline: "상승 기울기를 유지하며 20일선 부근에서 최근 고점 대비 조정된 후보입니다.",
-    setting: "20·60일선 기울기, 20일선 거리, 최근 고점 대비 조정폭과 ATR을 함께 반영합니다.",
+    setting: "이 조건들은 유형 분류에만 사용합니다. 가격 위치는 별도 추세·가격 위치 점수에서 계산합니다.",
     chartExample: "최근 20일 고점보다 3~12% 낮고 현재가가 20일선 부근에 있는 흐름입니다.",
     startValues: [
       "최근 20일 고점 대비 조정폭 3~12%.",
@@ -152,7 +152,7 @@ const chartTypeItems: FilterManualItem[] = [
     label: "20·60일선 상승 흐름",
     badge: "차트 유형 4/5",
     headline: "20일선과 60일선 기울기가 함께 오르는 후보입니다.",
-    setting: "두 이동평균선 기울기, 20일선 거리와 ATR을 함께 반영합니다.",
+    setting: "이 조건들은 유형 분류에만 사용합니다. 이동평균 기울기·이격은 별도 추세·가격 위치 점수에서 계산합니다.",
     chartExample: "가격이 20일선에서 크게 벗어나지 않으면서 단기·중기 이동평균선이 함께 오르는 흐름입니다.",
     startValues: [
       "20일선 기울기 0.03 초과.",
@@ -259,11 +259,11 @@ const numericItems: FilterManualItem[] = [
     group: "수치 조건",
     label: "종합 비교점수",
     badge: "수치 조건",
-    headline: "차트, 선행·후행, 품질을 함께 반영한 후보 압축 점수입니다.",
-    setting: "후행 연동·차트 유형·가격·거래 안정성을 합산하고 KSTOCK 연구용 위험 감점을 뺀 0~100점입니다.",
+    headline: "선행·후행, 차트 유형, 추세·가격 위치, 거래 품질을 합친 후보 압축 점수입니다.",
+    setting: "서로 겹치지 않는 네 요소를 합산하고 공매도·대차 연구용 감점을 별도로 뺍니다.",
     chartExample: "종합 비교점수가 높으면 여러 기준이 함께 맞은 후보지만, 매수 점수는 아닙니다.",
     startValues: ["50점 이상: 후보를 넓게 압축합니다.", "60점 이상: 엄격하게 압축합니다.", "70점 이상: 현재 자료에서 매우 좁은 조건입니다."],
-    combine: ["차트 유형", "리더 후행 연동 점수", "가격·거래 안정성 점수"],
+    combine: ["선행·후행", "차트 유형", "추세·가격 위치", "거래 품질"],
     avoid: ["종합 점수는 추천 확정값이 아닙니다.", "점수가 높아도 가격 위치와 거래량을 같이 봅니다."],
     chartVariant: "score",
   },
@@ -285,11 +285,11 @@ const numericItems: FilterManualItem[] = [
     group: "수치 조건",
     label: "가격·거래 안정성 점수",
     badge: "수치 조건",
-    headline: "과열, 변동성, 거래 활동을 같이 본 후보 품질 값입니다.",
-    setting: "14일 ATR, 20·60일선 거리와 최근 거래량 비율을 합친 0~100점입니다.",
+    headline: "변동성과 거래 활동만 보는 거래 품질 값입니다.",
+    setting: "14일 ATR과 최근 거래량 비율만 합친 0~100점입니다. 이동평균 값은 포함하지 않습니다.",
     chartExample: "가격·거래 안정성 점수가 높아도 안전한 종목이라는 뜻은 아닙니다.",
     startValues: [">= 50: 품질 낮은 후보를 줄입니다.", ">= 60: 균형 후보를 우선 봅니다.", ">= 70: 품질 상단 후보만 봅니다."],
-    combine: ["14일 평균 변동폭", "최근 거래량 비율", "20일선 거리"],
+    combine: ["14일 평균 변동폭", "최근 거래량 비율"],
     avoid: ["가격·거래 안정성 점수는 리스크 제거가 아닙니다.", "거래량 급증이나 뉴스성 움직임은 별도로 확인합니다."],
     chartVariant: "score",
   },
@@ -698,8 +698,8 @@ const scorePresetItems: FilterManualItem[] = [
     headline: "저장된 기본 점수 순서를 그대로 보는 기준입니다.",
     setting: "점수 기준에서 기본을 선택합니다.",
     chartExample: "종합 비교점수 기준으로 결과 순서를 유지합니다.",
-    startValues: ["선행·후행 50%", "차트 35%", "품질 15%"],
-    combine: ["종합", "차트", "선행·후행", "품질"],
+    startValues: ["선행·후행 45%", "차트 유형 10%", "추세·가격 위치 30%", "거래 품질 15%"],
+    combine: ["선행·후행", "차트 유형", "추세·가격 위치", "거래 품질"],
     avoid: ["기본 점수도 추천 확정값은 아닙니다.", "상위 후보는 상세 화면에서 가격 위치를 다시 확인합니다."],
     chartVariant: "score",
   },
@@ -711,7 +711,7 @@ const scorePresetItems: FilterManualItem[] = [
     headline: "리더 후행 연동 점수 비중을 더 크게 보는 기준입니다.",
     setting: "점수 기준에서 후행 연동 우선을 선택합니다.",
     chartExample: "공식 업종 내 일봉 시차·이벤트 반응을 반영한 선행·후행 점수가 높은 후보를 앞쪽에 둡니다.",
-    startValues: ["선행·후행 65%", "차트 25%", "품질 10%"],
+    startValues: ["선행·후행 55%", "차트 유형 10%", "추세·가격 위치 25%", "거래 품질 10%"],
     combine: ["선행·후행", "산업군", "종합"],
     avoid: ["시장 대비 강도로 읽지 않습니다.", "20일선 거리와 14일 평균 변동폭을 같이 봅니다."],
     chartVariant: "score",
@@ -721,10 +721,10 @@ const scorePresetItems: FilterManualItem[] = [
     group: "점수 기준",
     label: "차트 우선",
     badge: "점수 기준 3/5",
-    headline: "차트 유형 점수 비중을 더 크게 보는 기준입니다.",
+    headline: "분류된 차트 유형 자체의 비중을 더 크게 보는 기준입니다.",
     setting: "점수 기준에서 차트 우선을 선택합니다.",
     chartExample: "차트 유형 근거가 뚜렷한 후보를 앞쪽에 둡니다.",
-    startValues: ["선행·후행 35%", "차트 50%", "품질 15%"],
+    startValues: ["선행·후행 35%", "차트 유형 25%", "추세·가격 위치 25%", "거래 품질 15%"],
     combine: ["차트 유형", "차트 유형 점수", "선행·후행 관계 상태"],
     avoid: ["차트 모양만으로 매수 판단을 확정하지 않습니다.", "거래량과 가격 위치를 같이 봅니다."],
     chartVariant: "score",
@@ -734,11 +734,11 @@ const scorePresetItems: FilterManualItem[] = [
     group: "점수 기준",
     label: "안정형",
     badge: "점수 기준 4/5",
-    headline: "품질과 과열 회피를 더 보는 기준입니다.",
+    headline: "추세 위치와 거래 품질을 더 보는 기준입니다.",
     setting: "점수 기준에서 안정형을 선택합니다.",
     chartExample: "품질 비중을 높여 변동성과 과열 후보를 더 조심스럽게 봅니다.",
-    startValues: ["선행·후행 40%", "차트 30%", "품질 30%"],
-    combine: ["가격·거래 안정성", "14일 평균 변동폭", "20일선 거리"],
+    startValues: ["선행·후행 35%", "차트 유형 5%", "추세·가격 위치 35%", "거래 품질 25%"],
+    combine: ["추세·가격 위치", "14일 평균 변동폭", "최근 거래량"],
     avoid: ["안정형은 수익 보장이 아닙니다.", "거래 부진 종목과 구분해서 봅니다."],
     chartVariant: "score",
   },
@@ -747,11 +747,11 @@ const scorePresetItems: FilterManualItem[] = [
     group: "점수 기준",
     label: "직접 조정",
     badge: "점수 기준 5/5",
-    headline: "선행·후행, 차트, 품질 비중을 직접 바꾸는 기준입니다.",
+    headline: "네 후보점수 요소의 비중을 직접 바꾸는 기준입니다.",
     setting: "점수 기준에서 직접 조정을 선택하고 슬라이더를 조정합니다.",
     chartExample: "현재 화면 안에서만 사용자 기준 점수 순서로 다시 봅니다.",
-    startValues: ["선행·후행 슬라이더", "차트 슬라이더", "품질 슬라이더", "품질 세부 기준"],
-    combine: ["리더 후행 연동", "차트", "가격·거래 안정성", "14일 평균 변동폭"],
+    startValues: ["선행·후행", "차트 유형", "추세·가격 위치", "거래 품질"],
+    combine: ["리더 후행 연동", "분류 유형", "이평선·가격 위치", "ATR·거래량"],
     avoid: ["비중을 크게 바꾸면 기존 기본 점수와 같이 비교합니다.", "화면 안에서만 유지되는 기준입니다."],
     chartVariant: "score",
   },
@@ -813,11 +813,6 @@ type MethodologyScreenGuide = {
 };
 
 const methodologyScreenGuides: Record<MethodologyScreenGuideView, MethodologyScreenGuide> = {
-  simulation: {
-    id: "simulation",
-    label: "시뮬레이션",
-    summary: "현재 추천 규칙을 과거 일봉에 다시 적용한 성과와 거래 내역을 비교합니다.",
-  },
   rs: {
     id: "rs",
     label: "선행·후행",
@@ -836,48 +831,6 @@ const methodologyScreenGuides: Record<MethodologyScreenGuideView, MethodologyScr
 };
 
 const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStepDetail[]> = {
-  simulation: [
-    {
-      idSuffix: "when",
-      label: "언제 보는지",
-      headline: "주요 성과, 누적 곡선, 기간 선택, 거래 내역 순서로 결과를 비교합니다.",
-      setting: "선행·후행·차트·품질 가중치는 헤더의 기준 설정에서 바뀌며 같은 조건으로 결과를 다시 계산합니다.",
-      chartExample: "각 날짜의 상승 조건 추천 후보를 점수로 정렬해 TOP N을 고르고 같은 비중으로 구성합니다.",
-      startValues: ["산업군: 후보 비교 범위", "TOP N: 같은 날 편입 수", "선행·후행 50 · 차트 35 · 품질 15: 기본 점수 가중치"],
-      combine: ["누적 수익", "최대 낙폭", "최근 구간", "거래 목록"],
-      avoid: ["시뮬레이션은 과거 일봉에 현재 규칙을 재적용한 결과입니다.", "실제 공개 추천 이력이나 실거래 성과가 아닙니다."],
-    },
-    {
-      idSuffix: "first",
-      label: "먼저 볼 것",
-      headline: "종가 신호 다음 거래일 시가에 진입하고, 해제 신호 다음 거래일 시가에 청산합니다.",
-      setting: "기간이 끝날 때도 보유 중이면 마지막 거래일 종가로 정리합니다.",
-      chartExample: "추천이 유지되는 동안 보유하고, 추천이 풀린 다음 거래일 시가를 청산가로 사용합니다.",
-      startValues: ["신호: 거래일 종가", "진입: 다음 거래일 시가", "청산: 해제 다음 거래일 시가", "기간 끝: 마지막 종가 청산"],
-      combine: ["누적 수익", "최대 낙폭", "최근 구간", "거래 목록"],
-      avoid: ["수수료와 슬리피지는 현재 결과에 포함되지 않습니다.", "일봉 기준 결과를 실제 체결 가능 수익으로 읽지 않습니다."],
-    },
-    {
-      idSuffix: "action",
-      label: "바로 할 일",
-      headline: "요약 수치와 거래 내역을 함께 보며 어떤 기준으로 청산됐는지 확인합니다.",
-      setting: "누적 수익·최대 낙폭·승률만 보지 말고 진입일, 청산일, 청산 기준과 보유일을 같이 봅니다.",
-      chartExample: "일별 곡선은 진입일 시가부터, 보유일 종가와 청산일 실제 청산가까지의 수익률을 같은 비중으로 누적합니다.",
-      startValues: ["신호일: 추천 확정 종가", "진입일·진입가: 다음 거래일 시가", "청산일·청산가: 해제 다음 거래일 시가", "청산 기준: 추천 해제 · 구간 종료"],
-      combine: ["누적 수익", "최대 낙폭", "TOP N"],
-      avoid: ["수수료와 슬리피지는 현재 결과에 포함되지 않습니다.", "일봉 기준 결과를 실제 체결 가능 수익으로 읽지 않습니다."],
-    },
-    {
-      idSuffix: "next",
-      label: "다음 화면",
-      headline: "과거 비교를 끝낸 뒤에는 현재 화면의 후보와 근거를 별도로 확인합니다.",
-      setting: "선행·후행, 산업군, 종목검색에서 현재 기준일의 선행·후행 관계와 차트 위치를 다시 봅니다.",
-      chartExample: "가상 재생 결과는 현재 종목 상태를 대신하지 않으며 주문 기능도 제공하지 않습니다.",
-      startValues: ["선행·후행: 업종 안 비교 점수", "산업군: 현재 묶음의 흐름", "종목검색: 현재 후보와 차트", "상세: 가격 위치와 근거"],
-      combine: ["선행·후행", "종목검색", "상세 차트"],
-      avoid: ["시뮬레이션만으로 매수·매도를 결정하지 않습니다.", "이용안내와 시뮬레이션에는 주문·자동매매 기능이 없습니다."],
-    },
-  ],
   rs: [
     {
       idSuffix: "when",
@@ -894,7 +847,7 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
       label: "먼저 볼 것",
       headline: "일봉 시차와 이벤트 반응을 검증한 단일 0~100점입니다.",
       setting: "내부 산식은 고정하며, 기준 설정에서 종합점수 안의 선행·후행 비중만 조절합니다.",
-      chartExample: "선행·후행, 차트, 품질 비중을 바꾸면 추천 비교와 시뮬레이션에 같은 비중이 적용됩니다.",
+      chartExample: "선행·후행, 차트 유형, 추세·가격 위치, 거래 품질 비중을 바꾸면 이 브라우저의 후보 비교점수가 달라집니다.",
       startValues: ["1~5거래일 시차", "역방향 대비 비대칭", "이벤트 뒤 3거래일 반응", "60·120거래일 관계 안정성"],
       combine: ["시차", "이벤트 반응", "관계 안정성", "종합점수 비중"],
       avoid: ["관계가 확인되지 않았거나 자료가 부족하면 선행·후행 기여점수는 0입니다.", "높은 점수는 시장 대비 강도나 매수 확정 근거가 아닙니다."],
@@ -1036,7 +989,6 @@ function buildScreenGuideGroups(guideId: MethodologyScreenGuideView): FilterManu
 
 const methodologyGuideGroupsByView: Record<Exclude<MethodologyView, "industry">, FilterManualGroup[]> = {
   scanner: filterGuideGroups,
-  simulation: buildScreenGuideGroups("simulation"),
   rs: buildScreenGuideGroups("rs"),
   loan: buildScreenGuideGroups("loan"),
   "short-sale": buildScreenGuideGroups("short-sale"),
@@ -1044,7 +996,7 @@ const methodologyGuideGroupsByView: Record<Exclude<MethodologyView, "industry">,
 
 function methodologyViewFromUrl(value: string | null): MethodologyView {
   if (value === "anomaly" || value === "loan") return "short-sale";
-  if (value === "industry" || value === "simulation" || value === "rs" || value === "short-sale") return value;
+  if (value === "industry" || value === "rs" || value === "short-sale") return value;
   return "scanner";
 }
 
@@ -1124,14 +1076,14 @@ const guideRankingValues: Record<string, number[]> = {
   "score-quality": [78.6, 72.9, 61.4],
 };
 
-const guideWeightValues: Record<string, [number, number, number]> = {
-  score: [50, 35, 15],
-  "score-rs-focus": [65, 25, 10],
-  "score-chart-focus": [35, 50, 15],
-  "score-stability": [40, 30, 30],
+const guideWeightValues: Record<string, [number, number, number, number]> = {
+  score: [45, 10, 30, 15],
+  "score-rs-focus": [55, 10, 25, 10],
+  "score-chart-focus": [35, 25, 25, 15],
+  "score-stability": [35, 5, 35, 25],
 };
 
-const screenGuideGroups = new Set(["시뮬레이션", "선행·후행", "대차잔고", "공매도 거래"]);
+const screenGuideGroups = new Set(["선행·후행", "대차잔고", "공매도 거래"]);
 
 function splitGuideValue(value: string) {
   const separatorIndex = value.indexOf(":");
@@ -1227,9 +1179,10 @@ function GuideRankingVisual({ item }: { item: FilterManualItem }) {
 
 function GuideWeightVisual({ item }: { item: FilterManualItem }) {
   const weights = guideWeightValues[item.id] ?? guideWeightValues.score;
-  const [rsWeight, chartWeight, qualityWeight] = weights;
+  const [rsWeight, chartWeight, trendWeight, qualityWeight] = weights;
   const rsWidth = rsWeight * 2.6;
   const chartWidth = chartWeight * 2.6;
+  const trendWidth = trendWeight * 2.6;
   const qualityWidth = qualityWeight * 2.6;
 
   return (
@@ -1239,14 +1192,17 @@ function GuideWeightVisual({ item }: { item: FilterManualItem }) {
         <desc>{item.chartExample}</desc>
         <rect className="is-rs" x="30" y="48" width={rsWidth} height="38" rx="5" />
         <rect className="is-chart" x={30 + rsWidth} y="48" width={chartWidth} height="38" />
-        <rect className="is-quality" x={30 + rsWidth + chartWidth} y="48" width={qualityWidth} height="38" rx="5" />
+        <rect className="is-trend" x={30 + rsWidth + chartWidth} y="48" width={trendWidth} height="38" />
+        <rect className="is-quality" x={30 + rsWidth + chartWidth + trendWidth} y="48" width={qualityWidth} height="38" rx="5" />
         <text x={30 + rsWidth / 2} y="72" textAnchor="middle">{rsWeight}</text>
         <text x={30 + rsWidth + chartWidth / 2} y="72" textAnchor="middle">{chartWeight}</text>
-        <text x={30 + rsWidth + chartWidth + qualityWidth / 2} y="72" textAnchor="middle">{qualityWeight}</text>
+        <text x={30 + rsWidth + chartWidth + trendWidth / 2} y="72" textAnchor="middle">{trendWeight}</text>
+        <text x={30 + rsWidth + chartWidth + trendWidth + qualityWidth / 2} y="72" textAnchor="middle">{qualityWeight}</text>
         <g className="guide-weight-legend">
-          <text x="48" y="118">선행·후행</text>
-          <text x="132" y="118">차트</text>
-          <text x="222" y="118">품질</text>
+          <text x="36" y="118">선행·후행</text>
+          <text x="112" y="118">유형</text>
+          <text x="176" y="118">추세·위치</text>
+          <text x="258" y="118">품질</text>
         </g>
         <text className="guide-weight-caption" x="160" y="143" textAnchor="middle">합계 100</text>
       </svg>
@@ -1424,7 +1380,7 @@ function RsGuidePanel() {
       <dt>후행주</dt><dd>과거 관계 70%와 현재 반응 30%를 반영합니다. 관계가 확인된 대기·반응 시작 상태만 점수 후보입니다.</dd>
       <dt>추천 반영</dt><dd>유효한 선행·후행 점수 중 높은 하나를 0~100점으로 반영합니다. 기존 RS나 역할 보너스를 더하지 않습니다.</dd>
       <dt>가중치·학습</dt><dd>후보 종합점수의 선행·후행 비중을 조절합니다. 학습도 같은 항목의 비중을 비교하며 내부 시차 산식은 고정입니다.</dd>
-      <dt>시뮬레이션</dt><dd>각 날짜까지의 일봉으로 관계를 다시 계산합니다. 실시간 분석·상승확률·수익 보장이 아닙니다.</dd>
+      <dt>해석</dt><dd>관계점수와 시차는 일봉 비교 결과이며 실시간 신호·상승확률·수익 보장이 아닙니다.</dd>
     </dl>
   </section>;
 }
@@ -1536,122 +1492,6 @@ function ShortSaleGuidePanel() {
   );
 }
 
-const simulationGuideSteps = [
-  {
-    id: 1,
-    label: "주요 성과",
-    title: "주요 성과",
-    description: "누적 수익과 최대 낙폭을 중심으로 승률과 평균 거래 수익을 함께 비교합니다.",
-    note: "선행·후행·차트·품질 가중치는 헤더의 기준 설정에서 변경됩니다.",
-  },
-  {
-    id: 2,
-    label: "누적 곡선",
-    title: "누적 수익 곡선",
-    description: "선택한 기간의 일별 수익 흐름과 낙폭 구간을 한 곡선에서 비교합니다.",
-    note: "과거 일봉에 현재 규칙을 다시 적용한 가상 흐름입니다.",
-  },
-  {
-    id: 3,
-    label: "기간 선택",
-    title: "기간 선택",
-    description: "양끝 슬라이더로 시작일과 종료일을 움직이고, 종료일 달력으로 끝 날짜를 정확히 지정합니다.",
-    note: "선택한 기간은 성과, 곡선, 거래 내역에 함께 반영됩니다.",
-  },
-  {
-    id: 4,
-    label: "거래 내역",
-    title: "거래 내역",
-    description: "종가 신호 다음 거래일 시가에 진입하고, 해제 신호 다음 거래일 시가에 청산합니다.",
-    note: "기간 종료 보유분은 마지막 거래일 종가로 정리하며, 실제 주문·체결 내역은 아닙니다.",
-  },
-] as const;
-
-function SimulationGuidePanel() {
-  const [activeStep, setActiveStep] = useState(1);
-  const selectedStep = simulationGuideSteps[activeStep - 1];
-
-  return (
-    <section className="simulation-guide-workspace" aria-label="가상 시뮬레이션 화면 안내">
-      <nav className="simulation-guide-step-nav" aria-label="시뮬레이션 화면 읽는 순서" role="tablist">
-        {simulationGuideSteps.map((step) => (
-          <button
-            key={step.id}
-            id={`simulation-guide-step-${step.id}`}
-            type="button"
-            role="tab"
-            aria-selected={activeStep === step.id}
-            aria-controls="simulation-guide-explanation"
-            className={activeStep === step.id ? "is-active" : ""}
-            onClick={() => setActiveStep(step.id)}
-          >
-            <b>{step.id}</b>
-            <span>{step.label}</span>
-          </button>
-        ))}
-      </nav>
-
-      <div className="simulation-guide-layout">
-        <div className="simulation-guide-mock" aria-label="설명용 시뮬레이션 화면">
-          <div className="simulation-guide-mock-head">
-            <span>시뮬레이션</span>
-            <strong>기준 설정 · 선행·후행 50 / 차트 35 / 품질 15</strong>
-          </div>
-
-          <section className={`simulation-guide-mock-section is-summary ${activeStep === 1 ? "is-active" : ""}`}>
-            <div>
-              <div className="simulation-guide-summary-head"><strong>주요 성과</strong><span>성과 산정 기준</span></div>
-              <div className="simulation-guide-summary-grid">
-                <div><small>누적 수익</small><strong>+26.64%</strong></div>
-                <div><small>최대 낙폭</small><strong className="is-negative">-15.95%</strong></div>
-                <div><small>승률</small><strong>48.9%</strong></div>
-                <div><small>평균 거래 수익</small><strong>+0.22%</strong></div>
-              </div>
-            </div>
-          </section>
-
-          <section className={`simulation-guide-mock-section is-summary ${activeStep === 2 ? "is-active" : ""}`}>
-            <div>
-              <div className="simulation-guide-summary-head"><strong>누적 수익 곡선</strong><span>과거 일봉 기준</span></div>
-              <svg className="simulation-guide-curve" viewBox="0 0 520 100" preserveAspectRatio="none" role="img" aria-label="설명용 누적 수익 곡선">
-                <line x1="0" y1="76" x2="520" y2="76" className="simulation-guide-curve-baseline" />
-                <path d="M8 70 L35 63 L52 72 L70 68 L88 75 L106 67 L125 71 L143 50 L160 56 L178 48 L196 57 L214 53 L232 64 L249 60 L267 46 L284 51 L301 29 L318 36 L334 24 L350 31 L365 17 L382 25 L401 13 L420 21 L438 9 L454 18 L471 5 L488 25 L506 15" className="simulation-guide-curve-line" />
-              </svg>
-            </div>
-          </section>
-
-          <section className={`simulation-guide-mock-section is-top ${activeStep === 3 ? "is-active" : ""}`}>
-            <div className="simulation-guide-top-values">
-              <div><small>기간</small><strong>2026.07.09–2026.08.07</strong></div>
-              <div><small>거래일</small><strong>21일</strong></div>
-              <div><small>종료일 달력</small><strong>2026.08.07</strong></div>
-            </div>
-            <div className="simulation-guide-range-slider" aria-hidden="true"><span /></div>
-          </section>
-
-          <section className={`simulation-guide-mock-section is-trades ${activeStep === 4 ? "is-active" : ""}`}>
-            <div className="simulation-guide-trade-head"><strong>거래 내역</strong><span>종목·유형·진입·청산 기준</span></div>
-            <div className="simulation-guide-trade-table" role="table" aria-label="설명용 거래 내역">
-              <div role="row" className="is-head"><span>종목</span><span>유형</span><span>진입</span><span>청산</span><span>수익률</span><span>보유일</span><span>청산 기준</span></div>
-              <div role="row"><strong>가상 A</strong><span>반등</span><span>07/16 시가</span><span>07/16 종가</span><b>+0.42%</b><span>1일</span><span>구간 종료</span></div>
-              <div role="row"><strong>가상 B</strong><span>돌파</span><span>07/16 시가</span><span>07/18 시가</span><b>+0.95%</b><span>2일</span><span>추천 해제</span></div>
-            </div>
-          </section>
-        </div>
-
-        <aside id="simulation-guide-explanation" className="simulation-guide-explanation" role="tabpanel" aria-live="polite" aria-labelledby={`simulation-guide-step-${selectedStep.id}`}>
-          <span>선택한 설명 · 0{selectedStep.id}</span>
-          <h3>{selectedStep.title}</h3>
-          <p>{selectedStep.description}</p>
-          <strong>{selectedStep.note}</strong>
-        </aside>
-      </div>
-
-      <p className="simulation-guide-caption">설명용 가상 화면입니다. 실제 추천·주문·체결 결과가 아닙니다.</p>
-    </section>
-  );
-}
-
 function NativeGuideVisual({ item }: { item: FilterManualItem }) {
   if (item.group === "선행·후행") return <RsGuideWorkspace item={item} />;
   if (item.group === "공매도 거래") return <ShortSaleGuideWorkspace item={item} />;
@@ -1678,7 +1518,6 @@ const methodologyTabs: Array<{ view: MethodologyView; label: string; to: string 
   { view: "scanner", label: "종목검색", to: "/methodology" },
   { view: "rs", label: "선행·후행", to: "/methodology?view=rs" },
   { view: "short-sale", label: "공매도", to: "/methodology?view=short-sale" },
-  { view: "simulation", label: "시뮬레이션", to: "/methodology?view=simulation" },
   { view: "industry", label: "산업군", to: "/methodology?view=industry" },
 ];
 
@@ -2038,7 +1877,7 @@ export function MethodologyPage() {
   const activeFilterItems = isIndustryGuide ? industryTabManualItems : activeGuideGroups.flatMap((group) => group.items);
   const selectedItem = activeFilterItems.find((item) => item.id === selectedItemId) ?? activeFilterItems[0];
   const activeTitle = methodologyViewTitle(activeView);
-  const isRichScreenGuide = activeView === "simulation" || activeView === "rs" || activeView === "short-sale";
+  const isRichScreenGuide = activeView === "rs" || activeView === "short-sale";
 
   useEffect(() => {
     setSelectedItemId(filterItemIdFromUrl(selectedFilterParam, activeView));
@@ -2100,7 +1939,7 @@ export function MethodologyPage() {
     <div className="page-grid">
       <PageMeta
         title="이용안내 | K Stock"
-        description="K Stock 종목검색, 선행·후행, 공매도, 시뮬레이션, 산업군 이용안내."
+        description="K Stock 종목검색, 선행·후행, 공매도, 산업군 이용안내."
       />
 
       <section className="page-intro methodology-intro">
@@ -2114,8 +1953,6 @@ export function MethodologyPage() {
 
       {isIndustryGuide ? (
         <IndustryGuidePanel />
-      ) : activeView === "simulation" ? (
-        <SimulationGuidePanel />
       ) : activeView === "rs" ? (
         <RsGuidePanel />
       ) : activeView === "short-sale" ? (

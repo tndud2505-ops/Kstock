@@ -1,6 +1,27 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-08
+Last updated: 2026-09-09 KST
+
+## In-progress four-factor release (not deployed)
+
+The user approved replacing candidate weights with lead_lag/chart_type/
+trend_structure/quality (45/10/30/15 safety defaults), local GPT selection for
+each Git source deployment, and suspension of weekly 37-grid auto-selection.
+08:20 validates the deployed seal only; account allocation, order authority,
+BUY sizing and SELL rules are not GPT inputs or outputs. Live short/loan penalty
+remains zero. This is a temporary ranking policy, not a proven profitable strategy.
+
+Continue in `.worktrees/leadlag-relationship-ui-20260908`; the main checkout has
+unrelated user changes. September9 00:53 KST read-only AWS evidence showed source
+`6d4bee4de2e8b3708f740388783c2b3535be5337` with the prior five healthy services.
+No new deployment has occurred. Public simulation removal, source/profile rollback,
+four-factor contracts and UI verification are in progress. Actual numeric-only GPT
+selection succeeded with `gpt-5.6-terra` after replacing the model unsupported by
+the signed-in CLI account. No model-retirement date was independently confirmed.
+The final source commit still needs its own newly generated valid deployment seal.
+See `docs/daily_history/2026-09-09.md` and the current override sections in the
+short-term runtime guide and AWS operations strategy. Older public-replay and
+weekly-selection descriptions below are historical, not this release's authority.
 
 ## Purpose
 

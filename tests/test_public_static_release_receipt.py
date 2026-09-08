@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import json
-import gzip
 import shutil
 from pathlib import Path
 
 import pytest
 
 from scripts.public_static_release_receipt import verify_receipt, write_receipt
-from scripts.package_public_simulation_replay import package_replay
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -34,21 +32,16 @@ def _static_tree(root: Path) -> None:
         },
     )
     for name in (
-        "candidate-weight-policy.json",
         "longterm-evidence.json",
         "longterm-summary.json",
         "longterm-taxonomy.json",
         "longterm-theme-map.json",
         "parameter-defaults.json",
-        "shortterm-simulation-summary.json",
     ):
         _write_json(root / name, {"fixture": name})
     for code in codes:
         _write_json(root / "stocks" / f"{code}.json", {"code": code, "close": 1000})
         _write_json(root / "stocks" / f"{code}-chart.json", {"code": code, "rows": []})
-    replay_path = root / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json"
-    _write_json(replay_path, {"schema_version": 5, "base_id": "a" * 64})
-
     def descriptor(path: Path) -> dict[str, object]:
         import hashlib
 
@@ -60,10 +53,7 @@ def _static_tree(root: Path) -> None:
     _write_json(
         root / "manifest.json",
         {
-            "simulation_replay": {
-                "path": "data/simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json",
-                **descriptor(replay_path),
-            },
+            "public_simulation_removed": True,
             "stock_exports": [
                 {
                     "code": code,
@@ -120,7 +110,7 @@ def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) ->
     shutil.copytree(source, dist)
     observed = verify_receipt(dist, receipt)
 
-    assert written["file_count"] == 17
+    assert written["file_count"] == 14
     assert observed["tree_sha256"] == written["tree_sha256"]
     assert observed["universe_count"] == 3
 
@@ -135,7 +125,7 @@ def test_static_release_receipt_accepts_declared_partial_stock_subset(tmp_path: 
     shutil.copytree(source, dist)
     observed = verify_receipt(dist, receipt)
 
-    assert written["file_count"] == 15
+    assert written["file_count"] == 12
     assert observed["universe_count"] == 3
     assert observed["tree_sha256"] == written["tree_sha256"]
 
@@ -237,51 +227,6 @@ def test_static_release_receipt_rejects_private_field_in_accepted_partial_file(
         write_receipt(source, receipt)
 
 
-def test_static_release_receipt_accepts_exact_partitioned_simulation_set(
-    tmp_path: Path,
-) -> None:
-    import hashlib
-
-    source = tmp_path / "source"
-    receipt = tmp_path / "receipt.json"
-    _static_tree(source)
-    (source / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json").unlink()
-    set_id = "b" * 64
-    object_paths = [
-        f"simulation/feature-tape-sets/{set_id}/manifest.json",
-        f"simulation/feature-tape-sets/{set_id}/partitions/part-0000/blocks/block-0000.bin.gz",
-    ]
-    objects = []
-    for index, relative in enumerate(object_paths):
-        path = source / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(f"sealed-{index}".encode("ascii"))
-        objects.append(
-            {
-                "relative_path": relative.split(f"{set_id}/", 1)[1],
-                "path": f"data/{relative}",
-                "bytes": path.stat().st_size,
-                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            }
-        )
-    manifest_path = source / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest.pop("simulation_replay")
-    manifest["simulation_feature_tape_set"] = {
-        "schema_version": "public-shortterm-feature-tape-set-v1",
-        "public_simulation_only": True,
-        "orders_authorized": False,
-        "objects": objects,
-    }
-    _write_json(manifest_path, manifest)
-
-    written = write_receipt(source, receipt)
-    observed = verify_receipt(source, receipt)
-
-    assert written["file_count"] == 18
-    assert observed["tree_sha256"] == written["tree_sha256"]
-
-
 def test_static_release_receipt_rejects_any_file_change_or_membership_drift(tmp_path: Path) -> None:
     source = tmp_path / "source"
     receipt = tmp_path / "receipt.json"
@@ -348,48 +293,6 @@ def test_static_release_receipt_rejects_manifest_path_or_duplicate_drift(tmp_pat
     _write_json(manifest_path, manifest)
     with pytest.raises(RuntimeError, match="duplicate"):
         write_receipt(source, receipt)
-
-
-def test_cache_only_packaging_gzips_oversized_replay_and_reseals_tree(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    receipt = tmp_path / "receipt.json"
-    _static_tree(source)
-    replay_path = source / "simulation" / "shortterm-replay-aaaaaaaaaaaaaaaa.json"
-    _write_json(
-        replay_path,
-        {"schema_version": 5, "base_id": "a" * 64, "padding": "x" * 10_000},
-    )
-    import hashlib
-
-    manifest_path = source / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    public_path = "data/simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json"
-    descriptor = {
-        "path": public_path,
-        "bytes": replay_path.stat().st_size,
-        "sha256": hashlib.sha256(replay_path.read_bytes()).hexdigest(),
-    }
-    manifest["simulation_replay"].update(descriptor)
-    manifest["artifact_hashes"] = {public_path: descriptor}
-    _write_json(manifest_path, manifest)
-    write_receipt(source, receipt)
-
-    result = package_replay(data_root=source, receipt_path=receipt, max_bytes=512)
-
-    assert result["changed"] is True
-    assert result["encoding"] == "gzip"
-    assert result["bytes"] < 512
-    assert not replay_path.exists()
-    gzip_path = replay_path.with_suffix(".json.gz")
-    assert gzip_path.is_file()
-    assert json.loads(gzip.decompress(gzip_path.read_bytes()))["base_id"] == "a" * 64
-    packaged_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert packaged_manifest["simulation_replay"]["path"].endswith(".json.gz")
-    assert packaged_manifest["simulation_replay"]["encoding"] == "gzip"
-    assert set(packaged_manifest["artifact_hashes"]) == {
-        "data/simulation/shortterm-replay-aaaaaaaaaaaaaaaa.json.gz"
-    }
-    verify_receipt(source, receipt)
 
 
 def test_static_release_receipt_rejects_artifact_over_public_limit(

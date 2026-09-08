@@ -55,6 +55,7 @@ def _main_row(code: str) -> MainRowData:
         pattern_name="PULLBACK",
         pattern_score=80.0,
         rs_score=80.0,
+        rs_scoring_version="industry-lead-lag-daily-role-max-v1",
         similarity=80.0,
         gap20=1.5,
         gap60=2.0,

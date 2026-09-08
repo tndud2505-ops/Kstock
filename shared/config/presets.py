@@ -3,10 +3,10 @@ from __future__ import annotations
 from shared.models import FilterCriteria, RecommendationWeights
 
 WEIGHT_PRESETS: dict[str, RecommendationWeights] = {
-    "\uADE0\uD615\uD615": RecommendationWeights(rs=50, pattern=35, quality=15),
-    "RS \uC6B0\uC120\uD615": RecommendationWeights(rs=65, pattern=25, quality=10),
-    "\uD328\uD134 \uC6B0\uC120\uD615": RecommendationWeights(rs=35, pattern=50, quality=15),
-    "\uC548\uC815\uD615": RecommendationWeights(rs=40, pattern=30, quality=30),
+    "\uADE0\uD615\uD615": RecommendationWeights(lead_lag=45, chart_type=10, trend_structure=30, quality=15),
+    "RS \uC6B0\uC120\uD615": RecommendationWeights(lead_lag=55, chart_type=10, trend_structure=25, quality=10),
+    "\uD328\uD134 \uC6B0\uC120\uD615": RecommendationWeights(lead_lag=35, chart_type=20, trend_structure=30, quality=15),
+    "\uC548\uC815\uD615": RecommendationWeights(lead_lag=35, chart_type=10, trend_structure=30, quality=25),
 }
 
 FILTER_PRESETS: dict[str, FilterCriteria] = {

@@ -21,17 +21,60 @@ class TradePlan:
     warning_text: str = "관망"
 
 
-@dataclass
+@dataclass(init=False)
 class RecommendationWeights:
-    rs: float = 50.0
-    pattern: float = 35.0
+    lead_lag: float = 45.0
+    chart_type: float = 10.0
+    trend_structure: float = 30.0
     quality: float = 15.0
 
-    def normalized(self) -> tuple[float, float, float]:
-        total = self.rs + self.pattern + self.quality
+    def __init__(
+        self,
+        lead_lag: float = 45.0,
+        chart_type: float = 10.0,
+        trend_structure: float = 30.0,
+        quality: float = 15.0,
+        *,
+        rs: float | None = None,
+        pattern: float | None = None,
+    ) -> None:
+        """Create four-factor weights while accepting legacy snapshots.
+
+        Legacy ``rs/pattern/quality`` payloads remain readable, but their
+        combined pattern weight is assigned to trend structure with no chart
+        type contribution.  Runtime deployment profiles are validated
+        separately and must use the four explicit keys.
+        """
+        self._legacy_three_factor = rs is not None or pattern is not None
+        if rs is not None or pattern is not None:
+            self.lead_lag = float(50.0 if rs is None else rs)
+            self.chart_type = 0.0
+            self.trend_structure = float(35.0 if pattern is None else pattern)
+            self.quality = float(quality)
+            return
+        self.lead_lag = float(lead_lag)
+        self.chart_type = float(chart_type)
+        self.trend_structure = float(trend_structure)
+        self.quality = float(quality)
+
+    @property
+    def rs(self) -> float:
+        return self.lead_lag
+
+    @property
+    def pattern(self) -> float:
+        return self.chart_type + self.trend_structure
+
+    def normalized(self) -> tuple[float, float, float, float]:
+        total = self.lead_lag + self.chart_type + self.trend_structure + self.quality
         if total <= 0:
-            return (1.0 / 3, 1.0 / 3, 1.0 / 3)
-        return (self.rs / total, self.pattern / total, self.quality / total)
+            return (0.25, 0.25, 0.25, 0.25)
+        return (
+            self.lead_lag / total,
+            self.chart_type / total,
+            self.trend_structure / total,
+            self.quality / total,
+        )
 
 
 @dataclass
@@ -47,6 +90,10 @@ class RecommendationRowData:
     rs_score: float
     quality_score: float
     reason: str
+    lead_lag_score: float = 0.0
+    chart_type_score: float = 0.0
+    trend_structure_score: float = 0.0
+    score_model_version: str | None = "candidate-four-factor-v1"
     rs_group_key: str | None = None
     primary_chart_state: str = "NONE"
     chart_conditions: list[str] = field(default_factory=list)
@@ -61,6 +108,10 @@ class RecommendationRowData:
     rs_gap: float | None = None
     gap20: float | None = None
     gap60: float | None = None
+    slope20: float | None = None
+    slope60: float | None = None
+    ma20_slope: float | None = None
+    ma60_slope: float | None = None
     ma120: float | None = None
     atr: float | None = None
     atr_definition: str | None = None
@@ -122,4 +173,4 @@ class RecommendationSnapshot:
     scanned_at: str
     weights: RecommendationWeights
     items: list[RecommendationRowData] = field(default_factory=list)
-    schema_version: int = 3
+    schema_version: int = 4

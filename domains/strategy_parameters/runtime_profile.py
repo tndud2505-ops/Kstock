@@ -1486,6 +1486,11 @@ def validate_runtime_profile(
         for lane, source in lane_sources.items()
         if source == "checked_in_default"
     }
+    deployment_sources = {
+        lane
+        for lane, source in lane_sources.items()
+        if source == "deployment_gpt_profile"
+    }
     if auto_sources == set(lane_order):
         expected_status = "auto_validated_applied"
         expected_fallback_used = False
@@ -1514,6 +1519,27 @@ def validate_runtime_profile(
         expected_applied_lanes = []
         expected_fallback_lanes = lane_order
         expected_atomic_status = "fallback_applied"
+        expected_selection_contract = None
+    elif deployment_sources == set(lane_order):
+        from domains.strategy_parameters.deployment_profile import (
+            DEPLOYMENT_PROFILE_STATUS,
+            current_source_commit,
+            validate_deployment_score_profile,
+        )
+
+        sealed = validate_deployment_score_profile(
+            payload.get("deployment_score_profile"),
+            expected_source_commit=current_source_commit(),
+        )
+        if payload.get("evidence_fingerprint") != sealed.get("profile_fingerprint"):
+            raise ValueError("runtime deployment score evidence fingerprint does not match.")
+        if lane_profiles["shortterm"].get("outer_weights") != sealed.get("weights"):
+            raise ValueError("runtime deployment score weights do not match.")
+        expected_status = DEPLOYMENT_PROFILE_STATUS
+        expected_fallback_used = False
+        expected_applied_lanes = lane_order
+        expected_fallback_lanes = []
+        expected_atomic_status = "applied"
         expected_selection_contract = None
     else:
         raise ValueError(

@@ -15,7 +15,6 @@ def _read(relative: str) -> str:
 def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade() -> None:
     content = _read("public-web/src/pages/public/ScannerPage.tsx")
     settings = _read("ui-shared/utils/anomalySimulationSettings.ts")
-    simulation_api = _read("ui-shared/api/publicSimulationApi.ts")
     workspace = _read("ui-shared/components/PublicAnomalyWorkspace.tsx")
 
     assert "ANOMALY_MAX_PENALTY_STORAGE_KEY" in settings
@@ -33,63 +32,18 @@ def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade()
     assert "net_short_balance_weight" not in content
     assert "실매매에는 적용하지 않습니다." in workspace
     assert "/api/autotrade/" not in content
-    for query_key in (
-        "anomaly_short_today_weight",
-        "anomaly_short_5d_weight",
-        "anomaly_short_flow_weight",
-        "anomaly_short_value_ratio_weight",
-        "anomaly_short_value_spike_weight",
-        "anomaly_risk_range_scale",
-    ):
-        assert query_key in simulation_api
+    assert not (ROOT / "ui-shared" / "api" / "publicSimulationApi.ts").exists()
+    assert not (ROOT / "public-web" / "src" / "pages" / "public" / "SimulationPage.tsx").exists()
 
 
-def test_public_simulation_api_serializes_the_selected_anomaly_risk_range() -> None:
-    api_path = ROOT / "ui-shared" / "api" / "publicSimulationApi.ts"
-    typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
-    script = f"""
-const fs = require("fs");
-const ts = require({json.dumps(str(typescript_path))});
-const source = fs.readFileSync({json.dumps(str(api_path))}, "utf8");
-const compiled = ts.transpileModule(source, {{
-  compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
-}}).outputText;
-const moduleValue = {{ exports: {{}} }};
-new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
-let requestedPath = "";
-const api = moduleValue.exports.createPublicSimulationApi((path) => {{ requestedPath = path; return Promise.resolve(null); }});
-api.fetchShorttermSimulationSummary({{
-  anomaly_score_parameters: {{
-    short_window_weights: {{ short_today: 50, short_5d: 30, short_20d: 20 }},
-    composite_weights: {{ short_flow: 85, loan_balance: 15 }},
-    short_evidence_weights: {{ volume_ratio_flow: 70, trade_value_ratio: 15, trade_value_spike: 15 }},
-    short_ratio_risk_start_pct: 10,
-    short_ratio_risk_full_pct: 46,
-    short_value_ratio_risk_start_pct: 10,
-    short_value_ratio_risk_full_pct: 46,
-    short_value_multiple_risk_start: 2,
-    short_value_multiple_risk_full: 6.8,
-    loan_change_risk_start_pct: 10,
-    loan_change_risk_full_pct: 58,
-    loan_requires_short_confirmation: true,
-    net_short_balance_enabled: false,
-  }},
-}});
-if (!requestedPath.includes("anomaly_risk_range_scale=1.2")) {{
-  throw new Error(`risk range was not serialized: ${{requestedPath}}`);
-}}
-if (!requestedPath.includes("anomaly_short_value_ratio_weight=15") || !requestedPath.includes("anomaly_short_value_spike_weight=15")) {{
-  throw new Error(`short value weights were not serialized: ${{requestedPath}}`);
-}}
-"""
-    completed = subprocess.run(
-        ["node", "-e", script],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+def test_public_simulation_api_and_browser_worker_are_removed() -> None:
+    removed = (
+        "ui-shared/api/publicSimulationApi.ts",
+        "ui-shared/types/publicSimulation.ts",
+        "public-web/src/api/simulationApi.ts",
+        "public-web/src/simulation/shorttermSimulation.worker.ts",
     )
-    assert completed.returncode == 0, completed.stderr or completed.stdout
+    assert all(not (ROOT / relative).exists() for relative in removed)
 
 
 def test_explicit_v3_browser_settings_migrate_to_v4_without_losing_user_choices() -> None:
@@ -241,19 +195,15 @@ if (missingPenalty !== null) throw new Error(`missing raw data must not apply a 
     assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
-def test_static_only_simulation_uses_the_deployed_anomaly_profile_instead_of_failing_on_browser_settings() -> None:
+def test_public_simulation_route_and_static_fallback_are_removed() -> None:
     client = _read("public-web/src/api/client.ts")
-    simulation = _read("public-web/src/pages/public/SimulationPage.tsx")
+    app = _read("public-web/src/app/App.tsx")
+    fallback = _read("public-web/src/api/staticFallback.ts")
 
     assert "export const PUBLIC_API_IS_STATIC_ONLY = SHOULD_USE_STATIC_FIRST" in client
-    assert "PUBLIC_API_IS_STATIC_ONLY" in simulation
-    assert "? defaultAnomalySettings" in simulation
-    assert ": committedAnomalySettings" in simulation
-    assert "anomalySimulationRiskWeights(simulationAnomalySettings)" in simulation
-    assert "anomalySimulationScoreParameters(simulationAnomalySettings)" in simulation
-    assert "candidatePolicyQuery" not in simulation
-    assert "scoreRevision > 0" in simulation
-    assert "&& !parameterDefaultsQuery.isPending" in simulation
+    assert 'path="simulation"' not in app
+    assert "shortterm-simulation-summary" not in fallback
+    assert "candidate-weight-policy" not in fallback
 
 
 def test_operator_surface_keeps_anomaly_risk_and_daily_cash_budget_separate() -> None:

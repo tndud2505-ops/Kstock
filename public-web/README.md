@@ -3,6 +3,20 @@
 Static public website for the read-only scanner, stock detail, and long-term
 research surface.
 
+## Four-factor release (2026-09-09, pending deployment)
+
+Candidate settings use lead/lag, chart type, trend/location and trading quality.
+They remain browser-only. The relationship table separates stock, industry, leader,
+lag, current phase and relationship score; all columns sort with URL persistence.
+Short/loan volume periods, amount, value share,40-session comparison and loan change
+are separate sortable columns. Desktop stock/score columns stay pinned within the
+table scroller; mobile keeps a sort selector and per-metric rows.
+
+`/simulation` is removed and must return a real404. No browser Worker, simulation
+API, replay loader or public simulation manifest is delivered. Python research
+generation remains internal. The public R2 simulation publishers are retired;
+existing objects are disconnected now and retained until rollback references expire.
+
 ## What this is
 
 - frontend only

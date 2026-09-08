@@ -212,7 +212,7 @@ try {
     $previewRoot = Assert-HttpStatus -BaseUrl $previewUrl -Path "/" -ExpectedStatus 200
     $previewLongterm = Assert-HttpStatus -BaseUrl $previewUrl -Path "/longterm" -ExpectedStatus 200
     $previewAnomaly = Assert-HttpStatus -BaseUrl $previewUrl -Path "/anomaly" -ExpectedStatus 200
-    Assert-HttpStatus -BaseUrl $previewUrl -Path "/simulation" -ExpectedStatus 200 | Out-Null
+    Assert-HttpStatus -BaseUrl $previewUrl -Path "/simulation" -ExpectedStatus 404 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/rs" -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/methodology" -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path ("/stocks/{0}" -f $sampleStockCode) -ExpectedStatus 200 | Out-Null

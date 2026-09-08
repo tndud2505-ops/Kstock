@@ -5,10 +5,14 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from domains.recommendation.scoring_logic_domain import (
+    ChartTypeScoringParameters,
     QualityScoringParameters,
+    TrendStructureScoringParameters,
     build_reason,
+    compute_chart_type_score,
     compute_quality_score,
     compute_total_score,
+    compute_trend_structure_score,
 )
 from domains.recommendation.trade_plan_logic_domain import build_trade_plan
 from shared.config.presets import WEIGHT_PRESETS
@@ -17,7 +21,7 @@ from domains.watchlist.watchlist_store_infra import WatchlistStore
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, save_snapshot_json
 
 _KST = timezone(timedelta(hours=9))
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 
 
 def _now_iso() -> str:
@@ -48,10 +52,18 @@ class RecommendationService:
         quality_scoring_parameters: (
             QualityScoringParameters | Mapping[str, Any] | None
         ) = None,
+        chart_type_scoring_parameters: (
+            ChartTypeScoringParameters | Mapping[str, Any] | None
+        ) = None,
+        trend_structure_scoring_parameters: (
+            TrendStructureScoringParameters | Mapping[str, Any] | None
+        ) = None,
     ) -> None:
         self.watchlist_store = watchlist_store or WatchlistStore()
         self.user_id = user_id
         self.quality_scoring_parameters = quality_scoring_parameters
+        self.chart_type_scoring_parameters = chart_type_scoring_parameters
+        self.trend_structure_scoring_parameters = trend_structure_scoring_parameters
 
     def list_watchlist_items(self) -> list[Any]:
         return self.watchlist_store.get_watchlist(self.user_id)
@@ -98,11 +110,26 @@ class RecommendationService:
                 similarity=r.similarity,
                 parameters=self.quality_scoring_parameters,
             )
+            chart_type = compute_chart_type_score(
+                r.pattern_name,
+                parameters=self.chart_type_scoring_parameters,
+            )
+            trend_structure = compute_trend_structure_score(
+                slope20=r.ma20_slope,
+                slope60=r.ma60_slope,
+                gap20=r.gap20,
+                gap60=r.gap60,
+                pullback20=r.pullback20,
+                rebound20=r.rebound20,
+                parameters=self.trend_structure_scoring_parameters,
+            )
+            lead_lag = float(r.rs_score or 0.0)
             anomaly_risk = (anomaly_risk_by_code or {}).get(str(r.code or "").strip(), {})
             anomaly_penalty = max(0.0, min(10.0, float(anomaly_risk.get("anomaly_risk_penalty") or 0.0)))
             total = compute_total_score(
-                rs_score=r.rs_score,
-                pattern_score=r.pattern_score,
+                lead_lag_score=lead_lag,
+                chart_type_score=chart_type,
+                trend_structure_score=trend_structure,
                 quality_score=quality,
                 weights=weights,
                 anomaly_risk_penalty=anomaly_penalty,
@@ -121,6 +148,9 @@ class RecommendationService:
                 rs_score=float(r.rs_score or 0),
                 quality_score=quality,
                 reason="",
+                lead_lag_score=lead_lag,
+                chart_type_score=chart_type,
+                trend_structure_score=trend_structure,
                 rs_group_key=getattr(r, "rs_group_key", None),
                 is_watchlist=(r.code in watchlist_codes),
                 bullish_score=r.bullish_score,
@@ -139,6 +169,10 @@ class RecommendationService:
                 gap20=r.gap20,
                 gap60=r.gap60,
                 ma120=r.ma120,
+                slope20=r.slope20,
+                slope60=r.slope60,
+                ma20_slope=r.ma20_slope,
+                ma60_slope=r.ma60_slope,
                 atr=r.atr,
                 atr_definition=getattr(r, "atr_definition", None),
                 pullback20=r.pullback20,

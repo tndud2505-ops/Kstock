@@ -1,6 +1,11 @@
 # Project Communication
 
-Last rechecked: 2026-08-24
+Last rechecked: 2026-09-09 KST
+
+The whole-system handbook's candidate-score and profile-selection sections now
+describe the approved four-factor, source-deployment GPT policy. The release is
+still under validation; older dated public replay/weekly-optimization slides are
+historical. Deployment evidence is recorded in `../docs/daily_history/2026-09-09.md`.
 
 This folder holds human-facing communication artifacts for KIWOM.
 

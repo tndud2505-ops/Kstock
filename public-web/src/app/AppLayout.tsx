@@ -53,7 +53,7 @@ function restoreScrollPositionWhenReady(savedPosition: number) {
   return stop;
 }
 
-const adEligibleRoutes = new Set(["/", "/simulation", "/rs", "/longterm", "/anomaly", "/methodology"]);
+const adEligibleRoutes = new Set(["/", "/rs", "/longterm", "/anomaly", "/methodology"]);
 
 function isAdEligibleRoute(pathname: string) {
   return (
@@ -66,7 +66,6 @@ const primaryNavItems = [
   { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
   { to: "/rs", label: "선행·후행", short: "선" },
   { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
-  { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
   { to: "/methodology", label: "\uC774\uC6A9\uC548\uB0B4", short: "M" },
 ];
@@ -77,9 +76,7 @@ const mobilePrimaryNavItems = primaryNavItems.slice(0, 5).map((item) => ({
     ? "검색"
     : item.to === "/anomaly"
       ? "공매도"
-      : item.to === "/simulation"
-        ? "시뮬"
-        : item.to === "/longterm"
+      : item.to === "/longterm"
           ? "산업"
           : item.label,
 }));

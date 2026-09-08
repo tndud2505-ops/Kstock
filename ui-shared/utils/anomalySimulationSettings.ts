@@ -1,4 +1,4 @@
-import type { PublicAnomalyScoreParameters, PublicAnomalyRiskWeights } from "../types/publicSimulation";
+import type { PublicAnomalyScoreParameters, PublicAnomalyRiskWeights } from "../types/publicAnomaly";
 
 export const ANOMALY_MAX_PENALTY_STORAGE_KEY = "kstock.public.anomalyMaxPenalty.v1";
 export const LEGACY_ANOMALY_SIMULATION_SETTINGS_STORAGE_KEY = "kstock.public.anomalySimulationSettings.v1";

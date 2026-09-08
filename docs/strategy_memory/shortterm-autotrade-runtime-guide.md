@@ -1,6 +1,47 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-07
+Last updated: 2026-09-09 KST
+
+## Approved four-factor deployment contract — implementation, not yet live
+
+This section supersedes older three-factor and weekly-selection descriptions.
+
+| Component | Responsibility | Initial weight | GPT bounds |
+| --- | --- | ---: | ---: |
+| `lead_lag` | Existing daily 1–5-session official-industry relationships | 45 | 30–55 |
+| `chart_type` | Type label alone: TIGHT_BASE / BREAKOUT_READY / UP_CHANNEL / EARLY_TURN | 10 | 5–25 |
+| `trend_structure` | MA20/60 slopes, distances, pullback and rebound location | 30 | 20–45 |
+| `quality` | ATR and volume stability; no moving-average distance | 15 | 10–25 |
+
+Final score is the four weighted components minus the separate short/loan penalty.
+The live maximum penalty remains **0**; short/loan parameter optimization is deferred.
+The new trend slope inputs are the actual MA20/MA60 one-session percentage changes
+(`ma20_slope`/`ma60_slope`). Legacy `slope20/60` close-regression values remain
+unchanged for setup compatibility; they are not substituted for the MA-line slopes.
+The legacy compound `pattern_score` remains for setup compatibility, not the new
+weighted total. Legacy `rs`/`pattern` weights are readable but cannot become a new seal.
+
+Every Git source release attempts local GPT selection using only latest completed
+session market strength, industry breadth, candidate distribution and data health.
+Weights are multiples of5, sum100 and stay in the table's bounds. The seal records
+source commit, score model `candidate-four-factor-v1`, decision data fingerprint,
+reference date, weights and reasons. Account cash/holdings are not sent to GPT.
+Data-only automatic publication does not reselect. GPT failure preserves the last
+valid selection and its original evidence while binding it to the new source;
+without a valid matching-schema seal, the source release is refused.
+
+Weekly37-grid automatic selection is suspended. 08:20 derives the dated runtime
+profile from the deployed seal; old weekly results cannot overwrite it. Same-day
+restart reuse also compares the current seal. A mismatch clears profile consumers
+and forces new BUY budgets to zero. Candidate ordering and threshold membership may
+change; order permissions, allocation, position limits, sizing, stops and SELL
+conditions do not change. Browser settings affect only the browser.
+
+Public `/simulation`, browser workers/loaders/API types and replay/R2 publication
+are removed. Internal `simulation_service`, feature-tape generation/materialization
+and parameter evaluation remain for future offline validation. This temporary GPT
+policy is not a backtested edge. Rollback restores source, matching seal and runtime
+images together under the existing BUY fence and broker/local reconciliation.
 
 ## Pending daily lead/lag score migration (not deployed)
 
@@ -43,7 +84,7 @@ and defaults are owned by
 The current short-term engine is a long-only autotrade pipeline.
 
 - The scan layer builds `MainRowData`.
-- The recommendation layer ranks names with `RS + pattern + quality`.
+- The recommendation layer ranks names with the four components defined above.
 - The trade-plan layer converts a bullish row into one of:
   - `pullback`
   - `breakout`
@@ -99,8 +140,8 @@ Important fields:
 | --- | --- |
 | `signal_state` | Broad lane such as `BULLISH_CANDIDATE`, `BEARISH_WATCH`, `BREAKDOWN` |
 | `pattern_name` | Pattern label such as `UP_CHANNEL`, `TIGHT_BASE`, `BREAKOUT_READY`, `EARLY_TURN` |
-| `pattern_score` | Pattern quality score from the scan domain |
-| `rs_score` | Industry leader-follow score: leader gap plus leader similarity. Trend is not part of this score. |
+| `pattern_score` | Legacy compound pattern score used for setup compatibility |
+| `rs_score` | Read-compatible daily lead/lag slot; new contracts also expose `lead_lag_score` |
 | `bullish_score` / `breakdown_score` | Long strength and damage context |
 | `ma20`, `gap20`, `gap60` | Reference price/trend distance inputs |
 | `pullback20`, `rebound20` | Pullback and rebound features |
@@ -111,81 +152,30 @@ Important fields:
 
 ### Recommendation Scores
 
-`RecommendationService` builds:
+- `lead_lag_score`: daily leader/follower relationship score.
+- `chart_type_score`: category-only chart type score.
+- `trend_structure_score`: trend/price-location component.
+- `quality_score`: ATR/volume component without MA distance.
+- `total_score`: four weighted factors minus separate short/loan deduction.
+- `pattern_score`: legacy compound setup input, never a factor in the new total.
 
-- `quality_score`
-  - derived from `atr`, `gap20`, `gap60`, `vol_ratio`
-  - does not include `similarity`; similarity belongs to `rs_score`
-- `total_score`
-  - weighted average of `rs_score`, `pattern_score`, `quality_score`
-- default weight dataclass:
-  - `RS 50`
-  - `pattern 35`
-  - `quality 15`
-
-Manual candidate score weights are disabled in the active WebShell path.
-`refresh_candidate_scan(score_weights=...)` rejects them because the dated
-runtime profile is authoritative. The active short-term lane supplies
-RS/pattern/quality outer weights, quality inputs, anomaly parameters, minimum
-score, minimum RR, and WAIT tolerance as one profile. These values affect
-ranking and candidate eligibility, but they do not authorize an order.
+The short-term profile owns four outer weights, chart-type/trend/quality parameters
+and the separate anomaly cap. Only outer candidate weights are GPT-selected in this
+release. Entry, budget, allocation and SELL parameters keep their existing authority.
 
 ### 08:20 Premarket Parameter Snapshot
 
-The premarket event loads the dated runtime profile and either activates it
-while the engine is stopped or stages it for the next cycle boundary. Missing,
-stale, corrupt, tied, non-improving, or identity-mismatched input becomes the
-complete checked-in fallback. The fallback changed on 2026-08-11 to outer
-`RS 45 / pattern 40 / quality 15`, RS internals `70/30`, and quality internals
-`25/25/30/20`. The current AWS execution universe contains 1,984 symbols,
-while internal-weight learning continues on one sealed sample of at most 1,000
-symbols; the current sample contains 946. Applying the learned profile never
-expands the execution universe by itself. The learned base limits remain
-`4 positions / 1 per cycle`; the operator daily overlay now targets
-`0 / 3 / 5` for weak/neutral/strong with bounded daily stabilization. This
-checked-in policy still requires an actual deployment/consumer receipt.
-The separately selected `seed_15m_fast` deployment overlay can raise only
-the effective position/cycle targets described below, without rewriting the
-learned profile. A cache built against an earlier fallback is
-rejected by config fingerprint and cannot become the active profile.
+`prepare_premarket_parameters` validates the deployed four-factor seal against
+source commit/model/config/data identity and derives one deterministic dated runtime
+profile. It applies it while the engine is stopped or at the existing cycle boundary.
+Same-day restart reuse compares the currently deployed seal, not just the old marker
+or numerical weights. Weekly auto-selection is disabled and cannot replace this file.
 
-WebShell, Linux premarket preparation, and deploy verification use the same
-`runtime_profile:*` contract. The manual parameter approval switch is retired.
-The Linux scheduler now seals the exact current-session `profile_fingerprint`
-that it prepared and sends that identity to WebShell. WebShell permits a new
-BUY only after the prepared, active, and applied-consumer fingerprints are all
-identical. A missing or mismatched identity clears consumer readiness and
-blocks new BUYs, while existing-position monitoring and ordinary SELL handling
-continue. A scheduler restart after 08:20 reuses the already sealed session
-profile instead of generating a second fallback identity. Profile-application
-timeouts are bounded by the 08:40 engine clock and kept short after that clock
-so one stalled request cannot occupy the scheduler through the 09:15 BUY open.
-For the active recent-window rule, a short outer-weight candidate is applied
-only when its objective is strictly greater than the exact checked-in
-45/40/15 profile on the same latest 63 sessions. The checked-in fallback fingerprint and
-comparison fields are mandatory; omission, substitution, tie, non-finite value,
-or lower objective applies the complete fallback. This relative gate can still
-prefer a less-negative result when both profiles lose, so it is not a profit
-guarantee. WebShell forwards the effective short-term and
-allocation values through ExecutionService to RiskService; this application
-authorizes and submits no order. Readiness failure zeroes short/long BUY caps,
-clears the policy and consumer-current marker, and makes real start/restart fail
-closed. The preview derives `live_applied` from the actual consumer marker; do
-not infer live readiness from stored profile data.
-
-The state key is `premarket_parameter_policy`. Current parameter hierarchy,
-continuous allocation anchors, consumers, evidence gaps, and rollback are
-maintained only in
-`docs/strategy_memory/premarket-parameter-inventory.md`.
-
-The separate internal-weight canary uses the stricter v2 relative-winner
-contract. Its selected net return and objective must both exceed the sealed
-baseline and its drawdown must be no worse; the absolute 20% drawdown ceiling
-and four-position/one-new-BUY limits remain. The outer search is the complete
-positive 10-point grid from 10 through 80 for RS, pattern, and quality, plus the
-equal checked-in baseline. A stale v1 canary is not reusable.
-
-## Recommendation And Trade-Plan Logic
+Prepared, active and applied-consumer fingerprints must match. Missing or mismatched
+identity clears readiness/consumers and sets new BUY budgets to zero; existing-position
+monitoring and ordinary SELL continue through their unchanged checks. A public export
+or browser setting cannot create an active private profile or grant order authority.
+The premarket timeout remains bounded so it cannot occupy the scheduler through BUY open.
 
 ### Candidate Ranking
 

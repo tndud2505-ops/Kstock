@@ -7,13 +7,6 @@ import {
   writeAnomalySimulationSettings,
 } from "./anomalySimulationSettings";
 import {
-  DEFAULT_RS_SCORE_SETTINGS,
-  normalizeRsScoreSettings,
-  readSharedRsScoreSettings,
-  type PublicRsScoreSettings,
-  writeSharedRsScoreSettings,
-} from "./rsScoreSettings";
-import {
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
   normalizeWeightMap,
@@ -32,18 +25,15 @@ export const PUBLIC_PARAMETER_SETTINGS_META_STORAGE_KEY = "kstock.public.paramet
 
 export type PublicParameterOverrideState = {
   score: boolean;
-  rs: boolean;
   anomaly: boolean;
 };
 
 const DEFAULT_OVERRIDE_STATE: PublicParameterOverrideState = {
   score: false,
-  rs: false,
   anomaly: false,
 };
 
 export type PublicParameterSettings = {
-  rs: PublicRsScoreSettings;
   mainWeights: PublicUserScoreWeights;
   qualityWeights: PublicQualityDetailWeights;
   anomaly: PublicAnomalySimulationSettings;
@@ -51,7 +41,6 @@ export type PublicParameterSettings = {
 };
 
 export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
-  rs: DEFAULT_RS_SCORE_SETTINGS,
   mainWeights: DEFAULT_MAIN_WEIGHTS,
   qualityWeights: DEFAULT_QUALITY_WEIGHTS,
   anomaly: DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -59,7 +48,6 @@ export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
 };
 
 export type PublicParameterSettingsPatch = {
-  rs?: Partial<PublicRsScoreSettings>;
   mainWeights?: Partial<PublicUserScoreWeights>;
   qualityWeights?: Partial<PublicQualityDetailWeights>;
   anomaly?: Partial<PublicAnomalySimulationSettings>;
@@ -90,7 +78,6 @@ function readStoredOverrideState(legacyScoreActive = false): PublicParameterOver
     }
     return {
       score: Boolean(parsed.customActive.score),
-      rs: Boolean(parsed.customActive.rs),
       anomaly: Boolean(parsed.customActive.anomaly),
     };
   } catch {
@@ -120,21 +107,14 @@ export function publicParameterSettingsFromDefaults(
 ): PublicParameterSettings {
   if (!value) return DEFAULT_PUBLIC_PARAMETER_SETTINGS;
   return {
-    rs: normalizeRsScoreSettings({
-      panelOpen: false,
-      gapWeight: value.shortterm.score.rs.gap_weight,
-      similarityWeight: value.shortterm.score.rs.similarity_weight,
-      scoreMax: value.shortterm.score.rs.score_max,
-    }),
     mainWeights: {
-      rs: value.shortterm.score.outer.rs,
-      chart: value.shortterm.score.outer.pattern,
+      lead_lag: value.shortterm.score.outer.lead_lag,
+      chart_type: value.shortterm.score.outer.chart_type,
+      trend_structure: value.shortterm.score.outer.trend_structure,
       quality: value.shortterm.score.outer.quality,
     },
     qualityWeights: {
       atr: value.shortterm.score.quality.component_weights.atr,
-      gap20: value.shortterm.score.quality.component_weights.gap20,
-      gap60: value.shortterm.score.quality.component_weights.gap60,
       vol_ratio: value.shortterm.score.quality.component_weights.volume,
     },
     anomaly: anomalySettingsFromScoreParameters(
@@ -153,9 +133,6 @@ export function readPublicParameterSettings(
   const userScore = readSharedUserScoreState(defaults.mainWeights);
   const customActive = readStoredOverrideState(userScore.customActive);
   return {
-    rs: customActive.rs
-      ? readSharedRsScoreSettings(defaults.rs)
-      : normalizeRsScoreSettings(defaults.rs),
     mainWeights: customActive.score ? userScore.mainWeights : defaults.mainWeights,
     qualityWeights: customActive.score ? userScore.qualityWeights : defaults.qualityWeights,
     anomaly: customActive.anomaly
@@ -202,16 +179,6 @@ export function updatePublicParameterSettings(
   const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
   const nextMainWeights = rebalancePatchedWeights(currentSettings.mainWeights, patch.mainWeights);
   const nextQualityWeights = rebalancePatchedWeights(currentSettings.qualityWeights, patch.qualityWeights);
-  const nextRsWeights = rebalancePatchedWeights(
-    {
-      gapWeight: currentSettings.rs.gapWeight,
-      similarityWeight: currentSettings.rs.similarityWeight,
-    },
-    {
-      gapWeight: patch.rs?.gapWeight,
-      similarityWeight: patch.rs?.similarityWeight,
-    },
-  );
   const nextPeriodWeights = rebalancePatchedWeights(
     {
       shortTodayWeight: currentSettings.anomaly.shortTodayWeight,
@@ -247,13 +214,6 @@ export function updatePublicParameterSettings(
     },
   );
   try {
-    if (patch.rs) {
-      writeSharedRsScoreSettings({
-        ...currentSettings.rs,
-        ...patch.rs,
-        ...nextRsWeights,
-      });
-    }
     if (patch.mainWeights || patch.qualityWeights) {
       writeSharedUserScoreState({
         ...currentUserScore,
@@ -274,7 +234,6 @@ export function updatePublicParameterSettings(
     }
     writeStoredOverrideState({
       score: currentSettings.customActive.score || Boolean(patch.mainWeights || patch.qualityWeights),
-      rs: currentSettings.customActive.rs || Boolean(patch.rs),
       anomaly: currentSettings.customActive.anomaly || Boolean(patch.anomaly),
     }, profileFingerprint);
   } finally {
@@ -291,12 +250,6 @@ export function commitPublicParameterSettings(
   const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
   const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
   try {
-    if (patch.rs) {
-      writeSharedRsScoreSettings({
-        ...currentSettings.rs,
-        ...patch.rs,
-      });
-    }
     if (patch.mainWeights || patch.qualityWeights) {
       writeSharedUserScoreState({
         ...currentUserScore,
@@ -320,7 +273,6 @@ export function commitPublicParameterSettings(
     }
     writeStoredOverrideState({
       score: currentSettings.customActive.score || Boolean(patch.mainWeights || patch.qualityWeights),
-      rs: currentSettings.customActive.rs || Boolean(patch.rs),
       anomaly: currentSettings.customActive.anomaly || Boolean(patch.anomaly),
     }, profileFingerprint);
   } finally {
@@ -333,16 +285,13 @@ export function restorePublicParameterSettings(
   settings: PublicParameterSettings,
   profileFingerprint?: string,
 ): PublicParameterSettings {
-  const normalizedRs = normalizeRsScoreSettings(settings.rs);
   const normalizedAnomaly = normalizeAnomalySimulationSettings(settings.anomaly);
   const customActive = {
     score: Boolean(settings.customActive.score),
-    rs: Boolean(settings.customActive.rs),
     anomaly: Boolean(settings.customActive.anomaly),
   };
   const currentUserScore = readSharedUserScoreState(settings.mainWeights);
   try {
-    writeSharedRsScoreSettings(normalizedRs);
     writeSharedUserScoreState({
       ...currentUserScore,
       preset: customActive.score ? "custom" : "default",
@@ -361,7 +310,6 @@ export function restorePublicParameterSettings(
   }
   return {
     ...settings,
-    rs: normalizedRs,
     mainWeights: normalizeWeightMap(settings.mainWeights),
     qualityWeights: normalizeWeightMap(settings.qualityWeights),
     anomaly: normalizedAnomaly,
@@ -375,10 +323,6 @@ export function resetPublicParameterSettings(
 ): PublicParameterSettings {
   const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
   try {
-    writeSharedRsScoreSettings({
-      ...normalizeRsScoreSettings(defaults.rs),
-      panelOpen: currentUserScore.panelOpen,
-    });
     writeSharedUserScoreState({
       ...currentUserScore,
       preset: "default",

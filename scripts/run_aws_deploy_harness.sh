@@ -128,16 +128,13 @@ private_scope=0
 services=()
 if [[ "$SCOPE" == "all" ]]; then
   private_scope=1
-  services=(public-api trading-api morning-pipeline public-research-scheduler trading-scheduler)
+  services=(public-api trading-api morning-pipeline trading-scheduler)
 elif [[ "$SCOPE" == "public" ]]; then
-  services=(public-api morning-pipeline public-research-scheduler)
+  services=(public-api morning-pipeline)
 else
   private_scope=1
   if [[ "$MODE" == "stage-only" ]]; then
-    # The public collection scheduler executes the same baked Python source as
-    # the private API/scheduler. Stage it with them so collector fixes cannot
-    # leave the long-running morning-pipeline container on the prior image.
-    services=(public-api trading-api morning-pipeline public-research-scheduler trading-scheduler)
+    services=(public-api trading-api morning-pipeline trading-scheduler)
   else
     services=(trading-api trading-scheduler)
   fi
@@ -151,6 +148,11 @@ if [[ ! "$deployed_commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Deploy refused: HEAD is not an exact Git commit." >&2
   exit 1
 fi
+deployment_profile_target="$PROJECT_ROOT/cache/candidate_score_deployment_profile.json"
+deployment_profile_candidate="${KSTOCK_DEPLOYMENT_SCORE_PROFILE:-$deployment_profile_target}"
+# GPT runs locally before source upload. AWS and activation retries only verify.
+python3 scripts/seal_candidate_score_deployment_profile.py \
+  --verify "$deployment_profile_candidate" --source-commit "$deployed_commit"
 source_handoff_marker_owned=0
 source_handoff_previous_commit=""
 if [[ -e "$prebuild_tag_restore_marker_path" ]]; then
@@ -183,7 +185,7 @@ if [[ "$source_handoff_marker_owned" -eq 1 \
   source_handoff_allows_stopped_private_recovery=1
 fi
 # Every service is built separately by BuildKit and can therefore have a
-# different image ID even when all five images contain the same source. Stamp
+# different image ID even when all four images contain the same source. Stamp
 # and verify the immutable source revision instead of comparing image IDs.
 export KSTOCK_SOURCE_COMMIT="$deployed_commit"
 
@@ -359,7 +361,7 @@ compose_service_container_id() {
 verify_shared_public_network_namespace() {
   local public_container service container network_mode
   public_container="$(compose_service_container_id public-api)" || return 1
-  for service in morning-pipeline public-research-scheduler; do
+  for service in morning-pipeline; do
     container="$(compose_service_container_id "$service")" || return 1
     network_mode="$(
       docker inspect --format '{{.HostConfig.NetworkMode}}' "$container"
@@ -689,7 +691,7 @@ rollback_prebuild_runtime_from_restored_refs() {
 verify_prebuild_runtime_coherence() {
   local service container_id runtime_revision embedded_revision image_id
   local image_ref tagged_image_id health status
-  local expected_revision="" expected_private_revision="" research_container
+  local expected_revision="" expected_private_revision=""
   local -a runtime_services=()
   [[ ! -e "$prebuild_tag_restore_marker_path" \
     || "$source_handoff_marker_owned" -eq 1 ]] || {
@@ -702,12 +704,6 @@ verify_prebuild_runtime_coherence() {
     runtime_services=(public-api trading-api morning-pipeline trading-scheduler)
   else
     runtime_services=(trading-api trading-scheduler)
-  fi
-  if [[ "$SCOPE" == "public" || "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
-    research_container="$(compose_service_container_id public-research-scheduler || true)"
-    if [[ -n "$research_container" ]]; then
-      runtime_services+=(public-research-scheduler)
-    fi
   fi
   for service in "${runtime_services[@]}"; do
     container_id="$(compose_service_container_id "$service" || true)"
@@ -800,7 +796,7 @@ verify_prebuild_containers_unchanged() {
 }
 
 pin_previous_runtime_images_for_build() {
-  local service container_id image_id image_tag image_ref research_container
+  local service container_id image_id image_tag image_ref
   local -a rollback_services=()
   if [[ "$SCOPE" == "public" ]]; then
     rollback_services=(public-api morning-pipeline)
@@ -809,15 +805,6 @@ pin_previous_runtime_images_for_build() {
   fi
   if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     rollback_services=(public-api trading-api morning-pipeline trading-scheduler)
-  fi
-  if [[ "$SCOPE" == "public" || "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
-    # Preserve an existing optional research scheduler before the shared image
-    # tag is replaced. Without this pin, BuildKit may remove the exact old
-    # image before the full rollback snapshot is captured.
-    research_container="$(compose_service_container_id public-research-scheduler || true)"
-    if [[ -n "$research_container" ]]; then
-      rollback_services+=(public-research-scheduler)
-    fi
   fi
   for service in "${rollback_services[@]}"; do
     container_id="$(compose_service_container_id "$service" || true)"
@@ -2275,7 +2262,7 @@ private_container_ids_unchanged() {
 
 staged_runtime_source_identity_matches() {
   local service container container_source_commit embedded_source_commit
-  for service in trading-api trading-scheduler public-api morning-pipeline public-research-scheduler; do
+  for service in trading-api trading-scheduler public-api morning-pipeline; do
     container="$(docker compose ps -q "$service" 2>/dev/null || true)"
     [[ -n "$container" ]] || return 1
     container_source_commit="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
@@ -2371,7 +2358,7 @@ verify_stage_only_runtime() {
   local expected_trading_id="${2:-}" expected_scheduler_id="${3:-}"
   local service container health submitted_after submitted_delta expected_container
   local container_source_commit embedded_source_commit verified_trading_id=""
-  for service in trading-api trading-scheduler public-api morning-pipeline public-research-scheduler; do
+  for service in trading-api trading-scheduler public-api morning-pipeline; do
     container="$(docker compose ps -q "$service")"
     [[ -n "$container" ]] || {
       echo "stage-only verification failed: $service container is missing" >&2
@@ -2766,7 +2753,6 @@ capture_previous_private_runtime() {
   local rollback_trading_image rollback_scheduler_image
   local public_container old_public_image_id rollback_public_image
   local morning_container old_morning_image_id rollback_morning_image
-  local research_container="" old_research_image_id="" rollback_research_image=""
   trading_container="$(compose_service_container_id trading-api || true)"
   scheduler_container="$(compose_service_container_id trading-scheduler || true)"
   [[ -n "$trading_container" && -n "$scheduler_container" ]] || {
@@ -2815,14 +2801,6 @@ capture_previous_private_runtime() {
     rollback_morning_image="kstock-rollback-morning:${STAMP}"
     docker image tag "$old_public_image_id" "$rollback_public_image"
     docker image tag "$old_morning_image_id" "$rollback_morning_image"
-    research_container="$(compose_service_container_id public-research-scheduler || true)"
-    if [[ -n "$research_container" ]]; then
-      docker inspect "$research_container" >"$backup_path/public-research-scheduler.inspect.json"
-      old_research_image_id="$(docker inspect --format '{{.Image}}' "$research_container")"
-      docker image inspect "$old_research_image_id" >/dev/null
-      rollback_research_image="kstock-rollback-public-research:${STAMP}"
-      docker image tag "$old_research_image_id" "$rollback_research_image"
-    fi
   fi
   rollback_source="$backup_path/rollback-source"
   git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"
@@ -2859,18 +2837,11 @@ EOF
     image: "$rollback_morning_image"
     pull_policy: never
 EOF
-    if [[ -n "$old_research_image_id" ]]; then
-      cat >>"$rollback_override_path" <<EOF
-  public-research-scheduler:
-    image: "$rollback_research_image"
-    pull_policy: never
-EOF
-      printf '%s\n' "$old_research_image_id" >"$backup_path/public-research-scheduler.image-id"
-    else
-      : >"$backup_path/public-research-scheduler.absent"
-    fi
     printf '%s\n' "$old_public_image_id" >"$backup_path/public-api.image-id"
     printf '%s\n' "$old_morning_image_id" >"$backup_path/morning-pipeline.image-id"
+    python3 scripts/retire_public_research_service.py capture \
+      --project-root "$PROJECT_ROOT" --backup "$backup_path" \
+      --public-container "$public_container"
   fi
   docker compose -f compose.yaml -f "$rollback_override_path" config --quiet
   printf '%s\n' "$old_trading_image_id" >"$backup_path/trading-api.image-id"
@@ -2886,9 +2857,6 @@ write_rollback_retry_marker() {
   local -a marker_services=(trading-api trading-scheduler)
   if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     marker_services=(public-api trading-api trading-scheduler morning-pipeline)
-    if [[ -f "$backup_path/public-research-scheduler.image-id" ]]; then
-      marker_services+=(public-research-scheduler)
-    fi
   fi
   marker_dir="$(dirname -- "$marker_path")"
   marker_name="$(basename -- "$marker_path")"
@@ -2953,15 +2921,6 @@ rollback_private_runtime() {
   rollback_services=(trading-api trading-scheduler)
   if [[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]; then
     rollback_services=(public-api trading-api trading-scheduler morning-pipeline)
-    if [[ -f "$backup_path/public-research-scheduler.image-id" ]]; then
-      rollback_services+=(public-research-scheduler)
-    elif [[ -f "$backup_path/public-research-scheduler.absent" ]]; then
-      if ! docker compose rm -sf public-research-scheduler >/dev/null 2>&1; then
-        rollback_failures+=("restore_service_absence:public-research-scheduler")
-      fi
-    else
-      rollback_failures+=("missing_public_research_scheduler_backup_state")
-    fi
   fi
   persist_rollback_retry_marker "in_progress" "$rollback_commit" "" || true
 
@@ -2969,6 +2928,15 @@ rollback_private_runtime() {
     || rollback_failures+=("engage_durable_buy_brake")
   engage_file_brake "$pause_path" \
     || rollback_failures+=("engage_scheduler_pause")
+  if [[ -f "$backup_path/candidate_score_deployment_profile.json" ]]; then
+    install -m 600 "$backup_path/candidate_score_deployment_profile.json" "$deployment_profile_target" \
+      || rollback_failures+=("restore_candidate_score_profile")
+  elif [[ -f "$backup_path/candidate_score_deployment_profile.json.absent" ]]; then
+    rm -f -- "$deployment_profile_target" \
+      || rollback_failures+=("restore_candidate_score_profile_absence")
+  else
+    rollback_failures+=("missing_candidate_score_profile_backup")
+  fi
   if ! python3 scripts/live_deploy_control.py rewrite-env-commit \
       --source-env-path "$backup_path/kiwoom.rest.execution.env" \
       --output-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env" \
@@ -3041,6 +3009,11 @@ rollback_private_runtime() {
       rollback_failures+=("verify_image_mismatch:$service")
     fi
   done
+  if [[ -f "$backup_path/retired-public-research.json" ]]; then
+    python3 scripts/retire_public_research_service.py rollback \
+      --project-root "$PROJECT_ROOT" --backup "$backup_path" \
+      || rollback_failures+=("restore_retired_public_research")
+  fi
   if [[ -f "$handoff_engine_state_path" ]]; then
     rollback_trading_container_id="$(compose_service_container_id trading-api 2>/dev/null || true)"
     if [[ -z "$rollback_trading_container_id" ]]; then
@@ -3348,6 +3321,14 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   if [[ -f "$RUNTIME_ENV_FILE" ]]; then
     install -m 600 "$RUNTIME_ENV_FILE" "$backup_path/runtime.env"
   fi
+  if [[ -f "$deployment_profile_target" && ! -L "$deployment_profile_target" ]]; then
+    install -m 600 "$deployment_profile_target" "$backup_path/candidate_score_deployment_profile.json"
+  elif [[ ! -e "$deployment_profile_target" ]]; then
+    : >"$backup_path/candidate_score_deployment_profile.json.absent"
+  else
+    echo "Deployment profile target is not a regular owned file." >&2
+    exit 1
+  fi
   prune_old_deploy_backups "$backup_root" >>"$LOG_PATH" 2>&1
   if [[ -e "$pause_path" ]]; then
     if ! transient_pause_owned_by_deploy; then
@@ -3383,6 +3364,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     rm -f -- "$activation_receipt_path"
   fi
   capture_previous_private_runtime >>"$LOG_PATH" 2>&1
+  if [[ -n "${KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR:-}" ]]; then
+    printf '%s\n' "$backup_path" >"$KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR/deploy-backup.path"
+    chmod 600 "$KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR/deploy-backup.path"
+  fi
   # From this point on, any failure must restore the captured runtime and its
   # exact old commit-pinned host configuration. The authority env is mutated
   # below before runtime activation starts.
@@ -3419,6 +3404,9 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     "$handoff_pre_control_path"
   capture_private_handoff_receipt pre "$pre_handoff_prepare_log" \
     "$handoff_pre_control_path" "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1
+  python3 scripts/seal_candidate_score_deployment_profile.py \
+    --install "$deployment_profile_candidate" --output "$deployment_profile_target" \
+    --source-commit "$deployed_commit" >>"$LOG_PATH" 2>&1
 
   if [[ -f "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" ]]; then
     python3 - "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" "$backup_path/rest_live_orders.forensic.sqlite3" <<'PY'
@@ -3455,6 +3443,8 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   initial_services=(trading-api)
   if [[ "$SCOPE" == "all" || "$stage_only" -eq 1 ]]; then
     initial_services=(public-api trading-api)
+    python3 scripts/retire_public_research_service.py stop \
+      --project-root "$PROJECT_ROOT" --backup "$backup_path" >>"$LOG_PATH" 2>&1
   fi
   if ! docker compose up -d --no-build --force-recreate --wait "${initial_services[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate-trading-api log=$LOG_PATH" >&2
@@ -3486,7 +3476,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   fi
   activation_scheduler_container_id="$(compose_service_container_id trading-scheduler)"
   if [[ "$stage_only" -eq 1 ]]; then
-    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
+    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
@@ -3511,6 +3501,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     clear_prebuild_mutation_marker_after_coherent_activation
     cleanup_longterm_review_log
     cleanup_order_attempt_log
+    if [[ -z "${KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR:-}" ]]; then
+      python3 scripts/retire_public_research_service.py finalize \
+        --project-root "$PROJECT_ROOT" --backup "$backup_path" >>"$LOG_PATH" 2>&1
+    fi
     deploy_succeeded=1
     if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
       echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
@@ -3519,7 +3513,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     exit 0
   fi
   if [[ "$SCOPE" == "all" ]]; then
-    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline public-research-scheduler >>"$LOG_PATH" 2>&1; then
+    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
@@ -3842,6 +3836,11 @@ cleanup_legacy_runtime_debug
 clear_prebuild_mutation_marker_after_coherent_activation
 cleanup_longterm_review_log
 cleanup_order_attempt_log
+if [[ -z "${KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR:-}" \
+  && -f "$backup_path/retired-public-research.json" ]]; then
+  python3 scripts/retire_public_research_service.py finalize \
+    --project-root "$PROJECT_ROOT" --backup "$backup_path" >>"$LOG_PATH" 2>&1
+fi
 deploy_succeeded=1
 if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
   echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2

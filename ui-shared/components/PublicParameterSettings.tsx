@@ -18,15 +18,14 @@ type QualityWeightKey = keyof PublicQualityDetailWeights;
 const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
-  ["rs", "선행·후행", "선행·후행 비교점수가 후보 종합점수에서 차지하는 비중입니다."],
-  ["chart", "차트", "차트 유형 점수가 후보 종합점수에서 차지하는 비중입니다."],
-  ["quality", "품질", "변동성·이동평균 간격·거래량으로 본 품질 점수의 비중입니다."],
+  ["lead_lag", "선행·후행", "업종 안에서 선행주와 후행주의 시차 관계점수 비중입니다."],
+  ["chart_type", "차트 유형", "분류된 차트 유형 자체의 점수 비중입니다."],
+  ["trend_structure", "추세·가격 위치", "20·60일선 기울기와 이격, 눌림·반등 위치의 점수 비중입니다."],
+  ["quality", "거래 품질", "ATR과 거래량 안정성 점수의 비중입니다."],
 ];
 
 const QUALITY_WEIGHT_CONTROLS: Array<[QualityWeightKey, string, string]> = [
   ["atr", "변동성(ATR)", "최근 변동성이 낮을수록 안정성 점수에 유리하게 반영합니다."],
-  ["gap20", "20일선 간격", "현재 가격과 20일선의 간격을 품질 점수에 반영합니다."],
-  ["gap60", "60일선 간격", "현재 가격과 60일선의 간격을 품질 점수에 반영합니다."],
   ["vol_ratio", "거래량 비율", "최근 거래량이 평소와 얼마나 다른지 품질 점수에 반영합니다."],
 ];
 
@@ -219,27 +218,6 @@ export function PublicParameterSettings({
     }));
   };
 
-  const updateDraftRsWeight = (
-    key: "gapWeight" | "similarityWeight",
-    value: number,
-  ) => {
-    markSessionChanged();
-    setSettings((current) => ({
-      ...current,
-      rs: {
-        ...current.rs,
-        ...rebalanceWeightMap(
-          {
-            gapWeight: current.rs.gapWeight,
-            similarityWeight: current.rs.similarityWeight,
-          },
-          key,
-          value,
-        ),
-      },
-    }));
-  };
-
   const updateDraftAnomalyPeriodWeight = (
     key: "shortTodayWeight" | "shortFiveDayWeight" | "shortTwentyDayWeight",
     value: number,
@@ -318,15 +296,8 @@ export function PublicParameterSettings({
   const hasDraftChanges = (
     weightMapsDiffer(savedSettings.mainWeights, settings.mainWeights)
     || weightMapsDiffer(savedSettings.qualityWeights, settings.qualityWeights)
-    || savedSettings.rs.gapWeight !== settings.rs.gapWeight
-    || savedSettings.rs.similarityWeight !== settings.rs.similarityWeight
     || anomalySettingsDiffer(savedSettings.anomaly, settings.anomaly)
   );
-  const usesCustomAnomalySettings = anomalySettingsDiffer(
-    deployedDefaults.anomaly,
-    settings.anomaly,
-  );
-
   const commitDraft = useCallback(() => {
     const patch: PublicParameterSettingsPatch = {};
     if (weightMapsDiffer(savedSettings.mainWeights, settings.mainWeights)) {
@@ -334,15 +305,6 @@ export function PublicParameterSettings({
     }
     if (weightMapsDiffer(savedSettings.qualityWeights, settings.qualityWeights)) {
       patch.qualityWeights = settings.qualityWeights;
-    }
-    if (
-      savedSettings.rs.gapWeight !== settings.rs.gapWeight
-      || savedSettings.rs.similarityWeight !== settings.rs.similarityWeight
-    ) {
-      patch.rs = {
-        gapWeight: settings.rs.gapWeight,
-        similarityWeight: settings.rs.similarityWeight,
-      };
     }
     if (anomalySettingsDiffer(savedSettings.anomaly, settings.anomaly)) {
       patch.anomaly = settings.anomaly;
@@ -428,7 +390,7 @@ export function PublicParameterSettings({
           </div>
 
           <div className="public-parameter-groups">
-            <ParameterGroup title="후보 종합점수" description="검색·시뮬레이션 후보 순서의 구성 비중">
+            <ParameterGroup title="후보 종합점수" description="종목검색 후보 순서의 구성 비중">
               {MAIN_WEIGHT_CONTROLS.map(([key, label, detail]) => (
                 <ParameterSlider
                   key={key}
@@ -450,40 +412,10 @@ export function PublicParameterSettings({
                   onChange={(value) => updateDraftQualityWeight(key, value)}
                 />
               ))}
-              <p className="public-parameter-note">품질 원자료가 있으면 재계산하고, 없으면 저장된 품질 점수를 유지합니다.</p>
+              <p className="public-parameter-note">이동평균 값은 추세·가격 위치에서만 반영합니다.</p>
             </ParameterGroup>
 
-            <section className="public-parameter-reference" aria-labelledby="lead-lag-reference-title">
-              <header>
-                <span>
-                  <strong id="lead-lag-reference-title">선행·후행 판정 기준</strong>
-                  <small>고정 산식 · 종목별 관계는 관계표에서 확인</small>
-                </span>
-                <a href="/rs">관계표 보기</a>
-              </header>
-              <dl>
-                <div><dt>관찰 시차</dt><dd>1~5거래일</dd></div>
-                <div><dt>관계 기간</dt><dd>최근 120일</dd></div>
-                <div><dt>이벤트 표본</dt><dd>8회 이상</dd></div>
-                <div><dt>양(+) 반응</dt><dd>55% 이상</dd></div>
-              </dl>
-              <p>조정 항목: 후보 종합점수의 선행·후행 비중</p>
-            </section>
-
             <ParameterGroup title="공매도·대차 점수" description="위험점수와 연구용 추천 감점 기준">
-              <div className="public-parameter-score-flow" aria-label="공매도·대차 점수 반영 순서">
-                <span>관측값</span><i aria-hidden="true">→</i>
-                <span>위험점수 0~100</span><i aria-hidden="true">→</i>
-                <span>{`추천 감점 0~${settings.anomaly.maxPenalty.toFixed(0)}점`}</span>
-              </div>
-              <div className="public-parameter-score-formula">
-                <strong>설정 반영</strong>
-                <p>비중과 민감도는 위험점수를 바꾸고, 최대 감점은 그 점수를 추천 감점으로 환산합니다.</p>
-                <code>{`위험점수 × ${settings.anomaly.maxPenalty.toFixed(0)} ÷ 100 = 추천 감점`}</code>
-                <small>{`예: 위험점수 50.0이면 -${(settings.anomaly.maxPenalty / 2).toFixed(1)}점`}</small>
-              </div>
-              <p className="public-parameter-score-status">{`현재: ${usesCustomAnomalySettings ? "내 설정" : "배포 기본값"} · 이 브라우저에 저장 · 공매도 표·종목검색·상세차트·지원 시뮬레이션에 반영`}</p>
-
               <section className="public-parameter-score-section" aria-labelledby="anomaly-period-weight-title">
                 <header>
                   <strong id="anomaly-period-weight-title">1. 거래량 기간</strong>
@@ -588,9 +520,7 @@ export function PublicParameterSettings({
                 </div>
               </section>
 
-              <p className="public-parameter-boundaries">{`민감도 기준 · 거래량·거래대금 비중 10%→${(10 + 30 * settings.anomaly.riskRangeScale).toFixed(0)}% · 40일 대비 2배→${(2 + 4 * settings.anomaly.riskRangeScale).toFixed(1)}배 · 대차 +10%→+${(10 + 40 * settings.anomaly.riskRangeScale).toFixed(0)}% 구간에서 위험점수 0→100으로 반영`}</p>
-              <p className="public-parameter-note">공개 비교·연구 화면에만 적용합니다. 실매매·주문에는 적용하지 않습니다.</p>
-              <p className="public-parameter-note">미관측 값은 0으로 보지 않고 산출 가능한 점수 범위를 줄입니다. 순보유잔고 비중·과열종목 지정은 현재 미수집이며 점수에 반영하지 않습니다.</p>
+              <p className="public-parameter-note">이 설정은 이 브라우저의 공개 비교 화면에만 적용되며 실매매 프로필은 바꾸지 않습니다.</p>
             </ParameterGroup>
           </div>
 

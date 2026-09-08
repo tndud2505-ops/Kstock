@@ -1,7 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./AppLayout";
 import { ScannerPage } from "../pages/public/ScannerPage";
-import { SimulationPage } from "../pages/public/SimulationPage";
 import { LongTermPage } from "../pages/public/LongTermPage";
 import { RsLeaderboardPage } from "../pages/public/RsLeaderboardPage";
 import { StockDetailPage } from "../pages/public/StockDetailPage";
@@ -21,7 +20,6 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route index element={<ScannerPage />} />
           <Route path="/rs" element={<RsLeaderboardPage />} />
-          <Route path="/simulation" element={<SimulationPage />} />
           <Route path="/anomaly" element={<AnomalyPage />} />
           <Route path="/longterm" element={<LongTermPage />} />
           <Route path="/longterm/:industry" element={<LongTermPage />} />

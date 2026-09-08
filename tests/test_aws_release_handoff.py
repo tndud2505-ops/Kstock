@@ -1,47 +1,13 @@
 from __future__ import annotations
 
-import io
 import json
-import tarfile
 from pathlib import Path
 
 from scripts import run_aws_release_handoff as handoff
 
 
-def test_local_precompute_uses_network_none_and_no_credentials(tmp_path: Path) -> None:
-    command = handoff.docker_precompute_command(
-        image="kstock-precompute:" + "a" * 12,
-        project_root=tmp_path,
-        input_root=tmp_path / "input",
-        output_root=tmp_path / "output",
-        target_commit="a" * 40,
-    )
-
-    assert command[:3] == ["docker", "run", "--rm"]
-    assert command[command.index("--network") + 1] == "none"
-    rendered = " ".join(command)
-    assert "KIWOM_REST_APP_KEY" not in rendered
-    assert "KIWOM_REST_APP_SECRET" not in rendered
-    assert "CLOUDFLARE_API_TOKEN" not in rendered
-    assert "KIWOM_REST_LIVE_ORDERS=0" in rendered
-    assert "KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0" in rendered
-    assert "KIWOM_REST_TRADING_LIVE_ORDERS=0" in rendered
 
 
-def test_remote_publish_is_partial_hash_verified_and_receipt_last() -> None:
-    commands = handoff.remote_publish_commands(
-        remote_project_root="/home/ubuntu/Kstock",
-        target_commit="a" * 40,
-        package_id="b" * 64,
-        archive_sha256="c" * 64,
-        receipt_sha256="d" * 64,
-    )
-    rendered = "\n".join(" ".join(row) for row in commands)
-
-    assert ".partial" in rendered
-    assert "hashlib" in rendered
-    assert rendered.index("feature-tape.tar") < rendered.rindex("transfer-receipt.json")
-    assert "os.link" in rendered
 
 
 def test_source_handoff_command_preserves_existing_server_contract() -> None:
@@ -100,65 +66,8 @@ def test_remote_preflight_command_is_read_only() -> None:
     assert "scp" not in rendered
 
 
-def test_remote_input_seal_runs_inside_dependency_complete_container() -> None:
-    command = handoff.remote_input_seal_command(
-        remote_project_root="/home/ubuntu/Kstock",
-        remote_output_name="kstock-feature-input-abcdef123456",
-    )
-    rendered = " ".join(command)
-
-    assert command[:2] == ["sh", "-lc"]
-    assert "docker exec" in rendered
-    assert "com.docker.compose.service=morning-pipeline" in rendered
-    assert "verify_public_scan_snapshot_release" in rendered
-    assert "/app/scripts/public_feature_tape_handoff.py seal-input" in rendered
-    assert '--scan-snapshot "$scan_snapshot"' in rendered
-    assert "/app/tmp/kstock-feature-input-abcdef123456" in rendered
-    assert "python3 /home/ubuntu/Kstock/scripts/public_feature_tape_handoff.py" not in rendered
 
 
-def test_target_build_context_comes_only_from_exact_commit_archive(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    commands: list[list[str]] = []
-
-    def fake_run(command, **kwargs):
-        commands.append(list(command))
-        archive = Path(command[command.index("--output") + 1])
-        with tarfile.open(archive, mode="w") as handle:
-            for name, content in (
-                ("Dockerfile", b"FROM python:3.13-slim\n"),
-                ("scripts/exact.py", b"VALUE = 'sealed'\n"),
-            ):
-                member = tarfile.TarInfo(name)
-                member.size = len(content)
-                member.mode = 0o755 if name.endswith(".py") else 0o644
-                handle.addfile(member, io.BytesIO(content))
-        return type("Result", (), {"stdout": "", "stderr": "", "returncode": 0})()
-
-    monkeypatch.setattr(handoff, "_run", fake_run)
-    context = handoff.materialize_target_build_context(
-        project_root=project,
-        target_commit="a" * 40,
-        output_root=workspace,
-    )
-
-    assert commands == [[
-        "git",
-        "archive",
-        "--format=tar",
-        "--output",
-        str(workspace / "target-source.tar"),
-        "a" * 40,
-    ]]
-    assert (context / "Dockerfile").read_text(encoding="utf-8").startswith("FROM")
-    assert (context / "scripts" / "exact.py").read_text(encoding="utf-8") == "VALUE = 'sealed'\n"
-    assert not (workspace / "target-source.tar").exists()
 
 
 def test_preflight_only_does_not_prepare_bundle_or_invoke_handoff(
@@ -182,7 +91,8 @@ def test_preflight_only_does_not_prepare_bundle_or_invoke_handoff(
 
     monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *args, **kwargs: "a" * 40)
     monkeypatch.setattr(handoff, "_remote", fake_remote)
-    monkeypatch.setattr(handoff, "prepare_precomputed_transfer", fail_if_called)
+    monkeypatch.setattr(handoff, "prepare_local_deployment_profile", fail_if_called)
+    monkeypatch.setattr(handoff, "prepare_source_handoff_script", fail_if_called)
     monkeypatch.setattr(handoff, "prepare_git_bundle", fail_if_called)
     monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", fail_if_called)
     monkeypatch.setattr(handoff, "invoke_remote_source_handoff", fail_if_called)
@@ -204,19 +114,20 @@ def test_preflight_only_does_not_prepare_bundle_or_invoke_handoff(
     assert events == [(handoff.remote_preflight_command("/home/ubuntu/Kstock"), 7)]
 
 
-def test_precompute_failure_still_invokes_source_handoff(monkeypatch, tmp_path: Path) -> None:
+def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp_path: Path) -> None:
     events: list[str] = []
     key = tmp_path / "key.pem"
     key.write_text("test", encoding="utf-8")
 
-    monkeypatch.setattr(
-        handoff,
-        "prepare_precomputed_transfer",
-        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("precompute unavailable")),
-    )
     monkeypatch.setattr(handoff, "prepare_git_bundle", lambda **kwargs: tmp_path / "code.bundle")
     monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *args, **kwargs: "a" * 40)
+    monkeypatch.setattr(handoff, "prepare_local_deployment_profile", lambda **kwargs: (
+        events.append("local-gpt-seal") or {"remote_path": "/tmp/sealed-profile.json"}
+    ))
     monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", lambda **kwargs: events.append("bundle"))
+    monkeypatch.setattr(handoff, "prepare_source_handoff_script", lambda **kwargs: (
+        events.append("target-parent") or {"remote_path": "/tmp/parent.sh", "sha256": "b" * 64}
+    ))
     monkeypatch.setattr(handoff, "invoke_remote_source_handoff", lambda **kwargs: events.append("handoff"))
 
     result = handoff.run_release_handoff(
@@ -229,8 +140,9 @@ def test_precompute_failure_still_invokes_source_handoff(monkeypatch, tmp_path: 
         extra_options=[],
     )
 
-    assert events == ["bundle", "handoff"]
-    assert result["precompute_status"] == "server_compute_fallback"
+    assert events == ["local-gpt-seal", "bundle", "target-parent", "handoff"]
+    assert result["precompute_status"] == "public_simulation_removed"
+    assert result["precompute"] is None
     assert result["source_handoff_invoked"] is True
 
 

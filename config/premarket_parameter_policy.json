@@ -1,6 +1,7 @@
 {
-  "schema_version": 2,
-  "policy_key": "weekly-validated-daily-selected-parameters-v3",
+  "schema_version": 3,
+  "policy_key": "deployment-gpt-daily-applied-parameters-v4",
+  "score_model_version": "candidate-four-factor-v1",
   "mode": "automatic",
   "public_default": true,
   "reference_equity_krw": 20000000,
@@ -70,23 +71,57 @@
           "range_scale": {"values": [0.8, 1.0, 1.2]}
         }
       },
+      "chart_type": {
+        "defaults": {
+          "type_scores": {
+            "TIGHT_BASE": 90,
+            "BREAKOUT_READY": 85,
+            "EARLY_TURN": 80,
+            "UP_CHANNEL": 75,
+            "WEAK_MIXED": 25,
+            "EXTENDED": 5,
+            "NONE": 0
+          },
+          "score_min": 0,
+          "score_max": 100
+        }
+      },
+      "trend_structure": {
+        "defaults": {
+          "component_weights": {
+            "slope20": 22,
+            "slope60": 13,
+            "gap20": 12,
+            "gap60": 8,
+            "pullback": 10,
+            "rebound": 10
+          },
+          "ranges": {
+            "slope20_cap": 0.20,
+            "slope60_cap": 0.12,
+            "gap20_min": -2.0,
+            "gap20_max": 6.0,
+            "gap20_ideal": 1.5,
+            "gap20_distance": 6.0,
+            "gap60_min": -3.0,
+            "pullback_min": 3.0,
+            "pullback_max": 15.0,
+            "rebound_min": 5.0,
+            "rebound_cap": 15.0,
+            "score_min": 0.0,
+            "score_max": 100.0
+          }
+        }
+      },
       "quality": {
         "defaults": {
           "component_weights": {
-            "atr": 25,
-            "gap20": 25,
-            "gap60": 30,
-            "volume": 20
+            "atr": 55,
+            "volume": 45
           },
           "ranges": {
             "atr_min": 0.0,
             "atr_max": 3.0,
-            "gap20_ideal": 1.5,
-            "gap20_span": 8.0,
-            "gap60_min": -3.0,
-            "gap60_max": 10.0,
-            "gap60_ideal": 2.0,
-            "gap60_span": 10.0,
             "volume_min": 0.5,
             "volume_max": 3.0,
             "volume_ideal": 1.2,
@@ -101,11 +136,12 @@
         }
       },
       "final": {
-        "defaults": {"rs": 45, "pattern": 40, "quality": 15},
+        "defaults": {"lead_lag": 45, "chart_type": 10, "trend_structure": 30, "quality": 15},
         "search": {
-          "rs": {"min": 10, "max": 80, "step": 10},
-          "pattern": {"min": 10, "max": 80, "step": 10},
-          "quality": {"min": 10, "max": 80, "step": 10},
+          "lead_lag": {"min": 30, "max": 55, "step": 5},
+          "chart_type": {"min": 5, "max": 25, "step": 5},
+          "trend_structure": {"min": 20, "max": 45, "step": 5},
+          "quality": {"min": 10, "max": 25, "step": 5},
           "sum": 100
         }
       }
@@ -332,7 +368,7 @@
   "daily_overlay": {
     "schema_version": 1,
     "daily_buy_limits": {"neutral": 3, "strong": 5},
-    "weekly_search_enabled": true,
+    "weekly_search_enabled": false,
     "weekly_profile_contract": {
       "lane_field": "daily_overlay_parameters",
       "requires_matching_lane_payloads": true,
@@ -425,7 +461,8 @@
     }
   },
   "premarket": {
-    "weekly_profile_refresh": true,
+    "weekly_profile_refresh": false,
+    "deployment_profile_required": true,
     "daily_profile_selection": true,
     "automatic_validation": true,
     "automatic_runtime_profile_apply": true,

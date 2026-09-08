@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from datetime import datetime
+import json
+
+import pytest
+
+from domains.risk.premarket_parameter_policy import build_premarket_parameter_policy
+from domains.strategy_parameters.deployment_profile import (
+    build_deployment_runtime_profile,
+    seal_deployment_score_profile,
+    validate_deployment_score_profile,
+)
+
+
+SOURCE_COMMIT = "a" * 40
+GENERATED_AT = datetime.fromisoformat("2026-09-08T08:00:00+09:00")
+
+
+def _proposal(**weights: float) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "score_model_version": "candidate-four-factor-v1",
+        "weights": weights
+        or {
+            "lead_lag": 45,
+            "chart_type": 10,
+            "trend_structure": 30,
+            "quality": 15,
+        },
+        "rationale": ["Latest completed-session market and candidate evidence."],
+        "uses_account_state": False,
+        "orders_authorized": False,
+    }
+
+
+def _sealed() -> dict[str, object]:
+    return seal_deployment_score_profile(
+        _proposal(),
+        source_commit=SOURCE_COMMIT,
+        reference_trading_date="2026-09-07",
+        decision_data=b'{"market":"completed-session"}',
+        generated_at=GENERATED_AT,
+    )
+
+
+def test_deployment_profile_seals_four_factor_identity_and_applies_zero_live_penalty() -> None:
+    sealed = _sealed()
+    runtime = build_deployment_runtime_profile(
+        sealed,
+        session_date="2026-09-08",
+        generated_at=datetime.fromisoformat("2026-09-08T08:20:00+09:00"),
+    )
+    policy = build_premarket_parameter_policy(
+        runtime_profile=runtime,
+        session_date="2026-09-08",
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+    )
+
+    assert sealed["source_commit"] == SOURCE_COMMIT
+    assert sealed["reference_trading_date"] == "2026-09-07"
+    assert runtime["status"] == "deployment_gpt_profile_applied"
+    assert policy["fallback_used"] is False
+    assert policy["candidate_score_weights"] == {
+        "lead_lag": 45.0,
+        "chart_type": 10.0,
+        "trend_structure": 30.0,
+        "quality": 15.0,
+    }
+    assert policy["effective"]["anomaly_parameters"]["max_penalty"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        {"lead_lag": 46, "chart_type": 9, "trend_structure": 30, "quality": 15},
+        {"lead_lag": 60, "chart_type": 5, "trend_structure": 25, "quality": 10},
+        {"lead_lag": 45, "chart_type": 10, "trend_structure": 25, "quality": 15},
+    ],
+)
+def test_deployment_profile_rejects_non_five_percent_out_of_range_or_non_total_weights(
+    weights: dict[str, float],
+) -> None:
+    with pytest.raises(ValueError):
+        seal_deployment_score_profile(
+            _proposal(**weights),
+            source_commit=SOURCE_COMMIT,
+            reference_trading_date="2026-09-07",
+            decision_data=b"{}",
+            generated_at=GENERATED_AT,
+        )
+
+
+def test_deployment_profile_rejects_source_commit_mismatch() -> None:
+    with pytest.raises(ValueError, match="source commit mismatch"):
+        validate_deployment_score_profile(
+            _sealed(),
+            expected_source_commit="b" * 40,
+        )
+
+
+def test_deployment_profile_never_accepts_account_or_order_authority() -> None:
+    proposal = _proposal()
+    proposal["uses_account_state"] = True
+    with pytest.raises(ValueError, match="safety boundary"):
+        seal_deployment_score_profile(
+            proposal,
+            source_commit=SOURCE_COMMIT,
+            reference_trading_date="2026-09-07",
+            decision_data=b"{}",
+            generated_at=GENERATED_AT,
+        )
+
+
+def _decision_scan() -> bytes:
+    return json.dumps({"scanned_at": "2026-09-07T16:20:00+09:00", "items": [
+        {"code": "000001", "group": "industry:A", "gap20": 2, "rs_score": 80,
+         "market_risk_off_score": 20, "pattern_name": "TIGHT_BASE", "signal_state": "BULLISH_CANDIDATE"},
+    ], "account_cash": 987654321, "positions": [{"code": "PRIVATE"}]}).encode()
+
+
+def test_local_gpt_input_excludes_account_and_requires_completed_session() -> None:
+    from scripts.generate_candidate_score_deployment_profile import build_decision_context
+    context = build_decision_context(_decision_scan(), now=GENERATED_AT)
+    assert context["reference_trading_date"] == "2026-09-07"
+    assert context["market_strength"] == 80
+    assert "987654321" not in json.dumps(context)
+    assert "PRIVATE" not in json.dumps(context)
+    with pytest.raises(ValueError, match="latest completed session"):
+        build_decision_context(_decision_scan(), now=datetime.fromisoformat("2026-09-08T17:00:00+09:00"))
+
+
+def test_gpt_failure_retains_selection_without_relabeling_its_evidence(monkeypatch) -> None:
+    from scripts import generate_candidate_score_deployment_profile as generator
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {**_proposal(), "generator_model": "gpt-test"})
+    first = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
+    def fail(context):
+        raise RuntimeError("GPT unavailable")
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", fail)
+    with pytest.raises(RuntimeError, match="no valid four-factor"):
+        generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40, now=GENERATED_AT)
+    retained = generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40, previous=first, now=GENERATED_AT)
+    assert retained["weights"] == first["weights"]
+    assert retained["decision_data_fingerprint"] == first["decision_data_fingerprint"]
+    assert retained["selection_origin"]["source_commit"] == SOURCE_COMMIT
+    assert retained["source_commit"] == "b" * 40
+    assert retained["selection_status"] == "retained_after_gpt_failure"
+    validate_deployment_score_profile(retained, expected_source_commit="b" * 40, require_decision_context=True)
+    retained["decision_context"]["market_strength"] = 50
+    with pytest.raises(ValueError, match="decision data fingerprint"):
+        validate_deployment_score_profile(retained)
+
+
+def test_scheduler_reuses_only_the_current_deployment_seal(tmp_path, monkeypatch) -> None:
+    from scripts import generate_candidate_score_deployment_profile as generator
+    from scripts.run_linux_trading_scheduler import LinuxTradingScheduler, parse_args
+    from domains.strategy_parameters.deployment_profile import write_sealed_deployment_score_profile
+    monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", SOURCE_COMMIT)
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {**_proposal(), "generator_model": "gpt-test"})
+    scheduler = LinuxTradingScheduler(parse_args(["--project-root", str(tmp_path)]))
+    first_seal = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
+    write_sealed_deployment_score_profile(first_seal, scheduler.deployment_score_profile_path)
+    first = scheduler._prepare_premarket_runtime_profile(GENERATED_AT)
+    before = scheduler.active_profile_path.stat().st_mtime_ns
+    reused = scheduler._prepare_premarket_runtime_profile(GENERATED_AT)
+    assert reused["reused"] is True
+    assert scheduler.active_profile_path.stat().st_mtime_ns == before
+    fingerprint = first["profile_fingerprint"]
+    response = {"consumer_profile_fingerprint": fingerprint, "runtime_parameter_profile_fingerprint": fingerprint,
+                "selected_weights": first_seal["weights"]}
+    scheduler.runtime_status["last_premarket_weights"] = {
+        "ok": True, "status": "ready", "at": GENERATED_AT.isoformat(), "response": response,
+        "profile_fingerprint": fingerprint, "consumer_profile_fingerprint": fingerprint,
+        "runtime_parameter_profile_fingerprint": fingerprint,
+    }
+    assert scheduler._premarket_marker_matches_runtime(GENERATED_AT) is True
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {
+        **_proposal(lead_lag=40, chart_type=15, trend_structure=30, quality=15), "generator_model": "gpt-test",
+    })
+    changed = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
+    write_sealed_deployment_score_profile(changed, scheduler.deployment_score_profile_path)
+    assert scheduler._premarket_marker_matches_runtime(GENERATED_AT) is False
+    replacement = scheduler._prepare_premarket_runtime_profile(GENERATED_AT)
+    assert replacement["profile_fingerprint"] != fingerprint
+    scheduler.deployment_score_profile_path.unlink()
+    assert scheduler._premarket_marker_matches_runtime(GENERATED_AT) is False
+    with pytest.raises(OSError):
+        scheduler._prepare_premarket_runtime_profile(GENERATED_AT)

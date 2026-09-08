@@ -80,6 +80,11 @@ class MainRowData:
     action_hint: str = "관찰 유지"
     warnings: str = ""
     rs_score: float | None = None
+    lead_lag_score: float | None = None
+    chart_type_score: float | None = None
+    trend_structure_score: float | None = None
+    quality_score: float | None = None
+    score_model_version: str | None = None
     rs_scoring_version: str | None = None
     lead_lag_status: str | None = None
     lead_lag_days: int | None = None
@@ -102,6 +107,8 @@ class MainRowData:
     slope5: float | None = None
     slope20: float | None = None
     slope60: float | None = None
+    ma20_slope: float | None = None
+    ma60_slope: float | None = None
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None

@@ -1,6 +1,23 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-09-08
+Last updated: 2026-09-09 KST
+
+## Current override: four-factor source-deployment policy (not deployed)
+
+The September9 continuation supersedes earlier public replay/weekly-weight plans.
+Candidate ranking uses lead_lag, chart_type, trend_structure and quality with
+45/10/30/15 safety defaults. GPT proposes bounded five-point weights locally for
+each Git source release; it sees completed-session market evidence, never account
+state. Weekly37-grid auto-selection is paused and08:20 validates the deployed seal.
+Short/loan live deduction stays0; no short/loan parameter search is enabled.
+Order authority, sizing, allocation and SELL rules remain separate and unchanged.
+This is a temporary ranking policy, not evidence of profitability.
+
+The public simulation page/API/replay/R2 publishers are removed; internal Python
+simulation and feature-tape generation remain. Implementation and deployment
+status are separate: see `docs/daily_history/2026-09-09.md` for remaining evidence,
+`shortterm-autotrade-runtime-guide.md` for score meaning, and
+`../process/aws-operations-strategy.md` for the four-service rollback transition.
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.

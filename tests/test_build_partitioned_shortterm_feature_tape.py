@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
-import shutil
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,7 +9,7 @@ import pandas as pd
 import pytest
 import domains.universe.active_universe as active_universe_module
 import scripts.build_partitioned_shortterm_feature_tape as partitioned_builder_module
-import scripts.package_public_feature_tape_set as public_tape_packager_module
+import scripts.materialize_internal_feature_tape as internal_tape_materializer_module
 import scripts.prepare_live_partitioned_feature_tape as live_tape_module
 from domains.recommendation.simulation_service import (
     validate_shortterm_simulation_base_identity,
@@ -39,17 +36,13 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     build_partitioned_shortterm_feature_tape,
     partition_symbol_metadata_by_group,
 )
-from scripts.package_public_feature_tape_set import (
+from scripts.materialize_internal_feature_tape import (
     materialize_public_shortterm_simulation_base,
-    package_public_feature_tape_set,
-)
-from scripts.export_public_pages_static_snapshots import (
-    _summarize_partitioned_feature_tape,
+    prepare_internal_feature_tape,
 )
 from scripts.prepare_live_partitioned_feature_tape import (
     prepare_live_partitioned_feature_tape,
 )
-from scripts.verify_public_data_quality import _validate_simulation_feature_tape_set
 
 
 def test_daily_lead_lag_partition_keeps_official_peers_not_display_groups() -> None:
@@ -304,7 +297,7 @@ def test_partitioned_builder_preserves_groups_and_verifies_global_rows(tmp_path:
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(
-            public_tape_packager_module,
+            internal_tape_materializer_module,
             "iter_feature_tape_set_rows",
             fail_rows,
         )
@@ -590,7 +583,7 @@ def test_explicit_rebase_repairs_noncanonical_history_without_overwrite(
         )
 
 
-def test_live_preparation_packages_one_global_set_without_order_authority(
+def test_live_preparation_keeps_internal_base_without_public_writes_or_order_authority(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -684,12 +677,18 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         ]["snapshot_scanned_at"]
         == expected_scan_timestamp
     )
-    assert descriptor["universe_count"] == 4
+    source_manifest = read_feature_tape_set_manifest(Path(result["tape_root"]) / "manifest.json")
+    source_receipt = json.loads((Path(result["tape_root"]) / RECEIPT_FILENAME).read_text(encoding="utf-8"))
+    assert source_manifest["universe_count"] == 4
+    assert source_receipt["shadow_universe_artifact_fingerprint"] == shadow["artifact_fingerprint"]
+    assert source_manifest["partition_semantics"] == "storage_only_global_session_reducer_required"
     assert descriptor["membership_fingerprint"] == candidate["membership_fingerprint"]
-    assert descriptor["source_shadow_artifact_fingerprint"] == shadow["artifact_fingerprint"]
-    assert descriptor["partition_semantics"] == "storage_only_global_session_reducer_required"
+    assert descriptor["schema_version"] == "internal-shortterm-feature-tape-v1"
+    assert descriptor["source_root"] == str(Path(result["tape_root"]).resolve())
     assert descriptor["orders_authorized"] is False
-    assert len(descriptor["objects"]) > 2
+    assert descriptor["public_simulation_only"] is False
+    assert result["public_simulation_only"] is False
+    assert not (tmp_path / "p").exists()
     assert result["build_policy"] == "bootstrap"
     assert legacy_base_path.is_file()
     initial_legacy_base = json.loads(legacy_base_path.read_text(encoding="utf-8"))
@@ -698,31 +697,29 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     ] == read_feature_tape_set_manifest(
         Path(result["tape_root"]) / "manifest.json"
     )["global_base_identity"]["base_id"]
-    first_public_path = Path(descriptor["objects"][0]["path"])
-    assert first_public_path.parts[0] == "data"
-    assert (tmp_path / "p" / Path(*first_public_path.parts[1:])).is_file()
-
-    quality = _validate_simulation_feature_tape_set(
-        tmp_path / "p",
-        {"simulation_feature_tape_set": descriptor},
-        {
-            "meta": {
-                "universe_count": 4,
-                "membership_fingerprint": candidate["membership_fingerprint"],
-            }
-        },
-        expected_codes=set(shadow["codes"]),
-    )
-    assert quality["symbol_count"] == 4
-    assert quality["partition_count"] == 2
-
-    repeated = package_public_feature_tape_set(
+    repeated = prepare_internal_feature_tape(
         source_root=Path(result["tape_root"]),
         public_data_root=tmp_path / "p",
         active_universe_path=active_root / "current.json",
         descriptor_path=descriptor_path,
     )
     assert repeated == descriptor
+    assert not (tmp_path / "p").exists()
+    for target in ("descriptor_path", "legacy_base_path"):
+        arguments = {
+            "source_root": Path(result["tape_root"]),
+            "public_data_root": tmp_path / "p",
+            "active_universe_path": active_root / "current.json",
+            "descriptor_path": descriptor_path,
+            "legacy_base_path": legacy_base_path,
+        }
+        arguments[target] = tmp_path / "p" / "forbidden.json"
+        with pytest.raises(ValueError, match="internal research artifacts cannot target public data"):
+            prepare_internal_feature_tape(**arguments)
+    assert not (tmp_path / "p").exists()
+    (tmp_path / "p").mkdir()
+    public_sentinel = tmp_path / "p" / "existing.json"
+    public_sentinel.write_bytes(b'{"unchanged":true}')
 
     # The shared cache may retain inactive historical symbols.  They are not
     # part of the sealed active membership and must be ignored; every active
@@ -888,7 +885,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
         )
 
     # Restore the compatible active membership and prove that a valid but
-    # non-uniform predecessor correction automatically rebases only the public
+    # non-uniform predecessor correction automatically rebases only the internal
     # simulation lineage.
     materialize_active_universe(
         candidate,
@@ -929,6 +926,9 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
     )
     assert resumed["incremented_sessions"] == ["20260812"]
     assert resumed["rebased"] is False
+    assert list((tmp_path / "p").iterdir()) == [public_sentinel]
+    assert public_sentinel.read_bytes() == b'{"unchanged":true}'
+    assert legacy_base_path.is_file()
 
 
 def _build_live_preparation_fixture(
@@ -1142,7 +1142,7 @@ def test_live_preparation_rebases_incompatible_public_lineage_automatically(
     assert rebased["incremented"] is False
     assert rebased["incremented_sessions"] == []
     assert rebased["recovery_mode"] == "automatic_public_lineage_rebase"
-    assert rebased["public_simulation_only"] is True
+    assert rebased["public_simulation_only"] is False
     assert rebased["orders_authorized"] is False
     assert receipt["research_only"] is True
     assert receipt["runtime_connected"] is False
@@ -1643,149 +1643,3 @@ def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(
     assert incremented["incremented"] is True
     assert incremental_receipt["previous_source_lineage_verified"] is True
     assert incremental_receipt["operator_confirmed_unsealed_previous"] is False
-
-
-def test_typescript_loader_merges_packaged_partitions_before_simulation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    if not shutil.which("node"):
-        pytest.skip("node is unavailable")
-    monkeypatch.setattr(active_universe_module, "MINIMUM_LIVE_UNIVERSE_COUNT", 1)
-    shadow = _shadow()
-    metadata = [
-        {
-            "code": code,
-            "name": f"stock-{int(code)}",
-            "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
-            "group_key": f"group-{int(code) % 2}",
-            "industry": f"test-{int(code) % 2}",
-            "sub_industry": None,
-            "is_etf": False,
-        }
-        for code in shadow["codes"]
-    ]
-    candidate = build_active_universe_candidate(
-        shadow,
-        metadata_references=[metadata],
-        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
-        expected_count=4,
-        approval_id="test-typescript-partitioned-simulation",
-        approved_at=datetime(2026, 8, 10, 3, 0, tzinfo=timezone.utc),
-    )
-    active_root = tmp_path / "a"
-    materialize_active_universe(
-        candidate,
-        active_root=active_root,
-        source_shadow=shadow,
-    )
-    _write_latest_scan(tmp_path, shadow["codes"])
-    daily_root = tmp_path / "d"
-    daily_root.mkdir()
-    for code in shadow["codes"]:
-        _write_daily(daily_root, code)
-    descriptor_path = tmp_path / "c" / "descriptor.json"
-    prepare_live_partitioned_feature_tape(
-        active_universe_path=active_root / "current.json",
-        daily_cache_root=daily_root,
-        release_root=tmp_path / "r",
-        public_data_root=tmp_path / "p",
-        descriptor_path=descriptor_path,
-        partition_limit=2,
-        build_policy="bootstrap",
-        confirmed_active_universe_artifact_id=str(candidate["artifact_id"]),
-        confirmed_expensive_full_build=True,
-    )
-    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
-    payloads = {
-        "/data/manifest.json": base64.b64encode(
-            json.dumps({"simulation_feature_tape_set": descriptor}).encode("utf-8")
-        ).decode("ascii")
-    }
-    for row in descriptor["objects"]:
-        relative = Path(row["path"])
-        source = tmp_path / "p" / Path(*relative.parts[1:])
-        payloads[f"/{row['path']}"] = base64.b64encode(source.read_bytes()).decode("ascii")
-
-    public_web = Path(__file__).resolve().parents[1] / "public-web"
-    output = tmp_path / "compiled"
-    compile_result = subprocess.run(
-        [
-            "node",
-            str(public_web / "node_modules" / "typescript" / "bin" / "tsc"),
-            "-p",
-            str(public_web / "tsconfig.json"),
-            "--noEmit",
-            "false",
-            "--outDir",
-            str(output),
-        ],
-        cwd=public_web,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
-    loader_path = next(output.rglob("staticFeatureTapeSet.js"))
-    script = r"""
-import fs from 'node:fs';
-const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-const decode = (value) => Uint8Array.from(Buffer.from(value, 'base64'));
-globalThis.fetch = async (request) => {
-  const path = String(request);
-  const payload = input.payloads[path];
-  return payload
-    ? new Response(decode(payload), { status: 200 })
-    : new Response('missing', { status: 404 });
-};
-const api = await import(process.argv[1]);
-const source = await api.fetchStaticShorttermFeatureTapeSet();
-if (!source) throw new Error('source missing');
-const block = await source.provider.readBlock(source.provider.metadata.blocks.length - 1);
-process.stdout.write(JSON.stringify({
-  identity: source.identity,
-  runtimeConnected: source.runtimeConnected,
-  partitionCount: source.provider.partitionCount,
-  universeCount: source.provider.metadata.symbol_meta.length,
-  rowCodes: [...new Set(block.rows.map((row) => row.code))].sort(),
-}));
-"""
-    run = subprocess.run(
-        ["node", "--input-type=module", "-e", script, loader_path.as_uri()],
-        cwd=public_web,
-        input=json.dumps({"payloads": payloads}),
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    assert run.returncode == 0, run.stdout + run.stderr
-    observed = json.loads(run.stdout)
-    assert observed == {
-        "identity": descriptor["set_id"],
-        "runtimeConnected": False,
-        "partitionCount": 2,
-        "universeCount": 4,
-        "rowCodes": shadow["codes"],
-    }
-    summary = _summarize_partitioned_feature_tape(
-        project_root=Path(__file__).resolve().parents[1],
-        staged_data_root=tmp_path / "p",
-        descriptor_path=descriptor_path,
-        query={
-            "window": "1m",
-            "industry": "all",
-            "top_n": 2,
-            "min_total_score": 50,
-            "score_preset": "custom",
-            "score_weights": {"rs": 45, "chart": 35, "quality": 20},
-        },
-        timeout=180,
-    )
-    assert summary["meta"]["universe_count"] == 4
-    assert summary["coverage"]["excluded_symbols"] == 0
-    assert set(summary["models"]) == {
-        "recommendation_lifecycle",
-        "recommendation_plan_guard",
-    }

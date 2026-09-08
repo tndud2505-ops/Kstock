@@ -32,8 +32,9 @@ def get_top_recommendations(
         weights = WEIGHT_PRESETS[preset]
         for row in items:
             row.total_score = compute_total_score(
-                rs_score=row.rs_score,
-                pattern_score=row.pattern_score,
+                lead_lag_score=row.lead_lag_score,
+                chart_type_score=row.chart_type_score,
+                trend_structure_score=row.trend_structure_score,
                 quality_score=row.quality_score,
                 weights=weights,
                 anomaly_risk_penalty=getattr(row, "anomaly_risk_penalty", 0.0),
@@ -156,6 +157,11 @@ def _load_snapshot_meta_cached(
         "total_items": len(snap.items),
         "signal_counts": counts,
         "universe_fingerprint": universe_fingerprint,
+        "row_scores": [
+            [row.code, row.score_model_version, row.lead_lag_score, row.chart_type_score,
+             row.trend_structure_score, row.quality_score, row.ma20_slope, row.ma60_slope]
+            for row in sorted(snap.items, key=lambda item: item.code)
+        ],
     }
     return {
         "scanned_at": snap.scanned_at,

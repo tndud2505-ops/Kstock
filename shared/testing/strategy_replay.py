@@ -6,7 +6,12 @@ from typing import Mapping
 
 import pandas as pd
 
-from domains.recommendation.scoring_logic_domain import compute_quality_score, compute_total_score
+from domains.recommendation.scoring_logic_domain import (
+    compute_chart_type_score,
+    compute_quality_score,
+    compute_total_score,
+    compute_trend_structure_score,
+)
 from domains.recommendation.trade_plan_logic_domain import build_trade_plan
 from domains.scan.analysis_logic_domain import analyze_collected
 from domains.scan.signal_logic_domain import (
@@ -37,8 +42,17 @@ class ReplayRow:
     rs_gap: float | None = None
     similarity: float | None = None
     quality_score: float | None = None
+    lead_lag_score: float | None = None
+    chart_type_score: float | None = None
+    trend_structure_score: float | None = None
     gap20: float | None = None
     gap60: float | None = None
+    slope20: float | None = None
+    slope60: float | None = None
+    ma20_slope: float | None = None
+    ma60_slope: float | None = None
+    pullback20: float | None = None
+    rebound20: float | None = None
     atr: float | None = None
     vol_ratio: float | None = None
     entry_min: float | None = None
@@ -100,6 +114,8 @@ def _build_main_row(
         slope5=feature.get("slope_ma5_pct"),
         slope20=feature.get("slope_ma20_pct"),
         slope60=feature.get("slope_ma60_pct"),
+        ma20_slope=feature.get("ma20_slope_pct"),
+        ma60_slope=feature.get("ma60_slope_pct"),
         pullback20=feature.get("pullback_from_20d_high_pct"),
         rebound20=feature.get("rebound_from_20d_low_pct"),
         vol_ratio=feature.get("vol_ratio_5_20"),
@@ -210,9 +226,19 @@ def replay_dataframe(
             vol_ratio=row.vol_ratio,
             similarity=row.similarity,
         )
+        chart_type_score = compute_chart_type_score(row.pattern_name)
+        trend_structure_score = compute_trend_structure_score(
+            slope20=row.ma20_slope,
+            slope60=row.ma60_slope,
+            gap20=row.gap20,
+            gap60=row.gap60,
+            pullback20=row.pullback20,
+            rebound20=row.rebound20,
+        )
         total_score = compute_total_score(
-            rs_score=point_in_time_rs_score,
-            pattern_score=row.pattern_score,
+            lead_lag_score=point_in_time_rs_score,
+            chart_type_score=chart_type_score,
+            trend_structure_score=trend_structure_score,
             quality_score=quality_score,
             weights=weights,
         )
@@ -238,8 +264,17 @@ def replay_dataframe(
                 rs_gap=point_in_time_rs_gap,
                 similarity=point_in_time_similarity,
                 quality_score=quality_score,
+                lead_lag_score=point_in_time_rs_score,
+                chart_type_score=chart_type_score,
+                trend_structure_score=trend_structure_score,
                 gap20=row.gap20,
                 gap60=row.gap60,
+                slope20=row.slope20,
+                slope60=row.slope60,
+                ma20_slope=row.ma20_slope,
+                ma60_slope=row.ma60_slope,
+                pullback20=row.pullback20,
+                rebound20=row.rebound20,
                 atr=row.atr,
                 vol_ratio=row.vol_ratio,
                 entry_min=trade_plan.entry_min,

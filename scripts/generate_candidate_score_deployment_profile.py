@@ -1,0 +1,208 @@
+"""Local-only GPT selection; no account, broker, or publication capability."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from domains.recommendation.scoring_logic_domain import compute_chart_type_score, compute_quality_score
+
+from domains.strategy_parameters.deployment_profile import (
+    KST, WEIGHT_BOUNDS, _fingerprint, _validated_weights,
+    seal_deployment_score_profile, validate_deployment_score_profile,
+)
+from scripts.market_data_lifecycle import latest_completed_session_date
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def build_decision_context(snapshot_bytes: bytes, *, now: datetime | None = None) -> dict[str, Any]:
+    """Project a scan into numeric market evidence; never send the raw file."""
+    current = (now or datetime.now(KST)).astimezone(KST)
+    latest = datetime.strptime(latest_completed_session_date(current), "%Y%m%d").date()
+    snapshot = json.loads(snapshot_bytes)
+    meta = snapshot.get("snapshot") or snapshot
+    rows = snapshot.get("rows", snapshot.get("items"))
+    if not isinstance(meta, dict) or not isinstance(rows, list) or not rows:
+        raise ValueError("decision data requires a non-empty scan snapshot")
+    scanned_at = datetime.fromisoformat(str(meta.get("scanned_at") or ""))
+    if scanned_at.tzinfo is None:
+        raise ValueError("decision scan time must include a timezone")
+    scanned_at = scanned_at.astimezone(KST)
+    explicit_session = meta.get("data_as_of_date") or meta.get("as_of_date")
+    if explicit_session:
+        session_text = str(explicit_session).replace("-", "")[:8]
+        reference = datetime.strptime(session_text, "%Y%m%d").date()
+    elif scanned_at.hour >= 16:
+        reference = scanned_at.date()
+    else:
+        # A scan timestamp is not proof of which close its prices describe.
+        raise ValueError("pre-close scan requires an explicit completed data session")
+    if reference != latest or scanned_at > current:
+        raise ValueError("decision data is not the latest completed session")
+    codes = [str(row.get("code") or "") for row in rows if isinstance(row, dict)]
+    if len(codes) != len(rows) or len(set(codes)) != len(codes) or not all(codes):
+        raise ValueError("decision scan has missing or duplicate symbol identities")
+    # Old quality mixed moving-average distance into ATR/volume. Project the
+    # current semantics, rather than presenting that old score as new evidence.
+    projected_rows = []
+    for row in rows:
+        projected = dict(row)
+        projected["chart_type_score"] = compute_chart_type_score(row.get("pattern_name"))
+        atr, volume = _number(row.get("atr")), _number(row.get("vol_ratio"))
+        projected["quality_score"] = (compute_quality_score(
+            atr=atr, gap20=None, gap60=None, vol_ratio=volume)
+            if atr is not None or volume is not None else None)
+        if row.get("score_model_version") != "candidate-four-factor-v1":
+            projected["trend_structure_score"] = None
+        projected_rows.append(projected)
+    rows = projected_rows
+
+    def describe(key: str, *, legacy: str | None = None) -> dict[str, Any]:
+        values = sorted(value for row in rows if (value := _number(row.get(key, row.get(legacy)))) is not None)
+        return {
+            "observed": len(values),
+            "mean": round(sum(values) / len(values), 3) if values else None,
+            "median": values[len(values) // 2] if values else None,
+            "p90": values[min(len(values) - 1, int(len(values) * .9))] if values else None,
+        }
+
+    groups: dict[str, list[float]] = defaultdict(list)
+    for row in rows:
+        group = str(row.get("rs_group_key") or row.get("group_key") or row.get("group") or "")
+        gap = _number(row.get("gap20"))
+        if group and not group.startswith("unclassified") and gap is not None:
+            groups[group].append(gap)
+    positive = sum(sum(values) / len(values) > 0 for values in groups.values())
+    risk = describe("market_risk_off_score")["mean"]
+    return {
+        "schema_version": 1,
+        "reference_trading_date": reference.isoformat(),
+        "source_snapshot_fingerprint": hashlib.sha256(snapshot_bytes).hexdigest(),
+        "market_strength": None if risk is None else round(max(0.0, min(100.0, 100.0 - risk)), 3),
+        "industry_breadth": {
+            "observed_groups": len(groups),
+            "groups_above_ma20": positive,
+            "fraction_above_ma20": round(positive / len(groups), 4) if groups else None,
+        },
+        "candidate_distribution": {
+            "row_count": len(rows),
+            "bullish_count": sum(row.get("signal_state") == "BULLISH_CANDIDATE" for row in rows),
+            "chart_type_counts": dict(sorted(Counter(
+                row.get("pattern_name") if row.get("pattern_name") in {
+                    "TIGHT_BASE", "BREAKOUT_READY", "UP_CHANNEL", "EARLY_TURN", "WEAK_MIXED", "EXTENDED", "NONE"
+                } else "NONE" for row in rows
+            ).items())),
+            "scores": {
+                "lead_lag": describe("lead_lag_score", legacy="rs_score"),
+                "chart_type": describe("chart_type_score"),
+                "trend_structure": describe("trend_structure_score"),
+                "quality": describe("quality_score"),
+            },
+        },
+        "data_status": {"scanned_at": scanned_at.isoformat(), "completed_session": True},
+    }
+
+
+def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = None) -> dict[str, Any]:
+    """Invoke the installed, authenticated local Codex without agent tools."""
+    executable = shutil.which("codex")
+    if not executable:
+        raise RuntimeError("local GPT executable is unavailable")
+    model = model or os.environ.get("KSTOCK_GPT_PROFILE_MODEL", "gpt-5.6-terra")
+    if not model.startswith("gpt-"):
+        raise ValueError("candidate profile generation requires a GPT model")
+    schema = {
+        "type": "object", "additionalProperties": False,
+        "required": ["weights", "rationale"],
+        "properties": {
+            "weights": {
+                "type": "object", "additionalProperties": False,
+                "required": list(WEIGHT_BOUNDS),
+                "properties": {key: {"type": "integer", "enum": list(range(int(low), int(high) + 1, 5))}
+                               for key, (low, high) in WEIGHT_BOUNDS.items()},
+            },
+            "rationale": {"type": "array", "items": {"type": "string"}},
+        },
+    }
+    prompt = (
+        "Select temporary candidate-ranking weights only from the numeric completed-session evidence below. "
+        "This is not profitability research. Do not claim backtest returns or proven edge. "
+        "Do not use account cash, holdings, orders, or outside information. Do not use tools. "
+        "Use exactly lead_lag 30..55, chart_type 5..25, trend_structure 20..45, quality 10..25, "
+        "each in 5-point steps, total exactly 100. Default 45/10/30/15 unless evidence justifies a modest change. "
+        "Chart type is category-only; trend is moving averages and price location; quality is ATR/volume only. "
+        "Short-sale/lending is separate and live deduction stays zero. Explain 2-4 concise reasons in Korean.\n"
+        + json.dumps(context, ensure_ascii=False, sort_keys=True)
+    )
+    with tempfile.TemporaryDirectory(prefix="kstock-gpt-profile-") as directory:
+        root = Path(directory)
+        schema_path, output_path = root / "response-schema.json", root / "proposal.json"
+        schema_path.write_text(json.dumps(schema), encoding="utf-8")
+        command = [executable, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+                   "--skip-git-repo-check", "--sandbox", "read-only", "--model", model,
+                   "--output-schema", str(schema_path), "--output-last-message", str(output_path),
+                   "-c", 'web_search="disabled"', "--enable", "skip_host_skill_discovery"]
+        for feature in ("shell_tool", "apps", "plugins", "hooks", "multi_agent", "browser_use",
+                        "computer_use", "image_generation", "skill_search", "code_mode", "goals"):
+            command.extend(["--disable", feature])
+        command.append("-")
+        result = subprocess.run(command, input=prompt, cwd=root, text=True, encoding="utf-8",
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=180, check=False)
+        if result.returncode or not output_path.is_file():
+            # CLI stderr can contain credential/config diagnostics: never publish it.
+            raise RuntimeError(f"local GPT proposal failed (exit {result.returncode})")
+        if output_path.stat().st_size > 32_768:
+            raise ValueError("local GPT proposal is oversized")
+        response = json.loads(output_path.read_text(encoding="utf-8"))
+    _validated_weights(response.get("weights"))
+    rationale = response.get("rationale")
+    if not isinstance(rationale, list) or not 1 <= len(rationale) <= 8 or any(
+        not isinstance(item, str) or not item.strip() or len(item) > 1000 for item in rationale
+    ):
+        raise ValueError("local GPT rationale is invalid")
+    return {"schema_version": 1, "score_model_version": "candidate-four-factor-v1",
+            "weights": response["weights"], "rationale": rationale,
+            "uses_account_state": False, "orders_authorized": False, "generator_model": model}
+
+
+def generate_deployment_profile(snapshot_bytes: bytes, *, source_commit: str,
+                                previous: dict[str, Any] | None = None,
+                                now: datetime | None = None) -> dict[str, Any]:
+    try:
+        context = build_decision_context(snapshot_bytes, now=now)
+        decision_bytes = json.dumps(context, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        proposal = request_local_gpt_proposal(context)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        if previous is None:
+            raise RuntimeError("no valid four-factor deployment profile after GPT failure") from exc
+        retained = validate_deployment_score_profile(previous, require_decision_context=True)
+        # Keep original selection evidence and weights; only the release binding advances.
+        origin = retained.get("selection_origin") or {
+            "source_commit": retained["source_commit"],
+            "profile_fingerprint": retained["profile_fingerprint"],
+            "generated_at": retained["generated_at"],
+        }
+        retained.update(source_commit=source_commit, selection_status="retained_after_gpt_failure",
+                        selection_origin=origin, bound_at=(now or datetime.now(KST)).isoformat())
+        retained.pop("profile_fingerprint")
+        retained["profile_fingerprint"] = _fingerprint(retained)
+        return validate_deployment_score_profile(retained, expected_source_commit=source_commit)
+    sealed = seal_deployment_score_profile(proposal, source_commit=source_commit,
+        reference_trading_date=context["reference_trading_date"], decision_data=decision_bytes, generated_at=now)
+    sealed.update(decision_context=context, generator_model=proposal["generator_model"], selection_status="gpt_selected")
+    sealed.pop("profile_fingerprint")
+    sealed["profile_fingerprint"] = _fingerprint(sealed)
+    return validate_deployment_score_profile(sealed, expected_source_commit=source_commit)

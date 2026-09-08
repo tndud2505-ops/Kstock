@@ -8,7 +8,6 @@ const requireGoogleArtifacts = process.argv.includes("--require-google-artifacts
 const adsenseScriptHost = "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
 const publicCopySourceFiles = [
   join(root, "src/pages/public/ScannerPage.tsx"),
-  join(root, "src/pages/public/SimulationPage.tsx"),
   join(root, "src/pages/public/MethodologyPage.tsx"),
   join(root, "src/pages/public/AboutPage.tsx"),
   join(root, "src/pages/public/PrivacyPage.tsx"),
@@ -16,7 +15,6 @@ const publicCopySourceFiles = [
   join(workspaceRoot, "ui-shared/components/StockPriceChart.tsx"),
   join(workspaceRoot, "ui-shared/components/LongTermStockWorkspace.tsx"),
   join(workspaceRoot, "ui-shared/components/LongTermIndustryExplorer.tsx"),
-  join(workspaceRoot, "ui-shared/components/RsLeaderboardWorkspace.tsx"),
   join(workspaceRoot, "ui-shared/components/SignalSnapshotStrip.tsx"),
 ];
 const forbiddenSourceCopy = ["준비 안됨", "준비 중", "확인중", "최근 이벤트 요약이 아직 없습니다.", "분류된 이벤트 요약이 아직 없습니다."];

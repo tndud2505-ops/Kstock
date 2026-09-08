@@ -59,7 +59,6 @@ services:
       KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
       KIWOM_PUBLIC_API_HOST: "0.0.0.0"
       KIWOM_PUBLIC_API_PORT: "8200"
-      KIWOM_PUBLIC_SIMULATION_API_BASE: "http://public-api:8100"
       KIWOOM_REST_TRADING_BUY_BRAKE_FILE: "/app/tmp/live_new_buys.paused"
       # Public export/deploy belongs to morning-pipeline. The private trading
       # API must not invoke the Windows PowerShell refresh helper on Linux.
@@ -200,48 +199,6 @@ services:
       - --status-path
       - /app/tmp/linux_orchestrator.last.json
 
-  public-research-scheduler:
-    build:
-      context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
-      dockerfile: Dockerfile
-      args:
-        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
-    restart: unless-stopped
-    depends_on:
-      public-api:
-        condition: service_healthy
-    network_mode: "service:public-api"
-    environment:
-      KIWOM_RESEARCH_ONLY_API: "1"
-      KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
-      KIWOM_PUBLIC_API_BASE: "http://127.0.0.1:8100"
-      TZ: Asia/Seoul
-    volumes:
-      - ./cache:/app/cache
-      - ./tmp:/app/tmp
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - >-
-          import json;
-          payload = json.load(open('/app/tmp/public_research_scheduler.last.json', encoding='utf-8'));
-          raise SystemExit(0 if payload.get('scheduler') == 'public_research_scheduler' and payload.get('status') in {'idle', 'running', 'complete'} else 1)
-      interval: 10s
-      timeout: 10s
-      retries: 6
-      start_period: 10s
-    command:
-      - python
-      - -m
-      - scripts.run_public_research_scheduler
-      - --project-root
-      - /app
-      - --public-api-base
-      - http://127.0.0.1:8100
-      - --status-path
-      - /app/tmp/public_research_scheduler.last.json
   trading-scheduler:
     build:
       context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"

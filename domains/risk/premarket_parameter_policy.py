@@ -47,16 +47,15 @@ def _ratio(value: Any, *, field: str) -> float:
 def _normalize_score_weights(value: Any) -> dict[str, float]:
     if not isinstance(value, dict):
         raise ValueError("candidate_score_weights must be an object.")
+    required = ("lead_lag", "chart_type", "trend_structure", "quality")
+    if set(value) != set(required):
+        raise ValueError(
+            "candidate_score_weights must use lead_lag, chart_type, "
+            "trend_structure, and quality only."
+        )
     normalized = {
-        "rs": _finite_number(value.get("rs"), field="candidate_score_weights.rs"),
-        "pattern": _finite_number(
-            value.get("pattern", value.get("chart")),
-            field="candidate_score_weights.pattern",
-        ),
-        "quality": _finite_number(
-            value.get("quality"),
-            field="candidate_score_weights.quality",
-        ),
+        key: _finite_number(value.get(key), field=f"candidate_score_weights.{key}")
+        for key in required
     }
     if any(number < 0.0 or number > 100.0 for number in normalized.values()):
         raise ValueError("candidate_score_weights values must be between 0 and 100.")
@@ -366,8 +365,10 @@ def load_premarket_parameter_config_from_payload(
     if not isinstance(payload, dict):
         raise ValueError("Premarket parameter config must be an object.")
     normalized = deepcopy(payload)
-    if int(normalized.get("schema_version") or 0) != 2:
-        raise ValueError("Premarket parameter config schema_version must be 2.")
+    if int(normalized.get("schema_version") or 0) != 3:
+        raise ValueError("Premarket parameter config schema_version must be 3.")
+    if normalized.get("score_model_version") != "candidate-four-factor-v1":
+        raise ValueError("Premarket score model version is invalid.")
     if str(normalized.get("mode") or "") != "automatic":
         raise ValueError("Premarket parameter config mode must remain automatic.")
     reference_equity = _finite_number(
@@ -463,6 +464,25 @@ def load_premarket_parameter_config_from_payload(
     normalized["shortterm"]["scoring"]["final"]["defaults"] = (
         _normalize_score_weights(final_defaults)
     )
+    final_search = shortterm["scoring"]["final"].get("search")
+    expected_search = {
+        "lead_lag": (30.0, 55.0),
+        "chart_type": (5.0, 25.0),
+        "trend_structure": (20.0, 45.0),
+        "quality": (10.0, 25.0),
+    }
+    if not isinstance(final_search, dict) or int(final_search.get("sum") or 0) != 100:
+        raise ValueError("shortterm.scoring.final.search is invalid.")
+    for key, (minimum, maximum) in expected_search.items():
+        spec = final_search.get(key)
+        if not isinstance(spec, dict):
+            raise ValueError(f"shortterm.scoring.final.search.{key} is missing.")
+        if (
+            _finite_number(spec.get("min"), field=f"final.search.{key}.min") != minimum
+            or _finite_number(spec.get("max"), field=f"final.search.{key}.max") != maximum
+            or _finite_number(spec.get("step"), field=f"final.search.{key}.step") != 5.0
+        ):
+            raise ValueError(f"shortterm.scoring.final.search.{key} bounds are invalid.")
     _sum_to_100(
         shortterm["scoring"]["pattern"]["defaults"]["component_weights"],
         field="shortterm.scoring.pattern.defaults.component_weights",
@@ -471,6 +491,35 @@ def load_premarket_parameter_config_from_payload(
         shortterm["scoring"]["quality"]["defaults"]["component_weights"],
         field="shortterm.scoring.quality.defaults.component_weights",
     )
+    chart_type = shortterm["scoring"].get("chart_type")
+    trend_structure = shortterm["scoring"].get("trend_structure")
+    if not isinstance(chart_type, dict) or not isinstance(trend_structure, dict):
+        raise ValueError("chart_type and trend_structure scoring groups are required.")
+    chart_defaults = chart_type.get("defaults")
+    trend_defaults = trend_structure.get("defaults")
+    if not isinstance(chart_defaults, dict) or not isinstance(trend_defaults, dict):
+        raise ValueError("chart_type and trend_structure defaults are required.")
+    type_scores = chart_defaults.get("type_scores")
+    if not isinstance(type_scores, dict) or set(type_scores) != {
+        "TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL",
+        "WEAK_MIXED", "EXTENDED", "NONE",
+    }:
+        raise ValueError("chart_type type_scores are incomplete.")
+    if any(
+        not 0.0 <= _finite_number(value, field=f"chart_type.{key}") <= 100.0
+        for key, value in type_scores.items()
+    ):
+        raise ValueError("chart_type scores must stay inside 0..100.")
+    trend_components = trend_defaults.get("component_weights")
+    if not isinstance(trend_components, dict) or set(trend_components) != {
+        "slope20", "slope60", "gap20", "gap60", "pullback", "rebound",
+    }:
+        raise ValueError("trend_structure component weights are incomplete.")
+    if any(
+        _finite_number(value, field=f"trend_structure.{key}") < 0.0
+        for key, value in trend_components.items()
+    ):
+        raise ValueError("trend_structure component weights must be non-negative.")
     normalized_anomaly_parameters = normalize_anomaly_score_parameters(
         anomaly["defaults"]
     )
@@ -589,6 +638,12 @@ def load_premarket_parameter_config_from_payload(
     ):
         if premarket.get(field) is not True:
             raise ValueError(f"premarket.{field} must remain true.")
+    if premarket.get("weekly_profile_refresh") is not False:
+        raise ValueError("premarket.weekly_profile_refresh must remain disabled.")
+    if premarket.get("deployment_profile_required") is not True:
+        raise ValueError("premarket.deployment_profile_required must remain true.")
+    if normalized["daily_overlay"].get("weekly_search_enabled") is not False:
+        raise ValueError("daily_overlay weekly search must remain disabled.")
     for field in (
         "anomaly_forced_sell_enabled",
         "market_target_forced_sell_enabled",
@@ -1042,6 +1097,7 @@ def _resolve_runtime_profile(
             and validated.get("status") in {
                 "auto_validated_applied",
                 "recent_window_best_applied",
+                "deployment_gpt_profile_applied",
             }
             and validation.get("live_apply_allowed") is True
             and atomic.get("status") == "applied"
@@ -2217,6 +2273,8 @@ def build_public_parameter_defaults(
             "score": {
                 "rs": shortterm["scoring"]["rs"]["defaults"],
                 "pattern": shortterm["scoring"]["pattern"]["defaults"],
+                "chart_type": shortterm["scoring"]["chart_type"]["defaults"],
+                "trend_structure": shortterm["scoring"]["trend_structure"]["defaults"],
                 "quality": shortterm["scoring"]["quality"]["defaults"],
                 "outer": shortterm["scoring"]["final"]["defaults"],
                 "anomaly_max_penalty": research_max_penalty,

@@ -279,6 +279,10 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
     slope5 = _linreg_slope_pct(arr, 5)
     slope20 = _linreg_slope_pct(arr, 20)
     slope60 = _linreg_slope_pct(arr, 60)
+    # Candidate trend uses the actual MA lines' one-session percentage change.
+    # Keep the legacy close-regression fields unchanged for setup/SELL callers.
+    ma20_slope = _safe_pct(ma20_series[-1], ma20_series[-2]) if n >= 21 else float("nan")
+    ma60_slope = _safe_pct(ma60_series[-1], ma60_series[-2]) if n >= 61 else float("nan")
     # ATR remains based on the supplied daily OHLC bars.  A live quote alone
     # cannot replace the current session's complete high/low range.
     atr = _wilder_atr_pct(df, window=14)
@@ -309,6 +313,8 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
             "slope_ma5_pct": round(slope5, 4) if not _is_nan(slope5) else None,
             "slope_ma20_pct": round(slope20, 4) if not _is_nan(slope20) else None,
             "slope_ma60_pct": round(slope60, 4) if not _is_nan(slope60) else None,
+            "ma20_slope_pct": round(ma20_slope, 4) if not _is_nan(ma20_slope) else None,
+            "ma60_slope_pct": round(ma60_slope, 4) if not _is_nan(ma60_slope) else None,
             "atr_pct": round(atr, 4) if not _is_nan(atr) else None,
             "atr_definition": ATR_DEFINITION,
             "close_move_pct_14": round(close_move, 4) if not _is_nan(close_move) else None,

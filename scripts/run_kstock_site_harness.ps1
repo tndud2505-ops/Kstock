@@ -7,7 +7,6 @@ param(
     [string]$DeployedBundleBase = "https://www.kstockclock.com",
     [switch]$RefreshStaticSnapshots,
     [switch]$SkipDeployedBundleSync,
-    [switch]$VerifyRuntimeSimulation,
     [ValidateSet("ui-fast", "full", "none")]
     [string]$BrowserProfile = "ui-fast",
     [ValidateRange(0.0, 1.0)]
@@ -160,7 +159,6 @@ $staticPolicy = $null
 $runtimePolicy = $null
 if ($BrowserProfile -eq "full") {
     $manifest = Get-Content -LiteralPath (Join-Path $publicDataRoot "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $candidateWeightPolicy = Get-Content -LiteralPath (Join-Path $publicDataRoot "candidate-weight-policy.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $parameterDefaults = Get-Content -LiteralPath (Join-Path $publicDataRoot "parameter-defaults.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $acceptedStockCount = @($manifest.stock_exports).Count
     $stockCoverageRatio = if ($activeStockCount -gt 0) { $acceptedStockCount / $activeStockCount } else { 0.0 }
@@ -172,29 +170,9 @@ if ($BrowserProfile -eq "full") {
         stock_coverage_ratio = $stockCoverageRatio
         minimum_coverage_ratio = $MinimumCoverageRatio
         quality_warning_count = [int]$manifest.warning_count
-        weight_policy_id = [string]$candidateWeightPolicy.policy_id
-        research_only = [bool]$candidateWeightPolicy.research_only
-        live_authority = [bool]$candidateWeightPolicy.live_authority
         site_initial_profile_id = [string]$parameterDefaults.selection.effective_profile_id
         site_initial_weights = $parameterDefaults.shortterm.score.outer
-    }
-    if ($VerifyRuntimeSimulation.IsPresent) {
-        $runtimeWeights = $parameterDefaults.shortterm.score.outer
-        $runtimeSummaryUri = ($PublicApiBase.TrimEnd("/") + "/api/simulation/shortterm/summary?window=1m&industry=all&top_n=5&score_preset=custom&rs_weight={0}&chart_weight={1}&quality_weight={2}") -f `
-            ([Convert]::ToString([double]$runtimeWeights.rs, [Globalization.CultureInfo]::InvariantCulture)), `
-            ([Convert]::ToString([double]$runtimeWeights.pattern, [Globalization.CultureInfo]::InvariantCulture)), `
-            ([Convert]::ToString([double]$runtimeWeights.quality, [Globalization.CultureInfo]::InvariantCulture))
-        $runtimeSummaryEnvelope = Invoke-RestMethod -Uri $runtimeSummaryUri -TimeoutSec 600
-        $runtimeSummary = if ($null -ne $runtimeSummaryEnvelope.data) { $runtimeSummaryEnvelope.data } else { $runtimeSummaryEnvelope }
-        $runtimePolicy = [ordered]@{
-            base_id = [string]$runtimeSummary.meta.base_id
-            display_window = [string]$runtimeSummary.filters.window
-            universe_count = [int]$runtimeSummary.meta.universe_count
-            membership_fingerprint = [string]$runtimeSummary.meta.membership_fingerprint
-            effective_profile_id = [string]$parameterDefaults.selection.effective_profile_id
-            effective_weights = $runtimeWeights
-            comparison_mode = "advisory"
-        }
+        public_simulation_removed = $true
     }
 }
 $previewUrl = "http://{0}:{1}" -f $HostAddress, $Port
@@ -222,14 +200,14 @@ if (-not (Test-KStockPreview -Url $previewUrl)) {
     throw "KSTOCK preview identity check failed: $previewUrl"
 }
 
-if ($UseSealedDist.IsPresent) {
-    & $pythonPath $previewMarkerVerifyScript `
-        --base-url $previewUrl `
-        --receipt $releaseReceiptPath
-    $previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-    if ($previewMarkerExitCode -ne 0) {
-        throw "KSTOCK served preview does not match the sealed dist. exit_code=$previewMarkerExitCode"
-    }
+# A KSTOCK title is not enough: another checkout can own the same port.
+# Verify the existing sealed asset identity for new builds as well as reuse.
+& $pythonPath $previewMarkerVerifyScript `
+    --base-url $previewUrl `
+    --receipt $releaseReceiptPath
+$previewMarkerExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($previewMarkerExitCode -ne 0) {
+    throw "KSTOCK served preview does not match this sealed build. Use a free port or the matching preview. exit_code=$previewMarkerExitCode"
 }
 
 $reviewUrl = "$previewUrl$Route"
@@ -243,7 +221,7 @@ if ($UseSealedDist.IsPresent) {
     }
 }
 $verifiedRoutes = if ($BrowserProfile -eq "full") {
-    @($Route, "/simulation", "/methodology?view=simulation", "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode")
+    @($Route, "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode")
 } elseif ($BrowserProfile -eq "ui-fast") {
     @($Route, "/rs", "/anomaly", "/stocks/$fixtureCode")
 } else {

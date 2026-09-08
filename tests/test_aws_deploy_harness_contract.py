@@ -50,9 +50,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("{{.HostConfig.NetworkMode}}", content)
         self.assertIn('"container:$public_container"', content)
         self.assertGreaterEqual(
-            content.count(
-                "--force-recreate --wait morning-pipeline public-research-scheduler"
-            ),
+            content.count("--force-recreate --wait morning-pipeline"),
             2,
         )
 
@@ -171,7 +169,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('KSTOCK_DOCKER_BUILD_CONTEXT="$sealed_build_context"', harness)
         self.assertEqual(
             compose.count('context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"'),
-            5,
+            4,
         )
         prepare_body = harness.split("prepare_sealed_build_context() {", 1)[1].split(
             "\n}", 1
@@ -603,11 +601,11 @@ exit 137
         self.assertIn("scripts/run_linux_trading_scheduler.py", content)
         self.assertIn(": > kiwoom.rest.execution.allowlist.env", content)
         self.assertIn(
-            "docker compose build --pull public-api trading-api morning-pipeline public-research-scheduler trading-scheduler",
+            "docker compose build --pull public-api trading-api morning-pipeline trading-scheduler",
             content,
         )
         self.assertIn("docker compose ps --format json trading-scheduler", content)
-        self.assertIn("docker compose ps --format json public-research-scheduler", content)
+        self.assertNotIn("public-research-scheduler", content)
 
     def test_github_aws_release_handoff_workflow_is_fail_closed(self) -> None:
         content = (
@@ -686,7 +684,6 @@ exit 137
             "public-api",
             "trading-api",
             "morning-pipeline",
-            "public-research-scheduler",
             "trading-scheduler",
         )
         for service in expected_services:
@@ -725,10 +722,10 @@ exit 137
         self.assertIn('if [[ "$MODE" == "full" ]]', content)
         self.assertIn('elif [[ "$MODE" == "quick" ]]', content)
         self.assertIn(
-            "services=(public-api trading-api morning-pipeline public-research-scheduler trading-scheduler)",
+            "services=(public-api trading-api morning-pipeline trading-scheduler)",
             content,
         )
-        self.assertIn("services=(public-api morning-pipeline public-research-scheduler)", content)
+        self.assertIn("services=(public-api morning-pipeline)", content)
         self.assertIn("services=(trading-api trading-scheduler)", content)
         self.assertIn("python3 -m unittest", content)
 
@@ -764,7 +761,7 @@ exit 137
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
 
         self.assertIn(
-            "services=(public-api trading-api morning-pipeline public-research-scheduler trading-scheduler)",
+            "services=(public-api trading-api morning-pipeline trading-scheduler)",
             content,
         )
         morning_activation = content.index(
@@ -776,7 +773,7 @@ exit 137
         )
         self.assertLess(morning_activation, stage_postcheck)
         self.assertIn(
-            'for service in trading-api trading-scheduler public-api morning-pipeline public-research-scheduler; do',
+            'for service in trading-api trading-scheduler public-api morning-pipeline; do',
             content,
         )
         stage_verify = content[
@@ -814,8 +811,7 @@ exit 137
         )
         self.assertIn('image: "$rollback_public_image"', content)
         self.assertIn('image: "$rollback_morning_image"', content)
-        self.assertIn('public-research-scheduler.absent', content)
-        self.assertIn('image: "$rollback_research_image"', content)
+        self.assertNotIn('public-research-scheduler', content)
         self.assertIn(
             "rollback_services=(public-api trading-api trading-scheduler morning-pipeline)",
             content,
@@ -859,7 +855,7 @@ exit 137
         self.assertEqual(content.count('["git", "diff", "--quiet", "--", *scope]'), 2)
         self.assertEqual(
             compose.count('KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"'),
-            5,
+            4,
         )
         self.assertIn(
             "stage_public_runtime=active collection_and_gated_public_deploy=enabled",
@@ -1279,7 +1275,7 @@ exit 137
         self.assertLess(durable_release, normal_api_release)
         self.assertLess(normal_api_release, final_audit)
 
-    def test_full_rollback_captures_and_restores_all_five_services(self) -> None:
+    def test_full_rollback_captures_and_restores_all_four_services(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
@@ -1296,13 +1292,12 @@ exit 137
         full_scope_guard = '[[ "$stage_only" -eq 1 || "$SCOPE" == "all" ]]'
         self.assertIn(full_scope_guard, capture_body)
         self.assertIn(full_scope_guard, rollback_body)
-        self.assertIn("rollback_services+=(public-research-scheduler)", pin_body)
+        self.assertNotIn("public-research-scheduler", pin_body)
         for service in (
             "public-api",
             "trading-api",
             "trading-scheduler",
             "morning-pipeline",
-            "public-research-scheduler",
         ):
             self.assertIn(service, rollback_body)
 

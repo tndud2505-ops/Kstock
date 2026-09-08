@@ -22,16 +22,14 @@ from domains.risk.premarket_parameter_policy import (  # noqa: E402
     load_premarket_parameter_config,
 )
 from domains.strategy_parameters.runtime_profile import (  # noqa: E402
-    build_checked_in_runtime_profile,
-    build_runtime_profile_from_harness,
     validate_runtime_profile,
-    write_runtime_profile_atomic,
 )
-from domains.strategy_parameters.selection_artifact import (  # noqa: E402
-    load_reusable_weekly_report,
+from domains.strategy_parameters.deployment_profile import (  # noqa: E402
+    DEFAULT_SEALED_PROFILE_PATH,
+    build_deployment_runtime_profile,
+    current_source_commit,
+    load_deployment_score_profile,
 )
-
-
 DEFAULT_OUTPUT = ROOT / "public-web" / "public" / "data" / "parameter-defaults.json"
 DEFAULT_RUNTIME_PROFILE = ROOT / "cache" / "active_trading_parameter_profile.json"
 DEFAULT_HARNESS_REPORT = ROOT / "cache" / "trading_parameter_harness_latest.json"
@@ -160,19 +158,11 @@ def _public_quality_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
     return {
         "component_weights": {
             "atr": parameters.get("atr_weight"),
-            "gap20": parameters.get("gap20_weight"),
-            "gap60": parameters.get("gap60_weight"),
             "volume": parameters.get("volume_weight"),
         },
         "ranges": {
             "atr_min": parameters.get("atr_min"),
             "atr_max": parameters.get("atr_max"),
-            "gap20_ideal": parameters.get("gap20_ideal"),
-            "gap20_span": parameters.get("gap20_distance"),
-            "gap60_min": parameters.get("gap60_min"),
-            "gap60_max": parameters.get("gap60_max"),
-            "gap60_ideal": parameters.get("gap60_ideal"),
-            "gap60_span": parameters.get("gap60_distance"),
             "volume_min": parameters.get("volume_min"),
             "volume_max": parameters.get("volume_max"),
             "volume_ideal": parameters.get("volume_ideal"),
@@ -183,64 +173,32 @@ def _public_quality_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _load_valid_runtime_profile(path: Path | None) -> dict[str, Any] | None:
-    if path is None:
-        return None
-    try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-        return validate_runtime_profile(
-            payload,
-            expected_session_date=datetime.now(KST).date(),
-        )
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
-        return None
-
-
-def _load_projected_weekly_profile(
+def _load_deployment_profile(
     *,
     harness_report_path: Path | None,
     promotion_artifact_path: Path | None,
     harness_input_path: Path | None,
     shortterm_base_path: Path | None,
+    deployment_profile_path: Path | None = None,
 ) -> dict[str, Any] | None:
-    paths = (
-        harness_report_path,
-        promotion_artifact_path,
-        harness_input_path,
-        shortterm_base_path,
-    )
-    if any(path is None for path in paths):
-        return None
+    del harness_report_path, promotion_artifact_path, harness_input_path, shortterm_base_path
     now = datetime.now(KST)
-    report = load_reusable_weekly_report(
-        now=now,
-        harness_report_path=Path(harness_report_path),
-        promotion_artifact_path=Path(promotion_artifact_path),
-        harness_input_path=Path(harness_input_path),
-        shortterm_base_path=Path(shortterm_base_path),
-    )
-    if report is None:
-        return None
-    profile = build_runtime_profile_from_harness(
-        report,
-        session_date=now.date(),
-        generated_at=now,
-        source_report=str(Path(harness_report_path)),
-    )
-    profile["parameter_refresh_mode"] = "weekly_reused"
-    profile["weekly_search_date"] = str(
-        report.get("scheduler_weekly_search_date")
-        or report.get("scheduler_session_date")
-        or ""
-    )
     try:
+        sealed = load_deployment_score_profile(
+            deployment_profile_path or DEFAULT_SEALED_PROFILE_PATH,
+            expected_source_commit=current_source_commit(),
+            require_decision_context=True,
+        )
         return validate_runtime_profile(
-            profile,
+            build_deployment_runtime_profile(
+                sealed,
+                session_date=now.date(),
+                generated_at=now,
+            ),
             expected_session_date=now.date(),
         )
-    except (TypeError, ValueError):
+    except (OSError, TypeError, ValueError):
         return None
-
 
 def _apply_runtime_profile(
     payload: dict[str, Any],
@@ -258,22 +216,20 @@ def _apply_runtime_profile(
             runtime_profile["lanes"]["shortterm"]["profile_fingerprint"]
         ),
         "evidence_fingerprint": runtime_profile.get("evidence_fingerprint"),
-        "weekly_search_date": str(runtime_profile.get("weekly_search_date") or ""),
-        "status": (
-            "checked_in_fallback_automatically_applied"
-            if runtime_profile.get("fallback_used")
-            else "validated_runtime_profile_automatically_applied"
+        "deployment_reference_date": str(
+            (runtime_profile.get("deployment_score_profile") or {}).get(
+                "reference_trading_date"
+            ) or ""
         ),
+        "status": "deployment_gpt_profile_applied",
         "fallback_profile_id": result["profile_id"],
-        "source": (
-            "sealed_weekly_parameter_selection"
-            if runtime_profile.get("source_report")
-            else "automatic_premarket_runtime_profile"
-        ),
+        "source": "sealed_deployment_gpt_profile",
     }
     result["shortterm"]["score"] = {
         "rs": deepcopy(shortterm["rs_parameters"]),
         "pattern": _public_pattern_parameters(shortterm["pattern_parameters"]),
+        "chart_type": deepcopy(shortterm["chart_type_parameters"]),
+        "trend_structure": deepcopy(shortterm["trend_structure_parameters"]),
         "quality": _public_quality_parameters(shortterm["quality_parameters"]),
         "outer": deepcopy(shortterm["outer_weights"]),
         "anomaly_max_penalty": float(shortterm["max_penalty"]),
@@ -322,36 +278,21 @@ def export_parameter_defaults(
     promotion_artifact_path: Path | None = None,
     harness_input_path: Path | None = None,
     shortterm_base_path: Path | None = None,
+    deployment_profile_path: Path | None = None,
 ) -> dict[str, Any]:
     payload = build_public_parameter_defaults()
-    runtime_profile = _load_valid_runtime_profile(runtime_profile_path)
-    materialized_runtime_profile = False
-    if runtime_profile is None:
-        runtime_profile = _load_projected_weekly_profile(
-            harness_report_path=harness_report_path,
-            promotion_artifact_path=promotion_artifact_path,
-            harness_input_path=harness_input_path,
-            shortterm_base_path=shortterm_base_path,
-        )
-        materialized_runtime_profile = runtime_profile is not None
+    runtime_profile = _load_deployment_profile(
+        harness_report_path=harness_report_path,
+        promotion_artifact_path=promotion_artifact_path,
+        harness_input_path=harness_input_path,
+        shortterm_base_path=shortterm_base_path,
+        deployment_profile_path=deployment_profile_path,
+    )
     if runtime_profile is None and runtime_profile_path is not None:
-        now = datetime.now(KST)
-        runtime_profile = build_checked_in_runtime_profile(
-            config=load_premarket_parameter_config(),
-            session_date=now.date(),
-            generated_at=now,
-            fallback_reasons=[
-                "weekly_parameter_cache_missing_stale_or_changed"
-            ],
+        raise ValueError(
+            "a valid source-bound deployment GPT profile is required for public export"
         )
-        runtime_profile["parameter_refresh_mode"] = "premarket_safe_fallback"
-        runtime_profile["weekly_search_date"] = ""
-        materialized_runtime_profile = True
-    if materialized_runtime_profile and runtime_profile_path is not None:
-        write_runtime_profile_atomic(
-            runtime_profile,
-            path=Path(runtime_profile_path),
-        )
+    # Public export must not mutate the private scheduler's active profile.
     if runtime_profile is not None:
         payload = _apply_runtime_profile(payload, runtime_profile)
     validate_public_parameter_defaults(payload)
@@ -361,6 +302,7 @@ def export_parameter_defaults(
     temporary_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     temporary_path.replace(output_path)
     return payload

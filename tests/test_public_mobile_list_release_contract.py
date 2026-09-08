@@ -8,12 +8,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PublicMobileListReleaseContractTests(unittest.TestCase):
-    def test_rs_uses_open_inline_member_rows(self) -> None:
-        source = (ROOT / "ui-shared/components/RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
-        self.assertIn("selectedMembers.map", source)
-        self.assertIn("rs-mobile-inline-member-line", source)
-        self.assertIn("· 상관", source)
-        self.assertIn("aria-label={`후행 연동 점수 ${formatNumber(member.rsScore, 1)}`}", source)
+    def test_lead_lag_uses_sortable_mobile_relationship_rows(self) -> None:
+        source = (ROOT / "ui-shared/components/DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        self.assertIn('data-screen="lead-lag-mobile"', source)
+        self.assertIn('aria-label="선행·후행 정렬 기준"', source)
+        self.assertIn("daily-lead-lag-mobile-grid", source)
+        for label in ("선행주", "시차", "현재 단계"):
+            self.assertIn(f"<dt>{label}</dt>", source)
+        self.assertIn('className="daily-lead-lag-score"', source)
+        self.assertIn('scoreFor(row)?.toFixed(1)', source)
 
     def test_anomaly_uses_two_by_three_observation_grid(self) -> None:
         source = (ROOT / "ui-shared/components/PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
@@ -55,8 +58,7 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
     def test_mobile_release_styles_keep_open_rows(self) -> None:
         css = (ROOT / "public-web/src/styles/global.css").read_text(encoding="utf-8")
         for token in (
-            "2026-08-13 mobile list release",
-            ".rs-mobile-inline-member-line",
+            ".daily-lead-lag-mobile-grid",
             ".anomaly-mobile-observation-grid",
             ".longterm-mobile-industry-chart",
             ".longterm-mobile-candidate-row.is-compact",

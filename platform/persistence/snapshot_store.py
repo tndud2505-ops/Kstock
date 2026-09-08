@@ -21,8 +21,8 @@ from shared.models import (
 )
 
 DEFAULT_SNAPSHOT_PATH = Path("cache/latest_scan.json")
-_SCHEMA_VERSION = 3
-SCORING_VERSION = "rs_gap70_similarity30_quality_no_similarity_v1"
+_SCHEMA_VERSION = 4
+SCORING_VERSION = "candidate-four-factor-v1"
 
 
 def _normalize_snapshot_code(value: Any) -> str:
@@ -74,6 +74,10 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "chart_conditions": list(getattr(row, "chart_conditions", []) or []),
         "pattern_score": _safe_float_json(row.pattern_score),
         "rs_score": _safe_float_json(row.rs_score),
+        "score_model_version": getattr(row, "score_model_version", None),
+        "lead_lag_score": _safe_float_json(getattr(row, "lead_lag_score", row.rs_score)),
+        "chart_type_score": _safe_float_json(getattr(row, "chart_type_score", None)),
+        "trend_structure_score": _safe_float_json(getattr(row, "trend_structure_score", None)),
         "rs_scoring_version": getattr(row, "rs_scoring_version", None),
         "lead_lag_status": getattr(row, "lead_lag_status", None),
         "lead_lag_days": getattr(row, "lead_lag_days", None),
@@ -88,6 +92,10 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "is_laggard_candidate": bool(getattr(row, "is_laggard_candidate", False)),
         "gap20": _safe_float_json(row.gap20),
         "gap60": _safe_float_json(row.gap60),
+        "slope20": _safe_float_json(row.slope20),
+        "slope60": _safe_float_json(row.slope60),
+        "ma20_slope": _safe_float_json(row.ma20_slope),
+        "ma60_slope": _safe_float_json(row.ma60_slope),
         "ma120": _safe_float_json(getattr(row, "ma120", None)),
         "pullback20": _safe_float_json(row.pullback20),
         "rebound20": _safe_float_json(row.rebound20),
@@ -178,6 +186,14 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
         rs_score=d.get("rs_score") or 0.0,
         quality_score=d.get("quality_score") or 0.0,
         reason=d.get("reason", ""),
+        lead_lag_score=d.get("lead_lag_score", d.get("rs_score")) or 0.0,
+        chart_type_score=d.get("chart_type_score") or 0.0,
+        trend_structure_score=d.get("trend_structure_score") or 0.0,
+        score_model_version=d.get("score_model_version"),
+        slope20=_safe_float_json(d.get("slope20")),
+        slope60=_safe_float_json(d.get("slope60")),
+        ma20_slope=_safe_float_json(d.get("ma20_slope")),
+        ma60_slope=_safe_float_json(d.get("ma60_slope")),
         rs_group_key=d.get("rs_group_key"),
         bullish_score=d.get("bullish_score") or 0.0,
         bearish_score=d.get("bearish_score") or 0.0,
@@ -252,8 +268,9 @@ def snapshot_to_dict(snap: RecommendationSnapshot) -> dict[str, Any]:
         "scoring_version": SCORING_VERSION,
         "scanned_at": snap.scanned_at,
         "weights": {
-            "rs": snap.weights.rs,
-            "pattern": snap.weights.pattern,
+            "lead_lag": snap.weights.lead_lag,
+            "chart_type": snap.weights.chart_type,
+            "trend_structure": snap.weights.trend_structure,
             "quality": snap.weights.quality,
         },
         "items": [_row_to_dict(r, snap.scanned_at) for r in snap.items],
@@ -262,11 +279,19 @@ def snapshot_to_dict(snap: RecommendationSnapshot) -> dict[str, Any]:
 
 def dict_to_snapshot(data: dict[str, Any]) -> RecommendationSnapshot:
     w = data.get("weights", {})
-    weights = RecommendationWeights(
-        rs=w.get("rs", 50.0),
-        pattern=w.get("pattern", 35.0),
-        quality=w.get("quality", 15.0),
-    )
+    if all(key in w for key in ("lead_lag", "chart_type", "trend_structure", "quality")):
+        weights = RecommendationWeights(
+            lead_lag=w["lead_lag"],
+            chart_type=w["chart_type"],
+            trend_structure=w["trend_structure"],
+            quality=w["quality"],
+        )
+    else:
+        weights = RecommendationWeights(
+            rs=w.get("rs", 50.0),
+            pattern=w.get("pattern", 35.0),
+            quality=w.get("quality", 15.0),
+        )
     items = [_dict_to_row(d) for d in data.get("items", [])]
     items.sort(key=lambda r: r.total_score, reverse=True)
     for i, r in enumerate(items, 1):

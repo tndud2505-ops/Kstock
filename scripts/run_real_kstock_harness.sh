@@ -145,7 +145,7 @@ if [[ "$CACHE_ONLY" == "false" ]]; then
     exit 1
   fi
   if [[ "$public_api_before" != "$public_api_after" ]]; then
-    docker compose up -d --no-build --force-recreate --no-deps --wait morning-pipeline public-research-scheduler \
+    docker compose up -d --no-build --force-recreate --no-deps --wait morning-pipeline \
       | tee -a "$LOG_PATH"
   fi
 else

@@ -18,7 +18,7 @@ if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then
-  echo "Source handoff supports only full or stage-only five-service deployment." >&2
+  echo "Source handoff supports only full or stage-only four-service deployment." >&2
   exit 2
 fi
 for option in "${@:4}"; do
@@ -389,7 +389,7 @@ configured_private_commit="$(
 recovery_private_revision=""
 
 declare -A current_runtime_revisions=()
-for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
+for service in public-api trading-api morning-pipeline trading-scheduler; do
   container="$(compose_service_container_id "$service" || true)"
   [[ -n "$container" ]] || {
     echo "Source handoff refused: $service primary container is missing." >&2
@@ -1072,17 +1072,19 @@ git checkout --quiet "$production_branch"
 [[ "$(git symbolic-ref --quiet --short HEAD)" == "$production_branch" ]]
 
 if [[ "$MODE" == "full" ]]; then
-  ./scripts/run_aws_deploy_harness.sh full "$LIVE_REQUIREMENT"
+  KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR="$handoff_dir" \
+    ./scripts/run_aws_deploy_harness.sh full "$LIVE_REQUIREMENT"
 else
   stage_options=()
   [[ "$NO_AUTO_ACTIVATE" -eq 1 ]] && stage_options+=(--no-auto-activate)
-  ./scripts/run_aws_deploy_harness.sh stage-only "${stage_options[@]}"
+  KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR="$handoff_dir" \
+    ./scripts/run_aws_deploy_harness.sh stage-only "${stage_options[@]}"
 fi
 child_deploy_completed=1
 
 [[ "$(git rev-parse HEAD)" == "$target_commit" ]]
 [[ ! -e "$prebuild_tag_restore_marker" ]]
-for service in public-api trading-api morning-pipeline public-research-scheduler trading-scheduler; do
+for service in public-api trading-api morning-pipeline trading-scheduler; do
   container="$(docker compose ps -q "$service")"
   revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
   embedded_revision="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
@@ -1140,5 +1142,9 @@ if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
     "$durable_adoption_token" \
     "$handoff_dir/durable_adoption_marker.retired"
 fi
+[[ -f "$handoff_dir/deploy-backup.path" && ! -L "$handoff_dir/deploy-backup.path" ]]
+deployment_backup="$(cat -- "$handoff_dir/deploy-backup.path")"
+python3 scripts/retire_public_research_service.py finalize \
+  --project-root "$PROJECT_ROOT" --backup "$deployment_backup"
 handoff_succeeded=1
 printf '%s\n' "source_handoff=ok target_commit=$target_commit evidence=$handoff_dir"

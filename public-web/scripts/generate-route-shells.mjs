@@ -6,7 +6,6 @@ const SITE_ORIGIN = "https://kstockclock.com";
 const DEFAULT_MINIMUM_STOCK_COVERAGE_RATIO = 0;
 const FIXED_ROUTES = [
   "/anomaly",
-  "/simulation",
   "/rs",
   "/longterm",
   "/methodology",
@@ -22,10 +21,9 @@ const FIXED_ROUTE_METADATA = {
     description: "한국 주식 종목을 검색하고 공개 데이터 기준 점수와 산업군 흐름을 비교합니다.",
   },
   "/anomaly": { title: "공매도·대차 데이터 | K Stock", description: "한국 주식의 공개 공매도·대차 관측값을 종목별로 비교합니다." },
-  "/simulation": { title: "종목검색 시뮬레이션 | K Stock", description: "종목 선별 조건을 과거 구간에 적용한 공개 시뮬레이션 결과를 비교합니다." },
   "/rs": { title: "선행·후행 종목 비교 | K Stock", description: "공식 업종 내 일봉 기준 1~5거래일 선행·후행 관계와 점수를 비교합니다." },
   "/longterm": { title: "국내 주식 업종 분석 | K Stock", description: "국내 주식 업종별 흐름과 전환 상태를 비교하고 같은 업종의 종목을 확인합니다." },
-  "/methodology": { title: "한국 주식 종목 분석 기준 | K Stock", description: "K Stock의 종목 검색·비교, 산업군 분석, 시뮬레이션 기준과 해석 제한을 안내합니다." },
+  "/methodology": { title: "한국 주식 종목 분석 기준 | K Stock", description: "K Stock의 종목 검색·비교, 선행·후행, 공매도 및 산업군 분석 기준을 안내합니다." },
   "/about": { title: "K Stock 소개", description: "K Stock의 한국 주식 공개 데이터 검색·비교 서비스와 제공 범위를 소개합니다." },
   "/contact": { title: "K Stock 문의", description: "K Stock의 접수 대상과 문의 방법을 안내합니다." },
   "/privacy": { title: "개인정보처리방침 | K Stock", description: "K Stock의 개인정보 처리와 쿠키·광고 쿠키 기준을 안내합니다." },
@@ -235,7 +233,10 @@ async function main() {
     for (const field of ["code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"]) {
       if (!requiredText(row?.[field])) throw new Error(`scan-snapshot.json row is missing required text field: ${field}`);
     }
-    for (const field of ["total_score", "rs_score", "quality_score", "pattern_score"]) {
+    const scoreFields = manifest.score_model_version === "candidate-four-factor-v1"
+      ? ["total_score", "lead_lag_score", "chart_type_score", "trend_structure_score", "quality_score"]
+      : ["total_score", "rs_score", "pattern_score", "quality_score"];
+    for (const field of scoreFields) {
       if (!requiredNumber(row?.[field])) throw new Error(`scan-snapshot.json row ${row.code} is missing numeric field: ${field}`);
     }
     if (!Array.isArray(row.signal_reasons) || row.signal_reasons.filter(requiredText).length === 0) {

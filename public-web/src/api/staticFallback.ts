@@ -1,7 +1,6 @@
 import type { PublicLongTermBoard, PublicLongTermEvidence, PublicLongTermTaxonomy, PublicLongTermThemeMap } from "@shared/types/publicLongterm";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
-import type { PublicCandidateWeightPolicy, PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
 
@@ -9,8 +8,6 @@ type StaticPayload =
   | PublicAnomalySummary
   | PublicScannerSnapshot
   | PublicSignalRow[]
-  | PublicShorttermSimulationSummary
-  | PublicCandidateWeightPolicy
   | PublicParameterDefaults
   | PublicLongTermBoard
   | PublicLongTermTaxonomy
@@ -26,7 +23,6 @@ type StaticReleaseManifest = {
 const STATIC_ENDPOINTS: Record<string, string> = {
   "/api/anomaly/summary": "/data/anomaly-summary.json",
   "/api/scan/snapshot": "/data/scan-snapshot.json",
-  "/api/simulation/shortterm/summary": "/data/shortterm-simulation-summary.json",
   "/api/longterm/summary": "/data/longterm-summary.json",
   "/api/longterm/taxonomy": "/data/longterm-taxonomy.json",
   "/api/longterm/theme-map": "/data/longterm-theme-map.json",
@@ -37,272 +33,6 @@ function normalizePath(path: string) {
   const rawPath = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path;
   const [pathname] = rawPath.split("?");
   return pathname.replace(/\/+$/, "") || "/";
-}
-
-function canUseStaticSimulationSummary(path: string) {
-  const rawPath = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path;
-  const [pathname, search = ""] = rawPath.split("?");
-  if (pathname.replace(/\/+$/, "") !== "/api/simulation/shortterm/summary") return true;
-  const params = new URLSearchParams(search);
-  const fixedPairs: Array<[string, string]> = [
-    ["window", "1m"],
-    ["industry", "all"],
-    ["top_n", "5"],
-    ["min_total_score", "55"],
-  ];
-  for (const [key, value] of fixedPairs) {
-    const current = params.get(key);
-    if (current !== null && current !== value) return false;
-  }
-  const allowedKeys = new Set([
-    ...fixedPairs.map(([key]) => key),
-    "score_preset",
-    "rs_weight",
-    "chart_weight",
-    "quality_weight",
-    "quality_atr_weight",
-    "quality_gap20_weight",
-    "quality_gap60_weight",
-    "quality_vol_ratio_weight",
-    "anomaly_max_penalty",
-    "anomaly_short_today_weight",
-    "anomaly_short_5d_weight",
-    "anomaly_short_flow_weight",
-    "anomaly_short_value_ratio_weight",
-    "anomaly_short_value_spike_weight",
-    "anomaly_risk_range_scale",
-  ]);
-  for (const key of params.keys()) {
-    if (!allowedKeys.has(key)) return false;
-  }
-  return [null, "default", "custom"].includes(params.get("score_preset"));
-}
-
-type StaticAnomalyProfile = {
-  maxPenalty: number;
-  shortTodayWeight: number;
-  shortFiveDayWeight: number;
-  shortTwentyDayWeight: number;
-  shortFlowWeight: number;
-  shortValueRatioWeight: number;
-  shortValueSpikeWeight: number;
-  riskRangeScale: number;
-};
-
-const DEFAULT_STATIC_ANOMALY_PROFILE: StaticAnomalyProfile = {
-  maxPenalty: 10,
-  shortTodayWeight: 50,
-  shortFiveDayWeight: 30,
-  shortTwentyDayWeight: 20,
-  shortFlowWeight: 85,
-  shortValueRatioWeight: 15,
-  shortValueSpikeWeight: 15,
-  riskRangeScale: 1,
-};
-
-function finiteNumber(value: unknown) {
-  if (value === null || value === undefined || value === "") return null;
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function requestedStaticAnomalyProfile(params: URLSearchParams): StaticAnomalyProfile | null {
-  const valueOrDefault = (key: string, fallback: number) => {
-    const raw = params.get(key);
-    return raw === null ? fallback : finiteNumber(raw);
-  };
-  const maxPenalty = valueOrDefault("anomaly_max_penalty", DEFAULT_STATIC_ANOMALY_PROFILE.maxPenalty);
-  const shortTodayWeight = valueOrDefault("anomaly_short_today_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortTodayWeight);
-  const shortFiveDayWeight = valueOrDefault("anomaly_short_5d_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortFiveDayWeight);
-  const shortFlowWeight = valueOrDefault("anomaly_short_flow_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortFlowWeight);
-  const shortValueRatioWeight = valueOrDefault("anomaly_short_value_ratio_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortValueRatioWeight);
-  const shortValueSpikeWeight = valueOrDefault("anomaly_short_value_spike_weight", DEFAULT_STATIC_ANOMALY_PROFILE.shortValueSpikeWeight);
-  const riskRangeScale = valueOrDefault("anomaly_risk_range_scale", DEFAULT_STATIC_ANOMALY_PROFILE.riskRangeScale);
-  if (
-    maxPenalty === null
-    || shortTodayWeight === null
-    || shortFiveDayWeight === null
-    || shortFlowWeight === null
-    || shortValueRatioWeight === null
-    || shortValueSpikeWeight === null
-    || riskRangeScale === null
-    || maxPenalty < 0
-    || maxPenalty > 10
-    || shortTodayWeight < 0
-    || shortTodayWeight > 100
-    || shortFiveDayWeight < 0
-    || shortFiveDayWeight > 100
-    || shortFlowWeight < 0
-    || shortFlowWeight > 100
-    || shortValueRatioWeight < 0
-    || shortValueRatioWeight > 100
-    || shortValueSpikeWeight < 0
-    || shortValueSpikeWeight > 100
-    || shortValueRatioWeight + shortValueSpikeWeight > 100
-    || shortTodayWeight + shortFiveDayWeight > 100
-    || ![0.8, 1, 1.2].includes(riskRangeScale)
-  ) return null;
-  const shortTwentyDayWeight = 100 - shortTodayWeight - shortFiveDayWeight;
-  if (shortTwentyDayWeight < 0) return null;
-  return {
-    maxPenalty,
-    shortTodayWeight,
-    shortFiveDayWeight,
-    shortTwentyDayWeight,
-    shortFlowWeight,
-    shortValueRatioWeight,
-    shortValueSpikeWeight,
-    riskRangeScale,
-  };
-}
-
-function artifactStaticAnomalyProfile(payload: PublicShorttermSimulationSummary): StaticAnomalyProfile | null {
-  const maxPenalty = finiteNumber(payload.filters?.anomaly_risk_weights?.max_penalty)
-    ?? DEFAULT_STATIC_ANOMALY_PROFILE.maxPenalty;
-  const scoreParameters = payload.filters?.anomaly_score_parameters;
-  const scoringVersion = String(payload.meta?.anomaly_scoring_version || "").trim();
-  const usesValueEvidence = scoringVersion === "short-value-loan-composite-risk-v3";
-  if (!scoreParameters) {
-    return usesValueEvidence
-      ? null
-      : {
-          ...DEFAULT_STATIC_ANOMALY_PROFILE,
-          maxPenalty,
-          shortValueRatioWeight: 0,
-          shortValueSpikeWeight: 0,
-        };
-  }
-  const shortTodayWeight = finiteNumber(scoreParameters.short_window_weights?.short_today);
-  const shortFiveDayWeight = finiteNumber(scoreParameters.short_window_weights?.short_5d);
-  const shortTwentyDayWeight = finiteNumber(scoreParameters.short_window_weights?.short_20d);
-  const shortFlowWeight = finiteNumber(scoreParameters.composite_weights?.short_flow);
-  const loanBalanceWeight = finiteNumber(scoreParameters.composite_weights?.loan_balance);
-  const shortValueRatioWeight = usesValueEvidence
-    ? finiteNumber(scoreParameters.short_evidence_weights?.trade_value_ratio)
-    : 0;
-  const shortValueSpikeWeight = usesValueEvidence
-    ? finiteNumber(scoreParameters.short_evidence_weights?.trade_value_spike)
-    : 0;
-  const shortVolumeFlowWeight = usesValueEvidence
-    ? finiteNumber(scoreParameters.short_evidence_weights?.volume_ratio_flow)
-    : 100;
-  const shortStart = finiteNumber(scoreParameters.short_ratio_risk_start_pct);
-  const shortFull = finiteNumber(scoreParameters.short_ratio_risk_full_pct);
-  const loanStart = finiteNumber(scoreParameters.loan_change_risk_start_pct);
-  const loanFull = finiteNumber(scoreParameters.loan_change_risk_full_pct);
-  const valueRatioStart = finiteNumber(scoreParameters.short_value_ratio_risk_start_pct);
-  const valueRatioFull = finiteNumber(scoreParameters.short_value_ratio_risk_full_pct);
-  const valueMultipleStart = finiteNumber(scoreParameters.short_value_multiple_risk_start);
-  const valueMultipleFull = finiteNumber(scoreParameters.short_value_multiple_risk_full);
-  if (
-    shortTodayWeight === null
-    || shortFiveDayWeight === null
-    || shortTwentyDayWeight === null
-    || shortFlowWeight === null
-    || loanBalanceWeight === null
-    || shortVolumeFlowWeight === null
-    || shortValueRatioWeight === null
-    || shortValueSpikeWeight === null
-    || shortVolumeFlowWeight < 0
-    || shortValueRatioWeight < 0
-    || shortValueSpikeWeight < 0
-    || shortStart === null
-    || shortFull === null
-    || loanStart === null
-    || loanFull === null
-    || Math.abs(shortStart - 10) > 0.001
-    || Math.abs(loanStart - 10) > 0.001
-    || Math.abs(shortTodayWeight + shortFiveDayWeight + shortTwentyDayWeight - 100) > 0.001
-    || Math.abs(shortFlowWeight + loanBalanceWeight - 100) > 0.001
-    || Math.abs(shortVolumeFlowWeight + shortValueRatioWeight + shortValueSpikeWeight - 100) > 0.001
-  ) return null;
-  const shortScale = (shortFull - shortStart) / 30;
-  const loanScale = (loanFull - loanStart) / 40;
-  if (Math.abs(shortScale - loanScale) > 0.001) return null;
-  if (usesValueEvidence) {
-    if (
-      valueRatioStart === null
-      || valueRatioFull === null
-      || valueMultipleStart === null
-      || valueMultipleFull === null
-      || Math.abs(valueRatioStart - 10) > 0.001
-      || Math.abs(valueMultipleStart - 2) > 0.001
-      || Math.abs((valueRatioFull - valueRatioStart) / 30 - shortScale) > 0.001
-      || Math.abs((valueMultipleFull - valueMultipleStart) / 4 - shortScale) > 0.001
-    ) return null;
-  }
-  return {
-    maxPenalty,
-    shortTodayWeight,
-    shortFiveDayWeight,
-    shortTwentyDayWeight,
-    shortFlowWeight,
-    shortValueRatioWeight,
-    shortValueSpikeWeight,
-    riskRangeScale: shortScale,
-  };
-}
-
-function staticAnomalyProfilesMatch(left: StaticAnomalyProfile, right: StaticAnomalyProfile) {
-  return (Object.keys(left) as Array<keyof StaticAnomalyProfile>).every(
-    (key) => Math.abs(left[key] - right[key]) <= 0.001,
-  );
-}
-
-export function markStaticSimulationSummary(
-  payload: PublicShorttermSimulationSummary | null,
-  path: string,
-): PublicShorttermSimulationSummary | null {
-  if (!payload || !canUseStaticSimulationSummary(path)) return null;
-  const rawPath = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path;
-  const params = new URLSearchParams(rawPath.split("?")[1] || "");
-  const requestedWindow = params.get("window") || "1m";
-  if (payload.filters?.window !== requestedWindow) return null;
-  const requestedMinTotalScore = Number(params.get("min_total_score") || "55");
-  if ((payload.filters?.min_total_score ?? 55) !== requestedMinTotalScore) return null;
-  const requestedPreset = params.get("score_preset") || "default";
-  if (payload.filters?.score_preset !== requestedPreset) return null;
-  if (requestedPreset === "custom") {
-    const expectedWeights = payload.filters.score_weights;
-    const expectedQualityWeights = payload.filters.quality_weights;
-    const requestedWeights = {
-      rs: Number(params.get("rs_weight")),
-      chart: Number(params.get("chart_weight")),
-      quality: Number(params.get("quality_weight")),
-    };
-    const requestedQualityWeights = {
-      atr: Number(params.get("quality_atr_weight")),
-      gap20: Number(params.get("quality_gap20_weight")),
-      gap60: Number(params.get("quality_gap60_weight")),
-      vol_ratio: Number(params.get("quality_vol_ratio_weight")),
-    };
-    if (JSON.stringify(requestedWeights) !== JSON.stringify(expectedWeights)) return null;
-    if (JSON.stringify(requestedQualityWeights) !== JSON.stringify(expectedQualityWeights)) return null;
-  }
-  const requestedAnomalyProfile = requestedStaticAnomalyProfile(params);
-  const artifactAnomalyProfile = artifactStaticAnomalyProfile(payload);
-  const scoringVersion = String(payload.meta?.anomaly_scoring_version || "").trim();
-  const effectiveRequestedAnomalyProfile = requestedAnomalyProfile
-    && scoringVersion !== "short-value-loan-composite-risk-v3"
-    ? {
-        ...requestedAnomalyProfile,
-        shortValueRatioWeight: 0,
-        shortValueSpikeWeight: 0,
-      }
-    : requestedAnomalyProfile;
-  if (
-    !effectiveRequestedAnomalyProfile
-    || !artifactAnomalyProfile
-    || !staticAnomalyProfilesMatch(effectiveRequestedAnomalyProfile, artifactAnomalyProfile)
-  ) return null;
-  return {
-    ...payload,
-    meta: {
-      ...(payload.meta || {}),
-      static_fallback: true,
-      static_fallback_limited: false,
-    },
-  };
 }
 
 const LONGTERM_GROUP_ALIASES: Record<string, string> = {
@@ -377,9 +107,6 @@ async function fetchStaticJson<T>(path: string): Promise<T | null> {
   }
 }
 
-export function loadStaticCandidateWeightPolicy() {
-  return fetchStaticJson<PublicCandidateWeightPolicy>("/data/candidate-weight-policy.json");
-}
 
 export function loadStaticParameterDefaults() {
   return fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json");
@@ -716,10 +443,6 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   }
   if (normalized === "/api/scan/snapshot") {
     return (await loadStaticScannerSnapshot()) as T | null;
-  }
-  if (normalized === "/api/simulation/shortterm/summary") {
-    const payload = await fetchStaticJson<PublicShorttermSimulationSummary>(STATIC_ENDPOINTS[normalized]);
-    return markStaticSimulationSummary(payload, path) as T | null;
   }
   if (normalized === "/api/longterm/summary") {
     const board = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");

@@ -9,16 +9,15 @@ import type {
 export const SHARED_USER_SCORE_STORAGE_KEY = "kiwom.userScoreSettings.v1";
 
 export const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = {
-  rs: 50,
-  chart: 35,
+  lead_lag: 45,
+  chart_type: 10,
+  trend_structure: 30,
   quality: 15,
 };
 
 export const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = {
-  atr: 25,
-  gap20: 25,
-  gap60: 25,
-  vol_ratio: 25,
+  atr: 55,
+  vol_ratio: 45,
 };
 
 export const USER_SCORE_PRESETS: Array<{
@@ -28,10 +27,10 @@ export const USER_SCORE_PRESETS: Array<{
   weights?: PublicUserScoreWeights;
 }> = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "후행 연동 우선", description: "후행 연동 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
-  { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
-  { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "후행 연동, 차트, 품질 비중을 직접 맞춥니다." },
+  { value: "rs_focus", label: "선행·후행 우선", description: "관계점수 비중을 더 크게 둡니다.", weights: { lead_lag: 55, chart_type: 10, trend_structure: 25, quality: 10 } },
+  { value: "chart_focus", label: "차트 유형 우선", description: "차트 유형 자체의 비중을 더 크게 둡니다.", weights: { lead_lag: 35, chart_type: 25, trend_structure: 25, quality: 15 } },
+  { value: "stability", label: "추세·품질 우선", description: "추세 위치와 거래 품질 비중을 더 크게 둡니다.", weights: { lead_lag: 35, chart_type: 5, trend_structure: 35, quality: 25 } },
+  { value: "custom", label: "직접 조정", description: "네 요소의 비중을 직접 맞춥니다." },
 ];
 
 export function clampScore(value: number, min = 0, max = 100) {
@@ -111,19 +110,6 @@ export function qualityComponentScore(row: PublicSignalRow, key: keyof PublicQua
     if (typeof atr !== "number" || !Number.isFinite(atr) || atr <= 0 || atr >= 3) return 0;
     return clampScore((1 - atr / 3) * 100);
   }
-  if (key === "gap20") {
-    const gap20 = row.gap20;
-    if (typeof gap20 !== "number" || !Number.isFinite(gap20)) return 0;
-    const distance = Math.abs(gap20 - 1.5);
-    if (distance >= 8) return 0;
-    return clampScore((1 - distance / 8) * 100);
-  }
-  if (key === "gap60") {
-    const gap60 = row.gap60;
-    if (typeof gap60 !== "number" || !Number.isFinite(gap60) || gap60 < -3 || gap60 > 10) return 0;
-    const distance = Math.abs(gap60 - 2);
-    return clampScore((1 - distance / 10) * 100);
-  }
   const volRatio = row.vol_ratio;
   if (typeof volRatio !== "number" || !Number.isFinite(volRatio) || volRatio < 0.5 || volRatio > 3) return 0;
   const distance = Math.abs(volRatio - 1.2);
@@ -141,8 +127,6 @@ export type PublicQualityScoreBreakdownItem = {
 export function qualityScoreBreakdown(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
   const entries: Array<[keyof PublicQualityDetailWeights, number | null | undefined]> = [
     ["atr", row.atr],
-    ["gap20", row.gap20],
-    ["gap60", row.gap60],
     ["vol_ratio", row.vol_ratio],
   ];
   const observedWeight = entries.reduce((sum, [key, rawValue]) => (
@@ -184,8 +168,9 @@ export function computeUserScore(row: PublicSignalRow, scoring: Pick<PublicUserS
   const fractions = normalizedWeightFractions(scoring.mainWeights);
   const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
   const total =
-    (row.rs_score ?? 0) * fractions.rs +
-    (row.pattern_score ?? 0) * fractions.chart +
+    (row.lead_lag_score ?? row.rs_score ?? 0) * fractions.lead_lag +
+    (row.chart_type_score ?? 0) * fractions.chart_type +
+    (row.trend_structure_score ?? 0) * fractions.trend_structure +
     qualityScore * fractions.quality;
   return Math.round(total * 100) / 100;
 }
@@ -216,10 +201,19 @@ export function readSharedUserScoreState(fallbackMainWeights: PublicUserScoreWei
     const raw = window.localStorage.getItem(SHARED_USER_SCORE_STORAGE_KEY);
     if (!raw) return createDefaultUserScoreState(fallbackMainWeights);
     const parsed = JSON.parse(raw) as Partial<PublicUserScoreState>;
-    const mainWeights = isWeightMap(parsed.mainWeights, ["rs", "chart", "quality"])
-      ? (parsed.mainWeights as PublicUserScoreWeights)
-      : fallbackMainWeights;
-    const qualityWeights = isWeightMap(parsed.qualityWeights, ["atr", "gap20", "gap60", "vol_ratio"])
+    let mainWeights = fallbackMainWeights;
+    if (isWeightMap(parsed.mainWeights, ["lead_lag", "chart_type", "trend_structure", "quality"])) {
+      mainWeights = parsed.mainWeights as PublicUserScoreWeights;
+    } else if (isWeightMap(parsed.mainWeights, ["rs", "chart", "quality"])) {
+      const legacy = parsed.mainWeights as unknown as { rs: number; chart: number; quality: number };
+      mainWeights = normalizeWeightMap({
+        lead_lag: legacy.rs,
+        chart_type: 0,
+        trend_structure: legacy.chart,
+        quality: legacy.quality,
+      });
+    }
+    const qualityWeights = isWeightMap(parsed.qualityWeights, ["atr", "vol_ratio"])
       ? (parsed.qualityWeights as PublicQualityDetailWeights)
       : DEFAULT_QUALITY_WEIGHTS;
     const preset = USER_SCORE_PRESETS.some((item) => item.value === parsed.preset) ? parsed.preset! : "default";

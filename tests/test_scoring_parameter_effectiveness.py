@@ -8,7 +8,10 @@ import pytest
 from domains.recommendation.scoring_logic_domain import (
     DEFAULT_QUALITY_SCORING_PARAMETERS,
     QualityScoringParameters,
+    compute_chart_type_score,
     compute_quality_score,
+    compute_total_score,
+    compute_trend_structure_score,
 )
 from domains.recommendation.recommendation_service_application import (
     RecommendationService,
@@ -26,7 +29,7 @@ from domains.scan.analysis_logic_domain import (
 )
 from domains.scan.scan_service_application import ScanService
 from domains.scan.stock_service_application import StockService
-from shared.models import CollectedSymbolData, MainRowData, RSComputedData, RSItem, SymbolMeta
+from shared.models import CollectedSymbolData, MainRowData, RecommendationWeights, RSComputedData, RSItem, SymbolMeta
 
 
 PATTERN_INPUTS = {
@@ -80,7 +83,7 @@ def _service_collected_data() -> CollectedSymbolData:
     )
 
 
-def test_default_parameters_preserve_existing_scores() -> None:
+def test_default_parameters_preserve_pattern_and_use_split_quality_score() -> None:
     assert compute_rs_follow_score(
         rs_gap=10.0,
         similarity=0.8,
@@ -92,7 +95,7 @@ def test_default_parameters_preserve_existing_scores() -> None:
         gap20=1.5,
         gap60=2.0,
         vol_ratio=1.2,
-    ) == 87.5
+    ) == 72.5
 
 
 def test_rs_weights_and_score_max_change_the_result() -> None:
@@ -319,17 +322,9 @@ def test_analyze_collected_consumes_pattern_scoring_parameters() -> None:
     ("field_name", "mutated_value"),
     [
         ("atr_weight", 0.0),
-        ("gap20_weight", 0.0),
-        ("gap60_weight", 0.0),
         ("volume_weight", 0.0),
         ("atr_min", 2.0),
         ("atr_max", 6.0),
-        ("gap20_ideal", 3.5),
-        ("gap20_distance", 4.0),
-        ("gap60_min", 5.0),
-        ("gap60_max", 3.0),
-        ("gap60_ideal", 4.0),
-        ("gap60_distance", 5.0),
         ("volume_min", 2.0),
         ("volume_max", 1.4),
         ("volume_ideal", 1.5),
@@ -360,8 +355,6 @@ def test_quality_parameter_mapping_changes_observed_component_weighting() -> Non
         **QUALITY_INPUTS,
         parameters={
             "atr_weight": 10.0,
-            "gap20_weight": 1.0,
-            "gap60_weight": 1.0,
             "volume_weight": 1.0,
         },
     )
@@ -374,8 +367,6 @@ def test_quality_parameter_mapping_changes_observed_component_weighting() -> Non
 def test_zero_quality_weights_fail_closed_to_zero() -> None:
     parameters = QualityScoringParameters(
         atr_weight=0.0,
-        gap20_weight=0.0,
-        gap60_weight=0.0,
         volume_weight=0.0,
     )
 
@@ -487,3 +478,105 @@ def test_recommendation_service_forwards_quality_scoring_parameters() -> None:
     assert baseline.quality_score > 0.0
     assert mutated.quality_score == 0.0
     assert mutated.total_score < baseline.total_score
+
+
+def test_quality_score_ignores_moving_average_values() -> None:
+    baseline = compute_quality_score(atr=1.0, gap20=-50.0, gap60=-50.0, vol_ratio=1.2)
+    changed_ma = compute_quality_score(atr=1.0, gap20=50.0, gap60=50.0, vol_ratio=1.2)
+    assert baseline == changed_ma
+
+
+def test_trend_structure_score_excludes_atr_and_volume_inputs() -> None:
+    score = compute_trend_structure_score(
+        slope20=0.1,
+        slope60=0.06,
+        gap20=1.5,
+        gap60=2.0,
+        pullback20=8.0,
+        rebound20=10.0,
+    )
+    assert 0.0 < score <= 100.0
+
+
+def test_chart_type_score_depends_only_on_the_type_label() -> None:
+    assert compute_chart_type_score("TIGHT_BASE") == 90.0
+    assert compute_chart_type_score("EXTENDED") == 5.0
+    assert compute_chart_type_score("UNKNOWN") == 0.0
+
+
+def test_four_factor_total_and_separate_anomaly_penalty() -> None:
+    weights = RecommendationWeights(lead_lag=45, chart_type=10, trend_structure=30, quality=15)
+    baseline = compute_total_score(
+        lead_lag_score=80,
+        chart_type_score=90,
+        trend_structure_score=70,
+        quality_score=60,
+        weights=weights,
+    )
+    adjusted = compute_total_score(
+        lead_lag_score=80,
+        chart_type_score=90,
+        trend_structure_score=70,
+        quality_score=60,
+        weights=weights,
+        anomaly_risk_penalty=7.5,
+    )
+    assert baseline == 75.0
+    assert adjusted == 67.5
+
+
+def test_legacy_three_factor_weights_are_read_only_compatible() -> None:
+    legacy = RecommendationWeights(rs=50, pattern=35, quality=15)
+    assert legacy.lead_lag == 50.0
+    assert legacy.chart_type == 0.0
+    assert legacy.trend_structure == 35.0
+    assert legacy.normalized() == (0.5, 0.0, 0.35, 0.15)
+
+
+def test_new_total_never_promotes_legacy_compound_pattern_score() -> None:
+    assert compute_total_score(
+        lead_lag_score=0, pattern_score=100, quality_score=0,
+        weights=RecommendationWeights(),
+    ) == 0
+
+
+def test_four_factor_snapshot_roundtrip_preserves_trend_inputs() -> None:
+    from storage.snapshot_store import dict_to_snapshot, snapshot_to_dict
+    from shared.models import RecommendationSnapshot
+
+    scan = ScanService(_NoopClient(), include_foreign_metrics=False)
+    row = scan._build_row(scan.build_scan_item_result(_service_collected_data()), rs_data=RSComputedData())
+    row.slope20, row.slope60 = 0.10, 0.06
+    row.ma20_slope, row.ma60_slope = 0.08, 0.04
+    row.rs_scoring_version = "industry-lead-lag-daily-role-max-v1"
+    recommendation = RecommendationService(watchlist_store=_EmptyWatchlist()).build_recommendations([row])[0]
+    saved = snapshot_to_dict(RecommendationSnapshot(
+        scanned_at="2026-09-08T16:20:00+09:00", weights=RecommendationWeights(), items=[recommendation],
+    ))
+    restored = dict_to_snapshot(saved).items[0]
+    assert (restored.slope20, restored.slope60) == (0.10, 0.06)
+    assert (restored.ma20_slope, restored.ma60_slope) == (0.08, 0.04)
+    assert restored.score_model_version == "candidate-four-factor-v1"
+    assert restored.trend_structure_score == compute_trend_structure_score(
+        slope20=restored.ma20_slope, slope60=restored.ma60_slope,
+        gap20=restored.gap20, gap60=restored.gap60,
+        pullback20=restored.pullback20, rebound20=restored.rebound20,
+    )
+    assert row.score_model_version == restored.score_model_version
+    assert row.chart_type_score == restored.chart_type_score
+
+
+def test_actual_ma_slopes_are_separate_from_legacy_close_regression() -> None:
+    import pandas as pd
+    from shared.analysis.price_features import compute_feature_bundle
+
+    closes = [100.0] * 80 + [120.0]
+    bars = pd.DataFrame({"close": closes, "open": closes, "high": closes,
+                         "low": closes, "volume": [1000.0] * len(closes)})
+    features = compute_feature_bundle(bars)
+    assert features["ma20_slope_pct"] == pytest.approx(1.0)
+    assert features["ma60_slope_pct"] == pytest.approx(0.3333)
+    assert features["slope_ma20_pct"] != features["ma20_slope_pct"]
+    changed = compute_feature_bundle(bars.assign(high=bars.high * 1.4, volume=50000.0))
+    assert changed["ma20_slope_pct"] == features["ma20_slope_pct"]
+    assert changed["ma60_slope_pct"] == features["ma60_slope_pct"]

@@ -7,21 +7,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.verify_kstock_public_site_browser import _classify_replay_requests, _trace
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class PublicRuntimeLaunchContractTest(unittest.TestCase):
-    def test_worker_failure_is_reported_instead_of_waiting_for_summary_timeout(self):
-        page = mock.Mock()
-        page.evaluate.return_value = [{"type": "error", "message": "incompatible scoring model", "ok": False}]
-        with self.assertRaisesRegex(RuntimeError, "incompatible scoring model"):
-            _trace(page)
-        page.evaluate.return_value = [{"type": "summary", "ok": True}]
-        self.assertEqual(_trace(page), [{"type": "summary", "ok": True}])
-
     def _read(self, path: Path) -> str:
         self.assertTrue(path.exists(), f"missing file: {path}")
         return path.read_text(encoding="utf-8")
@@ -364,14 +354,12 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         self.assertIn("run_kstock_site_harness.ps1", workbench)
         self.assertIn("http://127.0.0.1:4275/methodology?view=loan", workbench)
 
-    def test_kstock_site_browser_harness_checks_real_search_rs_and_worker_recompute(self) -> None:
+    def test_kstock_site_browser_harness_checks_search_rs_and_simulation_retirement(self) -> None:
         content = self._read(ROOT / "scripts" / "verify_kstock_public_site_browser.py")
 
         for token in (
             'input[aria-label="종목명 또는 코드 검색"]',
             'rs_parameter_recompute',
-            'replayCount',
-            'simulation_worker_recompute',
             'stock_chart_interaction',
             'different_candle_replaced_detail',
             'background_close',
@@ -379,58 +367,13 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'central_anomaly_settings',
             'kiwom:public-parameter-settings-change',
             'preserved_routes',
-            '("rs", "", "anomaly", "simulation")',
-            'static_replay_network_contract',
-            '--require-r2-primary',
+            '("rs", "", "anomaly")',
+            'simulation_removed',
+            'response.status != 404',
             '"/api/simulation/"',
         ):
             self.assertIn(token, content)
 
-    def test_replay_network_contract_accepts_verified_r2_primary(self) -> None:
-        object_keys = [
-            "releases/release-id/simulation/shortterm-replay-0000-a.json.gz",
-            "releases/release-id/simulation/shortterm-replay-0001-b.json.gz",
-        ]
-        replay = {
-            "path": "data/simulation/shortterm-replay-pages.json.gz",
-            "r2": {"shards": [{"object_key": key} for key in object_keys]},
-        }
-        requests = [f"https://data.kstockclock.com/{key}" for key in object_keys]
-
-        result = _classify_replay_requests(
-            replay=replay,
-            requests=requests,
-            require_r2_primary=True,
-        )
-
-        self.assertEqual(result["delivery"], "r2-sharded-v1")
-        self.assertEqual(result["r2_request_count"], 2)
-        self.assertIsNone(result["pages_replay_request"])
-
-    def test_replay_network_contract_allows_preview_pages_fallback_only_when_not_required(self) -> None:
-        object_key = "releases/release-id/simulation/shortterm-replay-0000-a.json.gz"
-        replay = {
-            "path": "data/simulation/shortterm-replay-pages.json.gz",
-            "r2": {"shards": [{"object_key": object_key}]},
-        }
-        requests = [
-            f"https://data.kstockclock.com/{object_key}",
-            "https://preview.example/data/simulation/shortterm-replay-pages.json.gz",
-        ]
-
-        result = _classify_replay_requests(
-            replay=replay,
-            requests=requests,
-            require_r2_primary=False,
-        )
-        self.assertEqual(result["delivery"], "pages-single-v1-fallback")
-
-        with self.assertRaisesRegex(RuntimeError, "R2 primary delivery was required"):
-            _classify_replay_requests(
-                replay=replay,
-                requests=requests,
-                require_r2_primary=True,
-            )
     def test_public_web_dependency_ensure_script_can_reuse_operator_install(self) -> None:
         content = self._read(ROOT / "scripts" / "ensure_public_web_dependencies.ps1")
 

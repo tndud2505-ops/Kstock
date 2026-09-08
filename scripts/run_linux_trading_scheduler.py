@@ -32,6 +32,12 @@ from domains.strategy_parameters.promotion_policy import (
     canonical_fingerprint,
     write_json_atomic,
 )
+from domains.strategy_parameters.deployment_profile import (
+    DEFAULT_SEALED_PROFILE_PATH,
+    build_deployment_runtime_profile,
+    current_source_commit,
+    load_deployment_score_profile,
+)
 from domains.strategy_parameters.runtime_profile import (
     RECENT_WINDOW_EXACT_CONTRACT_FIELDS,
     build_checked_in_runtime_profile,
@@ -773,6 +779,7 @@ class LinuxTradingScheduler:
             args.active_parameter_profile,
             DEFAULT_ACTIVE_PROFILE_NAME,
         )
+        self.deployment_score_profile_path = self.root / "cache" / DEFAULT_SEALED_PROFILE_PATH.name
         self.last_promoted_envelope_path = (
             self.root / "cache" / DEFAULT_LAST_PROMOTED_ENVELOPE_NAME
         )
@@ -2272,6 +2279,18 @@ class LinuxTradingScheduler:
     ) -> dict[str, Any] | None:
         if not self.active_profile_path.is_file():
             return None
+        if load_premarket_parameter_config()["daily_overlay"].get("weekly_search_enabled") is False:
+            try:
+                expected = self._current_deployment_runtime_profile(now)
+                profile = validate_runtime_profile(self._read_object(self.active_profile_path), expected_session_date=now.date())
+                if profile["profile_fingerprint"] != expected["profile_fingerprint"]:
+                    return None
+                return self._profile_preparation_summary(
+                    report={"status": "deployment_profile_validated", "scheduler_simulation_status": "disabled"},
+                    profile=profile, reused=True, refresh_mode="deployment_gpt_profile",
+                )
+            except (OSError, TypeError, ValueError):
+                return None
         try:
             profile = validate_runtime_profile(
                 self._read_object(self.active_profile_path),
@@ -2629,6 +2648,15 @@ class LinuxTradingScheduler:
         """Run the expensive search outside the market-start critical path."""
 
         current = (now or self.now()).astimezone(base.KST)
+        if load_premarket_parameter_config()["daily_overlay"].get("weekly_search_enabled") is False:
+            return {
+                "ok": True,
+                "status": "disabled_deployment_profile",
+                "weekly_search_date": "",
+                "simulation_status": "disabled",
+                "optimizer_executed": False,
+                "orders_authorized": False,
+            }
         if not force:
             scheduler_inputs = self._current_scheduler_inputs()
             reusable = self._reusable_weekly_report(
@@ -2813,233 +2841,75 @@ class LinuxTradingScheduler:
             "last_promoted_saved": last_promoted_saved,
         }
 
+    def _current_deployment_runtime_profile(self, now: datetime) -> dict[str, Any]:
+        expected_commit = current_source_commit()
+        if not expected_commit:
+            raise ValueError("runtime source identity is missing")
+        sealed = load_deployment_score_profile(
+            self.deployment_score_profile_path, expected_source_commit=expected_commit,
+            require_decision_context=True,
+        )
+        return build_deployment_runtime_profile(sealed, session_date=now.date(), generated_at=now)
+
+    def _deployment_profile_for_session(
+        self,
+        now: datetime,
+        *,
+        refresh_mode: str,
+    ) -> dict[str, Any]:
+        profile = self._current_deployment_runtime_profile(now)
+        sealed = profile["deployment_score_profile"]
+        profile["parameter_refresh_mode"] = refresh_mode
+        profile["deployment_reference_trading_date"] = sealed[
+            "reference_trading_date"
+        ]
+        write_runtime_profile_atomic(profile, path=self.active_profile_path)
+        return self._profile_preparation_summary(
+            report={
+                "status": "deployment_profile_validated",
+                "scheduler_simulation_status": "disabled",
+                "optimizer_executed": False,
+                "deployment_score_profile_fingerprint": sealed[
+                    "profile_fingerprint"
+                ],
+                "source_commit": sealed["source_commit"],
+                "decision_data_fingerprint": sealed[
+                    "decision_data_fingerprint"
+                ],
+            },
+            profile=profile,
+            reused=False,
+            refresh_mode=refresh_mode,
+        )
+
     def _prepare_premarket_runtime_profile(
         self,
         now: datetime,
     ) -> dict[str, Any]:
-        scheduler_inputs = self._current_scheduler_inputs()
         existing = self._existing_premarket_profile(
             now,
-            scheduler_inputs=scheduler_inputs,
+            scheduler_inputs=self._current_scheduler_inputs(),
         )
         if existing is not None:
             return existing
-
-        internal_canary = self._reusable_internal_canary_report(now=now)
-        if internal_canary is not None:
-            refresh_mode = "weekly_internal_operator_canary"
-            profile = build_runtime_profile_from_harness(
-                internal_canary,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.internal_canary_report_path),
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(internal_canary.get("generated_at") or "")[:10]
-            profile["operator_canary"] = True
-            write_runtime_profile_atomic(profile, path=self.active_profile_path)
-            return self._profile_preparation_summary(
-                report=internal_canary,
-                profile=profile,
-                reused=False,
-                refresh_mode=refresh_mode,
-            )
-
-        current_report = self._reusable_weekly_report(
-            now=now,
-            scheduler_inputs=scheduler_inputs,
-        )
-        current_profile = (
-            build_runtime_profile_from_harness(
-                current_report,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.harness_report_path),
-            )
-            if current_report is not None
-            else None
-        )
-        if (
-            current_report is not None
-            and isinstance(current_profile, dict)
-            and current_profile.get("fallback_used") is False
-        ):
-            refresh_mode = "weekly_reused"
-            profile = current_profile
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(
-                current_report.get("scheduler_weekly_search_date")
-                or current_report.get("scheduler_session_date")
-                or now.date().isoformat()
-            )
-            write_runtime_profile_atomic(
-                profile,
-                path=self.active_profile_path,
-            )
-            return self._profile_preparation_summary(
-                report=current_report,
-                profile=profile,
-                reused=False,
-                refresh_mode=refresh_mode,
-            )
-
-        last_promoted = self._last_promoted_weekly_report(now=now)
-        if last_promoted is not None:
-            refresh_mode = "last_promoted_retained"
-            profile = build_runtime_profile_from_harness(
-                last_promoted,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.last_promoted_envelope_path),
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(
-                last_promoted.get("scheduler_weekly_search_date")
-                or last_promoted.get("scheduler_session_date")
-                or ""
-            )
-            profile["last_promoted_retained"] = True
-            profile["current_harness_status"] = (
-                str(current_report.get("status") or "unknown")
-                if isinstance(current_report, dict)
-                else "missing_stale_or_changed"
-            )
-            write_runtime_profile_atomic(
-                profile,
-                path=self.active_profile_path,
-            )
-            summary = self._profile_preparation_summary(
-                report=last_promoted,
-                profile=profile,
-                reused=True,
-                refresh_mode=refresh_mode,
-            )
-            summary["last_promoted_retained"] = True
-            summary["current_harness_status"] = profile[
-                "current_harness_status"
-            ]
-            return summary
-
-        if current_report is None:
-            refresh_mode = "premarket_safe_fallback"
-            config = load_premarket_parameter_config()
-            profile = build_checked_in_runtime_profile(
-                config=config,
-                session_date=now.date(),
-                generated_at=now,
-                fallback_reasons=[
-                    "weekly_parameter_cache_missing_stale_or_changed"
-                ],
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = ""
-            write_runtime_profile_atomic(
-                profile,
-                path=self.active_profile_path,
-            )
-            return self._profile_preparation_summary(
-                report={
-                    "status": "needs_evidence",
-                    "scheduler_simulation_status": (
-                        "skipped_no_reusable_weekly_cache"
-                    ),
-                    "scheduler_inputs": scheduler_inputs,
-                },
-                profile=profile,
-                reused=False,
-                refresh_mode=refresh_mode,
-            )
-        refresh_mode = "premarket_safe_fallback"
-        profile = current_profile
-        if not isinstance(profile, dict):
-            raise RuntimeError("current fallback profile was not built")
-        profile["parameter_refresh_mode"] = refresh_mode
-        profile["weekly_search_date"] = str(
-            current_report.get("scheduler_weekly_search_date")
-            or current_report.get("scheduler_session_date")
-            or now.date().isoformat()
-        )
-        write_runtime_profile_atomic(
-            profile,
-            path=self.active_profile_path,
-        )
-        return self._profile_preparation_summary(
-            report=current_report,
-            profile=profile,
-            reused=False,
-            refresh_mode=refresh_mode,
+        return self._deployment_profile_for_session(
+            now,
+            refresh_mode="deployment_gpt_profile",
         )
 
     def _prepare_safe_same_session_catchup_profile(
         self,
         now: datetime,
     ) -> dict[str, Any]:
-        """Retain the last promoted profile without delaying a late start."""
-
-        # A scheduler restart after 08:20 must not replace the exact profile
-        # already prepared for this session. Reuse it before consulting older
-        # retained evidence or constructing a new checked-in fallback.
-        scheduler_inputs = self._current_scheduler_inputs()
         existing = self._existing_premarket_profile(
             now,
-            scheduler_inputs=scheduler_inputs,
+            scheduler_inputs=self._current_scheduler_inputs(),
         )
         if existing is not None:
             return existing
-
-        last_promoted = self._last_promoted_weekly_report(now=now)
-        if last_promoted is not None:
-            refresh_mode = "same_session_last_promoted_retained"
-            profile = build_runtime_profile_from_harness(
-                last_promoted,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.last_promoted_envelope_path),
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(
-                last_promoted.get("scheduler_weekly_search_date")
-                or last_promoted.get("scheduler_session_date")
-                or ""
-            )
-            profile["last_promoted_retained"] = True
-            write_runtime_profile_atomic(
-                profile,
-                path=self.active_profile_path,
-            )
-            summary = self._profile_preparation_summary(
-                report=last_promoted,
-                profile=profile,
-                reused=True,
-                refresh_mode=refresh_mode,
-            )
-            summary["last_promoted_retained"] = True
-            return summary
-
-        config = load_premarket_parameter_config()
-        refresh_mode = "same_session_safe_fallback"
-        profile = build_checked_in_runtime_profile(
-            config=config,
-            session_date=now.date(),
-            generated_at=now,
-            fallback_reasons=["premarket_event_missed_safe_fallback"],
-        )
-        profile["parameter_refresh_mode"] = refresh_mode
-        profile["weekly_search_date"] = now.date().isoformat()
-        write_runtime_profile_atomic(
-            profile,
-            path=self.active_profile_path,
-        )
-        return self._profile_preparation_summary(
-            report={
-                "status": "needs_evidence",
-                "scheduler_simulation_status": "skipped_missed_window",
-                "scheduler_weekly_search_date": now.date().isoformat(),
-                "scheduler_inputs": self._current_scheduler_inputs(),
-            },
-            profile=profile,
-            reused=False,
-            refresh_mode=refresh_mode,
+        return self._deployment_profile_for_session(
+            now,
+            refresh_mode="same_session_deployment_gpt_profile",
         )
 
     def _premarket_apply_timeout_seconds(self, now: datetime) -> float:
@@ -3243,6 +3113,8 @@ class LinuxTradingScheduler:
         }
 
     def _weekly_internal_canary_tick(self, now: datetime) -> None:
+        if load_premarket_parameter_config()["daily_overlay"].get("weekly_search_enabled") is False:
+            return
         current = now.astimezone(base.KST)
         if current.weekday() != 6:
             return
@@ -3556,6 +3428,8 @@ class LinuxTradingScheduler:
         )
 
     def _weekly_parameter_cache_tick(self, now: datetime) -> None:
+        if load_premarket_parameter_config()["daily_overlay"].get("weekly_search_enabled") is False:
+            return
         current = now.astimezone(base.KST)
         if current.weekday() != 6:
             return
@@ -3618,6 +3492,8 @@ class LinuxTradingScheduler:
             }
 
     def _weekly_parameter_catchup_tick(self, now: datetime) -> None:
+        if load_premarket_parameter_config()["daily_overlay"].get("weekly_search_enabled") is False:
+            return
         current = now.astimezone(base.KST)
         closed_dates = parse_closed_dates()
         trading_day = bool(
@@ -3906,6 +3782,10 @@ class LinuxTradingScheduler:
                 self._read_object(self.active_profile_path),
                 expected_session_date=now.date(),
             )
+            if load_premarket_parameter_config()["daily_overlay"].get("weekly_search_enabled") is False:
+                expected = self._current_deployment_runtime_profile(now)
+                if profile["profile_fingerprint"] != expected["profile_fingerprint"]:
+                    return False
             source_report = str(profile.get("source_report") or "").strip()
             if (
                 source_report

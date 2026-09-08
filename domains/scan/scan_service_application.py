@@ -12,6 +12,11 @@ except Exception:
     _HAS_QT = False
 
 from common.debug_utils import append_jsonl_debug
+from domains.recommendation.scoring_logic_domain import (
+    compute_chart_type_score,
+    compute_quality_score,
+    compute_trend_structure_score,
+)
 from domains.scan.analysis_logic_domain import PatternScoringParameters, analyze_collected
 from domains.scan.context_risk_logic_domain import apply_contextual_weakening_scores
 from domains.scan.signal_logic_domain import (
@@ -318,6 +323,23 @@ class ScanService:
             warnings=warnings_text,
             rs_score=rs_score,
             similarity=safe_float(getattr(rs_item, "similarity", None)),
+            lead_lag_score=rs_score or 0.0,
+            chart_type_score=compute_chart_type_score(pattern_name),
+            trend_structure_score=compute_trend_structure_score(
+                slope20=safe_float(feature.get("ma20_slope_pct")),
+                slope60=safe_float(feature.get("ma60_slope_pct")),
+                gap20=safe_float(feature.get("gap_ma20_pct")),
+                gap60=safe_float(feature.get("gap_ma60_pct")),
+                pullback20=safe_float(feature.get("pullback_from_20d_high_pct")),
+                rebound20=safe_float(feature.get("rebound_from_20d_low_pct")),
+            ),
+            quality_score=compute_quality_score(
+                atr=safe_float(feature.get("atr_pct")),
+                gap20=None,
+                gap60=None,
+                vol_ratio=safe_float(feature.get("vol_ratio_5_20")),
+            ),
+            score_model_version="candidate-four-factor-v1",
             rs_scoring_version=getattr(rs_item, "rs_scoring_version", None),
             lead_lag_status=getattr(rs_item, "lead_lag_status", None),
             lead_lag_days=getattr(rs_item, "lead_lag_days", None),
@@ -339,6 +361,8 @@ class ScanService:
             slope5=safe_float(feature.get("slope_ma5_pct")),
             slope20=safe_float(feature.get("slope_ma20_pct")),
             slope60=safe_float(feature.get("slope_ma60_pct")),
+            ma20_slope=safe_float(feature.get("ma20_slope_pct")),
+            ma60_slope=safe_float(feature.get("ma60_slope_pct")),
             pullback20=safe_float(feature.get("pullback_from_20d_high_pct")),
             rebound20=safe_float(feature.get("rebound_from_20d_low_pct")),
             vol_ratio=safe_float(feature.get("vol_ratio_5_20")),

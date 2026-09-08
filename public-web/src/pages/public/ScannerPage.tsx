@@ -28,12 +28,6 @@ import {
   qualityScoreBreakdown,
 } from "@shared/utils/userScore";
 import {
-  DEFAULT_RS_SCORE_SETTINGS,
-  buildRsDisplayScoreMap,
-  normalizeRsScoreSettings,
-} from "@shared/utils/rsScoreSettings";
-import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
-import {
   anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
   computePublicAnomalyPenalty,
@@ -48,17 +42,19 @@ import {
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
 const INDUSTRY_COLLAPSED_LIMIT = 6;
-const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;
+const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "chart_type_score", "trend_structure_score", "quality_score"] as const;
 const DEFAULT_ANOMALY_MAX_PENALTY = 10;
 
 function parameterEvidenceLabel(status?: string | null) {
-  return status === "validated_runtime_profile_automatically_applied"
-    ? "주간 검증값"
+  return status === "deployment_gpt_profile_applied"
+    || status === "validated_runtime_profile_automatically_applied"
+    ? "배포 프로필"
     : "검증 기본값";
 }
 
 type NumericField =
-  | "pattern_score"
+  | "chart_type_score"
+  | "trend_structure_score"
   | "rs_score"
   | "similarity"
   | "gap20"
@@ -114,7 +110,7 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "선행·후행·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격하게 찾는 시작값입니다.",
+    detail: "선행·후행·차트 유형·추세·가격 위치·거래 품질을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격하게 찾는 시작값입니다.",
   },
   {
     value: "rs_score",
@@ -127,21 +123,30 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "quality_score",
-    label: "가격·거래 안정성 점수",
+    label: "거래 품질 점수",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "14일 ATR, 20·60일선 거리, 거래량 비율이 사이트 기준에 얼마나 가까운지 계산한 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격한 시작값입니다.",
+    detail: "14일 ATR과 최근 거래량 안정성만 계산한 0~100점입니다. 이동평균 값은 포함하지 않습니다.",
   },
   {
-    value: "pattern_score",
+    value: "chart_type_score",
     label: "차트 유형 점수",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 60,
     inputStep: 1,
-    detail: "선택된 차트 유형의 근거가 얼마나 뚜렷한지 나타내는 사이트 내부 0~100점입니다. 60점 이상은 비교적 뚜렷한 후보이며 매수 점수는 아닙니다.",
+    detail: "TIGHT_BASE, BREAKOUT_READY, UP_CHANNEL, EARLY_TURN 등 분류된 유형 자체에 부여한 0~100점입니다.",
+  },
+  {
+    value: "trend_structure_score",
+    label: "추세·가격 위치 점수",
+    unit: "점",
+    defaultOperator: ">=",
+    defaultValue: 50,
+    inputStep: 1,
+    detail: "20·60일선 기울기와 이격, 눌림·반등 위치만 계산한 0~100점입니다. ATR과 거래량은 포함하지 않습니다.",
   },
   {
     value: "bullish_score",
@@ -246,7 +251,8 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   breakdown_score: (row) => row.breakdown_score ?? Number.NEGATIVE_INFINITY,
   rs_score: (row) => row.rs_score ?? Number.NEGATIVE_INFINITY,
   quality_score: (row) => row.quality_score ?? Number.NEGATIVE_INFINITY,
-  pattern_score: (row) => row.pattern_score ?? Number.NEGATIVE_INFINITY,
+  chart_type_score: (row) => row.chart_type_score ?? Number.NEGATIVE_INFINITY,
+  trend_structure_score: (row) => row.trend_structure_score ?? Number.NEGATIVE_INFINITY,
   similarity: (row) => row.similarity ?? Number.NEGATIVE_INFINITY,
   gap20: (row) => row.gap20 ?? Number.NEGATIVE_INFINITY,
   gap60: (row) => row.gap60 ?? Number.NEGATIVE_INFINITY,
@@ -356,8 +362,9 @@ const SORT_LABELS: Record<string, string> = {
   bearish_score: "하락 부담 점수",
   breakdown_score: "하단 이탈 점수",
   rs_score: "선행·후행 점수",
-  quality_score: "가격·거래 안정성 점수",
-  pattern_score: "차트 유형 점수",
+  quality_score: "거래 품질 점수",
+  chart_type_score: "차트 유형 점수",
+  trend_structure_score: "추세·가격 위치 점수",
   anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
   gap20: "20일선 거리",
@@ -378,7 +385,8 @@ const OPERATOR_LABELS: Record<RuleOperator, string> = {
 
 const RULE_OPERATORS = new Set<RuleOperator>([">=", ">", "<=", "<"]);
 const ROUTE_SORT_KEYS = new Set<SortKey>([
-  "pattern_score",
+  "chart_type_score",
+  "trend_structure_score",
   "rs_score",
   "similarity",
   "gap20",
@@ -534,14 +542,16 @@ function weightedCompositeScore(
   weights: PublicUserScoreWeights,
   anomalySettings: PublicAnomalySimulationSettings,
 ) {
-  const rsWeight = Math.max(0, weights.rs);
-  const chartWeight = Math.max(0, weights.chart);
+  const leadLagWeight = Math.max(0, weights.lead_lag);
+  const chartTypeWeight = Math.max(0, weights.chart_type);
+  const trendStructureWeight = Math.max(0, weights.trend_structure);
   const qualityWeight = Math.max(0, weights.quality);
-  const totalWeight = rsWeight + chartWeight + qualityWeight;
+  const totalWeight = leadLagWeight + chartTypeWeight + trendStructureWeight + qualityWeight;
   if (totalWeight <= 0) return row.total_score ?? 0;
   const score =
-    (rsScore ?? 0) * rsWeight +
-    (row.pattern_score ?? 0) * chartWeight +
+    (rsScore ?? row.lead_lag_score ?? 0) * leadLagWeight +
+    (row.chart_type_score ?? 0) * chartTypeWeight +
+    (row.trend_structure_score ?? 0) * trendStructureWeight +
     (row.quality_score ?? 0) * qualityWeight;
   const appliedRiskPenalty = anomalyPenalty(displayAnomalyPenalty(row, anomalySettings));
   return Math.round(Math.max(0, score / totalWeight - appliedRiskPenalty) * 10) / 10;
@@ -606,15 +616,12 @@ function ScannerScoreDetail({ title, rows, footer }: { title: string; rows: Scan
 
 function qualityRawValueLabel(key: keyof PublicQualityDetailWeights, value: number) {
   if (key === "atr") return `${formatNumber(value, 2)}%`;
-  if (key === "gap20" || key === "gap60") return `${formatNumber(value, 2)}%`;
   return `${formatNumber(value, 2)}배`;
 }
 
 function qualityDetailRows(row: PublicSignalRow, weights: PublicQualityDetailWeights): ScannerScoreDetailRow[] {
   const labels: Record<keyof PublicQualityDetailWeights, string> = {
     atr: "14일 ATR(%)",
-    gap20: "20일선 거리",
-    gap60: "60일선 거리",
     vol_ratio: "거래량",
   };
   return qualityScoreBreakdown(row, weights).items.map((item) => ({
@@ -736,9 +743,6 @@ export function ScannerPage() {
   const [userScore, setUserScore] = useState<PublicUserScoreState>(
     () => userScoreStateFromPublicSettings(initialParameterSettingsRef.current),
   );
-  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(
-    () => initialParameterSettingsRef.current.rs,
-  );
   const [anomalySettings, setAnomalySettings] = useState<PublicAnomalySimulationSettings>(
     () => initialParameterSettingsRef.current.anomaly,
   );
@@ -766,46 +770,30 @@ export function ScannerPage() {
   const hasModelDataIssue = hasDataConnectionIssue && snapshotQuery.error instanceof DailyLeadLagDataError;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
     () => ({
-      rs: parameterDefaults?.shortterm.score.outer.rs ?? snapshotMeta?.weights?.rs ?? 50,
-      chart: parameterDefaults?.shortterm.score.outer.pattern ?? snapshotMeta?.weights?.pattern ?? 35,
+      lead_lag: parameterDefaults?.shortterm.score.outer.lead_lag ?? snapshotMeta?.weights?.lead_lag ?? 45,
+      chart_type: parameterDefaults?.shortterm.score.outer.chart_type ?? snapshotMeta?.weights?.chart_type ?? 10,
+      trend_structure: parameterDefaults?.shortterm.score.outer.trend_structure ?? snapshotMeta?.weights?.trend_structure ?? 30,
       quality: parameterDefaults?.shortterm.score.outer.quality ?? snapshotMeta?.weights?.quality ?? 15,
     }),
     [
-      parameterDefaults?.shortterm.score.outer.pattern,
+      parameterDefaults?.shortterm.score.outer.chart_type,
+      parameterDefaults?.shortterm.score.outer.lead_lag,
       parameterDefaults?.shortterm.score.outer.quality,
-      parameterDefaults?.shortterm.score.outer.rs,
-      snapshotMeta?.weights?.pattern,
+      parameterDefaults?.shortterm.score.outer.trend_structure,
+      snapshotMeta?.weights?.chart_type,
+      snapshotMeta?.weights?.lead_lag,
       snapshotMeta?.weights?.quality,
-      snapshotMeta?.weights?.rs,
+      snapshotMeta?.weights?.trend_structure,
     ],
   );
   const baselineQualityWeights = useMemo<PublicQualityDetailWeights>(
     () => ({
       atr: parameterDefaults?.shortterm.score.quality.component_weights.atr ?? DEFAULT_QUALITY_WEIGHTS.atr,
-      gap20: parameterDefaults?.shortterm.score.quality.component_weights.gap20 ?? DEFAULT_QUALITY_WEIGHTS.gap20,
-      gap60: parameterDefaults?.shortterm.score.quality.component_weights.gap60 ?? DEFAULT_QUALITY_WEIGHTS.gap60,
       vol_ratio: parameterDefaults?.shortterm.score.quality.component_weights.volume ?? DEFAULT_QUALITY_WEIGHTS.vol_ratio,
     }),
     [
       parameterDefaults?.shortterm.score.quality.component_weights.atr,
-      parameterDefaults?.shortterm.score.quality.component_weights.gap20,
-      parameterDefaults?.shortterm.score.quality.component_weights.gap60,
       parameterDefaults?.shortterm.score.quality.component_weights.volume,
-    ],
-  );
-  const baselineRsSettings = useMemo<PublicRsScoreSettings>(
-    () => normalizeRsScoreSettings({
-      gapWeight: parameterDefaults?.shortterm.score.rs?.gap_weight
-        ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
-      similarityWeight: parameterDefaults?.shortterm.score.rs?.similarity_weight
-        ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
-      scoreMax: parameterDefaults?.shortterm.score.rs?.score_max
-        ?? DEFAULT_RS_SCORE_SETTINGS.scoreMax,
-    }),
-    [
-      parameterDefaults?.shortterm.score.rs?.gap_weight,
-      parameterDefaults?.shortterm.score.rs?.similarity_weight,
-      parameterDefaults?.shortterm.score.rs?.score_max,
     ],
   );
   const baselineAnomalySettings = useMemo<PublicAnomalySimulationSettings>(
@@ -821,12 +809,11 @@ export function ScannerPage() {
     parameterDefaults?.config_fingerprint,
   );
   const deployedParameterSettings = useMemo<PublicParameterSettings>(() => ({
-    rs: baselineRsSettings,
     mainWeights: baselineWeights,
     qualityWeights: baselineQualityWeights,
     anomaly: baselineAnomalySettings,
-    customActive: { score: false, rs: false, anomaly: false },
-  }), [baselineAnomalySettings, baselineQualityWeights, baselineRsSettings, baselineWeights]);
+    customActive: { score: false, anomaly: false },
+  }), [baselineAnomalySettings, baselineQualityWeights, baselineWeights]);
 
   useEffect(() => {
     const syncSharedParameterSettings = () => {
@@ -835,7 +822,6 @@ export function ScannerPage() {
         anomalyProfileFingerprint,
       );
       setUserScore((previous) => userScoreStateFromPublicSettings(sharedSettings, previous));
-      setRsSettings(sharedSettings.rs);
       setAnomalySettings(sharedSettings.anomaly);
     };
     syncSharedParameterSettings();
@@ -847,7 +833,10 @@ export function ScannerPage() {
     };
   }, [anomalyProfileFingerprint, deployedParameterSettings]);
 
-  const rsDisplayScoreByCode = useMemo(() => buildRsDisplayScoreMap(rows, rsSettings), [rows, rsSettings]);
+  const rsDisplayScoreByCode = useMemo(
+    () => new Map(rows.map((row) => [row.code, row.lead_lag_score ?? row.rs_score ?? 0])),
+    [rows],
+  );
   const anomalyPenaltyByCode = useMemo(
     () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
     [anomalySettings, rows],
@@ -1034,7 +1023,6 @@ export function ScannerPage() {
         metricRules,
         sortBy,
         sortDirection,
-        rsSettings,
         userScore: userScore.customActive
           ? {
               preset: userScore.preset,
@@ -1043,7 +1031,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [deferredQuery, groupKey, metricRules, patternName, rsSettings, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [deferredQuery, groupKey, metricRules, patternName, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1196,8 +1184,9 @@ export function ScannerPage() {
     total_score: "비교점수",
     user_score: "사용자 점수",
     rs_score: "선행·후행",
-    quality_score: "안정성",
-    pattern_score: "차트 유형",
+    quality_score: "거래 품질",
+    chart_type_score: "차트 유형",
+    trend_structure_score: "추세·위치",
     anomaly_penalty: "공매도 감점",
   };
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
@@ -1515,7 +1504,7 @@ export function ScannerPage() {
           mobileRankOffset={pageStart}
           onNameColumnResizeStart={handleNameColumnResizeStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
-          renderPatternHeader={renderSortHeader("pattern_score", "차트 유형")}
+          renderPatternHeader={renderSortHeader("chart_type_score", "차트 유형")}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
@@ -1543,9 +1532,10 @@ export function ScannerPage() {
                   <ScannerScoreDetail
                     title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                     rows={[
-                      { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
-                      { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
-                      { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
+                      { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
+                      { label: "차트 유형", value: weightedScoreDetail(row.chart_type_score, normalizedMainWeights.chart_type) },
+                      { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
+                      { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                     ]}
                     footer={baseRecommendationScore != null
@@ -1566,8 +1556,7 @@ export function ScannerPage() {
           }}
           renderPatternCell={(row) => {
             const patternMetrics = formatMetricParts([
-              { label: "유형점수", value: row.pattern_score },
-              { label: "20일선", value: row.gap20, digits: 2 },
+              { label: "유형점수", value: row.chart_type_score },
             ]);
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
@@ -1577,8 +1566,7 @@ export function ScannerPage() {
                   <ScannerScoreDetail
                     title={formatPatternLabel(primaryChartState(row))}
                     rows={[
-                      { label: "차트 유형 점수", value: `${formatNumber(row.pattern_score, 1)}점` },
-                      { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
+                      { label: "차트 유형 점수", value: `${formatNumber(row.chart_type_score, 1)}점` },
                       { label: "조건", value: chartConditions || "해당 없음" },
                     ]}
                   />
@@ -1623,8 +1611,9 @@ export function ScannerPage() {
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
-              { label: "차트", value: row.pattern_score },
-              { label: "안정성", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
+              { label: "차트", value: row.chart_type_score },
+              { label: "추세", value: row.trend_structure_score },
+              { label: "품질", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
             ])
           }
           renderMobileExplanation={(row) => {
@@ -1649,9 +1638,10 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={`비교점수 ${formatNumber(finalScore, 1)}`}
                   rows={[
-                    { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
-                    { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
-                    { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
+                    { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
+                    { label: "차트 유형", value: weightedScoreDetail(row.chart_type_score, normalizedMainWeights.chart_type) },
+                    { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
+                    { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                   ]}
                   footer={baseRecommendationScore != null
@@ -1661,13 +1651,13 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={formatPatternLabel(primaryChartState(row))}
                   rows={[
-                    { label: "차트 유형 점수", value: `${formatNumber(row.pattern_score, 1)}점` },
+                    { label: "차트 유형 점수", value: `${formatNumber(row.chart_type_score, 1)}점` },
                     { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
                     { label: "조건", value: chartConditions || "해당 없음" },
                   ]}
                 />
                 <ScannerScoreDetail
-                  title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}
+                  title={`거래 품질 ${formatNumber(qualityScore, 1)}`}
                   rows={qualityDetailRows(row, activeQualityWeights)}
                   footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                 />
@@ -1724,8 +1714,8 @@ export function ScannerPage() {
               },
             },
             {
-              header: renderSortHeader("quality_score", "가격·거래 안정성"),
-              dataLabel: "가격·거래 안정성",
+              header: renderSortHeader("quality_score", "거래 품질"),
+              dataLabel: "거래 품질",
               renderCell: (row) => {
                 const qualityScore = userScore.customActive
                   ? computeUserQualityScore(row, activeQualityWeights)
@@ -1736,10 +1726,10 @@ export function ScannerPage() {
                 ]);
                 return (
                   <ScannerHoverHint
-                    label="가격·거래 안정성 구성"
+                    label="거래 품질 구성"
                     detail={(
                       <ScannerScoreDetail
-                        title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}
+                        title={`거래 품질 ${formatNumber(qualityScore, 1)}`}
                         rows={qualityDetailRows(row, activeQualityWeights)}
                         footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                       />

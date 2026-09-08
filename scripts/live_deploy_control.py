@@ -204,6 +204,7 @@ def _validated_active_profile(
         "auto_validated_applied",
         "recent_window_best_applied",
         "fallback_applied",
+        "deployment_gpt_profile_applied",
     }:
         raise RuntimeError("active trading parameter profile status is invalid")
     if fallback_used is not (status == "fallback_applied"):
@@ -255,6 +256,8 @@ def _validated_active_profile(
         if status == "fallback_applied"
         else "automatic_recent_63_session_best"
         if status == "recent_window_best_applied"
+        else "deployment_gpt_profile"
+        if status == "deployment_gpt_profile_applied"
         else "auto_validated_walk_forward"
     )
     if not isinstance(lanes, dict) or any(
@@ -267,13 +270,11 @@ def _validated_active_profile(
 
 
 def _normalized_score_weights(value: Any, *, label: str) -> dict[str, float]:
+    from domains.strategy_parameters.deployment_profile import _validated_weights
     if not isinstance(value, dict):
         raise RuntimeError(f"{label} selected weights are missing")
     try:
-        normalized = {
-            key: round(float(value[key]), 6)
-            for key in ("rs", "pattern", "quality")
-        }
+        normalized = _validated_weights(value)
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise RuntimeError(f"{label} selected weights are invalid") from exc
     if abs(sum(normalized.values()) - 100.0) > 0.001:

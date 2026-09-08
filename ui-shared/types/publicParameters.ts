@@ -8,8 +8,9 @@ export type PublicParameterDefaults = {
     effective_profile_id: string;
     shortterm_profile_fingerprint?: string;
     evidence_fingerprint?: string | null;
-    weekly_search_date?: string;
+    deployment_reference_date?: string;
     status:
+      | "deployment_gpt_profile_applied"
       | "validated_runtime_profile_automatically_applied"
       | "checked_in_fallback_automatically_applied";
     fallback_profile_id: string;
@@ -23,18 +24,23 @@ export type PublicParameterDefaults = {
         score_max: number;
       };
       outer: {
-        rs: number;
-        pattern: number;
+        lead_lag: number;
+        chart_type: number;
+        trend_structure: number;
         quality: number;
       };
       quality: {
         component_weights: {
           atr: number;
-          gap20: number;
-          gap60: number;
           volume: number;
         };
       };
+      chart_type: {
+        type_scores: Record<string, number>;
+        score_min: number;
+        score_max: number;
+      };
+      trend_structure: Record<string, number>;
       anomaly_max_penalty: number;
     };
     trade: {

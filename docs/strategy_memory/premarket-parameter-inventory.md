@@ -1,8 +1,25 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-09-04 KST
+Last updated: 2026-09-09 KST
 
-status: `strict_recent_63_relative_winner_live_contract`
+status: `four_factor_deployment_profile_pending_release`
+
+## Approved candidate-score override
+
+The candidate outer weights are now `lead_lag / chart_type / trend_structure /
+quality`, initially45/10/30/15. Each GPT deployment proposal uses five-point steps,
+sums100, and stays within30–55 /5–25 /20–45 /10–25. The score model is
+`candidate-four-factor-v1`; legacy three-factor records remain read-only history.
+Quality uses ATR/volume only, trend uses MA slopes/distances/location, and chart
+type is category-only. Short/loan remains a separate deduction capped at0 live.
+
+Source deployments use the local GPT seal. Weekly37-grid selection is disabled,
+and08:20 checks source/model/data/profile identity rather than rerunning a search.
+Public default export reads this seal but cannot materialize or replace the private
+runtime profile. Browser settings are local-only. Account allocation and every
+non-score order/risk parameter below remain unchanged; historical research results
+do not authorize this new score schema. Details and failure/rollback behavior:
+`shortterm-autotrade-runtime-guide.md`, current approved four-factor section.
 
 ## Operating Meaning
 

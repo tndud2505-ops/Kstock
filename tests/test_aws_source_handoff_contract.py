@@ -103,12 +103,11 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn('"$MODE" != "full" && "$MODE" != "stage-only"', content)
         self.assertNotIn("quick public", content)
         self.assertIn(
-            "Source handoff supports only full or stage-only five-service deployment.",
+            "Source handoff supports only full or stage-only four-service deployment.",
             content,
         )
         self.assertIn(
-            "for service in public-api trading-api morning-pipeline "
-            "public-research-scheduler trading-scheduler",
+            "for service in public-api trading-api morning-pipeline trading-scheduler",
             content,
         )
 

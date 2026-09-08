@@ -46,17 +46,14 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
 
 def test_public_pages_read_the_central_contract_without_mount_writes() -> None:
     scanner = _read("public-web/src/pages/public/ScannerPage.tsx")
-    simulation = _read("public-web/src/pages/public/SimulationPage.tsx")
-    rs_workspace = _read("ui-shared/components/RsLeaderboardWorkspace.tsx")
 
-    for source in (scanner, simulation, rs_workspace):
-        assert "readPublicParameterSettings" in source
+    assert "readPublicParameterSettings" in scanner
     assert "writeSharedRsScoreSettings" not in scanner
-    for source in (scanner, simulation):
-        assert "writeAnomalySimulationSettings" not in source
+    assert "writeAnomalySimulationSettings" not in scanner
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner
     assert "window.localStorage.setItem" not in scanner
-    assert "readSharedRsScoreSettings" not in rs_workspace
+    assert not (ROOT / "public-web/src/pages/public/SimulationPage.tsx").exists()
+    assert not (ROOT / "ui-shared/components/RsLeaderboardWorkspace.tsx").exists()
 
 
 def test_anomaly_storage_reads_are_side_effect_free_and_explicit_overrides_survive_profiles() -> None:
@@ -122,7 +119,15 @@ def test_risk_range_scale_is_limited_to_reviewed_profiles() -> None:
     assert "[0.8, 1, 1.2]" in settings
 
 
-def test_central_settings_migrate_implicit_rs_values_and_propagate_explicit_changes() -> None:
+def test_central_settings_ignore_legacy_rs_and_propagate_four_factor_overrides() -> None:
+    settings = _read("ui-shared/utils/publicParameterSettings.ts")
+    component = _read("ui-shared/components/PublicParameterSettings.tsx")
+    assert "rsScoreSettings" not in settings
+    assert "PublicRsScoreSettings" not in settings
+    assert '"lead_lag"' in component
+    assert '"chart_type"' in component
+    assert '"trend_structure"' in component
+    assert '"quality"' in component
     settings_path = ROOT / "ui-shared" / "utils" / "publicParameterSettings.ts"
     typescript_path = ROOT / "public-web" / "node_modules" / "typescript"
     script = f"""
@@ -173,7 +178,7 @@ const {{
 }} = settingsModule;
 const defaults = {{
   ...base,
-  rs: {{ ...base.rs, gapWeight: 60, similarityWeight: 40, scoreMax: 80 }},
+  mainWeights: {{ lead_lag: 40, chart_type: 15, trend_structure: 25, quality: 20 }},
   anomaly: {{ ...base.anomaly, shortTodayWeight: 50, shortFiveDayWeight: 30, shortTwentyDayWeight: 20 }},
 }};
 values.set("kiwom.rsScoreSettings.v1", JSON.stringify({{
@@ -184,11 +189,11 @@ values.set("kiwom.rsScoreSettings.v1", JSON.stringify({{
 }}));
 const initial = read(defaults, "profile-new");
 if (writes !== 0) throw new Error(`mount read wrote ${{writes}} values`);
-if (initial.rs.gapWeight !== 60 || initial.rs.similarityWeight !== 40 || initial.rs.scoreMax !== 80) {{
+if (JSON.stringify(initial.mainWeights) !== JSON.stringify(defaults.mainWeights)) {{
   throw new Error("implicit legacy RS values replaced deployed defaults");
 }}
 const changed = commit({{
-  rs: {{ gapWeight: 70, similarityWeight: 30 }},
+  mainWeights: {{ lead_lag: 50, chart_type: 10, trend_structure: 25, quality: 15 }},
   anomaly: {{
     ...initial.anomaly,
     shortTodayWeight: 60,
@@ -201,8 +206,8 @@ const changed = commit({{
 }}, defaults, "profile-new");
 if (events !== 1) throw new Error(`expected one change event, received ${{events}}`);
 const explicit = read(defaults, "profile-later");
-if (explicit.rs.gapWeight !== 70 || explicit.rs.similarityWeight !== 30 || explicit.rs.scoreMax !== 80) {{
-  throw new Error("explicit RS override or deployed score_max was not preserved");
+if (JSON.stringify(explicit.mainWeights) !== JSON.stringify({{ lead_lag: 50, chart_type: 10, trend_structure: 25, quality: 15 }}) || !changed.customActive.score) {{
+  throw new Error("explicit four-factor override was not preserved");
 }}
 if (
   explicit.anomaly.shortTodayWeight !== 60
@@ -216,10 +221,10 @@ if (
 restore(initial, "profile-new");
 if (events !== 2) throw new Error(`expected restore event, received ${{events}}`);
 const restored = read(defaults, "profile-new");
-if (restored.rs.gapWeight !== 60 || restored.anomaly.shortTodayWeight !== 50) {{
+if (JSON.stringify(restored.mainWeights) !== JSON.stringify(defaults.mainWeights) || restored.anomaly.shortTodayWeight !== 50) {{
   throw new Error("cancel restore did not recover the opening settings");
 }}
-if (restored.customActive.rs || restored.customActive.anomaly) {{
+if (restored.customActive.score || restored.customActive.anomaly) {{
   throw new Error("cancel restore retained explicit override flags");
 }}
 """

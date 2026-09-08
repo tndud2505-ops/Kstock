@@ -114,8 +114,7 @@ def verify_profile_parity(
         else {}
     )
     consumer_fingerprint = str(
-        state.get("runtime_parameter_profile_fingerprint")
-        or premarket_effective.get("runtime_profile_fingerprint")
+        state.get("runtime_parameter_consumer_profile_fingerprint")
         or ""
     )
     consumer_weights = state.get("candidate_score_weights") or {}
@@ -139,18 +138,10 @@ def verify_profile_parity(
     }
     if not shortterm_profile_fingerprint or len(set(lane_fingerprints.values())) != 1:
         raise ValueError(f"shortterm profile fingerprint mismatch: {lane_fingerprints}")
-    normalized_expected = {
-        key: float(expected_weights.get(key) or 0.0)
-        for key in ("rs", "pattern", "quality")
-    }
-    normalized_consumer = {
-        key: float(consumer_weights.get(key) or 0.0)
-        for key in ("rs", "pattern", "quality")
-    }
-    normalized_public = {
-        key: float(public_weights.get(key) or 0.0)
-        for key in ("rs", "pattern", "quality")
-    }
+    from domains.strategy_parameters.deployment_profile import _validated_weights
+    normalized_expected = _validated_weights(expected_weights)
+    normalized_consumer = _validated_weights(consumer_weights)
+    normalized_public = _validated_weights(public_weights)
     if normalized_expected != normalized_consumer or normalized_expected != normalized_public:
         raise ValueError(
             "runtime/consumer/site outer weights mismatch: "

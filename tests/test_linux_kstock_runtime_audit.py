@@ -917,7 +917,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn("public_api_after=", shell)
         self.assertIn("aws_runtime_recreation.lock", shell)
         self.assertIn(
-            "--force-recreate --no-deps --wait morning-pipeline public-research-scheduler",
+            "--force-recreate --no-deps --wait morning-pipeline",
             shell,
         )
 

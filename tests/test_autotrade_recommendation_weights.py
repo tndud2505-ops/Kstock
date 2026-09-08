@@ -212,6 +212,30 @@ def _candidate(
     )
 
 
+def _deployed_profile(tmp_path: Path, monkeypatch) -> dict:
+    from scripts import generate_candidate_score_deployment_profile as generator
+    from domains.strategy_parameters.deployment_profile import (
+        build_deployment_runtime_profile, write_sealed_deployment_score_profile,
+    )
+    from scripts.market_data_lifecycle import latest_completed_session_date
+
+    now = web_shell_service._now_kst()
+    monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", "a" * 40)
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {
+        "schema_version": 1, "score_model_version": "candidate-four-factor-v1",
+        "weights": {"lead_lag": 45, "chart_type": 10, "trend_structure": 30, "quality": 15},
+        "rationale": ["Fixture selection"], "uses_account_state": False, "orders_authorized": False,
+        "generator_model": "gpt-test",
+    })
+    scan = json.dumps({"scanned_at": now.isoformat(), "as_of_date": latest_completed_session_date(now),
+                       "items": [{"code": "000001", "gap20": 2}]}).encode()
+    seal = generator.generate_deployment_profile(scan, source_commit="a" * 40, now=now)
+    seal_path = tmp_path / "deployment.json"
+    write_sealed_deployment_score_profile(seal, seal_path)
+    monkeypatch.setattr(web_shell_service, "_DEPLOYMENT_SCORE_PROFILE_PATH", seal_path)
+    return build_deployment_runtime_profile(seal, session_date=now.date(), generated_at=now)
+
+
 @pytest.mark.parametrize("legacy_kind", ["missing_version", "legacy_components"])
 def test_incompatible_candidate_scan_remains_readable_but_cannot_supply_buys(tmp_path, legacy_kind):
     service = _service()
@@ -273,10 +297,11 @@ def test_missing_current_profile_applies_full_checked_in_fallback(
 
 def test_persisted_current_profile_reapplies_consumers_after_restart(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     service = _service()
     profile_path = tmp_path / "active.json"
-    write_runtime_profile_atomic(_runtime_profile(), path=profile_path)
+    write_runtime_profile_atomic(_deployed_profile(tmp_path, monkeypatch), path=profile_path)
 
     with patch.object(
         web_shell_service,
@@ -304,9 +329,10 @@ def test_persisted_current_profile_reapplies_consumers_after_restart(
 
 def test_expected_profile_fingerprint_is_sealed_into_applied_consumer(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     service = _service()
-    profile = _runtime_profile()
+    profile = _deployed_profile(tmp_path, monkeypatch)
     profile_path = tmp_path / "active.json"
     write_runtime_profile_atomic(profile, path=profile_path)
 
@@ -334,6 +360,29 @@ def test_expected_profile_fingerprint_is_sealed_into_applied_consumer(
         profile_path,
     ):
         assert service._runtime_parameter_consumers_current(state) is True
+
+
+def test_missing_deployment_seal_zeroes_real_buy_consumers(tmp_path: Path, monkeypatch) -> None:
+    profile = _deployed_profile(tmp_path, monkeypatch)
+    service = _service({"mode": "real"})
+    service.order_store = SimpleNamespace(list_pending=lambda _limit: [])
+    service._available_cash_from_account = lambda _payload: 20_000_000
+    service._cached_account_payload = lambda: {
+        "financial_snapshot_ready": True, "updated_at": web_shell_service._now_iso(),
+    }
+    service._account_equity = lambda *_args, **_kwargs: 20_000_000
+    service._activate_runtime_parameter_profile(profile)
+    monkeypatch.setattr(web_shell_service, "_DEPLOYMENT_SCORE_PROFILE_PATH", tmp_path / "missing.json")
+    result = service._finalize_premarket_parameter_policy({"ok": True, "status": "ready"}, runtime_profile=profile)
+    state = service.state_store.load()
+    assert result["ok"] is False
+    assert "profile_fresh" in state["premarket_parameter_policy_readiness_blockers"]
+    assert state["premarket_parameter_policy"] is None
+    assert state["runtime_parameter_consumer_profile_fingerprint"] is None
+    allocation = service.execution_service.calls[-1]["active_allocation_parameters"]
+    assert allocation["orders_ready"] is False
+    assert allocation["daily_new_buy_hard_krw"] == 0
+    assert service.execution_service.calls[-1]["shortterm_profile"]["maximum_new_buys_per_cycle"] == 0
 
 
 def test_runtime_consumer_match_does_not_override_expected_active_mismatch() -> None:
@@ -651,8 +700,9 @@ def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
     profile = _runtime_profile(
         shortterm_updates={
             "outer_weights": {
-                "rs": 30.0,
-                "pattern": 50.0,
+                "lead_lag": 30.0,
+                "chart_type": 15.0,
+                "trend_structure": 35.0,
                 "quality": 20.0,
             },
             "minimum_total_score": 55.0,
@@ -1122,8 +1172,9 @@ def test_outer_and_quality_profile_mutation_changes_candidate_ranking() -> None:
     pattern_heavy = _runtime_profile(
         shortterm_updates={
             "outer_weights": {
-                "rs": 30.0,
-                "pattern": 50.0,
+                "lead_lag": 30.0,
+                "chart_type": 15.0,
+                "trend_structure": 35.0,
                 "quality": 20.0,
             },
             "quality_parameters": {
@@ -1138,10 +1189,17 @@ def test_outer_and_quality_profile_mutation_changes_candidate_ranking() -> None:
     service._snapshot_source_kind = lambda _path: "default"
 
     def _rows(**_kwargs):
-        return [
-            _candidate(code="RS", rs_score=90.0, pattern_score=20.0),
-            _candidate(code="PATTERN", rs_score=20.0, pattern_score=90.0),
-        ]
+        lead = _candidate(code="RS", rs_score=100.0, pattern_score=20.0)
+        trend = _candidate(code="PATTERN", rs_score=10.0, pattern_score=90.0)
+        lead.pattern_name = "NONE"
+        lead.slope20, lead.slope60, lead.gap20, lead.gap60 = 0.0, 0.0, -20.0, -20.0
+        lead.ma20_slope, lead.ma60_slope = 0.0, 0.0
+        lead.pullback20, lead.rebound20 = 0.0, 0.0
+        trend.pattern_name = "TIGHT_BASE"
+        trend.slope20, trend.slope60, trend.gap20, trend.gap60 = 0.20, 0.12, 1.5, 2.0
+        trend.ma20_slope, trend.ma60_slope = 0.20, 0.12
+        trend.pullback20, trend.rebound20 = 8.0, 15.0
+        return [lead, trend]
 
     with (
         patch.object(

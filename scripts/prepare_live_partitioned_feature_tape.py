@@ -48,9 +48,9 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     resolve_shadow_symbol_metadata,
     current_daily_tape_inputs,
 )
-from scripts.package_public_feature_tape_set import (
+from scripts.materialize_internal_feature_tape import (
     DEFAULT_DESCRIPTOR,
-    package_public_feature_tape_set,
+    prepare_internal_feature_tape,
 )
 
 
@@ -1012,7 +1012,7 @@ def prepare_live_partitioned_feature_tape(
                 raise ValueError("existing bootstrap inputs changed; use incremental refresh")
             built = False
         tape_root = requested_tape_root
-    descriptor = package_public_feature_tape_set(
+    descriptor = prepare_internal_feature_tape(
         source_root=tape_root,
         public_data_root=public_data_root,
         active_universe_path=active_universe_path,
@@ -1052,7 +1052,7 @@ def prepare_live_partitioned_feature_tape(
         "build_policy": safe_policy,
         "daily_full_rebuild_allowed": False,
         "tape_as_of_session": expected_session,
-        "public_simulation_only": True,
+        "public_simulation_only": False,
         "orders_authorized": False,
         "tape_root": str(tape_root),
         "descriptor_path": str(descriptor_path),

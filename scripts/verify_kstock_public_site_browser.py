@@ -1,4 +1,4 @@
-"""Verify real KSTOCK public-site search, RS controls, and replay Worker behavior."""
+"""Verify search, four-factor settings, sortable tables and simulation removal."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.\d+)?")
-R2_PUBLIC_ORIGIN = "https://data.kstockclock.com"
 
 
 def _load_object(path: Path) -> dict[str, Any]:
@@ -25,101 +24,8 @@ def _load_object(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _classify_replay_requests(
-    *,
-    replay: dict[str, Any],
-    requests: list[str],
-    require_r2_primary: bool,
-) -> dict[str, Any]:
-    pages_requests = [url for url in requests if "/data/simulation/shortterm-replay-" in url]
-    r2_requests = [
-        url
-        for url in requests
-        if url.startswith(f"{R2_PUBLIC_ORIGIN}/releases/")
-        and "/simulation/shortterm-replay-" in url
-    ]
-    r2 = replay.get("r2")
-    expected_r2_urls: list[str] = []
-    if isinstance(r2, dict):
-        shards = r2.get("shards")
-        if isinstance(shards, list):
-            for shard in shards:
-                object_key = str(shard.get("object_key") or "") if isinstance(shard, dict) else ""
-                if object_key:
-                    expected_r2_urls.append(f"{R2_PUBLIC_ORIGIN}/{object_key}")
-
-    if expected_r2_urls and r2_requests == expected_r2_urls and not pages_requests:
-        return {
-            "delivery": "r2-sharded-v1",
-            "r2_request_count": len(r2_requests),
-            "r2_requests": r2_requests,
-            "pages_replay_request": None,
-        }
-
-    pages_fallback_ok = (
-        len(pages_requests) == 1
-        and r2_requests == expected_r2_urls[: len(r2_requests)]
-    )
-    if pages_fallback_ok and not require_r2_primary:
-        return {
-            "delivery": "pages-single-v1-fallback" if expected_r2_urls else "pages-single-v1",
-            "r2_request_count": len(r2_requests),
-            "r2_requests": r2_requests,
-            "pages_replay_request": pages_requests[0],
-        }
-
-    if require_r2_primary:
-        raise RuntimeError(
-            "R2 primary delivery was required but the browser did not fetch every sealed shard "
-            f"without Pages fallback: expected={expected_r2_urls} r2={r2_requests} pages={pages_requests}"
-        )
-    raise RuntimeError(
-        "static replay network contract failed: "
-        f"expected_r2={expected_r2_urls} r2={r2_requests} pages={pages_requests}"
-    )
 
 
-def _classify_feature_tape_set_requests(
-    *,
-    feature_set: dict[str, Any],
-    requests: list[str],
-    require_r2_primary: bool,
-) -> dict[str, Any]:
-    if require_r2_primary:
-        raise RuntimeError("R2 primary is not yet available for the partitioned feature-tape set")
-    objects = feature_set.get("objects")
-    if not isinstance(objects, list) or not objects:
-        raise RuntimeError("feature-tape set object inventory is missing")
-    allowed = {
-        "/" + str(row.get("path") or "")
-        for row in objects
-        if isinstance(row, dict)
-    }
-    observed = [
-        url
-        for url in requests
-        if "/data/simulation/feature-tape-sets/" in url
-    ]
-    observed_paths = [urlsplit(url).path for url in observed]
-    if any(path not in allowed for path in observed_paths):
-        raise RuntimeError("feature-tape set fetched an object outside its sealed inventory")
-    required_manifests = {
-        path for path in allowed if path.endswith("/manifest.json")
-    }
-    if not required_manifests.issubset(set(observed_paths)):
-        raise RuntimeError("feature-tape set did not fetch every sealed manifest")
-    block_requests = [path for path in observed_paths if path.endswith(".bin.gz")]
-    if len(set(block_requests)) < int(feature_set.get("partition_count") or 0):
-        raise RuntimeError("feature-tape set did not fetch one block per partition")
-    if any("/shortterm-replay-" in url for url in requests):
-        raise RuntimeError("partitioned simulation unexpectedly fetched the legacy replay")
-    return {
-        "delivery": "pages-feature-tape-set-v1",
-        "object_request_count": len(observed_paths),
-        "unique_object_request_count": len(set(observed_paths)),
-        "block_request_count": len(block_requests),
-        "pages_replay_request": None,
-    }
 
 
 def _finite(value: Any) -> float | None:
@@ -186,13 +92,6 @@ def _chart_signed_pct(close_value: Any, base_value: Any) -> str:
     return f"{prefix}{value:,.2f}%"
 
 
-def _score_component(row: dict[str, Any], key: str) -> float:
-    value = _finite(row.get(key))
-    if value is None:
-        raise RuntimeError(f"RS component is missing: {key}")
-    if key == "similarity" and abs(value) <= 1:
-        value *= 100
-    return round(min(100.0, max(0.0, value)) + 1e-9, 1)
 
 
 def _wait_for(
@@ -205,7 +104,7 @@ def _wait_for(
     last_value: Any = None
     while time.monotonic() < deadline:
         last_value = predicate()
-        if last_value is not None:
+        if last_value is not None and last_value is not False:
             return last_value
         time.sleep(0.1)
     raise RuntimeError(f"timed out waiting for {detail}; last={last_value!r}")
@@ -224,97 +123,10 @@ def _set_range(locator: Any, value: float) -> None:
     locator.fill(serialized)
 
 
-WORKER_TRACE_SCRIPT = r"""
-(() => {
-  const NativeWorker = window.Worker;
-  window.__kstockHarnessWorkerTrace = [];
-  window.Worker = function (...args) {
-    const worker = new NativeWorker(...args);
-    const nativePostMessage = worker.postMessage.bind(worker);
-    worker.postMessage = (message, ...rest) => {
-      if (message?.type === "initialize" || message?.type === "initialize-preview") {
-        const metadata = message.source?.metadata;
-        const previewCount = metadata?.symbol_meta?.length ?? null;
-        window.__kstockHarnessWorkerTrace.push({
-          direction: "to",
-          id: message.id,
-          type: message.type,
-          at: performance.now(),
-          baseId: message.source?.base_id ?? metadata?.base_id,
-          replayCount: message.source?.replay_count ?? previewCount,
-          symbolCount: message.source?.universe_count ?? previewCount,
-          universeCount: message.source?.universe_count ?? previewCount,
-          encoding: message.source?.encoding ?? null,
-          artifactEncoding: message.source?.artifact_encoding ?? null,
-          transportDecoded: message.source?.transport_decoded ?? null,
-          compressedBytes: message.source?.compressed_bytes ?? null,
-          uncompressedBytes: message.source?.uncompressed_bytes ?? null,
-        });
-      } else if (message?.type === "summarize" || message?.type === "summarize-preview") {
-        window.__kstockHarnessWorkerTrace.push({
-          direction: "to",
-          id: message.id,
-          type: message.type,
-          query: message.query,
-        });
-      }
-      return nativePostMessage(message, ...rest);
-    };
-    worker.addEventListener("message", (event) => {
-      const message = event.data;
-      if (message?.ok === false && message?.type !== "superseded") {
-        window.__kstockHarnessWorkerTrace.push({
-          direction: "from", id: message.id, type: "error", ok: false,
-          message: String(message.message || "Simulation Worker failed"),
-        });
-        return;
-      }
-      if (message?.type === "initialized" || message?.type === "initialized-preview") {
-        window.__kstockHarnessWorkerTrace.push({
-          direction: "from",
-          id: message.id,
-          type: message.type,
-          ok: message.ok,
-          at: performance.now(),
-          replayCount: message.replayCount ?? message.symbolCount ?? null,
-          symbolCount: message.symbolCount ?? null,
-          universeCount: message.universeCount ?? message.symbolCount ?? null,
-        });
-      } else if (message?.type === "summary" || message?.type === "summary-preview") {
-        window.__kstockHarnessWorkerTrace.push({
-          direction: "from",
-          id: message.id,
-          type: message.type,
-          ok: message.ok,
-          topN: message.summary?.filters?.top_n,
-          minimumScore: message.summary?.filters?.min_total_score,
-          simulatedSymbols: message.summary?.coverage?.simulated_symbols,
-          tradeCount: message.summary?.models?.recommendation_lifecycle?.trade_count,
-        });
-      }
-    });
-    return worker;
-  };
-  window.Worker.prototype = NativeWorker.prototype;
-})();
-"""
 
 
-def _trace(page: Any) -> list[dict[str, Any]]:
-    rows = page.evaluate("() => window.__kstockHarnessWorkerTrace || []")
-    errors = [row for row in rows if row.get("type") == "error"]
-    if errors:
-        raise RuntimeError(f"simulation Worker failed: {str(errors[-1].get('message') or 'unknown')[:1000]}")
-    return rows
 
 
-def _latest_trace(page: Any, *, direction: str, message_type: str) -> dict[str, Any] | None:
-    matches = [
-        row
-        for row in _trace(page)
-        if row.get("direction") == direction and row.get("type") == message_type
-    ]
-    return matches[-1] if matches else None
 
 
 def _launch_browser(playwright: Any) -> Any:
@@ -349,26 +161,54 @@ def _verify_central_anomaly_route_propagation(
     base_url: str,
     checks: dict[str, Any],
 ) -> None:
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(urljoin(base_url.rstrip("/") + "/", "anomaly"), wait_until="domcontentloaded")
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("anomaly page still renders a page-level settings slot")
 
-    volume_cell = page.locator(".anomaly-hub-table tbody .anomaly-period-cell").first
-    value_cell = page.locator(".anomaly-hub-table tbody .anomaly-value-cell").first
-    volume_cell.wait_for(state="visible")
-    value_cell.wait_for(state="visible")
-    volume_text = volume_cell.inner_text()
-    value_text = value_cell.inner_text()
-    for label in ("당일 비중", "5일 평균 비중", "20일 평균 비중", "당일 체결 수량"):
-        if label not in volume_text:
-            raise RuntimeError(f"anomaly volume cell mixes or omits period semantics: {label}")
-    for label in ("거래대금 비중", "당일 거래대금", "40일 평균 대비"):
-        if label not in value_text:
-            raise RuntimeError(f"anomaly trade-value cell omits an explicit metric label: {label}")
+    table = page.locator(".anomaly-hub-table")
+    table.wait_for(state="visible")
+    labels = {"name": "종목", "riskScore": "위험점수·감점", "shortRatio": "당일 거래량 비중",
+              "shortRatio5d": "5일 평균 비중", "shortRatio20d": "20일 평균 비중",
+              "shortValue": "당일 거래대금", "shortValueRatio": "거래대금 비중",
+              "shortValueMultiple": "40일 평균 대비", "loanChange": "대차잔고 5일 변화"}
+    checked_sorts = []
+    for key, label in labels.items():
+        button = table.get_by_role("button", name=f"{label} 정렬", exact=True)
+        for _ in range(2):
+            button.click()
+            page.wait_for_function("key => (new URLSearchParams(location.search).get('anomaly_sort') || 'riskScore') === key", arg=key)
+            direction = page.evaluate("new URLSearchParams(location.search).get('anomaly_dir') || 'desc'")
+            checked_sorts.append(f"{key}:{direction}")
+    query = page.url.split("?", 1)[-1]
+    page.reload(wait_until="domcontentloaded")
+    table.wait_for(state="visible")
+    if page.url.split("?", 1)[-1] != query:
+        raise RuntimeError("anomaly sort did not survive reload")
+    shell = page.locator(".anomaly-hub-table-shell")
+    shell.evaluate("element => { element.scrollLeft = element.scrollWidth; }")
+    fixed_cells = table.locator("tbody tr").first.locator(".is-sticky-stock, .is-sticky-score")
+    if any(fixed_cells.nth(i).evaluate("element => getComputedStyle(element).position") != "sticky"
+           for i in range(fixed_cells.count())):
+        raise RuntimeError("anomaly stock/score columns are not pinned")
+    shell.evaluate("element => { element.scrollLeft = 0; }")
+    page.set_viewport_size({"width": 390, "height": 844})
+    mobile_select = page.get_by_role("combobox", name="공매도 정렬 기준")
+    for key in labels:
+        mobile_select.select_option(key)
+        page.wait_for_function("key => (new URLSearchParams(location.search).get('anomaly_sort') || 'riskScore') === key", arg=key)
+    if page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"):
+        raise RuntimeError("anomaly table creates mobile page-level overflow")
+    page.set_viewport_size({"width": 1440, "height": 1000})
     checks["anomaly_metric_labels"] = {
-        "volume": volume_text,
-        "trade_value": value_text,
+        "separate_columns": list(labels.values()),
+        "desktop_sorts": checked_sorts,
+        "mobile_sort_options": list(labels),
+        "url_reload_preserved": True,
     }
+    # A zero-risk row correctly remains zero when the cap changes. Use the
+    # positive-risk end of the same verified table for this consumer check.
+    table.get_by_role("button", name="위험점수·감점 정렬", exact=True).click()
 
     page.evaluate(
         """() => {
@@ -389,8 +229,8 @@ def _verify_central_anomaly_route_propagation(
         )
     anomaly_group_text = anomaly_group.inner_text()
     if (
-        "공개 비교·연구 화면에만 적용" not in anomaly_group_text
-        or "실매매·주문에는 적용하지 않습니다." not in anomaly_group_text
+        "이 브라우저의 공개 비교 화면에만 적용" not in panel.inner_text()
+        or "실매매 프로필은 바꾸지 않습니다." not in panel.inner_text()
     ):
         raise RuntimeError(
             "central short-sale settings do not explain the research-only boundary"
@@ -398,7 +238,10 @@ def _verify_central_anomaly_route_propagation(
     observed_penalties = page.locator(
         ".anomaly-hub-table tbody td.is-emphasis:not(.is-unavailable)"
     )
-    penalty_before = observed_penalties.first.inner_text() if observed_penalties.count() else ""
+    positive_penalty_cell = next((observed_penalties.nth(index)
+        for index in range(observed_penalties.count())
+        if _number_from_text(observed_penalties.nth(index).locator("strong").inner_text()) > 0), None)
+    penalty_before = positive_penalty_cell.inner_text() if positive_penalty_cell is not None else ""
     current_value = float(max_penalty.input_value())
     changed_value = 0.0 if current_value > 0.01 else 10.0
     _set_range(max_penalty, changed_value)
@@ -417,7 +260,7 @@ def _verify_central_anomaly_route_propagation(
         penalty_after = _wait_for(
             lambda: (
                 text
-                if (text := observed_penalties.first.inner_text()) != penalty_before
+                if (text := positive_penalty_cell.inner_text()) != penalty_before
                 else None
             ),
             detail="anomaly screen recalculated penalty output",
@@ -425,7 +268,7 @@ def _verify_central_anomaly_route_propagation(
     panel.get_by_role("button", name="닫기", exact=True).click()
 
     preserved_routes: dict[str, float] = {}
-    for route in ("rs", "", "anomaly", "simulation"):
+    for route in ("rs", "", "anomaly"):
         page.goto(urljoin(base_url.rstrip("/") + "/", route), wait_until="domcontentloaded")
         panel, route_control = _open_central_anomaly_settings(page)
         route_value = float(route_control.input_value())
@@ -636,26 +479,62 @@ def _verify_ui_fast_surfaces(
     rs_table = page.locator(".rs-table").first
     rs_table.wait_for(state="visible")
     rs_text = rs_table.locator("thead").inner_text()
-    for label in (
-        "선행 관계",
-        "현재 단계",
-        "관계점수",
-    ):
+    labels = {"name": "종목", "industry": "업종", "leader": "선행주",
+              "lag": "시차", "status": "현재 단계", "score": "관계점수"}
+    for label in labels.values():
         if label not in rs_text:
             raise RuntimeError(f"RS table is missing explicit leader-relative label: {label}")
-    relation_button = page.get_by_role("button", name="관계 보기").first
-    relation_button.click()
-    relation_detail = page.locator(".daily-lead-lag-detail").first
-    relation_detail.wait_for(state="visible")
-    detail_text = relation_detail.inner_text()
-    for label in ("현재 단계", "관찰 시차", "관계점수", "과거 일봉의 시차 관계"):
-        if label not in detail_text:
-            raise RuntimeError(f"RS relationship detail is missing: {label}")
+    checked_sorts = []
+    for key, label in labels.items():
+        header = rs_table.get_by_role("button", name=f"{label} 정렬", exact=True)
+        for _ in range(2):
+            header.click()
+            page.wait_for_function("key => new URLSearchParams(location.search).get('sort') === key", arg=key)
+            direction = page.evaluate("new URLSearchParams(location.search).get('dir')")
+            # Validate the rendered values, not just the query-string change.
+            ordered = rs_table.evaluate("""(table, spec) => {
+              const {index, key, direction} = spec;
+              const values = [...table.tBodies[0].rows].map(row => {
+                const cell = row.cells[index];
+                const text = (key === 'name' ? cell.querySelector('a')?.textContent : cell.textContent)?.trim() || '';
+                if (key === 'score') return text === '—' ? null : Number(text);
+                if (key === 'lag') return text === '기준주' ? -1 : text === '—' ? null : Number(text.replace(/[^0-9]/g, ''));
+                return text;
+              });
+              return values.every((value, i) => {
+                if (!i) return true;
+                const prior = values[i-1];
+                if (value === null) return true;
+                if (prior === null) return false;
+                const delta = typeof value === 'number' ? prior-value : prior.localeCompare(value, 'ko');
+                return direction === 'asc' ? delta <= 0 : delta >= 0;
+              });
+            }""", {"index": list(labels).index(key), "key": key, "direction": direction})
+            if not ordered:
+                raise RuntimeError(f"relationship table rendered order mismatch: {key}/{direction}")
+            checked_sorts.append(f"{key}:{direction}")
+    expected_query = page.url.split("?", 1)[-1]
+    page.reload(wait_until="domcontentloaded")
+    rs_table.wait_for(state="visible")
+    if page.url.split("?", 1)[-1] != expected_query:
+        raise RuntimeError("relationship table sort did not survive reload")
+    page.set_viewport_size({"width": 390, "height": 844})
+    mobile = page.locator('[data-screen="lead-lag-mobile"]')
+    mobile.wait_for(state="visible")
+    sort_control = page.get_by_role("combobox", name="선행·후행 정렬 기준")
+    for key in labels:
+        sort_control.select_option(key)
+        page.wait_for_function("key => new URLSearchParams(location.search).get('sort') === key", arg=key)
+    page.get_by_role("button", name="내림차순", exact=True).click()
+    if page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"):
+        raise RuntimeError("relationship table creates mobile page-level overflow")
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("RS page still renders a page-level settings slot")
     checks["rs_leader_copy"] = {
         "headers": rs_text.splitlines(),
-        "detail": detail_text.splitlines(),
+        "desktop_sorts": checked_sorts,
+        "mobile_sort_options": list(labels),
+        "url_reload_preserved": True,
         "model": "industry-lead-lag-daily-role-max-v1",
     }
 
@@ -667,7 +546,6 @@ def verify_site(
     timeout_ms: int,
     screenshot_path: Path,
     profile: str = "ui-fast",
-    require_r2_primary: bool = False,
 ) -> dict[str, Any]:
     try:
         from playwright.sync_api import sync_playwright
@@ -688,30 +566,19 @@ def verify_site(
         warnings.append(
             f"manifest/scan count differs but accepted rows remain usable: manifest={declared_universe_count} scan={universe_count}"
         )
-    replay = manifest.get("simulation_replay")
-    feature_set = manifest.get("simulation_feature_tape_set")
-    partitioned = isinstance(feature_set, dict)
-    simulation_ready = profile == "full"
-    if profile == "full":
-        if partitioned:
-            if feature_set.get("orders_authorized") is not False:
-                raise RuntimeError("public simulation artifact must never authorize orders")
-            if replay is not None or int(feature_set.get("universe_count") or 0) != universe_count:
-                simulation_ready = False
-                warnings.append("simulation feature-tape coverage differs; skipping optional full simulation smoke")
-        elif not isinstance(replay, dict) or int(replay.get("universe_count") or 0) != universe_count:
-            simulation_ready = False
-            warnings.append("simulation replay coverage differs; skipping optional full simulation smoke")
-    summarize_type = "summarize-preview" if partitioned else "summarize"
-    summary_type = "summary-preview" if partitioned else "summary"
-    initialize_type = "initialize-preview" if partitioned else "initialize"
-    initialized_type = "initialized-preview" if partitioned else "initialized"
+    if any(
+        key in manifest
+        for key in ("simulation_replay", "simulation_feature_tape_set", "candidate_weight_policy")
+    ):
+        raise RuntimeError("public manifest still exposes removed simulation artifacts")
 
     search_row = _choose_search_row(rows)
     rs_row = _choose_rs_row(rows)
     requests: list[str] = []
     failed_requests: list[str] = []
     console_errors: list[str] = []
+    optional_disclosure_warnings: list[dict[str, str]] = []
+    runtime_writes: list[str] = []
     checks: dict[str, Any] = {"warnings": warnings}
 
     with sync_playwright() as playwright:
@@ -719,15 +586,26 @@ def verify_site(
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
-        page.add_init_script(WORKER_TRACE_SCRIPT)
         page.on("request", lambda request: requests.append(request.url))
+        page.on("request", lambda request: runtime_writes.append(request.url)
+                if "/api/" in request.url and request.method not in {"GET", "HEAD", "OPTIONS"}
+                else None)
         page.on("requestfailed", lambda request: failed_requests.append(request.url))
-        page.on(
-            "console",
-            lambda message: console_errors.append(message.text)
-            if message.type == "error"
-            else None,
-        )
+        def observe_console(message: Any) -> None:
+            if message.type != "error":
+                return
+            url = str(message.location.get("url", ""))
+            if "404" in message.text and url.rstrip("/") == base_url.rstrip("/") + "/simulation":
+                return
+            path = urlsplit(url).path
+            optional_static = re.fullmatch(r"/data/disclosures/[0-9]{6}\.json", path) and "404" in message.text
+            optional_api = re.fullmatch(r"/api/stocks/[0-9]{6}/disclosures", path) and any(
+                f"status of {code}" in message.text for code in (404, 500))
+            if optional_static or optional_api:
+                optional_disclosure_warnings.append({"url": url, "message": message.text})
+                return
+            console_errors.append(message.text)
+        page.on("console", observe_console)
         try:
             page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
             search = page.locator('input[aria-label="종목명 또는 코드 검색"]')
@@ -777,207 +655,68 @@ def verify_site(
             }
             page.get_by_role("button", name="기본값으로 초기화").click()
 
-            if profile == "ui-fast" or not simulation_ready:
-                _verify_ui_fast_surfaces(
-                    page=page,
-                    base_url=base_url,
-                    data_root=data_root,
-                    rows=rows,
-                    checks=checks,
-                )
+            _verify_ui_fast_surfaces(
+                page=page,
+                base_url=base_url,
+                data_root=data_root,
+                rows=rows,
+                checks=checks,
+            )
             _verify_central_anomaly_route_propagation(
                 page=page,
                 base_url=base_url,
                 checks=checks,
             )
-            if profile == "ui-fast" or not simulation_ready:
-                severe_console_errors = [
-                    message
-                    for message in console_errors
-                    if "favicon" not in message.lower()
-                    and "react devtools" not in message.lower()
-                    and not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
-                ]
-                if severe_console_errors:
-                    raise RuntimeError(f"browser console errors: {severe_console_errors}")
-                checks["expected_static_fallback_failures"] = [
-                    url for url in failed_requests if "/api/scan/snapshot" in url
-                ]
-                return {
-                    "ok": True,
-                    "profile": profile,
-                    "base_url": base_url.rstrip("/"),
-                    "universe_count": universe_count,
-                    "checks": checks,
-                }
-
-            requests.clear()
-            page.goto(urljoin(base_url.rstrip("/") + "/", "simulation"), wait_until="domcontentloaded")
-            title_meta = page.locator(".simulation-v2-title-meta.workspace-context-stamp")
-            page.get_by_role("heading", name="시뮬레이션", exact=True).wait_for(
-                state="visible"
-            )
-            initial_request = _wait_for(
-                lambda: _latest_trace(page, direction="to", message_type=summarize_type),
-                detail="initial simulation Worker request",
-                timeout_seconds=30,
-            )
-            initial_response = _wait_for(
-                lambda: next(
-                    (
-                        row
-                        for row in reversed(_trace(page))
-                        if row.get("direction") == "from"
-                        and row.get("type") == summary_type
-                        and row.get("id") == initial_request.get("id")
-                    ),
-                    None,
-                ),
-                detail="initial simulation Worker response",
-                timeout_seconds=120,
-            )
-            initialize = _latest_trace(page, direction="to", message_type=initialize_type)
-            if not initialize:
-                raise RuntimeError("simulation Worker was not initialized")
-            for field in ("replayCount", "symbolCount", "universeCount"):
-                if int(initialize.get(field) or 0) != universe_count:
-                    raise RuntimeError(f"Worker {field} does not cover full universe")
-            initialized = _wait_for(
-                lambda: next(
-                    (
-                        row
-                        for row in reversed(_trace(page))
-                        if row.get("direction") == "from"
-                        and row.get("type") == initialized_type
-                        and row.get("id") == initialize.get("id")
-                    ),
-                    None,
-                ),
-                detail="simulation Worker replay initialization",
-                timeout_seconds=30,
-            )
-            for field in ("replayCount", "symbolCount", "universeCount"):
-                if int(initialized.get(field) or 0) != universe_count:
-                    raise RuntimeError(f"initialized Worker {field} does not cover full universe")
-            initialization_ms = float(initialized.get("at") or 0) - float(initialize.get("at") or 0)
-            if initialization_ms <= 0 or initialization_ms > 30_000:
-                raise RuntimeError(f"simulation Worker initialization time is invalid: {initialization_ms}")
-            checks["simulation_replay_initialization"] = {
-                "encoding": initialize.get("encoding"),
-                "artifact_encoding": initialize.get("artifactEncoding"),
-                "transport_decoded": initialize.get("transportDecoded"),
-                "compressed_bytes": initialize.get("compressedBytes"),
-                "uncompressed_bytes": initialize.get("uncompressedBytes"),
-                "duration_ms": round(initialization_ms, 2),
-            }
-            if int(initial_response.get("simulatedSymbols") or 0) != universe_count:
-                raise RuntimeError("initial Worker response does not cover full universe")
-            if f"시뮬레이션 대상 {universe_count:,}종목" not in title_meta.inner_text():
-                raise RuntimeError("simulation screen does not disclose the full-universe count")
-
-            if page.locator(".simulation-v2-inline-fields label", has_text="TOP N").count():
-                raise RuntimeError("simulation screen exposes a variable TOP N control")
-            initial_summary_request_count = len(
-                [row for row in _trace(page) if row.get("direction") == "to" and row.get("type") == summarize_type]
-            )
-            selected_code = str(search_row["code"])
-            page.locator(".simulation-v2-symbol-filter summary").click()
-            symbol_search = page.get_by_placeholder("종목명 또는 코드 검색", exact=True)
-            symbol_search.fill(selected_code)
-            symbol_option = page.locator(
-                ".simulation-v2-symbol-options label", has_text=selected_code
-            ).first
-            symbol_option.wait_for(state="visible")
-            symbol_option.locator('input[type="checkbox"]').check()
-            page.get_by_role("button", name="실행", exact=True).click()
-            changed_request = _wait_for(
-                lambda: (
-                    latest
-                    if len(
-                        [
-                            row
-                            for row in _trace(page)
-                            if row.get("direction") == "to" and row.get("type") == summarize_type
-                        ]
-                    ) > initial_summary_request_count
-                    and (latest := _latest_trace(page, direction="to", message_type=summarize_type))
-                    and int((latest.get("query") or {}).get("top_n") or 0) == 5
-                    and (latest.get("query") or {}).get("symbol_codes") == [selected_code]
-                    else None
-                ),
-                detail="selected-symbol Worker request",
-                timeout_seconds=30,
-            )
-            checks["simulation_worker_recompute"] = {
-                "base_id": initialize.get("baseId"),
-                "universe_count": universe_count,
-                "initial_request_id": initial_request.get("id"),
-                "changed_request_id": changed_request.get("id"),
-                "initial_trade_count": initial_response.get("tradeCount"),
-                "fixed_top_n": (changed_request.get("query") or {}).get("top_n"),
-                "selected_symbol": selected_code,
-            }
-
-            page.get_by_role("button", name="기준 설정").click()
-            anomaly_group = page.locator(
-                "details.public-parameter-group", has_text="공매도·대차 점수"
-            )
-            anomaly_group.locator("summary").click()
-            anomaly_group.locator('input[aria-label*="최대 감점"]').wait_for(state="visible")
-            anomaly_text = anomaly_group.inner_text()
-            editable_slider_count = anomaly_group.locator('input[type="range"]').count()
-            if editable_slider_count < 7:
-                raise RuntimeError(f"central short-sale settings are incomplete: {editable_slider_count}")
-            if "공개 비교·연구 화면에만 적용" not in anomaly_text or "실매매·주문에는 적용하지 않습니다." not in anomaly_text:
-                raise RuntimeError(f"short-sale settings did not explain the research-only boundary: {anomaly_text}")
-            checks["central_anomaly_settings"] = {
-                "research_boundary": anomaly_text,
-                "editable_slider_count": editable_slider_count,
-            }
-
-            simulation_api_requests = [url for url in requests if "/api/simulation/" in url]
-            if simulation_api_requests:
-                raise RuntimeError(f"public simulation unexpectedly called live API: {simulation_api_requests}")
-            checks["static_replay_network_contract"] = (
-                _classify_feature_tape_set_requests(
-                    feature_set=feature_set,
-                    requests=requests,
-                    require_r2_primary=require_r2_primary,
+            removed_url = urljoin(base_url.rstrip("/") + "/", "simulation")
+            response = context.request.get(removed_url)
+            if response is None or response.status != 404:
+                raise RuntimeError(
+                    "removed /simulation route must return HTTP 404: "
+                    f"status={None if response is None else response.status}"
                 )
-                if partitioned
-                else _classify_replay_requests(
-                    replay=replay,
-                    requests=requests,
-                    require_r2_primary=require_r2_primary,
+            try:
+                page.goto(removed_url, wait_until="domcontentloaded")
+            except Exception as exc:
+                # Chromium may reject navigation to Vite's empty-body404 even
+                # though the HTTP response is correctly404. Do not accept any
+                # other navigation failure, or a200/redirect as removal.
+                if "net::ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(exc):
+                    raise
+            if page.get_by_role("heading", name="시뮬레이션", exact=True).count():
+                raise RuntimeError("removed simulation UI is still rendered")
+            simulation_requests = [
+                url
+                for url in requests
+                if "/api/simulation/" in url or "/data/simulation/" in url
+            ]
+            if simulation_requests:
+                raise RuntimeError(
+                    f"removed simulation artifacts were requested: {simulation_requests}"
                 )
-            )
-            checks["static_replay_network_contract"]["public_simulation_api_requests"] = (
-                simulation_api_requests
-            )
-
+            checks["simulation_removed"] = {
+                "status": response.status,
+                "artifact_requests": simulation_requests,
+            }
             severe_console_errors = [
                 message
                 for message in console_errors
-                if "favicon" not in message.lower() and "react devtools" not in message.lower()
+                if "favicon" not in message.lower()
+                and "react devtools" not in message.lower()
+                and not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
             ]
-            local_scan_fallback_failure = any(
-                "/api/scan/snapshot" in url and ("127.0.0.1:8100" in url or "localhost:8100" in url)
-                for url in failed_requests
-            )
-            if local_scan_fallback_failure:
-                severe_console_errors = [
-                    message
-                    for message in severe_console_errors
-                    if not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
-                ]
             if severe_console_errors:
                 raise RuntimeError(f"browser console errors: {severe_console_errors}")
+            if runtime_writes or any(re.search(r"/api/(?:autotrade|account|orders|execution|broker)(?:/|$)", url)
+                                     for url in requests):
+                raise RuntimeError("public browser touched a private runtime or API write path")
+            checks["browser_runtime_writes"] = runtime_writes
+            checks["optional_disclosure_warnings"] = optional_disclosure_warnings
             checks["expected_static_fallback_failures"] = [
                 url for url in failed_requests if "/api/scan/snapshot" in url
             ]
         except Exception:
             screenshot_path.parent.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(screenshot_path), full_page=True)
+            page.screenshot(path=str(screenshot_path), full_page=False, timeout=10_000)
             raise
         finally:
             context.close()
@@ -1000,7 +739,6 @@ def main() -> int:
     parser.add_argument("--profile", choices=("ui-fast", "full"), default="ui-fast")
     parser.add_argument("--output", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser.json")
     parser.add_argument("--failure-screenshot", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser_failure.png")
-    parser.add_argument("--require-r2-primary", action="store_true")
     args = parser.parse_args()
     try:
         result = verify_site(
@@ -1009,7 +747,6 @@ def main() -> int:
             timeout_ms=max(5_000, args.timeout_ms),
             screenshot_path=args.failure_screenshot.resolve(),
             profile=args.profile,
-            require_r2_primary=args.require_r2_primary,
         )
     except Exception as exc:  # noqa: BLE001 - harness must emit one operator-readable failure.
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

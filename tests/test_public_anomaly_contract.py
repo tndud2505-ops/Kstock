@@ -20,7 +20,6 @@ sys.path.insert(0, str(ROOT))
 PUBLIC_API_PATH = ROOT / "platform" / "api" / "public_api.py"
 PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
-RS_WORKSPACE = UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx"
 TEST_UNIVERSE_COUNT = tradable_core_count()
 
 
@@ -82,6 +81,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "scanned_at": now,
             "total_score": 50.0,
             "rs_score": 50.0,
+            "lead_lag_score": 50.0,
+            "chart_type_score": 25.0,
+            "trend_structure_score": 50.0,
             "quality_score": 50.0,
             "pattern_score": 50.0,
             "signal_reasons": ["fixture"],
@@ -121,6 +123,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "scanned_at": now,
             "total_score": 20.0,
             "rs_score": 0.0,
+            "lead_lag_score": 0.0,
+            "chart_type_score": 25.0,
+            "trend_structure_score": 20.0,
             "quality_score": 30.0,
             "pattern_score": 30.0,
             "signal_reasons": ["fixture"],
@@ -666,7 +671,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("short_trade_value_ratio", workspace)
         self.assertIn("short_trade_value_40d_multiple", workspace)
         self.assertIn('className="anomaly-table-head"', workspace)
-        self.assertIn("anomaly-period-metrics", workspace)
+        self.assertNotIn("anomaly-period-metrics", workspace)
         self.assertNotIn('className="anomaly-table-subhead"', workspace)
         self.assertNotIn("anomaly-weight-controls", workspace)
         self.assertNotIn("updateRiskWeight", workspace)
@@ -699,7 +704,6 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
 
     def test_public_anomaly_workspace_exposes_shared_research_controls_and_raw_observations(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
-        simulation = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
         common_settings = (UI_SHARED / "components" / "PublicParameterSettings.tsx").read_text(encoding="utf-8")
         settings_surface = workspace + common_settings
 
@@ -711,7 +715,6 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
             "4. 추천 감점",
             "최대 감점",
             "기본값으로 초기화",
-            "미관측 값은 0으로 보지 않고",
             "당일 가중치",
             "20일 평균 가중치",
             "대차잔고 5일 변화",
@@ -730,16 +733,13 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn("입력 합계", common_settings)
         self.assertNotIn("적용 미리보기", common_settings)
         self.assertNotIn("대차잔고 기준:", common_settings)
-        self.assertIn("anomaly_risk_weights: anomalySimulationRiskWeights(simulationAnomalySettings)", simulation)
-        self.assertIn("실매매 미적용", simulation)
         for key in ("shortFlowWeight", "loanBalanceWeight", "shortTodayWeight", "shortFiveDayWeight", "shortTwentyDayWeight"):
             self.assertIn(key, common_settings)
         self.assertNotIn("normalizeAnomalyPeriodWeights", workspace)
         self.assertNotIn("normalizeAnomalyCompositeWeights", workspace)
         self.assertNotIn("aggregateAvailabilityLabel", workspace)
         self.assertNotIn('status === "not_collected"', workspace)
-        self.assertIn("anomaly_score_parameters: anomalySimulationScoreParameters(simulationAnomalySettings)", simulation)
-        self.assertNotIn("<AnomalySimulationSettingsEditor", simulation)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
         self.assertIn("riskRangeScale", common_settings)
         self.assertIn("shortVolumeFlowWeight", common_settings)
         self.assertIn("shortValueRatioWeight", common_settings)
@@ -798,7 +798,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
 
     def test_rs_and_anomaly_tables_use_direct_column_sorting_and_numbered_pages(self) -> None:
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
-        rs = RS_WORKSPACE.read_text(encoding="utf-8")
+        lead_lag = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
 
         for key in ("riskScore", "shortRatio", "loanChange"):
             self.assertIn(f'sortKey="{key}"', anomaly)
@@ -809,23 +809,12 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn('aria-label="페이지 선택"', anomaly)
         self.assertNotIn('aria-label="공매도 종목 정렬"', anomaly)
 
-        self.assertIn("RsTableSortButton", rs)
-        self.assertNotIn("rs-sort-control", rs)
-        self.assertIn('mobileSort={mobileSortControls}', rs)
-        self.assertIn('<option value="rs">후행 연동 점수</option>', rs)
-        for label in (
-            "업종",
-            "선행 기준주",
-            "후행 비교주",
-            "후행 연동 점수",
-            "리더 대비 20일 수익률 격차",
-            "리더와 일간수익률 상관",
-            "종목 수",
-        ):
-            self.assertIn(f'label="{label}"', rs)
-        self.assertIn('`${formatNumber(value, 1)}%p 뒤처짐`', rs)
-        self.assertIn('`${formatNumber(Math.abs(value), 1)}%p 앞섬`', rs)
-        self.assertNotIn('`${formatNumber(value, 1)}p`', rs)
+        self.assertIn("SortHeader", lead_lag)
+        self.assertIn('aria-label="선행·후행 정렬 기준"', lead_lag)
+        self.assertIn('params.set("sort", sortKey)', lead_lag)
+        self.assertIn('params.set("dir", sortDirection)', lead_lag)
+        for label in ("종목", "업종", "선행주", "시차", "현재 단계", "관계점수"):
+            self.assertIn(f">{label}</SortHeader>", lead_lag)
 
 
 if __name__ == "__main__":

@@ -39,16 +39,14 @@ WINDOW_LABELS: dict[str, str] = {
 }
 
 SCORE_PRESET_WEIGHTS: dict[str, dict[str, float]] = {
-    "default": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
-    "rs_focus": {"rs": 65.0, "chart": 25.0, "quality": 10.0},
-    "chart_focus": {"rs": 35.0, "chart": 50.0, "quality": 15.0},
-    "stability": {"rs": 40.0, "chart": 30.0, "quality": 30.0},
+    "default": {"lead_lag": 45.0, "chart_type": 10.0, "trend_structure": 30.0, "quality": 15.0},
+    "rs_focus": {"lead_lag": 55.0, "chart_type": 10.0, "trend_structure": 25.0, "quality": 10.0},
+    "chart_focus": {"lead_lag": 35.0, "chart_type": 25.0, "trend_structure": 25.0, "quality": 15.0},
+    "stability": {"lead_lag": 35.0, "chart_type": 10.0, "trend_structure": 30.0, "quality": 25.0},
 }
 DEFAULT_QUALITY_WEIGHTS: dict[str, float] = {
-    "atr": 25.0,
-    "gap20": 25.0,
-    "gap60": 25.0,
-    "vol_ratio": 25.0,
+    "atr": 55.0,
+    "vol_ratio": 45.0,
 }
 DEFAULT_RS_SCORE_PARAMETERS: dict[str, float] = {
     "gap_weight": 70.0,
@@ -230,15 +228,16 @@ def _resolve_score_config(
 ) -> _ScoreConfig:
     safe_preset = _normalize_score_preset(score_preset)
     preset_weights = SCORE_PRESET_WEIGHTS.get(safe_preset, SCORE_PRESET_WEIGHTS[DEFAULT_SCORE_PRESET])
+    legacy_main = main_weights or {}
+    legacy_chart = _clamp_score(legacy_main.get("chart", 0.0))
     resolved_main = {
-        "rs": _clamp_score((main_weights or {}).get("rs", preset_weights["rs"])),
-        "chart": _clamp_score((main_weights or {}).get("chart", preset_weights["chart"])),
-        "quality": _clamp_score((main_weights or {}).get("quality", preset_weights["quality"])),
+        "lead_lag": _clamp_score(legacy_main.get("lead_lag", legacy_main.get("rs", preset_weights["lead_lag"]))),
+        "chart_type": _clamp_score(legacy_main.get("chart_type", 0.0 if "chart" in legacy_main else preset_weights["chart_type"])),
+        "trend_structure": _clamp_score(legacy_main.get("trend_structure", legacy_chart if "chart" in legacy_main else preset_weights["trend_structure"])),
+        "quality": _clamp_score(legacy_main.get("quality", preset_weights["quality"])),
     }
     resolved_quality = {
         "atr": _clamp_score((quality_weights or {}).get("atr", DEFAULT_QUALITY_WEIGHTS["atr"])),
-        "gap20": _clamp_score((quality_weights or {}).get("gap20", DEFAULT_QUALITY_WEIGHTS["gap20"])),
-        "gap60": _clamp_score((quality_weights or {}).get("gap60", DEFAULT_QUALITY_WEIGHTS["gap60"])),
         "vol_ratio": _clamp_score((quality_weights or {}).get("vol_ratio", DEFAULT_QUALITY_WEIGHTS["vol_ratio"])),
     }
     resolved_rs = {
@@ -501,8 +500,6 @@ def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
         vol_ratio=_safe_float(row.vol_ratio),
         parameters={
             "atr_weight": float(weights.get("atr", 0.0)),
-            "gap20_weight": float(weights.get("gap20", 0.0)),
-            "gap60_weight": float(weights.get("gap60", 0.0)),
             "volume_weight": float(weights.get("vol_ratio", 0.0)),
         },
     )
@@ -519,9 +516,16 @@ def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _Sc
         if quality_score is not None and score_config.preset == DEFAULT_SCORE_PRESET
         else _custom_quality_score(row, score_config.quality_weights)
     )
+    lead_lag_score = _safe_float(row.lead_lag_score)
+    chart_type_score = _safe_float(row.chart_type_score)
+    trend_structure_score = _safe_float(row.trend_structure_score)
+    if chart_type_score is None and trend_structure_score is None:
+        chart_type_score = 0.0
+        trend_structure_score = float(row.pattern_score or 0.0)
     return round(
-        float(rs_score if rs_score is not None else 0.0) * fractions["rs"]
-        + float(row.pattern_score or 0.0) * fractions["chart"]
+        float(lead_lag_score if lead_lag_score is not None else (rs_score or 0.0)) * fractions["lead_lag"]
+        + float(chart_type_score or 0.0) * fractions["chart_type"]
+        + float(trend_structure_score or 0.0) * fractions["trend_structure"]
         + float(resolved_quality_score or 0.0) * fractions["quality"],
         4,
     )
@@ -1092,11 +1096,18 @@ def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
         "total_score": round(float(row.total_score or 0.0), 4),
         "pattern_score": round(float(row.pattern_score or 0.0), 4),
         "rs_score": _safe_float(row.rs_score),
+        "lead_lag_score": _safe_float(row.lead_lag_score),
+        "chart_type_score": _safe_float(row.chart_type_score),
+        "trend_structure_score": _safe_float(row.trend_structure_score),
         "rs_gap": _safe_float(row.rs_gap),
         "similarity": _safe_float(row.similarity),
         "quality_score": _safe_float(row.quality_score),
         "gap20": _safe_float(row.gap20),
         "gap60": _safe_float(row.gap60),
+        "slope20": _safe_float(row.slope20),
+        "slope60": _safe_float(row.slope60),
+        "pullback20": _safe_float(row.pullback20),
+        "rebound20": _safe_float(row.rebound20),
         "atr": _safe_float(row.atr),
         "vol_ratio": _safe_float(row.vol_ratio),
         "stop_loss": _safe_float(row.stop_loss),
@@ -1260,11 +1271,18 @@ def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
         bearish_score=0.0,
         breakdown_score=0.0,
         rs_score=_safe_float(payload.get("rs_score")),
+        lead_lag_score=_safe_float(payload.get("lead_lag_score")),
+        chart_type_score=_safe_float(payload.get("chart_type_score")),
+        trend_structure_score=_safe_float(payload.get("trend_structure_score")),
         rs_gap=_safe_float(payload.get("rs_gap")),
         similarity=_safe_float(payload.get("similarity")),
         quality_score=_safe_float(payload.get("quality_score")),
         gap20=_safe_float(payload.get("gap20")),
         gap60=_safe_float(payload.get("gap60")),
+        slope20=_safe_float(payload.get("slope20")),
+        slope60=_safe_float(payload.get("slope60")),
+        pullback20=_safe_float(payload.get("pullback20")),
+        rebound20=_safe_float(payload.get("rebound20")),
         atr=_safe_float(payload.get("atr")),
         vol_ratio=_safe_float(payload.get("vol_ratio")),
         stop_loss=_safe_float(payload.get("stop_loss")),

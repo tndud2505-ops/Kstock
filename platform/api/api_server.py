@@ -1055,6 +1055,14 @@ def _row_to_dict(row) -> dict:
         "anomaly_risk_scoring_version": getattr(row, "anomaly_risk_scoring_version", None),
         "preclose_entry_score": _safe(getattr(row, "preclose_entry_score", None)),
         "rs_score": _safe(row.rs_score),
+        "lead_lag_score": _safe(getattr(row, "lead_lag_score", None)),
+        "chart_type_score": _safe(getattr(row, "chart_type_score", None)),
+        "trend_structure_score": _safe(getattr(row, "trend_structure_score", None)),
+        "score_model_version": getattr(row, "score_model_version", None),
+        "slope20": _safe(getattr(row, "slope20", None)),
+        "slope60": _safe(getattr(row, "slope60", None)),
+        "ma20_slope": _safe(getattr(row, "ma20_slope", None)),
+        "ma60_slope": _safe(getattr(row, "ma60_slope", None)),
         "rs_scoring_version": getattr(row, "rs_scoring_version", None),
         "lead_lag_status": getattr(row, "lead_lag_status", None),
         "lead_lag_days": getattr(row, "lead_lag_days", None),
@@ -1452,6 +1460,8 @@ def _main_row_to_dict(row: MainRowData, snapshot_row) -> dict[str, Any]:
             "slope5": _safe(row.slope5),
             "slope20": _safe(row.slope20),
             "slope60": _safe(row.slope60),
+            "ma20_slope": _safe(row.ma20_slope),
+            "ma60_slope": _safe(row.ma60_slope),
             "pullback20": _safe(row.pullback20),
             "rebound20": _safe(row.rebound20),
             "vol_ratio": _safe(row.vol_ratio),
@@ -7586,63 +7596,6 @@ def get_scan_results(
     rows.sort(key=_sort_key, reverse=True)
     payload = [_main_row_to_dict(row, snapshot_lookup[row.code]) for row in rows if row.code in snapshot_lookup]
     return _ok(payload, total=len(payload))
-
-
-@app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
-def shortterm_simulation_summary(
-    window: str = Query("1y"),
-    industry: str = Query("all"),
-    top_n: int = Query(5, ge=1, le=30),
-    min_total_score: float = Query(55.0, ge=50.0, le=70.0),
-    start_date: Optional[str] = Query(None),
-    end_date: Optional[str] = Query(None),
-    score_preset: str = Query("default"),
-    rs_weight: Optional[float] = Query(None, ge=0, le=100),
-    chart_weight: Optional[float] = Query(None, ge=0, le=100),
-    quality_weight: Optional[float] = Query(None, ge=0, le=100),
-    quality_atr_weight: Optional[float] = Query(None, ge=0, le=100),
-    quality_gap20_weight: Optional[float] = Query(None, ge=0, le=100),
-    quality_gap60_weight: Optional[float] = Query(None, ge=0, le=100),
-    quality_vol_ratio_weight: Optional[float] = Query(None, ge=0, le=100),
-    anomaly_max_penalty: Optional[float] = Query(None, ge=0, le=10),
-):
-    public_api = _load_public_api_module()
-    return {
-        "ok": True,
-        "data": public_api._public_shortterm_simulation_payload(
-            window=window,
-            industry=industry,
-            top_n=top_n,
-            min_total_score=min_total_score,
-            start_date=start_date,
-            end_date=end_date,
-            score_preset=score_preset,
-            score_weights={
-                key: value
-                for key, value in {
-                    "rs": rs_weight,
-                    "chart": chart_weight,
-                    "quality": quality_weight,
-                }.items()
-                if value is not None
-            },
-            quality_weights={
-                key: value
-                for key, value in {
-                    "atr": quality_atr_weight,
-                    "gap20": quality_gap20_weight,
-                    "gap60": quality_gap60_weight,
-                    "vol_ratio": quality_vol_ratio_weight,
-                }.items()
-                if value is not None
-            },
-            anomaly_risk_weights=(
-                {"max_penalty": anomaly_max_penalty}
-                if anomaly_max_penalty is not None
-                else {}
-            ),
-        ),
-    }
 
 
 @app.get("/api/stocks/{code}", summary="Get stock detail")

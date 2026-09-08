@@ -1,13 +1,13 @@
 {
   "schema_version": 2,
-  "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "100f1939c404de8fde980ea2bcf9109fc687a6d5e5559757d7f4266d73528fa5",
+  "profile_id": "deployment-gpt-daily-applied-parameters-v4",
+  "config_fingerprint": "2952b9c24eb5b4f6ac3b60cc26587644503f6c4b398734ac3f6513be2ae2dfcc",
   "mode": "research_default",
   "selection": {
-    "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",
-    "effective_profile_id": "weekly-validated-daily-selected-parameters-v3",
+    "requested_profile_id": "deployment-gpt-daily-applied-parameters-v4",
+    "effective_profile_id": "deployment-gpt-daily-applied-parameters-v4",
     "status": "checked_in_fallback_automatically_applied",
-    "fallback_profile_id": "weekly-validated-daily-selected-parameters-v3",
+    "fallback_profile_id": "deployment-gpt-daily-applied-parameters-v4",
     "source": "config/premarket_parameter_policy.json"
   },
   "shortterm": {
@@ -61,22 +61,52 @@
           "score_max": 100.0
         }
       },
+      "chart_type": {
+        "type_scores": {
+          "TIGHT_BASE": 90,
+          "BREAKOUT_READY": 85,
+          "EARLY_TURN": 80,
+          "UP_CHANNEL": 75,
+          "WEAK_MIXED": 25,
+          "EXTENDED": 5,
+          "NONE": 0
+        },
+        "score_min": 0,
+        "score_max": 100
+      },
+      "trend_structure": {
+        "component_weights": {
+          "slope20": 22,
+          "slope60": 13,
+          "gap20": 12,
+          "gap60": 8,
+          "pullback": 10,
+          "rebound": 10
+        },
+        "ranges": {
+          "slope20_cap": 0.2,
+          "slope60_cap": 0.12,
+          "gap20_min": -2.0,
+          "gap20_max": 6.0,
+          "gap20_ideal": 1.5,
+          "gap20_distance": 6.0,
+          "gap60_min": -3.0,
+          "pullback_min": 3.0,
+          "pullback_max": 15.0,
+          "rebound_min": 5.0,
+          "rebound_cap": 15.0,
+          "score_min": 0.0,
+          "score_max": 100.0
+        }
+      },
       "quality": {
         "component_weights": {
-          "atr": 25,
-          "gap20": 25,
-          "gap60": 25,
-          "volume": 25
+          "atr": 55,
+          "volume": 45
         },
         "ranges": {
           "atr_min": 0.0,
           "atr_max": 3.0,
-          "gap20_ideal": 1.5,
-          "gap20_span": 8.0,
-          "gap60_min": -3.0,
-          "gap60_max": 10.0,
-          "gap60_ideal": 2.0,
-          "gap60_span": 10.0,
           "volume_min": 0.5,
           "volume_max": 3.0,
           "volume_ideal": 1.2,
@@ -86,8 +116,9 @@
         }
       },
       "outer": {
-        "rs": 50.0,
-        "pattern": 35.0,
+        "lead_lag": 45.0,
+        "chart_type": 10.0,
+        "trend_structure": 30.0,
         "quality": 15.0
       },
       "anomaly_max_penalty": 10.0
@@ -96,15 +127,15 @@
       "minimum_total_score": 55,
       "minimum_risk_reward": 1.5,
       "wait_now_tolerance_pct": 0.0,
-      "maximum_positions": 12,
-      "maximum_new_buys_per_day": 8,
-      "maximum_new_buys_per_cycle": 4
+      "maximum_positions": 24,
+      "maximum_new_buys_per_day": 1,
+      "maximum_new_buys_per_cycle": 1
     },
     "deployment": {
       "target_exposure_ratio": 0.15,
       "share_ratio": 0.35,
-      "ramp_sessions": 60,
-      "daily_hard_buy_ratio": 0.0025,
+      "ramp_sessions": 40,
+      "daily_hard_buy_ratio": 0.01,
       "rolling_20_buy_ratio": 0.04
     }
   },
@@ -183,7 +214,7 @@
       "hold_score": 55,
       "trim_score": 48,
       "exit_score": 40,
-      "maximum_positions": 10,
+      "maximum_positions": 16,
       "maximum_single_position_ratio": 0.1,
       "maximum_sector_ratio": 0.3,
       "rebalance_sessions": 20,
@@ -192,20 +223,23 @@
     "deployment": {
       "target_exposure_ratio": 0.15,
       "share_ratio": 0.65,
-      "ramp_sessions": 60
+      "ramp_sessions": 40
     }
   },
   "anomaly": {
-    "risk_scoring_version": "short-loan-composite-risk-v2",
+    "risk_scoring_version": "short-value-loan-composite-risk-v3",
     "max_penalty": 10.0,
     "score_parameters": {
       "short_today_weight": 50.0,
       "short_5d_weight": 30.0,
       "short_flow_weight": 85.0,
+      "short_value_ratio_weight": 15.0,
+      "short_value_spike_weight": 15.0,
       "risk_range_scale": 1.0
     },
     "public_fields": [
       "integrated_risk_score",
+      "short_trade_value_40d_multiple",
       "max_penalty"
     ]
   },
@@ -236,26 +270,26 @@
         "ceiling_ratio": 0.45,
         "shortterm_share_ratio": 0.5,
         "daily_hard_buy_ratio": 0.02,
-        "rolling_5_buy_ratio": 0.04,
-        "rolling_20_buy_ratio": 0.08
+        "rolling_5_buy_ratio": 0.05,
+        "rolling_20_buy_ratio": 0.175
       },
       {
         "strength": 75.0,
-        "target_exposure_ratio": 0.55,
+        "target_exposure_ratio": 0.6,
         "ceiling_ratio": 0.65,
         "shortterm_share_ratio": 0.55,
         "daily_hard_buy_ratio": 0.03,
-        "rolling_5_buy_ratio": 0.07,
-        "rolling_20_buy_ratio": 0.12
+        "rolling_5_buy_ratio": 0.075,
+        "rolling_20_buy_ratio": 0.3
       },
       {
         "strength": 100.0,
-        "target_exposure_ratio": 0.7,
-        "ceiling_ratio": 0.75,
+        "target_exposure_ratio": 0.8,
+        "ceiling_ratio": 0.8,
         "shortterm_share_ratio": 0.6,
         "daily_hard_buy_ratio": 0.04,
         "rolling_5_buy_ratio": 0.1,
-        "rolling_20_buy_ratio": 0.16
+        "rolling_20_buy_ratio": 0.4
       }
     ],
     "ramp_candidates": [

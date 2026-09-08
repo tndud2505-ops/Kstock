@@ -21,7 +21,6 @@ RECEIPT_VERSION = "public-static-release-v2"
 PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
 ROOT_DATA_FILES = {
     "anomaly-summary.json",
-    "candidate-weight-policy.json",
     "longterm-evidence.json",
     "longterm-summary.json",
     "longterm-taxonomy.json",
@@ -29,7 +28,6 @@ ROOT_DATA_FILES = {
     "manifest.json",
     "parameter-defaults.json",
     "scan-snapshot.json",
-    "shortterm-simulation-summary.json",
 }
 
 
@@ -167,52 +165,6 @@ def build_receipt(
             if str(row.get(f"{kind}_sha256") or "") != _sha256(path):
                 raise RuntimeError(f"static release stock artifact hash mismatch: {relative}")
 
-    replay = manifest.get("simulation_replay")
-    feature_set = manifest.get("simulation_feature_tape_set")
-    simulation_paths: set[str] = set()
-    if isinstance(replay, dict) and feature_set is None:
-        replay_public_path = str(replay.get("path") or "")
-        if not replay_public_path.startswith("data/simulation/shortterm-replay-"):
-            raise RuntimeError("static release simulation replay path is invalid")
-        replay_relative_path = replay_public_path.removeprefix("data/")
-        replay_path = root / replay_relative_path
-        if not replay_path.is_file():
-            raise RuntimeError("static release simulation replay artifact is missing")
-        if int(replay.get("bytes") or -1) != replay_path.stat().st_size:
-            raise RuntimeError("static release simulation replay size mismatch")
-        if str(replay.get("sha256") or "") != _sha256(replay_path):
-            raise RuntimeError("static release simulation replay hash mismatch")
-        simulation_paths.add(replay_relative_path)
-    elif isinstance(feature_set, dict) and replay is None:
-        objects = feature_set.get("objects")
-        if (
-            feature_set.get("schema_version") != "public-shortterm-feature-tape-set-v1"
-            or feature_set.get("public_simulation_only") is not True
-            or feature_set.get("orders_authorized") is not False
-            or not isinstance(objects, list)
-            or not objects
-        ):
-            raise RuntimeError("static release feature-tape set is invalid")
-        for row in objects:
-            if not isinstance(row, dict):
-                raise RuntimeError("static release feature-tape object is invalid")
-            public_path = str(row.get("path") or "")
-            if not public_path.startswith("data/simulation/feature-tape-sets/"):
-                raise RuntimeError("static release feature-tape object path is invalid")
-            relative_path = public_path.removeprefix("data/")
-            if relative_path in simulation_paths:
-                raise RuntimeError("static release feature-tape object is duplicated")
-            path = root / relative_path
-            if (
-                not path.is_file()
-                or int(row.get("bytes") or -1) != path.stat().st_size
-                or str(row.get("sha256") or "") != _sha256(path)
-            ):
-                raise RuntimeError("static release feature-tape object mismatch")
-            simulation_paths.add(relative_path)
-    else:
-        raise RuntimeError("static release manifest simulation delivery is ambiguous")
-
     file_rows: list[dict[str, Any]] = []
     tree_digest = hashlib.sha256()
     files = _static_files(root)
@@ -221,7 +173,6 @@ def build_receipt(
     for code in manifest_codes:
         expected_paths.add(f"stocks/{code}.json")
         expected_paths.add(f"stocks/{code}-chart.json")
-    expected_paths.update(simulation_paths)
     if actual_paths != expected_paths:
         unexpected = sorted(actual_paths - expected_paths)
         missing = sorted(expected_paths - actual_paths)
@@ -233,11 +184,7 @@ def build_receipt(
     for path in files:
         relative = path.relative_to(root).as_posix()
         size = path.stat().st_size
-        legacy_replay_allowed = bool(
-            allow_oversized_legacy_replay
-            and re.fullmatch(r"simulation/shortterm-replay-[0-9a-f]{16}\.json", relative)
-        )
-        if size > PUBLIC_ARTIFACT_MAX_BYTES and not legacy_replay_allowed:
+        if size > PUBLIC_ARTIFACT_MAX_BYTES:
             raise RuntimeError(
                 "static release artifact exceeds the Cloudflare Pages per-file limit: "
                 f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"

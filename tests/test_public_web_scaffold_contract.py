@@ -57,12 +57,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "client.ts",
             PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
-            PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "anomalyApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
@@ -76,10 +74,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertNotIn("HomePage", app_content)
         self.assertIn("<Route index element={<ScannerPage />} />", app_content)
-        for route in ('"/simulation"', '"/rs"', '"/longterm"', '"/anomaly"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"'):
+        for route in ('"/rs"', '"/longterm"', '"/anomaly"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"'):
             self.assertIn(route, app_content)
         for forbidden_route in (
             'path="/news"',
+            'path="/simulation"',
             'path="/scanner"',
             'path="/manual"',
             '"/autotrade"',
@@ -99,7 +98,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
             '{ to: "/rs", label: "선행·후행"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
-            '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
             '{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"',
         ]
@@ -157,7 +155,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             sitemap_urls,
             {
                 "https://kstockclock.com/",
-                "https://kstockclock.com/simulation",
                 "https://kstockclock.com/rs",
                 "https://kstockclock.com/longterm",
                 "https://kstockclock.com/anomaly",
@@ -207,14 +204,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         detail_fallback = static_fallback.split("if (detailMatch)", 1)[1]
         for field in ("rs_scoring_version", "lead_lag_status", "lead_lag_days", "leader_code", "leader_name"):
             self.assertIn(f"{field}: row.{field}", detail_fallback)
-        self.assertIn("canUseStaticSimulationSummary", static_fallback)
-        self.assertIn('normalized === "/api/simulation/shortterm/summary"', static_fallback)
-        self.assertIn('["window", "1m"]', static_fallback)
-        self.assertIn('["industry", "all"]', static_fallback)
-        self.assertIn('["top_n", "5"]', static_fallback)
-        self.assertIn('"score_preset"', static_fallback)
-        self.assertIn('"custom"', static_fallback)
-        self.assertIn('loadStaticCandidateWeightPolicy', static_fallback)
+        self.assertNotIn("shortterm-simulation-summary", static_fallback)
+        self.assertNotIn("candidate-weight-policy", static_fallback)
 
         readme = (PUBLIC_WEB / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cloudflare Pages", readme)
@@ -245,9 +236,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.py").read_text(encoding="utf-8")
         for token in (
             "/api/scan/snapshot",
-            "/api/simulation/shortterm/summary?",
-            '_WEIGHT_SUMMARY_ENDPOINT = "/api/simulation/shortterm/summary"',
-            'public_shortterm_weight_grid_3m.progress.json',
             "/api/longterm/summary",
             "/api/longterm/taxonomy",
             "/api/longterm/theme-map",
@@ -255,13 +243,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             'f"/api/stocks/{code}"',
             'f"/api/stocks/{code}/chart?period={chart_period}"',
             "_apply_runtime_profile_to_scan",
-            "candidate-weight-policy.json",
             'encoding="utf-8"',
         ):
             self.assertIn(token, export_script)
         self.assertNotIn('simulation_replay_endpoint = "/api/simulation/shortterm/replay-base"', export_script)
-        self.assertIn("_load_internal_simulation_replay_base", export_script)
-        self.assertIn("simulation_replay", export_script)
         refresh_script = (ROOT / "scripts" / "refresh_public_web_static_data.ps1").read_text(encoding="utf-8")
         self.assertIn("export_public_pages_static_snapshots.py", refresh_script)
         self.assertNotIn('export_public_pages_static_snapshots.ps1"', refresh_script)
@@ -364,88 +349,17 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("position: fixed", global_css)
         self.assertIn("@media (max-width: 600px)", global_css)
 
-    def test_static_simulation_fallback_requires_matching_anomaly_profile(self) -> None:
-        static_fallback_path = PUBLIC_WEB / "src" / "api" / "staticFallback.ts"
-        typescript_path = PUBLIC_WEB / "node_modules" / "typescript" / "lib" / "typescript.js"
-        node_script = textwrap.dedent(
-            f"""
-            const fs = require("fs");
-            const ts = require({json.dumps(str(typescript_path))});
-            const source = fs.readFileSync({json.dumps(str(static_fallback_path))}, "utf8");
-            const compiled = ts.transpileModule(source, {{
-              compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
-            }}).outputText;
-            const moduleValue = {{ exports: {{}} }};
-            new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
-            const mark = moduleValue.exports.markStaticSimulationSummary;
-            const defaultScoreParameters = {{
-              short_window_weights: {{ short_today: 50, short_5d: 30, short_20d: 20 }},
-              composite_weights: {{ short_flow: 85, loan_balance: 15 }},
-              short_ratio_risk_start_pct: 10,
-              short_ratio_risk_full_pct: 40,
-              loan_change_risk_start_pct: 10,
-              loan_change_risk_full_pct: 50,
-              loan_requires_short_confirmation: true,
-              net_short_balance_enabled: false,
-            }};
-            const filters = {{
-              window: "1m",
-              min_total_score: 55,
-              score_preset: "default",
-              score_weights: {{ rs: 50, chart: 35, quality: 15 }},
-              quality_weights: {{ atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 }},
-              anomaly_risk_weights: {{ max_penalty: 10 }},
-              anomaly_score_parameters: defaultScoreParameters,
-            }};
-            const payload = {{ filters, meta: {{}} }};
-            const defaultQuery = "/api/simulation/shortterm/summary?window=1m&industry=all&top_n=5&min_total_score=55&score_preset=default&anomaly_max_penalty=10&anomaly_short_today_weight=50&anomaly_short_5d_weight=30&anomaly_short_flow_weight=85&anomaly_risk_range_scale=1";
-            if (!mark(payload, defaultQuery)?.meta?.static_fallback) throw new Error("matching anomaly profile must use static fallback");
-            const changedQuery = defaultQuery.replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=60");
-            if (mark(payload, changedQuery) !== null) throw new Error("custom anomaly profile must not reuse default artifact");
-            const changedPenalty = defaultQuery.replace("anomaly_max_penalty=10", "anomaly_max_penalty=6");
-            if (mark(payload, changedPenalty) !== null) throw new Error("custom anomaly penalty must not reuse default artifact");
-            const customScoreParameters = {{
-              ...defaultScoreParameters,
-              short_window_weights: {{ short_today: 60, short_5d: 30, short_20d: 10 }},
-              composite_weights: {{ short_flow: 90, loan_balance: 10 }},
-              short_ratio_risk_full_pct: 46,
-              loan_change_risk_full_pct: 58,
-            }};
-            const customPayload = {{
-              filters: {{
-                ...filters,
-                anomaly_risk_weights: {{ max_penalty: 6 }},
-                anomaly_score_parameters: customScoreParameters,
-              }},
-              meta: {{}},
-            }};
-            const customQuery = defaultQuery
-              .replace("anomaly_max_penalty=10", "anomaly_max_penalty=6")
-              .replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=60")
-              .replace("anomaly_short_flow_weight=85", "anomaly_short_flow_weight=90")
-              .replace("anomaly_risk_range_scale=1", "anomaly_risk_range_scale=1.2");
-            if (!mark(customPayload, customQuery)?.meta?.static_fallback) throw new Error("matching custom anomaly profile must use static fallback");
-            const oldPayload = {{ filters: {{ ...filters, anomaly_score_parameters: undefined }}, meta: {{}} }};
-            if (!mark(oldPayload, defaultQuery)?.meta?.static_fallback) throw new Error("old default artifact must remain compatible");
-            if (mark(oldPayload, changedQuery) !== null) throw new Error("old artifact cannot represent a custom anomaly profile");
-            const invalidWindowTotal = defaultQuery.replace("anomaly_short_today_weight=50", "anomaly_short_today_weight=80");
-            if (mark(payload, invalidWindowTotal) !== null) throw new Error("window weights over 100 must be rejected");
-            """
+    def test_static_simulation_fallback_is_removed(self) -> None:
+        self.assertNotIn(
+            "shortterm-simulation-summary",
+            (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8"),
         )
-        completed = subprocess.run(
-            ["node", "-e", node_script],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(completed.returncode, 0, completed.stderr or completed.stdout)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
 
     def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
         expected_files = [
             PUBLIC_WEB / "src" / "api" / "client.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
-            PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
         ]
@@ -468,28 +382,25 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("fetchScannerSnapshot", signals_api)
         self.assertIn("PUBLIC_SCAN_SNAPSHOT_QUERY_KEY", signals_api)
 
-        simulation_api = (PUBLIC_WEB / "src" / "api" / "simulationApi.ts").read_text(encoding="utf-8")
-        self.assertIn("fetchShorttermSimulationSummary", simulation_api)
-
         longterm_api = (PUBLIC_WEB / "src" / "api" / "longtermApi.ts").read_text(encoding="utf-8")
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
 
-    def test_public_web_simulation_route_and_nav_contract(self) -> None:
+    def test_public_web_simulation_route_and_nav_are_removed(self) -> None:
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
-        self.assertIn('path="/simulation"', app_content)
+        self.assertNotIn('path="/simulation"', app_content)
         self.assertIn('path="/methodology"', app_content)
-        self.assertIn("SimulationPage", app_content)
+        self.assertNotIn("SimulationPage", app_content)
         self.assertIn("MethodologyPage", app_content)
         self.assertNotIn('path="/manual"', app_content)
         self.assertNotIn("ManualPage", app_content)
-        self.assertIn('to: "/simulation"', layout_content)
+        self.assertNotIn('to: "/simulation"', layout_content)
         self.assertIn('to: "/methodology"', layout_content)
-        self.assertIn('short: "Y"', layout_content)
-        self.assertIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
+        self.assertNotIn('short: "Y"', layout_content)
+        self.assertNotIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
         self.assertIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
         self.assertIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
         self.assertIn('to: "/anomaly"', layout_content)
@@ -498,6 +409,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("isSimulationRoute", layout_content)
         self.assertNotIn("is-simulation-route", layout_content)
         self.assertNotIn(".public-body.is-simulation-route", global_css)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
         self.assertIn(".scanner-topic-map:not([open])", global_css)
         self.assertIn(".scanner-topic-map:not([open]) .scanner-topic-heading", global_css)
         self.assertIn(".scanner-advanced-panel summary", global_css)
@@ -540,11 +452,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "fetchLongTermTaxonomy",
             "fetchScannerSnapshot",
             "scannerSnapshotAt",
-            "autoSelectFirst={false}",
             "selectedIndustry={requestedIndustry || null}",
         ):
-            haystack = longterm_page if token != "autoSelectFirst={false}" else longterm_page + "\n// autoSelectFirst={false}"
-            self.assertIn(token, haystack)
+            self.assertIn(token, longterm_page)
         for token in ("산업군 추세", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):

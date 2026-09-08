@@ -1,9 +1,7 @@
 """Run one local-first KSTOCK AWS source handoff.
 
-The optional public feature-tape calculation uses a network-isolated Linux
-Docker image with no credentials. Failure of that optimization is recorded and
-the existing server calculation remains the fallback; source handoff itself is
-still executed by ``run_aws_source_handoff.sh`` on AWS.
+Public simulation artifacts are no longer prepared or transferred. Source
+handoff is executed by ``run_aws_source_handoff.sh`` on AWS.
 """
 
 from __future__ import annotations
@@ -17,11 +15,9 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import uuid
 from pathlib import Path
-from pathlib import PurePosixPath
 from typing import Any, Sequence
 
 
@@ -29,14 +25,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.public_feature_tape_handoff import (
-    INPUT_ARCHIVE_NAME,
-    INPUT_RECEIPT_NAME,
-    TRANSFER_ARCHIVE_NAME,
-    TRANSFER_RECEIPT_NAME,
-    verify_input_package,
-    verify_transfer_package,
-)
 
 
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -210,85 +198,8 @@ def _remote(
     )
 
 
-def docker_precompute_command(
-    *,
-    image: str,
-    project_root: Path,
-    input_root: Path,
-    output_root: Path,
-    target_commit: str,
-) -> list[str]:
-    del project_root
-    return [
-        "docker",
-        "run",
-        "--rm",
-        "--network",
-        "none",
-        "-e",
-        "KIWOM_REST_LIVE_ORDERS=0",
-        "-e",
-        "KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0",
-        "-e",
-        "KIWOM_REST_TRADING_LIVE_ORDERS=0",
-        "-e",
-        "KIWOM_LINUX_AUTOTRADE_ENABLED=0",
-        "-e",
-        "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=0",
-        "--mount",
-        f"type=bind,src={Path(input_root).resolve()},dst=/handoff/input,readonly",
-        "--mount",
-        f"type=bind,src={Path(output_root).resolve()},dst=/handoff/output",
-        image,
-        "python",
-        "-m",
-        "scripts.public_feature_tape_handoff",
-        "precompute-transfer",
-        "--input-receipt",
-        f"/handoff/input/{INPUT_RECEIPT_NAME}",
-        "--input-archive",
-        f"/handoff/input/{INPUT_ARCHIVE_NAME}",
-        "--output-dir",
-        "/handoff/output/package",
-        "--source-commit",
-        target_commit,
-    ]
 
 
-def remote_publish_commands(
-    *,
-    remote_project_root: str,
-    target_commit: str,
-    package_id: str,
-    archive_sha256: str,
-    receipt_sha256: str,
-) -> list[list[str]]:
-    base = f"{remote_project_root}/tmp/public-feature-tape-inbox/{target_commit}/{package_id}"
-    return [
-        [
-            "python3",
-            "-c",
-            _REMOTE_MKDIR_SCRIPT,
-            f"{remote_project_root}/tmp",
-            base,
-        ],
-        [
-            "python3",
-            "-c",
-            _REMOTE_PUBLISH_SCRIPT,
-            f"{base}/{TRANSFER_ARCHIVE_NAME}.partial",
-            f"{base}/{TRANSFER_ARCHIVE_NAME}",
-            archive_sha256,
-        ],
-        [
-            "python3",
-            "-c",
-            _REMOTE_PUBLISH_SCRIPT,
-            f"{base}/{TRANSFER_RECEIPT_NAME}.partial",
-            f"{base}/{TRANSFER_RECEIPT_NAME}",
-            receipt_sha256,
-        ],
-    ]
 
 
 def remote_source_handoff_command(
@@ -346,63 +257,6 @@ def prepare_git_bundle(
     return bundle
 
 
-def materialize_target_build_context(
-    *,
-    project_root: Path,
-    target_commit: str,
-    output_root: Path,
-) -> Path:
-    """Materialize only ``target_commit`` as the Docker build context."""
-
-    if _COMMIT.fullmatch(target_commit) is None:
-        raise ValueError("target commit is invalid")
-    context = Path(output_root) / "target-source"
-    archive = Path(output_root) / "target-source.tar"
-    context.mkdir(mode=0o700)
-    _run(
-        [
-            "git",
-            "archive",
-            "--format=tar",
-            "--output",
-            str(archive),
-            target_commit,
-        ],
-        cwd=Path(project_root).resolve(),
-        timeout=600,
-    )
-    seen: set[str] = set()
-    with tarfile.open(archive, mode="r:") as handle:
-        for member in handle:
-            normalized = PurePosixPath(member.name)
-            canonical_name = normalized.as_posix()
-            if (
-                normalized.is_absolute()
-                or not normalized.parts
-                or "\\" in member.name
-                or "\x00" in member.name
-                or any(part in {"", ".", ".."} for part in normalized.parts)
-                or canonical_name in seen
-            ):
-                raise RuntimeError("target source archive contains an unsafe path")
-            seen.add(canonical_name)
-            destination = context.joinpath(*normalized.parts)
-            if member.isdir():
-                destination.mkdir(parents=True, exist_ok=True)
-                continue
-            if not member.isreg():
-                raise RuntimeError("target source archive contains a non-regular member")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            source = handle.extractfile(member)
-            if source is None:
-                raise RuntimeError("target source archive member cannot be read")
-            with source, destination.open("xb") as output:
-                shutil.copyfileobj(source, output)
-            destination.chmod(member.mode & 0o777)
-    archive.unlink()
-    if not (context / "Dockerfile").is_file():
-        raise RuntimeError("target commit Dockerfile is missing")
-    return context
 
 
 def _publish_one_remote_file(
@@ -453,195 +307,12 @@ def upload_and_verify_git_bundle(
     return remote_final
 
 
-def remote_input_seal_command(
-    *,
-    remote_project_root: str,
-    remote_output_name: str,
-) -> list[str]:
-    if not re.fullmatch(r"kstock-feature-input-[0-9a-f]{12}", remote_output_name):
-        raise ValueError("remote feature input output name is invalid")
-    host_output = f"{remote_project_root}/tmp/{remote_output_name}"
-    container_output = f"/app/tmp/{remote_output_name}"
-    script = "\n".join(
-        [
-            "set -eu",
-            "container=$(docker ps --filter label=com.docker.compose.service=morning-pipeline "
-            "--filter status=running --format '{{.ID}}' | sed -n '1p')",
-            'test -n "$container"',
-            "scan_snapshot=$(docker exec -i \"$container\" python -c '"
-            "from pathlib import Path; "
-            "from scripts.public_scan_snapshot_release import "
-            "public_scan_snapshot_paths,verify_public_scan_snapshot_release; "
-            "r,p=public_scan_snapshot_paths(Path(\"/app\")); "
-            "print(verify_public_scan_snapshot_release(release_root=r,pointer_path=p)"
-            "[\"snapshot_path\"])')",
-            'test -n "$scan_snapshot"',
-            "docker exec -i \"$container\" python "
-            "/app/scripts/public_feature_tape_handoff.py seal-input "
-            "--active-universe /app/cache/active-universe/current.json "
-            "--daily-cache-root /app/cache/daily "
-            '--scan-snapshot "$scan_snapshot" '
-            f"--output-dir {shlex.quote(container_output)}",
-            f"test -f {shlex.quote(host_output + '/' + INPUT_ARCHIVE_NAME)}",
-            f"test -f {shlex.quote(host_output + '/' + INPUT_RECEIPT_NAME)}",
-        ]
-    )
-    return ["sh", "-lc", script]
 
 
-def _seal_and_download_input(
-    *,
-    local_input_root: Path,
-    ssh_host: str,
-    ssh_key: Path,
-    remote_project_root: str,
-) -> dict[str, Any]:
-    remote_output_name = f"kstock-feature-input-{uuid.uuid4().hex[:12]}"
-    remote_output = f"{remote_project_root}/tmp/{remote_output_name}"
-    _remote(
-        remote_input_seal_command(
-            remote_project_root=remote_project_root,
-            remote_output_name=remote_output_name,
-        ),
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-        timeout=900,
-    )
-    local_input_root.mkdir(parents=True, exist_ok=False)
-    for name in (INPUT_ARCHIVE_NAME, INPUT_RECEIPT_NAME):
-        _run(
-            [
-                *_scp_prefix(ssh_key),
-                f"{ssh_host}:{remote_output}/{name}",
-                str(local_input_root / name),
-            ],
-            timeout=1800,
-        )
-    return verify_input_package(
-        local_input_root / INPUT_RECEIPT_NAME,
-        local_input_root / INPUT_ARCHIVE_NAME,
-    )
 
 
-def _upload_transfer_package(
-    *,
-    package_root: Path,
-    target_commit: str,
-    ssh_host: str,
-    ssh_key: Path,
-    remote_project_root: str,
-) -> dict[str, Any]:
-    receipt_path = package_root / TRANSFER_RECEIPT_NAME
-    archive_path = package_root / TRANSFER_ARCHIVE_NAME
-    receipt = verify_transfer_package(
-        receipt_path,
-        archive_path,
-        expected_source_commit=target_commit,
-    )
-    base = (
-        f"{remote_project_root}/tmp/public-feature-tape-inbox/"
-        f"{target_commit}/{receipt['package_id']}"
-    )
-    _remote(
-        [
-            "python3",
-            "-c",
-            _REMOTE_MKDIR_SCRIPT,
-            f"{remote_project_root}/tmp",
-            base,
-        ],
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-        timeout=120,
-    )
-    archive_partial = f"{base}/{TRANSFER_ARCHIVE_NAME}.partial-{uuid.uuid4().hex[:8]}"
-    receipt_partial = f"{base}/{TRANSFER_RECEIPT_NAME}.partial-{uuid.uuid4().hex[:8]}"
-    _publish_one_remote_file(
-        local_path=archive_path,
-        remote_partial=archive_partial,
-        remote_final=f"{base}/{TRANSFER_ARCHIVE_NAME}",
-        expected_sha256=str(receipt["archive_sha256"]),
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-    )
-    _publish_one_remote_file(
-        local_path=receipt_path,
-        remote_partial=receipt_partial,
-        remote_final=f"{base}/{TRANSFER_RECEIPT_NAME}",
-        expected_sha256=_sha256_file(receipt_path),
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-    )
-    return receipt
 
 
-def prepare_precomputed_transfer(
-    *,
-    project_root: Path,
-    target_commit: str,
-    ssh_host: str,
-    ssh_key: Path,
-    remote_project_root: str,
-    workspace: Path,
-) -> dict[str, Any]:
-    input_root = workspace / "input"
-    output_root = workspace / "output"
-    output_root.mkdir()
-    input_receipt = _seal_and_download_input(
-        local_input_root=input_root,
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-        remote_project_root=remote_project_root,
-    )
-    docker_os = _run(
-        ["docker", "info", "--format", "{{.OSType}}"],
-        timeout=60,
-    ).stdout.strip().lower()
-    if docker_os != "linux":
-        raise RuntimeError("public feature-tape precompute requires Docker Linux")
-    build_context = materialize_target_build_context(
-        project_root=project_root,
-        target_commit=target_commit,
-        output_root=workspace,
-    )
-    image = f"kstock-precompute:{target_commit[:12]}"
-    _run(
-        [
-            "docker",
-            "build",
-            "--build-arg",
-            f"KSTOCK_SOURCE_COMMIT={target_commit}",
-            "-t",
-            image,
-            str(build_context),
-        ],
-        cwd=workspace,
-        timeout=1800,
-    )
-    _run(
-        docker_precompute_command(
-            image=image,
-            project_root=project_root,
-            input_root=input_root,
-            output_root=output_root,
-            target_commit=target_commit,
-        ),
-        cwd=project_root,
-        timeout=4 * 60 * 60,
-    )
-    transfer = _upload_transfer_package(
-        package_root=output_root / "package",
-        target_commit=target_commit,
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-        remote_project_root=remote_project_root,
-    )
-    return {
-        "status": "uploaded",
-        "input_id": input_receipt["input_id"],
-        "package_id": transfer["package_id"],
-        "set_id": transfer["set_id"],
-    }
 
 
 def invoke_remote_source_handoff(
@@ -654,6 +325,8 @@ def invoke_remote_source_handoff(
     mode: str,
     target_commit: str,
     extra_options: Sequence[str],
+    deployment_profile_path: str | None = None,
+    handoff_script: dict[str, str] | None = None,
 ) -> None:
     command = remote_source_handoff_command(
         remote_project_root=remote_project_root,
@@ -663,7 +336,101 @@ def invoke_remote_source_handoff(
         target_commit=target_commit,
         extra_options=extra_options,
     )
+    if deployment_profile_path:
+        command = ["env", f"KSTOCK_DEPLOYMENT_SCORE_PROFILE={deployment_profile_path}", *command]
+    if handoff_script:
+        # Run the target revision of the parent too. An old running Bash parent
+        # otherwise retains its five-service postchecks after checkout changes.
+        script_args = remote_source_handoff_command(
+            remote_project_root=remote_project_root, bundle_path=bundle_path,
+            target_ref=target_ref, mode=mode, target_commit=target_commit,
+            extra_options=extra_options)[1:]
+        command = ["python3", "-c", _REMOTE_EXEC_HANDOFF_SCRIPT,
+                   handoff_script["remote_path"], handoff_script["sha256"],
+                   remote_project_root, deployment_profile_path or "", *script_args]
     _remote(command, ssh_host=ssh_host, ssh_key=ssh_key, timeout=4 * 60 * 60)
+
+
+_REMOTE_EXEC_HANDOFF_SCRIPT = r"""
+import hashlib, os, stat, sys
+path, expected, root, profile, *args = sys.argv[1:]
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+info = os.fstat(fd)
+if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    raise SystemExit('handoff script is not an owned immutable upload')
+with os.fdopen(os.dup(fd), 'rb') as handle:
+    observed = hashlib.sha256(handle.read()).hexdigest()
+if observed != expected:
+    raise SystemExit('handoff script sha256 mismatch')
+os.lseek(fd, 0, os.SEEK_SET)
+os.set_inheritable(fd, True)
+environment = dict(os.environ, KSTOCK_SOURCE_HANDOFF_PROJECT_ROOT=root)
+if profile: environment['KSTOCK_DEPLOYMENT_SCORE_PROFILE'] = profile
+os.execvpe('bash', ['bash', f'/proc/self/fd/{fd}', *args], environment)
+""".strip()
+
+
+def prepare_source_handoff_script(*, project_root: Path, workspace: Path, target_commit: str,
+                                  ssh_host: str, ssh_key: Path, remote_project_root: str) -> dict[str, str]:
+    content = _run(["git", "show", f"{target_commit}:scripts/run_aws_source_handoff.sh"],
+                   cwd=project_root, timeout=30).stdout.encode("utf-8")
+    digest = hashlib.sha256(content).hexdigest()
+    local_path = workspace / "run_aws_source_handoff.sh"
+    local_path.write_bytes(content)
+    inbox = f"{remote_project_root}/tmp/source-handoff-scripts/{target_commit}"
+    _remote(["python3", "-c", _REMOTE_MKDIR_SCRIPT, f"{remote_project_root}/tmp", inbox],
+            ssh_host=ssh_host, ssh_key=ssh_key, timeout=30)
+    destination = f"{inbox}/{digest}.sh"
+    _publish_one_remote_file(local_path=local_path,
+        remote_partial=f"{destination}.partial-{uuid.uuid4().hex[:8]}", remote_final=destination,
+        expected_sha256=digest, ssh_host=ssh_host, ssh_key=ssh_key)
+    return {"remote_path": destination, "sha256": digest}
+
+
+def prepare_local_deployment_profile(
+    *, project_root: Path, workspace: Path, target_commit: str,
+    ssh_host: str, ssh_key: Path, remote_project_root: str,
+) -> dict[str, Any]:
+    from scripts.generate_candidate_score_deployment_profile import generate_deployment_profile
+    from domains.strategy_parameters.deployment_profile import write_sealed_deployment_score_profile
+
+    head = _run(["git", "rev-parse", "HEAD"], cwd=project_root, timeout=30).stdout.strip()
+    if head != target_commit:
+        raise RuntimeError("local GPT generation requires the exact checked-out target commit")
+    source_paths = ["domains", "shared", "platform", "scripts", "config", "ui-shared",
+                    "public-web/src", "public-web/vite.config.ts"]
+    _run(["git", "diff", "--exit-code", target_commit, "--", *source_paths],
+         cwd=project_root, timeout=30)
+    if _run(["git", "ls-files", "--others", "--exclude-standard", "--", *source_paths],
+            cwd=project_root, timeout=30).stdout.strip():
+        raise RuntimeError("source deployment cannot use untracked implementation files")
+    read_inputs = """import json,sys
+from pathlib import Path
+root=Path(sys.argv[1])
+path=root/'cache/latest_scan.json'
+if not path.is_file(): path=root/'public-web/public/data/scan-snapshot.json'
+if not path.is_file() or path.stat().st_size>33554432: raise SystemExit('missing or oversized decision scan')
+previous=root/'cache/candidate_score_deployment_profile.json'
+try: previous_data=json.loads(previous.read_text(encoding='utf-8')) if previous.is_file() else None
+except (ValueError,OSError): previous_data=None
+print(json.dumps({'snapshot_text':path.read_text(encoding='utf-8'), 'previous_profile':previous_data}))
+"""
+    result = _remote(["sudo", "-n", "python3", "-c", read_inputs, remote_project_root],
+                     ssh_host=ssh_host, ssh_key=ssh_key, timeout=60)
+    inputs = json.loads(result.stdout)
+    sealed = generate_deployment_profile(inputs["snapshot_text"].encode("utf-8"),
+        source_commit=target_commit, previous=inputs.get("previous_profile"))
+    local_path = workspace / "candidate-score-profile.json"
+    write_sealed_deployment_score_profile(sealed, local_path)
+    inbox = f"{remote_project_root}/tmp/candidate-score-profiles/{sealed['profile_fingerprint']}"
+    _remote(["python3", "-c", _REMOTE_MKDIR_SCRIPT, f"{remote_project_root}/tmp", inbox],
+            ssh_host=ssh_host, ssh_key=ssh_key, timeout=30)
+    destination = f"{inbox}/profile.json"
+    _publish_one_remote_file(local_path=local_path,
+        remote_partial=f"{destination}.partial-{uuid.uuid4().hex[:8]}", remote_final=destination,
+        expected_sha256=_sha256_file(local_path), ssh_host=ssh_host, ssh_key=ssh_key)
+    return {"remote_path": destination, "profile_fingerprint": sealed["profile_fingerprint"],
+            "weights": sealed["weights"], "selection_status": sealed.get("selection_status")}
 
 
 def remote_preflight_command(remote_project_root: str) -> list[str]:
@@ -756,20 +523,10 @@ def run_release_handoff(
     target_commit = _resolve_target_commit(root, target_ref)
     with tempfile.TemporaryDirectory(prefix="kstock-release-handoff-") as temporary:
         workspace = Path(temporary)
-        precompute: dict[str, Any]
-        try:
-            precompute = prepare_precomputed_transfer(
-                project_root=root,
-                target_commit=target_commit,
-                ssh_host=ssh_host,
-                ssh_key=key,
-                remote_project_root=remote_project_root,
-                workspace=workspace,
-            )
-            precompute_status = "uploaded"
-        except Exception as exc:
-            precompute = {"status": "server_compute_fallback", "reason": str(exc)[:1000]}
-            precompute_status = "server_compute_fallback"
+        deployment_profile = prepare_local_deployment_profile(
+            project_root=root, workspace=workspace, target_commit=target_commit,
+            ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
+        )
         bundle = prepare_git_bundle(
             project_root=root,
             target_ref=target_ref,
@@ -782,6 +539,10 @@ def run_release_handoff(
             ssh_host=ssh_host,
             ssh_key=key,
         )
+        handoff_script = prepare_source_handoff_script(
+            project_root=root, workspace=workspace, target_commit=target_commit,
+            ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
+        )
         invoke_remote_source_handoff(
             ssh_host=ssh_host,
             ssh_key=key,
@@ -791,13 +552,16 @@ def run_release_handoff(
             mode=mode,
             target_commit=target_commit,
             extra_options=extra_options,
+            deployment_profile_path=deployment_profile["remote_path"],
+            handoff_script=handoff_script,
         )
     return {
         "ok": True,
         "target_commit": target_commit,
-        "precompute_status": precompute_status,
-        "precompute": precompute,
+        "precompute_status": "public_simulation_removed",
+        "precompute": None,
         "source_handoff_invoked": True,
+        "deployment_profile": deployment_profile,
     }
 
 

@@ -32,7 +32,7 @@ _LONGTERM_FALLBACK_WEIGHT_GROUPS: dict[str, tuple[str, ...]] = {
 RECENT_SHORTTERM_OUTER_WEIGHTS_PATH = (
     "shortterm.scoring.final.outer_weights"
 )
-RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT = 37
+RECENT_SHORTTERM_OUTER_WEIGHT_PROFILE_COUNT = 82
 
 
 def _values(spec: dict[str, Any]) -> list[float]:
@@ -125,16 +125,21 @@ def build_default_shortterm_profile(
     rs = scoring["rs"]["defaults"]
     pattern = scoring["pattern"]["defaults"]
     quality = scoring["quality"]["defaults"]
+    chart_type = scoring["chart_type"]["defaults"]
+    trend = scoring["trend_structure"]["defaults"]
     pattern_components = pattern["component_weights"]
     pattern_ranges = pattern["ranges"]
     pattern_adjustments = dict(pattern["pattern_adjustments"])
     mixed_adjustment = float(pattern_adjustments.pop("MA_MIXED", -3.0))
     quality_components = quality["component_weights"]
     quality_ranges = quality["ranges"]
+    trend_components = trend["component_weights"]
+    trend_ranges = trend["ranges"]
     anomaly = resolved["anomaly"]["defaults"]
     return {
         "profile_id": f"{resolved['policy_key']}:short:default",
         "mutation_paths": [],
+        "score_model_version": resolved["score_model_version"],
         "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "outer_weights": deepcopy(scoring["final"]["defaults"]),
         "rs_parameters": {
@@ -182,19 +187,33 @@ def build_default_shortterm_profile(
             "score_min": pattern_ranges["score_min"],
             "score_max": pattern_ranges["score_max"],
         },
+        "chart_type_parameters": deepcopy(chart_type),
+        "trend_structure_parameters": {
+            "slope20_cap": trend_ranges["slope20_cap"],
+            "slope20_weight": trend_components["slope20"],
+            "slope60_cap": trend_ranges["slope60_cap"],
+            "slope60_weight": trend_components["slope60"],
+            "gap20_min": trend_ranges["gap20_min"],
+            "gap20_max": trend_ranges["gap20_max"],
+            "gap20_ideal": trend_ranges["gap20_ideal"],
+            "gap20_distance": trend_ranges["gap20_distance"],
+            "gap20_weight": trend_components["gap20"],
+            "gap60_min": trend_ranges["gap60_min"],
+            "gap60_weight": trend_components["gap60"],
+            "pullback_min": trend_ranges["pullback_min"],
+            "pullback_max": trend_ranges["pullback_max"],
+            "pullback_weight": trend_components["pullback"],
+            "rebound_min": trend_ranges["rebound_min"],
+            "rebound_cap": trend_ranges["rebound_cap"],
+            "rebound_weight": trend_components["rebound"],
+            "score_min": trend_ranges["score_min"],
+            "score_max": trend_ranges["score_max"],
+        },
         "quality_parameters": {
             "atr_weight": quality_components["atr"],
             "atr_min": quality_ranges["atr_min"],
-            "gap20_weight": quality_components["gap20"],
-            "gap60_weight": quality_components["gap60"],
             "volume_weight": quality_components["volume"],
             "atr_max": quality_ranges["atr_max"],
-            "gap20_ideal": quality_ranges["gap20_ideal"],
-            "gap20_distance": quality_ranges["gap20_span"],
-            "gap60_min": quality_ranges["gap60_min"],
-            "gap60_max": quality_ranges["gap60_max"],
-            "gap60_ideal": quality_ranges["gap60_ideal"],
-            "gap60_distance": quality_ranges["gap60_span"],
             "volume_min": quality_ranges["volume_min"],
             "volume_max": quality_ranges["volume_max"],
             "volume_ideal": quality_ranges["volume_ideal"],
@@ -363,9 +382,38 @@ def _profile_constraints_hold(
         per_cycle = int(float(profile.get("maximum_new_buys_per_cycle") or 0))
         if not (1 <= per_cycle <= per_day <= positions):
             return False
+        outer = profile.get("outer_weights")
+        if not isinstance(outer, dict) or set(outer) != {
+            "lead_lag", "chart_type", "trend_structure", "quality"
+        }:
+            return False
+        bounds = {
+            "lead_lag": (30.0, 55.0),
+            "chart_type": (5.0, 25.0),
+            "trend_structure": (20.0, 45.0),
+            "quality": (10.0, 25.0),
+        }
+        try:
+            outer_values = {key: float(outer[key]) for key in bounds}
+        except (KeyError, TypeError, ValueError):
+            return False
+        if (
+            not math.isclose(sum(outer_values.values()), 100.0, abs_tol=1e-6)
+            or any(
+                value < bounds[key][0]
+                or value > bounds[key][1]
+                or not math.isclose(value / 5.0, round(value / 5.0), abs_tol=1e-9)
+                for key, value in outer_values.items()
+            )
+        ):
+            return False
+        if profile.get("score_model_version") != "candidate-four-factor-v1":
+            return False
         pattern = profile.get("pattern_parameters")
+        chart_type = profile.get("chart_type_parameters")
+        trend = profile.get("trend_structure_parameters")
         quality = profile.get("quality_parameters")
-        if not isinstance(pattern, dict) or not isinstance(quality, dict):
+        if not all(isinstance(value, dict) for value in (pattern, chart_type, trend, quality)):
             return False
         ordered_pairs = (
             (pattern.get("gap20_min"), pattern.get("gap20_max")),
@@ -379,9 +427,12 @@ def _profile_constraints_hold(
             ),
             (pattern.get("score_min"), pattern.get("score_max")),
             (quality.get("atr_min"), quality.get("atr_max")),
-            (quality.get("gap60_min"), quality.get("gap60_max")),
             (quality.get("volume_min"), quality.get("volume_max")),
             (quality.get("score_min"), quality.get("score_max")),
+            (trend.get("gap20_min"), trend.get("gap20_max")),
+            (trend.get("pullback_min"), trend.get("pullback_max")),
+            (trend.get("rebound_min"), trend.get("rebound_cap")),
+            (trend.get("score_min"), trend.get("score_max")),
         )
         return all(
             float(lower) <= float(upper)
@@ -691,20 +742,21 @@ def build_shortterm_coordinate_profiles(
     # Legacy gap/same-day-correlation coordinates have no temporal meaning.
 
     outer = scoring["final"]["search"]
-    for rs_weight in _values(outer["rs"]):
-        for pattern_weight in _values(outer["pattern"]):
-            quality_weight = 100.0 - rs_weight - pattern_weight
-            if quality_weight not in _values(outer["quality"]):
-                continue
-            profiles.append(
-                _with_mutation(
-                    base,
-                    mutation_path="shortterm.scoring.final.outer_weights",
-                    apply=lambda profile, r=rs_weight, p=pattern_weight, q=quality_weight: profile.update(
-                        {"outer_weights": {"rs": r, "pattern": p, "quality": q}}
-                    ),
+    for lead_lag_weight in _values(outer["lead_lag"]):
+        for chart_type_weight in _values(outer["chart_type"]):
+            for trend_weight in _values(outer["trend_structure"]):
+                quality_weight = 100.0 - lead_lag_weight - chart_type_weight - trend_weight
+                if quality_weight not in _values(outer["quality"]):
+                    continue
+                profiles.append(
+                    _with_mutation(
+                        base,
+                        mutation_path="shortterm.scoring.final.outer_weights",
+                        apply=lambda profile, a=lead_lag_weight, b=chart_type_weight, c=trend_weight, d=quality_weight: profile.update(
+                            {"outer_weights": {"lead_lag": a, "chart_type": b, "trend_structure": c, "quality": d}}
+                        ),
+                    )
                 )
-            )
 
     pattern_search = scoring["pattern"]["search"]
     pattern_key_map = {
@@ -838,8 +890,6 @@ def build_shortterm_coordinate_profiles(
     quality_search = scoring["quality"]["search"]
     quality_key_map = {
         "atr": "atr_weight",
-        "gap20": "gap20_weight",
-        "gap60": "gap60_weight",
         "volume": "volume_weight",
     }
     base_quality_weights = {
@@ -872,12 +922,6 @@ def build_shortterm_coordinate_profiles(
     quality_range_map = {
         "atr_min": "atr_min",
         "atr_max": "atr_max",
-        "gap20_ideal": "gap20_ideal",
-        "gap20_span": "gap20_distance",
-        "gap60_min": "gap60_min",
-        "gap60_max": "gap60_max",
-        "gap60_ideal": "gap60_ideal",
-        "gap60_span": "gap60_distance",
         "volume_min": "volume_min",
         "volume_max": "volume_max",
         "volume_ideal": "volume_ideal",

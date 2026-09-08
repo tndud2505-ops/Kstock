@@ -53,7 +53,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_unclassified_audit_groups_share_the_other_bucket(self) -> None:
         paths = (
             PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
-            UI_SHARED / "lib" / "rsLeaderboard.ts",
             UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
             UI_SHARED / "components" / "LongTermStockWorkspace.tsx",
         )
@@ -66,7 +65,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
         expected_files = [
             UI_SHARED / "api" / "request.ts",
             UI_SHARED / "api" / "publicSignalsApi.ts",
-            UI_SHARED / "api" / "publicSimulationApi.ts",
             UI_SHARED / "api" / "publicLongtermApi.ts",
             UI_SHARED / "api" / "publicStocksApi.ts",
             UI_SHARED / "adapters" / "publicReadModels.ts",
@@ -90,7 +88,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_web_reads_public_api_through_shared_factories(self) -> None:
         expected_imports = {
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts": "@shared/api/publicSignalsApi",
-            PUBLIC_WEB / "src" / "api" / "simulationApi.ts": "@shared/api/publicSimulationApi",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts": "@shared/api/publicLongtermApi",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts": "@shared/api/publicStocksApi",
         }
@@ -126,54 +123,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("StockDetailMetricsGrid", shared_stock_workspace)
         self.assertIn("선택한 종목이 없습니다", shared_stock_workspace)
 
-        public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("fetchShorttermSimulationSummary", public_simulation_page)
-        for removed_tagline in ("추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
-            self.assertNotIn(removed_tagline, public_simulation_page)
-
-    def test_public_simulation_explains_metric_basis_and_uses_calendar_range(self) -> None:
-        public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
-        public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-
-        for token in (
-            "동시 보유 포트폴리오",
-            "종료 거래 단순 평균",
-            "simulation-v2-date-range",
-            'aria-label="기간 시작일"',
-            'aria-label="기간 종료일"',
-            "성과 산정 기준",
-        ):
-            self.assertIn(token, public_simulation_page)
-        self.assertNotIn("기간 편집", public_simulation_page)
-        self.assertNotIn("simulation-v2-range-presets", public_simulation_page)
-        self.assertNotIn("simulation-v2-range-studio", public_simulation_page)
-        self.assertNotIn("simulation-v2-range-selector", public_simulation_page)
-        self.assertNotIn("RANGE_PRESET_CONFIG", public_simulation_page)
-        self.assertEqual(public_simulation_page.count('type="date"'), 2)
-        self.assertIn('const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";', public_simulation_page)
-        self.assertIn('const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";', public_simulation_page)
-
-        self.assertNotIn("구간 편집", public_simulation_page)
-
-        for token in (
-            ".simulation-v2-chart-shell",
-            ".simulation-v2-date-range",
-        ):
-            self.assertIn(token, public_global_css)
-    def test_public_simulation_supports_client_side_symbol_selection(self) -> None:
-        simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
-        simulation_engine = (PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationEngine.ts").read_text(encoding="utf-8")
-
-        self.assertIn("function SymbolSelector", simulation_page)
-        self.assertIn("symbol_codes: selectedSymbolCodes.length", simulation_page)
-        self.assertIn("top_n: DEFAULT_TOP_N", simulation_page)
-        self.assertIn("symbol_codes: symbolCodes", simulation_engine)
-        self.assertIn("symbol_options: symbolOptions", simulation_engine)
-        self.assertIn("group_key: item.group_key", simulation_engine)
-        self.assertIn("scopedSymbolOptions", simulation_page)
-        self.assertIn("changeDraftIndustry", simulation_page)
-        self.assertIn('filtersBusy ? "계산 중" : filtersDirty ? "실행" : "적용됨"', simulation_page)
-        self.assertNotIn("TOP N", simulation_page)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
+        self.assertFalse((PUBLIC_WEB / "src" / "api" / "simulationApi.ts").exists())
+        self.assertFalse((UI_SHARED / "api" / "publicSimulationApi.ts").exists())
 
     def test_public_stock_detail_merges_and_collapses_public_evidence(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
@@ -188,36 +140,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, workspace)
         self.assertIn(".stock-detail-public-page .stock-detail-panel .chart-stats", public_css)
-
-    def test_simulation_score_weights_are_direct_only_and_use_the_rs_panel_rhythm(self) -> None:
-        public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
-        public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-
-        self.assertIn('const DEFAULT_WINDOW = "1y";', public_simulation_page)
-        self.assertIn(
-            "const [window] = useState(DEFAULT_WINDOW);",
-            public_simulation_page,
-        )
-        self.assertNotIn("WINDOW_OPTIONS", public_simulation_page)
-        self.assertNotIn("setWindow(event.target.value);", public_simulation_page)
-        self.assertIn("score_preset: activeScorePreset", public_simulation_page)
-        self.assertIn('activeScorePreset === "custom"', public_simulation_page)
-        self.assertNotIn("simulation-v2-score-sliders", public_simulation_page)
-        self.assertNotIn("simulation-v2-score-panel", public_simulation_page)
-        for removed_token in (
-            "USER_SCORE_PRESETS",
-            "activatePreset",
-            "scanner-preset-row",
-            "simulation-v2-score-presets",
-        ):
-            self.assertNotIn(removed_token, public_simulation_page)
-
-        self.assertNotIn('content: "가중치 열기";', public_global_css)
-        self.assertNotIn('content: "가중치 닫기";', public_global_css)
-        self.assertIn(".scanner-user-score-panel > summary::after", public_global_css)
-        self.assertIn(".scanner-user-score-panel[open] > summary::after", public_global_css)
-        self.assertNotIn(".scanner-user-score-panel summary::after", public_global_css)
-        self.assertNotIn(".scanner-user-score-panel[open] summary::after", public_global_css)
 
     def test_public_longterm_industry_flow_keeps_summary_and_detail_separate(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
@@ -1106,7 +1028,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            'const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;',
+            'const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "chart_type_score", "trend_structure_score", "quality_score"] as const;',
             "showStateColumn={false}",
             'PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : [])',
         ):
@@ -1192,8 +1114,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
 
         for token in (
-            'header: renderSortHeader("quality_score", "가격·거래 안정성")',
-            'dataLabel: "가격·거래 안정성"',
+            'header: renderSortHeader("quality_score", "거래 품질")',
+            'dataLabel: "거래 품질"',
             'function formatMetricParts(',
             'function qualityDetailRows(',
             'qualityScoreBreakdown(row, weights).items.map',
@@ -1202,7 +1124,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             '{ label: "14일 ATR(%)", value: row.atr, digits: 2 }',
             '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
             'stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null',
-            'label="가격·거래 안정성 구성"',
+            'label="거래 품질 구성"',
         ):
             self.assertIn(token, scanner_page)
 
@@ -1244,7 +1166,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         self.assertIn("<summary>점수 상세</summary>", scanner_table)
         self.assertIn('title={`비교점수 ${formatNumber(finalScore, 1)}`}', scanner_page)
-        self.assertIn('title={`가격·거래 안정성 ${formatNumber(qualityScore, 1)}`}', scanner_page)
+        self.assertIn('title={`거래 품질 ${formatNumber(qualityScore, 1)}`}', scanner_page)
         self.assertIn("매수 신호·상승확률·수익 예측이 아닙니다.", scanner_page)
         self.assertIn(".mobile-result-explanation-body .scanner-score-detail", global_css)
 
@@ -1314,8 +1236,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         signal_strip = (UI_SHARED / "components" / "SignalSnapshotStrip.tsx").read_text(encoding="utf-8")
         longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
         anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
-        rs_workspace = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
-        public_simulation = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        lead_lag_workspace = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in ("<dl", "<dt>", "<dd>", "shared-info-rail"):
@@ -1329,37 +1250,19 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('className="scanner-result-meta-status"', signal_strip)
         self.assertIn('className="workspace-context-stamp"', longterm_workspace)
         self.assertNotIn('className="workspace-context-stamp"', anomaly_workspace)
-        self.assertIn("formatDateTime(scannedAt)", rs_workspace)
-        self.assertIn('`스캔 ${scannedAtLabel}`', rs_workspace)
-        self.assertNotIn('toLocaleString("ko-KR")', rs_workspace)
+        self.assertIn("관계점수", lead_lag_workspace)
+        self.assertIn("daily-lead-lag-table", lead_lag_workspace)
         for removed_label in ("대표 후보", "장기 리서치", "갱신 기준 7일", "연구용 · 주문 없음"):
             self.assertNotIn(removed_label, signal_strip + longterm_workspace + anomaly_workspace)
         self.assertNotIn("StatusBadge", signal_strip)
         self.assertNotIn("StatusBadge", longterm_workspace)
         self.assertNotIn("shared-summary-strip", signal_strip + longterm_workspace)
 
-        self.assertNotIn('@shared/components/InformationRail', public_simulation)
-        self.assertNotIn('className="simulation-v2-kpi-rail"', public_simulation)
-        self.assertNotIn('className="simulation-v2-kpi-note"', public_simulation)
-        self.assertIn('className="simulation-v2-performance-summary"', public_simulation)
-        self.assertIn('className="simulation-v2-performance-grid"', public_simulation)
-        self.assertNotIn('className="simulation-v2-performance-primary"', public_simulation)
-        self.assertNotIn('className="simulation-v2-performance-secondary"', public_simulation)
-        self.assertIn('className="simulation-v2-performance-basis"', public_simulation)
-
-        self.assertIn("simulation-v2-title-meta workspace-context-stamp", public_simulation)
-        self.assertNotIn('className="simulation-v2-board-caption"', public_simulation)
-        self.assertNotIn("<MetricRail", public_simulation)
-        self.assertNotIn("추천 검증 · 추천 후 실제 성과 · 룰 기반 리플레이", public_simulation)
-        self.assertNotIn("formatSnapshotStamp", public_simulation)
-        self.assertNotIn("snapshot_scanned_at", public_simulation)
-
         self.assertIn(".shared-info-rail", public_css)
         self.assertIn(".workspace-context-stamp", public_css)
         self.assertIn(".scanner-result-meta", public_css)
         self.assertNotIn(".anomaly-hub-meta-rail", public_css)
-        self.assertIn(".simulation-v2-performance-summary", public_css)
-        self.assertNotIn(".simulation-v2-kpi-rail", public_css)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
 
     def test_public_search_uses_control_shell_and_settings_have_one_global_owner(self) -> None:
         shell = (UI_SHARED / "components" / "PublicControlShell.tsx").read_text(encoding="utf-8")
@@ -1525,21 +1428,22 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'id="lead-lag-reference-title"',
-            'href="/rs"',
+            '["lead_lag", "선행·후행"',
+            '["chart_type", "차트 유형"',
+            '["trend_structure", "추세·가격 위치"',
             'title="공매도·대차 점수"',
             'label="당일 가중치"',
             'label="5일 평균 가중치"',
             'label="20일 평균 가중치"',
             'label="최대 감점"',
             'label="위험점수 민감도"',
-            "실매매·주문에는 적용하지 않습니다.",
+            "실매매 프로필은 바꾸지 않습니다.",
         ):
             self.assertIn(token, settings)
         self.assertNotIn("public-parameter-scope-marks", settings)
         self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
-            (rs, ("!compatibleRows.length", "row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION", "구형 RS 결과는 대신 표시하지 않습니다")),
+            (rs, ("!compatibleRows.length", "row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION", "선행·후행 관계 자료를 준비 중입니다")),
             (anomaly, ("추천 감점", 'if (penalty === null) return "미적용";', "riskScoreAvailableCount")),
         ):
             for token in tokens:

@@ -91,3 +91,34 @@ export type PublicAnomalySummary = {
   short_pressure: PublicShortPressureRow[];
   risk_pressure?: PublicAnomalyRiskRow[];
 };
+
+export type PublicAnomalyRiskWeights = {
+  max_penalty: number;
+};
+
+export type PublicAnomalyScoreParameters = {
+  short_window_weights: {
+    short_today: number;
+    short_5d: number;
+    short_20d: number;
+  };
+  composite_weights: {
+    short_flow: number;
+    loan_balance: number;
+  };
+  short_evidence_weights?: {
+    volume_ratio_flow: number;
+    trade_value_ratio: number;
+    trade_value_spike: number;
+  };
+  short_ratio_risk_start_pct: number;
+  short_ratio_risk_full_pct: number;
+  short_value_ratio_risk_start_pct?: number;
+  short_value_ratio_risk_full_pct?: number;
+  short_value_multiple_risk_start?: number;
+  short_value_multiple_risk_full?: number;
+  loan_change_risk_start_pct: number;
+  loan_change_risk_full_pct: number;
+  loan_requires_short_confirmation: true;
+  net_short_balance_enabled: false;
+};

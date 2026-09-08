@@ -17,15 +17,12 @@ class PublicManualGuideContractTest(unittest.TestCase):
 
         for token in (
             'label: "종목검색"',
-            'label: "시뮬레이션"',
-            'label: "RS"',
+            'label: "선행·후행"',
             'label: "산업군"',
             'to: "/methodology"',
-            'to: "/methodology?view=simulation"',
             'to: "/methodology?view=rs"',
             'to: "/methodology?view=industry"',
             'methodologyScreenGuides',
-            'buildScreenGuideGroups("simulation")',
             'buildScreenGuideGroups("rs")',
             'label: "공매도"',
             'to: "/methodology?view=short-sale"',
@@ -43,9 +40,8 @@ class PublicManualGuideContractTest(unittest.TestCase):
         methodology_tabs = methodology_page[tabs_start:tabs_end]
         tab_order = [
             '{ view: "scanner", label: "종목검색"',
-            '{ view: "rs", label: "RS"',
+            '{ view: "rs", label: "선행·후행"',
             '{ view: "short-sale", label: "공매도"',
-            '{ view: "simulation", label: "시뮬레이션"',
             '{ view: "industry", label: "산업군"',
         ]
         tab_positions = [methodology_tabs.index(token) for token in tab_order]
@@ -90,7 +86,6 @@ class PublicManualGuideContractTest(unittest.TestCase):
             'case "ArrowRight"',
             'case "Home"',
             "NativeGuideVisual item={selectedItem}",
-            'buildScreenGuideGroups("simulation")',
             'buildScreenGuideGroups("rs")',
             'buildScreenGuideGroups("loan")',
             'buildScreenGuideGroups("short-sale")',
@@ -98,7 +93,7 @@ class PublicManualGuideContractTest(unittest.TestCase):
             "대차잔고 상위 200종목 중",
             "methodology-flow-step-nav",
             "methodology-flow-layout",
-            "공매도 → 대차 → 감점",
+            "공매도 거래",
         ):
             self.assertIn(token, methodology_page)
 
@@ -123,8 +118,8 @@ class PublicManualGuideContractTest(unittest.TestCase):
         self.assertNotIn(".methodology-screen-", global_css)
         self.assertNotIn(".rs-methodology-", global_css)
         self.assertNotIn(".guide-bars-plot", global_css)
-        self.assertIn('"score-rs-focus": [65, 25, 10]', methodology_page)
-        self.assertIn('"score-stability": [40, 30, 30]', methodology_page)
+        self.assertIn('"score-rs-focus": [55, 10, 25, 10]', methodology_page)
+        self.assertIn('"score-stability": [35, 5, 35, 25]', methodology_page)
         self.assertNotIn('"score-custom": [', methodology_page)
         self.assertIn('if (item.id === "score-custom") return <GuideProcessVisual item={item} />;', methodology_page)
         self.assertIn('setSearchParams(nextParams, { replace: true });', methodology_page)
@@ -155,7 +150,6 @@ class PublicManualGuideContractTest(unittest.TestCase):
         manual_overview = (UI_SHARED / "components" / "ManualOverview.tsx").read_text(encoding="utf-8")
         expected_files = [
             preview_dir / "scanner.png",
-            preview_dir / "simulation.png",
             preview_dir / "rs.png",
             preview_dir / "longterm.png",
             preview_dir / "anomaly.png",

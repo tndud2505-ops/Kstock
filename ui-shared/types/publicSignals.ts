@@ -10,6 +10,14 @@ export type PublicSignalRow = {
   bearish_score: number | null;
   breakdown_score: number | null;
   rs_score: number | null;
+  lead_lag_score?: number | null;
+  chart_type_score?: number | null;
+  trend_structure_score?: number | null;
+  score_model_version?: string | null;
+  slope20?: number | null;
+  slope60?: number | null;
+  ma20_slope?: number | null;
+  ma60_slope?: number | null;
   rs_scoring_version?: string | null;
   lead_lag_status?: string | null;
   lead_lag_days?: number | null;
@@ -87,8 +95,9 @@ export type PublicSnapshotMeta = {
   snapshot_stale_delta_minutes?: number | null;
   snapshot_stale_guard_active?: boolean | null;
   weights?: {
-    rs: number;
-    pattern: number;
+    lead_lag: number;
+    chart_type: number;
+    trend_structure: number;
     quality: number;
   } | null;
 };
@@ -114,15 +123,14 @@ export type PublicScannerSnapshot = {
 export type PublicUserScorePreset = "default" | "rs_focus" | "chart_focus" | "stability" | "custom";
 
 export type PublicUserScoreWeights = {
-  rs: number;
-  chart: number;
+  lead_lag: number;
+  chart_type: number;
+  trend_structure: number;
   quality: number;
 };
 
 export type PublicQualityDetailWeights = {
   atr: number;
-  gap20: number;
-  gap60: number;
   vol_ratio: number;
 };
 

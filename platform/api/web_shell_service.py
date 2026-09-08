@@ -14,8 +14,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.parse
-import urllib.request
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -61,8 +59,10 @@ from domains.recommendation.query_service_application import (
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
 from domains.recommendation.scoring_logic_domain import (
+    compute_chart_type_score,
     compute_quality_score,
     compute_total_score,
+    compute_trend_structure_score,
 )
 from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata, strategy_code_version
 from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
@@ -80,6 +80,11 @@ from domains.strategy_parameters.runtime_profile import (
     lane_profile,
     load_runtime_profile,
     validate_runtime_profile,
+)
+from domains.strategy_parameters.deployment_profile import (
+    build_deployment_runtime_profile,
+    current_source_commit,
+    load_deployment_score_profile,
 )
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
 from domains.watchlist.watchlist_store_infra import WatchlistStore
@@ -144,6 +149,9 @@ _WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 _UNIVERSE_CACHE_PATH = _WORKSPACE_ROOT / "cache" / "universe_today.json"
 _ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH = (
     _WORKSPACE_ROOT / "cache" / "active_trading_parameter_profile.json"
+)
+_DEPLOYMENT_SCORE_PROFILE_PATH = (
+    _WORKSPACE_ROOT / "cache" / "candidate_score_deployment_profile.json"
 )
 
 _PUBLIC_WEB_MANIFEST_PATH = _WORKSPACE_ROOT / "public-web" / "public" / "data" / "manifest.json"
@@ -298,7 +306,12 @@ def _safe_number(value: Any, digits: int = 4) -> float | None:
 
 
 def _default_candidate_score_weights() -> dict[str, float]:
-    return {"rs": 50.0, "pattern": 35.0, "quality": 15.0}
+    return {
+        "lead_lag": 45.0,
+        "chart_type": 10.0,
+        "trend_structure": 30.0,
+        "quality": 15.0,
+    }
 
 
 def _default_anomaly_risk_weights() -> dict[str, float]:
@@ -335,37 +348,33 @@ def _live_anomaly_risk_weights(
     return {"max_penalty": min(normalized["max_penalty"], max(0.0, live_cap))}
 
 
-def _candidate_weight_simulation_window() -> str:
-    configured = str(os.getenv("KIWOM_CANDIDATE_WEIGHT_WINDOW") or "3m").strip().lower()
-    if configured != "3m":
-        raise RuntimeError("KIWOM_CANDIDATE_WEIGHT_WINDOW must be 3m for the live weight policy.")
-    return configured
-
-
-def _candidate_weight_simulation_timeout_seconds() -> float:
-    try:
-        configured = float(os.getenv("KIWOM_CANDIDATE_WEIGHT_TIMEOUT_SECONDS") or "1800")
-    except (TypeError, ValueError) as exc:
-        raise RuntimeError("KIWOM_CANDIDATE_WEIGHT_TIMEOUT_SECONDS must be numeric.") from exc
-    return max(300.0, min(configured, 3600.0))
-
-
 def _normalize_candidate_score_weights(value: Any | None) -> dict[str, float]:
     if value is None:
         return _default_candidate_score_weights()
     if isinstance(value, RecommendationWeights):
-        raw = {"rs": value.rs, "pattern": value.pattern, "quality": value.quality}
-    elif isinstance(value, dict):
         raw = {
-            "rs": value.get("rs"),
-            "pattern": value.get("pattern", value.get("chart")),
-            "quality": value.get("quality"),
+            "lead_lag": value.lead_lag,
+            "chart_type": value.chart_type,
+            "trend_structure": value.trend_structure,
+            "quality": value.quality,
         }
+    elif isinstance(value, dict):
+        if all(key in value for key in ("lead_lag", "chart_type", "trend_structure", "quality")):
+            raw = {key: value.get(key) for key in ("lead_lag", "chart_type", "trend_structure", "quality")}
+        elif all(key in value for key in ("rs", "quality")) and ("pattern" in value or "chart" in value):
+            raw = {
+                "lead_lag": value.get("rs"),
+                "chart_type": 0.0,
+                "trend_structure": value.get("pattern", value.get("chart")),
+                "quality": value.get("quality"),
+            }
+        else:
+            raise ValueError("score_weights must use the four-factor score keys.")
     else:
-        raise ValueError("score_weights must be an object with rs, pattern, and quality.")
+        raise ValueError("score_weights must be an object with four-factor score keys.")
 
     normalized: dict[str, float] = {}
-    for key in ("rs", "pattern", "quality"):
+    for key in ("lead_lag", "chart_type", "trend_structure", "quality"):
         try:
             parsed = float(raw.get(key))
         except (TypeError, ValueError):
@@ -378,57 +387,6 @@ def _normalize_candidate_score_weights(value: Any | None) -> dict[str, float]:
     if abs(total - 100.0) > 0.001:
         raise ValueError("score_weights must sum to 100.")
     return normalized
-
-def _candidate_weight_policy_id(
-    *,
-    window: str,
-    base_id: str,
-    membership_fingerprint: str,
-    selected_weights: Any,
-) -> str:
-    identity = {
-        "window": str(window or ""),
-        "base_id": str(base_id or ""),
-        "membership_fingerprint": str(membership_fingerprint or ""),
-        "selected_weights": _normalize_candidate_score_weights(selected_weights),
-    }
-    return hashlib.sha256(
-        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-
-
-def _candidate_weight_result_matches_current_core(result: dict[str, Any]) -> bool:
-    try:
-        codes = load_tradable_core_codes()
-        expected_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
-        return int(result.get("universe_count") or 0) == len(codes) and str(
-            result.get("membership_fingerprint") or ""
-        ) == expected_fingerprint
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return False
-
-
-def _candidate_weight_result_is_live_eligible(result: Any | None) -> bool:
-    if not isinstance(result, dict):
-        return False
-    return bool(
-        result.get("ok") is True
-        and result.get("promotion_eligible") is True
-        and str(result.get("membership_mode") or "") == "point_in_time_membership"
-        and str(result.get("window") or "") == "3m"
-        and str(result.get("base_id") or "").strip()
-        and str(result.get("universe_id") or "") == "public_scan_common_equity_v1"
-        and int(result.get("universe_count") or 0) > 0
-        and bool(re.fullmatch(r"[0-9a-f]{64}", str(result.get("membership_fingerprint") or "")))
-        and _candidate_weight_result_matches_current_core(result)
-        and result.get("fees_slippage_included") is True
-        and str(result.get("selection_mode") or "") == "date_local_full_universe"
-        and str(result.get("signal_price_cutoff") or "") == "close"
-        and str(result.get("price_basis") or "") == "next_session_open"
-        and str(result.get("simulation_logic_version") or "") == "shortterm-pit-next-open-v2"
-        and str(result.get("rs_scoring_version") or "") == "industry-lead-lag-daily-role-max-v1"
-        and str(result.get("anomaly_history_mode") or "") == "point_in_time_scored"
-    )
 
 
 def _candidate_weight_state_is_live_eligible(state: Any | None) -> bool:
@@ -488,7 +446,7 @@ def _candidate_score_weights_from_state(state: dict[str, Any] | None) -> dict[st
 
 def _candidate_score_weights_model(weights: dict[str, float]) -> RecommendationWeights:
     safe = _normalize_candidate_score_weights(weights)
-    return RecommendationWeights(rs=safe["rs"], pattern=safe["pattern"], quality=safe["quality"])
+    return RecommendationWeights(**safe)
 
 
 def _load_current_runtime_parameter_profile(
@@ -496,6 +454,21 @@ def _load_current_runtime_parameter_profile(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     current = (now or _now_kst()).astimezone(_KST)
+    try:
+        sealed = load_deployment_score_profile(
+            _DEPLOYMENT_SCORE_PROFILE_PATH,
+            expected_source_commit=current_source_commit(),
+        )
+        return validate_runtime_profile(
+            build_deployment_runtime_profile(
+                sealed,
+                session_date=current.date(),
+                generated_at=current,
+            ),
+            expected_session_date=current.date(),
+        )
+    except (OSError, TypeError, ValueError):
+        pass
     return load_runtime_profile(
         path=_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH,
         expected_session_date=current.date(),
@@ -514,14 +487,21 @@ def _current_session_sealed_runtime_profile_fingerprint(
     """
 
     current = (now or _now_kst()).astimezone(_KST)
+    expected_commit = current_source_commit()
+    if not expected_commit:
+        return None
     try:
-        raw = json.loads(
-            _ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH.read_text(
-                encoding="utf-8-sig"
-            )
+        sealed = load_deployment_score_profile(
+            _DEPLOYMENT_SCORE_PROFILE_PATH,
+            expected_source_commit=expected_commit,
+            require_decision_context=True,
         )
         validated = validate_runtime_profile(
-            raw,
+            build_deployment_runtime_profile(
+                sealed,
+                session_date=current.date(),
+                generated_at=current,
+            ),
             expected_session_date=current.date(),
         )
     except (OSError, TypeError, ValueError):
@@ -826,49 +806,6 @@ def _apply_runtime_anomaly_parameters(
         )
         output[code] = item
     return output
-
-
-def _candidate_weight_optimization_grid() -> list[dict[str, float]]:
-    weights: list[dict[str, float]] = []
-    seen: set[tuple[float, float, float]] = set()
-
-    def add(rs: float, pattern: float, quality: float) -> None:
-        candidate = _normalize_candidate_score_weights({"rs": rs, "pattern": pattern, "quality": quality})
-        key = (candidate["rs"], candidate["pattern"], candidate["quality"])
-        if key not in seen:
-            seen.add(key)
-            weights.append(candidate)
-
-    add(50.0, 35.0, 15.0)
-    for quality in (10.0, 15.0, 20.0):
-        for rs in range(30, 75, 5):
-            pattern = 100.0 - float(rs) - quality
-            if 15.0 <= pattern <= 60.0:
-                add(float(rs), pattern, quality)
-    return weights
-
-
-def _simulation_plan_guard_metrics(payload: dict[str, Any] | None) -> dict[str, float] | None:
-    if not isinstance(payload, dict):
-        return None
-    models = payload.get("models") if isinstance(payload.get("models"), dict) else {}
-    plan_guard = models.get("recommendation_plan_guard") if isinstance(models.get("recommendation_plan_guard"), dict) else {}
-    cumulative = _safe_number(plan_guard.get("cumulative_return_pct"), 6)
-    if cumulative is None:
-        return None
-    return {
-        "cumulative_return_pct": cumulative,
-        "max_drawdown_pct": _safe_number(plan_guard.get("max_drawdown_pct"), 6) or 0.0,
-        "win_rate_pct": _safe_number(plan_guard.get("win_rate_pct"), 6) or 0.0,
-        "average_trade_return_pct": (
-            _safe_number(plan_guard.get("average_trade_return_pct"), 6)
-            or _safe_number(plan_guard.get("avg_trade_return_pct"), 6)
-            or 0.0
-        ),
-        "trade_count": _safe_number(plan_guard.get("trade_count"), 0) or 0.0,
-    }
-
-
 def _candidate_preclose_entry_score(*, row: Any, total_score: float) -> float:
     score = float(total_score)
     plan = getattr(row, "trade_plan", None)
@@ -3131,6 +3068,13 @@ def _recommendation_to_dict(row: Any) -> dict[str, Any]:
         "pattern_name": getattr(row, "pattern_name", ""),
         "pattern_score": _safe_number(getattr(row, "pattern_score", None), 2),
         "rs_score": _safe_number(getattr(row, "rs_score", None), 2),
+        "lead_lag_score": _safe_number(
+            getattr(row, "lead_lag_score", getattr(row, "rs_score", None)), 2
+        ),
+        "chart_type_score": _safe_number(getattr(row, "chart_type_score", None), 2),
+        "trend_structure_score": _safe_number(
+            getattr(row, "trend_structure_score", None), 2
+        ),
         "quality_score": _safe_number(getattr(row, "quality_score", None), 2),
         "short_sale_risk_score": _safe_number(getattr(row, "short_sale_risk_score", None), 2),
         "loan_risk_score": _safe_number(getattr(row, "loan_risk_score", None), 2),
@@ -3256,6 +3200,13 @@ def _autotrade_candidate_to_dict(
         total_score=_safe_number(getattr(row, "total_score", None), 2) or 0.0,
         rs_score=_safe_number(getattr(row, "rs_score", None), 2) or 0.0,
         quality_score=_safe_number(getattr(row, "quality_score", None), 2) or 0.0,
+        lead_lag_score=_safe_number(
+            getattr(row, "lead_lag_score", getattr(row, "rs_score", None)), 2
+        ) or 0.0,
+        chart_type_score=_safe_number(getattr(row, "chart_type_score", None), 2) or 0.0,
+        trend_structure_score=_safe_number(
+            getattr(row, "trend_structure_score", None), 2
+        ) or 0.0,
         pattern_score=_safe_number(getattr(row, "pattern_score", None), 2),
         bullish_score=_safe_number(getattr(row, "bullish_score", None), 2),
         bearish_score=_safe_number(getattr(row, "bearish_score", None), 2),
@@ -4830,6 +4781,11 @@ class WebShellService:
         state = self.state_store.load()
         runtime_context = self._runtime_context_for_consumers(state)
         shortterm_profile = runtime_context["shortterm_profile"]
+        deployment_seal = runtime_context["runtime_profile"].get("deployment_score_profile") or {}
+        deployment_score_identity = {
+            key: deployment_seal.get(key)
+            for key in ("source_commit", "score_model_version", "decision_data_fingerprint", "profile_fingerprint")
+        }
         candidate_score_weights = runtime_context[
             "candidate_score_weights"
         ]
@@ -4941,6 +4897,9 @@ class WebShellService:
             != runtime_context.get("daily_overlay_fingerprint")
             or cached.get("anomaly_risk_scoring_version") != ANOMALY_RISK_SCORING_VERSION
             or cached.get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION
+            or cached.get("score_model_version") != SCORING_VERSION
+            or cached.get("deployment_score_identity") != deployment_score_identity
+            or cached.get("source_scan_fingerprint") != meta.get("scan_fingerprint")
             or cached.get("source_scan_complete") is not source_scan_complete
             or cached.get("source_universe_membership_fingerprint")
             != source_universe_membership_fingerprint
@@ -4955,6 +4914,7 @@ class WebShellService:
         weights_model = _candidate_score_weights_model(candidate_score_weights)
         scoring_model_mismatch = any(
             getattr(row, "rs_scoring_version", None) != DAILY_LEAD_LAG_SCORE_VERSION
+            or getattr(row, "score_model_version", None) != SCORING_VERSION
             or getattr(row, "rs_gap", None) is not None
             or getattr(row, "similarity", None) is not None
             for row in rows
@@ -4965,6 +4925,20 @@ class WebShellService:
             rows = []
             source_scan_complete = False
         for row in rows:
+            row.lead_lag_score = float(getattr(row, "rs_score", 0.0) or 0.0)
+            row.chart_type_score = compute_chart_type_score(
+                getattr(row, "pattern_name", None),
+                parameters=shortterm_profile.get("chart_type_parameters"),
+            )
+            row.trend_structure_score = compute_trend_structure_score(
+                slope20=getattr(row, "ma20_slope", None),
+                slope60=getattr(row, "ma60_slope", None),
+                gap20=getattr(row, "gap20", None),
+                gap60=getattr(row, "gap60", None),
+                pullback20=getattr(row, "pullback20", None),
+                rebound20=getattr(row, "rebound20", None),
+                parameters=shortterm_profile.get("trend_structure_parameters"),
+            )
             row.quality_score = compute_quality_score(
                 atr=getattr(row, "atr", None),
                 gap20=getattr(row, "gap20", None),
@@ -4980,8 +4954,9 @@ class WebShellService:
                 horizon="shortterm",
             )
             row.total_score = compute_total_score(
-                rs_score=getattr(row, "rs_score", None),
-                pattern_score=getattr(row, "pattern_score", None),
+                lead_lag_score=getattr(row, "lead_lag_score", None),
+                chart_type_score=getattr(row, "chart_type_score", None),
+                trend_structure_score=getattr(row, "trend_structure_score", None),
                 quality_score=getattr(row, "quality_score", None),
                 weights=weights_model,
                 anomaly_risk_penalty=getattr(row, "anomaly_risk_penalty", 0.0),
@@ -5024,6 +4999,9 @@ class WebShellService:
             "anomaly_risk_weights": anomaly_risk_weights,
             "anomaly_risk_scoring_version": ANOMALY_RISK_SCORING_VERSION,
             "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+            "score_model_version": SCORING_VERSION,
+            "deployment_score_identity": deployment_score_identity,
+            "source_scan_fingerprint": meta.get("scan_fingerprint"),
             "scoring_model_mismatch": scoring_model_mismatch,
             "candidate_score_weights_applied_at": state.get("candidate_score_weights_applied_at"),
             "candidate_score_source": candidate_score_source,
@@ -5160,7 +5138,13 @@ class WebShellService:
             recommendation_service = RecommendationService(
                 quality_scoring_parameters=shortterm_profile.get(
                     "quality_parameters"
-                )
+                ),
+                chart_type_scoring_parameters=shortterm_profile.get(
+                    "chart_type_parameters"
+                ),
+                trend_structure_scoring_parameters=shortterm_profile.get(
+                    "trend_structure_parameters"
+                ),
             )
         except TypeError:
             recommendation_service = RecommendationService()
@@ -5168,6 +5152,16 @@ class WebShellService:
                 recommendation_service,
                 "quality_scoring_parameters",
                 shortterm_profile.get("quality_parameters"),
+            )
+            setattr(
+                recommendation_service,
+                "chart_type_scoring_parameters",
+                shortterm_profile.get("chart_type_parameters"),
+            )
+            setattr(
+                recommendation_service,
+                "trend_structure_scoring_parameters",
+                shortterm_profile.get("trend_structure_parameters"),
             )
         recommendation_weights = _candidate_score_weights_model(
             runtime_context["candidate_score_weights"]
@@ -6870,260 +6864,6 @@ class WebShellService:
             "state": state,
         }
 
-    def _run_shortterm_simulation_for_candidate_weights(
-        self,
-        weights: dict[str, float],
-        anomaly_risk_weights: dict[str, float] | None = None,
-    ) -> dict[str, Any]:
-        window = _candidate_weight_simulation_window()
-        resolved_anomaly_weights = normalize_anomaly_risk_weights(
-            anomaly_risk_weights
-            if anomaly_risk_weights is not None
-            else _anomaly_risk_weights_from_state(self.state_store.load())
-        )
-        public_simulation_base = str(os.getenv("KIWOM_PUBLIC_SIMULATION_API_BASE") or "").strip().rstrip("/")
-        if public_simulation_base:
-            query_parameters = {
-                    "window": window,
-                    "industry": "all",
-                    "top_n": 5,
-                    "score_preset": "custom",
-                    "rs_weight": weights["rs"],
-                    "chart_weight": weights["pattern"],
-                    "quality_weight": weights["quality"],
-            }
-            query_parameters.update(
-                {
-                    f"anomaly_{key}": value
-                    for key, value in resolved_anomaly_weights.items()
-                }
-            )
-            query = urllib.parse.urlencode(query_parameters)
-            request = urllib.request.Request(
-                f"{public_simulation_base}/api/simulation/shortterm/summary?{query}",
-                headers={"Accept": "application/json"},
-                method="GET",
-            )
-            with urllib.request.urlopen(request, timeout=_candidate_weight_simulation_timeout_seconds()) as response:
-                payload = json.loads(response.read().decode("utf-8", errors="replace"))
-            if not isinstance(payload, dict) or payload.get("ok") is False:
-                raise RuntimeError("public simulation API returned an invalid response")
-            data = payload.get("data", payload)
-            if not isinstance(data, dict):
-                raise RuntimeError("public simulation API returned no simulation payload")
-            return data
-
-        from api import public_api
-
-        return public_api._public_shortterm_simulation_payload(
-            window=window,
-            industry="all",
-            top_n=5,
-            score_preset="custom",
-            score_weights={
-                "rs": weights["rs"],
-                "chart": weights["pattern"],
-                "quality": weights["quality"],
-            },
-            quality_weights=None,
-            anomaly_risk_weights=resolved_anomaly_weights,
-        )
-
-    def _run_shortterm_simulation_weight_grid(self) -> dict[str, Any]:
-        window = _candidate_weight_simulation_window()
-        anomaly_risk_weights = _anomaly_risk_weights_from_state(
-            self.state_store.load()
-        )
-        anomaly_query = urllib.parse.urlencode(
-            {
-                f"anomaly_{key}": value
-                for key, value in anomaly_risk_weights.items()
-            }
-        )
-        public_simulation_base = str(os.getenv("KIWOM_PUBLIC_SIMULATION_API_BASE") or "").strip().rstrip("/")
-        if public_simulation_base:
-            request = urllib.request.Request(
-                f"{public_simulation_base}/api/simulation/shortterm/weight-grid?window={window}&{anomaly_query}",
-                headers={"Accept": "application/json"},
-                method="GET",
-            )
-            with urllib.request.urlopen(request, timeout=_candidate_weight_simulation_timeout_seconds()) as response:
-                payload = json.loads(response.read().decode("utf-8", errors="replace"))
-            if not isinstance(payload, dict) or payload.get("ok") is False:
-                raise RuntimeError("public simulation weight-grid API returned an invalid response")
-            data = payload.get("data", payload)
-            if not isinstance(data, dict):
-                raise RuntimeError("public simulation weight-grid API returned no payload")
-            return data
-
-        from api import public_api
-
-        return public_api._public_shortterm_weight_grid_payload(
-            window=window,
-            anomaly_risk_weights=anomaly_risk_weights,
-        )
-
-    def _select_candidate_score_weights_from_simulation(self) -> dict[str, Any]:
-        evaluated: list[dict[str, Any]] = []
-        failures: list[dict[str, Any]] = []
-        try:
-            grid_payload = self._run_shortterm_simulation_weight_grid()
-            grid_rows = grid_payload.get("results") if isinstance(grid_payload, dict) else None
-            if not isinstance(grid_rows, list):
-                raise RuntimeError("simulation weight grid has no results")
-        except Exception as exc:
-            return {
-                "ok": False,
-                "reason": "simulation_weight_optimization_failed",
-                "error": str(exc),
-                "evaluated_count": 0,
-                "failed_count": 1,
-                "failures": [{"error": str(exc)}],
-            }
-
-        metric_fields = (
-            "cumulative_return_pct",
-            "max_drawdown_pct",
-            "average_trade_return_pct",
-            "win_rate_pct",
-            "trade_count",
-        )
-        expected_grid = _candidate_weight_optimization_grid()
-        expected_keys = {
-            tuple(weights[key] for key in ("rs", "pattern", "quality"))
-            for weights in expected_grid
-        }
-        seen_keys: set[tuple[float, float, float]] = set()
-
-        for index, item in enumerate(grid_rows):
-            if not isinstance(item, dict):
-                failures.append({"row_index": index, "error": "invalid weight-grid row"})
-                continue
-            weights = item.get("weights") if isinstance(item.get("weights"), dict) else {}
-            try:
-                normalized_weights = _normalize_candidate_score_weights(weights)
-            except Exception as exc:
-                failures.append({"row_index": index, "weights": weights, "error": str(exc)})
-                continue
-
-            weight_key = tuple(normalized_weights[key] for key in ("rs", "pattern", "quality"))
-            if weight_key in seen_keys:
-                failures.append({"row_index": index, "weights": weights, "error": "duplicate weight-grid combination"})
-                continue
-            seen_keys.add(weight_key)
-            if weight_key not in expected_keys:
-                failures.append({"row_index": index, "weights": weights, "error": "unexpected weight-grid combination"})
-                continue
-
-            raw_metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else None
-            if raw_metrics is None:
-                failures.append({"row_index": index, "weights": weights, "error": "missing recommendation_plan_guard metrics"})
-                continue
-            try:
-                metrics: dict[str, float] = {}
-                for key in metric_fields:
-                    if key not in raw_metrics or raw_metrics.get(key) is None:
-                        raise ValueError(f"missing metric: {key}")
-                    parsed_metric = float(raw_metrics.get(key))
-                    if not math.isfinite(parsed_metric):
-                        raise ValueError(f"non-finite metric: {key}")
-                    metrics[key] = parsed_metric
-            except Exception as exc:
-                failures.append({"row_index": index, "weights": weights, "error": str(exc)})
-                continue
-
-            evaluated.append(
-                {
-                    "weights": normalized_weights,
-                    "metrics": metrics,
-                    "filters": item.get("filters") if isinstance(item.get("filters"), dict) else {},
-                }
-            )
-
-        missing_keys = expected_keys - seen_keys
-        unexpected_keys = seen_keys - expected_keys
-        contract_issues: list[str] = []
-        if len(grid_rows) != len(expected_grid):
-            contract_issues.append(f"row_count={len(grid_rows)} expected={len(expected_grid)}")
-        if missing_keys:
-            contract_issues.append(f"missing_combinations={len(missing_keys)}")
-        if unexpected_keys:
-            contract_issues.append(f"unexpected_combinations={len(unexpected_keys)}")
-        if failures:
-            contract_issues.append(f"invalid_rows={len(failures)}")
-        if len(evaluated) != len(expected_grid):
-            contract_issues.append(f"valid_rows={len(evaluated)} expected={len(expected_grid)}")
-        if contract_issues:
-            first_error = str((failures[0] or {}).get("error") or "").strip() if failures else ""
-            error = "Candidate score weight grid contract failed: " + "; ".join(contract_issues)
-            if first_error:
-                error = f"{error}. First failure: {first_error}"
-            return {
-                "ok": False,
-                "reason": "simulation_weight_grid_contract_failed",
-                "error": error,
-                "evaluated_count": len(evaluated),
-                "failed_count": max(len(failures), len(expected_grid) - len(evaluated)),
-                "failures": ([{"error": error}] + failures)[:5],
-            }
-
-        evaluated.sort(
-            key=lambda item: (
-                item["metrics"]["cumulative_return_pct"],
-                item["metrics"]["max_drawdown_pct"],
-                item["metrics"]["average_trade_return_pct"],
-                item["metrics"]["win_rate_pct"],
-                item["metrics"]["trade_count"],
-            ),
-            reverse=True,
-        )
-        selected = evaluated[0]
-        grid_meta = dict(grid_payload.get("meta") or {})
-        candidate_weight_policy_id = _candidate_weight_policy_id(
-            window=str(grid_payload.get("window") or ""),
-            base_id=str(grid_meta.get("base_id") or ""),
-            membership_fingerprint=str(grid_meta.get("membership_fingerprint") or ""),
-            selected_weights=selected["weights"],
-        )
-        best_return = float(selected["metrics"]["cumulative_return_pct"])
-        tie_count = sum(
-            1
-            for item in evaluated
-            if abs(float(item["metrics"]["cumulative_return_pct"]) - best_return) <= 0.0001
-        )
-        return {
-            "ok": True,
-            "selected_weights": selected["weights"],
-            "selected_metrics": selected["metrics"],
-            "policy_id": candidate_weight_policy_id,
-            "objective": "max_recommendation_plan_guard_cumulative_return_pct",
-            "evaluated_count": len(evaluated),
-            "failed_count": len(failures),
-            "tie_count": tie_count,
-            "top_results": evaluated[:5],
-            "failures": failures[:5],
-            "grid_version": str(grid_payload.get("grid_version") or ""),
-            "base_id": str(grid_meta.get("base_id") or ""),
-            "membership_mode": str(grid_meta.get("membership_mode") or ""),
-            "window": str(grid_payload.get("window") or ""),
-            "universe_id": str(grid_meta.get("universe_id") or ""),
-            "universe_count": int(grid_meta.get("universe_count") or 0),
-            "membership_fingerprint": str(grid_meta.get("membership_fingerprint") or ""),
-            "selection_mode": str(grid_meta.get("selection_mode") or ""),
-            "signal_price_cutoff": str(grid_meta.get("signal_price_cutoff") or ""),
-            "snapshot_scanned_at": str(grid_meta.get("snapshot_scanned_at") or ""),
-            "fees_slippage_included": grid_meta.get("fees_slippage_included"),
-            "price_basis": str(grid_meta.get("price_basis") or ""),
-            "simulation_logic_version": str(grid_meta.get("simulation_logic_version") or ""),
-            "rs_scoring_version": str(grid_meta.get("rs_scoring_version") or ""),
-            "anomaly_history_mode": str(grid_meta.get("anomaly_history_mode") or ""),
-            "anomaly_scoring_version": str(grid_meta.get("anomaly_scoring_version") or ""),
-            "anomaly_risk_weights": normalize_anomaly_risk_weights(
-                grid_payload.get("anomaly_risk_weights")
-            ),
-            "promotion_eligible": bool(grid_payload.get("promotion_eligible")),
-        }
-
     def _auto_optimize_candidate_weights_before_start(
         self,
         *,
@@ -7530,6 +7270,11 @@ class WebShellService:
                 readiness={
                     "profile_fresh": bool(
                         runtime_context["profile_fingerprint"]
+                        and (
+                            mode != "real"
+                            or runtime_context["profile_fingerprint"]
+                            == _current_session_sealed_runtime_profile_fingerprint(now=now_kst)
+                        )
                     ),
                     "market_data_fresh": market_data_fresh,
                     "account_equity_ready": account_equity_ready,

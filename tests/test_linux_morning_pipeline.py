@@ -367,162 +367,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "invalid start time"):
             pipeline._validate_collection_resume_started_at("not-a-time")
 
-    def test_daily_partitioned_tape_stage_is_incremental_without_full_build_authority(self) -> None:
-        command = pipeline._partitioned_feature_tape_command(
-            python="python",
-            project_root=Path("/app"),
-            active_universe_path=Path("/app/cache/active-universe/current.json"),
-            public_data_root=Path("/app/public-web/public/data"),
-        )
-
-        self.assertEqual(
-            command[command.index("--build-policy") + 1],
-            "incremental",
-        )
-        self.assertNotIn("--confirm-expensive-full-build", command)
-        self.assertNotIn("--confirm-active-universe-artifact-id", command)
-        self.assertNotIn("--confirm-unsealed-previous-set-id", command)
-        self.assertIn("--attempt-status", command)
-        self.assertEqual(
-            pipeline.PARTITIONED_HEAVY_WORK_LOCK_NAME,
-            "partitioned_heavy_work.lock",
-        )
-        self.assertEqual(
-            pipeline.LINUX_MORNING_PIPELINE_LOCK_NAME,
-            "linux_morning_pipeline.lock",
-        )
-
-    def test_post_close_reuses_dated_exact_public_tape_but_rejects_future_or_tampered(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            (root / "tmp").mkdir()
-            tape_root = root / "cache" / "live-feature-tape-sets" / "release"
-            tape_root.mkdir(parents=True)
-            active_path = root / "cache" / "active-universe" / "current.json"
-            active_path.parent.mkdir(parents=True)
-            active = {
-                "artifact_id": "artifact-1",
-                "universe_count": 2,
-                "membership_fingerprint": "membership-1",
-            }
-            active_path.write_text(json.dumps(active), encoding="utf-8")
-            descriptor = {
-                "schema_version": "public-shortterm-feature-tape-set-v1",
-                "delivery": "pages-feature-tape-set-v1",
-                "public_simulation_only": True,
-                "orders_authorized": False,
-                "set_id": "set-1",
-                "active_universe_artifact_id": "artifact-1",
-                "universe_count": 2,
-                "membership_fingerprint": "membership-1",
-                "objects": [{"path": "data/simulation/manifest.json"}],
-            }
-            descriptor["descriptor_id"] = hashlib.sha256(
-                json.dumps(
-                    descriptor,
-                    ensure_ascii=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
-                    allow_nan=False,
-                ).encode("utf-8")
-            ).hexdigest()
-            (root / "cache" / "public_feature_tape_set_descriptor.json").write_text(
-                json.dumps(descriptor), encoding="utf-8"
-            )
-            status = {
-                "ok": True,
-                "public_simulation_only": True,
-                "orders_authorized": False,
-                "active_universe_artifact_id": "artifact-1",
-                "universe_count": 2,
-                "membership_fingerprint": "membership-1",
-                "set_id": "set-1",
-                "descriptor_id": descriptor["descriptor_id"],
-                "tape_as_of_session": "20260825",
-                "tape_root": str(tape_root),
-            }
-            (root / "tmp" / "live_partitioned_feature_tape.last.json").write_text(
-                json.dumps(status), encoding="utf-8"
-            )
-
-            reused = pipeline._reuse_last_good_partitioned_tape(
-                project_root=root,
-                active_universe_path=active_path,
-                now=datetime.fromisoformat("2026-08-26T18:00:00+09:00"),
-            )
-
-            self.assertEqual(reused["status"], "degraded_reused_last_known_good")
-            self.assertEqual(reused["age_days"], 1)
-            self.assertFalse(reused["orders_authorized"])
-
-            historical = pipeline._reuse_last_good_partitioned_tape(
-                project_root=root,
-                active_universe_path=active_path,
-                now=datetime.fromisoformat("2026-09-08T08:15:00+09:00"),
-            )
-            self.assertEqual(historical["tape_as_of_session"], "20260825")
-            self.assertEqual(historical["age_days"], 14)
-            self.assertEqual(historical["status"], "degraded_reused_last_known_good")
-            self.assertTrue(historical["public_simulation_only"])
-            self.assertFalse(historical["orders_authorized"])
-            with self.assertRaisesRegex(RuntimeError, "in the future"):
-                pipeline._reuse_last_good_partitioned_tape(
-                    project_root=root,
-                    active_universe_path=active_path,
-                    now=datetime.fromisoformat("2026-08-24T18:00:00+09:00"),
-                )
-
-            descriptor["orders_authorized"] = True
-            (root / "cache" / "public_feature_tape_set_descriptor.json").write_text(
-                json.dumps(descriptor), encoding="utf-8"
-            )
-            with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
-                pipeline._reuse_last_good_partitioned_tape(
-                    project_root=root,
-                    active_universe_path=active_path,
-                    now=datetime.fromisoformat("2026-08-26T18:00:00+09:00"),
-                )
-
-    def test_scheduled_pipeline_events_can_degrade_only_public_simulation_tape(self) -> None:
-        attempt = {
-            "error_code": "daily_cache_calendar_mismatch",
-            "public_simulation_only": True,
-            "orders_authorized": False,
-            "modal_count": 1981,
-            "mismatched_count": 2,
-        }
-
-        for event in ("startup", "morning", "post_close"):
-            with self.subTest(event=event):
-                self.assertTrue(
-                    pipeline._partial_tape_fallback_allowed(
-                        event=event,
-                        stage_name="public_partitioned_feature_tape",
-                        return_code=42,
-                        attempt=attempt,
-                        expected_scan_count=1983,
-                    )
-                )
-
-        self.assertFalse(
-            pipeline._partial_tape_fallback_allowed(
-                event="manual",
-                stage_name="public_partitioned_feature_tape",
-                return_code=42,
-                attempt=attempt,
-                expected_scan_count=1983,
-            )
-        )
-        self.assertFalse(
-            pipeline._partial_tape_fallback_allowed(
-                event="morning",
-                stage_name="public_partitioned_feature_tape",
-                return_code=42,
-                attempt={**attempt, "orders_authorized": True},
-                expected_scan_count=1983,
-            )
-        )
-
     def test_pipeline_and_partitioned_work_use_distinct_reentrant_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -924,7 +768,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "rest_scan_core",
                     "rest_anomaly_core",
                     "longterm_research",
-                    "public_simulation_replay_cache",
                     "public_static_export",
                     "public_source_quality",
                     "public_release_receipt_write",
@@ -1028,7 +871,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 payload["planned_stages"],
                 [
                     "public_release_receipt_source_verify",
-                    "public_simulation_replay_packaging",
                     "public_source_quality",
                     "public_web_build",
                     "public_release_receipt_dist_verify",
@@ -1093,7 +935,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 called_stages,
                 [
                     "public_release_receipt_source_verify",
-                    "public_simulation_replay_packaging",
                     "public_source_quality",
                     "public_web_build",
                     "public_release_receipt_dist_verify",

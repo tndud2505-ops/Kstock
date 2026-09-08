@@ -21,6 +21,9 @@ class RecommendationView:
     total_score: float
     rs_score: float
     quality_score: float
+    lead_lag_score: float
+    chart_type_score: float
+    trend_structure_score: float
     trade_setup: str
     execution_status: str
     entry_min: float | None
@@ -65,6 +68,9 @@ class AutoTradeCandidateView:
     total_score: float
     rs_score: float
     quality_score: float
+    lead_lag_score: float
+    chart_type_score: float
+    trend_structure_score: float
     trade_setup: str
     execution_status: str
     entry_min: float | None

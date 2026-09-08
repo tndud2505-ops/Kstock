@@ -3,7 +3,8 @@ import react from "@vitejs/plugin-react";
 
 const sharedUiRoot = new URL("../ui-shared/", import.meta.url).pathname;
 
-export default defineConfig({
+export default defineConfig(({ isPreview }) => ({
+  appType: isPreview ? "mpa" : "spa",
   plugins: [react()],
   resolve: {
     alias: {
@@ -23,4 +24,4 @@ export default defineConfig({
     host: "0.0.0.0",
     port: 4174,
   },
-});
+}));

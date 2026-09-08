@@ -381,7 +381,7 @@ def test_compose_connects_research_only_to_morning_scheduler() -> None:
     root = Path(__file__).resolve().parents[1]
     compose = (root / "compose.yaml").read_text(encoding="utf-8")
     morning = compose.split("  morning-pipeline:", 1)[1].split(
-        "  public-research-scheduler:", 1
+        "  trading-scheduler:", 1
     )[0]
     trading = compose.split("  trading-scheduler:", 1)[1]
 

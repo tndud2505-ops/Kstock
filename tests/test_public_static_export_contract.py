@@ -54,17 +54,19 @@ def _file_descriptor(path: Path, public_path: str) -> dict[str, object]:
 def _checked_in_score_weights() -> dict[str, float]:
     outer = build_public_parameter_defaults()["shortterm"]["score"]["outer"]
     return {
-        "rs": float(outer["rs"]),
-        "pattern": float(outer["pattern"]),
-        "quality": float(outer["quality"]),
+        key: float(outer[key])
+        for key in ("lead_lag", "chart_type", "trend_structure", "quality")
     }
 
 
-def _weighted_total(*, rs: float, pattern: float, quality: float) -> float:
+def _weighted_total(
+    *, lead_lag: float, chart_type: float, trend_structure: float, quality: float,
+) -> float:
     weights = _checked_in_score_weights()
     return round(
-        weights["rs"] / 100.0 * rs
-        + weights["pattern"] / 100.0 * pattern
+        weights["lead_lag"] / 100.0 * lead_lag
+        + weights["chart_type"] / 100.0 * chart_type
+        + weights["trend_structure"] / 100.0 * trend_structure
         + weights["quality"] / 100.0 * quality,
         2,
     )
@@ -101,6 +103,38 @@ def test_longterm_export_retries_a_concurrent_research_snapshot_change(tmp_path:
 
     assert payload["snapshot_scanned_at"] == "2026-08-24T15:31:00+09:00"
     assert metrics["applied"] is True
+
+
+def _write_deployment_profile_fixture(project_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from domains.strategy_parameters.deployment_profile import KST, write_sealed_deployment_score_profile
+    from scripts import generate_candidate_score_deployment_profile as generator
+    from scripts.market_data_lifecycle import latest_completed_session_date
+
+    now = datetime.now(KST)
+    monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", "a" * 40)
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {
+        "schema_version": 1,
+        "score_model_version": "candidate-four-factor-v1",
+        "weights": _checked_in_score_weights(),
+        "rationale": ["Deterministic export fixture"],
+        "uses_account_state": False,
+        "orders_authorized": False,
+        "generator_model": "gpt-test",
+    })
+    snapshot = json.dumps({
+        "scanned_at": now.isoformat(),
+        "as_of_date": latest_completed_session_date(now),
+        "items": [{
+            "code": "000001", "gap20": 2,
+            "score_model_version": "candidate-four-factor-v1",
+            "lead_lag_score": 40, "chart_type_score": 10,
+            "trend_structure_score": 20, "quality_score": 30,
+        }],
+    }).encode("utf-8")
+    sealed = generator.generate_deployment_profile(snapshot, source_commit="a" * 40, now=now)
+    write_sealed_deployment_score_profile(
+        sealed, project_root / "cache" / "candidate_score_deployment_profile.json",
+    )
 
 
 def _anomaly_fixture(
@@ -211,320 +245,6 @@ def _anomaly_fixture(
     }
 
 
-def _simulation_summary_fixture(
-    scanned_at: str,
-    codes: tuple[str, ...] = ("000001", "000002"),
-    *,
-    anomaly_history_mode: str = "unavailable_not_scored",
-) -> dict[str, object]:
-    universe_count = len(codes)
-    base_id = "a" * 64
-    membership_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
-    meta = {
-        "base_id": base_id,
-        "simulation_logic_version": "shortterm-pit-next-open-v2",
-        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
-        "universe_id": "public_scan_common_equity_v1",
-        "universe_count": universe_count,
-        "membership_fingerprint": membership_fingerprint,
-        "membership_mode": "current_core_replayed",
-        "selection_mode": "date_local_full_universe",
-        "signal_price_cutoff": "close",
-        "execution_price_basis": "next_session_open",
-        "anomaly_history_mode": anomaly_history_mode,
-        "anomaly_scoring_version": "short-value-loan-composite-risk-v3",
-        "anomaly_history_row_count": (
-            12 if anomaly_history_mode == "derived_unverified_scored" else 0
-        ),
-        "replay_row_count": universe_count,
-        "rs_component_row_count": 0,
-        "rs_component_coverage_ratio": 0.0,
-        "snapshot_scanned_at": scanned_at,
-        "simulation_filter_version": 3,
-        "raw_row_count": universe_count,
-        "raw_bullish_count": 0,
-        "included_row_count": universe_count,
-        "included_bullish_count": 0,
-        "excluded_row_count": 0,
-        "excluded_bullish_count": 0,
-    }
-    empty_model = {
-        "cumulative_return_pct": 0.0,
-        "max_drawdown_pct": 0.0,
-        "win_rate_pct": 0.0,
-        "average_trade_return_pct": 0.0,
-        "median_hold_days": 0,
-        "trade_count": 0,
-        "equity_curve": [
-            {
-                "date": "20260701",
-                "daily_return_pct": 0.0,
-                "cumulative_return_pct": 0.0,
-                "open_position_count": 0,
-            }
-        ],
-        "trade_rows": [],
-    }
-    return {
-        "filters": {
-            "window": "1m",
-            "industry": "all",
-            "top_n": 10,
-            "start_date": "20260701",
-            "end_date": "20260702",
-            "available_start_date": "20260701",
-            "available_end_date": "20260702",
-            "date_options": ["20260701", "20260702"],
-            "score_preset": "custom",
-            "score_weights": {
-                "rs": _checked_in_score_weights()["rs"],
-                "chart": _checked_in_score_weights()["pattern"],
-                "quality": _checked_in_score_weights()["quality"],
-            },
-            "quality_weights": {"atr": 25.0, "gap20": 25.0, "gap60": 25.0, "vol_ratio": 25.0},
-            "window_options": [{"key": "1m", "label": "1m"}],
-            "industry_options": [{"key": "all", "label": "all"}],
-            "top_n_min": 1,
-            "top_n_max": 30,
-        },
-        "coverage": {
-            "source_symbols": universe_count,
-            "simulated_symbols": universe_count,
-            "excluded_symbols": 0,
-            "recommendation_episodes": 0,
-            "completed_trades": 0,
-        },
-        "models": {
-            "recommendation_lifecycle": dict(empty_model),
-            "recommendation_plan_guard": dict(empty_model),
-        },
-        "trade_rows": [],
-        "methodology": {
-            "entry_rule": "signal close, next open",
-            "exit_rule": "next open",
-            "reentry_rule": "new_trade_after_signal_returns",
-            "portfolio_rule": "top_n_per_day_equal_weight",
-            "price_basis": "next_session_open",
-            "fees_slippage_included": False,
-            "selection_mode": "date_local_full_universe",
-            "membership_mode": "current_core_replayed",
-            "anomaly_history_mode": anomaly_history_mode,
-        },
-        "meta": meta,
-    }
-
-
-def _simulation_base_fixture(
-    scanned_at: str,
-    codes: tuple[str, ...] = ("000001", "000002"),
-    *,
-    anomaly_history_mode: str = "unavailable_not_scored",
-) -> dict[str, object]:
-    summary = _simulation_summary_fixture(
-        scanned_at,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    meta = dict(summary["meta"])
-    anomaly_history = []
-    if anomaly_history_mode == "derived_unverified_scored":
-        anomaly_history = [
-            {
-                "code": code,
-                "rows": [
-                    {
-                        "date": f"202607{day:02d}",
-                        "short_trade_ratio": 7.5,
-                        "short_trade_ratio_5d": 6.0,
-                        "short_trade_ratio_20d": 5.0,
-                        "loan_change_5d_pct": 4.2,
-                    }
-                    for day in range(1, 7)
-                ],
-            }
-            for code in codes
-        ]
-    return {
-        "schema_version": 5,
-        "base_id": meta["base_id"],
-        "max_window": "1y",
-        "meta": meta,
-        "symbol_meta": [
-            {"code": code, "name": f"Stock {index}", "group_key": "group", "rs_score": 70.0}
-            for index, code in enumerate(codes, start=1)
-        ],
-        "replays": [
-            {
-                "code": code,
-                "name": f"Stock {index}",
-                "rows": [
-                    {
-                        "date": "20260701",
-                        "open": 100.0,
-                        "high": 102.0,
-                        "low": 99.0,
-                        "close": 101.0,
-                        "trade_setup": "none",
-                        "trade_side": "avoid",
-                        "total_score": 50.0,
-                        "pattern_score": 40.0,
-                        "rs_score": 70.0,
-                        "rs_gap": None,
-                        "similarity": None,
-                        "quality_score": 60.0,
-                        "gap20": 1.5,
-                        "gap60": 2.0,
-                        "atr": 1.0,
-                        "vol_ratio": 1.2,
-                        "stop_loss": None,
-                        "target_1": None,
-                    }
-                ],
-            }
-            for index, code in enumerate(codes, start=1)
-        ],
-        "anomaly_history": anomaly_history,
-    }
-
-
-def _candidate_grid_weights() -> list[dict[str, float]]:
-    combinations: list[dict[str, float]] = []
-    seen: set[tuple[float, float, float]] = set()
-
-    def add(rs: float, pattern: float, quality: float) -> None:
-        weights = {"rs": rs, "pattern": pattern, "quality": quality}
-        key = (rs, pattern, quality)
-        if key not in seen:
-            seen.add(key)
-            combinations.append(weights)
-
-    add(50.0, 35.0, 15.0)
-    for quality in (10.0, 15.0, 20.0):
-        for rs in range(30, 75, 5):
-            pattern = 100.0 - float(rs) - quality
-            if 15.0 <= pattern <= 60.0:
-                add(float(rs), pattern, quality)
-    return combinations
-
-
-def _weight_grid_fixture(
-    scanned_at: str,
-    codes: tuple[str, ...],
-    *,
-    anomaly_history_mode: str = "unavailable_not_scored",
-) -> dict[str, object]:
-    summary = _simulation_summary_fixture(
-        scanned_at,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    meta = {
-        **dict(summary["meta"]),
-        "fees_slippage_included": False,
-        "price_basis": "next_session_open",
-    }
-    return {
-        "grid_version": "candidate-main-v1",
-        "window": "3m",
-        "results": [
-            {
-                "weights": weights,
-                "metrics": {
-                    "cumulative_return_pct": 0.0,
-                    "max_drawdown_pct": 0.0,
-                    "average_trade_return_pct": 0.0,
-                    "win_rate_pct": 0.0,
-                    "trade_count": 0.0,
-                },
-                "filters": {"window": "3m"},
-            }
-            for weights in _candidate_grid_weights()
-        ],
-        "meta": meta,
-        "promotion_eligible": False,
-    }
-
-
-def _candidate_weight_policy_fixture(
-    scanned_at: str,
-    codes: tuple[str, ...],
-    *,
-    anomaly_history_mode: str = "unavailable_not_scored",
-) -> dict[str, object]:
-    grid = _weight_grid_fixture(
-        scanned_at,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    meta = dict(grid["meta"])
-    selected_weights = {"rs": 50.0, "pattern": 35.0, "quality": 15.0}
-    generated_at_dt = datetime.now(timezone.utc)
-    generated_at = generated_at_dt.isoformat()
-    session_date = generated_at_dt.astimezone(timezone(timedelta(hours=9))).date().isoformat()
-    identity = {
-        "window": "3m",
-        "base_id": meta["base_id"],
-        "membership_fingerprint": meta["membership_fingerprint"],
-        "selected_weights": selected_weights,
-    }
-    policy_meta_fields = (
-        "universe_id",
-        "universe_count",
-        "membership_mode",
-        "selection_mode",
-        "signal_price_cutoff",
-        "simulation_logic_version",
-        "rs_scoring_version",
-        "anomaly_history_mode",
-        "anomaly_scoring_version",
-        "anomaly_history_row_count",
-        "price_basis",
-        "fees_slippage_included",
-        "base_id",
-        "membership_fingerprint",
-        "snapshot_scanned_at",
-    )
-    return {
-        "schema_version": 2,
-        "policy_id": hashlib.sha256(
-            json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest(),
-        "window": "3m",
-        "generated_at": generated_at,
-        "session_date": session_date,
-        "display_performance_window": "1m",
-        "research_only": True,
-        "live_authority": False,
-        "candidate_score_source": "public_3m_research_replay",
-        "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
-        "selected_weights": selected_weights,
-        "selected_metrics": dict(grid["results"][0]["metrics"]),
-        "evaluated_count": len(_candidate_grid_weights()),
-        "research_timing": {
-            "status": "not_recorded_legacy_artifact",
-            "clock": "not_recorded",
-            "combination_count": len(_candidate_grid_weights()),
-            "completed_count": 0,
-            "attempt_count": 0,
-            "total_duration_seconds": None,
-            "sum_combination_duration_seconds": None,
-            "average_combination_duration_seconds": None,
-            "min_combination_duration_seconds": None,
-            "max_combination_duration_seconds": None,
-            "projected_total_duration_seconds": None,
-            "combinations": [],
-        },
-        "promotion_eligible": False,
-        "evidence_status": "needs_evidence",
-        "limitations": {
-            "point_in_time_membership_included": False,
-            "fees_slippage_included": False,
-            "historical_anomaly_scoring_included": (
-                anomaly_history_mode == "derived_unverified_scored"
-            ),
-        },
-        "meta": {field: meta.get(field) for field in policy_meta_fields},
-    }
 def _write_static_fixture(
     data_root: Path,
     *,
@@ -534,7 +254,6 @@ def _write_static_fixture(
     scanner_is_stale: bool = False,
     longterm_freshness_status: str = "fresh",
     chart_latest_age_days: int = 0,
-    anomaly_history_mode: str = "unavailable_not_scored",
 ) -> None:
     now = datetime.now(timezone.utc).astimezone()
     scanner_as_of = (now - timedelta(hours=scanner_age_hours)).isoformat()
@@ -542,11 +261,7 @@ def _write_static_fixture(
     codes = ("000001", "000002")
     anomaly_payload = _anomaly_fixture(universe_count=len(codes))
     parameter_defaults = build_public_parameter_defaults()
-    candidate_weight_policy = _candidate_weight_policy_fixture(
-        scanner_as_of,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
+    membership_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
     applied_weights = dict(parameter_defaults["shortterm"]["score"]["outer"])
     rows = [
         {
@@ -558,11 +273,16 @@ def _write_static_fixture(
             "primary_chart_state": "WEAK_MIXED",
             "scanned_at": scanner_as_of,
             "total_score": _weighted_total(
-                rs=40 + index,
-                pattern=20 + index,
+                lead_lag=40 + index,
+                chart_type=10 + index,
+                trend_structure=20 + index,
                 quality=30 + index,
             ),
             "rs_score": 40 + index,
+            "lead_lag_score": 40 + index,
+            "chart_type_score": 10 + index,
+            "trend_structure_score": 20 + index,
+            "score_model_version": "candidate-four-factor-v1",
             "leader_code": codes[-1],
             "leader_name": f"Stock {len(codes)}",
             "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
@@ -622,7 +342,7 @@ def _write_static_fixture(
     rows.sort(key=lambda row: float(row["total_score"]), reverse=True)
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
-        row["reason"] = f"{row['signal_state']} / {row['pattern_name']} / RS 점수 {float(row['rs_score']):.0f}"
+        row["reason"] = f"{row['signal_state']} / {row['pattern_name']} / 선행·후행 {float(row['lead_lag_score']):.0f}"
         row["signal_reasons"] = row["reason"].split(" / ")
 
     _write_json(
@@ -638,7 +358,7 @@ def _write_static_fixture(
                 "score_profile_applied_at": scanner_as_of,
                 "score_profile_source": "sealed_trading_parameter_profile",
                 "score_profile_id": parameter_defaults["selection"]["effective_profile_id"],
-                "membership_fingerprint": candidate_weight_policy["meta"]["membership_fingerprint"],
+                "membership_fingerprint": membership_fingerprint,
             },
             "filters": {},
             "rows": rows,
@@ -677,41 +397,8 @@ def _write_static_fixture(
     )
     _write_json(data_root / "longterm-theme-map.json", {"themes": []})
     _write_json(data_root / "longterm-taxonomy.json", {})
-    simulation_summary = _simulation_summary_fixture(
-        scanner_as_of,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    simulation_meta = simulation_summary["meta"]
-    _write_json(data_root / "shortterm-simulation-summary.json", simulation_summary)
     _write_json(data_root / "anomaly-summary.json", anomaly_payload)
-    _write_json(data_root / "candidate-weight-policy.json", candidate_weight_policy)
-    _write_json(
-        data_root / "parameter-defaults.json",
-        parameter_defaults,
-    )
-    simulation_base = _simulation_base_fixture(
-        scanner_as_of,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    simulation_base["schema_version"] = 6
-    replay_public_path = f"data/simulation/shortterm-replay-{str(simulation_meta['base_id'])[:16]}.json"
-    replay_path = data_root / replay_public_path.removeprefix("data/")
-    _write_json(replay_path, simulation_base)
-    replay_descriptor = {
-        **_file_descriptor(replay_path, replay_public_path),
-        "schema_version": 6,
-        "base_id": simulation_meta["base_id"],
-        "membership_fingerprint": simulation_meta["membership_fingerprint"],
-        "universe_count": len(codes),
-        "snapshot_scanned_at": scanner_as_of,
-        "replay_count": len(codes),
-        "replay_row_count": len(codes),
-        "rs_component_row_count": 0,
-        "rs_component_coverage_ratio": 0.0,
-        "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
-    }
+    _write_json(data_root / "parameter-defaults.json", parameter_defaults)
 
     stock_exports: list[dict[str, object]] = []
     for row in rows:
@@ -776,35 +463,12 @@ def _write_static_fixture(
         "generated_at": generated_at,
         "data_as_of": data_as_of,
         "warning_count": 0,
-        "simulation_policy": {
-            "window": "1m",
-            "display_performance_window": "1m",
-            "weight_selection_window": "3m",
-            "selection_mode": "date_local_full_universe",
-            "membership_mode": "current_core_replayed",
-            "anomaly_history_mode": anomaly_history_mode,
-            "anomaly_scoring_version": simulation_meta["anomaly_scoring_version"],
-            "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
-            "execution_price_basis": "next_session_open",
-            "fees_slippage_included": False,
-            "research_only": True,
-            "live_authority": False,
-            "research_display_weights": candidate_weight_policy["selected_weights"],
-            "research_artifact_base_id": candidate_weight_policy["meta"]["base_id"],
-            "research_artifact_generated_at": candidate_weight_policy["generated_at"],
-            "effective_profile_weights": applied_weights,
-            "candidate_score_source": "public_3m_research_replay",
-            "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
-            "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
-        },
     }
     artifact_hashes = {
         public_path: _file_descriptor(data_root / filename, public_path)
         for filename, public_path in (
             ("scan-snapshot.json", "data/scan-snapshot.json"),
             ("anomaly-summary.json", "data/anomaly-summary.json"),
-            ("shortterm-simulation-summary.json", "data/shortterm-simulation-summary.json"),
-            ("candidate-weight-policy.json", "data/candidate-weight-policy.json"),
             ("parameter-defaults.json", "data/parameter-defaults.json"),
             ("longterm-summary.json", "data/longterm-summary.json"),
             ("longterm-taxonomy.json", "data/longterm-taxonomy.json"),
@@ -812,7 +476,6 @@ def _write_static_fixture(
             ("longterm-evidence.json", "data/longterm-evidence.json"),
         )
     }
-    artifact_hashes[replay_public_path] = _file_descriptor(replay_path, replay_public_path)
     parameter_defaults = json.loads(
         (data_root / "parameter-defaults.json").read_text(encoding="utf-8")
     )
@@ -827,8 +490,8 @@ def _write_static_fixture(
         "evidence_fingerprint": parameter_defaults["selection"].get(
             "evidence_fingerprint"
         ),
-        "weekly_search_date": parameter_defaults["selection"].get(
-            "weekly_search_date"
+        "deployment_reference_date": parameter_defaults["selection"].get(
+            "deployment_reference_date"
         ),
         "selection_status": parameter_defaults["selection"]["status"],
         "public_artifact": "data/parameter-defaults.json",
@@ -844,28 +507,8 @@ def _write_static_fixture(
             "schema_version": 2,
             "common_universe_id": "public_scan_common_equity_v1",
             "common_universe_count": 2,
-            "simulation_provenance": {
-                "base_id": simulation_meta["base_id"],
-                "simulation_logic_version": simulation_meta["simulation_logic_version"],
-                "rs_scoring_version": simulation_meta["rs_scoring_version"],
-                "universe_id": simulation_meta["universe_id"],
-                "universe_count": simulation_meta["universe_count"],
-                "membership_fingerprint": simulation_meta["membership_fingerprint"],
-                "membership_mode": simulation_meta["membership_mode"],
-                "selection_mode": simulation_meta["selection_mode"],
-                "anomaly_history_mode": simulation_meta["anomaly_history_mode"],
-                "anomaly_scoring_version": simulation_meta["anomaly_scoring_version"],
-                "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
-                "snapshot_scanned_at": simulation_meta["snapshot_scanned_at"],
-                "window": "1m",
-                "score_weights": {
-                    "rs": _checked_in_score_weights()["rs"],
-                    "chart": _checked_in_score_weights()["pattern"],
-                    "quality": _checked_in_score_weights()["quality"],
-                },
-            },
-            "candidate_weight_policy": candidate_weight_policy,
-            "simulation_replay": replay_descriptor,
+            "score_model_version": "candidate-four-factor-v1",
+            "public_simulation_removed": True,
             "artifact_hashes": artifact_hashes,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
@@ -1077,7 +720,8 @@ def test_failed_export_keeps_existing_data_and_removes_staging(tmp_path: Path) -
     assert not list(public_root.glob(".data-backup-*"))
 
 
-def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp_path: Path) -> None:
+def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_deployment_profile_fixture(tmp_path, monkeypatch)
     now = datetime.now(timezone.utc).astimezone()
     scanned_at = now.isoformat()
     codes = ("000001", "000002")
@@ -1092,6 +736,10 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "scanned_at": scanned_at,
             "total_score": 50 + index,
             "rs_score": 40 + index,
+            "lead_lag_score": 40 + index,
+            "chart_type_score": 10 + index,
+            "trend_structure_score": 20 + index,
+            "score_model_version": "candidate-four-factor-v1",
             "leader_code": codes[-1],
             "leader_name": f"Stock {len(codes)}",
             "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
@@ -1128,49 +776,6 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         }
         for code, row in zip(codes, rows, strict=True)
     }
-    simulation_summary = _simulation_summary_fixture(scanned_at, codes)
-    simulation_meta = simulation_summary["meta"]
-    simulation_base = {
-        "schema_version": 5,
-        "base_id": simulation_meta["base_id"],
-        "max_window": "1y",
-        "meta": simulation_meta,
-        "symbol_meta": [
-            {"code": code, "name": row["name"], "group_key": "group", "rs_score": 70.0}
-            for code, row in zip(codes, rows, strict=True)
-        ],
-        "replays": [
-            {
-                "code": code,
-                "name": row["name"],
-                "rows": [
-                    {
-                        "date": now.date().strftime("%Y%m%d"),
-                        "open": 100.0,
-                        "high": 102.0,
-                        "low": 99.0,
-                        "close": 101.0,
-                        "trade_setup": "none",
-                        "trade_side": "avoid",
-                        "total_score": 50.0,
-                        "pattern_score": 40.0,
-                        "rs_score": 70.0,
-                        "rs_gap": None,
-                        "similarity": None,
-                        "quality_score": 60.0,
-                        "gap20": 1.5,
-                        "gap60": 2.0,
-                        "atr": 1.0,
-                        "vol_ratio": 1.2,
-                        "stop_loss": None,
-                        "target_1": None,
-                    }
-                ],
-            }
-            for code, row in zip(codes, rows, strict=True)
-        ],
-        "anomaly_history": [],
-    }
     payloads: dict[str, object] = {
         "/health": {"ok": True},
         "/api/scan/snapshot": {
@@ -1184,7 +789,6 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "rows": rows,
         },
         "/api/anomaly/summary": _anomaly_fixture(),
-        "/api/simulation/shortterm/summary": simulation_summary,
         "/api/longterm/summary": {
             "snapshot_scanned_at": scanned_at,
             "freshness_status": "fresh",
@@ -1244,15 +848,6 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         cache_path = tmp_path / "cache" / "daily" / f"{code}.pkl"
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_bytes(b"fixture")
-    _write_json(
-        tmp_path / "cache" / "public_shortterm_simulation_replay_export.json",
-        simulation_base,
-    )
-    _write_json(
-        tmp_path / "cache" / "public_shortterm_weight_grid_3m.json",
-        _weight_grid_fixture(scanned_at, codes),
-    )
-
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -1297,6 +892,12 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     assert not (public_data / "sentinel.json").exists()
     manifest = json.loads((public_data / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["preserved_files"] == []
+    assert manifest["public_simulation_removed"] is True
+    assert manifest["score_model_version"] == "candidate-four-factor-v1"
+    assert not {"simulation_replay", "simulation_feature_tape_set", "simulation_provenance", "candidate_weight_policy"} & manifest.keys()
+    assert not (public_data / "simulation").exists()
+    assert not (public_data / "shortterm-simulation-summary.json").exists()
+    assert not (public_data / "candidate-weight-policy.json").exists()
     assert manifest["data_as_of"]["anomaly"] == published_anomaly["snapshot"]["collected_at"]
     anomaly_exports = [item for item in manifest["exports"] if item["path"] == "/api/anomaly/summary"]
     assert anomaly_exports == [
@@ -1306,142 +907,6 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "bytes": (public_data / "anomaly-summary.json").stat().st_size,
         }
     ]
-
-
-def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location("public_static_export_contract", PYTHON_EXPORT_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    scanned_at = "2025-07-03T18:00:00+09:00"
-    codes = ("000001", "000002")
-    anomaly_history_mode = "derived_unverified_scored"
-    simulation_summary = _simulation_summary_fixture(
-        scanned_at,
-        codes,
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    simulation_meta = simulation_summary["meta"]
-    simulation_base = {
-        "schema_version": 5,
-        "base_id": simulation_meta["base_id"],
-        "max_window": "1y",
-        "meta": simulation_meta,
-        "symbol_meta": [
-            {"code": "000001", "name": "Stock 1", "group_key": "group", "rs_score": 70.0},
-            {"code": "000002", "name": "Stock 2", "group_key": "group", "rs_score": 68.0},
-        ],
-        "replays": [
-            {
-                "code": code,
-                "name": f"Stock {index}",
-                "rows": [
-                    {
-                        "date": "20250703",
-                        "open": 100.0,
-                        "high": 102.0,
-                        "low": 99.0,
-                        "close": 101.0,
-                        "trade_setup": "none",
-                        "trade_side": "avoid",
-                        "total_score": 50.0,
-                        "pattern_score": 40.0,
-                        "rs_score": 70.0,
-                        "rs_gap": None,
-                        "similarity": None,
-                        "quality_score": 60.0,
-                        "gap20": 1.5,
-                        "gap60": 2.0,
-                        "atr": 1.0,
-                        "vol_ratio": 1.2,
-                        "stop_loss": None,
-                        "target_1": None,
-                    }
-                ],
-            }
-            for index, code in enumerate(("000001", "000002"), start=1)
-        ],
-        "anomaly_history": _simulation_base_fixture(
-            scanned_at,
-            codes,
-            anomaly_history_mode=anomaly_history_mode,
-        )["anomaly_history"],
-    }
-    scan_rows = [
-        {"code": "000001", "name": "Stock 1", "group_key": "group"},
-        {"code": "000002", "name": "Stock 2", "group_key": "group"},
-    ]
-
-    def fake_fetch(_base: str, endpoint: str, _timeout: int):
-        if endpoint == "/health":
-            return {"ok": True}
-        if endpoint == "/api/scan/snapshot":
-            return {"snapshot": {"scanned_at": scanned_at}, "rows": scan_rows}
-        if endpoint == "/api/anomaly/summary":
-            return {"snapshot": {"collected_at": scanned_at}}
-        if endpoint.startswith("/api/simulation/shortterm/summary?"):
-            return simulation_summary
-
-        if endpoint == "/api/longterm/summary":
-            return {"snapshot_scanned_at": scanned_at, "candidates": [{"code": "000001"}]}
-        if endpoint in {"/api/longterm/taxonomy", "/api/longterm/theme-map", "/api/longterm/evidence"}:
-            return {}
-        if endpoint.startswith("/api/stocks/") and "/chart" in endpoint:
-            code = endpoint.split("/")[3]
-            return {"code": code, "candles": []}
-        if endpoint.startswith("/api/stocks/"):
-            return {"code": endpoint.rsplit("/", 1)[-1]}
-        raise AssertionError(f"unexpected endpoint: {endpoint}")
-
-    research_grid = _weight_grid_fixture(
-        "2025-06-29T18:00:00+09:00",
-        ("100001", "100002", "100003"),
-        anomaly_history_mode=anomaly_history_mode,
-    )
-    research_grid["meta"]["base_id"] = "b" * 64
-
-    original_fetch = module._fetch_json
-    original_validate = module.validate_public_data
-    module._fetch_json = fake_fetch
-    module.validate_public_data = lambda *_args, **_kwargs: {"ok": True}
-    try:
-        result = module.export_bundle(
-            project_root=tmp_path,
-            api_base="http://public-api.test",
-            deployment_mode="production",
-            stock_detail_limit=2,
-            chart_period=120,
-            min_scan_rows=2,
-            expected_stock_count=2,
-            timeout=1,
-            max_workers=1,
-            progress_every=1,
-            allow_in_place_fallback=False,
-            simulation_replay_loader=lambda: simulation_base,
-            weight_grid_loader=lambda: research_grid,
-        )
-    finally:
-        module._fetch_json = original_fetch
-        module.validate_public_data = original_validate
-
-    replay_descriptor = result["manifest"]["simulation_replay"]
-    replay_path = tmp_path / "public-web" / "public" / replay_descriptor["path"]
-    assert replay_path.is_file()
-    assert hashlib.sha256(replay_path.read_bytes()).hexdigest() == replay_descriptor["sha256"]
-    assert any(
-        item["path"] == "internal:public_shortterm_simulation_replay_base"
-        for item in result["manifest"]["exports"]
-    )
-    candidate_policy = result["manifest"]["candidate_weight_policy"]
-    assert candidate_policy["meta"]["anomaly_history_mode"] == anomaly_history_mode
-    assert candidate_policy["meta"]["universe_count"] == 3
-    assert candidate_policy["meta"]["base_id"] != simulation_meta["base_id"]
-    assert candidate_policy["limitations"]["historical_anomaly_scoring_included"] is True
-    assert result["manifest"]["simulation_provenance"]["anomaly_history_mode"] == anomaly_history_mode
-    assert (
-        result["manifest"]["deployment_contract"]["simulation_policy"]["anomaly_history_mode"]
-        == anomaly_history_mode
-    )
 
 
 def test_runtime_profile_reweights_scan_without_applying_research_candidate() -> None:
@@ -1457,33 +922,21 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
 
     scanned_at = "2026-07-29T09:00:00+09:00"
     codes = ("000001", "000002")
-    grid = _weight_grid_fixture(scanned_at, codes)
-    for item in grid["results"]:
-        item["metrics"]["cumulative_return_pct"] = 1.0
-        item["metrics"]["trade_count"] = 4.0
-        if item["weights"] == {"rs": 30.0, "pattern": 60.0, "quality": 10.0}:
-            item["metrics"].update(
-                {
-                    "cumulative_return_pct": 5.0,
-                    "max_drawdown_pct": -2.0,
-                    "average_trade_return_pct": 0.8,
-                    "win_rate_pct": 60.0,
-                    "trade_count": 5.0,
-                }
-            )
-    research_policy = exporter._build_candidate_weight_policy(
-        grid,
-        expected_universe_codes=set(codes),
-    )
+    legacy_research_weights = {"rs": 30.0, "pattern": 60.0, "quality": 10.0}
     parameter_defaults = build_public_parameter_defaults()
     scan = {
-        "snapshot": {"scanned_at": scanned_at, "total_scanned": 2},
+        "snapshot": {"scanned_at": scanned_at, "total_scanned": 2, "candidate_score_weights": legacy_research_weights},
         "rows": [
             {
                 "code": "000001",
                 "signal_state": "NEUTRAL",
                 "pattern_name": "TEST",
                 "rs_score": 100.0,
+                "lead_lag_score": 100.0,
+                "chart_type_score": 0.0,
+                "trend_structure_score": 0.0,
+                "score_model_version": "candidate-four-factor-v1",
+                "candidate_score_weights": legacy_research_weights,
                 "pattern_score": 0.0,
                 "quality_score": 0.0,
             },
@@ -1492,6 +945,11 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
                 "signal_state": "NEUTRAL",
                 "pattern_name": "TEST",
                 "rs_score": 0.0,
+                "lead_lag_score": 0.0,
+                "chart_type_score": 100.0,
+                "trend_structure_score": 100.0,
+                "score_model_version": "candidate-four-factor-v1",
+                "candidate_score_weights": legacy_research_weights,
                 "pattern_score": 100.0,
                 "quality_score": 0.0,
             },
@@ -1500,12 +958,15 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
 
     applied = exporter._apply_runtime_profile_to_scan(scan, parameter_defaults)
 
-    assert research_policy["selected_weights"] == {"rs": 30.0, "pattern": 60.0, "quality": 10.0}
+    assert "candidate_score_weights" not in applied["snapshot"]
     assert parameter_defaults["shortterm"]["score"]["outer"] == (
         _checked_in_score_weights()
     )
     assert [row["code"] for row in applied["rows"]] == ["000001", "000002"]
-    assert [row["total_score"] for row in applied["rows"]] == [45.0, 40.0]
+    weights = _checked_in_score_weights()
+    assert [row["total_score"] for row in applied["rows"]] == [
+        weights["lead_lag"], weights["chart_type"] + weights["trend_structure"],
+    ]
     for row in applied["rows"]:
         assert "candidate_score_weights" not in row
         assert row["score_profile_source"] == "sealed_trading_parameter_profile"
@@ -1527,333 +988,6 @@ def test_runtime_profile_reweights_scan_without_applying_research_candidate() ->
     else:
         raise AssertionError("runtime-profile score drift was not rejected")
 
-def test_weight_grid_cache_is_precomputed_per_combination_with_timing(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location("public_static_weight_grid_cache_test", PYTHON_EXPORT_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    scanned_at = _iso_now()
-    codes = ("000001", "000002")
-    calls: list[str] = []
-
-    def fake_fetch(_base: str, endpoint: str, _timeout: int):
-        calls.append(endpoint)
-        if endpoint == "/api/scan/snapshot":
-            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
-        summary = _simulation_summary_fixture(scanned_at, codes)
-        summary["filters"]["window"] = "3m"
-        summary["filters"]["top_n"] = 5
-        return summary
-
-    original_fetch = module._fetch_json
-    module._fetch_json = fake_fetch
-    try:
-        result = module.refresh_weight_grid_cache(
-            project_root=tmp_path,
-            api_base="http://public-api.test",
-            timeout=1,
-        )
-    finally:
-        module._fetch_json = original_fetch
-
-    assert result["ok"] is True
-    assert calls[0] == "/api/scan/snapshot"
-    assert len(calls) == 1 + len(_candidate_grid_weights())
-    assert all(call.startswith("/api/simulation/shortterm/summary?") for call in calls[1:])
-    cached = module._load_cached_weight_grid(tmp_path)
-    assert datetime.fromisoformat(cached["artifact_generated_at"]).tzinfo is not None
-    assert cached["timing"]["status"] == "complete"
-    assert cached["timing"]["combination_count"] == len(_candidate_grid_weights())
-    assert cached["timing"]["completed_count"] == len(_candidate_grid_weights())
-    assert len(cached["timing"]["combinations"]) == len(_candidate_grid_weights())
-    assert all(float(row["duration_seconds"]) >= 0.0 for row in cached["results"])
-    progress = json.loads((tmp_path / "tmp" / "public_shortterm_weight_grid_3m.progress.json").read_text(encoding="utf-8"))
-    assert progress["status"] == "complete"
-    assert progress["timing"]["completed_count"] == len(_candidate_grid_weights())
-
-
-def test_large_weight_grid_uses_partitioned_summary_instead_of_public_api(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location(
-        "public_static_partitioned_weight_grid_test", PYTHON_EXPORT_SCRIPT
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    scanned_at = _iso_now()
-    codes = tuple(f"{index:06d}" for index in range(1, 1_002))
-    descriptor_path = tmp_path / "cache" / "public_feature_tape_set_descriptor.json"
-    descriptor_path.parent.mkdir(parents=True)
-    descriptor_path.write_text("{}", encoding="utf-8")
-    summary = _simulation_summary_fixture(scanned_at, codes)
-    summary["filters"]["window"] = "3m"
-    summary["filters"]["top_n"] = 5
-    partitioned_calls: list[dict[str, object]] = []
-
-    def fake_fetch(_base: str, endpoint: str, _timeout: int):
-        if endpoint == "/api/scan/snapshot":
-            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
-        raise AssertionError("large weight grid must not call the public simulation API")
-
-    def fake_partitioned(**kwargs):
-        partitioned_calls.append(kwargs)
-        return summary
-
-    module._fetch_json = fake_fetch
-    module._summarize_partitioned_feature_tape = fake_partitioned
-    module._compile_partitioned_summary_runtime = lambda **_kwargs: (
-        tmp_path / "loader.js",
-        tmp_path / "engine.js",
-    )
-    result = module.refresh_weight_grid_cache(
-        project_root=tmp_path,
-        api_base="http://public-api.test",
-        timeout=1,
-    )
-
-    assert result["ok"] is True
-    assert len(partitioned_calls) == len(_candidate_grid_weights())
-    assert all(call["query"]["window"] == "3m" for call in partitioned_calls)
-    compiled_modules = {call["compiled_modules"] for call in partitioned_calls}
-    assert len(compiled_modules) == 1
-
-
-def test_weight_grid_progress_resumes_after_a_failed_combination(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location("public_static_weight_grid_resume_test", PYTHON_EXPORT_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    scanned_at = _iso_now()
-    codes = ("000001", "000002")
-    first_summary_calls = 0
-
-    def summary_payload() -> dict[str, object]:
-        summary = _simulation_summary_fixture(scanned_at, codes)
-        summary["filters"]["window"] = "3m"
-        summary["filters"]["top_n"] = 5
-        return summary
-
-    def failing_fetch(_base: str, endpoint: str, _timeout: int):
-        nonlocal first_summary_calls
-        if endpoint == "/api/scan/snapshot":
-            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
-        first_summary_calls += 1
-        if first_summary_calls == 3:
-            raise RuntimeError("synthetic combination failure")
-        return summary_payload()
-
-    module._fetch_json = failing_fetch
-    try:
-        module.refresh_weight_grid_cache(
-            project_root=tmp_path,
-            api_base="http://public-api.test",
-            timeout=1,
-        )
-    except RuntimeError as exc:
-        assert str(exc) == "synthetic combination failure"
-    else:
-        raise AssertionError("synthetic weight combination failure was not raised")
-
-    progress_path = tmp_path / "tmp" / "public_shortterm_weight_grid_3m.progress.json"
-    failed_progress = json.loads(progress_path.read_text(encoding="utf-8"))
-    assert failed_progress["status"] == "failed"
-    assert failed_progress["timing"]["completed_count"] == 2
-
-    resumed_calls: list[str] = []
-
-    def resumed_fetch(_base: str, endpoint: str, _timeout: int):
-        resumed_calls.append(endpoint)
-        if endpoint == "/api/scan/snapshot":
-            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
-        return summary_payload()
-
-    module._fetch_json = resumed_fetch
-    result = module.refresh_weight_grid_cache(
-        project_root=tmp_path,
-        api_base="http://public-api.test",
-        timeout=1,
-    )
-    assert result["ok"] is True
-    # Revalidate one existing combination against the current replay before
-    # trusting the other completed rows; the rest still resumes in place.
-    assert len(resumed_calls) == 2 + len(_candidate_grid_weights()) - 2
-    completed_progress = json.loads(progress_path.read_text(encoding="utf-8"))
-    assert completed_progress["attempt_count"] == 2
-    assert completed_progress["timing"]["completed_count"] == len(_candidate_grid_weights())
-
-
-def test_weight_grid_same_scan_rechecks_calculation_before_reusing_complete_progress(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location("public_grid_identity_recheck", PYTHON_EXPORT_SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    scanned_at, codes = _iso_now(), ("000001", "000002")
-    identity = "a" * 64
-    calls = []
-
-    def fetch(_base, endpoint, _timeout):
-        calls.append(endpoint)
-        if endpoint == "/api/scan/snapshot":
-            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
-        summary = _simulation_summary_fixture(scanned_at, codes)
-        summary["filters"].update(window="3m", top_n=5)
-        summary["meta"]["simulation_calculation_identity"] = identity
-        return summary
-
-    module._fetch_json = fetch
-    module.refresh_weight_grid_cache(project_root=tmp_path, api_base="http://public-api.test", timeout=1)
-    calls.clear()
-    module.refresh_weight_grid_cache(project_root=tmp_path, api_base="http://public-api.test", timeout=1)
-    assert len(calls) == 2  # Scan and one actual current replay, not all profiles.
-    identity = "b" * 64
-    calls.clear()
-    module.refresh_weight_grid_cache(project_root=tmp_path, api_base="http://public-api.test", timeout=1)
-    assert len(calls) == 1 + len(_candidate_grid_weights())
-    progress = json.loads((tmp_path / "tmp/public_shortterm_weight_grid_3m.progress.json").read_text())
-    assert progress["meta"]["simulation_calculation_identity"] == identity
-
-def test_public_research_weight_grid_is_stable_and_complete() -> None:
-    spec = importlib.util.spec_from_file_location(
-        "public_static_weight_grid_contract_test",
-        PYTHON_EXPORT_SCRIPT,
-    )
-    assert spec is not None and spec.loader is not None
-    exporter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(exporter)
-
-    assert exporter._expected_candidate_weight_grid() == _candidate_grid_weights()
-
-def test_candidate_weight_policy_keeps_per_combination_research_timing() -> None:
-    spec = importlib.util.spec_from_file_location("public_static_weight_grid_timing_policy_test", PYTHON_EXPORT_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    exporter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(exporter)
-    codes = ("000001", "000002")
-    grid = _weight_grid_fixture(_iso_now(), codes)
-    durations = []
-    for index, row in enumerate(grid["results"], start=1):
-        duration = float(index)
-        row["combination_index"] = index
-        row["duration_seconds"] = duration
-        durations.append(duration)
-    grid["timing"] = {
-        "clock": "monotonic",
-        "status": "complete",
-        "combination_count": len(durations),
-        "completed_count": len(durations),
-        "attempt_count": 2,
-        "total_duration_seconds": sum(durations) + 1.0,
-    }
-
-    policy = exporter._build_candidate_weight_policy(
-        grid,
-        expected_universe_codes=set(codes),
-    )
-
-    timing = policy["research_timing"]
-    assert timing["status"] == "complete"
-    assert timing["attempt_count"] == 2
-    assert timing["total_duration_seconds"] == sum(durations) + 1.0
-    assert timing["average_combination_duration_seconds"] == sum(durations) / len(durations)
-    assert len(timing["combinations"]) == len(_candidate_grid_weights())
-    assert timing["combinations"][0] == {
-        "combination_index": 1,
-        "weights": _candidate_grid_weights()[0],
-        "duration_seconds": 1.0,
-    }
-
-def test_candidate_weight_grid_rejects_partial_duplicate_unexpected_and_nonfinite_rows() -> None:
-    spec = importlib.util.spec_from_file_location("public_static_weight_grid_contract_test", PYTHON_EXPORT_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    exporter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(exporter)
-    scanned_at = "2026-07-29T09:00:00+09:00"
-    codes = ("000001", "000002")
-
-    for case in ("partial", "duplicate", "unexpected", "missing_metric", "nan_metric"):
-        grid = _weight_grid_fixture(scanned_at, codes)
-        if case == "partial":
-            grid["results"].pop()
-        elif case == "duplicate":
-            grid["results"][-1] = json.loads(json.dumps(grid["results"][0]))
-        elif case == "unexpected":
-            grid["results"][0]["weights"] = {"rs": 20.0, "pattern": 70.0, "quality": 10.0}
-        elif case == "missing_metric":
-            grid["results"][0]["metrics"].pop("trade_count")
-        else:
-            grid["results"][0]["metrics"]["cumulative_return_pct"] = float("nan")
-        try:
-            exporter._build_candidate_weight_policy(grid, expected_universe_codes=set(codes))
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError(f"invalid candidate grid was accepted: {case}")
-
-
-def test_candidate_weight_grid_rejects_unknown_anomaly_history_mode() -> None:
-    spec = importlib.util.spec_from_file_location(
-        "public_static_weight_grid_anomaly_mode_test",
-        PYTHON_EXPORT_SCRIPT,
-    )
-    assert spec is not None and spec.loader is not None
-    exporter = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(exporter)
-    codes = ("000001", "000002")
-    grid = _weight_grid_fixture(_iso_now(), codes)
-    grid["meta"]["anomaly_history_mode"] = "invented_mode"
-
-    try:
-        exporter._build_candidate_weight_policy(
-            grid,
-            expected_universe_codes=set(codes),
-        )
-    except RuntimeError as exc:
-        assert str(exc) == "candidate weight grid metadata mismatch: anomaly_history_mode"
-    else:
-        raise AssertionError("unknown anomaly history mode was accepted")
-
-
-def test_candidate_weight_policy_id_is_stable_across_generation_times() -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location("public_static_policy_identity_stability_test", validator_path)
-    assert spec is not None and spec.loader is not None
-    validator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(validator)
-    scanned_at = _iso_now()
-    codes = ("000001", "000002")
-    first = _candidate_weight_policy_fixture(scanned_at, codes)
-    second = _candidate_weight_policy_fixture(scanned_at, codes)
-    second["generated_at"] = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-
-    assert first["policy_id"] == second["policy_id"]
-    validator._validate_candidate_weight_policy(
-        second,
-        expected_universe_codes=set(codes),
-        simulation_summary=_simulation_summary_fixture(scanned_at, codes),
-    )
-
-def test_candidate_weight_policy_age_is_advisory_for_static_release() -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location("public_static_policy_freshness_test", validator_path)
-    assert spec is not None and spec.loader is not None
-    validator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(validator)
-    scanned_at = _iso_now()
-    codes = ("000001", "000002")
-    policy = _candidate_weight_policy_fixture(scanned_at, codes)
-    retained_at = datetime.now(timezone.utc) - timedelta(days=6)
-    policy["generated_at"] = retained_at.isoformat()
-    policy["session_date"] = retained_at.astimezone(
-        timezone(timedelta(hours=9))
-    ).date().isoformat()
-
-    validator._validate_candidate_weight_policy(policy)
-
-    expired_at = datetime.now(timezone.utc) - timedelta(hours=193)
-    policy["generated_at"] = expired_at.isoformat()
-    policy["session_date"] = expired_at.astimezone(
-        timezone(timedelta(hours=9))
-    ).date().isoformat()
-    validator._validate_candidate_weight_policy(policy)
-
 def test_public_refresh_wrapper_only_invokes_the_canonical_python_writer() -> None:
     refresh_script = REFRESH_SCRIPT.read_text(encoding="utf-8")
     assert "export_public_pages_static_snapshots.py" in refresh_script
@@ -1862,7 +996,8 @@ def test_public_refresh_wrapper_only_invokes_the_canonical_python_writer() -> No
     assert "canonical_exporter_path" in run_scan_script
     assert "writer_path" in run_scan_script
 
-def test_linux_export_reuses_existing_public_event_payload_without_detail_refresh(tmp_path: Path) -> None:
+def test_linux_export_reuses_existing_public_event_payload_without_detail_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_deployment_profile_fixture(tmp_path, monkeypatch)
     spec = importlib.util.spec_from_file_location("public_static_incremental_detail_test", PYTHON_EXPORT_SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1877,6 +1012,10 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             "signal_state": "NEUTRAL",
             "total_score": 60.0 + index,
             "rs_score": 60.0 + index,
+            "lead_lag_score": 60.0 + index,
+            "chart_type_score": 60.0 + index,
+            "trend_structure_score": 60.0 + index,
+            "score_model_version": "candidate-four-factor-v1",
             "pattern_score": 60.0 + index,
             "quality_score": 60.0 + index,
             "scanned_at": scanned_at,
@@ -1907,8 +1046,6 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             return {"snapshot": {"scanned_at": scanned_at}, "rows": scan_rows}
         if endpoint == "/api/anomaly/summary":
             return {"snapshot": {"collected_at": scanned_at}}
-        if endpoint.startswith("/api/simulation/shortterm/summary?"):
-            return _simulation_summary_fixture(scanned_at, codes)
 
         if endpoint == "/api/longterm/summary":
             return {"snapshot_scanned_at": scanned_at, "candidates": []}
@@ -1938,8 +1075,6 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             max_workers=2,
             progress_every=1,
             allow_in_place_fallback=False,
-            simulation_replay_loader=lambda: _simulation_base_fixture(scanned_at, codes),
-            weight_grid_loader=lambda: _weight_grid_fixture(scanned_at, codes),
         )
     finally:
         module._fetch_json = original_fetch
@@ -1986,6 +1121,10 @@ def test_validator_accepts_the_shared_short_loan_penalty_in_scan_score() -> None
                 "primary_chart_state": "WEAK_MIXED",
                 "scanned_at": scanned_at,
                 "rs_score": 60.0,
+                "lead_lag_score": 60.0,
+                "chart_type_score": 50.0,
+                "trend_structure_score": 50.0,
+                "score_model_version": "candidate-four-factor-v1",
                 "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
                 "lead_lag_status": "leader",
                 "lead_lag_days": None,
@@ -1998,7 +1137,7 @@ def test_validator_accepts_the_shared_short_loan_penalty_in_scan_score() -> None
                 "pattern_score": 50.0,
                 "quality_score": 40.0,
                 "anomaly_risk_penalty": 8.0,
-                "total_score": 45.5,
+                "total_score": _weighted_total(lead_lag=60, chart_type=50, trend_structure=50, quality=40) - 8.0,
                 "signal_reasons": ["short/loan risk -8.0"],
             }
         ],
@@ -2155,18 +1294,6 @@ def test_validator_quarantines_one_bad_stock_when_coverage_floor_is_met(tmp_path
     assert payload["partial_release"]["status"] == "partial"
     assert payload["partial_release"]["accepted_codes"] == ["000001"]
     assert payload["quarantined_stock_count"] == 1
-
-
-def test_validator_accepts_derived_unverified_anomaly_history_identity(tmp_path: Path) -> None:
-    data_root = tmp_path / "data"
-    _write_static_fixture(
-        data_root,
-        anomaly_history_mode="derived_unverified_scored",
-    )
-
-    result = _run_validator(data_root)
-
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_validator_allows_parseable_manifest_count_drift(tmp_path: Path) -> None:
@@ -2573,8 +1700,9 @@ def test_python_quality_validator_accepts_dynamic_common_count_below_stock_cap(t
     scan = json.loads(scan_path.read_text(encoding="utf-8"))
     for row in scan["rows"]:
         row["total_score"] = _weighted_total(
-            rs=float(row["rs_score"]),
-            pattern=float(row["pattern_score"]),
+            lead_lag=float(row["lead_lag_score"]),
+            chart_type=float(row["chart_type_score"]),
+            trend_structure=float(row["trend_structure_score"]),
             quality=float(row["quality_score"]),
         )
         detail_path = data_root / "stocks" / f"{row['code']}.json"
@@ -2592,18 +1720,6 @@ def test_python_quality_validator_accepts_dynamic_common_count_below_stock_cap(t
         for row in scan["rows"]
     ]
     _write_json(longterm_path, longterm)
-    simulation_path = data_root / "shortterm-simulation-summary.json"
-    simulation = json.loads(simulation_path.read_text(encoding="utf-8"))
-    for model in simulation["models"].values():
-        model["equity_curve"] = [
-            {
-                "date": "20260701",
-                "daily_return_pct": 0.0,
-                "cumulative_return_pct": 0.0,
-                "open_position_count": 0,
-            }
-        ]
-    _write_json(simulation_path, simulation)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for public_path in list(manifest["artifact_hashes"]):
         artifact_path = data_root / public_path.removeprefix("data/")
@@ -2631,132 +1747,6 @@ def test_python_quality_validator_accepts_dynamic_common_count_below_stock_cap(t
     assert result["scan_rows"] == 2
 
 
-def test_simulation_quality_accepts_reused_tape_for_same_latest_session() -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location(
-        "incremental_simulation_quality_test",
-        validator_path,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    codes = ("000001", "000002")
-    payload = _simulation_summary_fixture(
-        "2026-07-02T16:00:00+09:00",
-        codes,
-    )
-
-    module._validate_simulation(
-        payload,
-        strict_freshness=True,
-        expected_universe_codes=set(codes),
-        expected_snapshot_scanned_at="2026-07-03T09:00:00+09:00",
-        expected_latest_session=date(2026, 7, 2),
-        expected_weights=_checked_in_score_weights(),
-    )
-
-
-def test_simulation_quality_rejects_legacy_rs_formula() -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location(
-        "legacy_rs_simulation_quality_test", validator_path,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    codes = ("000001", "000002")
-    payload = _simulation_summary_fixture("2026-07-02T16:00:00+09:00", codes)
-    payload["meta"]["rs_scoring_version"] = "official-industry-laggard-follow-pit-v2"
-
-    with pytest.raises(module.QualityError, match=r"simulation\.meta\.rs_scoring_version mismatch"):
-        module._validate_simulation(
-            payload,
-            strict_freshness=True,
-            expected_universe_codes=set(codes),
-            expected_snapshot_scanned_at="2026-07-02T16:00:00+09:00",
-            expected_latest_session=date(2026, 7, 2),
-            expected_weights=_checked_in_score_weights(),
-        )
-
-
-@pytest.mark.parametrize("scanner_session", [date(2026, 7, 3), date(2026, 8, 3)])
-def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances(scanner_session) -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location(
-        "stale_incremental_simulation_quality_test",
-        validator_path,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    codes = ("000001", "000002")
-    payload = _simulation_summary_fixture(
-        "2026-07-02T16:00:00+09:00",
-        codes,
-    )
-    payload["meta"].update(
-        {
-            "orders_authorized": False,
-            "shadow_only": True,
-            "static_replay": True,
-        }
-    )
-
-    warnings = module._validate_simulation(
-        payload,
-        strict_freshness=True,
-        expected_universe_codes=set(codes),
-        expected_snapshot_scanned_at=f"{scanner_session.isoformat()}T16:00:00+09:00",
-        expected_latest_session=scanner_session,
-        expected_weights=_checked_in_score_weights(),
-    )
-
-    assert warnings == [
-        "public simulation uses a sealed prior-session replay: "
-        f"simulation=20260702 scanner={scanner_session:%Y%m%d} "
-        f"lag_days={(scanner_session - date(2026, 7, 2)).days}"
-    ]
-
-
-@pytest.mark.parametrize("orders_authorized,scanner_session", [
-    (True, date(2026, 7, 3)), (False, date(2026, 7, 1)),
-])
-def test_simulation_quality_rejects_prior_session_replay_with_order_authority(orders_authorized, scanner_session) -> None:
-    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
-    spec = importlib.util.spec_from_file_location(
-        "unsafe_incremental_simulation_quality_test",
-        validator_path,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    codes = ("000001", "000002")
-    payload = _simulation_summary_fixture(
-        "2026-07-02T16:00:00+09:00",
-        codes,
-    )
-    payload["meta"].update(
-        {
-            "orders_authorized": orders_authorized,
-            "shadow_only": not orders_authorized,
-            "static_replay": True,
-        }
-    )
-
-    with pytest.raises(
-        module.QualityError,
-        match="simulation latest session does not match the scanner chart session",
-    ):
-        module._validate_simulation(
-            payload,
-            strict_freshness=True,
-            expected_universe_codes=set(codes),
-            expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
-            expected_latest_session=scanner_session,
-            expected_weights=_checked_in_score_weights(),
-        )
-
-
 def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
@@ -2769,193 +1759,6 @@ def test_validator_allows_domain_readiness_label(tmp_path: Path) -> None:
     result = _run_validator(data_root)
 
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_static_export_copies_exact_partitioned_simulation_inventory(tmp_path: Path) -> None:
-    spec = importlib.util.spec_from_file_location(
-        "partitioned_public_export_test",
-        PYTHON_EXPORT_SCRIPT,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    codes = {"000001", "000002"}
-    membership = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
-    set_id = "a" * 64
-    relative = f"simulation/feature-tape-sets/{set_id}/manifest.json"
-    source = tmp_path / "public-web" / "public" / "data" / relative
-    source.parent.mkdir(parents=True)
-    source.write_bytes(b"sealed-set-manifest\n")
-    descriptor = {
-        "schema_version": "public-shortterm-feature-tape-set-v1",
-        "delivery": "pages-feature-tape-set-v1",
-        "public_simulation_only": True,
-        "orders_authorized": False,
-        "set_id": set_id,
-        "active_universe_artifact_id": "b" * 64,
-        "source_shadow_artifact_fingerprint": "c" * 64,
-        "universe_count": len(codes),
-        "membership_fingerprint": membership,
-        "session_count": 2,
-        "row_count": 4,
-        "partition_count": 2,
-        "partition_semantics": "storage_only_global_session_reducer_required",
-        "objects": [
-            {
-                "relative_path": "manifest.json",
-                "path": f"data/{relative}",
-                "bytes": source.stat().st_size,
-                "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-            }
-        ],
-    }
-    descriptor["descriptor_id"] = hashlib.sha256(
-        json.dumps(
-            descriptor,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
-    ).hexdigest()
-    _write_json(tmp_path / "cache" / "public_feature_tape_set_descriptor.json", descriptor)
-    staging = tmp_path / "staging"
-    staging.mkdir()
-
-    observed, exported = module._copy_partitioned_simulation_set(
-        project_root=tmp_path,
-        staging=staging,
-        expected_codes=codes,
-    )
-
-    assert observed == descriptor
-    assert exported[0]["path"] == f"data/{relative}"
-    assert (staging / relative).read_bytes() == source.read_bytes()
-
-
-def test_static_export_validates_partitioned_summary_against_set_metadata(
-    tmp_path: Path,
-) -> None:
-    spec = importlib.util.spec_from_file_location(
-        "partitioned_public_export_end_to_end_test",
-        PYTHON_EXPORT_SCRIPT,
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    scanned_at = "2026-08-11T18:00:00+09:00"
-    codes = ("000001", "000002")
-    summary = _simulation_summary_fixture(scanned_at, codes)
-    scan_rows = [
-        {
-            "code": code,
-            "name": f"Stock {index}",
-            "group_key": "group",
-            "signal_state": "NEUTRAL",
-            "total_score": 60.0,
-            "rs_score": 60.0,
-            "pattern_score": 60.0,
-            "quality_score": 60.0,
-            "scanned_at": scanned_at,
-        }
-        for index, code in enumerate(codes, start=1)
-    ]
-    set_id = "partitioned-test-set"
-    relative = f"simulation/feature-tape-sets/{set_id}/manifest.json"
-    source = tmp_path / "public-web" / "public" / "data" / relative
-    _write_json(
-        source,
-        {
-            "set_id": set_id,
-            "global_simulation_meta": summary["meta"],
-        },
-    )
-    membership = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
-    descriptor = {
-        "schema_version": "public-shortterm-feature-tape-set-v1",
-        "delivery": "pages-feature-tape-set-v1",
-        "public_simulation_only": True,
-        "orders_authorized": False,
-        "set_id": set_id,
-        "active_universe_artifact_id": "b" * 64,
-        "source_shadow_artifact_fingerprint": "c" * 64,
-        "universe_count": len(codes),
-        "membership_fingerprint": membership,
-        "session_count": 2,
-        "row_count": 4,
-        "partition_count": 2,
-        "partition_semantics": "storage_only_global_session_reducer_required",
-        "objects": [
-            {
-                "relative_path": "manifest.json",
-                **_file_descriptor(source, f"data/{relative}"),
-            }
-        ],
-    }
-    descriptor["descriptor_id"] = hashlib.sha256(
-        json.dumps(
-            descriptor,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
-    ).hexdigest()
-    _write_json(
-        tmp_path / "cache" / "public_feature_tape_set_descriptor.json",
-        descriptor,
-    )
-
-    def fake_fetch(_base: str, endpoint: str, _timeout: int):
-        if endpoint == "/health":
-            return {"ok": True}
-        if endpoint == "/api/scan/snapshot":
-            return {"snapshot": {"scanned_at": scanned_at}, "rows": scan_rows}
-        if endpoint == "/api/anomaly/summary":
-            return {"snapshot": {"collected_at": scanned_at}}
-        if endpoint == "/api/longterm/summary":
-            return {"snapshot_scanned_at": scanned_at, "candidates": []}
-        if endpoint in {
-            "/api/longterm/taxonomy",
-            "/api/longterm/theme-map",
-            "/api/longterm/evidence",
-        }:
-            return {}
-        if endpoint.startswith("/api/stocks/") and "/chart" in endpoint:
-            return {"code": endpoint.split("/")[3], "candles": []}
-        if endpoint.startswith("/api/stocks/"):
-            return {"code": endpoint.rsplit("/", 1)[-1]}
-        raise AssertionError(f"unexpected endpoint: {endpoint}")
-
-    original_fetch = module._fetch_json
-    original_validate = module.validate_public_data
-    original_summary = module._summarize_partitioned_feature_tape
-    module._fetch_json = fake_fetch
-    module.validate_public_data = lambda *_args, **_kwargs: {"ok": True}
-    module._summarize_partitioned_feature_tape = lambda **_kwargs: summary
-    try:
-        result = module.export_bundle(
-            project_root=tmp_path,
-            api_base="http://public-api.test",
-            deployment_mode="production",
-            stock_detail_limit=2,
-            chart_period=120,
-            min_scan_rows=2,
-            expected_stock_count=1_001,
-            timeout=1,
-            max_workers=1,
-            progress_every=1,
-            allow_in_place_fallback=False,
-            weight_grid_loader=lambda: _weight_grid_fixture(scanned_at, codes),
-        )
-    finally:
-        module._fetch_json = original_fetch
-        module.validate_public_data = original_validate
-        module._summarize_partitioned_feature_tape = original_summary
-
-    assert result["manifest"]["common_universe_count"] == len(codes)
-    assert result["manifest"]["simulation_feature_tape_set"]["set_id"] == set_id
-    assert result["manifest"]["simulation_provenance"]["base_id"] == summary["meta"]["base_id"]
 
 
 def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp_path: Path) -> None:

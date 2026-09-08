@@ -1,6 +1,43 @@
 # AWS Operations Strategy
 
-Last updated: 2026-09-07
+Last updated: 2026-09-09 KST
+
+## Four-factor release transition — pending deployment
+
+The approved target has four services: public-api, trading-api, morning-pipeline,
+trading-scheduler. `public-research-scheduler` is retired. Earlier five-service,
+public replay and automatic weekly-weight passages below describe the old release.
+
+`scripts/run_aws_release_handoff.py` attempts local GPT selection from the latest
+completed numeric scan evidence, uploads a hash-verified sealed candidate profile,
+and runs the exact target-commit source-handoff parent from an owned verified FD.
+This avoids executing an old Bash parent's five-service postchecks after checkout.
+Automatic data-only runs never invoke GPT. No valid four-factor seal means no release.
+
+`run_aws_deploy_harness.sh` verifies the proposed seal without replacing the active
+one. It backs up the old seal (or absence) in the existing owner-only deployment
+backup, engages BUY fences, quiesces the engine and reconciles pending orders before
+installing the new seal. Rollback restores the old seal before restoring old services.
+
+`scripts/retire_public_research_service.py` captures the exact primary Compose
+container/project/image/source and its original running state. Stop occurs only
+after the pre-handoff receipt and just before public-api replacement. On rollback,
+the old research image is recreated against the restored public-api namespace;
+unexpected replacement containers are not touched. A successful parent postcheck
+removes only the captured stopped container. Rollback images/receipts remain in the
+existing bounded retention system. Never use broad orphan deletion.
+
+Full/stage-only source handoff retains normal automatic collection/publication and
+the existing guarded activation timer; do not add `--no-auto-activate` by default.
+Completion still needs exact source and profile-consumer agreement, four healthy
+services, zero deployment-window orders, reconciled pending orders and restored
+automatic schedules. A source/profile or authority mismatch remains fail-closed.
+
+R2 migration is disconnect-first: new manifests contain no simulation descriptors,
+summary, candidate-weight policy or replay references. Do not delete old R2 objects
+during this release. After the rollback generations that reference them expire,
+enumerate their exact keys and delete only the reviewed, unreferenced inventory.
+No recursive prefix purge and no fixed elapsed-time guess replaces that check.
 
 ## Purpose
 
@@ -95,7 +132,6 @@ GitHub source handoff is a third, independent setting and remains disabled.
 | Owner | Responsibility | Must not do |
 |---|---|---|
 | `morning-pipeline` | 06:20 and 16:20 public collection, validation, static build, Cloudflare Pages deployment; one conditional 19:00 exact-session reconcile | Run the weight-grid research loop or submit orders |
-| `public-research-scheduler` | Weekly preparation of the sealed 3-month, 26-combination public weight-research artifact | Deploy the site, mutate the effective trading profile, or submit orders |
 | `trading-scheduler` | Private 08:20, 08:40, 09:01, 13:50, 14:40, 18:05, and 20:30 events | Run the multi-hour public pipeline |
 | `trading-api` | Private account, position, order, strategy, and broker adapter state | Export private state into public JSON |
 | `public-api` | Read-only public projections | Load broker credentials or execution services |
@@ -115,7 +151,7 @@ The AWS boot owner is `deployment/kstock-public-pipeline.service`. Despite the
 legacy service name, its `ExecStart` runs the full checked-out Compose stack with
 `docker compose up -d --no-build --wait` under `tmp/aws_runtime_recreation.lock`.
 That stack must include `public-api`, `trading-api`, `morning-pipeline`,
-`public-research-scheduler`, and `trading-scheduler`.
+and `trading-scheduler`.
 
 `morning-pipeline` owns the public data and Cloudflare Pages release cadence. In
 the production Compose path it must not pass `--skip-deploy`, and it must keep
@@ -171,56 +207,27 @@ released, and the API pause has the exact owner
 `linux_autotrade_scheduler` and reason `public_trading_data_not_ready`. Any
 other pause owner/reason combination remains an activation failure.
 
-### Public weight-research schedule
+### Candidate profile selection and public export
 
-- `public-research-scheduler` runs independently from site deployment. Its
-  default window is Sunday 04:30-06:00 KST, with a 192-hour maximum artifact
-  age and a process lock that prevents duplicate research runs.
-- The current grid evaluates 26 three-month RS/pattern/quality combinations and
-  writes `cache/public_shortterm_weight_grid_3m.json` atomically. The selection
-  remains research-only; it is not automatic promotion to live trading.
-- Research calls the existing short-term summary calculation once per
-  combination. After each row it atomically updates
-  `tmp/public_shortterm_weight_grid_3m.progress.json` with weights, elapsed
-  seconds, completed/total count, attempt count, and total/average/min/max/
-  projected duration. The scheduler status and KSTOCK site harness surface the
-  same timing contract.
-- The one-hour scheduler limit is an attempt budget, not a reason to discard
-  completed research. The exporter stops between combinations before that
-  limit, and the next attempt resumes the remaining combinations only when the
-  same-day scanner timestamp and universe fingerprint still match.
-- `morning-pipeline` and the KSTOCK site harness consume that file read-only.
-  They do not invoke `/api/simulation/shortterm/weight-grid`, do not require its
-  base ID or universe to equal the daily replay, and do not apply its candidate
-  weights as the effective site or trading profile.
-- An operator may force an out-of-band refresh with
-  `docker compose exec public-research-scheduler python -m
-  scripts.run_public_research_scheduler --project-root /app
-  --public-api-base http://127.0.0.1:8100 --prepare-now`. This is a research
-  action, not a deploy action.
+The public research scheduler and its26-combination cache are removed. No public
+simulation API or replay artifact is requested by collection, export or UI checks.
+Public export consumes the source-bound four-factor deployment seal without writing
+the private runtime profile.08:20 owns the dated runtime application. Profile and
+consumer fingerprints must agree; an old weekly result cannot replace the seal.
 
-### Shared daily parameter profile
+For the initial schema transition use the existing staged preparation boundary:
+source handoff in `stage-only` (keep its automatic activation timer), then a single
+canonical collection/scan/public build-and-deploy run with live order flags forced
+off and the normal startup pipeline receipt path, then guarded `activate-staged`.
+Do not use `deploy_cached` to migrate score semantics: it cannot generate new scans.
+Do not synthesize or copy success receipts. The existing pipeline must write its
+own verified receipt consumed by the normal scheduler. A source-only healthy stack
+does not prove four-factor cache or Cloudflare deployment completion.
 
-- The weekly research result and the daily effective profile are separate
-  artifacts. Weekly research remains research-only until its promotion gates
-  pass; site deployment must never apply the public research candidate merely
-  because it has the best three-month replay score.
-- Before the 06:20 public export, the exporter resolves one current-session
-  `cache/active_trading_parameter_profile.json`. It projects a reusable sealed
-  weekly selection when available; otherwise it atomically materializes the
-  complete checked-in safe fallback for that session.
-- `parameter-defaults.json`, the simulation summary, the 08:20 trading
-  scheduler, and the trading API consumer must use that exact profile and lane
-  fingerprints. The scheduler reuses the same-session artifact instead of
-  rebuilding an equivalent profile with a different generated-at fingerprint.
-- If valid weekly evidence appears after a fallback was materialized, the
-  scheduler may replace the fallback with the validated weekly projection. A
-  fallback must not mask newly reusable weekly evidence.
-- The parity harness compares the active artifact, API consumer, public
-  parameter artifact, manifest hash, lane fingerprint, and effective weights.
-  Numeric weight equality alone is not sufficient evidence of shared origin.
+### Preserved private research worker (automatic selection suspended)
 
-### Private weekly parameter worker
+The worker below remains available for later offline research. It is not scheduled
+to choose or promote candidate weights in this release.
 
 - The Sunday short-term weight search and first-session catch-up are launched
   by `trading-scheduler` as bounded child workers. The long-lived scheduler
