@@ -32,6 +32,22 @@ def test_source_upload_fixes_permissions_before_publication(tmp_path):
 
 
 
+def test_bundle_retries_use_content_addressed_immutable_uploads(monkeypatch, tmp_path):
+    published = []
+    monkeypatch.setattr(handoff, "_publish_one_remote_file", lambda **kw: published.append(kw))
+    bundle = tmp_path / "source.bundle"
+    paths = []
+    for content in (b"pack-one", b"pack-two", b"pack-one"):
+        bundle.write_bytes(content)
+        paths.append(handoff.upload_and_verify_git_bundle(
+            bundle_path=bundle, target_commit="a" * 40,
+            ssh_host="ubuntu@example.invalid", ssh_key=tmp_path / "key"))
+        assert hashlib.sha256(content).hexdigest() in paths[-1]
+        assert published[-1]["expected_sha256"] == hashlib.sha256(content).hexdigest()
+    assert paths[0] != paths[1]
+    assert paths[0] == paths[2]
+
+
 def test_source_handoff_command_preserves_existing_server_contract() -> None:
     command = handoff.remote_source_handoff_command(
         remote_project_root="/home/ubuntu/Kstock",

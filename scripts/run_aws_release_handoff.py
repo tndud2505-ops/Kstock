@@ -296,13 +296,16 @@ def upload_and_verify_git_bundle(
     ssh_host: str,
     ssh_key: Path,
 ) -> str:
-    remote_final = f"/tmp/kstock-{target_commit[:12]}.bundle"
+    digest = _sha256_file(bundle_path)
+    # Git pack bytes can differ across retries of the same commit. Address the
+    # immutable upload by both source identity and actual transport content.
+    remote_final = f"/tmp/kstock-{target_commit[:12]}-{digest}.bundle"
     remote_partial = f"{remote_final}.partial-{uuid.uuid4().hex[:8]}"
     _publish_one_remote_file(
         local_path=bundle_path,
         remote_partial=remote_partial,
         remote_final=remote_final,
-        expected_sha256=_sha256_file(bundle_path),
+        expected_sha256=digest,
         ssh_host=ssh_host,
         ssh_key=ssh_key,
     )
