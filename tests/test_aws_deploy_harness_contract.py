@@ -26,6 +26,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_manual_stage_never_installs_or_enables_activation_timer(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        body = content.split("install_staged_activation_timer() {", 1)[1].split(
+            "cleanup_legacy_runtime_debug()", 1
+        )[0]
+        manual = body.split('if [[ "$manual_activation" -eq 1 ]]; then', 1)[1].split("fi", 1)[0]
+        self.assertIn("disable_staged_activation_timer_for_restage || return 1", manual)
+        self.assertIn("manual_required brakes=retained", manual)
+        self.assertIn("return 0", manual)
+        self.assertNotIn("enable --now", manual)
+        self.assertLess(body.index("return 0"), body.index("sudo install"))
+        handoff = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(encoding="utf-8")
+        self.assertIn('stage_options+=(--no-auto-activate)', handoff)
+        self.assertIn('stage-only "${stage_options[@]}"', handoff)
+
     def test_public_api_recreation_rebinds_shared_network_namespace_services(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

@@ -6,6 +6,7 @@ SCOPE="${2:-}"
 LIVE_REQUIREMENT="${3:-}"
 stage_only=0
 activate_staged=0
+manual_activation=0
 if [[ "$MODE" == "full" ]]; then
   if [[ -n "$SCOPE" && "$SCOPE" != "--require-live-orders" ]]; then
     echo "Usage: $0 full [--require-live-orders]" >&2
@@ -19,10 +20,11 @@ elif [[ "$MODE" == "quick" ]]; then
     exit 2
   fi
 elif [[ "$MODE" == "stage-only" ]]; then
-  if [[ -n "$SCOPE" || -n "$LIVE_REQUIREMENT" ]]; then
-    echo "Usage: $0 stage-only" >&2
+  if [[ ( -n "$SCOPE" && "$SCOPE" != "--no-auto-activate" ) || -n "$LIVE_REQUIREMENT" ]]; then
+    echo "Usage: $0 stage-only [--no-auto-activate]" >&2
     exit 2
   fi
+  [[ "$SCOPE" == "--no-auto-activate" ]] && manual_activation=1
   stage_only=1
   SCOPE="private"
 elif [[ "$MODE" == "activate-staged" ]]; then
@@ -246,6 +248,11 @@ disable_staged_activation_timer_for_restage() {
 }
 
 install_staged_activation_timer() {
+  if [[ "$manual_activation" -eq 1 ]]; then
+    disable_staged_activation_timer_for_restage || return 1
+    echo "staged_activation=manual_required brakes=retained"
+    return 0
+  fi
   [[ -f "$staged_activation_service_source" ]]
   [[ -f "$staged_activation_timer_source" ]]
   if ! sudo install -m 644 "$staged_activation_service_source" \
