@@ -890,10 +890,10 @@ def export_bundle(
                 errno.EPERM,
             }:
                 raise
-            # Windows desktop processes can keep a directory handle open while
-            # still allowing individual file writes.  Keep this explicit and
-            # opt-in; Linux/Docker and production continue to use the atomic
-            # directory rename above.
+            # Open Windows handles and Linux bind-mount roots may prohibit a
+            # directory rename while allowing atomic per-file replacement.
+            # Keep this fallback explicit and remove obsolete empty directories
+            # as well as files so retired public routes cannot leave artifacts.
             source_files = {path.relative_to(staging) for path in staging.rglob("*") if path.is_file()}
             for source in sorted(source_files):
                 destination = data_root / source
@@ -925,6 +925,18 @@ def export_bundle(
                             exc.errno,
                             f"in-place promotion delete failed: destination={destination}: {exc}",
                         ) from exc
+            for directory in sorted(
+                (path for path in data_root.rglob("*") if path.is_dir() and not path.is_symlink()),
+                key=lambda path: len(path.parts),
+                reverse=True,
+            ):
+                if not directory.resolve().is_relative_to(data_root.resolve()):
+                    raise RuntimeError("in-place promotion directory escaped the public data root")
+                try:
+                    directory.rmdir()  # Empty-only: never recursively delete retained data.
+                except OSError as exc:
+                    if exc.errno not in {errno.ENOTEMPTY, errno.EEXIST}:
+                        raise
             swap_mode = "in_place_windows_fallback"
             swapped = True
         refresh_status = {

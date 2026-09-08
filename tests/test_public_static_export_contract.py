@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import errno
 import json
 import importlib.util
 import shutil
@@ -996,7 +997,8 @@ def test_public_refresh_wrapper_only_invokes_the_canonical_python_writer() -> No
     assert "canonical_exporter_path" in run_scan_script
     assert "writer_path" in run_scan_script
 
-def test_linux_export_reuses_existing_public_event_payload_without_detail_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("in_place", [False, True])
+def test_linux_export_reuses_existing_public_event_payload_without_detail_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_place: bool) -> None:
     _write_deployment_profile_fixture(tmp_path, monkeypatch)
     spec = importlib.util.spec_from_file_location("public_static_incremental_detail_test", PYTHON_EXPORT_SCRIPT)
     assert spec is not None and spec.loader is not None
@@ -1023,6 +1025,18 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
         for index, code in enumerate(codes, start=1)
     ]
     current_data_root = tmp_path / "public-web" / "public" / "data"
+    retired = current_data_root / "simulation" / "replay" / "legacy"
+    retired.mkdir(parents=True)
+    _write_json(retired / "old.json", {"retired": True})
+    unrelated = tmp_path / "unrelated-empty"
+    unrelated.mkdir()
+    original_rename = Path.rename
+    if in_place:
+        def mounted_root_rename(path, target):
+            if path == current_data_root:
+                raise OSError(errno.EBUSY, "fixture bind mount root")
+            return original_rename(path, target)
+        monkeypatch.setattr(Path, "rename", mounted_root_rename)
     for code in codes:
         _write_json(
             current_data_root / "stocks" / f"{code}.json",
@@ -1074,7 +1088,7 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             timeout=1,
             max_workers=2,
             progress_every=1,
-            allow_in_place_fallback=False,
+            allow_in_place_fallback=in_place,
         )
     finally:
         module._fetch_json = original_fetch
@@ -1083,6 +1097,9 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
     detail = json.loads(
         (tmp_path / "public-web" / "public" / "data" / "stocks" / "000001.json").read_text(encoding="utf-8")
     )
+    assert not (current_data_root / "simulation").exists()
+    assert unrelated.is_dir()
+    assert result["swap_mode"] == ("in_place_windows_fallback" if in_place else "atomic_directory_rename")
     assert detail["total_score"] == 61.0
     assert detail["scanned_at"] == scanned_at
     assert detail["event_payload"]["direct_events"][0]["title"] == "event-000001"
