@@ -33,6 +33,11 @@ def _dated_chart(closes: list[float]) -> dict[str, object]:
 
 
 class PublicRsLeaderMetadataEnrichmentTest(unittest.TestCase):
+    def test_legacy_enrichment_cannot_overwrite_daily_scores(self) -> None:
+        snapshot = {"rows": [{"code": "000001", "rs_scoring_version": "industry-lead-lag-daily-role-max-v1"}]}
+        with self.assertRaisesRegex(ValueError, "cannot modify versioned"):
+            enrich_snapshot_payload(snapshot, lambda _code: None)
+
     def test_checked_in_public_snapshot_has_current_explicit_leader_contract(self) -> None:
         data_root = Path(__file__).resolve().parents[1] / "public-web" / "public" / "data"
 

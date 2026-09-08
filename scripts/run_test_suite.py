@@ -9,11 +9,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from shared.testing.suite_catalog import QUICK_TEST_FILES, SUITE_NAMES
+from shared.testing.suite_catalog import FOCUSED_TEST_BUNDLES, QUICK_TEST_FILES, SUITE_NAMES
 
 
 PYTHON_SUITES = tuple(name for name in SUITE_NAMES if name != "slow") + ("slow",)
-SUITE_CHOICES = ("quick",) + PYTHON_SUITES + ("all", "full")
+SUITE_CHOICES = ("quick",) + PYTHON_SUITES + tuple(FOCUSED_TEST_BUNDLES) + ("all", "full")
 
 
 def _run(command: list[str]) -> int:
@@ -23,15 +23,16 @@ def _run(command: list[str]) -> int:
 
 def _pytest_command(suite: str, extra_args: list[str]) -> list[str]:
     command = [sys.executable, "-m", "pytest", "-q"]
-    if suite == "quick":
+    if suite == "quick" or suite in FOCUSED_TEST_BUNDLES:
+        files = QUICK_TEST_FILES if suite == "quick" else FOCUSED_TEST_BUNDLES[suite]
         missing = [
             relative
-            for relative in QUICK_TEST_FILES
+            for relative in files
             if not (PROJECT_ROOT / relative).is_file()
         ]
         if missing:
-            raise FileNotFoundError(f"Quick-suite files are missing: {', '.join(missing)}")
-        command.extend(QUICK_TEST_FILES)
+            raise FileNotFoundError(f"{suite} suite files are missing: {', '.join(missing)}")
+        command.extend(files)
     else:
         command.append("tests")
         if suite != "all":
@@ -43,7 +44,7 @@ def _pytest_command(suite: str, extra_args: list[str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run the categorized KSTOCK test suites. The default is quick."
+        description="Run KSTOCK test suites or the leadlag regression bundle. The default is quick."
     )
     parser.add_argument("suite", nargs="?", choices=SUITE_CHOICES, default="quick")
     args, pytest_args = parser.parse_known_args(argv)

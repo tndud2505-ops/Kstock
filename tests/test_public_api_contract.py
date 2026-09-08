@@ -15,6 +15,103 @@ sys.path.insert(0, str(ROOT))
 PUBLIC_API_PATH = ROOT / "platform" / "api" / "public_api.py"
 
 
+def test_public_replay_cache_input_invalidation(tmp_path, monkeypatch):
+    import copy
+    import pandas as pd
+    from types import SimpleNamespace
+    from domains.recommendation import simulation_service as simulation
+
+    spec = spec_from_file_location("public_input_cache_contract", PUBLIC_API_PATH)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    daily_root = tmp_path / "daily"
+    daily_root.mkdir()
+    module._PUBLIC_SIMULATION_DAILY_ROOT = daily_root
+    module._PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = tmp_path / "base.json"
+    module._PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = tmp_path / "summary.json"
+    rows = [{"code": "000001", "name": "Fixture", "group_key": "test", "rs_group_key": "industry:test"}]
+    frame = pd.DataFrame({"date": pd.bdate_range(end="2026-08-31", periods=180).strftime("%Y%m%d"),
+                          "open": 100., "high": 102., "low": 98., "close": 100., "volume": 1000.})
+    path = daily_root / "000001.pkl"
+    frame.to_pickle(path)
+    loads = []
+    def load(code):
+        loads.append(code)
+        return pd.read_pickle(daily_root / f"{code}.pkl")
+    module._load_operator_api = lambda: SimpleNamespace(_load_daily_cache_df=load, _DAILY_CACHE_DIR=daily_root)
+    module._PUBLIC_SIMULATION_DAILY_ROOT = tmp_path / "not-the-loaded-directory"
+    base = simulation.build_shortterm_simulation_base(
+        snapshot_rows=rows, load_daily_df=load, score_cache_dir=tmp_path / "factors")
+    token = module._simulation_source_token(rows)
+    assert module._public_simulation_inputs_match(base, rows)
+    loaded = len(loads)
+    assert module._public_simulation_inputs_match(base, rows)
+    assert len(loads) == loaded  # No repeated pickle parse or factor work.
+    bad = copy.deepcopy(base)
+    bad["meta"]["rs_scoring_version"] = "legacy"
+    assert not module._public_simulation_inputs_match(bad, rows)
+    with monkeypatch.context() as patch:
+        patch.setattr(simulation, "simulation_calculation_identity", lambda: "changed-formula")
+        assert module._simulation_source_token(rows) != token
+        assert not module._public_simulation_inputs_match(base, rows)
+    original_read = Path.read_text
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", lambda path, *args, **kwargs:
+                      original_read(path, *args, **kwargs) + ("\n# changed formula" if path.name == "price_features.py" else ""))
+        assert module._simulation_source_token(rows) != token
+        assert not module._public_simulation_inputs_match(base, rows)
+    assert not module._public_simulation_inputs_match(base, [{**rows[0], "rs_group_key": "industry:corrected"}])
+    assert not module._public_simulation_inputs_match(base, [{**rows[0], "rs_score": 99.0}])
+    frame.loc[frame.index[-5], "volume"] *= 1.1
+    frame.to_pickle(path)
+    assert module._simulation_source_token(rows) != token
+    assert not module._public_simulation_inputs_match(base, rows)
+    repaired = simulation.build_shortterm_simulation_base(
+        snapshot_rows=rows, load_daily_df=load, score_cache_dir=tmp_path / "factors")
+    assert module._public_simulation_inputs_match(repaired, rows)
+    safe_meta = module._public_replay_input_meta({**repaired["meta"], "replay_input_fingerprints": {
+        **repaired["meta"]["replay_input_fingerprints"], "account_id": "secret", "000002": "private-value"}})
+    assert set(safe_meta["replay_input_fingerprints"]) == {"000001"}
+    # A later cache session must not leak into the sealed scanner's history.
+    future = pd.concat([frame, pd.DataFrame([{**frame.iloc[-1].to_dict(), "date": "20260901"}])], ignore_index=True)
+    future.to_pickle(path)
+    scanned_at = "2026-08-31T18:00:00+09:00"
+    assert module._public_simulation_inputs_match(repaired, rows, scanned_at=scanned_at)
+    assert not module._public_simulation_inputs_match(repaired, rows)
+    membership = module._public_simulation_membership_identity(rows)
+    _, source_meta = module._filter_public_simulation_rows(rows)
+    anomaly = {"history_by_code": {}, "mode": "unavailable_not_scored", "row_count": 0,
+               "scoring_version": repaired["meta"]["anomaly_scoring_version"],
+               "snapshot_id": "", "universe_fingerprint": "", "artifact_fingerprint": ""}
+    module._attach_anomaly_source_identity(repaired, anomaly)
+    repaired["meta"].update(snapshot_scanned_at=scanned_at, simulation_filter_version=5, **source_meta)
+    module._write_public_shortterm_simulation_base(repaired)
+    assert module._load_static_public_shortterm_simulation_base(
+        scanned_at, source_meta=source_meta, membership_identity=membership,
+        anomaly_source=anomaly, source_rows=rows) is not None
+    summary = simulation.summarize_shortterm_simulation_base(repaired)
+    summary["meta"] = dict(repaired["meta"])
+    module._PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.write_text(json.dumps(summary), encoding="utf-8")
+    static_args = dict(membership_identity=membership, anomaly_source=anomaly,
+                       source_rows=rows, window="1m", industry="all", top_n=5)
+    assert module._load_static_public_shortterm_simulation_summary(scanned_at, **static_args) is not None
+    assert module._load_static_public_shortterm_simulation_summary(
+        scanned_at, **static_args, expected_base_id="wrong-base") is None
+    module._operator_longterm_board = lambda: None
+    module._delegate = lambda name: {"ok": True, "data": {"scanned_at": scanned_at}}
+    module._public_scan_rows_from_snapshot = lambda board=None: rows
+    module._slice_public_scan_rows = lambda values, meta=None: values
+    module._anomaly_history_source = lambda codes: anomaly
+    request = dict(window="1m", industry="all", top_n=5)
+    first = module._public_shortterm_simulation_payload(**request)
+    assert module._public_shortterm_simulation_payload(**request) == first
+    # Exercise the memory key, not just the matcher: same scan, corrected input.
+    future.loc[future.index[-6], "volume"] *= 1.2
+    future.to_pickle(path)
+    rebuilt = module._public_shortterm_simulation_payload(**request)
+    assert rebuilt["meta"]["replay_input_fingerprints"] != first["meta"]["replay_input_fingerprints"]
+
+
 class PublicApiContractTest(unittest.TestCase):
     def test_public_api_module_exists(self) -> None:
         self.assertTrue(PUBLIC_API_PATH.is_file(), f"missing public API module: {PUBLIC_API_PATH}")
@@ -172,6 +269,202 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["short_avg_price_krw"], 142300)
         self.assertEqual(row["loan_balance"], 7654321)
         self.assertNotIn("account_id", row)
+
+    def test_public_direct_signal_routes_keep_daily_rows_and_quarantine_non_daily_rows(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_daily_signal_payload", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        daily_version = "industry-lead-lag-daily-role-max-v1"
+        raw_rows = [
+            {
+                "code": "000001",
+                "name": "Daily",
+                "rs_scoring_version": daily_version,
+                "rs_gap": None,
+                "similarity": None,
+                "rs_value": None,
+                "leader_rs_value": None,
+                "account_id": "must-not-leak",
+            },
+            {
+                "code": "000002",
+                "name": "Legacy",
+                "rs_scoring_version": "legacy",
+                "rs_gap": 1.2,
+                "similarity": 0.5,
+                "rs_value": 4.0,
+                "leader_rs_value": 5.0,
+            },
+            {"code": "000003", "name": "Missing model"},
+            {
+                "code": "000004",
+                "name": "Non-null daily raw fields",
+                "rs_scoring_version": daily_version,
+                "rs_gap": 0.1,
+                "similarity": None,
+                "rs_value": None,
+                "leader_rs_value": None,
+            },
+        ]
+
+        def fake_delegate(*_args, **_kwargs):
+            return {"ok": True, "data": [dict(row) for row in raw_rows], "total": len(raw_rows)}
+
+        module._delegate = fake_delegate
+        routes = (
+            module.get_bullish_signals,
+            module.get_bearish_signals,
+            module.get_breakdown_signals,
+            module.search_signals,
+            module.get_scan_results,
+        )
+        for route in routes:
+            with self.subTest(route=getattr(route, "__name__", "route")):
+                payload = route()
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["total"], 1)
+                self.assertEqual([row["code"] for row in payload["data"]], ["000001"])
+                self.assertNotIn("account_id", payload["data"][0])
+                self.assertEqual(
+                    payload["score_quarantine"],
+                    {
+                        "reason": "incompatible_daily_score",
+                        "codes": ["000002", "000003", "000004"],
+                    },
+                )
+
+    def test_public_direct_signal_routes_reject_all_non_daily_rows(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_daily_signal_reject", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        def fake_delegate(*_args, **_kwargs):
+            return {
+                "ok": True,
+                "data": [
+                    {"code": "000002", "name": "Legacy", "rs_scoring_version": "legacy"},
+                    {"code": "000003", "name": "Missing model"},
+                ],
+                "total": 2,
+            }
+
+        module._delegate = fake_delegate
+        routes = (
+            module.get_bullish_signals,
+            module.get_bearish_signals,
+            module.get_breakdown_signals,
+            module.search_signals,
+            module.get_scan_results,
+        )
+        for route in routes:
+            with self.subTest(route=getattr(route, "__name__", "route")):
+                with self.assertRaises(module.ApiError) as context:
+                    route()
+                self.assertEqual(context.exception.status_code, 503)
+                self.assertEqual(context.exception.error, "daily_lead_lag_data_not_ready")
+
+    def test_public_direct_signal_routes_keep_empty_valid_query_empty(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_daily_signal_empty", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module._delegate = lambda *_args, **_kwargs: {"ok": True, "data": [], "total": 0}
+
+        routes = (
+            module.get_bullish_signals,
+            module.get_bearish_signals,
+            module.get_breakdown_signals,
+            module.search_signals,
+            module.get_scan_results,
+        )
+        for route in routes:
+            with self.subTest(route=getattr(route, "__name__", "route")):
+                self.assertEqual(route(), {"ok": True, "data": [], "total": 0})
+
+    def test_public_scan_snapshot_quarantines_non_daily_rows(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_daily_quarantine", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, daily: bool) -> None:
+                self.code = code
+                self.name = f"Name-{code}"
+                self.ma120 = 1.0
+                self.daily = daily
+
+        class FakeSnapshot:
+            def __init__(self, items) -> None:
+                self.items = items
+                self.scanned_at = "2026-08-26T14:08:00+09:00"
+
+        snapshot = FakeSnapshot([FakeItem("000001", True), FakeItem("000002", False)])
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._active_universe_codes = lambda: {"000001", "000002"}
+        module._operator_chart_cache_codes = lambda _operator_api: set()
+        module._public_stock_static_codes = lambda: set()
+        module.verify_public_scan_snapshot_release = lambda **_kwargs: (_ for _ in ()).throw(OSError("no release"))
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(_path):
+                return snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                row = {
+                    "code": item.code,
+                    "name": item.name,
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "ma120": item.ma120,
+                    "scanned_at": snapshot.scanned_at,
+                }
+                if item.daily:
+                    row.update(
+                        {
+                            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+                            "rs_gap": None,
+                            "similarity": None,
+                            "rs_value": None,
+                            "leader_rs_value": None,
+                        }
+                    )
+                else:
+                    row.update({"rs_scoring_version": "legacy", "rs_gap": 1.0})
+                return row
+
+        def fake_delegate(handler_name, *args, **kwargs):
+            if handler_name == "meta_filters":
+                return {"ok": True, "data": {"group_keys": []}}
+            if handler_name == "meta_snapshot":
+                return {"ok": True, "data": {"total_scanned": 2, "scanned_at": snapshot.scanned_at}}
+            return {"ok": True, "data": {}}
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        module._delegate = fake_delegate
+        module._operator_longterm_board = lambda: {}
+
+        response = module.scan_snapshot()
+
+        self.assertTrue(response["ok"])
+        self.assertEqual([row["code"] for row in response["data"]["rows"]], ["000001"])
+        self.assertEqual(
+            response["data"]["score_quarantine"],
+            {"reason": "incompatible_daily_score", "codes": ["000002"]},
+        )
 
     def test_public_scan_snapshot_meta_uses_one_sealed_row_timestamp(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_scan_meta_time", PUBLIC_API_PATH)
@@ -736,6 +1029,9 @@ class PublicApiContractTest(unittest.TestCase):
         assert spec is not None and spec.loader is not None
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
+        # This case isolates scan-clock compatibility; source changes are
+        # exercised end-to-end by test_public_replay_cache_input_invalidation.
+        module._public_simulation_inputs_match = lambda payload, source_rows=None, **kwargs: True
         membership = module._public_simulation_membership_identity(
             [{"code": "000001"}]
         )
@@ -1806,6 +2102,13 @@ class PublicApiContractTest(unittest.TestCase):
                     "group_key": "semiconductor",
                     "total_score": float(item.ma120),
                     "ma120": item.ma120,
+                    "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+                    "lead_lag_status": "caught_up",
+                    "lead_lag_days": 0,
+                    "rs_gap": None,
+                    "similarity": None,
+                    "rs_value": None,
+                    "leader_rs_value": None,
                 }
 
         def fake_delegate(handler_name, *args, **kwargs):
@@ -1874,6 +2177,13 @@ class PublicApiContractTest(unittest.TestCase):
                     "group_key": "other",
                     "total_score": float(item.ma120),
                     "ma120": item.ma120,
+                    "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+                    "lead_lag_status": "caught_up",
+                    "lead_lag_days": 0,
+                    "rs_gap": None,
+                    "similarity": None,
+                    "rs_value": None,
+                    "leader_rs_value": None,
                 }
 
         def fake_delegate(handler_name, *args, **kwargs):

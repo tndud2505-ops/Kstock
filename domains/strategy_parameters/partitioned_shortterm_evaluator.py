@@ -32,6 +32,7 @@ from domains.strategy_parameters.evaluation_harness import (
     _public_shortterm_query_from_profile,
 )
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
+from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
 from shared.testing.strategy_replay import ReplayRow
 
 
@@ -63,6 +64,8 @@ class _ProfileState:
 
 
 def _replay_row(row: Mapping[str, Any]) -> ReplayRow:
+    if row.get("rs_gap") is not None or row.get("similarity") is not None:
+        raise ValueError("daily lead/lag tape cannot contain legacy RS components")
     return ReplayRow(
         date=str(row["session"]),
         close=float(row["close"]),
@@ -569,6 +572,11 @@ def evaluate_partitioned_shortterm_profile_batch(
     manifest = read_feature_tape_set_manifest(
         Path(manifest_path), expected_set_id=expected_set_id
     )
+    if manifest["global_base_identity"].get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION or any(
+        profile.get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION
+        for profile in profiles
+    ):
+        raise ValueError("daily lead/lag tape and profile model identity must match")
     available_sessions = [str(value) for value in manifest["sessions"]]
     requested = [str(value) for value in session_dates] if session_dates is not None else []
     if requested:
@@ -600,7 +608,7 @@ def evaluate_partitioned_shortterm_profile_batch(
     states = [
         _profile_state(
             profile,
-            anomaly_scoring_version=str(manifest["anomaly_scoring_version"]),
+            anomaly_scoring_version=str(manifest["global_simulation_meta"].get("anomaly_scoring_version") or ""),
         )
         for profile in profiles
     ]

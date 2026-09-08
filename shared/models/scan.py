@@ -80,6 +80,9 @@ class MainRowData:
     action_hint: str = "관찰 유지"
     warnings: str = ""
     rs_score: float | None = None
+    rs_scoring_version: str | None = None
+    lead_lag_status: str | None = None
+    lead_lag_days: int | None = None
     similarity: float | None = None
     rs_gap: float | None = None
     rs_value: float | None = None

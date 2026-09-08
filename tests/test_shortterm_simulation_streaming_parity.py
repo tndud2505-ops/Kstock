@@ -47,8 +47,8 @@ def _row(*, session: str, code_index: int, session_index: int) -> dict[str, obje
         "total_score": 0.0,
         "pattern_score": 82.0 - code_index * 12.0,
         "rs_score": 76.0 - code_index * 8.0,
-        "rs_gap": 84.0 - code_index * 28.0,
-        "similarity": 0.18 + code_index * 0.31,
+        "rs_gap": None,
+        "similarity": None,
         "quality_score": 64.0 + code_index * 4.0,
         "gap20": 1.5 + code_index * 0.4,
         "gap60": 2.0 + code_index * 0.5,
@@ -119,7 +119,7 @@ def _base_fixture(session_count: int = 252) -> dict[str, object]:
         "meta": {
             "base_id": "a" * 64,
             "simulation_logic_version": "shortterm-pit-next-open-v2",
-            "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
+            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
             "universe_id": "public_scan_common_equity_v1",
             "universe_count": len(codes),
             "membership_fingerprint": membership,
@@ -131,8 +131,8 @@ def _base_fixture(session_count: int = 252) -> dict[str, object]:
             "anomaly_scoring_version": "short-loan-composite-risk-v2",
             "anomaly_history_row_count": len(codes) * len(sessions),
             "replay_row_count": len(codes) * len(sessions),
-            "rs_component_row_count": len(codes) * len(sessions),
-            "rs_component_coverage_ratio": 1.0,
+            "rs_component_row_count": 0,
+            "rs_component_coverage_ratio": 0.0,
             "snapshot_scanned_at": "2026-08-07T15:30:00+09:00",
             "simulation_filter_version": 1,
         },
@@ -214,7 +214,7 @@ def _base_partition(
     result["meta"]["universe_count"] = len(codes)
     result["meta"]["membership_fingerprint"] = _membership_fingerprint(codes)
     result["meta"]["replay_row_count"] = replay_rows
-    result["meta"]["rs_component_row_count"] = replay_rows
+    result["meta"]["rs_component_row_count"] = 0
     result["meta"]["anomaly_history_row_count"] = anomaly_rows
     return result
 
@@ -696,7 +696,7 @@ def test_streaming_preserves_block_boundary_trade_and_missing_final_row(
     ]
     base["meta"]["replay_row_count"] -= 1
     base["meta"]["anomaly_history_row_count"] -= 1
-    base["meta"]["rs_component_row_count"] -= 1
+    base["meta"]["rs_component_row_count"] = 0
     queries = [{"window": "1y", "top_n": 1, "min_total_score": 50}]
     streams = [_stream_fixture(base, size) for size in (1, 7, 13, 21)]
 

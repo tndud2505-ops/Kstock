@@ -947,6 +947,7 @@ class AutoTradeContextContractTests(unittest.TestCase):
             bearish_score=22.0,
             breakdown_score=8.0,
             rs_score=72.0,
+            rs_scoring_version="industry-lead-lag-daily-role-max-v1",
             ma20=100.0,
             gap20=1.0,
             atr=2.0,

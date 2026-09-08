@@ -1,6 +1,20 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-04
+Last updated: 2026-09-07
+
+## Pending daily lead/lag score migration (not deployed)
+
+The approved local replacement changes only the RS recommendation component to
+`industry-lead-lag-daily-role-max-v1`. It uses daily official-industry peer
+relationships, not realtime price reactions or a separate entry engine. `rs_score`
+remains the wire slot; legacy gap/similarity parameters no longer affect it.
+Training varies the outer score weight; internal temporal weights are fixed.
+Unconfirmed relations contribute zero without creating a new entry veto.
+Existing setup, SELL, cash, order-count and broker/readiness checks still decide
+execution. The older defaults/receipts below describe historical runtime, not proof
+that this migration is active. Fresh artifacts, retraining and bounded capacity
+validation are required before deployment. Rollback source and matching artifacts
+together; an old profile or replay must not be relabelled as the new model.
 
 ## Scope
 
@@ -127,8 +141,10 @@ complete checked-in fallback. The fallback changed on 2026-08-11 to outer
 while internal-weight learning continues on one sealed sample of at most 1,000
 symbols; the current sample contains 946. Applying the learned profile never
 expands the execution universe by itself. The learned base limits remain
-`4 positions / 1 per cycle`; the daily overlay can raise the daily BUY cap to
-`2`. The separately selected `seed_15m_fast` deployment overlay can raise only
+`4 positions / 1 per cycle`; the operator daily overlay now targets
+`0 / 3 / 5` for weak/neutral/strong with bounded daily stabilization. This
+checked-in policy still requires an actual deployment/consumer receipt.
+The separately selected `seed_15m_fast` deployment overlay can raise only
 the effective position/cycle targets described below, without rewriting the
 learned profile. A cache built against an earlier fallback is
 rejected by config fingerprint and cannot become the active profile.

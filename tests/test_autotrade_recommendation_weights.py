@@ -191,6 +191,7 @@ def _candidate(
         pattern_name="PULLBACK",
         pattern_score=pattern_score,
         rs_score=rs_score,
+        rs_scoring_version=web_shell_service.DAILY_LEAD_LAG_SCORE_VERSION,
         quality_score=0.0,
         reason="test",
         atr=3.0,
@@ -209,6 +210,34 @@ def _candidate(
             execution_status="wait",
         ),
     )
+
+
+@pytest.mark.parametrize("legacy_kind", ["missing_version", "legacy_components"])
+def test_incompatible_candidate_scan_remains_readable_but_cannot_supply_buys(tmp_path, legacy_kind):
+    service = _service()
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(_runtime_profile(), path=profile_path)
+    service._active_runtime_snapshot_path = lambda: Path("test.json")
+    service._snapshot_source_kind = lambda _path: "default"
+    row = _candidate(code="000001", rs_score=99.0, pattern_score=99.0)
+    if legacy_kind == "missing_version":
+        row.rs_scoring_version = None
+    else:
+        row.rs_gap, row.similarity = 2.0, 0.8
+    with (
+        patch.object(web_shell_service, "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH", profile_path),
+        patch.object(web_shell_service, "get_snapshot_meta", return_value={
+            "scanned_at": web_shell_service._now_iso(),
+            "signal_counts": {"BULLISH_CANDIDATE": 1},
+        }),
+        patch.object(web_shell_service, "get_top_recommendations", return_value=[row]),
+    ):
+        service.optimize_candidate_weights_before_market()
+        result = service._load_candidate_snapshot(force=True)
+    assert result["candidates"] == []
+    assert result["source_scan_complete"] is False
+    assert result["scoring_model_mismatch"] is True
+    assert service.state_store.load()["engine_state"] == "STOPPED"
 
 
 def test_missing_current_profile_applies_full_checked_in_fallback(
@@ -1020,11 +1049,8 @@ def test_manual_outer_weights_are_rejected_and_user_max_penalty_stays_shadowed(
 
 def test_runtime_profile_parameters_reach_actual_scan_service_constructors() -> None:
     shortterm = lane_profile(_runtime_profile(), "shortterm")
-    shortterm["rs_parameters"] = {
-        "gap_weight": 60.0,
-        "similarity_weight": 40.0,
-        "score_max": 90.0,
-    }
+    # Daily lead/lag internals are fixed; legacy RS parameters are not a
+    # runtime constructor override. Pattern/quality still own their inputs.
     shortterm["pattern_parameters"] = {
         **shortterm["pattern_parameters"],
         "slope20_weight": 15.0,
@@ -1046,8 +1072,8 @@ def test_runtime_profile_parameters_reach_actual_scan_service_constructors() -> 
         def build_default_universe(self):
             return [SimpleNamespace(code="000001")]
 
-    def _rs_service(config):
-        captured["rs"] = config
+    def _rs_service(*args):
+        captured["rs"] = args
         return SimpleNamespace()
 
     def _recommendation_service(**kwargs):
@@ -1076,9 +1102,7 @@ def test_runtime_profile_parameters_reach_actual_scan_service_constructors() -> 
     ):
         service._run_real_scan_with_existing_session()
 
-    assert captured["rs"].w_gap == 60.0
-    assert captured["rs"].w_sim == 40.0
-    assert captured["rs"].score_max == 90.0
+    assert captured["rs"] == ()
     assert captured["pattern"]["slope20_weight"] == 15.0
     assert captured["quality"]["atr_weight"] == 30.0
 

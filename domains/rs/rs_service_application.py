@@ -3,21 +3,29 @@ from __future__ import annotations
 import pandas as pd
 
 from common.debug_utils import append_jsonl_debug
-from domains.rs.rs_logic_domain import LaggardConfig, compute_rs_groups
+from domains.rs.rs_logic_domain import LaggardConfig
+from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION, compute_daily_lead_lag_groups
+from domains.rs.grouping import resolve_rs_group_key
+from domains.rs.daily_lead_lag_cache import DailyLeadLagCache, DEFAULT_DAILY_SCORE_CACHE_DIR
 from shared.models import CollectedSymbolData, RSComputedData, RSGroupResult, RSItem, SymbolMeta
 
 
 class RSService:
-    def __init__(self, cfg: LaggardConfig | None = None):
+    def __init__(self, cfg: LaggardConfig | None = None, *, score_cache_dir=DEFAULT_DAILY_SCORE_CACHE_DIR):
+        # Legacy constructor retained for callers. Daily model internals are fixed;
+        # only recommendation outer weights are configurable/trainable.
         self.cfg = cfg or LaggardConfig()
+        self.score_cache_dir = score_cache_dir
+        self.last_score_cache_stats = {}
 
     def _is_usable_price_df(self, df: object) -> bool:
         if not isinstance(df, pd.DataFrame) or df.empty:
             return False
         if "date" not in df.columns or "close" not in df.columns:
             return False
-        min_rows = max(self.cfg.ma_window, self.cfg.rs_window, self.cfg.corr_lookback) + 5
-        return len(df) >= min_rows
+        # Keep short histories in the universe; the model emits insufficient_sample
+        # and zero contribution instead of excluding them or reusing legacy RS.
+        return len(df) >= 2
 
     def _build_inputs(self, collected_by_code: dict[str, CollectedSymbolData]) -> tuple[dict[str, pd.DataFrame], dict[str, SymbolMeta], dict[str, str]]:
         price_map: dict[str, pd.DataFrame] = {}
@@ -68,5 +76,31 @@ class RSService:
             },
         )
 
-        groups = compute_rs_groups(price_map=price_map, meta_map=meta_map, config=self.cfg)
+        cache = DailyLeadLagCache(self.score_cache_dir) if self.score_cache_dir is not None else None
+        groups = compute_daily_lead_lag_groups(price_map=price_map, meta_map=meta_map, cache=cache)
+        self.last_score_cache_stats = dict(cache.stats) if cache is not None else {}
+        # Full-universe scan rows retain unavailable symbols. Give those rows an
+        # explicit zero/insufficient result from this computation, not a legacy
+        # score or an invented relation. Collection/publication readiness gates
+        # still decide whether missing data is tolerable.
+        groups_by_key = {group.group_key: group for group in groups}
+        for code, reason in skipped.items():
+            collected = collected_by_code[code]
+            meta = getattr(collected, "meta", None) or SymbolMeta(
+                code=code, name=getattr(collected, "name", code),
+            )
+            group_key = resolve_rs_group_key(meta)
+            group = groups_by_key.get(group_key)
+            if group is None:
+                group = RSGroupResult(group_key=group_key, leader_code=None, leader_name=None)
+                groups.append(group)
+                groups_by_key[group_key] = group
+            group.items.append(RSItem(
+                code=code, name=meta.name, group_key=group_key,
+                leader_code=None, leader_name=None,
+                rs_value=None, rs_gap=None, similarity=None, trend_score=None,
+                total_score=0.0, rs_scoring_version=DAILY_LEAD_LAG_SCORE_VERSION,
+                lead_lag_status="insufficient_sample",
+                notes=[DAILY_LEAD_LAG_SCORE_VERSION, "insufficient_sample", str(reason)],
+            ))
         return RSComputedData(groups=groups, by_code=self._index_results(groups))

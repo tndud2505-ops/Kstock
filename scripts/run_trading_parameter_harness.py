@@ -5,7 +5,7 @@ import json
 import sys
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1157,6 +1157,7 @@ def run_harness(
             {
                 "session": session,
                 "evidence_marker": True,
+                "data_ready": False,
                 "evidence_source": str(shortterm_base_path),
             }
             for session in canonical_sessions
@@ -1807,6 +1808,110 @@ def run_harness(
     }
 
 
+def run_holdings_goal_scenarios() -> dict[str, Any]:
+    """Synthetic capacity checks on the existing ledger, not a profit backtest."""
+    from domains.risk.premarket_parameter_policy import interpolate_allocation_parameters, shortterm_buy_count_limits
+    from domains.strategy_parameters.account_ledger_replay import (
+        AccountLedgerReplayPolicy, replay_account_ledger, summarize_holdings_goal,
+    )
+
+    config = load_premarket_parameter_config()
+    goal = config["evaluation"]["holdings_goal"]
+    capital = goal["planning_capital_krw"]
+    strong_allocation = interpolate_allocation_parameters(100, config=config)
+    dates = []
+    cursor = date(2026, 1, 5)
+    while len(dates) < goal["horizon_sessions"]:
+        if cursor.weekday() < 5:
+            dates.append(cursor.isoformat())
+        cursor += timedelta(days=1)
+    codes = [f"SYN{index:03}" for index in range(12)]
+    reports = {}
+    for scenario in ("strong_cash_start", "weak_market", "data_outage", "protective_sell", "pending_cash"):
+        sessions, overrides = [], {}
+        for index, session in enumerate(dates):
+            strength = 25 if scenario == "weak_market" else 100
+            allocation = interpolate_allocation_parameters(strength, config=config)
+            daily, _ = shortterm_buy_count_limits(
+                market_strength=strength, neutral_market_strength=50,
+                strong_market_strength=80, maximum_multiplier=2,
+                maximum_positions=12, base_daily_limit=1, base_cycle_limit=3,
+                daily_buy_limits=config["daily_overlay"]["daily_buy_limits"],
+            )
+            # Conservative first-session stabilization; subsequent strong days use five.
+            daily = min(daily, 4) if index == 0 else daily
+            ready = not (scenario == "data_outage" and 10 <= index < 20)
+            bars = [dict(code=code, open=10000, high=10000, low=10000, close=10000) for code in codes]
+            if scenario == "protective_sell" and index == 20:
+                bars[0].update(open=8900, high=8900, low=8800, close=8900)
+            orders = []
+            for slot in range(daily if ready else 0):
+                code = codes[(index * 5 + slot) % len(codes)]
+                orders.append(dict(
+                    order_id=f"{session}:{code}", code=code, quantity=100,
+                    limit_price=10000, fill_price=10000,
+                    status="pending" if scenario == "pending_cash" else "filled",
+                    stop_loss=9000, target_1=11000, target_2=12000,
+                    trailing_stop_pct=10, max_holding_sessions=80,
+                ))
+            sessions.append(dict(date=session, bars=bars, buy_orders=orders))
+            overrides[session] = {
+                key: allocation[key] for key in (
+                    "target_exposure_ratio", "ceiling_ratio", "daily_hard_buy_ratio",
+                    "rolling_5_buy_ratio", "rolling_20_buy_ratio",
+                )
+            }
+            overrides[session]["ramp_sessions"] = config["allocation"]["ramp"]["default_sessions"]
+        initial_positions = []
+        initial_cash = capital
+        if scenario == "protective_sell":
+            initial_cash = 19000000
+            initial_positions = [dict(
+                code=codes[0], quantity=3100, avg_price=10000,
+                opened_on="2026-01-02", holding_sessions=0,
+                stop_loss=9000, target_1=11000, target_2=12000,
+                trailing_stop_pct=10, max_holding_sessions=80,
+            )]
+        if scenario == "pending_cash":
+            initial_cash = 1500000
+        replay = replay_account_ledger(
+            initial_cash=initial_cash, initial_positions=initial_positions,
+            sessions=sessions,
+            # Cash stress deliberately uses planning caps with less actual cash.
+            session_allocation_overrides=None if scenario == "pending_cash" else overrides,
+            policy=AccountLedgerReplayPolicy(
+                max_positions=12,
+                planning_capital_krw=capital,
+                minimum_position_notional_krw=300000,
+                daily_committed_buy_cap=capital * strong_allocation["daily_hard_buy_ratio"],
+                rolling_5_session_committed_buy_cap=capital * strong_allocation["rolling_5_buy_ratio"],
+                rolling_20_session_committed_buy_cap=capital * strong_allocation["rolling_20_buy_ratio"],
+                buy_cost_bps=20, sell_cost_bps=20,
+            ),
+        )
+        reports[scenario] = {
+            "goal": summarize_holdings_goal(replay, **goal),
+            "completeness": replay["completeness"],
+            "blockers": replay["blockers"],
+            "initial_cash": initial_cash,
+            "events": replay["events"],
+            "sessions": replay["sessions"],
+        }
+    return {
+        "status": "research_only", "config_fingerprint": canonical_fingerprint(config),
+        "goal": goal, "scenarios": reports,
+        "orders_authorized": False, "promotion_eligible": False,
+        "limitations": [
+            "synthetic_weekdays_and_flat_prices_not_historical_market_evidence",
+            "readiness_is_modeled_by_absent_buy_intents_not_live_gate_proof",
+            "count_stabilization_is_simplified_not_a_full_runtime_replay",
+            "topups_only_repair_under_minimum_positions_not_general_scaling",
+            "not_a_full_intraday_broker_risk_or_shortterm_longterm_parity_proof",
+            "one_million_per_order_and_twelve_positions_limit_funded_cost_without_general_adds",
+        ],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Run short/long walk-forward parameter research."
@@ -1815,7 +1920,15 @@ def main() -> int:
     parser.add_argument("--shortterm-base", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--promotion-output", type=Path)
+    parser.add_argument("--holdings-goal-scenarios", action="store_true")
     args = parser.parse_args()
+    if args.holdings_goal_scenarios:
+        if args.input or args.shortterm_base or args.promotion_output:
+            parser.error("goal scenarios cannot be combined with input or promotion")
+        report = run_holdings_goal_scenarios()
+        write_json_atomic(args.output, report)
+        print(json.dumps({"status": report["status"], "output": str(args.output)}))
+        return 0
     if args.input is None and args.shortterm_base is None:
         parser.error("--input or --shortterm-base is required")
     payload = (

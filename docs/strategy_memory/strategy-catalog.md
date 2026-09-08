@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-09-04
+Last updated: 2026-09-08
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -16,6 +16,41 @@ and live trust boundaries, and
 
 Detailed short-term runtime and execution flow lives in
 `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`.
+
+## Daily leader/follower recommendation component — local migration, not deployed
+
+### Agreed contract and evidence routing
+
+이 절은 9월 7~8일 합의한 의미를 정리한다. 아래의 구형 RS 설명은 이 절을
+덮어쓰지 않는다. 문서화·로컬 검증·연구 완료·운영 배포는 서로 다른 상태다.
+
+| 합의 | 지켜야 할 의미 | 구현·검증의 기준 문서 |
+| --- | --- | --- |
+| RS 대신 선행·후행 | 일봉 기준 추천 점수 한 축을 교체한다. 실시간 선행·후행 탐지/진입 엔진을 새로 만들거나 구형 RS에 보너스를 더하는 것이 아니다. | 이 절의 모델 계약과 `domains/rs/daily_lead_lag_score.py` |
+| 조정하는 가중치 | 선행·후행 내부 산식은 고정한다. 사용자와 최적화는 추천 총점에서 이 축의 비중을 바꾼다. 기존 품질 성분 연구는 별개이며, 구형 RS gap/similarity 조절을 새 산식에 적용하지 않는다. | `scripts/run_partitioned_internal_parameter_shadow.py`, `domains/strategy_parameters/profile_search.py` |
+| 계산 재사용 | 동일 날짜·공식 업종·자료·산식의 고정 점수를 저장한다. 새 날짜·관련 자료 수정·산식 변경은 재계산한다. 오늘 점수를 과거에 복사하지 않는다. | [AWS 계산 수명주기](../process/aws-operations-strategy.md#pending-local-daily-factor-cache-rollout) |
+| 시뮬레이션의 역할 | 가중치 후보마다 순위·매수·매도·현금·예약금·보유자산을 다시 계산한다. 점수 캐시 재사용은 거래 재현 생략이 아니다. | [자본·추가매수 계약](premarket-parameter-inventory.md#operator-holdings-goal-2026-09-07) |
+| 5천만원 기준 | 전략 계획 자본 가정이다. 실제 잔고라는 주장이나 현금 한도 초과 권한이 아니다. 실제 주문 가능 현금·보유 원가·매수 예약금·리스크는 독립 상한이다. | [자본 계약](premarket-parameter-inventory.md#operator-holdings-goal-2026-09-07) |
+| 하루 최대 5건 | 승인된 약세/중립/강세 0/3/5 목표 상한이며 매일 5건 보장이 아니다. 안정화·준비상태·리스크로 더 줄거나 0이 될 수 있다. 매도했다고 당일 매수 횟수가 환급되지 않는다. | [실행 기준](shortterm-autotrade-runtime-guide.md), `domains/risk/daily_buy_budget_policy.py` |
+| 두 달 3~4천만원 | 40거래일 시점의 주식 보유 평가액을 보는 참고 목표다. 수익·총자산·기한 달성을 보장하지 않으며 강제 매수/매도나 한도 완화 근거가 아니다. 최소금액 미달 보충매수와 일반 피라미딩도 구분한다. | [목표와 미검증 한계](premarket-parameter-inventory.md#operator-holdings-goal-2026-09-07) |
+| UI·상세·설정·학습 일치 | 같은 선행·후행 점수 의미와 모델을 전달한다. 브라우저 사용자 설정은 연구용이며 실전 프로필을 수정하지 않는다. 구형 학습 결과를 이름만 바꿔 새 모델로 사용하지 않는다. | [검증 묶음](../process/task-validation-matrix.md#daily-leadlag-agreement-bundle) |
+| 서버 자동 운영 | 매번 로컬 PC로 계산할 필요가 없는 서버 재사용 구조다. 최초 전체 계산 비용은 남는다. 학습 후보 생성, 검증·조건부 채택, 사이트 공개, GitHub 소스 반영은 서로 다른 단계다. | [자동 가중치와 배포](../process/aws-operations-strategy.md#automatic-weights-versus-automatic-publication) |
+| 실패·롤백 | 데이터/모델 불일치나 연구 실패를 이유로 준비 검사를 우회하지 않는다. 직전 정상 소스·자료·프로필을 함께 보존한다. 사이트의 독립 결과물 일부 실패와 실전 매수 데이터 장애를 구분한다. | [AWS 운영 기준](../process/aws-operations-strategy.md), [검증 표](../process/task-validation-matrix.md#daily-leadlag-agreement-bundle) |
+
+현재 확인 범위: 일별 고정 점수 캐시와 API/테이프 일관성은 로컬 검증됐고,
+AWS 이틀치 전체 종목 점수 재사용은 실측했다. 별도 1년치 연구는 8월 31일
+사본으로 시작했으나 완료를 확인하지 않았다. 현재 자료 복구, 연구 결과의
+기존 채택 경로 연결, 새 모델의 소스·자료·프로필 배포는 미완료다.
+현재 실행 상태는 [agent_state.json](agent_state.json)과
+[최근 기록](../daily_history/daily-history-index.md)을 읽고 실제 증거를 확인한다.
+연구 보고서의 `promotion_allowed=false`를 문서 합의만으로 바꾸지 않는다.
+
+- User approved replacing the RS recommendation component, not introducing a realtime engine. Historical branch `codex/lead-lag-isolated-20260902` contains the daily temporal model now reused in `domains/rs/rs_lead_lag_domain.py`; the adapter is `domains/rs/daily_lead_lag_score.py`.
+- Model identity: `industry-lead-lag-daily-role-max-v1`. Within official-industry peers, use 1–5-session lag/reverse correlations, next-three-session event CAR and 60/120-session stability. One score is the maximum of a valid selected leader role and confirmed waiting/reaction-start follower roles; no additive role bonus or old RS term. Unconfirmed/insufficient relations contribute zero, not a new hard BUY veto.
+- Training and browser/Python replay consume the same scalar, with fixed internals and adjustable outer weights. Every historical score is refit from that close's data prefix; current membership replay is still not historical membership evidence. Legacy gap/similarity columns stay null. Old learned profiles, replay bases and public summaries cannot silently cross this model boundary.
+- Fixed-factor reuse is implemented locally in `domains/rs/daily_lead_lag_cache.py`: cache each official-industry/date calculation using normalized trailing input, membership, configuration and calculation source identity. A hit is the same dated calculation, not today's score copied backward. Candidate ranking, entry/exit and capital replay still run for each outer-weight profile. Corrections invalidate affected factors; corrupt/unwritable entries recompute without granting order authority. Fixed historical 54-peer/two-session evidence: cold 12.341s, warm 0.762s with exact uncached parity; this is not full-universe optimization speed or AWS memory evidence.
+- Status: local implementation/verification; full-universe data rebuild, actual retraining, out-of-sample benefit and capacity validation pending. The earlier role-bonus study failed promotion and is not evidence for this replacement. Measured synthetic fit cost was about 0.95s for 20 peers and 6.93s for 60 peers on the local host; this does not establish AWS capacity. Do not activate the full daily/PIT pipeline on AWS without bounded capacity evidence.
+- Existing entry setups, SELL, cash/position/count limits, readiness and broker authority remain separate. Rollback requires reverting this scoped migration with its matching old data/profile artifacts; never mix old scores with the new identity. No AWS/Cloudflare deploy or broker action was performed.
 
 ## Status Legend
 
@@ -1019,11 +1054,18 @@ need post-market review evidence.
 
 ## Strategy: Operator-Approved Internal-Weight Canary
 
-- Status: `strict relative-winner canary`, using one sealed sample of at most
-  1,000 symbols; the current sample contains 946. The learned profile can be
+The numerical RS gap/similarity settings and August results below are **legacy
+RS evidence**, not daily lead/lag parameters or a newly accepted profile. The
+canary's execution/promotion boundary is separate from the isolated partitioned
+research lane. For the pending daily-model migration, follow the agreed contract
+at the top and the current parameter inventory; no old profile is relabelled.
+
+- Legacy-lane status, not daily-model acceptance: `strict relative-winner canary`,
+  using one sealed sample of at most 1,000 symbols; the documented August sample
+  contained 946. The learned profile can be
   consumed by the separately sealed runtime universe only after the existing
   promotion, account, risk, allowlist, and activation gates pass.
-- Purpose: Apply the internally searched short-term score weights automatically
+- Legacy protocol purpose: Apply internally searched short-term weights automatically
   while keeping exposure small enough to collect real execution evidence.
 - Inputs:
   - sealed one-year public replay and exact 63-session walk-forward geometry

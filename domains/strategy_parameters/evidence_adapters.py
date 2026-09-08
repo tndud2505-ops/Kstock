@@ -308,6 +308,8 @@ def load_shortterm_public_base_observations(
     ):
         raise ValueError("shortterm simulation base must contain replays.")
     base_meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    if base_meta.get("rs_scoring_version") != "industry-lead-lag-daily-role-max-v1":
+        raise ValueError("lead-lag training requires a freshly rebuilt daily-score base")
     anomaly_history_mode = str(
         base_meta.get("anomaly_history_mode") or "unavailable_not_scored"
     ).strip()
@@ -458,8 +460,8 @@ def load_shortterm_public_base_observations(
                 "trailing_exit_state_not_replayed",
                 "portfolio_cash_pending_order_lifecycle_not_replayed",
             ]
-            if rs_gap is None or similarity is None:
-                evidence_limitations.append("rs_raw_components_missing")
+            if rs_gap is not None or similarity is not None:
+                raise ValueError("daily lead-lag base contains legacy RS components")
             if not anomaly_available:
                 evidence_limitations.append(
                     "point_in_time_anomaly_raw_components_missing"
@@ -475,6 +477,7 @@ def load_shortterm_public_base_observations(
                     "trade_setup": current.get("trade_setup"),
                     "signal_close": close,
                     "rs_score": _number(current.get("rs_score")) or 0.0,
+                    "rs_scoring_version": base_meta["rs_scoring_version"],
                     "pattern_score": (
                         _number(current.get("pattern_score")) or 0.0
                     ),

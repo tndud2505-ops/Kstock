@@ -87,6 +87,8 @@ class RecommendationService:
 
         results: list[RecommendationRowData] = []
         for r in all_rows:
+            if r.rs_scoring_version != "industry-lead-lag-daily-role-max-v1":
+                raise ValueError("recommendation requires daily lead-lag scores; rebuild scan")
             trade_plan = build_trade_plan(r)
             quality = compute_quality_score(
                 atr=r.atr,
@@ -125,6 +127,9 @@ class RecommendationService:
                 bearish_score=r.bearish_score,
                 breakdown_score=r.breakdown_score,
                 similarity=r.similarity,
+                rs_scoring_version=r.rs_scoring_version,
+                lead_lag_status=r.lead_lag_status,
+                lead_lag_days=r.lead_lag_days,
                 rs_gap=r.rs_gap,
                 rs_value=r.rs_value,
                 leader_code=r.leader_code,

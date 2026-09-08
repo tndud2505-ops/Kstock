@@ -580,6 +580,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["publish_mode"], "append")
 
     def test_existing_session_preclose_scan_saves_to_dedicated_preclose_snapshot_path(self) -> None:
+        preserved_rs_items = []
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type(
             "Client",
@@ -612,6 +613,11 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.preclose_entry_score = 70.0
                 self.total_score = 70.0
                 self.rs_score = 70.0
+                self.rs_scoring_version = "industry-lead-lag-daily-role-max-v1"
+                self.lead_lag_status = "waiting"
+                self.lead_lag_days = 2
+                self.rs_gap = None
+                self.similarity = None
                 self.trade_plan = type(
                     "Plan",
                     (),
@@ -643,6 +649,8 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                         self.on_item_done(item)
 
             def build_all_main_rows(self, scan_items_by_code, rs_results, current_price_by_code=None):
+                if hasattr(rs_results, "by_code"):
+                    preserved_rs_items.extend(rs_results.by_code.values())
                 return [_Row(code) for code in scan_items_by_code.keys()]
 
         class _RSService:
@@ -674,7 +682,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             patch.object(
                 web_shell_service.time,
                 "time",
-                side_effect=[300.0, 301.0, 302.0, 303.0],
+                side_effect=range(300, 312),
             ),
         ):
             result = web_shell_service.WebShellService._run_real_scan_with_existing_session(
@@ -701,8 +709,26 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                     preclose_mode=True,
                 )
             )
+            reference = _Row("000001")
+            with patch.object(web_shell_service, "load_snapshot_json", return_value=_Snapshot([reference])):
+                partial = web_shell_service.WebShellService._run_real_scan_with_existing_session(
+                    service, scan_codes=["000001"], preclose_mode=True,
+                )
+                reference.rs_scoring_version = "official-industry-laggard-follow-pit-v2"
+                with self.assertRaisesRegex(RuntimeError, "daily lead/lag reference is incompatible"):
+                    web_shell_service.WebShellService._run_real_scan_with_existing_session(
+                        service, scan_codes=["000001"], preclose_mode=True,
+                    )
 
         self.assertEqual(result["scan_profile"], "preclose_intraday")
+        self.assertEqual(partial["coverage_scope"], "partial")
+        self.assertTrue(preserved_rs_items)
+        for item in preserved_rs_items:
+            self.assertEqual(item.rs_scoring_version, "industry-lead-lag-daily-role-max-v1")
+            self.assertEqual(item.lead_lag_status, "waiting")
+            self.assertEqual(item.lead_lag_days, 2)
+            self.assertIsNone(item.rs_gap)
+            self.assertIsNone(item.similarity)
         self.assertEqual(result["snapshot_kind"], "preclose_intraday")
         self.assertEqual(result["intraday_price_count"], 3)
         self.assertEqual(result["preclose_quote_error_count"], 0)
@@ -719,6 +745,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(
             saved_paths,
             [
+                Path("cache/latest_scan_preclose.json"),
                 Path("cache/latest_scan_preclose.json"),
                 Path("cache/latest_scan_preclose.json"),
             ],

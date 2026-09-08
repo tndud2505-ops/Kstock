@@ -170,27 +170,8 @@ def _rs_profiles(
     config: dict[str, Any],
     outer_winner: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    spec = config["shortterm"]["scoring"]["rs"]["search"]["gap_weight"]
-    profiles: list[dict[str, Any]] = []
-    for gap_weight in _numeric_values(spec):
-        profile = deepcopy(outer_winner)
-        profile["rs_parameters"].update(
-            {
-                "gap_weight": gap_weight,
-                "similarity_weight": round(100.0 - gap_weight, 6),
-            }
-        )
-        profiles.append(
-            _seal_profile(
-                profile,
-                stage="rs",
-                mutation_paths=(
-                    "shortterm.scoring.final.outer_weights",
-                    "shortterm.scoring.rs.gap_weight",
-                ),
-            )
-        )
-    return _deduplicated(profiles)
+    # Compatibility entrypoint: temporal internals are fixed, not a search axis.
+    return [deepcopy(outer_winner)]
 
 
 def _quality_profiles(
@@ -504,13 +485,7 @@ def run_staged_exact_search(
         window_sessions=window_sessions,
         session_dates=dates,
     )
-    rs_winner, rs_top, rs_report = _run_exact_stage(
-        name="rs_gap_similarity",
-        profiles=_rs_profiles(config, outer_winner),
-        prepared_base=prepared_base,
-        window_sessions=window_sessions,
-        session_dates=dates,
-    )
+    rs_winner, rs_top = outer_winner, [outer_winner]
     quality_winner, quality_top, quality_report = _run_exact_stage(
         name="quality_components",
         profiles=_quality_profiles(config, rs_winner),
@@ -533,7 +508,6 @@ def run_staged_exact_search(
         )
         return final_winner, [
             outer_report,
-            rs_report,
             quality_report,
             final_report,
         ]
@@ -568,7 +542,6 @@ def run_staged_exact_search(
     )
     return final_winner, [
         outer_report,
-        rs_report,
         quality_report,
         pattern_coarse_report,
         pattern_pairwise_report,
@@ -591,7 +564,6 @@ def _legacy_final_cross_profiles(
     ):
         profile = deepcopy(default_profile)
         profile["outer_weights"] = deepcopy(outer["outer_weights"])
-        profile["rs_parameters"] = deepcopy(rs["rs_parameters"])
         profile["quality_parameters"] = deepcopy(quality["quality_parameters"])
         profiles.append(
             _seal_profile(
@@ -599,7 +571,6 @@ def _legacy_final_cross_profiles(
                 stage="final",
                 mutation_paths=(
                     "shortterm.scoring.final.outer_weights",
-                    "shortterm.scoring.rs.gap_weight",
                     "shortterm.scoring.quality.component_weights",
                 ),
             )
@@ -624,7 +595,6 @@ def _final_cross_profiles(
     ):
         profile = deepcopy(default_profile)
         profile["outer_weights"] = deepcopy(outer["outer_weights"])
-        profile["rs_parameters"] = deepcopy(rs["rs_parameters"])
         profile["quality_parameters"] = deepcopy(quality["quality_parameters"])
         profile["pattern_parameters"] = deepcopy(pattern["pattern_parameters"])
         profiles.append(
@@ -633,7 +603,6 @@ def _final_cross_profiles(
                 stage="final",
                 mutation_paths=(
                     "shortterm.scoring.final.outer_weights",
-                    "shortterm.scoring.rs.gap_weight",
                     "shortterm.scoring.quality.component_weights",
                     "shortterm.scoring.pattern.component_weights",
                 ),
@@ -694,7 +663,7 @@ def run_internal_shadow(
             "all_metrics_from_exact_replay": True,
             "return_interpolation_used": False,
             "outer_grid": "all_36_plus_checked_in_fallback",
-            "rs_grid": "gap_similarity_10",
+            "rs_grid": "daily_lead_lag_fixed_internals_outer_weight_only",
             "quality_grid": "four_component_joint_231",
             "pattern_component_coarse": (
                 "default_plus_or_minus_5_proportional"
@@ -709,7 +678,7 @@ def run_internal_shadow(
             "final_cross": (
                 "top2_each_plus_checked_in_baseline"
                 if learn_pattern_components
-                else "top3_outer_rs_quality_plus_checked_in_baseline"
+                else "top3_outer_quality_plus_checked_in_baseline"
             ),
             "pattern_component_weights_learned": learn_pattern_components,
             "pattern_component_axes": (

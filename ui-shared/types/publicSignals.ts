@@ -10,6 +10,9 @@ export type PublicSignalRow = {
   bearish_score: number | null;
   breakdown_score: number | null;
   rs_score: number | null;
+  rs_scoring_version?: string | null;
+  lead_lag_status?: string | null;
+  lead_lag_days?: number | null;
   quality_score: number | null;
   short_sale_risk_score?: number | null;
   loan_risk_score?: number | null;

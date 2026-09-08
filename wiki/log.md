@@ -2,6 +2,24 @@
 
 Newest entries first.
 
+## 2026-09-08
+
+### type: agreement-routing-correction
+
+summary: Routed daily lead/lag, planning-capital, factor reuse, weight validation,
+conditional adoption and publication agreements into the strategy catalog and
+existing verification runner. Replaced stale three-service/whole-pipeline-stop
+wiki guidance with five-service ownership and scoped failure handling.
+
+touched: `wiki/flows/linux-docker-pages-autotrade.md`, `wiki/flows/index.md`,
+`wiki/maps/docs-map.md`, `wiki/index.md`, `00_Hubs/10_Request_Routing.md`
+
+source: September 7-8 operator agreements and code-backed automation audit.
+
+result: Wiki explains and routes; canonical docs own policy, dated records own
+job receipts, and the named `leadlag` bundle reuses existing tests without a new
+live gate. No deployment, profile promotion, or order setting changed.
+
 ## 2026-07-31
 
 ### type: route-update

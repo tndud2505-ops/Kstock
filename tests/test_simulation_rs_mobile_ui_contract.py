@@ -6,12 +6,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SIMULATION_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "SimulationPage.tsx"
-RS_WORKSPACE = ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+RS_WORKSPACE = ROOT / "ui-shared" / "components" / "DailyLeadLagWorkspace.tsx"
 RS_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
 METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
 
 
 class SimulationRsMobileUiContractTests(unittest.TestCase):
+    def test_daily_lead_lag_display_keeps_score_slot_without_inner_sliders(self) -> None:
+        surfaces = {
+            "ui-shared/components/PublicParameterSettings.tsx": ("선행·후행 산식", '["rs", "선행·후행"'),
+            "public-web/src/pages/public/ScannerPage.tsx": ("선행·후행", "rs_score"),
+            "ui-shared/components/PublicStockDetailWorkspace.tsx": ("선행·후행", "detail.rs_score"),
+            "public-web/src/pages/public/PublicStockFullChartView.tsx": ("선행·후행", "detail?.rs_score"),
+            "ui-shared/utils/userScore.ts": ("후행 연동 우선", 'value: "rs_focus"'),
+        }
+        for relative_path, tokens in surfaces.items():
+            with self.subTest(surface=relative_path):
+                source = (ROOT / relative_path).read_text(encoding="utf-8")
+                for token in tokens:
+                    self.assertIn(token, source)
+        settings = (ROOT / "ui-shared/components/PublicParameterSettings.tsx").read_text(encoding="utf-8")
+        daily_group = settings.split('<ParameterGroup title="선행·후행 산식"', 1)[1].split("</ParameterGroup>", 1)[0]
+        self.assertIn("내부 산식은 고정", daily_group)
+        self.assertNotIn("ParameterSlider", daily_group)
+
     def test_simulation_trade_exploration_is_available_on_mobile(self) -> None:
         source = SIMULATION_PAGE.read_text(encoding="utf-8")
         for token in (
@@ -51,51 +69,43 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertNotIn("TOP N", source)
         self.assertNotIn("draftTopN", source)
 
-    def test_rs_mobile_lists_sorting_and_keyboard_selection_are_wired(self) -> None:
+    def test_daily_lead_lag_table_filters_model_and_exposes_status_score_lag(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         page = RS_PAGE.read_text(encoding="utf-8")
         for token in (
-            "type RsGroupSortKey",
-            "type RsMemberSortKey",
-            "rs-mobile-group-list",
-            "rs-mobile-member-list",
-            "tabIndex={0}",
-            "aria-selected=",
-            "onKeyDown=",
-            "scrollIntoView",
-            "selectedMembers.map",
-            "RsMetricHint",
-            "rsScoreDetail",
-            "rsGapDetail",
-            "rsSimilarityDetail",
-            "rs-mobile-group-select",
-            "rs-mobile-member-link",
-            "최고 추종 종목",
-            "rs-mobile-inline-members",
-            "selectedMembers.map",
-            "rs-mobile-inline-member-line",
-            "scannerHrefBuilder",
-            "aria-expanded=",
-            'aria-controls={selectedGroup?.groupKey === item.groupKey',
-            "rs-table-shell-top",
-            "rs-table-shell-bottom",
-            "리더보다 뒤처진 폭이 클수록 점수가 커질 수 있습니다.",
-            "시장 대비 상대강도·상승확률이 아닙니다.",
-            "겹치는 일간수익률 최대 64개로 계산한 피어슨 상관계수",
-            "차트 모양 유사도·상승확률이 아닙니다.",
+            "row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION",
+            'type="search"',
+            'aria-label="선행·후행 검색"',
+            'overflowX: "auto"',
+            "selected.map",
+            "row.lead_lag_status",
+            "row.rs_score?.toFixed(1)",
+            "row.lead_lag_days",
+            "row.leader_name",
+            "후행 대기",
+            "후행 반응 시작",
+            "관계 미확인",
+            "관찰 시차",
+            "구형 RS 결과는 대신 표시하지 않습니다.",
+            'href={`/stocks/${row.code}`}',
         ):
             self.assertIn(token, source)
-        self.assertIn('scannerHrefBuilder={(groupKey) => `/?industry=${encodeURIComponent(groupKey)}&sort=rs_score`}', page)
+        self.assertIn("<DailyLeadLagWorkspace", page)
+        self.assertIn('initialSearch={params.get("q") ?? ""}', page)
+        self.assertNotIn("RsLeaderboardWorkspace", page)
+        self.assertNotIn("rsGapDetail", source)
+        self.assertNotIn("rsSimilarityDetail", source)
 
-    def test_rs_methodology_examples_match_the_actual_laggard_score_direction(self) -> None:
-        source = METHODOLOGY_PAGE.read_text(encoding="utf-8")
+    def test_rs_methodology_explains_daily_role_score_and_point_in_time_replay(self) -> None:
+        source = METHODOLOGY_PAGE.read_text(encoding="utf-8").split("function RsGuidePanel()", 1)[1].split("const shortSaleGuideSteps", 1)[0]
         for token in (
-            "업종별 리더종목과 최고 추종 종목을 분리해 보여줍니다.",
-            "격차: 리더 수익률 - 종목 수익률",
-            "높은 점수를 강한 종목으로 읽지 않습니다.",
-            "가상 A · 005930 (리더)",
-            "<b role=\"cell\">30.0</b><span role=\"cell\">0.0p</span><span role=\"cell\">100%</span>",
-            "<b role=\"cell\">66.0</b><span role=\"cell\">72.0p</span><span role=\"cell\">52%</span>",
+            "1~5거래일 시차",
+            "이벤트 뒤 3거래일 반응",
+            "관계가 확인된 대기·반응 시작 상태만",
+            "유효한 선행·후행 점수 중 높은 하나",
+            "기존 RS나 역할 보너스를 더하지 않습니다.",
+            "내부 시차 산식은 고정",
+            "각 날짜까지의 일봉으로 관계를 다시 계산",
         ):
             self.assertIn(token, source)
 

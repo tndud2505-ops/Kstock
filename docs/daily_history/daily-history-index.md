@@ -6,11 +6,9 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-09-08](2026-09-08.md): Repaired budget/account recovery, then implemented
-  the operator-approved 50m / 30-40m holdings capacity, 24 short + 16 long slots,
-  40-session pace and local funding UI. Daily/per-order cash gates remain; the
-  pending daily model is not included. See the day's activation receipt.
-- [2026-09-07](2026-09-07.md): Added visible public stock-detail help for
+- [2026-09-08](2026-09-08.md): Activated `88aaf9733` with the 50m / 30-40m holdings-capacity policy and local funding UI. Ready short/long capacity is bounded at24/16; current staged increase gives target36.25m and22/16 slots. Cash, single-order1m, daily caps and SELL protections remain. Root/main UI builds, 249 integration and255 safety tests plus leadlag235 passed (overlapping suites). New daily-model study/artifacts and coherent source integration remain pending; preserve dirty work and deployed ancestry before enabling GitHub handoff.
+
+- [2026-09-07](2026-09-07.md): Started an isolated, eight-hour-limited AWS historical bootstrap at 23:54: all 1,983 members, August 31 common cutoff, two short histories restored only in private copies from exactly matching backups. Full tape and research-only weight validation are in progress, not automatic promotion or deployment. Completed public API static/memory input invalidation and isolated AWS daily-factor capacity verification: two dates, 669.498s cold versus 60.651s warm, exact parity and 241.95 MiB peak RSS with existing services healthy. New-model rollout and current-data recovery remain pending. Local factor reuse and same-session tape repair retain candidate-specific trading replay. Daily leader/follower integration preserves model fields and official-industry peers, rejects mixed legacy scores, and aligns browser tape descriptors. Existing AWS public retry succeeded at 21:58 with September 7 legacy RS data; private readiness remains unresolved. Earlier work: added visible public stock-detail help for
   score, chart, market, and short-sale/lending labels, and hid the industry
   performance chart/table for unclassified industry buckets. This preserves the
   public read-only calculation boundary and changes no broker, order, strategy,

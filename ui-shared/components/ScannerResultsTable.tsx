@@ -141,7 +141,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                     {renderMobileSummary ? renderMobileSummary(row, normalized) : renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}
                   </div>
                   <div className="mobile-result-decision-metric">
-                    <span>{mobileSecondaryLabel || "RS / 안정성"}</span>
+                    <span>{mobileSecondaryLabel || "선행·후행 / 안정성"}</span>
                     <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
                   </div>
                   {renderMobileExplanation ? (
@@ -176,7 +176,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   <strong>{renderMobilePrimaryMetric ? renderMobilePrimaryMetric(row, normalized) : formatNumber(normalized.total_score, 1)}</strong>
                 </div>
                 <div>
-                  <span>{mobileSecondaryLabel || "RS / 품질"}</span>
+                  <span>{mobileSecondaryLabel || "선행·후행 / 품질"}</span>
                   <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
                 </div>
               </div>

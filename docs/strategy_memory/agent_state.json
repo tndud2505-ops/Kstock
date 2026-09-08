@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-09-07",
-  "last_run_status": "aws_collector_recovery_pending_deploy_owned_buy_pause_daily_cap5_tested_not_deployed",
+  "last_completed_review_date": "2026-09-08",
+  "last_run_status": "funded_holdings_capacity_and_local_ui_deployed",
   "review_run_count": 40,
   "current_contract": {
     "universe": "The current sealed AWS calculation, public v3 release, and execution allowlist contain 1,983 symbols with fingerprint 7dbac2a133e19b7e22d8a097a9724e514d91fdd5a4f0b95a5938ec3f4f00ce75. The Sunday partitioned lane evaluates dynamic membership, but its report cannot itself promote, connect to runtime, or authorize orders. Normal broker/risk gates own live authority. PIT membership and physical low-memory Android evidence still limit historical and browser claims.",
@@ -11,8 +11,10 @@
     "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Wrapped Kiwoom 8005 responses invalidate and retry read calls once; order and cancel submissions are never replayed. A failed public trading-data pipeline must keep every new BUY paused even when the engine remains active for live existing-position SELL monitoring. Public simulation-only feature-tape failure is site-only when the exact daily, scan, anomaly, long-term, and membership gates remain coherent. Live execution quotes reuse the verified execution token rather than creating a second token owner. Persisted BUY pause state is reloaded again at the final broker account-context boundary. Only the scheduler-owned public-data pause may auto-release after readiness returns; operator and deployment pauses require explicit receipt-based release. Staged activation may accept a re-engaged pause only for the exact linux_autotrade_scheduler/public_trading_data_not_ready owner-reason pair while the real engine is active and non-stalled and the durable brake is released. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Monitor AWS deployment 9008af81 through the next public collection checkpoint. Keep nine positions and zero broker/local pending orders reconciled, preserve the scheduler-owned public_trading_data_not_ready BUY pause until a qualifying current-session receipt, and investigate the separate collector OAuth HTTP 400 without weakening token, identity, or order gates.",
+  "active_review_task": "Activated 88aaf9733: 50m planning / favorable 30-40m holdings capacity and local funding UI. September8 11:54 KST: both engines RUNNING, five healthy services, ten holdings/zero pending, target36.25m/short22+long16, risk maximum24, live quotes48/48. Cash11.67m is separate. Pending daily-model research/artifacts and separate Windows rollback limitations remain.",
   "completed_review_tasks": [
+    "Activated 88aaf9733: 50m planning / favorable 30-40m holdings capacity and local funding UI. September8 11:54 KST: both engines RUNNING, five healthy services, ten holdings/zero pending, target36.25m/short22+long16, risk maximum24, live quotes48/48. Cash11.67m is separate. Pending daily-model research/artifacts and separate Windows rollback limitations remain.",
+    "Recovered the September8 short-term budget attribution breach and account-read liveness on exact AWS36559d0f1 through existing source/stage/activation checks. Unchanged lane cap, zero further capacity, 11 monitored positions and zero pending verified; no test orders. Disabled the obsolete Windows deploy task; current daily-model UI and full-study rollout remain separate.",
     "Normalized the 2026-09-07 AWS runtime on exact deployment 9008af81: final broker-boundary BUY pause reload, public simulation/trading readiness separation, strict scheduled tape fallback, single execution-token live quotes, and exact scheduler-owned activation pause acceptance are deployed. Live context reached 32/32, nine positions and zero pending orders are monitored, preclose reached 103/103, and private audit passed ready/live-orders with the data-owned BUY pause retained.",
     "Diagnosed the 2026-09-04 live BUY-gate breach after two submissions occurred with trading_data_ready=false. Both orders were reconciled FILLED with zero remainder, ten positions and zero pending orders. Deployed exact 5cfb2dfe across five healthy services, restored 1,983-row public anomaly v3, and retained the scheduler-owned data pause while position and SELL monitoring continues.",
     "Changed the active latest-63-session contract so a negative absolute objective is not an error: the complete 37-profile winner applies only when its objective strictly beats exact 45/40/15 on the same sessions. Buy-activity research remains non-authoritative. Separated product-facing industry labels from statistical peers; RS and contextual group risk now use official industry metadata, with missing industries isolated per symbol instead of mixing unrelated companies.",
@@ -77,26 +79,19 @@
     "kiwom-trading-review-agent"
   ],
   "watch_items_for_next_session": [
-    "The active Lightsail target is ubuntu@13.125.31.116 with repository /home/ubuntu/Kstock. Canonical runtime source 47e316f20 is deployed as AWS fast-forward bridge 9008af81. Private audit passes ready/live-orders and live context reached 32/32, but the public collector token request remains unhealthy and therefore retains the scheduler-owned public_trading_data_not_ready BUY pause. GitHub automatic handoff variables/secrets remain disabled; do not confuse GitHub main publication with AWS activation.",
-    "Keep continuous heartbeat and cycle monitoring for nine reconciled positions. The only 2026-09-07 order is terminal SELL 104700 quantity 10 at 9,490 with zero remainder; retain zero broker/local pending orders and verify no new BUY until the data-owned pause auto-releases from a qualifying checkpoint.",
-    "Verify 09:15, 13:50, 14:40, 16:20, 18:05, 19:00, 20:30, and 20:45 receipts. Distinguish a safe fail-closed zero-order result from a healthy no-signal result.",
-    "Before any new BUY release, require a current-session public checkpoint, fresh profile with the same age contract on every reuse path, order-time allocation readiness, and exact broker/local pending reconciliation.",
-    "The active execution membership is dynamically sealed and currently observed at 1,983; the official-source maximum-safe shadow count can vary. Current membership is not historical PIT membership, and partition returns must never be added or averaged.",
-    "Verify the Sunday internal child starts only after capacity preflight, inherits no broker/R2/Pages credentials, remains below 700 MiB RSS, and writes one fresh immutable-identity report.",
-    "Verify Monday 08:20 applies only a fresh v2 internal canary whose development lock, sealed OOS base identity, source-base file fingerprint, and current simulation base all match; otherwise require the complete checked-in 45/40/15 fallback.",
-    "Keep the measured 2,000-symbol capacity ceiling and partitioned execution on the 2 GiB host; never replace it with an unbounded single-process full-universe job. Filled-order cost learning remains evaluation-only with a non-decreasing 40 bps floor.",
-    "Verify the existing 08:20 premarket event records a fresh live position sync before profile application and does not trust a date-only account marker after runtime recreation.",
-    "Keep the manual parameter approval switch retired; verify the runtime either applies a fully matching promoted profile or fails closed to exact 45/40/15 without bypassing broker safety.",
-    "Verify Sunday 07:00 validates and reuses the completed manual cache before writing its normal success marker, without launching another optimizer run when the evidence fingerprint is unchanged.",
-    "Require exactly 63 completed sessions and all 37 configured outer-weight results before accepting the active recent-window selection.",
-    "Retain semantic lane, configured-domain, cross-field, current-session, fingerprint, and exact selected/runtime/consumer weight validation; none grants order authority.",
-    "Treat the dormant walk-forward/holdout evaluator as research or rollback tooling, not an active deployment gate.",
-    "Build long-term 1/3/6-month benchmark outcomes and populate the implemented account-ledger adapter with point-in-time combined-exposure evidence.",
-    "For the next non-empty long-term plan, verify current-price limit BUY, 103% guard, current policy-derived daily/5/20-session caps, idempotency, and journal reconciliation without inferring a fill from submission."
+    "Runtime88aaf9733 is active. Capacity is not a fill target: default24 short/16 long; observed target36.25m and22/16 slots on September8. Use fresh policy values, not fixed observed receipts.",
+    "50m is planning, not deposited cash. At the receipt cash11,670,002 and stock cost6,059,167. Preserve actual cash, order1m, daily0/3/5 stabilization, loss/SELL and reservation gates; no forced allocation.",
+    "Daily lead/lag source/artifacts are not deployed. Preserve dirty main/root work; integrate88aaf9733 ancestry before future source handoff. GitHub automatic source handoff stays disabled until complete compatible source is sealed.",
+    "The Windows OpenAPI rollback lane retains three earlier failures. Linux capacity/UI tests do not prove Windows readiness or profitable strategy edge."
   ],
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-09-08",
+      "summary": "Recovered short-term BUY attribution and account-read liveness on exact AWS36559d0f1. Unchanged lane cap, zero remaining capacity, eleven positions and zero pending verified through guarded activation. Retired the broken Windows deployment schedule; new daily-model research and rollout remain pending.",
+      "review_path": "docs/daily_history/2026-09-08.md"
+    },
     {
       "date": "2026-09-07",
       "summary": "Recovered AWS trading on deployment 9008af81 with live context 32/32, nine positions, zero pending orders, and a passing private ready/live-orders audit. Confirmed the 50m planning, 1m/order, 10,000-share, and four/cycle ceilings; defensive policy reduced the effective cap and the scheduler-owned public-data pause keeps new BUY at zero. Today's sole order remains terminal SELL 104700 quantity 10 at 9,490. The separate collector OAuth HTTP 400 remains a public-pipeline warning.",
@@ -184,14 +179,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-09-07.md",
-    "last_entry": "Normalized AWS trading on exact 9008af81: live quotes reached 32/32, nine positions and zero pending orders are monitored, increased hard ceilings are applied, private ready/live-orders audit passes, and the scheduler-owned public-data pause safely retains new BUY while the separate collector token warning remains."
+    "path": "docs/daily_history/2026-09-08.md",
+    "last_entry": "Completed interrupted AWS budget/account recovery on exact36559d0f1. At10:46KST: five healthy services, active short/long engines,11 holdings,0pending,2existing BUYs; short lane1,994,760 used against1.2m cap and0remaining. Existing guarded activation and profile/consumer checks passed. Obsolete Windows deploy task and temporary activation timer disabled. Local UI no longer reports unready data as zero results; desktop/mobile and production legacy chart verified. Main leadlag235+15subtests pass, but full daily-model study/artifacts/rollout remain pending."
   },
   "critic_verification": {
     "last_task_answered": "Change the live canary to accept only strict relative winners and widen the outer grid without increasing candidate count.",
     "last_critique": "The v2 rule is safer than the prior exception because a baseline-losing candidate cannot be packaged. It still permits an absolute loss and therefore remains a bounded evidence-collection canary, not profitability proof."
   },
   "last_review_path": "docs/strategy_reviews/2026-09-07-aws-trading-runtime-normalization.md",
-  "last_memory_update_date": "2026-09-07",
+  "last_memory_update_date": "2026-09-08",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

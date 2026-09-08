@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -44,6 +45,8 @@ from scripts.build_partitioned_shortterm_feature_tape import (
     adopt_unsealed_partitioned_shortterm_feature_tape_source,
     build_partitioned_shortterm_feature_tape,
     increment_partitioned_shortterm_feature_tape,
+    resolve_shadow_symbol_metadata,
+    current_daily_tape_inputs,
 )
 from scripts.package_public_feature_tape_set import (
     DEFAULT_DESCRIPTOR,
@@ -344,19 +347,22 @@ def _reusable_tape_session(
         receipt = _load_json(tape_root / RECEIPT_FILENAME)
         body = dict(receipt)
         receipt_id = str(body.pop("receipt_id", ""))
+        resolved_meta, _ = resolve_shadow_symbol_metadata(active["rows"], metadata_references=[active["rows"]])
         expected_symbol_meta = [
             {
                 "code": str(row["code"]),
                 "name": str(row["name"]),
                 "group_key": str(row["group_key"]),
+                "rs_group_key": str(row["rs_group_key"]),
             }
-            for row in active["rows"]
+            for row in resolved_meta
         ]
         observed_symbol_meta = [
             {
                 "code": str(row.get("code") or ""),
                 "name": str(row.get("name") or ""),
                 "group_key": str(row.get("group_key") or ""),
+                "rs_group_key": str(row.get("rs_group_key") or ""),
             }
             for row in manifest.get("global_symbol_meta") or []
         ]
@@ -412,11 +418,10 @@ def _find_reusable_tape_root(
         tape_roots = [release / "tape-set"]
         tape_roots.extend(
             path
-            for path in release.glob("g-????????")
+            for path in release.glob("g-*")
             if path.is_dir()
             and not path.is_symlink()
-            and len(path.name) == 10
-            and path.name[2:].isdigit()
+            and re.fullmatch(r"g-[0-9]{8}(?:-[0-9a-f]{12})?", path.name)
         )
         for tape_root in tape_roots:
             tape_session = _reusable_tape_session(
@@ -431,7 +436,7 @@ def _find_reusable_tape_root(
         return None
     return max(
         candidates,
-        key=lambda row: (row[0], row[1], row[2].name != "tape-set"),
+        key=lambda row: (row[0], (row[2] / RECEIPT_FILENAME).stat().st_mtime_ns, row[1], row[2].name),
     )[2]
 
 
@@ -745,7 +750,56 @@ def prepare_live_partitioned_feature_tape(
         if tape_root is not None:
             if price_scale_confirmations:
                 raise ValueError("live feature-tape price-scale confirmation was not used")
-            built = False
+            current_inputs = current_daily_tape_inputs(tape_root, Path(daily_cache_root))
+            existing_receipt_root = tape_root
+            existing_receipt = _load_json(tape_root / RECEIPT_FILENAME)
+            if any(existing_receipt.get(key) != value for key, value in current_inputs.items()):
+                if safe_policy == BUILD_POLICY_REUSE_ONLY:
+                    raise ValueError("daily tape inputs changed; reuse-only cannot rebuild")
+                # Same-day correction or calculation update: keep the prior
+                # release intact and build a content-keyed replacement. Fixed
+                # factors survive this rebuild in the shared daily score cache.
+                token = hashlib.sha256(_canonical_bytes(current_inputs)).hexdigest()[:12]
+                tape_root = release / f"g-{expected_session}-{token}"
+                cache_view = release / f".r-{uuid.uuid4().hex[:8]}"
+                release.mkdir(parents=True, exist_ok=True)
+                try:
+                    _materialize_exact_cache_view(Path(daily_cache_root).resolve(), cache_view, codes=codes)
+                    # A replacement requires every partition to finish history
+                    # validation. Never turn an early boundary error into a
+                    # rebuild that could conceal an unsafe later partition.
+                    increment_partitioned_shortterm_feature_tape(
+                        shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                        metadata_references=[active["rows"]], daily_cache_root=cache_view,
+                        previous_tape_root=Path(existing_receipt_root),
+                        destination=release / f".validate-{uuid.uuid4().hex[:8]}",
+                        selected_profile=build_default_shortterm_profile(load_premarket_parameter_config()),
+                        new_session=expected_session,
+                        snapshot_scanned_at=_load_current_scan_timestamp(
+                            active_universe_path, expected_codes=codes, scan_snapshot_path=scan_snapshot_path,
+                        ),
+                        partition_limit=partition_limit, history_validation_only=True,
+                    )
+                    build_partitioned_shortterm_feature_tape(
+                        shadow_payload={**shadow, "artifact_fingerprint": shadow_fingerprint},
+                        metadata_references=[active["rows"]], daily_cache_root=cache_view,
+                        destination=tape_root,
+                        selected_profile=build_default_shortterm_profile(load_premarket_parameter_config()),
+                        snapshot_scanned_at=_load_current_scan_timestamp(
+                            active_universe_path, expected_codes=codes, scan_snapshot_path=scan_snapshot_path,
+                        ),
+                        as_of_session=expected_session, partition_limit=partition_limit,
+                    )
+                finally:
+                    if cache_view.exists():
+                        if _is_link_or_reparse(cache_view) or cache_view.resolve().parent != release.resolve():
+                            raise ValueError("live feature-tape correction cache view is unsafe")
+                        shutil.rmtree(cache_view.resolve())
+                built = True
+                rebased = True
+                recovery_mode = "automatic_same_session_cached_rebase"
+            else:
+                built = False
             precomputed_transfer = {
                 "status": "not_needed_exact_reuse",
                 "candidate_count": 0,
@@ -952,6 +1006,10 @@ def prepare_live_partitioned_feature_tape(
             built = True
             recovery_mode = "confirmed_bootstrap"
         else:
+            current_inputs = current_daily_tape_inputs(requested_tape_root, Path(daily_cache_root))
+            existing_receipt = _load_json(requested_tape_root / RECEIPT_FILENAME)
+            if any(existing_receipt.get(key) != value for key, value in current_inputs.items()):
+                raise ValueError("existing bootstrap inputs changed; use incremental refresh")
             built = False
         tape_root = requested_tape_root
     descriptor = package_public_feature_tape_set(

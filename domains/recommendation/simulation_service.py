@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from statistics import median
 from typing import Any, Callable
 
@@ -19,6 +20,7 @@ from domains.anomaly.scoring_policy import (
 )
 from domains.recommendation.scoring_logic_domain import compute_quality_score
 from domains.rs.rs_logic_domain import compute_rs_follow_score
+from domains.rs.daily_lead_lag_cache import DEFAULT_DAILY_SCORE_CACHE_DIR, calculation_identity
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
 
@@ -64,11 +66,11 @@ _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
 _BASE_SCHEMA_VERSION = 5
 _SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v2"
-_RS_SCORING_VERSION = "official-industry-laggard-follow-pit-v2"
+_RS_SCORING_VERSION = "industry-lead-lag-daily-role-max-v1"
 SHORTTERM_SIMULATION_LOGIC_VERSION = _SIMULATION_LOGIC_VERSION
 SHORTTERM_RS_SCORING_VERSION = _RS_SCORING_VERSION
 _UNIVERSE_ID = "public_scan_common_equity_v1"
-_SIMULATION_WARMUP_BARS = 120
+_SIMULATION_WARMUP_BARS = 141
 
 
 @dataclass(frozen=True)
@@ -281,7 +283,7 @@ def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _Symbol
             name=str(raw.get("name") or code),
             group_key=str(raw.get("group_key") or "other"),
             rs_score=float(raw.get("rs_score") or 60.0),
-            rs_group_key=str(raw.get("rs_group_key") or raw.get("group_key") or "other"),
+            rs_group_key=str(raw.get("rs_group_key") or "other"),
         )
     return by_code
 
@@ -309,98 +311,23 @@ def _point_in_time_rs_components(
     rs_window: int = 20,
     corr_lookback: int = 60,
     target_sessions: set[str] | None = None,
+    score_cache_dir=None,
+    score_cache_stats=None,
 ) -> dict[str, dict[str, dict[str, float | None]]]:
-    """Rebuild the existing group/laggard RS score at every historical close."""
-    groups: dict[str, list[str]] = {}
-    for code in daily_frames:
-        meta = symbol_meta.get(code)
-        if meta is None:
-            continue
-        groups.setdefault(meta.rs_group_key or meta.group_key or "other", []).append(code)
+    """Refit the daily temporal model at every historical close."""
+    from shared.models import SymbolMeta
+    from domains.rs.daily_lead_lag_score import point_in_time_daily_scores
 
-    components_by_code: dict[str, dict[str, dict[str, float | None]]] = {code: {} for code in daily_frames}
-    for codes in groups.values():
-        if len(codes) < 2:
-            continue
-        close_columns = {
-            code: series
-            for code in codes
-            if not (series := _normalized_close_series(daily_frames[code])).empty
-        }
-        if len(close_columns) < 2:
-            continue
-        closes = pd.concat(close_columns, axis=1, join="outer").sort_index()
-        for date_value in closes.index:
-            date_token = date_value.strftime("%Y%m%d")
-            if target_sessions is not None and date_token not in target_sessions:
-                continue
-            eligible_codes = [
-                str(code)
-                for code in closes.columns
-                if pd.notna(closes.at[date_value, code])
-                and int(closes.loc[:date_value, code].notna().sum()) >= rs_window + 2
-            ]
-            if len(eligible_codes) < 2:
-                continue
-            aligned = closes.loc[:date_value, eligible_codes].dropna(how="any").tail(corr_lookback + 5)
-            if len(aligned) < rs_window + 2:
-                continue
-            day_momentum = aligned.iloc[-1].divide(aligned.iloc[-(rs_window + 1)]).subtract(1.0).dropna()
-            if day_momentum.empty:
-                continue
-            leader_code = max(
-                (str(code) for code in day_momentum.index),
-                key=lambda code: (float(day_momentum[code]), code),
-            )
-            leader_rs = float(day_momentum[leader_code])
-            history = aligned.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
-            # ``aligned`` contains only complete positive close rows, so every
-            # return after the first row is finite. Compute all correlations
-            # against the selected leader in one matrix operation instead of
-            # rebuilding a two-column DataFrame for every symbol and date.
-            # This keeps the point-in-time formula unchanged while avoiding
-            # the dominant full-universe replay cost.
-            history_values = history.iloc[1:].to_numpy(dtype=float, copy=False)
-            column_codes = [str(code) for code in history.columns]
-            leader_index = column_codes.index(leader_code)
-            similarities = np.full(len(column_codes), np.nan, dtype=float)
-            similarities[leader_index] = 1.0
-            if history_values.shape[0] >= 8:
-                centered = history_values - history_values.mean(axis=0, keepdims=True)
-                leader_centered = centered[:, leader_index]
-                leader_energy = float(np.dot(leader_centered, leader_centered))
-                column_energy = np.sum(centered * centered, axis=0)
-                denominator = np.sqrt(column_energy * leader_energy)
-                numerator = np.sum(centered * leader_centered[:, None], axis=0)
-                valid = denominator > 0.0
-                np.divide(numerator, denominator, out=similarities, where=valid)
-                similarities[leader_index] = 1.0
-
-            for code_index, code in enumerate(day_momentum.index):
-                safe_code = str(code)
-                is_leader = safe_code == leader_code
-                if is_leader:
-                    similarity = 1.0
-                    gap = 0.0
-                else:
-                    similarity_value = similarities[code_index]
-                    similarity = (
-                        float(similarity_value)
-                        if np.isfinite(similarity_value)
-                        else None
-                    )
-                    gap = float((leader_rs - float(day_momentum[safe_code])) * 100.0)
-                score = compute_rs_follow_score(
-                    rs_gap=gap,
-                    similarity=similarity,
-                    is_leader=is_leader,
-                )
-                components_by_code.setdefault(safe_code, {})[date_token] = {
-                    "score": score,
-                    "rs_gap": gap,
-                    "similarity": similarity,
-                }
-    return components_by_code
+    del rs_window, corr_lookback
+    metadata = {}
+    for code, meta in symbol_meta.items():
+        group = meta.rs_group_key or ""
+        if group not in {"", "other"} and not group.startswith(("industry:", "unclassified_")):
+            raise ValueError("daily lead/lag requires official rs_group_key; rebuild scan metadata")
+        industry = group.removeprefix("industry:") if group.startswith("industry:") else ""
+        metadata[code] = SymbolMeta(code=code, name=meta.name, industry=industry)
+    return point_in_time_daily_scores(daily_frames, metadata, target_sessions=target_sessions,
+                                     cache_dir=score_cache_dir, cache_stats=score_cache_stats)
 
 
 def _point_in_time_rs_scores(
@@ -446,24 +373,79 @@ def _slice_daily_history(
     return df.iloc[-needed:].copy()
 
 
+def simulation_calculation_identity() -> str:
+    root = Path(__file__).resolve().parents[2]
+    sources = {name: (root / name).read_text(encoding="utf-8") for name in (
+        "domains/recommendation/simulation_service.py",
+        "shared/testing/strategy_replay.py",
+        "shared/testing/strategy_fixture_utils.py",
+        "domains/recommendation/scoring_logic_domain.py",
+        "domains/recommendation/trade_plan_logic_domain.py",
+        "domains/scan/analysis_logic_domain.py",
+        "domains/scan/signal_logic_domain.py",
+        "shared/analysis/price_features.py",
+        "shared/analysis/signal_helpers.py",
+        "domains/anomaly/scoring_policy.py",
+        "shared/models/recommendation.py",
+        "shared/models/scan.py",
+    )}
+    return hashlib.sha256(json.dumps({"daily": calculation_identity(), "sources": sources},
+                                    sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def replay_input_fingerprint(df, meta, *, bars: int) -> str:
+    """Identity of consumed input, independent of pickle format and outer weights."""
+    digest = hashlib.sha256(json.dumps(
+        [meta.code, meta.name, meta.group_key, meta.rs_group_key, meta.rs_score], ensure_ascii=False
+    ).encode("utf-8"))
+    if df is None or len(df) == 0:
+        digest.update(b"missing")
+        return digest.hexdigest()
+    frame = _slice_daily_history(df, bars=bars)
+    dates = pd.to_datetime(frame["date"].astype(str), errors="coerce").dt.strftime("%Y%m%d")
+    values = frame.reindex(columns=["open", "high", "low", "close", "volume"]).apply(pd.to_numeric, errors="coerce")
+    for date, row in zip(dates, values.itertuples(index=False, name=None)):
+        digest.update(json.dumps([str(date), *[float(value).hex() for value in row]],
+                                 separators=(",", ":")).encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
 def _load_replays(
     *,
     snapshot_rows: list[dict[str, Any]],
     load_daily_df: Callable[[str], pd.DataFrame],
     bars: int,
     target_sessions: set[str] | None = None,
+    score_cache_dir=DEFAULT_DAILY_SCORE_CACHE_DIR,
+    score_cache_stats=None,
+    input_fingerprints=None,
 ) -> tuple[dict[str, _SymbolMeta], dict[str, ReplayResult]]:
     symbol_meta = _build_symbol_meta(snapshot_rows)
     daily_frames: dict[str, pd.DataFrame] = {}
     for code in symbol_meta:
         df = load_daily_df(code)
+        if input_fingerprints is not None:
+            input_fingerprints[code] = replay_input_fingerprint(df, symbol_meta[code], bars=bars)
         if df is None or len(df) == 0:
             continue
         daily_frames[code] = _slice_daily_history(df, bars=bars)
+    # Score only dates the replay can consume, not discarded warmup history.
+    score_sessions = {
+        value
+        for frame in daily_frames.values()
+        for value in pd.to_datetime(
+            frame["date"].iloc[_SIMULATION_WARMUP_BARS:].astype(str), errors="coerce"
+        ).dropna().dt.strftime("%Y%m%d").tail(bars)
+    }
+    if target_sessions is not None:
+        score_sessions.intersection_update(target_sessions)
     rs_components_by_code = _point_in_time_rs_components(
         daily_frames=daily_frames,
         symbol_meta=symbol_meta,
-        target_sessions=target_sessions,
+        target_sessions=score_sessions,
+        score_cache_dir=score_cache_dir,
+        score_cache_stats=score_cache_stats,
     )
     replays: dict[str, ReplayResult] = {}
     for code, meta in symbol_meta.items():
@@ -528,19 +510,9 @@ def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
 
 def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _ScoreConfig) -> float:
     fractions = _normalize_weight_fractions(score_config.main_weights)
-    rs_gap = _safe_float(row.rs_gap)
-    similarity = _safe_float(row.similarity)
-    rs_score = (
-        compute_rs_follow_score(
-            rs_gap=rs_gap,
-            similarity=similarity,
-            gap_weight=score_config.rs_score_parameters["gap_weight"],
-            similarity_weight=score_config.rs_score_parameters["similarity_weight"],
-            score_max=score_config.rs_score_parameters["score_max"],
-        )
-        if rs_gap is not None and similarity is not None
-        else _safe_float(row.rs_score)
-    )
+    if row.rs_gap is not None or row.similarity is not None:
+        raise ValueError("daily lead/lag replay cannot contain legacy RS components")
+    rs_score = _safe_float(row.rs_score)
     quality_score = _safe_float(row.quality_score)
     resolved_quality_score = (
         quality_score
@@ -1177,6 +1149,8 @@ def validate_shortterm_simulation_base_identity(
     if payload.get("schema_version") != 5 or payload.get("max_window") != "1y":
         raise ValueError("shortterm simulation base schema/window is invalid")
     meta = payload.get("meta")
+    if not isinstance(meta, dict) or meta.get("rs_scoring_version") != _RS_SCORING_VERSION:
+        raise ValueError("daily lead-lag simulation model mismatch; rebuild base")
     symbols = payload.get("symbol_meta")
     replays = payload.get("replays")
     anomaly_history = payload.get("anomaly_history")
@@ -1306,13 +1280,19 @@ def build_shortterm_simulation_base(
     anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
     anomaly_scoring_version: str = ANOMALY_RISK_SCORING_VERSION,
     target_sessions: set[str] | None = None,
+    score_cache_dir=DEFAULT_DAILY_SCORE_CACHE_DIR,
+    score_cache_stats=None,
 ) -> dict[str, Any]:
     safe_window = _normalize_window(max_window)
+    input_fingerprints = {}
     symbol_meta, replays = _load_replays(
         snapshot_rows=snapshot_rows,
         load_daily_df=load_daily_df,
         bars=WINDOW_BARS[safe_window],
         target_sessions=target_sessions,
+        score_cache_dir=score_cache_dir,
+        score_cache_stats=score_cache_stats,
+        input_fingerprints=input_fingerprints,
     )
     normalized_anomaly_history = _normalized_anomaly_history_by_code(
         anomaly_history_by_code
@@ -1381,6 +1361,9 @@ def build_shortterm_simulation_base(
         "anomaly_history": anomaly_history_payload,
         "meta": {
             "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
+            "simulation_calculation_identity": simulation_calculation_identity(),
+            "replay_input_fingerprints": input_fingerprints,
+            "replay_input_window": safe_window,
             "rs_scoring_version": _RS_SCORING_VERSION,
             "universe_id": _UNIVERSE_ID,
             "universe_count": len(symbol_meta),
@@ -1439,6 +1422,12 @@ def _load_replays_from_base(
         if not code:
             continue
         row_payloads = raw.get("rows") or []
+        if any(
+            isinstance(item, dict)
+            and (item.get("rs_gap") is not None or item.get("similarity") is not None)
+            for item in row_payloads
+        ):
+            raise ValueError("daily lead/lag replay cannot contain legacy RS components")
         rows = [_replay_row_from_payload(item) for item in row_payloads if isinstance(item, dict)]
         window_rows = _slice_window_rows(rows, bars=bars)
         if not window_rows:
@@ -1610,6 +1599,8 @@ def prepare_shortterm_simulation_base(
     window: str,
     validate_identity: bool = False,
 ) -> dict[str, Any]:
+    if (base_payload.get("meta") or {}).get("rs_scoring_version") != _RS_SCORING_VERSION:
+        raise ValueError("daily lead-lag simulation model mismatch; rebuild base")
     identity = (
         validate_shortterm_simulation_base_identity(base_payload)
         if validate_identity

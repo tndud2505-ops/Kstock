@@ -186,6 +186,8 @@ def enrich_snapshot_payload(
     rows = snapshot.get("rows")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError("scan snapshot rows must be a list of objects")
+    if any(row.get("rs_scoring_version") for row in rows):
+        raise ValueError("legacy RS enrichment cannot modify versioned scores; rebuild with the owning producer")
 
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:

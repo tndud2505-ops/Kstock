@@ -38,6 +38,66 @@ for durable docs.
 
 ## Test Suite Lanes
 
+### Daily leadlag agreement bundle
+
+Meaning is owned by the [strategy agreement](../strategy_memory/strategy-catalog.md#agreed-contract-and-evidence-routing);
+AWS adoption/publication is owned by the [operations guide](aws-operations-strategy.md#automatic-weights-versus-automatic-publication).
+Run from the intended checkout with its configured project Python:
+
+```powershell
+python scripts/run_test_suite.py leadlag
+```
+
+This named bundle selects existing tests from `FOCUSED_TEST_BUNDLES` in
+`shared/testing/suite_catalog.py`. It adds no new primary marker, production
+gate, scheduler or fixed expected pass count. It includes slower tape/export
+checks intentionally; the default quick suite is unchanged. It never contacts
+AWS/brokers, trains on live data, promotes weights or deploys the site.
+
+| Agreement / failure | Existing evidence | Meaning of a pass / remaining proof |
+| --- | --- | --- |
+| Daily role score; no old RS reinterpretation | `test_daily_lead_lag_score.py`, `test_shortterm_simulation_service.py` | Dated model/scalar propagation; not realtime prediction or profitable edge |
+| Equal-input reuse; new date, correction, corruption | `test_daily_lead_lag_cache.py`, `test_public_api_contract.py` | Exact reusable calculation and public base/summary invalidation; not every export-grid cache path |
+| Official peers and one global portfolio | `test_build_partitioned_shortterm_feature_tape.py`, `test_partitioned_shortterm_evaluator.py` | Storage partitions do not split peers or average separate portfolio returns; research cannot promote itself |
+| Public output and private boundary | `test_public_static_export_contract.py`, `test_public_api_contract.py` | Public-safe compatible data; a real built/deployed site still requires its own release receipt |
+| Planning capital, minimum-position top-up, SELL, reservations | `test_account_ledger_replay.py`, `test_daily_buy_budget_policy.py` | Money/count accounting, not full broker/intraday parity, general additions, actual 50m balance or guaranteed holdings target |
+| Candidate/profile acceptance versus order authority | `test_runtime_parameter_profile.py` | Validated profile/fallback boundary, not a direct bridge from the isolated report or proof of a running live engine |
+
+For the 50m holdings goal, use the existing **offline** command documented in
+[the parameter inventory](../strategy_memory/premarket-parameter-inventory.md#operator-holdings-goal-2026-09-07).
+For changed frontend consumption, additionally select the existing Python/TS
+parity checks and `scripts/run_kstock_site_harness.ps1`; this bundle alone does
+not inspect rendered desktop/mobile UI. A change to temporal relation mathematics
+also needs `tests/test_rs_lead_lag.py`; a change to candidate selection/promotion
+needs `tests/test_strategy_parameter_evaluation_harness.py` and the relevant
+existing promotion tests. This bundle is not exhaustive proof of those unmodified
+subsystems. For a requested real deployment, use
+`scripts/run_aws_release_handoff.py` and its existing preflight/transaction,
+not this regression command as deployment permission.
+
+Failure handling remains scoped:
+
+- Missing/altered input or incompatible model: recompute/reject the affected
+  reuse; never relabel old results or bypass live readiness.
+- Optional public detail failure: quarantine it and publish a coherent accepted
+  subset under the existing public-release policy; do not shrink calculation
+  membership silently or pin today's observed stock count.
+- Public trading-data failure: new BUY stays blocked; preserve existing-position
+  monitoring subject to valid quotes/reconciliation and normal SELL gates.
+  A site-only simulation/export failure is not automatically a trading-data failure.
+- OOM/timeout: the job is incomplete even if a last-stage JSON says running.
+  Check process exit/OOM and final artifact. Finished factor-cache entries may
+  be reused; unfinished tape is not a release or a resume checkpoint.
+- Rejected candidate: retain the valid canonical profile/fallback policy. Public
+  grid output and isolated research do not overwrite the active profile.
+
+Open evidence from September 7 stays open: public-grid progress reuse still
+needs source/base identity review; current-session data repair and the isolated
+study's canonical evidence handoff/new-model deployment are not complete.
+Do not add a false assertion to this bundle that those runtime outcomes passed.
+
+### General lanes
+
 Install development test dependencies with
 `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`.
 

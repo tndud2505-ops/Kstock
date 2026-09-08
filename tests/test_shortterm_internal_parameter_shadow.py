@@ -18,11 +18,9 @@ from scripts import run_shortterm_internal_parameter_shadow as shadow
 
 def _fake_result(profile: dict) -> dict:
     outer = profile["outer_weights"]
-    rs = profile["rs_parameters"]
     quality = profile["quality_parameters"]
     objective = (
         float(outer["rs"]) * 0.1
-        + float(rs["gap_weight"]) * 0.01
         + float(quality["atr_weight"]) * 0.001
     )
     return {
@@ -59,7 +57,7 @@ def test_internal_shadow_candidate_geometry_is_bounded_and_exact() -> None:
     )
 
     assert len(outer) == 37
-    assert len(rs) == 10
+    assert len(rs) == 1
     assert len(quality) == 231
     assert len(pattern_coarse) <= 16
     assert 1 <= len(pattern_pairwise) <= 57
@@ -122,17 +120,19 @@ def test_internal_shadow_report_cannot_be_promoted(monkeypatch: pytest.MonkeyPat
     assert report["promotion_allowed"] is False
     assert report["search_contract"]["return_interpolation_used"] is False
     assert report["search_contract"]["anomaly_parameters_learned"] is False
-    assert [stage["candidate_count"] for stage in report["stages"][:3]] == [
+    assert report["search_contract"]["rs_grid"] == (
+        "daily_lead_lag_fixed_internals_outer_weight_only"
+    )
+    assert [stage["candidate_count"] for stage in report["stages"][:2]] == [
         37,
-        10,
         231,
     ]
-    assert report["stages"][3]["stage"] == "pattern_components_coarse"
-    assert report["stages"][3]["candidate_count"] <= 16
-    assert report["stages"][4]["stage"] == "pattern_components_pairwise"
-    assert report["stages"][4]["candidate_count"] <= 57
-    assert report["stages"][5]["candidate_count"] <= 17
-    assert report["stages"][5]["stage"] == "exact_cross_replay"
+    assert report["stages"][2]["stage"] == "pattern_components_coarse"
+    assert report["stages"][2]["candidate_count"] <= 16
+    assert report["stages"][3]["stage"] == "pattern_components_pairwise"
+    assert report["stages"][3]["candidate_count"] <= 57
+    assert report["stages"][4]["candidate_count"] <= 17
+    assert report["stages"][4]["stage"] == "exact_cross_replay"
     assert report["search_contract"]["pattern_component_weights_learned"] is True
     assert report["search_contract"]["pattern_component_axes"] == [
         "slope20",

@@ -85,7 +85,7 @@ def test_live_scan_partitions_isolate_each_missing_industry_group(
     partitions = partition_live_universe_rows(rows, partition_limit=3)
 
     assert [row["code"] for row in captured] == ["000001", "000002"]
-    assert [row["group_key"] for row in captured] == [
+    assert [row["rs_group_key"] for row in captured] == [
         "unclassified_000001",
         "unclassified_000002",
     ]

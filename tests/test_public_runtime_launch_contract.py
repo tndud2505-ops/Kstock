@@ -7,13 +7,21 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.verify_kstock_public_site_browser import _classify_replay_requests
+from scripts.verify_kstock_public_site_browser import _classify_replay_requests, _trace
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class PublicRuntimeLaunchContractTest(unittest.TestCase):
+    def test_worker_failure_is_reported_instead_of_waiting_for_summary_timeout(self):
+        page = mock.Mock()
+        page.evaluate.return_value = [{"type": "error", "message": "incompatible scoring model", "ok": False}]
+        with self.assertRaisesRegex(RuntimeError, "incompatible scoring model"):
+            _trace(page)
+        page.evaluate.return_value = [{"type": "summary", "ok": True}]
+        self.assertEqual(_trace(page), [{"type": "summary", "ok": True}])
+
     def _read(self, path: Path) -> str:
         self.assertTrue(path.exists(), f"missing file: {path}")
         return path.read_text(encoding="utf-8")

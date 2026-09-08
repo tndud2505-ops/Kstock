@@ -140,6 +140,7 @@ class ContextualWeakeningFilterTests(unittest.TestCase):
             bearish_score=28.0,
             breakdown_score=8.0,
             rs_score=70.0,
+            rs_scoring_version="industry-lead-lag-daily-role-max-v1",
             gap20=1.2,
             atr=2.0,
             slope20=0.04,

@@ -135,6 +135,7 @@ def build_default_shortterm_profile(
     return {
         "profile_id": f"{resolved['policy_key']}:short:default",
         "mutation_paths": [],
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "outer_weights": deepcopy(scoring["final"]["defaults"]),
         "rs_parameters": {
             "gap_weight": rs["gap_weight"],
@@ -686,31 +687,8 @@ def build_shortterm_coordinate_profiles(
     base = build_default_shortterm_profile(resolved)
     profiles: list[dict[str, Any]] = [base]
 
-    for gap_weight in _values(scoring["rs"]["search"]["gap_weight"]):
-        profiles.append(
-            _with_mutation(
-                base,
-                mutation_path="shortterm.scoring.rs.gap_weight",
-                apply=lambda profile, value=gap_weight: profile[
-                    "rs_parameters"
-                ].update(
-                    {
-                        "gap_weight": value,
-                        "similarity_weight": 100.0 - value,
-                    }
-                ),
-            )
-        )
-    for score_max in _values(scoring["rs"]["search"]["score_max"]):
-        profiles.append(
-            _with_mutation(
-                base,
-                mutation_path="shortterm.scoring.rs.score_max",
-                apply=lambda profile, value=score_max: profile[
-                    "rs_parameters"
-                ].update({"score_max": value}),
-            )
-        )
+    # The daily temporal model is fixed internally; train its outer weight.
+    # Legacy gap/same-day-correlation coordinates have no temporal meaning.
 
     outer = scoring["final"]["search"]
     for rs_weight in _values(outer["rs"]):

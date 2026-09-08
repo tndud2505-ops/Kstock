@@ -28,10 +28,10 @@ export const USER_SCORE_PRESETS: Array<{
   weights?: PublicUserScoreWeights;
 }> = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "리더 추종 우선", description: "리더 추종 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
+  { value: "rs_focus", label: "후행 연동 우선", description: "후행 연동 비교점수 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
   { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
   { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "리더 추종, 차트, 품질 비중을 직접 맞춥니다." },
+  { value: "custom", label: "직접 조정", description: "후행 연동, 차트, 품질 비중을 직접 맞춥니다." },
 ];
 
 export function clampScore(value: number, min = 0, max = 100) {

@@ -1386,6 +1386,8 @@ def validate_runtime_profile(
         if not isinstance(item, dict) or not isinstance(item.get("profile"), dict):
             raise ValueError(f"runtime parameter {lane} profile is missing.")
         actual = profile_fingerprint(item["profile"])
+        if lane == "shortterm" and item["profile"].get("rs_scoring_version") != "industry-lead-lag-daily-role-max-v1":
+            raise ValueError("shortterm lead-lag scoring model mismatch; rebuild learned profile")
         if str(item.get("profile_fingerprint") or "") != actual:
             raise ValueError(f"runtime parameter {lane} profile fingerprint does not match.")
         _validate_lane_profile_semantics(

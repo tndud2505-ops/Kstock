@@ -1,4 +1,5 @@
 import type { PublicSignalRow } from "../types/publicSignals";
+import { dailyLeadLagScore } from "./dailyLeadLagScore";
 
 export type PublicRsScoreSettings = {
   panelOpen: boolean;
@@ -14,7 +15,7 @@ export type RsScoreComponents = {
   trendScore?: number | null | undefined;
 };
 
-export const RS_SCORE_STORAGE_KEY = "kiwom.rsScoreSettings.v1";
+export const RS_SCORE_STORAGE_KEY = "kiwom.dailyLeadLagSettings.v1";
 
 export const DEFAULT_RS_SCORE_SETTINGS: PublicRsScoreSettings = {
   panelOpen: false,
@@ -109,22 +110,7 @@ export function buildRsDisplayScoreMap(
 ) {
   const scores = new Map<string, number>();
   for (const row of rows) {
-    const explicitGap = finiteNumber(row.rs_gap);
-    const similarity = finiteNumber(row.similarity);
-    const storedScore = finiteNumber(row.rs_score, 0)!;
-    scores.set(
-      row.code,
-      explicitGap !== null && similarity !== null
-        ? computeRsScoreFromComponents(
-            {
-              rsGap: Math.max(0, explicitGap),
-              maxRsGap: null,
-              similarity,
-            },
-            settings,
-          )
-        : storedScore,
-    );
+    scores.set(row.code, dailyLeadLagScore(row));
   }
 
   return scores;

@@ -672,7 +672,10 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
             )
         for combination_index, weights in enumerate(expected_grid, start=1):
             key = _weight_grid_key(weights)
-            if key in completed_by_key:
+            # One current replay proves that a same-scan progress file still
+            # belongs to the same inputs/formula. Do not refit all candidates
+            # merely to validate a reusable partial/complete research grid.
+            if key in completed_by_key and combination_index != 1:
                 continue
             completed_durations = [float(item["duration_seconds"]) for item in completed_by_key.values()]
             average_duration = (
@@ -681,7 +684,7 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
                 else 0.0
             )
             remaining_budget = attempt_budget_seconds - (time.perf_counter() - attempt_started)
-            if completed_durations and remaining_budget < max(60.0, average_duration * 1.25):
+            if combination_index != 1 and completed_durations and remaining_budget < max(60.0, average_duration * 1.25):
                 persist_progress("partial_budget_reached")
                 raise RuntimeError(
                     "candidate weight research attempt budget reached; progress was saved for automatic resume"
@@ -729,11 +732,16 @@ def refresh_weight_grid_cache(*, project_root: Path, api_base: str, timeout: int
                 duration_seconds=time.perf_counter() - combination_started,
             )
             if shared_meta:
-                for field in ("base_id", "membership_fingerprint", "universe_count", "snapshot_scanned_at"):
-                    if combination_meta.get(field) != shared_meta.get(field):
+                identity_fields = ("base_id", "membership_fingerprint", "universe_count",
+                                   "snapshot_scanned_at", "rs_scoring_version", "simulation_calculation_identity")
+                changed = [field for field in identity_fields if combination_meta.get(field) != shared_meta.get(field)]
+                if changed:
+                    if combination_index != 1:
                         raise RuntimeError(
-                            f"candidate weight research identity changed during combination {combination_index}: {field}"
+                            f"candidate weight research identity changed during combination {combination_index}: {changed[0]}"
                         )
+                    completed_by_key.clear()
+                    shared_meta = combination_meta
             else:
                 shared_meta = combination_meta
             completed_by_key[key] = row
@@ -983,7 +991,7 @@ def _assert_simulation_contract(
         "anomaly_scoring_version": expected_anomaly_scoring_version,
         "anomaly_history_row_count": expected_anomaly_history_row_count,
         "simulation_logic_version": "shortterm-pit-next-open-v2",
-        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
     }
     for field, expected in expected_meta.items():
         if meta.get(field) != expected:
@@ -1064,7 +1072,7 @@ def _build_candidate_weight_policy(
         "selection_mode": "date_local_full_universe",
         "signal_price_cutoff": "close",
         "simulation_logic_version": "shortterm-pit-next-open-v2",
-        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "anomaly_history_mode": anomaly_history_mode,
         "anomaly_scoring_version": anomaly_scoring_version,
         "anomaly_history_row_count": anomaly_history_row_count,

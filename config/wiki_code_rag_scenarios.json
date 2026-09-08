@@ -2,6 +2,14 @@
   "version": 1,
   "scenarios": [
     {
+      "id": "daily-leadlag-simulation-agreement",
+      "query": "simulation daily leadlag score cache replay surface",
+      "expected_route": "short-term-simulation-replay-public-summary",
+      "expected_docs_any": ["docs/strategy_memory/strategy-catalog.md", "docs/process/task-validation-matrix.md"],
+      "expected_code_any": ["domains/recommendation/simulation_service.py", "domains/rs/daily_lead_lag_cache.py"],
+      "expected_tests_any": ["tests/test_shortterm_simulation_service.py", "tests/test_public_api_contract.py"]
+    },
+    {
       "id": "strategy-pullback-edit",
       "query": "pullback trade plan strategy update",
       "expected_route": "recommendation-trade-plan-preclose-entry",

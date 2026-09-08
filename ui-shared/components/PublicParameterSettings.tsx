@@ -18,7 +18,7 @@ type QualityWeightKey = keyof PublicQualityDetailWeights;
 const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
-  ["rs", "RS", "RS 비교점수가 후보 종합점수에서 차지하는 비중입니다."],
+  ["rs", "선행·후행", "선행·후행 비교점수가 후보 종합점수에서 차지하는 비중입니다."],
   ["chart", "차트", "차트 유형 점수가 후보 종합점수에서 차지하는 비중입니다."],
   ["quality", "품질", "변동성·이동평균 간격·거래량으로 본 품질 점수의 비중입니다."],
 ];
@@ -453,20 +453,8 @@ export function PublicParameterSettings({
               <p className="public-parameter-note">품질 원자료가 있으면 재계산하고, 없으면 저장된 품질 점수를 유지합니다.</p>
             </ParameterGroup>
 
-            <ParameterGroup title="RS 산식" description="RS 비교점수의 구성 비중">
-              <ParameterSlider
-                label="20일 수익률 격차"
-                detail="리더 대비 20일 수익률 격차를 RS 비교점수로 환산하는 비중입니다."
-                value={settings.rs.gapWeight}
-                onChange={(value) => updateDraftRsWeight("gapWeight", value)}
-              />
-              <ParameterSlider
-                label="일간수익률 상관"
-                detail="리더와 종목의 일간 수익률 흐름이 함께 움직이는 정도를 반영하는 비중입니다."
-                value={settings.rs.similarityWeight}
-                onChange={(value) => updateDraftRsWeight("similarityWeight", value)}
-              />
-              <p className="public-parameter-note">RS 원자료가 있으면 재계산하고, 없으면 저장된 추종점수를 유지합니다.</p>
+            <ParameterGroup title="선행·후행 산식" description="일봉 기반 1~5거래일 시차 분석">
+              <p className="public-parameter-note">과거 선행 관계와 현재 반응을 합산한 0~100점입니다. 내부 산식은 고정이며, 후보 종합점수의 선행·후행 비중을 조절할 수 있습니다.</p>
             </ParameterGroup>
 
             <ParameterGroup title="공매도·대차 점수" description="위험점수와 연구용 추천 감점 기준">

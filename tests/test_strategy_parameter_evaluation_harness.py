@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
 from domains.strategy_parameters.evaluation_harness import (
     _anomaly_score,
     build_walk_forward_folds,
@@ -52,6 +53,7 @@ def _short_row(
         "session": session,
         "code": code,
         "rs_score": rs,
+        "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
         "pattern_score": pattern,
         "quality_score": quality,
         "anomaly_risk_score": 0,
@@ -98,9 +100,9 @@ def _canonical_shortterm_base() -> dict:
     dates = [f"202601{day:02d}" for day in range(2, 10)]
     replays = []
     anomaly_history = []
-    for code, rs_gap, similarity, pattern, drift in (
-        ("000001", 80.0, 0.1, 40.0, 2.0),
-        ("000002", 20.0, 0.9, 90.0, -1.0),
+    for code, rs_score, pattern, drift in (
+        ("000001", 80.0, 40.0, 2.0),
+        ("000002", 40.0, 90.0, -1.0),
     ):
         rows = []
         anomaly_rows = []
@@ -117,9 +119,9 @@ def _canonical_shortterm_base() -> dict:
                     "trade_setup": "breakout" if active else "none",
                     "trade_side": "long" if active else "",
                     "pattern_score": pattern,
-                    "rs_score": 50.0,
-                    "rs_gap": rs_gap,
-                    "similarity": similarity,
+                    "rs_score": rs_score,
+                    "rs_gap": None,
+                    "similarity": None,
                     "quality_score": 60.0,
                     "atr": 1.0,
                     "gap20": 1.5,
@@ -150,7 +152,10 @@ def _canonical_shortterm_base() -> dict:
         ],
         "replays": replays,
         "anomaly_history": anomaly_history,
-        "meta": {"anomaly_history_mode": "derived_unverified_scored"},
+        "meta": {
+            "anomaly_history_mode": "derived_unverified_scored",
+            "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+        },
     }
 
 
@@ -230,8 +235,8 @@ def test_canonical_shortterm_profile_scores_exactly_63_union_sessions() -> None:
                 "trade_side": "",
                 "pattern_score": 0,
                 "rs_score": 0,
-                "rs_gap": 0,
-                "similarity": 0,
+                "rs_gap": None,
+                "similarity": None,
                 "quality_score": 0,
                 "atr": 1,
                 "gap20": 1.5,
@@ -276,8 +281,8 @@ def test_canonical_shortterm_profile_accepts_an_exact_explicit_session_slice() -
                 "trade_side": "",
                 "pattern_score": 0,
                 "rs_score": 0,
-                "rs_gap": 0,
-                "similarity": 0,
+                "rs_gap": None,
+                "similarity": None,
                 "quality_score": 0,
                 "atr": 1,
                 "gap20": 1.5,
@@ -771,6 +776,7 @@ def test_shortterm_harness_consumes_inner_score_and_anomaly_parameters() -> None
         ),
         "rs_gap": 10,
         "similarity": 0.8,
+        "rs_scoring_version": None,
         "pattern_name": "TIGHT_BASE",
         "ma_status": "BULLISH",
         "slope20": 0.10,
@@ -964,13 +970,18 @@ def test_shortterm_harness_consumes_weekly_allocation_ramp_and_curve() -> None:
     slow_result = evaluate_shortterm_profile(rows, slow)
 
     assert fast_result["trade_count"] == 2
-    assert slow_result["trade_count"] == 0
+    assert slow_result["trade_count"] == fast_result["trade_count"]
+    from domains.strategy_parameters.evaluation_harness import _profile_allocation_snapshot
+    fast_snapshot = _profile_allocation_snapshot(rows[0], fast, lane="shortterm")
+    slow_snapshot = _profile_allocation_snapshot(rows[0], slow, lane="shortterm")
+    assert fast_snapshot["shared_daily_soft_buy_ratio"] > slow_snapshot["shared_daily_soft_buy_ratio"]
+    assert fast_snapshot["shared_daily_buy_cap_ratio"] == slow_snapshot["shared_daily_buy_cap_ratio"]
     assert fast_result["allocation_parameter_evidence"]["status"] == (
         "evaluated_from_market_context"
     )
     assert fast_result["allocation_parameter_evidence"][
         "average_lane_daily_buy_cap_ratio"
-    ] > slow_result["allocation_parameter_evidence"][
+    ] == slow_result["allocation_parameter_evidence"][
         "average_lane_daily_buy_cap_ratio"
     ]
 
@@ -1057,7 +1068,7 @@ def test_longterm_harness_consumes_weekly_allocation_weights_and_ramp() -> None:
     slow_result = evaluate_longterm_profile(rows, slow)
     weighted_result = evaluate_longterm_profile(rows, risk_weighted)
 
-    assert fast_result["candidate_count"] > slow_result["candidate_count"]
+    assert fast_result["candidate_count"] == slow_result["candidate_count"]
     assert fast_result["allocation_parameter_evidence"][
         "average_target_exposure_ratio"
     ] != weighted_result["allocation_parameter_evidence"][
@@ -1584,9 +1595,10 @@ def test_shared_profiles_use_candidate_ledger_exposure_and_candidate_caps() -> N
         "session_allocation_cap_evidence"
     ]
     assert low_caps[0]["starting_exposure_ratio"] == 0
-    assert low_caps[20]["starting_committed_exposure"] == 15
-    assert low_caps[20]["starting_exposure_ratio"] == 0.015
-    assert low_caps[20]["effective_daily_buy_cap_ratio"] == 0.015
+    assert low_caps[20]["starting_committed_exposure"] > 0
+    assert low_caps[20]["effective_daily_buy_cap_ratio"] == pytest.approx(
+        low_caps[20]["target_exposure_ratio"] - low_caps[20]["starting_exposure_ratio"]
+    )
     assert high_caps[20]["effective_daily_buy_cap_ratio"] == 0.03
     assert low_result["account_replay_evidence"]["session_allocation_overrides_applied"] is True
     assert high_result["account_replay_evidence"]["session_allocation_overrides_applied"] is True

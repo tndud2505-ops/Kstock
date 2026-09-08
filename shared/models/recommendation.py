@@ -55,6 +55,9 @@ class RecommendationRowData:
     bearish_score: float = 0.0
     breakdown_score: float = 0.0
     similarity: float | None = None
+    rs_scoring_version: str | None = None
+    lead_lag_status: str | None = None
+    lead_lag_days: int | None = None
     rs_gap: float | None = None
     gap20: float | None = None
     gap60: float | None = None

@@ -231,7 +231,7 @@ function longtermRebalanceLabel(value?: string | null) {
 
 function weightsLabel(weights?: Partial<AutoTradeScoreWeights> | null) {
   const safe = normalizeScoreWeights(weights);
-  return `RS ${safe.rs} · 패턴 ${safe.pattern} · 품질 ${safe.quality}`;
+  return `선행·후행 ${safe.rs} · 패턴 ${safe.pattern} · 품질 ${safe.quality}`;
 }
 
 function formatNumber(value?: number | null, digits = 1) {

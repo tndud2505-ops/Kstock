@@ -25,9 +25,6 @@ import {
   publicParameterSettingsFromDefaults,
   readPublicParameterSettings,
 } from "@shared/utils/publicParameterSettings";
-import {
-  type PublicRsScoreSettings,
-} from "@shared/utils/rsScoreSettings";
 import { PageMeta } from "../../app/PageMeta";
 import { PUBLIC_API_IS_STATIC_ONLY } from "../../api/client";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
@@ -453,9 +450,6 @@ export function SimulationPage() {
   const [committedQualityWeights, setCommittedQualityWeights] = useState<PublicQualityDetailWeights>(
     () => initialParameterSettingsRef.current.qualityWeights,
   );
-  const [committedRsSettings, setCommittedRsSettings] = useState<PublicRsScoreSettings>(
-    () => initialParameterSettingsRef.current.rs,
-  );
   const [committedAnomalySettings, setCommittedAnomalySettings] = useState<PublicAnomalySimulationSettings>(
     () => initialParameterSettingsRef.current.anomaly,
   );
@@ -474,7 +468,6 @@ export function SimulationPage() {
       setCommittedMainWeights(sharedSettings.mainWeights);
       setQualityWeights(sharedSettings.qualityWeights);
       setCommittedQualityWeights(sharedSettings.qualityWeights);
-      setCommittedRsSettings(sharedSettings.rs);
       setAnomalySettings(sharedSettings.anomaly);
       setCommittedAnomalySettings(sharedSettings.anomaly);
       setScoreCustomActive(sharedSettings.customActive.score);
@@ -563,15 +556,10 @@ export function SimulationPage() {
       score_preset: activeScorePreset,
       score_weights: activeScorePreset === "custom" ? committedMainWeights : undefined,
       quality_weights: activeScorePreset === "custom" ? committedQualityWeights : undefined,
-      rs_score_parameters: {
-        gap_weight: committedRsSettings.gapWeight,
-        similarity_weight: committedRsSettings.similarityWeight,
-        score_max: committedRsSettings.scoreMax,
-      },
       anomaly_risk_weights: anomalySimulationRiskWeights(simulationAnomalySettings),
       anomaly_score_parameters: anomalySimulationScoreParameters(simulationAnomalySettings),
     }),
-    [activeScorePreset, committedMainWeights, committedQualityWeights, committedRsSettings, endDate, industry, minTotalScore, selectedSymbolCodes, simulationAnomalySettings, startDate, window],
+    [activeScorePreset, committedMainWeights, committedQualityWeights, endDate, industry, minTotalScore, selectedSymbolCodes, simulationAnomalySettings, startDate, window],
   );
 
   const staticReplayQuery = useQuery({
@@ -579,7 +567,7 @@ export function SimulationPage() {
       "public", "simulation", "static-replay", replayBase?.base_id || "missing",
       window, industry, DEFAULT_TOP_N, minTotalScore, selectedSymbolCodes.join(","), startDate || "auto", endDate || "auto",
       scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
-      JSON.stringify(committedQualityWeights), JSON.stringify(committedRsSettings),
+      JSON.stringify(committedQualityWeights),
       JSON.stringify(committedAnomalySettings),
     ],
     queryFn: () => summarizeStaticShorttermSimulation(replayBase!, simulationQuery),
@@ -597,7 +585,7 @@ export function SimulationPage() {
       "public", "simulation", "partitioned-replay", featureTapeSet?.identity || "missing",
       window, industry, DEFAULT_TOP_N, minTotalScore, selectedSymbolCodes.join(","), startDate || "auto", endDate || "auto",
       scoreRevision, activeScorePreset, JSON.stringify(committedMainWeights),
-      JSON.stringify(committedQualityWeights), JSON.stringify(committedRsSettings),
+      JSON.stringify(committedQualityWeights),
       JSON.stringify(committedAnomalySettings),
     ],
     queryFn: () => summarizePreviewShorttermSimulation(featureTapeSet!, simulationQuery),
@@ -624,7 +612,6 @@ export function SimulationPage() {
       activeScorePreset,
       JSON.stringify(committedMainWeights),
       JSON.stringify(committedQualityWeights),
-      JSON.stringify(committedRsSettings),
       JSON.stringify(committedAnomalySettings),
     ],
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
@@ -639,7 +626,8 @@ export function SimulationPage() {
     placeholderData: (previousData) => previousData,
   });
 
-  const data = partitionedReplayQuery.data ?? staticReplayQuery.data ?? summaryQuery.data;
+  const candidateData = partitionedReplayQuery.data ?? staticReplayQuery.data ?? summaryQuery.data;
+  const data = candidateData?.meta?.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION ? candidateData : undefined;
   const replayUnavailable = (
     (featureTapeSet === null || partitionedReplayQuery.isError)
     && (replayBase === null || staticReplayQuery.isError)
@@ -889,10 +877,10 @@ export function SimulationPage() {
             </section>
           ) : null}
 
-          {(replayBaseQuery.isError || staticReplayQuery.isError || summaryQuery.isError) && !data ? (
+          {(replayBaseQuery.isError || partitionedReplayQuery.isError || staticReplayQuery.isError || summaryQuery.isError || candidateData !== undefined) && !data ? (
             <EmptyState
               title="시뮬레이션 데이터를 불러오지 못했습니다."
-              description="공개 API 또는 정적 데이터 상태를 확인한 뒤 다시 시도해 주세요."
+                description="선행·후행 일봉 분석으로 다시 계산한 자료가 필요합니다. 구형 RS 시뮬레이션은 대신 표시하지 않습니다."
             />
           ) : null}
 
@@ -972,3 +960,4 @@ export function SimulationPage() {
     </div>
   );
 }
+import { DAILY_LEAD_LAG_SCORE_VERSION } from "@shared/utils/dailyLeadLagScore";

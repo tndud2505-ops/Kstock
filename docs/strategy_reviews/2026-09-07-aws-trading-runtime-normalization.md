@@ -2,20 +2,92 @@
 
 ## September 8 continuation
 
-The dated observations below are historical. The account-budget incident,
-guarded repair, current runtime and remaining research limits are recorded in
-[September 8 daily history](../daily_history/2026-09-08.md). Current approved
-weak/neutral/strong daily ceilings are 0/3/5 with the existing stabilizer, not
-the earlier 0/1/2. These ceilings do not override strategy-lane KRW budgets.
+The observations below are historical. See
+[September 8 daily history](../daily_history/2026-09-08.md) for the short-term
+budget incident, guarded runtime repair and outstanding daily-model evidence.
+The current approved daily ceilings are weak/neutral/strong 0/3/5 with the
+existing stabilizer. Strategy-lane KRW budgets remain independent hard limits.
 
-## Current verdict (supersedes the earlier activation below)
+## Evening follow-up: existing public auto-deploy recovered; trading readiness is not proven
 
-AWS source is `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`. The subsequent
-activation failed on anomaly `expected_as_of_date`; BUY remains paused under
-`aws_deploy_failure`, owner `aws_deploy_harness`. Guarded monitoring is active;
-after market close the engine is PAUSED. Nine positions and zero pending orders
-were observed at 16:09 KST. The no-deploy collector is still running. This is
-not full BUY/SELL recovery, and the new daily cap has not been deployed.
+Latest read-only recheck: the existing scheduled retry passed sealed browser
+smoke and completed Cloudflare upload at 21:58:06 KST. Deployment
+`https://4c8aa2e2.kiwom-public-web.pages.dev` serves a September 7 20:08:58 scan
+with 1,983 rows. The directly fetched row still has no `rs_scoring_version`
+and contains legacy gap/correlation: this is the existing AWS source, not the
+local daily lead/lag migration. A further scheduled pipeline began at 21:58:38;
+its current report is running, not evidence of another completed release.
+The earlier Worker timeout below recovered without our deploying a fix.
+
+At 21:21 KST, strict known-host SSH verified `/home/ubuntu/Kstock` at
+`31f013066f7cf2832733481dcb49c361f9b1629c`. All five containers were healthy and
+`kstock-public-pipeline.service` was enabled/active. The private scheduler's
+heartbeat was fresh and live/start confirmation flags were enabled.
+
+The full passive audit initially timed out on private API state/health; a direct
+control-state recheck returned in 3.3 seconds. The subsequent private audit still
+failed `autotrade_not_startable`, `passive_live_readiness_not_confirmed`, and
+`live_sync_stale`. Short-term was real STOPPED, long-term RUNNING, nine positions,
+zero pending and one current-session submitted intent. This is not fresh fill
+confirmation. Short-term STOPPED is the documented after-hours schedule, but
+the profile/consumer issue below remains unresolved until ordinary preparation.
+Audit logs: `/tmp/real_kstock_harness.audit.log` and
+`/tmp/kstock-leadlag-private-audit.log`. No test orders, restart or gate removal.
+
+Automatic public deployment is enabled and active, but the 21:07 attempt failed
+at 21:31 on `timed out waiting for initial simulation Worker response; last=None`.
+The existing scheduler resumed export. Provider-insufficient daily calendars for
+082640 and 096610 caused reuse of the August 31 public-only tape; no date was
+fabricated. At that earlier check the public site snapshot was September 4. The local
+daily lead/lag migration fixes descriptor compatibility and other propagation
+gaps, but it has not been deployed and is not proof this AWS smoke now passes.
+
+GitHub inspection confirmed `KSTOCK_AWS_AUTO_HANDOFF=0` and no repository
+secrets. Latest workflow `34099725273` reports success, which must not be
+mistaken for AWS activation. The source-handoff wrapper's read-only preflight
+passes for existing canonical `c9668bea3`; the local migration is uncommitted
+and is not that tested target. AWS scheduled collection/trading and GitHub
+source push handoff remain different automation lanes.
+
+## Earlier activation and remaining profile issue
+
+The no-deploy morning collector completed successfully at 17:47:59 KST;
+daily, anomaly, scan, long-term research, static export/build and sealed dist
+verification all returned zero. No Cloudflare upload was performed.
+Activation of `cc8b39687ba0c4ed8073c6129b193df3a13bcde8` subsequently passed
+`ready=yes`, `live-orders=yes` through the existing private harness; log:
+`/tmp/kstock-deploy.activate-staged.private.20260907T085936Z.log`.
+The approved daily-cap source `f472781bdfade859283853f83d94c92f707ff9e5`
+was successfully staged and activated through AWS bridge
+`31f013066f7cf2832733481dcb49c361f9b1629c`; target activation log:
+`/tmp/kstock-deploy.activate-staged.private.20260907T090501Z.log`.
+The deployed config contains neutral=3 and strong=5 (weak remains zero).
+Final runtime consumer verification remains pending; do not yet call the new
+cap effectively applied or all trading fully recovered.
+
+The independent private audit at about 18:07 returned FAILED:
+`autotrade_not_startable`, `passive_live_readiness_not_confirmed`. Nine positions,
+zero pending orders and one session order were observed; source and execution
+commit match, no deployment/scheduler/durable BUY brake remains. The engine is
+STOPPED under `aws_deploy_harness/staged_activation_atomic_release`, which is
+the intended after-hours activation behavior, not evidence of an intraday crash.
+However, the saved expected profile fingerprint `7949271e...` differs from the
+current fallback fingerprint `58768f3e...`; `profile_fingerprint_mismatch` clears
+the effective policy/consumer application and keeps new BUY fail-closed.
+After-hours activation checks only next-premarket scheduling, not current profile
+consumer equality. The fresh scheduler reports next preparation at
+2026-09-08 08:20 KST. The user subsequently requested deletion of the Codex
+recovery heartbeat, and automation `aws` was deleted. No automatic Codex
+follow-up remains; AWS scheduler operation was not changed. Scheduled preparation
+and startup are still unverified; do not forge the session, edit fingerprints,
+force after-hours execution or repeat this already completed source deployment.
+
+The initial owned restage refused an empty durable brake whose renewed stage
+token lacked exact source-handoff evidence. No marker was edited or removed
+manually. Successful ordinary `activate-staged` recovery of the current version
+retired the owned brakes, allowing a normal source handoff. The bridge preserves
+the prior tracked public-data tree and matches the approved canonical source
+everywhere else; independent Git identity review passed.
 
 ## Earlier activation verdict (historical)
 
@@ -72,7 +144,7 @@ the correct current result is no new BUY despite the larger configured limits.
 
 Follow-up capacity audit: the fast seed overlay still provides defensive,
 neutral, and good position targets of 6/9/12 and cycle caps of 1/2/3. The
-separate daily market overlay retains the approved 0/1/2 new-BUY count policy;
+separate daily market overlay then retained the historical 0/1/2 new-BUY count policy;
 the August 24 capacity restoration and August 26 capital increase explicitly
 left daily risk limits unchanged. At the follow-up read, raw market strength
 33.825 was weaker than smoothed 68.1379, so the effective daily count was zero.
@@ -169,15 +241,26 @@ existing percentage trailing fallback. Today's actual evidence is one filled
 10-share stop-loss SELL of 104700, no BUY, and nine protected positions.
 
 The cached holdings valuation was KRW 5,066,128 and orderable cash KRW 13,570,361.
-KRW 50 million planning capital is not confirmed deposited capital. Whether the
-two-month KRW 30–40 million goal means stock exposure or total account equity is
-awaiting operator clarification; no return, funding or forced-buy assumption was
-implemented. SELL rules remain unchanged. Rollback: restore operator daily limits
-to the exact approved source/config through the existing staged source/activation
-transaction. The old neutral=1/strong=2 values above are historical; current
-normal rollback retains neutral=3/strong=5 and the existing stabilization rules.
-When rolling back the budget-reader repair, retain the BUY pause until lane
-accounting is correct.
+KRW 50 million planning capital is not confirmed deposited capital. The operator
+subsequently clarified that the two-month KRW 30–40 million goal is stock holdings
+under an assumed KRW 50 million account, not guaranteed total-equity growth.
+The existing account harness now reports this advisory session-40 goal after
+SELLs. Synthetic evidence is in
+`C:/DeVelop/KIWOM_Data/strategy-reviews/2026-09-07-holdings-goal-scenarios.json`.
+Five scenarios ran; strong/outage/protective-SELL end at KRW 12 million under
+the twelve-position/KRW1m-order assumptions. The subsequent parity fix confirmed
+that live top-up also repairs only positions below the effective minimum; it
+does not generally scale existing holdings. Replay now shares that eligibility,
+preserves protective plans/marks, uses explicit50m planning capital/cost exposure,
+releases cancelled unfilled money, handles cumulative partial fills and recycles
+SELL proceeds next session. 147 focused tests passed. Weak stays in cash; pending
+is not counted as holdings. General scaling and a broader capacity policy were
+not introduced. Daily-bar/lane/readiness limitations remain. Allocation curve,
+rolling caps and SELL rules remain unchanged. Rollback: restore operator daily limits
+through the existing exact-source staged transaction. The historical
+neutral=1/strong=2 values are not the current normal rollback target: retain
+neutral=3/strong=5 and the existing stabilizer. A rollback of the budget-reader
+repair must retain the BUY pause until strategy-lane accounting is correct.
 - Additional existing REST execution factory/adapter tests: 47 passed.
 
 ## Earlier normalization verification

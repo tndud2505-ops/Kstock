@@ -252,17 +252,69 @@ search axis, evaluated with the target curve, BUY pace, lane split, and daily
 response on the same combined account ledger.
 
 At the same equity, the curve's uncapped policy limits are 200,000 / 600,000 /
-800,000 KRW at strengths 25 / 75 / 100. They are not the executable daily
-limits. From zero exposure, the effective 60-session ramp caps are 50,000 /
-about 183,333 / about 233,333 KRW, respectively. Holdings and working BUY
-reservations are subtracted first;
-the executable cap is the minimum of the policy limit, target divided by ramp
-sessions, remaining target gap, and ceiling room. The target-gap term closes
-the final partial session without
-overshoot. Actual BUY may therefore be lower or zero. A strong market raises
-the multi-month destination instead of requiring 700,000 KRW of purchases in a
-day. With constant equity and market strength, the stateless ramp can reach the
-target from cash within 60 trading sessions instead of asymptotically slowing.
+800,000 KRW at strengths 25 / 75 / 100. The target/ramp amount is a soft pace,
+not another hard turnover cap. Holdings and working BUY reservations reduce
+target/ceiling room; daily and rolling budgets, actual cash and risk still cap
+execution. The 40-session default ramp does not
+guarantee reaching a destination. SELL can reopen exposure room, and verified
+prior-session SELL capital can recycle rolling budget; same-day gross BUY
+amount/count is not refunded. The replay snapshot now also keeps soft pace
+separate from hard capacity.
+
+### Operator holdings goal (2026-09-07)
+
+`evaluation.holdings_goal` binds the user's assumed KRW 50 million account to
+an advisory KRW 30–40 million filled-stock valuation at session 40 (a rough
+two-month proxy, not a calendar deadline). The account evidence reports that
+checkpoint after SELLs, separately from cash, reservations, total equity and
+the adaptive market target. Shortfall is a warning, never a promotion objective,
+forced BUY/SELL or a reason to loosen broker cash, risk or quality gates.
+
+Run the existing harness's offline capacity scenarios:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_trading_parameter_harness.py --holdings-goal-scenarios --output C:/DeVelop/KIWOM_Data/strategy-reviews/2026-09-07-holdings-goal-scenarios.json
+```
+
+These synthetic scenarios cover strong/weak markets, absent BUY intents during
+data outages, a protective SELL, and pending/cash reservation. They are not a
+historical return backtest or runtime readiness proof. The ledger now supports
+the exact live minimum-position top-up eligibility through the shared pure
+helper: it repairs a position below the effective minimum (normally100/200/300k),
+not general pyramiding. It preserves average-cost merging, original stops,
+targets, opened date, partial state and the current mark. Terminal partial fills
+below minimum become cleanup-only rather than a new top-up opportunity.
+
+The50m scenarios explicitly set `policy.planning_capital_krw=50000000`, use
+cost holdings plus working reservations for exposure and retain actual cash
+as an independent ceiling. The remaining-capital stop defaults to500k. Historical
+equity-based replay remains available when planning capital is omitted.
+Rolling caps are independent of the remaining exposure gap. Money usage follows
+filled notional plus working reservation: cancellation releases unfilled money,
+price improvement uses actual fill cost, and gross SELL proceeds recycle from
+the next session. Cancellation does not erase the accepted-order event/count.
+Pending updates accept cumulative `filled_quantity` and cumulative-average
+`fill_price`; identical partial/terminal updates do not double debit cash.
+
+The remaining evidence limitations are daily-bar ordering, simplified count
+stabilization, lane budgets and broker/account/quote readiness. Initial partially
+filled pending snapshots are not synthesized from incomplete input. Live curve,
+rolling caps and general-add authority are unchanged. The12-position,1m/order
+flat-price scenario still ends at12m because neither live nor replay permits
+general additions to already adequately funded positions. This is a capacity
+limit under those assumptions, not a simulator failure or proof about every
+combined short/long portfolio. Reaching30–40m needs a separately specified
+capacity/position-sizing policy, not a top-up parity fix or forced BUY.
+
+September 8 supersedes that old capacity limit: the approved default now has
+24 short-term and 16 long-term slots, 60-80% favorable-market exposure and a
+40-session soft pace. Funded lane slots scale with target and feasible daily
+ticket size; short-term exposure excludes long-term holdings. At strength100,
+the shared 20-session gross BUY cap is 40% instead of 16%, while daily and
+per-order hard limits are unchanged. The watch set is 48 and prioritizes all
+held/pending symbols. The goal remains non-mandatory, but the live capacity
+policy now supports it. Sufficient real cash, qualified signals and protective
+SELL behavior still determine the actual result.
 
 Existing holdings above a target or ceiling stop new-BUY capacity. Market
 strength, target exposure, and anomaly data never force a SELL.

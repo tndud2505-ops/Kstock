@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-05
+Last updated: 2026-09-08
 
 ## Purpose
 
@@ -22,7 +22,45 @@ Read in this order:
 
 Code and explicit user-approved decisions win when a document disagrees.
 
+For the September daily lead/lag agreements, start at
+`docs/strategy_memory/strategy-catalog.md` (Agreed contract and evidence routing),
+then `docs/process/task-validation-matrix.md` (Daily leadlag agreement bundle).
+`python scripts/run_test_suite.py leadlag` reuses existing regression tests;
+it is neither training, deployment nor order authorization. The wiki flow routes
+to these owners instead of maintaining another independent operating policy.
+
 ## Current Product And Runtime Shape
+
+- Pending local migration: the recommendation RS slot now uses daily temporal
+  leader/follower scoring (`industry-lead-lag-daily-role-max-v1`), not a new
+  realtime entry engine. Fixed internals, adjustable outer weight; snapshots,
+  preclose reuse, official-peer partitions, training and browser replay must
+  preserve the same model identity. Older RS descriptions below are historical.
+  Fresh market artifacts, capacity validation and deployment are not complete.
+- Local compute reuse now persists date/official-industry factors in
+  `cache/daily_lead_lag`; identical inputs reuse scores, while outer-weight
+  candidates still rerun trades and capital accounting. Tape preparation checks
+  source prefixes and calculation identities, including same-session repairs.
+  Public API static/in-memory base and summary reuse now also checks consumed
+  OHLCV/symbol metadata and transitive calculation identities, with daily-file
+  revisions memoizing the input check. API replay is cut off at the scan's KST
+  date. Full historical bootstrap/retraining and AWS rollout remain pending.
+- The isolated one-year historical bootstrap hit its eight-hour timeout at
+  observed AWS 2026-09-08 07:54:04 KST (exit124, no OOM), before completing its
+  first partition. It preserved13,779 fixed-factor cache entries but produced
+  no final tape or weight-validation result. The study ends August31 with all
+  members and no synthetic bars; it has no live promotion/deployment authority.
+  Live histories were separately restored from verified older backups without
+  inventing missing provider dates. See September8 history and external receipts.
+- Observed AWS September8 KST normalization reached `13.125.31.116` on exact
+  hotfix `dd49a536cd67be26a41deb8d2ed7c466599ae30d`. Five services are healthy;
+  the existing guarded activation verified positions/pending/profile consumers
+  and released its owned brakes. At08:47 the private audit had ready/live-orders
+  yes with ordinary pre09:15 PAUSED; current intraday claims need fresh evidence.
+  The public resume reused completed collection and uploaded at08:44:02, with
+  actual manifest/scan/profile projection verified. It still uses legacy RS.
+  The local new model is not deployed. See `docs/daily_history/2026-09-08.md`;
+  retain the older September7 review as history, not current runtime status.
 
 - `KIWOMWEB` is the private/local trading-engine console. Its only active route
   is `/autotrade`; every unknown local path redirects there. Scanner, anomaly,
@@ -63,10 +101,9 @@ Code and explicit user-approved decisions win when a document disagrees.
   base and stops new BUYs when exact remaining strategy capital is at or below
   `500,000 KRW`. Holdings at average cost and working BUY reservations consume
   that capital. Broker orderable cash remains the independent hard ceiling, and
-  score, RR, stop, time, position, daily/rolling risk, and order-authority gates
-  remain unchanged. The `seed_50m` capital profile preserves the existing
-  `seed_15m_fast` defensive six-position overlay; it does not extend that
-  overlay to non-seed profiles.
+  score, RR, stop, time, daily money and order-authority gates remain unchanged.
+  The ready funded `seed_50m` profile uses the capacity described above;
+  without that ready profile, the legacy defensive six-position overlay remains.
 - The default private Linux execution composition is
   `kiwoom_rest_live_general`. The one-symbol/one-share REST pilot and Windows
   OpenAPI Gateway are rollback/diagnostic lanes, not the normal provider story.
@@ -96,9 +133,11 @@ Code and explicit user-approved decisions win when a document disagrees.
   promote itself. A separate, explicitly user-approved internal-weight canary
   runs Sunday at 21:00 on one sealed replay of at most 1,000 symbols, after the
   public pipelines. The current sample contains 946 symbols; that observed
-  count is not a separate configured requirement. It searches outer, RS
-  gap/similarity, and quality component
-  weights, then opens the sealed OOS receipt. Non-positive development
+  count is not a separate configured requirement. The legacy RS canary searched
+  outer, gap/similarity and quality weights. In the pending daily lead/lag model,
+  gap/similarity are retired inputs and the temporal formula stays fixed; outer
+  and existing quality research remain separate. Its sealed OOS/promotion lane
+  is not the isolated partitioned study's authority. Non-positive development
   evidence may still open the OOS under the recorded operator approval, but
   live packaging now requires the candidate to have strictly higher net return
   and objective than the exact checked-in baseline, with no worse drawdown, on
@@ -109,9 +148,14 @@ Code and explicit user-approved decisions win when a document disagrees.
   any runtime-profile mismatch rejects the candidate. A valid
   candidate is prepared at 08:20 with base canary limits of four total
   positions, one new BUY per day, and one per cycle. The existing daily market
-  overlay maps weak/neutral/strong markets to zero/one/two effective short-term
-  BUYs per day. The checked-in strong threshold is 80; the per-cycle limit
-  remains one. A weekly activity-only replay compares exactly 27 combinations
+  overlay now targets weak/neutral/strong zero/three/five short-term BUYs per
+  day under operator-owned limits (2026-09-07 approval). Stabilization may apply
+  fewer, and readiness failure applies zero. The checked-in strong threshold
+  is 80; learned per-cycle base remains one and the seed overlay is separate.
+  The advisory50m/40-session30-40m stock-holdings goal is linked to the account
+  harness, not live risk-limit authority; see the parameter inventory for its
+  synthetic-evidence and top-up parity limitations.
+  A weekly activity-only replay compares exactly 27 combinations
   of strong threshold 70/80/90, minimum score 53/55/57, and minimum
   risk/reward 1.5/1.8/2.0 without adding a scheduler. Historical market
   strength uses the sealed session gap20 breadth proxy because intraday cycle

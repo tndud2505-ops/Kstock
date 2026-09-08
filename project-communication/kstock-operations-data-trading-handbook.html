@@ -295,6 +295,7 @@
             <div class="clock-time">20:30</div><div class="clock-event"><strong>익일 결과 수집</strong>장마감 선택·차단 후보의 gap·수익률·MFE·MAE·체결 증거 기록</div>
           </div>
           <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 공개 수집이 실패해도 명시적으로 확인된 private 스케줄러는 Gateway 연결과 계좌·주문·보유 캐시 준비, 기존 포지션의 SELL 감시를 독립 수행합니다. 엔진이 이미 실행 중이거나 장전 모니터링을 시작해도 공개 거래 데이터가 신선해지기 전까지 신규 BUY pause를 반드시 유지합니다.</p></div>
+          <p class="lead">서버의 자동 일정과 GitHub 소스 자동 반영은 별개입니다. 9월 7일 21:58 기존 버전의 사이트 자동 배포는 재시도 후 성공했습니다. 선행·후행 수정본은 아직 배포되지 않았고 소스 자동 반영도 꺼져 있습니다. 매매 준비 검증은 별도로 남아 있으므로, 사이트 배포 성공만으로 정상 매매라고 판단하지 않습니다.</p>
           <div class="rule stop"><strong>16:20은 매수 시간이 아님</strong><p>장마감 현재가 재평가 매수는 14:40~15:15에만 가능합니다. 16:20은 종가 데이터·공개 사이트 갱신이며 주문 경로가 없습니다.</p></div>
         </section>
 
@@ -341,7 +342,7 @@
             <div class="panel"><h3>격리 보존</h3><p>30일·500개·512MiB 한도. 배포 입력과 스캐너에서는 제외됩니다.</p></div>
             <div class="panel"><h3>임시 백업</h3><p>7일·20개 한도. 정상 산출물로 사용하지 않으며 자동 정리합니다.</p></div>
           </div>
-          <div class="formula">재실행 결과는 매번 status JSON으로 확인합니다. <code>reused / refreshed / insufficient_history / failures</code>를 근거 파일 없이 고정 운영값으로 취급하지 않습니다.</div>
+          <div class="formula">짧은 공개 차트로 긴 일봉 이력을 덮어쓰지 않습니다. 수집 후 배포 실패는 끝난 수집을 재사용합니다. 검증된 매매 자료는 사이트 파일 생성·게시를 기다리지 않습니다. 과거 시뮬레이션은 실제 기준일로 게시하며, 실매수의 최신 자료 검사는 별도로 유지합니다.</div>
         </section>
 
         <section data-group="데이터" data-tab="휴장·세션 판단">
@@ -456,13 +457,14 @@
         <section data-group="단기" data-tab="단기 점수">
           <div class="eyebrow">14 · Short Score</div>
           <h2>연구 총점은 공매도·대차 위험감점을 빼고, live 총점은 현재 0점 그림자로 비교한다</h2>
-          <div class="formula"><code>research_total = RS × w₁ + pattern × w₂ + quality × w₃ - short/loan penalty</code> · 연구 최대 10점 · <code>live_max_penalty=0</code></div>
+          <div class="formula"><code>research_total = 선행·후행 × w₁ + pattern × w₂ + quality × w₃ - short/loan penalty</code> · 연구 최대 10점 · <code>live_max_penalty=0</code></div>
           <div class="grid-3">
-            <div class="panel"><h3>리더 추종 비교점수</h3><p>업종 리더 대비 20일 수익률 격차와 일간수익률 피어슨 상관을 합칩니다. 시장 대비 상대강도·차트 모양 유사도·수익 예측값이 아닙니다.</p></div>
+            <div class="panel"><h3>선행·후행 · 운영 전환 전</h3><p>수집 일봉과 공식 업종을 입력으로 내부 규칙이 1~5거래일 시차·반대 방향·이벤트 뒤 반응을 비교합니다. 유효 선행 역할과 확인된 후행 대기·반응 시작 점수 중 큰 하나를 추천에 반영합니다. 실시간 신호나 AI 예측이 아닙니다. 내부 산식은 고정하고 사용자·학습은 종합점수의 비중을 조절합니다. 새 전 종목 자료·재학습·처리 용량 검증은 남아 있으며, 기존 진입·매도·현금·주문 한도는 바꾸지 않습니다.</p></div>
             <div class="panel"><h3>Pattern</h3><p>TIGHT_BASE, UP_CHANNEL, BREAKOUT_READY, EARLY_TURN 등 차트 구조의 준비도를 봅니다.</p></div>
             <div class="panel"><h3>Quality</h3><p>고가·저가·전일 종가로 계산한 Wilder 14일 ATR(종가 대비, %), 20·60일 이격, 거래량을 사용합니다. 기존 ATR 임계값은 표준 ATR 기준 최적화가 끝나지 않았습니다.</p></div>
           </div>
-          <div class="rule warn"><strong>점수 축 분리</strong><p>RS·패턴·품질은 후보 순위를 만드는 양의 점수입니다. 공매도·대차는 네 번째 양의 가중치가 아니라 별도 방어 점수입니다. 공개·공개안전 화면의 산식 조절은 브라우저 연구 비교용이며 실행 런타임의 위험 설정과 분리됩니다.</p></div>
+          <div class="rule warn"><strong>점수 축 분리</strong><p>선행·후행·패턴·품질은 후보 순위를 만드는 양의 점수입니다. 공매도·대차는 네 번째 양의 가중치가 아니라 별도 방어 점수입니다. 공개·공개안전 화면의 산식 조절은 브라우저 연구 비교용이며 실행 런타임의 위험 설정과 분리됩니다.</p></div>
+          <p class="lead"><strong>계산 재사용 · 운영 반영 전</strong> 같은 자료·산식의 날짜별 점수는 재사용하고, 가중치 후보별 거래는 다시 재현합니다. 사이트 기본값은 검증된 운영 프로필 또는 기본 가중치를 따릅니다. 별도 선행·후행 연구 결과는 자동 채택되지 않으며, 학습 완료와 실전·사이트 반영은 구분합니다.</p>
           <div class="rule warn"><strong>장마감 점수</strong><p><code>preclose_entry_score</code>는 총점에서 non-pullback, CTX 35 초과, risk-off 45 초과 패널티를 뺀 0~100 점수입니다.</p></div>
         </section>
 
@@ -470,7 +472,7 @@
           <div class="eyebrow">15 · Weekly Profile / Daily Selection</div>
           <h2>찾는 값과 매일 계산하는 값을 분리해야 과최적화를 줄일 수 있다</h2>
           <div class="flow four">
-            <div class="flow-step"><strong>주간 단기</strong>RS gap·유사도·상한, 패턴 8요소·가감점·범위, 품질 4요소·범위, 바깥 가중치, 진입점수·손익비·WAIT·최대 포지션·하루/사이클 신규 BUY 수</div>
+            <div class="flow-step"><strong>주간 단기 연구</strong>선행·후행 내부 산식은 고정, 바깥 추천 가중치만 비교. 패턴·품질 연구와 기존 진입·현금·주문 한도는 별도 권한이며 학습 결과가 주문을 허가하지 않습니다.</div>
             <div class="flow-step"><strong>주간 장기</strong>산업전환·종목회복·유동성 내부값과 바깥 가중치, watch/core/add/hold/trim/exit, 종목·섹터·보유·리밸런싱 한도</div>
             <div class="flow-step"><strong>주간 이상징후</strong>기간 3개, 공매도 근거 3개, 공매도/대차 비중, 위험 변환 범위, 연구 최대 감점 0~10을 검증. 사이트 UI는 브라우저 연구값으로 노출하고 live는 0점 그림자를 유지</div>
             <div class="flow-step"><strong>매일 진입 강도 계산</strong>시장·breadth·CTX, 순자산, 보유·미체결, 연속 배분곡선을 반영. 약세는 즉시 강화하고 강세 완화는 하루씩 제한</div>

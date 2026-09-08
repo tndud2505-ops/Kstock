@@ -37,16 +37,6 @@ export function createPublicSimulationApi(apiRequest: ApiRequestFn) {
       if (typeof query.quality_weights?.vol_ratio === "number" && Number.isFinite(query.quality_weights.vol_ratio)) {
         params.set("quality_vol_ratio_weight", String(Math.round(query.quality_weights.vol_ratio)));
       }
-      const rsScoreParameters = query.rs_score_parameters;
-      if (typeof rsScoreParameters?.gap_weight === "number" && Number.isFinite(rsScoreParameters.gap_weight)) {
-        params.set("rs_gap_weight", String(rsScoreParameters.gap_weight));
-      }
-      if (typeof rsScoreParameters?.similarity_weight === "number" && Number.isFinite(rsScoreParameters.similarity_weight)) {
-        params.set("rs_similarity_weight", String(rsScoreParameters.similarity_weight));
-      }
-      if (typeof rsScoreParameters?.score_max === "number" && Number.isFinite(rsScoreParameters.score_max)) {
-        params.set("rs_score_max", String(rsScoreParameters.score_max));
-      }
       const anomalyMaxPenalty = query.anomaly_risk_weights?.max_penalty;
       if (typeof anomalyMaxPenalty === "number" && Number.isFinite(anomalyMaxPenalty)) {
         params.set("anomaly_max_penalty", String(anomalyMaxPenalty));

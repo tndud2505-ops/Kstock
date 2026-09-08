@@ -139,7 +139,7 @@ function helpLabel(label: string, detail: ReactNode) {
 }
 
 const RAIL_HELP = {
-  leader: "같은 계산 구간에서 산업군 리더 흐름을 얼마나 따라가는지 본 KSTOCK 비교값입니다.",
+  leader: "일봉에서 업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 점수입니다. 실시간 신호나 상승확률은 아닙니다.",
   chartType: "이동평균선, 박스권, 회복 흐름 같은 가격 패턴을 종목 비교용으로 점수화한 값입니다.",
   stability: "14일 ATR, 거래량, 중기 이동평균선과의 거리 등 공개 가격·거래 지표로 본 안정성 비교값입니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
@@ -407,7 +407,7 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "leader", label: helpLabel("리더 추종", RAIL_HELP.leader), value: displayNumber(detail?.rs_score, 1) },
+                { key: "leader", label: helpLabel("선행·후행", RAIL_HELP.leader), value: displayNumber(detail?.rs_score, 1) },
                 { key: "chart-type-score", label: helpLabel("차트 유형", RAIL_HELP.chartType), value: displayNumber(detail?.pattern_score, 1) },
                 { key: "stability", label: helpLabel("안정성", RAIL_HELP.stability), value: displayNumber(detail?.quality_score, 1) },
                 { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },

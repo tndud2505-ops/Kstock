@@ -96,6 +96,9 @@ REQUIRED_SCAN_FIELDS = {
     "scanned_at",
     "total_score",
     "rs_score",
+    "rs_scoring_version",
+    "lead_lag_status",
+    "lead_lag_days",
     "quality_score",
     "pattern_score",
     "signal_reasons",
@@ -423,11 +426,10 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
             score = _finite_number(row[field], f"scan.rows[{index}].{field}")
             if score < 0 or score > 100:
                 raise QualityError(f"scan.rows[{index}].{field} is outside 0..100")
-        for field in ("rs_gap", "similarity"):
-            if row.get(field) is not None:
-                value = _finite_number(row[field], f"scan.rows[{index}].{field}")
-                if field == "similarity" and (value < -1 or value > 1):
-                    raise QualityError(f"scan.rows[{index}].similarity is outside -1..1")
+        if row.get("rs_scoring_version") != "industry-lead-lag-daily-role-max-v1":
+            raise QualityError(f"scan.rows[{index}].rs_scoring_version is incompatible; rebuild scan")
+        if any(row.get(field) is not None for field in ("rs_gap", "similarity", "rs_value", "leader_rs_value")):
+            raise QualityError(f"scan.rows[{index}] contains legacy RS components; rebuild scan")
         anomaly_penalty = _finite_number(
             row.get("anomaly_risk_penalty", 0.0),
             f"scan.rows[{index}].anomaly_risk_penalty",
@@ -443,38 +445,19 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
         row_time = _parse_timestamp(row.get("scanned_at"), f"scan.rows[{index}].scanned_at")
         if abs((row_time - scanned_at).total_seconds()) > 300:
             raise QualityError(f"scan row timestamp diverges from snapshot: code={row['code']}")
-    rows_by_group: dict[str, list[dict[str, Any]]] = {}
+    rows_by_code = {str(row["code"]): row for row in rows}
     for row in rows:
-        rs_group_key = str(
-            row.get("rs_group_key") or row.get("group_key") or ""
-        )
-        rows_by_group.setdefault(rs_group_key, []).append(row)
-    for group_key, group_rows in rows_by_group.items():
-        leader_triplets = {
-            (
-                str(row.get("leader_code") or ""),
-                str(row.get("leader_name") or ""),
-                row.get("leader_rs_value"),
-            )
-            for row in group_rows
-        }
-        if len(leader_triplets) != 1:
-            raise QualityError(f"scan RS leader metadata diverges within group: {group_key}")
-        leader_code, leader_name, leader_rs_raw = next(iter(leader_triplets))
-        if not leader_code and not leader_name and leader_rs_raw is None:
-            continue
-        if not leader_code or not leader_name or leader_rs_raw is None:
-            raise QualityError(f"scan RS leader metadata is incomplete: {group_key}")
-        leader_rows = [row for row in group_rows if str(row.get("code") or "") == leader_code]
-        if len(leader_rows) != 1:
-            raise QualityError(f"scan RS leader row is missing or duplicated: {group_key}/{leader_code}")
-        leader_rs_value = _finite_number(leader_rs_raw, f"scan[{group_key}].leader_rs_value")
-        actual_leader_value = _finite_number(
-            leader_rows[0].get("rs_value"),
-            f"scan[{group_key}].leader.rs_value",
-        )
-        if abs(leader_rs_value - actual_leader_value) > 1e-6:
-            raise QualityError(f"scan RS leader value mismatch: {group_key}/{leader_code}")
+        # Each member may have a different temporal reference; a leader can be
+        # absent from the coherent public subset after independent quarantine.
+        reference_code = str(row.get("leader_code") or "")
+        if bool(reference_code) != bool(row.get("leader_name")):
+            raise QualityError(f"scan lead/lag reference is incomplete: {row['code']}")
+        reference = rows_by_code.get(reference_code)
+        if reference is not None and (
+            reference.get("rs_group_key") != row.get("rs_group_key")
+            or reference.get("name") != row.get("leader_name")
+        ):
+            raise QualityError(f"scan lead/lag reference identity mismatch: {row['code']}")
     return codes, scanned_at
 
 
@@ -493,7 +476,7 @@ def _validate_detail(path: Path, scan_row: dict[str, Any], scanner_time: datetim
     code = str(scan_row["code"])
     if str(payload.get("code")) != code:
         raise QualityError(f"stock detail code mismatch: {path}")
-    for field in ("name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"):
+    for field in ("name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at", "rs_scoring_version", "lead_lag_status", "lead_lag_days"):
         if str(payload.get(field)) != str(scan_row.get(field)):
             raise QualityError(f"stock detail mismatch code={code} field={field}")
     for field in ("total_score", "rs_score", "quality_score", "pattern_score"):
@@ -1008,9 +991,11 @@ def _validate_simulation(
         "anomaly_scoring_version": anomaly_scoring_version,
         "anomaly_history_row_count": anomaly_history_row_count,
         "simulation_logic_version": "shortterm-pit-next-open-v2",
-        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
     }
-    advisory_version_fields = {"anomaly_scoring_version", "simulation_logic_version", "rs_scoring_version"}
+    # This is a different formula, not a cosmetic label: the deployed browser
+    # refuses legacy RS input. Publishing it would leave simulation unavailable.
+    advisory_version_fields = {"anomaly_scoring_version", "simulation_logic_version"}
     for field, expected in expected_meta.items():
         if meta.get(field) != expected:
             if field in advisory_version_fields and _required_text(meta.get(field), f"simulation.meta.{field}"):
@@ -1311,6 +1296,8 @@ def _validate_simulation_replay_base(
                     )
             rs_gap = row.get("rs_gap")
             similarity = row.get("similarity")
+            if rs_gap is not None or similarity is not None:
+                raise QualityError("daily lead/lag replay contains legacy RS components; rebuild replay")
             if rs_gap is not None:
                 _finite_number(rs_gap, f"simulation_replay[{replay_index}:{row_index}].rs_gap")
             if similarity is not None:
@@ -1327,12 +1314,12 @@ def _validate_simulation_replay_base(
             replay_row_count += 1
     if int(meta.get("replay_row_count") or -1) != replay_row_count:
         raise QualityError("simulation replay metadata row count mismatch")
-    if int(meta.get("rs_component_row_count") or -1) != rs_component_row_count:
+    if int(meta.get("rs_component_row_count", -1)) != rs_component_row_count:
         raise QualityError("simulation replay metadata RS component count mismatch")
     expected_rs_coverage = round(rs_component_row_count / replay_row_count, 6) if replay_row_count else 0.0
     if abs(float(meta.get("rs_component_coverage_ratio") or 0.0) - expected_rs_coverage) > 0.000001:
         raise QualityError("simulation replay metadata RS component coverage mismatch")
-    if int(descriptor.get("rs_component_row_count") or -1) != rs_component_row_count:
+    if int(descriptor.get("rs_component_row_count", -1)) != rs_component_row_count:
         raise QualityError("simulation replay descriptor RS component count mismatch")
     if abs(float(descriptor.get("rs_component_coverage_ratio") or 0.0) - expected_rs_coverage) > 0.000001:
         raise QualityError("simulation replay descriptor RS component coverage mismatch")

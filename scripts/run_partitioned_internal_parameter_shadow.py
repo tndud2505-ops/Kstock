@@ -44,7 +44,7 @@ from scripts.run_shortterm_internal_parameter_shadow import (  # noqa: E402
 
 
 SCHEMA_VERSION = "partitioned-shortterm-internal-shadow-v1"
-SEARCH_CONTRACT = "partitioned-exact-outer-rs-quality-v1"
+SEARCH_CONTRACT = "partitioned-exact-daily-lead-lag-outer-quality-v2"
 SUPPORTED_WINDOWS = frozenset({21, 63, 126, 252})
 
 
@@ -195,13 +195,7 @@ def run_partitioned_internal_shadow(
         profiles=_outer_profiles(config, default_profile),
         window_sessions=window_sessions,
     )
-    rs_winner, rs_top, rs_report = _evaluate_stage(
-        name="rs_gap_similarity",
-        manifest_path=Path(manifest_path),
-        expected_set_id=expected_set_id,
-        profiles=_rs_profiles(config, outer_winner),
-        window_sessions=window_sessions,
-    )
+    rs_winner, rs_top = outer_winner, [outer_winner]
     quality_winner, quality_top, quality_report = _evaluate_stage(
         name="quality_components",
         manifest_path=Path(manifest_path),
@@ -257,7 +251,7 @@ def run_partitioned_internal_shadow(
         "selected_profile_fingerprint": canonical_fingerprint(
             _profile_body(final_winner)
         ),
-        "stages": [outer_report, rs_report, quality_report, final_report],
+        "stages": [outer_report, quality_report, final_report],
         "promotion_blockers": blockers,
     }
     report["report_id"] = _sha256(report)

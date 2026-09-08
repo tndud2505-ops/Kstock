@@ -60,6 +60,9 @@ Read:
 5. relevant public/local web module docs only after the route is clear
 
 Use this lane for replay summaries, simulation API, and `/simulation` UI work.
+For the agreed daily lead/lag replacement and cache/training/publication split,
+follow [the agreement](../docs/strategy_memory/strategy-catalog.md#agreed-contract-and-evidence-routing)
+and [its existing-test bundle](../docs/process/task-validation-matrix.md#daily-leadlag-agreement-bundle).
 Do not route these questions through trading review unless the request is
 explicitly about outcome critique or post-market evidence.
 

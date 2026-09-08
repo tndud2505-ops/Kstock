@@ -42,3 +42,20 @@ def test_static_public_artifact_checks_are_ops_not_ui() -> None:
     assert "ops" in markers
     assert "ui" not in markers
     assert "contract" not in markers
+
+
+def test_leadlag_bundle_reuses_existing_tests_without_a_new_primary_lane(monkeypatch) -> None:
+    from scripts import run_test_suite as runner
+    from shared.testing.suite_catalog import FOCUSED_TEST_BUNDLES, SUITE_NAMES
+
+    files = FOCUSED_TEST_BUNDLES["leadlag"]
+    assert files and len(files) == len(set(files))
+    assert "leadlag" not in SUITE_NAMES
+    for relative in files:
+        path = ROOT / relative
+        assert path.is_file(), relative
+        assert len(classify_test_stem(path.stem).difference({"slow"})) == 1
+    commands = []
+    monkeypatch.setattr(runner, "_run", lambda command: commands.append(command) or 0)
+    assert runner.main(["leadlag", "--", "--collect-only"]) == 0
+    assert commands == [[runner.sys.executable, "-m", "pytest", "-q", *files, "--collect-only"]]

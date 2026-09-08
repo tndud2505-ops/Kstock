@@ -617,7 +617,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "안정성",
             "판단",
             "상태 · 12M · 6M · 3M · 1M · 5D",
-            "상대 흐름 · 안정성 · 판단 · 상세/RS",
+            "상대 흐름 · 안정성 · 판단 · 상세/선행·후행",
             "먼저 확인",
             "다음 확인",
         ):
@@ -749,7 +749,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "안정성",
             "판단",
             "상태 · 12M · 6M · 3M · 1M · 5D",
-            "상대 흐름 · 안정성 · 판단 · 상세/RS",
+            "상대 흐름 · 안정성 · 판단 · 상세/선행·후행",
             "먼저 확인",
             "다음 확인",
         ):
@@ -1228,7 +1228,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "최근 고점 대비 조정폭",
             '">=": "이상"',
             "numericRuleInternalValue",
-            "inputScale: 100",
             "기준값 (${metricDraftConfig.unit})",
         ):
             self.assertIn(token, scanner_page + "\n" + methodology_page + "\n" + public_labels)
@@ -1367,7 +1366,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
         anomaly_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx").read_text(encoding="utf-8")
-        rs_workspace = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
+        rs_workspace = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
         anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
@@ -1377,18 +1376,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("settings", shell)
         self.assertIn("PublicControlShell", scanner)
         self.assertIn('className="scanner-public-control-shell"', scanner)
-        self.assertIn('className="rs-public-control-shell"', rs_workspace)
         self.assertIn('className="anomaly-public-control-shell"', anomaly_workspace)
-        self.assertIn("publicControls", rs_page)
+        self.assertIn("<DailyLeadLagWorkspace", rs_page)
         self.assertIn("publicControls", anomaly_page)
-        self.assertIn("const rsDataStatus", rs_workspace)
-        self.assertIn("notices={rsDataStatus}", rs_workspace)
+        self.assertIn('aria-label="선행·후행 검색"', rs_workspace)
+        self.assertIn("검색 조건에 맞는 종목이 없습니다.", rs_workspace)
         self.assertNotIn("const anomalyCollectionNotes", anomaly_workspace)
         self.assertNotIn("notices={anomalyCollectionNotes}", anomaly_workspace)
         for token in (".public-control-shell", ".public-control-header", ".public-control-notices"):
             self.assertIn(token, public_css)
         self.assertNotIn(".public-control-settings", public_css)
         self.assertEqual(layout.count("<PublicParameterSettings"), 1)
+        self.assertNotIn("PublicParameterSettings", rs_workspace)
         self.assertNotIn("settings={", rs_workspace)
         self.assertNotIn("settings={", anomaly_workspace)
 
@@ -1520,13 +1519,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_parameter_application_states_are_visible_at_the_data_boundary(self) -> None:
         settings = (UI_SHARED / "components" / "PublicParameterSettings.tsx").read_text(encoding="utf-8")
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
-        rs = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
+        rs = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'title="RS 산식"',
+            'title="선행·후행 산식"',
             'title="공매도·대차 점수"',
             'label="당일 가중치"',
             'label="5일 평균 가중치"',
@@ -1539,7 +1538,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("public-parameter-scope-marks", settings)
         self.assertNotIn("public-parameter-scope-mark", settings)
         for content, tokens in (
-            (rs, ("is-applied", "재계산 적용", "저장된 후발연동 점수를 표시합니다")),
+            (rs, ("!compatibleRows.length", "row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION", "구형 RS 결과는 대신 표시하지 않습니다")),
             (anomaly, ("추천 감점", 'if (penalty === null) return "미적용";', "riskScoreAvailableCount")),
         ):
             for token in tokens:
