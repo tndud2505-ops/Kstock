@@ -13,14 +13,24 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         self.assertIn("selectedMembers.map", source)
         self.assertIn("rs-mobile-inline-member-line", source)
         self.assertIn("· 상관", source)
-        self.assertIn("aria-label={`후발연동 점수 ${formatNumber(member.rsScore, 1)}`}", source)
+        self.assertIn("aria-label={`후행 연동 점수 ${formatNumber(member.rsScore, 1)}`}", source)
 
     def test_anomaly_uses_two_by_three_observation_grid(self) -> None:
         source = (ROOT / "ui-shared/components/PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         self.assertIn("anomaly-mobile-observation-grid", source)
         self.assertNotIn("anomaly-mobile-observation-strip", source)
-        for label in ("당일 거래량", "5일 평균", "20일 평균", "거래대금 비중", "40일 대비", "대차잔고 5일"):
+        for label in (
+            "당일 거래량 비중",
+            "5일 평균 거래량 비중",
+            "20일 평균 거래량 비중",
+            "거래대금 비중",
+            "당일 공매도 거래대금",
+            "40일 평균 대비",
+            "대차잔고 5일",
+        ):
             self.assertIn(f"<dt>{label}</dt>", source)
+        self.assertIn("당일 체결 수량", source)
+        self.assertIn("전체 거래대금 기준", source)
 
     def test_industry_rows_use_discrete_period_bars(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")

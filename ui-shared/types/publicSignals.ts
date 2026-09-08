@@ -64,6 +64,7 @@ export type PublicSignalRow = {
   vol_ratio?: number | null;
   ma_status?: string | null;
   group_key?: string | null;
+  rs_group_key?: string | null;
   reason?: string | null;
   signal_reasons?: string[];
   action_hint?: string | null;

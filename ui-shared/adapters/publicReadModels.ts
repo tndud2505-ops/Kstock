@@ -230,6 +230,7 @@ export function normalizePublicSignalRows(rows: SignalRowLike[] | null | undefin
     vol_ratio: row.vol_ratio ?? null,
     ma_status: row.ma_status ?? null,
     group_key: row.group_key ?? null,
+    rs_group_key: row.rs_group_key ?? null,
     reason: row.reason ?? null,
     signal_reasons: row.signal_reasons || [],
     action_hint: row.action_hint ?? null,

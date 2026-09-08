@@ -185,6 +185,12 @@ the public long-term product.
     `short_trade_qty_20d` are strict sums of five and twenty complete rows. The
     matching ratio fields are averages of exactly five and twenty observed
     trading days; partial windows remain unavailable.
+  - The public anomaly table must not place those five/twenty-day quantity sums
+    under the matching ratio averages as though they were the same statistic.
+    It shows the three ratio periods together, the actual current-day quantity
+    separately, and labels current trade-value ratio, current trade value, and
+    prior-40-day-average multiple as independent observations. An unavailable
+    ratio must not make an observed amount or multiple look unavailable.
   - `ka10015` supplies same-symbol total trade value as the denominator for the
     current `short_trade_value_ratio`. `short_trade_value_40d_multiple` divides
     the current `ka10014` short trade value by the mean of the prior 40 observed

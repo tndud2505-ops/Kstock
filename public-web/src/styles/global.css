@@ -1438,6 +1438,82 @@ select {
   padding: 0.2rem 0 0.8rem;
 }
 
+.public-parameter-reference {
+  display: grid;
+  gap: 0.62rem;
+  padding: 0.72rem 0 0.82rem;
+  border-top: 1px solid var(--line);
+}
+
+.public-parameter-reference header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.public-parameter-reference header > span {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.public-parameter-reference strong {
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.public-parameter-reference small,
+.public-parameter-reference p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.public-parameter-reference a {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.public-parameter-reference a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18rem;
+}
+
+.public-parameter-reference dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+
+.public-parameter-reference dl div {
+  min-width: 0;
+  padding: 0.5rem 0.55rem;
+  border-left: 1px solid var(--line);
+}
+
+.public-parameter-reference dl div:first-child {
+  border-left: 0;
+}
+
+.public-parameter-reference dt {
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.public-parameter-reference dd {
+  margin: 0.12rem 0 0;
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 .public-parameter-info-body {
   display: grid;
   gap: 0.38rem;
@@ -12695,6 +12771,288 @@ a:focus-visible {
   background: rgba(247, 248, 250, 0.82);
 }
 
+.daily-lead-lag-workspace {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.daily-lead-lag-intro {
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.daily-lead-lag-table {
+  max-height: min(70vh, 58rem);
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.daily-lead-lag-table .rs-table {
+  min-width: 58rem;
+}
+
+.daily-lead-lag-table .rs-table tbody tr.is-expanded {
+  background: rgba(247, 248, 250, 0.86);
+}
+
+.daily-lead-lag-flow {
+  display: grid;
+  grid-template-columns: minmax(5.2rem, auto) auto auto auto auto minmax(5.2rem, auto) auto;
+  align-items: center;
+  gap: 0.26rem;
+  width: max-content;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-lead-lag-flow a,
+.daily-lead-lag-flow > span {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daily-lead-lag-flow a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.daily-lead-lag-flow a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18rem;
+}
+
+.daily-lead-lag-flow small {
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.daily-lead-lag-flow i {
+  color: var(--line-strong);
+  font-style: normal;
+}
+
+.daily-lead-lag-flow strong,
+.daily-lead-lag-leader-role {
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
+.daily-lead-lag-unconfirmed {
+  color: var(--muted);
+}
+
+.daily-lead-lag-status {
+  display: grid;
+  gap: 0.16rem;
+  max-width: 18rem;
+}
+
+.daily-lead-lag-status strong,
+.daily-lead-lag-mobile-action strong {
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.daily-lead-lag-score {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.daily-lead-lag-score strong {
+  color: var(--text);
+  font-size: 0.94rem;
+}
+
+.daily-lead-lag-score span {
+  margin-left: 0.18rem;
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.daily-lead-lag-toggle {
+  padding: 0.2rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.daily-lead-lag-toggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18rem;
+}
+
+.daily-lead-lag-detail-row td {
+  padding: 0;
+  background: var(--surface-soft);
+}
+
+.daily-lead-lag-detail {
+  display: grid;
+  gap: 0.72rem;
+  padding: 0.9rem 1rem 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.daily-lead-lag-detail > p {
+  max-width: 82ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+.daily-lead-lag-detail > p strong {
+  color: var(--text);
+}
+
+.daily-lead-lag-detail dl {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, minmax(6rem, 1fr));
+  gap: 0;
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+
+.daily-lead-lag-detail dl > div {
+  min-width: 0;
+  padding: 0.58rem 0.66rem;
+  border-left: 1px solid var(--line);
+}
+
+.daily-lead-lag-detail dl > div:first-child {
+  border-left: 0;
+}
+
+.daily-lead-lag-detail dt {
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.daily-lead-lag-detail dd {
+  margin: 0.18rem 0 0;
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.daily-lead-lag-detail dd small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.daily-lead-lag-detail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.daily-lead-lag-detail-links a {
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.daily-lead-lag-detail-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18rem;
+}
+
+.daily-lead-lag-criteria,
+.daily-lead-lag-boundary {
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.daily-lead-lag-criteria {
+  font-weight: 750;
+}
+
+.daily-lead-lag-mobile {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .public-parameter-reference dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .public-parameter-reference dl div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .public-parameter-reference dl div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .daily-lead-lag-intro {
+    margin-bottom: 0.55rem;
+    font-size: 0.76rem;
+  }
+
+  .daily-lead-lag-desktop {
+    display: none;
+  }
+
+  .daily-lead-lag-mobile {
+    display: block;
+    border-top: 1px solid var(--line);
+  }
+
+  .daily-lead-lag-mobile-row {
+    display: grid;
+    gap: 0.68rem;
+    padding: 0.78rem 0.1rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .daily-lead-lag-mobile-row > header,
+  .daily-lead-lag-mobile-action {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .daily-lead-lag-mobile-row .daily-lead-lag-flow {
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto minmax(0, 1fr) auto;
+    width: 100%;
+  }
+
+  .daily-lead-lag-mobile-row .daily-lead-lag-flow > span {
+    text-align: right;
+  }
+
+  .daily-lead-lag-detail {
+    padding: 0.78rem 0 0.16rem;
+  }
+
+  .daily-lead-lag-detail dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .daily-lead-lag-detail dl > div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .daily-lead-lag-detail dl > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+}
+
 .rs-member-list {
   display: grid;
   gap: 0;
@@ -14310,6 +14668,66 @@ a:focus-visible {
 .anomaly-period-metrics small {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.anomaly-period-quantity {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.38rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(124, 141, 166, 0.18);
+  color: var(--muted);
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+
+.anomaly-period-quantity strong {
+  color: var(--text);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.anomaly-value-metrics {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+}
+
+.anomaly-value-metrics > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.08rem 0.45rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.anomaly-value-metrics dt,
+.anomaly-value-metrics dd,
+.anomaly-value-metrics small {
+  min-width: 0;
+  margin: 0;
+}
+
+.anomaly-value-metrics dt,
+.anomaly-value-metrics small {
+  color: var(--muted);
+  font-size: 0.64rem;
+  line-height: 1.3;
+}
+
+.anomaly-value-metrics dd {
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.anomaly-value-metrics small {
+  grid-column: 1 / -1;
+  text-align: right;
 }
 
 .anomaly-metric-hint {

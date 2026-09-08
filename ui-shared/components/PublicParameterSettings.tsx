@@ -453,9 +453,22 @@ export function PublicParameterSettings({
               <p className="public-parameter-note">품질 원자료가 있으면 재계산하고, 없으면 저장된 품질 점수를 유지합니다.</p>
             </ParameterGroup>
 
-            <ParameterGroup title="선행·후행 산식" description="일봉 기반 1~5거래일 시차 분석">
-              <p className="public-parameter-note">유효한 선행·후행 점수 중 높은 하나를 0~100점으로 반영합니다. 내부 산식은 고정이며, 후보 종합점수의 선행·후행 비중을 조절할 수 있습니다.</p>
-            </ParameterGroup>
+            <section className="public-parameter-reference" aria-labelledby="lead-lag-reference-title">
+              <header>
+                <span>
+                  <strong id="lead-lag-reference-title">선행·후행 판정 기준</strong>
+                  <small>고정 산식 · 종목별 관계는 관계표에서 확인</small>
+                </span>
+                <a href="/rs">관계표 보기</a>
+              </header>
+              <dl>
+                <div><dt>관찰 시차</dt><dd>1~5거래일</dd></div>
+                <div><dt>관계 기간</dt><dd>최근 120일</dd></div>
+                <div><dt>이벤트 표본</dt><dd>8회 이상</dd></div>
+                <div><dt>양(+) 반응</dt><dd>55% 이상</dd></div>
+              </dl>
+              <p>조정 항목: 후보 종합점수의 선행·후행 비중</p>
+            </section>
 
             <ParameterGroup title="공매도·대차 점수" description="위험점수와 연구용 추천 감점 기준">
               <div className="public-parameter-score-flow" aria-label="공매도·대차 점수 반영 순서">

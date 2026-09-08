@@ -282,17 +282,11 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
     } : null,
     hasNumber(row.short_trade_ratio_5d) ? {
       label: "5일 평균 거래량 비중",
-      value: [
-        `${formatNumber(row.short_trade_ratio_5d, 2)}%`,
-        shortQuantityLabel(row.short_trade_qty_5d) || "누적 수량 미집계",
-      ].join(" / "),
+      value: `${formatNumber(row.short_trade_ratio_5d, 2)}%`,
     } : null,
     hasNumber(row.short_trade_ratio_20d) ? {
       label: "20일 평균 거래량 비중",
-      value: [
-        `${formatNumber(row.short_trade_ratio_20d, 2)}%`,
-        shortQuantityLabel(row.short_trade_qty_20d) || "누적 수량 미집계",
-      ].join(" / "),
+      value: `${formatNumber(row.short_trade_ratio_20d, 2)}%`,
     } : null,
     hasNumber(row.short_trade_qty) ? {
       label: "당일 공매도 수량",
@@ -301,6 +295,10 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
     hasNumber(row.short_trade_value_ratio) ? {
       label: "공매도 거래대금 비중",
       value: `${formatNumber(row.short_trade_value_ratio, 2)}%`,
+    } : null,
+    hasNumber(row.short_trade_value_krw) ? {
+      label: "당일 공매도 거래대금",
+      value: tradeValueLabel(row.short_trade_value_krw) || LABEL_NOT_OBSERVED,
     } : null,
     hasNumber(row.short_trade_value_40d_multiple) ? {
       label: "거래대금 40일 대비",
@@ -825,8 +823,8 @@ export function PublicAnomalyWorkspace({
                       sortKey="shortRatio"
                       activeKey={sortKey}
                       direction={sortDirection}
-                      label="공매도 거래량"
-                      detail="당일·5일·20일 전체 거래량 중 공매도로 체결된 수량 비율입니다. 표 제목 정렬은 당일 값을 사용하며 다른 기간은 위 정렬 메뉴에서 고를 수 있습니다."
+                      label="공매도 거래량 비중"
+                      detail="당일은 당일 전체 거래량 중 공매도 체결 비율이고, 5일·20일은 각 기간의 비율 평균입니다. 아래 수량은 당일 실제 체결 수량만 표시합니다."
                       onSort={handleSort}
                     />
                   </th>
@@ -836,7 +834,7 @@ export function PublicAnomalyWorkspace({
                       activeKey={sortKey}
                       direction={sortDirection}
                       label="공매도 거래대금"
-                      detail="당일 공매도 거래대금 비중과 키움 KRX 관측 40일 평균 대비 내부 계산값입니다. 표 제목 정렬은 당일 거래대금 비중을 사용합니다."
+                      detail="전체 거래대금 대비 비중, 당일 공매도 거래대금, 직전 40개 관측 거래일 평균 대비 배율을 각각 구분합니다. 표 제목 정렬은 거래대금 비중을 사용합니다."
                       onSort={handleSort}
                     />
                   </th>
@@ -863,15 +861,22 @@ export function PublicAnomalyWorkspace({
                     </td>
                     <td className="is-numeric anomaly-period-cell">
                       <div className="anomaly-period-metrics">
-                        <span><b>당일</b><strong>{percentLabel(row.short_trade_ratio, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></span>
-                        <span><b>5일</b><strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></span>
-                        <span><b>20일</b><strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></span>
+                        <span><b>당일 비중</b><strong>{percentLabel(row.short_trade_ratio, 2)}</strong></span>
+                        <span><b>5일 평균 비중</b><strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong></span>
+                        <span><b>20일 평균 비중</b><strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong></span>
                       </div>
+                      <span className="anomaly-period-quantity"><b>당일 체결 수량</b><strong>{shortQuantityLabel(row.short_trade_qty) || "미집계"}</strong></span>
                     </td>
-                    <td className="is-numeric anomaly-raw-cell">
-                      <strong>{percentLabel(row.short_trade_value_ratio, 2)}</strong>
-                      <span>{tradeValueLabel(row.short_trade_value_krw) || "금액 미집계"}</span>
-                      <span>{`40일 대비 ${tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}`}</span>
+                    <td className="is-numeric anomaly-value-cell">
+                      <dl className="anomaly-value-metrics">
+                        <div><dt>거래대금 비중</dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd></div>
+                        <div><dt>당일 거래대금</dt><dd>{tradeValueLabel(row.short_trade_value_krw) || "미집계"}</dd></div>
+                        <div>
+                          <dt>40일 평균 대비</dt>
+                          <dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd>
+                          <small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `비교 평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "비교 평균 미집계"}</small>
+                        </div>
+                      </dl>
                     </td>
                     <td className="is-numeric anomaly-raw-cell">
                       <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong>
@@ -897,11 +902,12 @@ export function PublicAnomalyWorkspace({
                     </span>
                   </header>
                   <dl className="anomaly-mobile-observation-grid" aria-label="주요 공매도·대차 관측값">
-                    <div><dt>당일 거래량</dt><dd>{percentLabel(row.short_trade_ratio, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></div>
-                    <div><dt>5일 평균</dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></div>
-                    <div><dt>20일 평균</dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></div>
-                    <div><dt>거래대금 비중</dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd><small>{tradeValueLabel(row.short_trade_value_krw) || "금액 미집계"}</small></div>
-                    <div><dt>40일 대비</dt><dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "평균 미집계"}</small></div>
+                    <div><dt>당일 거래량 비중</dt><dd>{percentLabel(row.short_trade_ratio, 2)}</dd><small>{`당일 체결 수량 ${shortQuantityLabel(row.short_trade_qty) || "미집계"}`}</small></div>
+                    <div><dt>5일 평균 거래량 비중</dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd></div>
+                    <div><dt>20일 평균 거래량 비중</dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd></div>
+                    <div><dt>거래대금 비중</dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd><small>전체 거래대금 기준</small></div>
+                    <div><dt>당일 공매도 거래대금</dt><dd>{tradeValueLabel(row.short_trade_value_krw) || "미집계"}</dd></div>
+                    <div><dt>40일 평균 대비</dt><dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `비교 평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "비교 평균 미집계"}</small></div>
                     <div><dt>대차잔고 5일</dt><dd>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</dd><small>{loanBalanceLabel(row.loan_balance) || "잔고 미집계"}</small></div>
                   </dl>
                 </article>

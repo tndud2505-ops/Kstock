@@ -14,7 +14,7 @@ METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "Methodolo
 class SimulationRsMobileUiContractTests(unittest.TestCase):
     def test_daily_lead_lag_display_keeps_score_slot_without_inner_sliders(self) -> None:
         surfaces = {
-            "ui-shared/components/PublicParameterSettings.tsx": ("선행·후행 산식", '["rs", "선행·후행"'),
+            "ui-shared/components/PublicParameterSettings.tsx": ("선행·후행 판정 기준", '["rs", "선행·후행"'),
             "public-web/src/pages/public/ScannerPage.tsx": ("선행·후행", "rs_score"),
             "ui-shared/components/PublicStockDetailWorkspace.tsx": ("선행·후행", "detail.rs_score"),
             "public-web/src/pages/public/PublicStockFullChartView.tsx": ("선행·후행", "detail?.rs_score"),
@@ -26,9 +26,11 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
                 for token in tokens:
                     self.assertIn(token, source)
         settings = (ROOT / "ui-shared/components/PublicParameterSettings.tsx").read_text(encoding="utf-8")
-        daily_group = settings.split('<ParameterGroup title="선행·후행 산식"', 1)[1].split("</ParameterGroup>", 1)[0]
-        self.assertIn("내부 산식은 고정", daily_group)
-        self.assertNotIn("ParameterSlider", daily_group)
+        daily_reference = settings.split('className="public-parameter-reference"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("고정 산식", daily_reference)
+        self.assertIn('href="/rs"', daily_reference)
+        self.assertIn("이벤트 표본", daily_reference)
+        self.assertNotIn("ParameterSlider", daily_reference)
 
     def test_simulation_trade_exploration_is_available_on_mobile(self) -> None:
         source = SIMULATION_PAGE.read_text(encoding="utf-8")
@@ -69,25 +71,34 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertNotIn("TOP N", source)
         self.assertNotIn("draftTopN", source)
 
-    def test_daily_lead_lag_table_filters_model_and_exposes_status_score_lag(self) -> None:
+    def test_daily_lead_lag_table_exposes_relation_and_mobile_detail(self) -> None:
         source = RS_WORKSPACE.read_text(encoding="utf-8")
         page = RS_PAGE.read_text(encoding="utf-8")
         for token in (
             "row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION",
             'type="search"',
             'aria-label="선행·후행 검색"',
-            'overflowX: "auto"',
             "selected.map",
             "row.lead_lag_status",
             "row.rs_score?.toFixed(1)",
             "row.lead_lag_days",
+            "row.leader_code",
             "row.leader_name",
+            "row.rs_group_key",
             "후행 대기",
             "후행 반응 시작",
             "관계 미확인",
-            "관찰 시차",
+            "선행 관계",
+            "현재 단계",
+            "관계점수",
+            "관계 보기",
+            "RelationFlow",
+            "RelationshipDetail",
+            'data-screen="lead-lag-desktop"',
+            'data-screen="lead-lag-mobile"',
             "구형 RS 결과는 대신 표시하지 않습니다.",
             'href={`/stocks/${row.code}`}',
+            'href={`/stocks/${row.leader_code}`}',
         ):
             self.assertIn(token, source)
         self.assertIn("<DailyLeadLagWorkspace", page)

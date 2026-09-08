@@ -353,6 +353,23 @@ def _verify_central_anomaly_route_propagation(
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("anomaly page still renders a page-level settings slot")
 
+    volume_cell = page.locator(".anomaly-hub-table tbody .anomaly-period-cell").first
+    value_cell = page.locator(".anomaly-hub-table tbody .anomaly-value-cell").first
+    volume_cell.wait_for(state="visible")
+    value_cell.wait_for(state="visible")
+    volume_text = volume_cell.inner_text()
+    value_text = value_cell.inner_text()
+    for label in ("당일 비중", "5일 평균 비중", "20일 평균 비중", "당일 체결 수량"):
+        if label not in volume_text:
+            raise RuntimeError(f"anomaly volume cell mixes or omits period semantics: {label}")
+    for label in ("거래대금 비중", "당일 거래대금", "40일 평균 대비"):
+        if label not in value_text:
+            raise RuntimeError(f"anomaly trade-value cell omits an explicit metric label: {label}")
+    checks["anomaly_metric_labels"] = {
+        "volume": volume_text,
+        "trade_value": value_text,
+    }
+
     page.evaluate(
         """() => {
           window.__kstockPublicParameterEventCount = 0;
@@ -632,16 +649,27 @@ def _verify_ui_fast_surfaces(
     rs_table.wait_for(state="visible")
     rs_text = rs_table.locator("thead").inner_text()
     for label in (
-        "선행 기준주",
-        "상태",
-        "선행·후행 점수",
-        "관찰 시차",
+        "선행 관계",
+        "현재 단계",
+        "관계점수",
     ):
         if label not in rs_text:
             raise RuntimeError(f"RS table is missing explicit leader-relative label: {label}")
+    relation_button = page.get_by_role("button", name="관계 보기").first
+    relation_button.click()
+    relation_detail = page.locator(".daily-lead-lag-detail").first
+    relation_detail.wait_for(state="visible")
+    detail_text = relation_detail.inner_text()
+    for label in ("현재 단계", "관찰 시차", "관계점수", "과거 일봉의 시차 관계"):
+        if label not in detail_text:
+            raise RuntimeError(f"RS relationship detail is missing: {label}")
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("RS page still renders a page-level settings slot")
-    checks["rs_leader_copy"] = {"headers": rs_text.splitlines(), "model": "industry-lead-lag-daily-role-max-v1"}
+    checks["rs_leader_copy"] = {
+        "headers": rs_text.splitlines(),
+        "detail": detail_text.splitlines(),
+        "model": "industry-lead-lag-daily-role-max-v1",
+    }
 
 
 def verify_site(

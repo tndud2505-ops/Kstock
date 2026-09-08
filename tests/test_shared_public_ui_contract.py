@@ -1525,7 +1525,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'title="후보 종합점수"',
             'title="품질 세부 기준"',
-            'title="선행·후행 산식"',
+            'id="lead-lag-reference-title"',
+            'href="/rs"',
             'title="공매도·대차 점수"',
             'label="당일 가중치"',
             'label="5일 평균 가중치"',

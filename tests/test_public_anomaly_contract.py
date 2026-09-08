@@ -85,12 +85,16 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "quality_score": 50.0,
             "pattern_score": 50.0,
             "signal_reasons": ["fixture"],
-            "rs_gap": 0.0,
-            "rs_value": 12.5,
-            "similarity": 1.0,
+            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+            "rs_group_key": "industry:group",
+            "lead_lag_status": "leader",
+            "lead_lag_days": None,
+            "rs_gap": None,
+            "rs_value": None,
+            "similarity": None,
             "leader_code": "000001",
             "leader_name": "리더",
-            "leader_rs_value": 12.5,
+            "leader_rs_value": None,
         }
         scan = {"snapshot": {"scanned_at": now, "total_scanned": 1}, "rows": [row]}
         codes, _ = _validate_scan(scan, expected_count=1, min_rows=1, strict_freshness=False)
@@ -120,8 +124,13 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "quality_score": 30.0,
             "pattern_score": 30.0,
             "signal_reasons": ["fixture"],
-            "rs_gap": 0.0,
-            "similarity": 0.0,
+            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+            "lead_lag_status": "relationship_unconfirmed",
+            "lead_lag_days": None,
+            "rs_gap": None,
+            "rs_value": None,
+            "similarity": None,
+            "leader_rs_value": None,
         }
         rows = [
             {
@@ -129,20 +138,16 @@ class PublicAnomalyContractTest(unittest.TestCase):
                 "code": "000001",
                 "name": "기존 기타 리더",
                 "rs_group_key": "other",
-                "rs_value": 4.0,
                 "leader_code": "000001",
                 "leader_name": "기존 기타 리더",
-                "leader_rs_value": 4.0,
             },
             {
                 **shared,
                 "code": "000002",
                 "name": "미분류 종목",
                 "rs_group_key": "unclassified_000002",
-                "rs_value": 0.0,
                 "leader_code": None,
                 "leader_name": None,
-                "leader_rs_value": None,
             },
         ]
 
@@ -155,8 +160,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
 
         self.assertEqual(codes, ["000001", "000002"])
 
-        rows[1]["rs_group_key"] = "other"
-        with self.assertRaisesRegex(QualityError, "leader metadata diverges"):
+        rows[1]["leader_code"] = "000001"
+        rows[1]["leader_name"] = "기존 기타 리더"
+        with self.assertRaisesRegex(QualityError, "identity mismatch"):
             _validate_scan(
                 {"snapshot": {"scanned_at": now, "total_scanned": 2}, "rows": rows},
                 expected_count=2,
@@ -646,9 +652,17 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("공매도 거래량 비중", workspace)
         self.assertIn("공매도 거래대금", workspace)
         self.assertIn("거래대금 40일 대비", workspace)
+        self.assertIn("당일 체결 수량", workspace)
+        self.assertIn("5일 평균 비중", workspace)
+        self.assertIn("20일 평균 비중", workspace)
+        self.assertIn("당일 거래대금", workspace)
+        self.assertIn("40일 평균 대비", workspace)
+        self.assertIn("비교 평균", workspace)
+        self.assertNotIn('shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"', workspace)
+        self.assertNotIn('shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"', workspace)
         self.assertIn("자료 상태:", workspace)
         self.assertIn("순보유잔고·과열 지정 미수집", workspace)
-        self.assertIn("수량 미집계", workspace)
+        self.assertIn("당일 체결 수량", workspace)
         self.assertIn("short_trade_value_ratio", workspace)
         self.assertIn("short_trade_value_40d_multiple", workspace)
         self.assertIn('className="anomaly-table-head"', workspace)
@@ -748,7 +762,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
             "공매도 거래대금 비중",
             "거래대금 40일 대비",
             "당일 공매도 평균 체결가",
-            "남은 공매도 포지션의 평단이 아닙니다.",
+            "남아 있는 공매도 포지션의 평단이 아닙니다.",
             "공매도 순보유잔고 비중",
             "공매도 과열종목 지정",
             "미수집",
@@ -798,12 +812,12 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("RsTableSortButton", rs)
         self.assertNotIn("rs-sort-control", rs)
         self.assertIn('mobileSort={mobileSortControls}', rs)
-        self.assertIn('<option value="rs">후발연동 점수</option>', rs)
+        self.assertIn('<option value="rs">후행 연동 점수</option>', rs)
         for label in (
             "업종",
-            "리더종목",
-            "최고 추종 종목",
-            "후발연동 점수",
+            "선행 기준주",
+            "후행 비교주",
+            "후행 연동 점수",
             "리더 대비 20일 수익률 격차",
             "리더와 일간수익률 상관",
             "종목 수",

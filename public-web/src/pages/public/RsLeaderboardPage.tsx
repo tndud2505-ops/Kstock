@@ -8,7 +8,7 @@ export function RsLeaderboardPage() {
   const [params] = useSearchParams();
   const snapshot = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, retry: false });
   return <div className="page-grid">
-    <PageMeta title="선행·후행 | K Stock" description="업종조정 수익률과 1~5거래일 시차로 계산한 일봉 기반 선행·후행 점수입니다." />
+    <PageMeta title="선행·후행 | K Stock" description="선행주와 후행주, 관찰 시차와 현재 반응 단계를 함께 보여주는 일봉 관계표입니다." />
     <DailyLeadLagWorkspace rows={snapshot.data?.rows ?? []} initialSearch={params.get("q") ?? ""} isLoading={snapshot.isLoading} error={snapshot.isError} />
   </div>;
 }
