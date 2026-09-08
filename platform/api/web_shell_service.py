@@ -6723,6 +6723,7 @@ class WebShellService:
                     "ok": True,
                     "status": "runtime_profile_applied",
                     "session_ready": True,
+                    "rs_scoring_version": context["shortterm_profile"].get("rs_scoring_version"),
                     "profile_status": context["profile_status"],
                     "profile_fingerprint": context[
                         "profile_fingerprint"
@@ -6762,6 +6763,7 @@ class WebShellService:
                 "ok": True,
                 "status": "staged",
                 "apply_status": "pending_cycle_boundary",
+                "rs_scoring_version": context["shortterm_profile"].get("rs_scoring_version"),
                 "profile_status": context["profile_status"],
                 "profile_fingerprint": context["profile_fingerprint"],
                 "fallback_used": context["fallback_used"],
@@ -14715,6 +14717,12 @@ class WebShellService:
             "premarket_parameter_policy_status": premarket_parameter_policy_status,
             "premarket_parameter_policy_error": premarket_parameter_policy_error,
             "runtime_parameter_consumer_application": consumer_application,
+            "runtime_rs_scoring_version": (
+                state["active_shortterm_parameter_profile"].get("rs_scoring_version")
+                if isinstance(state.get("active_shortterm_parameter_profile"), dict)
+                else None
+            ),
+            "runtime_parameter_profile_fingerprint": state.get("runtime_parameter_profile_fingerprint"),
             "runtime_parameter_consumers_current": bool(
                 self._runtime_parameter_consumers_current(state)
             ),

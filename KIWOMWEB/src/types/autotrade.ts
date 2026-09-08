@@ -196,6 +196,7 @@ export type AutoTradePremarketParameterPolicy = {
 };
 
 export type AutoTradeWeightOptimizationResult = {
+  rs_scoring_version?: string | null;
   ok?: boolean;
   calculation_ok?: boolean;
   status?: "ok" | "running" | "staged" | "held_fixed" | "failed" | string;
@@ -401,6 +402,8 @@ export type AutoTradeState = {
   premarket_parameter_policy_status?: string | null;
   premarket_parameter_policy_error?: string | null;
   runtime_parameter_profile_status?: string | null;
+  runtime_parameter_consumers_current?: boolean;
+  runtime_rs_scoring_version?: string | null;
   runtime_parameter_profile_source?: string | null;
   runtime_parameter_profile_fingerprint?: string | null;
   runtime_parameter_profile_fallback_used?: boolean;

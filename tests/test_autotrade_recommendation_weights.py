@@ -261,6 +261,9 @@ def test_missing_current_profile_applies_full_checked_in_fallback(
         "runtime_profile:checked_in_default"
     )
     assert state["active_shortterm_parameter_profile"]
+    assert state["last_candidate_weight_optimization_result"]["rs_scoring_version"] == (
+        web_shell_service.DAILY_LEAD_LAG_SCORE_VERSION
+    )
     assert state["active_longterm_parameter_profile"]
     assert state["active_anomaly_parameters"]["short_window_weights"]
     assert state["candidate_score_weights"] == (
@@ -672,6 +675,9 @@ def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
 
     assert staged["status"] == "staged"
     assert staged["apply_status"] == "pending_cycle_boundary"
+    assert service.state_store.load()["last_candidate_weight_optimization_result"]["rs_scoring_version"] == (
+        web_shell_service.DAILY_LEAD_LAG_SCORE_VERSION
+    )
     assert "candidate_score_weights" not in staged_state
     assert "premarket_parameter_policy" not in staged_state
     assert staged_state["pending_runtime_parameter_profile"] == profile

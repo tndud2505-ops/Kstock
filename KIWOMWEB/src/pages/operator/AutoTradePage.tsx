@@ -10,6 +10,7 @@ import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
 import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
 import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
+import { DAILY_LEAD_LAG_SCORE_VERSION } from "@shared/utils/dailyLeadLagScore";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -1980,26 +1981,16 @@ export function AutoTradePage() {
       : `추천 ${formatNumber(regimeDeploymentParameters.recommendation_min_score, 0)}점 이상`,
   ].join(" · ");
   const candidateBasisScannedAt = currentState.candidate_snapshot_scanned_at || currentState.snapshot_scanned_at;
-  const weightOptimizationResult = currentState.last_candidate_weight_optimization_result ?? null;
-  const weightOptimizationMetrics = weightOptimizationResult?.selected_metrics ?? null;
-  const weightOptimizationStatus = String(currentState.last_candidate_weight_optimization_status || "").toLowerCase();
-  const runtimeProfileResultStatus = String(
-    weightOptimizationResult?.apply_status
-      || weightOptimizationResult?.status
-      || weightOptimizationStatus,
-  ).toLowerCase();
+  const storedWeightOptimizationResult = currentState.last_candidate_weight_optimization_result ?? null;
+  const weightOptimizationResult = storedWeightOptimizationResult?.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION
+    ? storedWeightOptimizationResult : null;
+  const weightOptimizationStatus = String(weightOptimizationResult ? currentState.last_candidate_weight_optimization_status || "" : "").toLowerCase();
   const premarketPolicyStatus = String(currentState.premarket_parameter_policy_status || "").toLowerCase();
-  const runtimeProfileApplied = [
-    weightOptimizationStatus,
-    runtimeProfileResultStatus,
-  ].some((status) => [
-    "runtime_profile_applied",
-    "already_active_profile",
-    "runtime_consumers_restored",
-  ].includes(status)) || Boolean(
-    premarketParameterPolicy?.parameter_application?.parameter_profile_applied
-      && !["automatic_preview", "fallback_preview", "staged", "config_error", "blocked_readiness"].includes(premarketPolicyStatus),
-  );
+  const runtimeProfileApplied = currentState.runtime_parameter_consumers_current === true
+    && currentState.runtime_rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION;
+  const weightOptimizationMetrics = !runtimeProfileApplied
+    || weightOptimizationResult?.profile_fingerprint === currentState.runtime_parameter_profile_fingerprint
+    ? weightOptimizationResult?.selected_metrics ?? null : null;
   const runtimeProfileStatus = String(
     currentState.runtime_parameter_profile_status
       || weightOptimizationResult?.profile_status
@@ -2036,8 +2027,8 @@ export function AutoTradePage() {
       : weightOptimizationResult?.promotion_eligible === false
         ? `자동 승격 보류${weightOptimizationReasonText ? ` · ${weightOptimizationReasonText}` : ""}`
         : `자동 승격 상태 미제공 · 안전 기준 유지${weightOptimizationReasonText ? ` · ${weightOptimizationReasonText}` : ""}`;
-  const displayedOptimizationWeights = weightOptimizationResult?.selected_weights
-    || (runtimeProfileApplied ? appliedCandidateScoreWeights : null);
+  const displayedOptimizationWeights = runtimeProfileApplied
+    ? appliedCandidateScoreWeights : weightOptimizationResult?.selected_weights;
   const weightOptimizationMetricText = weightOptimizationMetrics
     ? `수익 ${formatSignedNumber(weightOptimizationMetrics.cumulative_return_pct, 2)}% · MDD ${formatSignedNumber(weightOptimizationMetrics.max_drawdown_pct, 2)}% · 거래 ${formatNumber(weightOptimizationMetrics.trade_count, 0)}`
     : runtimeProfileApplied
@@ -2049,6 +2040,8 @@ export function AutoTradePage() {
         weightOptimizationMetricText,
         runtimeProfileReference ? `프로필 ${runtimeProfileReference}` : null,
       ].filter(Boolean).join(" · ")
+    : storedWeightOptimizationResult && !weightOptimizationResult
+      ? "이전 기준 결과 · 새 기준 검증 대기"
     : currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error
       ? localizeReason(currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error)
       : null;
