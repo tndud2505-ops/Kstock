@@ -417,7 +417,7 @@
           <h2>실패한 단계와 마지막 정상 사이트를 분리해서 관리한다</h2>
           <div class="grid-3">
             <div class="rule stop"><h3>수집·품질 실패</h3><p>뒤 단계와 신규 BUY를 막고 상태 파일·로그에 실패 단계를 남깁니다. 이미 실행 중인 엔진은 SELL 감시를 계속하되 scheduler가 신규 BUY pause를 직접 확인·설정합니다. 데이터가 복구돼도 scheduler가 소유한 동일 사유의 pause만 자동 해제하며, 운영자·배포 하네스가 건 pause는 임의로 풀지 않습니다.</p></div>
-            <div class="rule warn"><h3>배포만 실패</h3><p>검증된 <code>dist</code>는 재수집 없이 업로드를 재시도합니다. 계좌 조회가 복구됐는데 과거 오류가 남은 경우에는 신규매수 잠금과 새 계좌·미체결 대조를 확인한 뒤 기존 배포 절차로 복구합니다. 장중이라는 이유만으로 배포를 막거나 조회 실패를 무시하지 않습니다.</p></div>
+            <div class="rule warn"><h3>배포만 실패</h3><p>검증된 <code>dist</code>는 재수집 없이 업로드를 재시도합니다. 계좌 오류는 실행 중에도 기존 간격으로 재조회하며 주문은 다시 보내지 않습니다. 수정본 배포는 신규매수 잠금과 새 계좌·미체결 대조를 거칩니다. 장중이라는 이유로 배포를 막거나 조회 실패를 무시하지 않습니다.</p></div>
             <div class="rule ok"><h3>Cloudflare 기존본</h3><p>AWS와 새 배포가 실패해도 마지막 정상 정적 사이트는 계속 열립니다.</p></div>
           </div>
           <div class="formula">성공 marker와 cooldown이 같은 이벤트의 중복 실행을 막습니다. 컨테이너 재생성으로 <code>dist</code>가 사라졌다면 영속 공개 JSON에서 다시 빌드합니다. 이전 startup 실패가 production preflight 원인이었고 새 코드에서 그 검사가 정상화되면, 실패 기록을 지우지 않고 실제 공개 파이프라인을 다시 실행합니다. 실행 중에는 <code>pipeline_running</code>, 완료 후에는 새 결과로 판정하며 BUY brake는 계속 유지합니다.</div>

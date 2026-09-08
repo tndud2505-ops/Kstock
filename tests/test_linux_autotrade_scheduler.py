@@ -2151,6 +2151,57 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 ],
             )
 
+    def test_active_engine_recovers_account_read_error_without_restart_or_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 9, 8, 10, 0, tzinfo=KST)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls = []
+
+            def fake_http(method, url, *, payload=None, timeout_seconds=30.0):
+                route = url.removeprefix('http://trading-api:8200/')
+                calls.append((method, route, timeout_seconds))
+                if route == 'health':
+                    return {'ok': True}
+                if route == 'api/gateway/status':
+                    return {'data': {'connected': True, 'account_resolved': True,
+                                     'financial_snapshot_ready': False,
+                                     'last_gateway_error': 'history timed out'}}
+                if route == 'api/autotrade/control-state':
+                    return {'data': {'is_engine_active': True, 'engine_state': 'RUNNING',
+                                     'new_buys_paused': True,
+                                     'new_buys_paused_reason': 'operator_review'}}
+                if route == 'api/account/prepare':
+                    return {'data': _ready_account_refresh()['data'] | {
+                        'prepare_completed': True, 'account_queries_complete': True,
+                    }}
+                raise AssertionError(f'unexpected runtime mutation: {method} {route}')
+
+            with mock.patch.dict(os.environ, {
+                'KIWOM_LINUX_AUTOTRADE_ENABLED': '1',
+                'KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE': '1',
+            }), mock.patch.object(scheduler_module, '_http_json', side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status['last_autotrade']['action'], 'already_active')
+            self.assertEqual(scheduler.runtime_status['last_account_refresh']['action'], 'refreshed')
+            recovery = [call for call in calls if call[0] == 'POST']
+            self.assertEqual(len(recovery), 1)
+            self.assertEqual(recovery[0][1], 'api/account/prepare')
+            self.assertLessEqual(recovery[0][2], 60)
+
+            calls.clear()
+            scheduler.runtime_status['last_account_refresh'] = {
+                'action': 'failed', 'at': now.isoformat(), 'reason': 'read timeout',
+            }
+            with mock.patch.dict(os.environ, {
+                'KIWOM_LINUX_AUTOTRADE_ENABLED': '1',
+                'KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE': '1',
+            }), mock.patch.object(scheduler_module, '_http_json', side_effect=fake_http):
+                scheduler._autotrade_tick(now + timedelta(seconds=1))
+            self.assertEqual(scheduler.runtime_status['last_account_refresh']['action'], 'retry_wait')
+            self.assertFalse(any(method == 'POST' for method, _, _ in calls))
+
     def test_active_engine_is_observed_while_public_pipeline_is_not_ready(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

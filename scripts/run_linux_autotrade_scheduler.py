@@ -1435,6 +1435,7 @@ class LinuxAutotradeScheduler:
         health_checked: bool = False,
         gateway_snapshot: Mapping[str, Any] | None = None,
         require_prepare: bool = False,
+        request_timeout_seconds: float = 1200,
     ) -> None:
         """Refresh private account/order/position caches without persisting payloads here."""
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
@@ -1534,7 +1535,7 @@ class LinuxAutotradeScheduler:
                     "POST",
                     self._trading_api_url(endpoint),
                     payload={},
-                    timeout_seconds=1200,
+                    timeout_seconds=request_timeout_seconds,
                 )
             )
             ready = (
@@ -1774,6 +1775,22 @@ class LinuxAutotradeScheduler:
                 )
             )
             if bool(state.get("is_engine_active")):
+                if (
+                    gateway.get("financial_snapshot_ready") is False
+                    or gateway.get("account_resolved") is False
+                    or gateway.get("last_gateway_error")
+                    or gateway.get("last_error")
+                    or gateway.get("error")
+                ):
+                    # An active engine still needs read-only account recovery.
+                    # Reuse the existing cooldown; never restart it or retry an order.
+                    self._refresh_private_account(
+                        now, pipeline_ok=ready, health_checked=True,
+                        gateway_snapshot=gateway, require_prepare=True,
+                        request_timeout_seconds=60,
+                    )
+                    if self._record_autotrade_pause(now):
+                        return
                 pipeline_pause_reason = "public_trading_data_not_ready"
                 pipeline_pause_source = "linux_autotrade_scheduler"
                 pipeline_pause_action = "unchanged"

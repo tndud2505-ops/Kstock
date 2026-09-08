@@ -69,6 +69,13 @@ refresh marker is revalidated against connected, resolved-account,
 financial-snapshot-ready gateway state; failed refreshes use their own cooldown
 and do not consume the engine-start retry.
 
+The already-active engine branch also checks explicit account-read failure or
+not-ready gateway fields. It invokes the existing complete account preparation
+with a 60-second request bound and the existing retry cooldown; it does not
+restart the engine, resubmit an order or release another owner's BUY pause.
+Ordinary healthy active checks stay passive. This prevents a transient history
+timeout from becoming a session-long unhealthy state with no recovery attempt.
+
 The public partitioned feature tape is simulation/site output, not a trading
 data stage. Its failure cannot block live monitoring or contaminate trading
 readiness when the daily, scan, anomaly, long-term, and exact membership gates

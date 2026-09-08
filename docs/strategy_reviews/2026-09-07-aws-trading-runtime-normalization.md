@@ -1,5 +1,13 @@
 # 2026-09-07 AWS Trading Runtime Normalization
 
+## September 8 continuation
+
+The dated observations below are historical. The account-budget incident,
+guarded repair, current runtime and remaining research limits are recorded in
+[September 8 daily history](../daily_history/2026-09-08.md). Current approved
+weak/neutral/strong daily ceilings are 0/3/5 with the existing stabilizer, not
+the earlier 0/1/2. These ceilings do not override strategy-lane KRW budgets.
+
 ## Current verdict (supersedes the earlier activation below)
 
 AWS source is `cc8b39687ba0c4ed8073c6129b193df3a13bcde8`. The subsequent
@@ -165,7 +173,11 @@ KRW 50 million planning capital is not confirmed deposited capital. Whether the
 two-month KRW 30–40 million goal means stock exposure or total account equity is
 awaiting operator clarification; no return, funding or forced-buy assumption was
 implemented. SELL rules remain unchanged. Rollback: restore operator daily limits
-to neutral=1/strong=2 and use the existing staged source/activation transaction.
+to the exact approved source/config through the existing staged source/activation
+transaction. The old neutral=1/strong=2 values above are historical; current
+normal rollback retains neutral=3/strong=5 and the existing stabilization rules.
+When rolling back the budget-reader repair, retain the BUY pause until lane
+accounting is correct.
 - Additional existing REST execution factory/adapter tests: 47 passed.
 
 ## Earlier normalization verification
