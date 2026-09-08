@@ -2679,7 +2679,8 @@ def test_simulation_quality_rejects_legacy_rs_formula() -> None:
         )
 
 
-def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances() -> None:
+@pytest.mark.parametrize("scanner_session", [date(2026, 7, 3), date(2026, 8, 3)])
+def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances(scanner_session) -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
         "stale_incremental_simulation_quality_test",
@@ -2705,18 +2706,22 @@ def test_simulation_quality_accepts_safe_public_replay_after_market_session_adva
         payload,
         strict_freshness=True,
         expected_universe_codes=set(codes),
-        expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
-        expected_latest_session=date(2026, 7, 3),
+        expected_snapshot_scanned_at=f"{scanner_session.isoformat()}T16:00:00+09:00",
+        expected_latest_session=scanner_session,
         expected_weights=_checked_in_score_weights(),
     )
 
     assert warnings == [
         "public simulation uses a sealed prior-session replay: "
-        "simulation=20260702 scanner=20260703 lag_days=1"
+        f"simulation=20260702 scanner={scanner_session:%Y%m%d} "
+        f"lag_days={(scanner_session - date(2026, 7, 2)).days}"
     ]
 
 
-def test_simulation_quality_rejects_prior_session_replay_with_order_authority() -> None:
+@pytest.mark.parametrize("orders_authorized,scanner_session", [
+    (True, date(2026, 7, 3)), (False, date(2026, 7, 1)),
+])
+def test_simulation_quality_rejects_prior_session_replay_with_order_authority(orders_authorized, scanner_session) -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
         "unsafe_incremental_simulation_quality_test",
@@ -2732,8 +2737,8 @@ def test_simulation_quality_rejects_prior_session_replay_with_order_authority() 
     )
     payload["meta"].update(
         {
-            "orders_authorized": True,
-            "shadow_only": False,
+            "orders_authorized": orders_authorized,
+            "shadow_only": not orders_authorized,
             "static_replay": True,
         }
     )
@@ -2747,7 +2752,7 @@ def test_simulation_quality_rejects_prior_session_replay_with_order_authority() 
             strict_freshness=True,
             expected_universe_codes=set(codes),
             expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
-            expected_latest_session=date(2026, 7, 3),
+            expected_latest_session=scanner_session,
             expected_weights=_checked_in_score_weights(),
         )
 

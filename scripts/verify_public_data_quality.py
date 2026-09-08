@@ -1052,7 +1052,10 @@ def _validate_simulation(
             and meta.get("shadow_only") is True
             and meta.get("static_replay") is True
         )
-        if not safe_public_replay or lag_days < 0 or lag_days > 7:
+        # A dated public-only history is not a current trading-data receipt.
+        # Keep its real age visible, as the pipeline's sealed tape fallback
+        # already does; a calendar-age cutoff must not block fresh scanner data.
+        if not safe_public_replay or lag_days < 0:
             raise QualityError(
                 "simulation latest session does not match the scanner chart session"
             )
