@@ -222,6 +222,12 @@ export function LongTermEnginePanel({
     : primaryScenario?.operator_action?.tone === "info"
     ? "info"
     : freshnessTone(board);
+  const nextSessionOrdersAvailable = Boolean(
+    engineState?.is_active &&
+      engineState.order_enabled &&
+      engineState.autotrade_eligible &&
+      engineState.live_trading_approved,
+  );
 
   return (
     <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-engine-lane autotrade-longterm-lane" ariaLabel="장기 엔진">
@@ -251,7 +257,13 @@ export function LongTermEnginePanel({
             <button type="button" className="soft-button" onClick={onRunCloseCycle} disabled={actionBusy || !engineState?.is_active}>
               종가 재평가 실행
             </button>
-            <button type="button" className="soft-button" onClick={onRunNextSessionOrders} disabled={actionBusy || !engineState?.is_active}>
+            <button
+              type="button"
+              className="soft-button"
+              onClick={onRunNextSessionOrders}
+              disabled={actionBusy || !nextSessionOrdersAvailable}
+              title={nextSessionOrdersAvailable ? undefined : "장기 실주문 승인이 없어서 주문 실행은 잠금 상태입니다."}
+            >
               다음 세션 주문 실행
             </button>
           </div>
