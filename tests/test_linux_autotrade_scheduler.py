@@ -1182,6 +1182,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "ok": False,
                         "status": "failed",
                         "event": "post_close",
+                        "started_at": datetime.now(KST).isoformat(),
                         "failed_stage": "public_smoke",
                         "stages": {
                             name: {"exit_code": 0}
@@ -1223,6 +1224,41 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 json.loads(resume.read_text(encoding="utf-8"))["failed_stage"],
                 "public_smoke",
             )
+
+    def test_pipeline_retry_collects_again_when_resume_time_is_unusable(self) -> None:
+        from scripts.run_linux_morning_pipeline import COLLECTION_RESUME_MAX_AGE_SECONDS
+
+        now = datetime.now(KST)
+        for started_at in (
+            None,
+            "not-a-time",
+            (now - timedelta(seconds=COLLECTION_RESUME_MAX_AGE_SECONDS + 60)).isoformat(),
+            (now + timedelta(hours=1)).isoformat(),
+        ):
+            with self.subTest(started_at=started_at), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                status_path = root / "status.json"
+                status_path.write_text(json.dumps({
+                    "event": "post_close",
+                    "started_at": started_at,
+                    "failed_stage": "public_smoke",
+                    "stages": {name: {"exit_code": 0} for name in (
+                        "rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research",
+                    )},
+                }), encoding="utf-8")
+                completed = scheduler_module.subprocess.CompletedProcess(args=["python"], returncode=1)
+                with mock.patch.object(scheduler_module.subprocess, "run", return_value=completed) as run_mock:
+                    scheduler_module._run_pipeline(
+                        project_root=root,
+                        rest_env_file=root / "kiwoom.rest.env",
+                        pipeline_env_file=root / "public_pipeline.env",
+                        status_path=status_path,
+                        deployment_mode="production",
+                        skip_deploy=True,
+                        event="post_close",
+                    )
+                self.assertNotIn("--resume-after-collection", run_mock.call_args.args[0])
+                self.assertFalse(status_path.with_suffix(".resume.json").exists())
 
     def test_pipeline_retry_does_not_resume_with_incomplete_collection(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

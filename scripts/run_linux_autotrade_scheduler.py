@@ -575,6 +575,15 @@ def _run_pipeline(
     )
     resume_evidence_path = status_path.with_suffix(".resume.json")
     if resume_after_collection:
+        from scripts.run_linux_morning_pipeline import _validate_collection_resume_started_at
+
+        # Use the consumer's existing bound before selecting reuse. An expired
+        # prior run needs normal collection, not a predictably rejected resume.
+        try:
+            _validate_collection_resume_started_at(previous_status.get("started_at"))
+        except RuntimeError:
+            resume_after_collection = False
+    if resume_after_collection:
         _write_json_atomic(resume_evidence_path, previous_status)
     command = [
         sys.executable,
