@@ -913,7 +913,7 @@ def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity()
     strong_result = evaluate_shortterm_buy_activity_profile(rows, strong)
     neutral_result = evaluate_shortterm_buy_activity_profile(rows, neutral)
 
-    assert strong_result["trade_count"] == 4  # Concurrent research positions remain separately capped.
+    assert strong_result["trade_count"] == 5  # Funded capacity no longer truncates the strong daily ceiling.
     assert neutral_result["trade_count"] == 3
     assert strong_result["buy_activity_replay"]["sessions"] == [
         {

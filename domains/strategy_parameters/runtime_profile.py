@@ -1294,6 +1294,13 @@ def _allowed_semantic_profile_values(
         for path, value in _flatten_profile_values(profile).items():
             allowed.setdefault(path, set()).add(_semantic_value_key(value))
     if lane == "shortterm":
+        from domains.strategy_parameters.operator_canary import CANARY_RISK_LIMITS
+
+        # The approved smaller canary remains valid when funded capacity grows.
+        # This never permits a limit above an operator's configured default.
+        for field, value in CANARY_RISK_LIMITS.items():
+            if value <= lane_default[field]:
+                allowed.setdefault(field, set()).add(_semantic_value_key(value))
         trade_search = config.get("shortterm", {}).get("trade", {}).get("search", {})
         for field in (
             "maximum_positions",

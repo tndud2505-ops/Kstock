@@ -464,6 +464,7 @@ def test_recommendation_service_forwards_quality_scoring_parameters() -> None:
         pattern_name="TIGHT_BASE",
         pattern_score=80.0,
         rs_score=80.0,
+        rs_scoring_version="industry-lead-lag-daily-role-max-v1",
         atr=1.5,
         gap20=1.5,
         gap60=2.0,
