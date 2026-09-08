@@ -1298,7 +1298,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         if len(active_codes) != expected_scan_count:
             raise RuntimeError("The cached public scan membership changed while release was starting")
     anomaly_reuse: dict[str, object] | None = None
-    if args.reuse_current_cache:
+    # Partitioned scans collect anomaly before scanning; apply the same existing
+    # session/membership/hash receipt validation before that early stage too.
+    if args.reuse_current_cache or any(name == "rest_anomaly_core" for name, _ in commands):
         try:
             anomaly_reuse = validate_anomaly_premarket_data(
                 project_root,
@@ -1318,6 +1320,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "universe_count": anomaly_reuse["universe_count"],
                 "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
             }
+    if args.reuse_current_cache:
         if anomaly_reuse is None:
             raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
         sealed_release = verify_static_release_receipt(

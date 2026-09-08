@@ -1074,8 +1074,14 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 self.assertEqual(command[minimum_index + 1], "937")
 
     def test_valid_completed_session_receipt_skips_only_remote_anomaly_stage(self) -> None:
+        for source_count in (1, 1001):
+            with self.subTest(source_count=source_count):
+                self._assert_completed_session_anomaly_reuse(source_count)
+
+    def _assert_completed_session_anomaly_reuse(self, source_count: int) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
+            codes = [f"{index:06d}" for index in range(1, source_count + 1)]
             rest_env = root / "kiwoom.rest.env"
             pipeline_env = root / "public_pipeline.env"
             rest_env.write_text("", encoding="utf-8")
@@ -1094,8 +1100,15 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             receipt = {
                 "as_of_date": "2026-07-17",
                 "snapshot_id": "snapshot",
-                "universe_count": 1,
+                "universe_count": source_count,
                 "universe_fingerprint": "fingerprint",
+            }
+            scan_release = {
+                "snapshot_sha256": "scan-sha",
+                "snapshot_scanned_at": "2026-07-17T15:30:00+09:00",
+                "universe_count": source_count,
+                "membership_fingerprint": "fingerprint",
+                "orders_authorized": False,
             }
             with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
                 pipeline, "_validate_runtime_environment", return_value=120
@@ -1104,9 +1117,9 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline, "_fixed_ip_preflight", return_value="127.0.0.1"
             ), mock.patch.object(
-                pipeline, "_public_effective_counts", return_value=(1, 1, 1)
+                pipeline, "_public_effective_counts", return_value=(source_count,) * 3
             ), mock.patch.object(
-                pipeline, "load_tradable_core_reference_codes", return_value=["000001"]
+                pipeline, "load_tradable_core_reference_codes", return_value=codes
             ), mock.patch.object(
                 pipeline, "filter_public_codes", side_effect=lambda codes: list(codes)
             ), mock.patch.object(
@@ -1115,10 +1128,10 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 return_value=(
                     root / "cache" / "active_common_universe.json",
                     {
-                        "codes": ["000001"],
-                        "count": 1,
+                        "codes": codes,
+                        "count": source_count,
                         "fingerprint": "fingerprint",
-                        "reference_count": 1,
+                        "reference_count": source_count,
                         "excluded_count": 0,
                     },
                 ),
@@ -1129,14 +1142,12 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ) as run_stage, mock.patch.object(
                 pipeline,
                 "seal_public_scan_snapshot_release",
-                return_value={
-                    "snapshot_sha256": "scan-sha",
-                    "snapshot_scanned_at": "2026-07-17T15:30:00+09:00",
-                    "universe_count": 1,
-                    "membership_fingerprint": "fingerprint",
-                    "orders_authorized": False,
-                },
-            ) as _seal_release:
+                return_value=scan_release,
+            ) as _seal_release, mock.patch.object(
+                pipeline, "verify_public_scan_snapshot_release", return_value=scan_release
+            ), mock.patch.object(
+                pipeline, "_load_latest_scan_codes", return_value=codes
+            ):
                 self.assertEqual(pipeline.run_pipeline(args), 0)
 
             called_stages = [call.args[0] for call in run_stage.call_args_list]
@@ -1146,7 +1157,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             payload = json.loads(args.status_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["stages"]["fixed_ip_preflight"]["status"], "completed")
             self.assertTrue(payload["stages"]["rest_anomaly_core"]["reused"])
-            self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], 1)
+            self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], source_count)
 
     def test_scan_membership_shrink_is_shared_by_all_downstream_stages(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

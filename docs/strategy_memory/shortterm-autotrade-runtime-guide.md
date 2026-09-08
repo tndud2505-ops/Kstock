@@ -1059,7 +1059,8 @@ Main code paths:
 - `platform/persistence/snapshot_store.py`
 - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
 - `KIWOMWEB/src/api/autotradeApi.ts`
-- `public-web/src/pages/public/SimulationPage.tsx` for public replay only
+- `domains/strategy_parameters/deployment_profile.py` for the source-bound seal
+- `scripts/materialize_internal_feature_tape.py` for internal-only replay inputs
 
 Relevant tests:
 

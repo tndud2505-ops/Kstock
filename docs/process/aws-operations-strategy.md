@@ -2,11 +2,14 @@
 
 Last updated: 2026-09-09 KST
 
-## Four-factor release transition — pending deployment
+## Four-factor release transition
 
 The approved target has four services: public-api, trading-api, morning-pipeline,
 trading-scheduler. `public-research-scheduler` is retired. Earlier five-service,
 public replay and automatic weekly-weight passages below describe the old release.
+Source `b063f416f5796405bbf743c7874363a1b9861151` has passed the four-service staged
+handoff with matched pending receipts and zero submitted orders. Public refresh and
+guarded activation remain pending; see the September9 daily record for receipts.
 
 `scripts/run_aws_release_handoff.py` attempts local GPT selection from the latest
 completed numeric scan evidence, uploads a hash-verified sealed candidate profile,
@@ -112,12 +115,12 @@ after collecting its terminal receipt. No follow-up automation was created.
 
 ### Automatic weights versus automatic publication
 
-The existing private weekly evaluator/canary and 08:20 profile consumer use the
-canonical harness/promotion/profile artifacts. Public export reads a valid active
-profile, otherwise a reusable canonical weekly profile, otherwise the checked-in
-fallback (`scripts/export_trading_parameter_defaults.py`). The morning pipeline
-then publishes that sanitized default and matching simulation inputs through its
-existing release checks. The browser's candidate grid is research-only.
+Weekly37-grid selection is suspended. The08:20 consumer validates and applies the
+source-bound GPT deployment seal. `scripts/export_trading_parameter_defaults.py`
+publishes its sanitized four-factor projection without changing the private runtime
+or reselecting weights. Old weekly artifacts cannot replace the deployed seal.
+Collection/export retains its release checks but publishes no simulation inputs or
+browser candidate grid.
 
 The isolated partitioned report does **not** write those canonical promotion
 artifacts: `run_partitioned_internal_parameter_shadow.py` fixes promotion, live
@@ -142,7 +145,7 @@ from duplicating private trading events. `morning-pipeline` also overrides both
 `KIWOM_LINUX_AUTOTRADE_RUN_ON_START=0`. Prior failures do not override those
 settings because `KIWOM_LINUX_PIPELINE_RECOVER_ON_START=0`; a container
 recreation waits for the next 06:20/16:20 schedule instead of launching an
-expensive public replay at startup. Set the recovery flag to `1` only for an
+unrequested collection at startup. Set the recovery flag to `1` only for an
 intentional immediate retry after the underlying failure has been fixed.
 
 ## AWS Boot Automation Contract
@@ -478,14 +481,14 @@ still execute another commit. A new Git bundle is activated only through:
 ```
 
 The handoff verifies the bundle, fast-forward relationship, clean
-execution-critical paths, current HEAD, and all five running image revisions.
-Before handoff, the five services do not have to share one revision: a
+execution-critical paths, current HEAD, and the four primary runtime revisions.
+Before handoff, the services do not have to share one revision: a
 read-only morning-pipeline or another independently promoted service may be
 newer than the active source checkout. Each running service must still be
 healthy, its OCI revision must exactly match its embedded source commit, its
 rollback image must exist, and that revision must be an ancestor of the sealed
 target. An unrelated, invalid, or forward-incompatible revision blocks the
-handoff. After `stage-only` or `full`, all five services must again identify the
+handoff. After `stage-only` or `full`, all four services must again identify the
 exact target commit.
 The child deploy harness applies the same rule while an authenticated,
 deploy-owned source-handoff marker is active. Direct harness runs without that
@@ -504,17 +507,18 @@ disk cannot turn normal backup growth into a deployment outage. Named manual,
 credential, DNS, and source-handoff evidence directories are outside this
 automatic retention rule.
 It then writes the deploy-owned scheduler pause and durable BUY brake before
-changing the execution commit pin or checkout. The official five-service
+changing the execution commit pin or checkout. The official four-service
 `full` or `stage-only` harness owns build, reconciliation, audit, and brake
 release. Failure restores the prior checkout and execution environment while
 retaining the brakes for operator inspection.
 
-### Local-first public feature-tape handoff
+### Local GPT profile and source handoff
 
 `scripts/run_aws_release_handoff.py` wraps, but does not replace,
-`scripts/run_aws_source_handoff.sh`. Before the normal source handoff it makes
-one optional attempt to move the expensive public feature-tape calculation off
-the AWS host:
+`scripts/run_aws_source_handoff.sh`. Before source upload it attempts local GPT
+selection from completed-session numeric evidence, seals the proposed profile,
+and binds the immutable upload to the exact source and data identities. Public
+feature-tape precomputation/transfer is no longer part of a source release.
 
 When AWS reachability is uncertain, run the wrapper in read-only preflight mode
 first:
@@ -557,46 +561,27 @@ CLI credentials. It only calls `aws lightsail get-instances`; with
 `-RunPreflight` it then calls the existing release wrapper in `--preflight-only`
 mode for discovered candidates.
 
-1. AWS seals the current active-universe file, exact source shadow,
-   `latest_scan.json`, and every active symbol's daily cache into a deterministic
-   input package with a content-addressed receipt.
-2. The local harness verifies that package, materializes only the exact target
-   commit from `git archive`, builds its Linux Docker image, and runs the public
-   calculation with `--network none`, no credentials, all live-order flags off,
-   `public_simulation_only=true`, and `orders_authorized=false`.
-3. The deterministic transfer archive is uploaded as unique `.partial` files.
-   AWS verifies each SHA-256 and publishes the archive first and receipt last
-   with create-only filesystem operations.
-4. The unchanged `public_partitioned_feature_tape` morning stage looks in
-   `tmp/public-feature-tape-inbox/<commit>/<package-id>/`. Under the existing
-   `partitioned_heavy_work.lock`, adoption requires the exact target commit,
-   active artifact, source shadow, ordered membership, universe count, latest
-   session, source timestamp, partition-prefix fingerprints, selected profile,
-   simulation logic, RS logic, manifest, receipt, and decoded row count.
+Profile and target-parent script uploads use create-only, owned regular files and
+SHA256 checks. Git bundles include the source commit and transport SHA256 in their
+names because repeated Git packing may produce different bytes for one commit.
+Verified uploads use0600; a foreign owner, link or altered object remains a hard
+failure. GPT failure may retain a valid prior selection with its original evidence,
+but no valid four-factor profile blocks a schema-changing release.
 
-Input and transfer readers reject traversal, links, reparse points, devices,
-duplicate paths or JSON keys, extra files, oversized files, and altered hashes.
-Adoption is an atomic create-only rename into the existing immutable release
-tree. Any unavailable helper, Docker failure, download/upload failure, stale
-input, identity mismatch, unsafe package, or conflicting destination is only a
-precompute miss: the source handoff still runs and the existing server-side
-increment/rebase calculation remains the fallback. Source handoff failures
-remain deployment failures and are not hidden by this fallback.
-
-This lane deliberately creates no service, timer, environment setting, manual
-date, or management button. It does not read credentials and does not change
-trading, order, broker, risk, scheduler, or authority behavior.
+Internal feature-tape generation and parameter evaluation remain available for
+future research. `scripts/materialize_internal_feature_tape.py` materializes only
+private inputs and rejects public-data destinations. Their results have no automatic
+promotion or order authority in this release.
 
 ## Deployment Sequence
 
 Public collection and partitioned tape maintenance use two distinct locks.
 `linux_morning_pipeline.lock` prevents duplicate morning/post-close pipelines;
 `partitioned_heavy_work.lock` is acquired only around each heavy collection
-stage and by the tape builder itself. The parent pipeline must never retain the
-partitioned lock while spawning the incremental tape child. If a same-day run
-finishes daily bars, anomaly, global scan, and long-term research but fails at
-the tape or a later publication stage, the scheduler seals those four stage
-receipts and resumes at the tape stage. A missing, stale, cross-event, or
+stage and by the internal tape builder itself. Tape maintenance is not a public
+release stage. If a same-day run finishes daily bars, anomaly, global scan, and
+long-term research but fails at a publication stage, the scheduler seals those
+collection receipts and resumes publication. A missing, stale, cross-event, or
 membership-mismatched receipt fails closed and permits no partial resume.
 
 1. Acquire the deploy and runtime-recreation locks, verify rollback images, and
@@ -788,7 +773,7 @@ retaining broker-facing rows and the newest review evidence.
 Deployment uses one of two explicit harness modes:
 
 ```bash
-# Full: tests, all five images/services, systemd registration, reconciliation,
+# Full: tests, all four images/services, systemd registration, reconciliation,
 # and final audit.
 ./scripts/run_aws_deploy_harness.sh full --require-live-orders
 
@@ -827,12 +812,12 @@ boot/reconcile unit does not tear down running containers.
 
 When `quick private` inherits an old stage-owned scheduler pause, it releases only that provenance-matched pause long enough to complete a current engine monitoring cycle behind the API and durable BUY brakes, then reclaims it. After all audits it removes the durable brake, releases the scheduler pause, and releases the API BUY pause last. A manual pause never follows this path.
 
-`stage-only` rebuilds and force-recreates all five Python runtimes because the
-public API, trading API, collection scheduler, public research scheduler, and
+`stage-only` rebuilds and force-recreates all four Python runtimes because the
+public API, trading API, collection scheduler, and
 trading scheduler share the same baked source tree. The engine and every new-BUY brake remain stopped or
 engaged. The morning scheduler remains active: it may collect evidence and run
 the separately quality-gated public deployment path, but it has no order
-authority. The staged postcheck requires all five healthy containers to use
+authority. The staged postcheck requires all four healthy containers to use
 the exact deployed Git commit recorded in the OCI image revision label and the
 image-owned `/opt/kstock/source-commit` file outside `/app`'s Git worktree.
 This keeps clean-worktree verification exact without a provenance-file exclude.
@@ -871,7 +856,7 @@ treating index metadata as source changes.
 
 Before any new `stage-only` runtime mutation or build, the staged-activation
 timer and service are disabled. They are installed and enabled again only after
-the new five-service stage passes all source, health, engine, order, and brake
+the new four-service stage passes all source, health, engine, order, and brake
 checks. Any failed restage leaves automatic activation disabled.
 
 The first production `quick private --require-live-orders` run completed on

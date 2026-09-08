@@ -2,7 +2,7 @@
 
 Last updated: 2026-09-09 KST
 
-## In-progress four-factor release (not deployed)
+## Four-factor release — AWS staged, public refresh/activation in progress
 
 The user approved replacing candidate weights with lead_lag/chart_type/
 trend_structure/quality (45/10/30/15 safety defaults), local GPT selection for
@@ -12,13 +12,20 @@ BUY sizing and SELL rules are not GPT inputs or outputs. Live short/loan penalty
 remains zero. This is a temporary ranking policy, not a proven profitable strategy.
 
 Continue in `.worktrees/leadlag-relationship-ui-20260908`; the main checkout has
-unrelated user changes. September9 00:53 KST read-only AWS evidence showed source
-`6d4bee4de2e8b3708f740388783c2b3535be5337` with the prior five healthy services.
-No new deployment has occurred. Public simulation removal, source/profile rollback,
-four-factor contracts and UI verification are in progress. Actual numeric-only GPT
-selection succeeded with `gpt-5.6-terra` after replacing the model unsupported by
-the signed-in CLI account. No model-retirement date was independently confirmed.
-The final source commit still needs its own newly generated valid deployment seal.
+unrelated user changes. AWS source handoff completed at commit
+`b063f416f5796405bbf743c7874363a1b9861151`: four healthy services, matched pre/post
+pending receipts and zero deployment-window submissions. The retired public research
+container was removed only after the parent postchecks; its rollback capture remains.
+The source-bound GPT seal selected50/10/25/15 from September8 completed-session
+evidence; profile fingerprint is
+`e102d20b95bf68c22a27596c08ac1182d02c9d3b9c25588b0f2edf1fa7bae1d4`.
+The initial startup refresh was stopped after verifying that the latest September8
+anomaly receipt was already valid but the partitioned path recollected it. The source
+fix reuses the existing receipt validation before that early stage; it does not skip
+new scoring or weaken freshness/integrity checks. Restaging this correction, public
+refresh and guarded activation are not complete; deployment-owned BUY brakes
+and the normal activation timer remain. Actual numeric-only GPT selection succeeded
+with `gpt-5.6-terra`; no model-retirement date was independently confirmed.
 See `docs/daily_history/2026-09-09.md` and the current override sections in the
 short-term runtime guide and AWS operations strategy. Older public-replay and
 weekly-selection descriptions below are historical, not this release's authority.
@@ -52,12 +59,12 @@ to these owners instead of maintaining another independent operating policy.
 
 ## Current Product And Runtime Shape
 
-- Pending local migration: the recommendation RS slot now uses daily temporal
+- The staged recommendation RS slot now uses daily temporal
   leader/follower scoring (`industry-lead-lag-daily-role-max-v1`), not a new
   realtime entry engine. Fixed internals, adjustable outer weight; snapshots,
   preclose reuse, official-peer partitions, training and browser replay must
   preserve the same model identity. Older RS descriptions below are historical.
-  Fresh market artifacts, capacity validation and deployment are not complete.
+  See the release status above for current public-data and activation progress.
 - Local compute reuse now persists date/official-industry factors in
   `cache/daily_lead_lag`; identical inputs reuse scores, while outer-weight
   candidates still rerun trades and capital accounting. Tape preparation checks
@@ -74,13 +81,14 @@ to these owners instead of maintaining another independent operating policy.
   Live histories were separately restored from verified older backups without
   inventing missing provider dates. See September8 history and external receipts.
 - Observed AWS September8 KST normalization reached `13.125.31.116` on exact
-  hotfix `dd49a536cd67be26a41deb8d2ed7c466599ae30d`. Five services are healthy;
+  hotfix `dd49a536cd67be26a41deb8d2ed7c466599ae30d`. Five services were healthy;
   the existing guarded activation verified positions/pending/profile consumers
   and released its owned brakes. At08:47 the private audit had ready/live-orders
   yes with ordinary pre09:15 PAUSED; current intraday claims need fresh evidence.
   The public resume reused completed collection and uploaded at08:44:02, with
-  actual manifest/scan/profile projection verified. It still uses legacy RS.
-  The local new model is not deployed. See `docs/daily_history/2026-09-08.md`;
+  actual manifest/scan/profile projection verified. That archived release used
+  legacy RS; it is superseded by the four-factor source status above.
+  See `docs/daily_history/2026-09-08.md`;
   retain the older September7 review as history, not current runtime status.
 
 - `KIWOMWEB` is the private/local trading-engine console. Its only active route
