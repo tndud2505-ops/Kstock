@@ -458,6 +458,7 @@ def _verify_ui_fast_surfaces(
     overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
     if overflow:
         raise RuntimeError("stock chart creates page-level horizontal overflow at 390px")
+    _verify_mobile_score_visibility(page, checks)
     checks["stock_chart_interaction"] = {
         "code": code,
         "date": rising[1].get("date"),
@@ -613,6 +614,32 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
         "detail_separate_type_trend": True, "effective_total_filter": True,
         "trend_sorts": trend_sorts, "trend_url_reload": True,
     }
+
+
+def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
+    score = page.locator(".stock-full-chart-section-score")
+    score.wait_for(state="visible")
+    layout = page.evaluate("""() => {
+        const body = document.querySelector('.stock-full-chart-rail-body').getBoundingClientRect();
+        const score = document.querySelector('.stock-full-chart-section-score').getBoundingClientRect();
+        const ad = document.querySelector('.stock-full-chart-rail-ad')?.getBoundingClientRect();
+        return {bodyHeight: body.height, scoreHeight: score.height,
+            adOverlapsBody: Boolean(ad && ad.top < body.bottom - 1)};
+    }""")
+    if layout["bodyHeight"] < layout["scoreHeight"] - 1 or layout["adOverlapsBody"]:
+        raise RuntimeError(f"mobile detail score is compressed or covered by the ad: {layout}")
+    labels = ("선행·후행", "차트 유형", "추세·가격 위치", "거래 품질")
+    for label in labels:
+        item = score.locator("dt", has_text=label).first
+        item.evaluate("element => element.scrollIntoView({block: 'center'})")
+        exposed = item.evaluate("""element => {
+            const r = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return Boolean(hit && (element.contains(hit) || hit.contains(element)));
+        }""")
+        if not exposed:
+            raise RuntimeError(f"mobile detail factor is obscured: {label}")
+    checks["mobile_four_factor_visibility"] = {"labels": list(labels), "ad_overlap": False}
 
 
 def verify_site(

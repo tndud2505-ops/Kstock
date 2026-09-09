@@ -15819,6 +15819,7 @@ a.anomaly-hub-stock-link:hover strong {
 
 @media (max-width: 900px) {
   .stock-full-chart-view {
+    grid-template-rows: auto max-content;
     overflow-y: auto;
   }
 
