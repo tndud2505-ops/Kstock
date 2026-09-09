@@ -53,7 +53,7 @@ useful code and document set.
 - Use the `KSTOCK pre-deploy site harness` at
   `scripts/run_kstock_site_harness.ps1` as the canonical review entrypoint.
 - The default review URL is
-  `http://127.0.0.1:4275/methodology?view=loan`. Port-only dev servers and the
+  `http://127.0.0.1:4275/anomaly`. Port-only dev servers and the
   deployed Cloudflare site are not the default meaning of `사이트`.
 
 ## Knowledge Architecture

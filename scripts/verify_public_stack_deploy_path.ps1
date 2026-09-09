@@ -214,11 +214,9 @@ try {
     $previewAnomaly = Assert-HttpStatus -BaseUrl $previewUrl -Path "/anomaly" -ExpectedStatus 200
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/simulation" -ExpectedStatus 404 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/rs" -ExpectedStatus 200 | Out-Null
-    Assert-HttpStatus -BaseUrl $previewUrl -Path "/methodology" -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path ("/stocks/{0}" -f $sampleStockCode) -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/scanner" -ExpectedStatus 301 -ExpectedLocation "/" | Out-Null
-    Assert-HttpStatus -BaseUrl $previewUrl -Path "/manual" -ExpectedStatus 301 -ExpectedLocation "/methodology" | Out-Null
-    foreach ($missingPath in @("/news", "/not-a-public-route", "/stocks/999999")) {
+    foreach ($missingPath in @("/methodology", "/manual", "/news", "/not-a-public-route", "/stocks/999999")) {
         Assert-HttpStatus -BaseUrl $previewUrl -Path $missingPath -ExpectedStatus 404 | Out-Null
     }
     $previewRootReady = $previewRoot.body -like '*id="root"*'

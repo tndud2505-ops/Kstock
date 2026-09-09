@@ -26,7 +26,7 @@ account, order, Gateway, risk, autotrade, or AI Lab controls.
 - Short-term simulation replay and recommendation validation
 - Stock detail/chart snapshot pages
 - Long-term industry research with industry list and industry detail pages as the primary user flow
-- User-facing explanation pages for how to read the service
+- Contextual field help inside the active product pages
 - Cloudflare Pages static bundle and public API handoff
 
 The anomaly route is enabled only for a fresh, validated Kiwoom REST snapshot;
@@ -50,8 +50,8 @@ review.
 
 The public site is a search, scoring, and research product. It must not present
 itself as an execution surface. A public user can inspect rows, compare scores,
-open details, and read methodology, but cannot operate the trading system from
-this service.
+open details, and read contextual field help, but cannot operate the trading
+system from this service.
 
 For the first AdSense re-review, only the core product pages are indexable.
 Stock-detail pages remain accessible with `noindex,follow`; error, detail, and

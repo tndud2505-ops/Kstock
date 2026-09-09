@@ -54,14 +54,15 @@ Core public pages should be treated as product surfaces, not operator tools:
   observations remain unavailable rather than zero. Executed flow and lending
   balance are not remaining net short positions, and this display does not
   change KSTOCK scoring or execution authority.
-- Methodology/help: plain-language explanation of scores and fields.
+- Contextual help: plain-language explanations stay beside the active table or
+  stock-detail field; there is no separate methodology route.
 
 Canonical route rules:
 
 - `/` is the scanner canonical; `/scanner` permanently redirects to `/`.
-- `/methodology` is the guide canonical; `/manual` permanently redirects to it.
 - `/anomaly` is a valid public route; `/news` returns a real 404 while it is
   incomplete.
+- `/methodology` and `/manual` return 404 after the standalone guide was removed.
 - Arbitrary paths and unknown stock codes do not receive generated route shells.
 
 ## Shared UI Boundary
@@ -74,8 +75,8 @@ controls, broker state, Gateway controls, or AI Lab clients.
 
 Keep app responsibility separate:
 
-- `public-web`: scanner, RS, simulation, long-term research, anomaly,
-  methodology, and stock detail.
+- `public-web`: scanner, RS, simulation, long-term research, anomaly, policy,
+  and stock detail.
 - `KIWOMWEB`: `/autotrade` only, including the short-term engine console and
   its embedded long-term execution lane.
 - `ui-shared`: reusable read-only UI/read-model/API factory code plus generic

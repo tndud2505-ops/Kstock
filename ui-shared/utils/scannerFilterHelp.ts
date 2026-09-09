@@ -6,7 +6,6 @@ export type ScannerFilterHelpTopic = {
   summary: string;
   quickTips: string[];
   watchouts: string[];
-  methodologyFilter: string;
 };
 
 export const SCANNER_FILTER_HELP_MENU_LABEL = "사용방법 보기";
@@ -16,7 +15,6 @@ export const SCANNER_FILTER_HELP_CONTRACT_TOKENS = [
   "scanner-workbench-tabs",
   "scanner-help-context-menu",
   "scanner-help-dialog",
-  "이용안내에서 이어보기",
 ];
 
 export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, ScannerFilterHelpTopic> = {
@@ -33,7 +31,6 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
       "차트 유형은 매수 신호가 아니라 분류 기준입니다.",
       "차트 유형 점수가 낮으면 분류 근거가 약할 수 있으니 상세 차트를 같이 봅니다.",
     ],
-    methodologyFilter: "resistance",
   },
   condition: {
     id: "condition",
@@ -48,7 +45,6 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
       "보조 조건은 방향 확정이 아니라 압축 도구입니다.",
       "보조 조건이 많아질수록 결과가 급격히 줄 수 있으니 1~2개부터 시작합니다.",
     ],
-    methodologyFilter: "volume",
   },
   metric: {
     id: "metric",
@@ -63,7 +59,6 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
       "숫자 조건은 좋고 나쁨의 정답값이 아니라 현재 보고 싶은 구간을 자르는 기준입니다.",
       "ATR이나 이격은 종목 가격대와 업종에 따라 해석이 달라집니다.",
     ],
-    methodologyFilter: "numeric-total",
   },
   score: {
     id: "score",
@@ -78,6 +73,5 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
       "점수 기준은 정렬 방식이지 종목 품질을 절대값으로 판정하는 도구는 아닙니다.",
       "비중을 크게 바꿨다면 기존 기본 점수와 같이 비교해서 해석합니다.",
     ],
-    methodologyFilter: "score",
   },
 };

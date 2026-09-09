@@ -2,7 +2,7 @@ param(
     [string]$ProjectRoot = "",
     [string]$HostAddress = "127.0.0.1",
     [int]$Port = 4275,
-    [string]$Route = "/methodology?view=loan",
+    [string]$Route = "/anomaly",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [string]$DeployedBundleBase = "https://www.kstockclock.com",
     [switch]$RefreshStaticSnapshots,

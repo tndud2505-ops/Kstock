@@ -7,7 +7,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RS_WORKSPACE = ROOT / "ui-shared" / "components" / "DailyLeadLagWorkspace.tsx"
 RS_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
-METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
 
 
 class SimulationRsMobileUiContractTests(unittest.TestCase):
@@ -16,7 +15,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "ui-shared/components/PublicParameterSettings.tsx": ('["lead_lag", "선행·후행"', "분류된 차트 유형 자체"),
             "public-web/src/pages/public/ScannerPage.tsx": ("선행·후행", "rs_score"),
             "ui-shared/components/PublicStockDetailWorkspace.tsx": ("선행·후행", "detail.rs_score"),
-            "public-web/src/pages/public/PublicStockFullChartView.tsx": ("선행·후행", "detail?.rs_score"),
+            "public-web/src/pages/public/PublicStockFullChartView.tsx": ("선행·후행", "detail?.lead_lag_score"),
             "ui-shared/utils/userScore.ts": ("선행·후행 우선", 'value: "rs_focus"'),
         }
         for relative_path, tokens in surfaces.items():
@@ -71,16 +70,15 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
         self.assertNotIn("rsGapDetail", source)
         self.assertNotIn("rsSimilarityDetail", source)
 
-    def test_rs_methodology_explains_daily_role_score_and_point_in_time_replay(self) -> None:
-        source = METHODOLOGY_PAGE.read_text(encoding="utf-8").split("function RsGuidePanel()", 1)[1].split("const shortSaleGuideSteps", 1)[0]
+    def test_rs_table_help_explains_daily_role_score(self) -> None:
+        source = RS_WORKSPACE.read_text(encoding="utf-8")
         for token in (
-            "1~5거래일 시차",
-            "이벤트 뒤 3거래일 반응",
-            "관계가 확인된 대기·반응 시작 상태만",
-            "유효한 선행·후행 점수 중 높은 하나",
-            "기존 RS나 역할 보너스를 더하지 않습니다.",
-            "내부 시차 산식은 고정",
-            "실시간 신호·상승확률·수익 보장이 아닙니다",
+            "1~5거래일 중 선행주와 후행주의 업종조정 수익률 양의 상관이 가장 큰 시차",
+            "동률이면 더 짧은 시차",
+            "선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%",
+            "후행점수 = 과거 관계 × 70% + 현재 반응 × 30%",
+            "관계점수 = 유효한 선행점수와 후행점수 중 큰 값",
+            "상승 확률이나 자동 매수 신호가 아닙니다",
         ):
             self.assertIn(token, source)
 

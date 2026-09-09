@@ -447,7 +447,7 @@
 
   .public-mobile-nav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: 4.3rem;
   }
 
@@ -16465,7 +16465,7 @@ a.anomaly-hub-stock-link:hover strong {
   white-space: nowrap;
 }
 
-.table-sort-button > span:last-child,
+.table-sort-button > span + span,
 .anomaly-sort-button > span + span {
   width: 1rem;
   text-align: center;

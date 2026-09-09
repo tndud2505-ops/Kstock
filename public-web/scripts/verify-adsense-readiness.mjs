@@ -8,7 +8,6 @@ const requireGoogleArtifacts = process.argv.includes("--require-google-artifacts
 const adsenseScriptHost = "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
 const publicCopySourceFiles = [
   join(root, "src/pages/public/ScannerPage.tsx"),
-  join(root, "src/pages/public/MethodologyPage.tsx"),
   join(root, "src/pages/public/AboutPage.tsx"),
   join(root, "src/pages/public/PrivacyPage.tsx"),
   join(workspaceRoot, "ui-shared/components/PublicStockDetailWorkspace.tsx"),

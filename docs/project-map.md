@@ -142,7 +142,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   engine lane under `src/pages/operator/`. It does not own duplicate scanner,
   anomaly, RS, simulation, long-term research, or stock-detail routes.
 - `public-web/`: public read-only React web frontend for scanner, RS
-  leaderboard, simulation, long-term, anomaly/short-selling, methodology,
+  leaderboard, simulation, long-term, anomaly/short-selling,
   policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts
   only a validated fresh Kiwoom REST snapshot; `/news` remains hidden and
   returns a real 404. Default dev runtime is
@@ -171,7 +171,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   contracts used by `public-web`, plus generic presentation primitives reused
   by the local `/autotrade` console. It must not import account, order, Gateway,
   broker, risk, or autotrade modules. Public scanner/recommendation display,
-  anomaly summary, RS leaderboard, simulation replay, methodology, long-term
+  anomaly summary, RS leaderboard, simulation replay, long-term
   research, and stock chart route ownership stays in `public-web`.
 - `tests/`: Python unit, regression, contract, UI-source, operations, and
   tooling tests. Use `scripts/run_test_suite.py`; do not use broad
@@ -453,10 +453,10 @@ Likely code:
 Current frontend boundary:
 
 - public `200` routes: `/`, `/rs`, `/simulation`, `/longterm`, `/anomaly`,
-  `/longterm/:industry`, `/methodology`, `/about`, `/contact`, `/privacy`,
+  `/longterm/:industry`, `/about`, `/contact`, `/privacy`,
   `/terms`, `/disclaimer`, and the generated `/stocks/:code` set
-- public aliases: `/scanner -> /`, `/manual -> /methodology` with `301`
-- public `404` routes while incomplete: `/news`, unknown paths, and unknown
+- public alias: `/scanner -> /` with `301`
+- public `404` routes: `/methodology`, `/manual`, `/news`, unknown paths, and unknown
   stock codes
 - local route: `/autotrade`; every unknown local path redirects to it
 - current long-term route truth:

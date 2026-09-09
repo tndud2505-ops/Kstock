@@ -4,7 +4,6 @@ import { ScannerPage } from "../pages/public/ScannerPage";
 import { LongTermPage } from "../pages/public/LongTermPage";
 import { RsLeaderboardPage } from "../pages/public/RsLeaderboardPage";
 import { StockDetailPage } from "../pages/public/StockDetailPage";
-import { MethodologyPage } from "../pages/public/MethodologyPage";
 import { AnomalyPage } from "../pages/public/AnomalyPage";
 import { NotFoundPage } from "../pages/public/NotFoundPage";
 import { AboutPage } from "../pages/public/AboutPage";
@@ -23,7 +22,6 @@ export default function App() {
           <Route path="/anomaly" element={<AnomalyPage />} />
           <Route path="/longterm" element={<LongTermPage />} />
           <Route path="/longterm/:industry" element={<LongTermPage />} />
-          <Route path="/methodology" element={<MethodologyPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />

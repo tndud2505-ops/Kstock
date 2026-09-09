@@ -1,38 +1,24 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-09 KST
+Last updated: 2026-09-10 KST
 
-## Current warning: public surface integration is incomplete
+## Current public surface state
 
-Follow-up implementation is now in this worktree, not yet redeployed: scanner
-trend column, shared effective score/filter/sort/detail, versioned ATR transport,
-legacy preference cleanup and corrected help. Public defaults now project the
-execution anomaly cap (currently0) while explicit browser overrides remain local.
-This UI-alignment release must retain the user's50/10/25/15 numeric selection.
-Use the existing handoff with `--retain-candidate-weights`: it still attempts
-GPT review, preserves a validated previous selection and its original evidence,
-and rebinds the seal to the new source. Normal source releases still select GPT
-weights unless retention is explicitly requested. Final publication/activation
-and unmocked browser verification remain pending; do not report them complete.
+The current public source keeps score and trading behavior unchanged while
+repairing the user-facing explanation surfaces. General table headers expose
+help through the full label without visible question marks; stock-detail help
+uses real, scrollable buttons. The scanner inactive-sort label regression is
+fixed by applying the 16px arrow width only when a second arrow span exists.
 
-The07:22–07:32 KST user-requested review found real public UI/data-contract gaps:
-unversioned ATR is dropped before custom quality calculation (44.7→99.3 without
-changing quality weights), active stock detail labels legacy pattern64.2 as
-chart type instead of85.0 and omits trend, desktop scanner omits trend, and
-custom settings/filter/sort/detail meanings diverge. Prior complete-UI claims
-were too broad. No UI repair/redeployment was performed in that review turn.
-See `docs/strategy_reviews/2026-09-09-four-factor-surface-engine-review.md`.
+The standalone `이용안내` navigation and `/methodology` page are retired at the
+user's request. `/methodology` and `/manual` are 404 routes, and the field
+formulas remain beside the active scanner, RS, anomaly and stock-detail metrics.
+The canonical pre-deploy review route is `/anomaly`.
 
-The user delegated bounded weight decisions without further preference questions.
-Maintain the valid50/10/25/15 seal and live anomaly cap0. The September9 KST
-read-only follow-up verified08:20 profile application and08:40:16 automatic start.
-At08:55 the real engine was active, with fresh successful cycles/live sync,
-matching source/seal/candidate/consumer identities and zero pending orders.
-PAUSED meant the ordinary pre09:15 BUY wait, not a stopped engine. All four
-services were healthy; morning data was ready. The completed one-shot `kstock`
-automation was deleted; server schedules remain unchanged. Public UI repairs
-remain unimplemented. Do not confuse those gaps with private candidate values
-or relax order gates.
+Maintain the approved score profile and live anomaly cap0. These public changes
+do not alter broker, account, order, allocation, stop, SELL, scheduler or private
+runtime authority. Verify Git main, the sealed release receipt and the deployed
+marker before reporting a production publication complete.
 
 ## Four-factor release — deployed and consumers verified
 

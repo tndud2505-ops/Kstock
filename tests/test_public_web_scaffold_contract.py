@@ -74,20 +74,20 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertNotIn("HomePage", app_content)
         self.assertIn("<Route index element={<ScannerPage />} />", app_content)
-        for route in ('"/rs"', '"/longterm"', '"/anomaly"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"'):
+        for route in ('"/rs"', '"/longterm"', '"/anomaly"', '"/stocks/:code"', '"/disclaimer"'):
             self.assertIn(route, app_content)
         for forbidden_route in (
             'path="/news"',
             'path="/simulation"',
             'path="/scanner"',
             'path="/manual"',
+            'path="/methodology"',
             '"/autotrade"',
             '"/research-lab"',
         ):
             self.assertNotIn(forbidden_route, app_content)
-        for retired_page in ("NewsPage", "ManualPage"):
+        for retired_page in ("NewsPage", "ManualPage", "MethodologyPage"):
             self.assertNotIn(retired_page, app_content)
-        self.assertIn('<Route path="/methodology" element={<MethodologyPage />} />', app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         self.assertIn("primaryNavItems", layout_content)
@@ -99,16 +99,13 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             '{ to: "/rs", label: "선행·후행"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
-            '{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"',
         ]
         nav_positions = [layout_content.index(token) for token in nav_order]
         self.assertEqual(nav_positions, sorted(nav_positions))
-        self.assertLess(layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
         primary_nav = layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")]
-        for retired_path in ('"/news"', '"/scanner"', '"/manual"'):
+        for retired_path in ('"/news"', '"/scanner"', '"/manual"', '"/methodology"'):
             self.assertNotIn(retired_path, primary_nav)
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
-        self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "M"'))
         self.assertIn('short: "A"', layout_content)
         for retired_shortcut in ('short: "N"',):
             self.assertNotIn(retired_shortcut, layout_content)
@@ -122,7 +119,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, not_found_page)
         self.assertNotIn("EmptyState", not_found_page)
         self.assertNotIn('to="/news"', not_found_page)
-        self.assertIn('to="/methodology"', not_found_page)
+        self.assertNotIn('to="/methodology"', not_found_page)
 
         contact_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ContactPage.tsx").read_text(encoding="utf-8")
         self.assertIn("support@allrightsoftware.com", contact_page)
@@ -130,7 +127,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         redirect_rules = [line.strip() for line in redirects.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-        self.assertEqual(redirect_rules, ["/scanner / 301", "/manual /methodology 301"])
+        self.assertEqual(redirect_rules, ["/scanner / 301"])
         self.assertNotIn("200", redirects)
         self.assertNotIn("/*", redirects)
 
@@ -158,7 +155,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
                 "https://kstockclock.com/rs",
                 "https://kstockclock.com/longterm",
                 "https://kstockclock.com/anomaly",
-                "https://kstockclock.com/methodology",
                 "https://kstockclock.com/about",
                 "https://kstockclock.com/contact",
                 "https://kstockclock.com/privacy",
@@ -342,7 +338,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("KakaoAdFitChartBanner", full_chart)
         self.assertIn("종목검색", full_chart)
         self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
-        self.assertIn("실시간 신호나 상승확률은 아닙니다", full_chart)
+        self.assertIn("실시간 신호나 상승 확률이 아닙니다", full_chart)
         for forbidden in ("분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)
@@ -386,22 +382,22 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
 
-    def test_public_web_simulation_route_and_nav_are_removed(self) -> None:
+    def test_retired_public_routes_and_nav_are_removed(self) -> None:
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertNotIn('path="/simulation"', app_content)
-        self.assertIn('path="/methodology"', app_content)
+        self.assertNotIn('path="/methodology"', app_content)
         self.assertNotIn("SimulationPage", app_content)
-        self.assertIn("MethodologyPage", app_content)
+        self.assertNotIn("MethodologyPage", app_content)
         self.assertNotIn('path="/manual"', app_content)
         self.assertNotIn("ManualPage", app_content)
         self.assertNotIn('to: "/simulation"', layout_content)
-        self.assertIn('to: "/methodology"', layout_content)
+        self.assertNotIn('to: "/methodology"', layout_content)
         self.assertNotIn('short: "Y"', layout_content)
         self.assertNotIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
-        self.assertIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
+        self.assertNotIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
         self.assertIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
         self.assertIn('to: "/anomaly"', layout_content)
         self.assertIn('short: "A"', layout_content)
@@ -485,7 +481,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             UI_SHARED / "components" / "ScoreBar.tsx",
             UI_SHARED / "components" / "FreshnessHint.tsx",
             UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
-            UI_SHARED / "components" / "ManualOverview.tsx",
             UI_SHARED / "components" / "StockPriceChart.tsx",
             UI_SHARED / "types" / "apiEnvelope.ts",
             UI_SHARED / "types" / "publicSignals.ts",

@@ -9,155 +9,49 @@ PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
 
 
-class PublicManualGuideContractTest(unittest.TestCase):
-    def test_methodology_keeps_active_guides_and_merges_short_sale_guides(self) -> None:
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
-        app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+class PublicGuideRemovalContractTest(unittest.TestCase):
+    def test_standalone_guide_route_navigation_and_alias_are_removed(self) -> None:
+        app = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        route_shells = (PUBLIC_WEB / "scripts" / "generate-route-shells.mjs").read_text(encoding="utf-8")
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
+        sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
+        not_found = (PUBLIC_WEB / "src" / "pages" / "public" / "NotFoundPage.tsx").read_text(encoding="utf-8")
+
+        for source in (app, layout, route_shells, sitemap, not_found):
+            self.assertNotIn("/methodology", source)
+        self.assertNotIn("/manual", redirects)
+        self.assertNotIn("이용안내", layout)
+        self.assertEqual(
+            [line.strip() for line in redirects.splitlines() if line.strip()],
+            ["/scanner / 301"],
+        )
+
+    def test_retired_guide_components_are_deleted(self) -> None:
+        for path in (
+            PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "ManualPage.tsx",
+            UI_SHARED / "components" / "ManualOverview.tsx",
+            UI_SHARED / "components" / "PageGuidePanel.tsx",
+        ):
+            self.assertFalse(path.exists(), f"retired guide source still exists: {path}")
+
+    def test_metric_explanations_remain_on_active_surfaces(self) -> None:
+        lead_lag = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
         for token in (
-            'label: "종목검색"',
-            'label: "선행·후행"',
-            'label: "산업군"',
-            'to: "/methodology"',
-            'to: "/methodology?view=rs"',
-            'to: "/methodology?view=industry"',
-            'methodologyScreenGuides',
-            'buildScreenGuideGroups("rs")',
-            'label: "공매도"',
-            'to: "/methodology?view=short-sale"',
-            'buildScreenGuideGroups("loan")',
-            'buildScreenGuideGroups("short-sale")',
-            "필터 설정",
-            "산업군 분석",
-            "RsGuidePanel",
-            "ShortSaleGuidePanel",
+            "업종조정 수익률 = 종목 일별 수익률 - 같은 업종의 일별 중간 수익률",
+            "선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%",
+            "후행점수 = 과거 관계 × 70% + 현재 반응 × 30%",
         ):
-            self.assertIn(token, methodology_page)
-
-        tabs_start = methodology_page.index("const methodologyTabs")
-        tabs_end = methodology_page.index("function MethodologyTabs", tabs_start)
-        methodology_tabs = methodology_page[tabs_start:tabs_end]
-        tab_order = [
-            '{ view: "scanner", label: "종목검색"',
-            '{ view: "rs", label: "선행·후행"',
-            '{ view: "short-sale", label: "공매도"',
-            '{ view: "industry", label: "산업군"',
-        ]
-        tab_positions = [methodology_tabs.index(token) for token in tab_order]
-        self.assertEqual(tab_positions, sorted(tab_positions))
-
-        self.assertNotIn('{ view: "loan", label: "대차잔고", to: "/methodology?view=loan" }', methodology_page)
-        self.assertNotIn('{ view: "short-sale", label: "공매도 거래", to: "/methodology?view=short-sale" }', methodology_page)
-
-        self.assertIn('<Route path="/methodology" element={<MethodologyPage />} />', app_content)
-        self.assertIn('if (value === "anomaly" || value === "loan") return "short-sale";', methodology_page)
-        self.assertNotIn('to: "/methodology?view=anomaly"', methodology_page)
-        self.assertNotIn('path="/manual"', app_content)
-        self.assertIn("/manual /methodology 301", redirects)
-
-        for removed_token in (
-            "검색 필터",
-            "검색필터",
-            'active: "filters"',
-            'view: "filters"',
-            'path="/methodology/filters"',
-            'path="/methodology/industry"',
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-
-    def test_methodology_page_guides_use_item_tabs_and_code_built_visuals(self) -> None:
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
-        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-
+            self.assertIn(token, lead_lag)
         for token in (
-            "NativeGuideVisual",
-            "GuideProcessVisual",
-            "GuideMetricVisual",
-            "GuideRankingVisual",
-            "GuideWeightVisual",
-            'role="tablist"',
-            'role="tab"',
-            'role="tabpanel"',
-            "aria-selected",
-            "aria-controls",
-            "aria-current",
-            "handleManualTabKeyDown",
-            'case "ArrowRight"',
-            'case "Home"',
-            "NativeGuideVisual item={selectedItem}",
-            'buildScreenGuideGroups("rs")',
-            'buildScreenGuideGroups("loan")',
-            'buildScreenGuideGroups("short-sale")',
-            "매수 확정 근거가 아닙니다",
-            "대차잔고 상위 200종목 중",
-            "methodology-flow-step-nav",
-            "methodology-flow-layout",
-            "공매도 거래",
+            "최근 5거래일의 일별 공매도 비중 합계 ÷ 5",
+            "당일 공매도 거래대금 ÷ 당일 전체 거래대금 × 100",
+            "추천 감점 = 위험점수 × 최대 감점",
         ):
-            self.assertIn(token, methodology_page)
-
-        for removed_token in (
-            "MethodologyScreenWalkthrough",
-            "screenWalkthroughByView",
-            "previewSrc",
-            "/manual-previews/",
-            "<img",
-            "shouldShowFilterVisual",
-            "RsMethodologyGuide",
-            "GuideBarsVisual",
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-        for token in (
-            ".filter-native-visual",
-            ".guide-process-visual",
-            ".guide-ranking-visual",
-            ".guide-weight-visual",
-        ):
-            self.assertIn(token, global_css)
-        self.assertNotIn(".methodology-screen-", global_css)
-        self.assertNotIn(".rs-methodology-", global_css)
-        self.assertNotIn(".guide-bars-plot", global_css)
-        self.assertIn('"score-rs-focus": [55, 10, 25, 10]', methodology_page)
-        self.assertIn('"score-stability": [35, 5, 35, 25]', methodology_page)
-        self.assertNotIn('"score-custom": [', methodology_page)
-        self.assertIn('if (item.id === "score-custom") return <GuideProcessVisual item={item} />;', methodology_page)
-        self.assertIn('setSearchParams(nextParams, { replace: true });', methodology_page)
-        self.assertNotIn('item.id.endsWith("-first") return <GuideBarsVisual', methodology_page)
-        self.assertIn("max-height: min(22rem, 45vh);", global_css)
-        self.assertIn("scrollbar-gutter: stable;", global_css)
-
-    def test_manual_overview_includes_page_by_page_user_guides(self) -> None:
-        manual_overview = (UI_SHARED / "components" / "ManualOverview.tsx").read_text(encoding="utf-8")
-
-        for token in (
-            "페이지별 사용법",
-            "manual-page-index",
-            "manual-guide-grid",
-            "manual-guide-section",
-            "manual-page-section",
-            'id={`${guide.id}-guide`}',
-            "언제 보는지",
-            "먼저 볼 것",
-            "바로 할 일",
-            "다음 화면",
-            "사용자가 궁금한 것",
-        ):
-            self.assertIn(token, manual_overview)
-
-    def test_active_page_guides_reference_existing_preview_assets(self) -> None:
-        preview_dir = PUBLIC_WEB / "public" / "manual-previews"
-        manual_overview = (UI_SHARED / "components" / "ManualOverview.tsx").read_text(encoding="utf-8")
-        expected_files = [
-            preview_dir / "scanner.png",
-            preview_dir / "rs.png",
-            preview_dir / "longterm.png",
-            preview_dir / "anomaly.png",
-        ]
-
-        for path in expected_files:
-            self.assertTrue(path.is_file(), f"missing manual preview asset: {path}")
-            self.assertIn(f'/manual-previews/{path.name}', manual_overview)
+            self.assertIn(token, anomaly)
 
 
 if __name__ == "__main__":

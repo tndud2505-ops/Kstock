@@ -546,7 +546,6 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
 
     def test_public_anomaly_page_uses_shared_workspace(self) -> None:
         page_content = (PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx").read_text(encoding="utf-8")
-        methodology_content = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         shared_content = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         common_settings = (UI_SHARED / "components" / "PublicParameterSettings.tsx").read_text(encoding="utf-8")
 
@@ -554,11 +553,8 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("@shared/components/PublicAnomalyWorkspace", page_content)
         self.assertIn("fetchScannerSnapshot", page_content)
         self.assertIn("detailCodes.has(code)", page_content)
-        self.assertIn('{ view: "short-sale", label: "공매도", to: "/methodology?view=short-sale" }', methodology_content)
-        self.assertNotIn('{ view: "loan", label: "대차잔고", to: "/methodology?view=loan" }', methodology_content)
-        self.assertIn('if (value === "anomaly" || value === "loan") return "short-sale";', methodology_content)
-        self.assertIn("ShortSaleGuidePanel", methodology_content)
-        self.assertIn("대차잔고 상위 200종목 중", methodology_content)
+        self.assertIn("최근 5거래일의 일별 공매도 비중 합계 ÷ 5", shared_content)
+        self.assertIn("대차잔고는 빌려진 주식 수", shared_content)
         self.assertIn('title="공매도·대차 점수"', common_settings)
         self.assertIn('label="최대 감점"', common_settings)
         self.assertIn('maxPenalty={parameterDefaults?.anomaly.max_penalty ?? 0}', page_content)
@@ -682,9 +678,6 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
     def test_public_anomaly_workspace_is_table_first(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-        methodology = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(
-            encoding="utf-8"
-        )
         common_settings = (UI_SHARED / "components" / "PublicParameterSettings.tsx").read_text(encoding="utf-8")
 
         self.assertIn("<table", workspace)
@@ -699,8 +692,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn("AnomalySimulationSettingsEditor", workspace)
         self.assertNotIn('className="anomaly-score-overview"', workspace)
         self.assertNotIn('className="anomaly-score-settings"', workspace)
-        self.assertIn('"ka20068"', methodology)
-        self.assertIn("공매도 대기수량과 같은 값이 아닙니다.", methodology)
+        self.assertIn("실제 공매도 잔고나 예정 매도물량과 같지 않습니다", workspace)
 
     def test_public_anomaly_workspace_exposes_shared_research_controls_and_raw_observations(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")

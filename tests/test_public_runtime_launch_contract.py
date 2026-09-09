@@ -319,7 +319,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
         for token in (
             '[int]$Port = 4275',
-            '[string]$Route = "/methodology?view=loan"',
+            '[string]$Route = "/anomaly"',
             'build_public_pages_bundle.ps1',
             'export_public_pages_static_snapshots.py',
             'sync_kstock_public_bundle.py',
@@ -352,7 +352,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         self.assertIn("run_kstock_site_harness.ps1", launcher)
         self.assertIn("KSTOCK pre-deploy site harness", agents)
         self.assertIn("run_kstock_site_harness.ps1", workbench)
-        self.assertIn("http://127.0.0.1:4275/methodology?view=loan", workbench)
+        self.assertIn("http://127.0.0.1:4275/anomaly", workbench)
 
     def test_kstock_site_browser_harness_checks_search_rs_and_simulation_retirement(self) -> None:
         content = self._read(ROOT / "scripts" / "verify_kstock_public_site_browser.py")

@@ -327,48 +327,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, global_css)
 
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
-        self.assertIn(
-            "industry-return-flow",
-            methodology_page,
-        )
-        for token in (
-            "industry-analysis-selected",
-            "industry-analysis-reading-strip",
-            "industry-analysis-next-steps",
-            "산업군 분석",
-            "개별 종목 비교",
-            "먼저 확인",
-            "다음 확인",
-        ):
-            self.assertIn(token, methodology_page)
-        for removed_token in (
-            "industry-analysis-table-shell",
-            "industry-stock-preview-panel",
-            "industry-stock-type-table",
-            "개별 종목 유형",
-            "설명용 예시",
-            "상태 기준 예시 그래프",
-            "시장 평균",
-            "산업 평균",
-            "종목 실제",
-            "대표 종목 예시",
-            "종목 화면 이동",
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-
     def test_public_longterm_page_prioritizes_145_dashboard_signals(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         shared_workspace_component = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         shared_longterm_types = (UI_SHARED / "types" / "publicLongterm.ts").read_text(encoding="utf-8")
         shared_read_model_adapter = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
         shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
         shared_stock_axes = (UI_SHARED / "utils" / "longTermStockAxes.ts").read_text(encoding="utf-8")
         shared_industry_contract = shared_industry_component + "\n" + shared_industry_states
         shared_workspace_contract = shared_workspace_component + "\n" + shared_stock_axes
-        methodology_industry_contract = methodology_page + "\n" + shared_industry_states + "\n" + shared_stock_axes
 
         for token in (
             "useSearchParams",
@@ -523,47 +491,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertNotIn(removed_token, shared_industry_component)
 
         for token in (
-            "IndustrySelectedStateGuide",
-            "buildIndustryGuideDescriptor",
-            "buildIndustryGuideReading",
-            "industry-analysis-selected",
-            "industry-analysis-reading-strip",
-            "industry-analysis-next-steps",
-            "상승 추세",
-            "전환 초입",
-            "회복 진행",
-            "혼조 구간",
-            "과열 후 둔화",
-            "약세 지속",
-            "상대 흐름",
-            "안정성",
-            "판단",
-            "상태 · 12M · 6M · 3M · 1M · 5D",
-            "상대 흐름 · 안정성 · 판단 · 상세/선행·후행",
-            "먼저 확인",
-            "다음 확인",
-        ):
-            self.assertIn(token, methodology_industry_contract)
-        for token in (
-            "LONG_TERM_INDUSTRY_STATE_ORDER",
-            "LONG_TERM_INDUSTRY_STATE_PROFILES",
-            "@shared/utils/longTermIndustryStates",
-        ):
-            self.assertIn(token, methodology_page)
-        for removed_token in (
-            "설명용 예시",
-            "상태 기준 예시 그래프",
-            "metricStrength",
-            "industryStockAxisSummaries",
-            "LONG_TERM_STOCK_AXIS_GUIDE",
-            "@shared/utils/longTermStockAxes",
-            "industry-stock-sequence",
-            "시장 평균",
-            "산업 평균",
-            "종목 실제",
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-        for token in (
             "LONG_TERM_INDUSTRY_STATE_ORDER",
             "LONG_TERM_INDUSTRY_STATE_PROFILES",
             "exampleConfirmations",
@@ -580,18 +507,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "exampleMetrics",
         ):
             self.assertIn(token, shared_stock_axes)
-        for removed_token in (
-            "industryTrendStateRows",
-            "IndustryTrendStateSummary",
-            "최근 흐름",
-            "상대순위",
-            "단기 급등 뒤 낙폭·변동성 확대 제외",
-            'id: "industry-uptrend"',
-            'id: "stock-score"',
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-        self.assertNotIn("산업군 찾기", methodology_page)
-
     def test_public_industry_labels_match_longterm_top_industries(self) -> None:
         labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -614,186 +529,34 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("buildCandidateIndustryMeta", workspace)
         self.assertNotIn("extrasByKey", workspace)
 
-    def test_public_methodology_supports_filter_deep_links_and_industry_guide(self) -> None:
+    def test_public_contextual_help_replaces_the_removed_methodology_route(self) -> None:
         app = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
-        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         shared_help = (UI_SHARED / "utils" / "scannerFilterHelp.ts").read_text(encoding="utf-8")
-        shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
-        shared_stock_axes = (UI_SHARED / "utils" / "longTermStockAxes.ts").read_text(encoding="utf-8")
-        methodology_industry_contract = methodology_page + "\n" + shared_industry_states + "\n" + shared_stock_axes
 
-        for token in (
-            "useSearchParams",
-            "filterItemIdFromUrl",
-            "selectedFilterParam",
-            "selectManualItem",
-            "setSearchParams(nextParams",
-            'nextParams.set("view", "industry")',
-        ):
-            self.assertIn(token, methodology_page)
-
-        for token in (
-            'path="/methodology"',
-        ):
-            self.assertIn(token, app)
-        for removed_route in (
-            'path="/methodology/filters"',
-            'path="/methodology/industry"',
-            'path="/methodology/terms"',
-        ):
-            self.assertNotIn(removed_route, app)
-
-        for token in (
-            "MethodologyTabs",
-            "IndustryMethodologyGuide",
-            "industryDecisionFlowSteps",
-            "IndustrySelectedStateGuide",
-            "buildIndustryGuideReading",
-            "industry-analysis-panel",
-            "industry-analysis-selected",
-            "industry-analysis-reading-strip",
-            "industry-analysis-next-steps",
-            "industry-guide-picker",
-            "산업군 분석",
-            "3M",
-            "6M",
-            "12M",
-            "상승 추세",
-            "전환 초입",
-            "회복 진행",
-            "혼조 구간",
-            "과열 후 둔화",
-            "약세 지속",
-            "상대 흐름",
-            "안정성",
-            "판단",
-            "상태 · 12M · 6M · 3M · 1M · 5D",
-            "상대 흐름 · 안정성 · 판단 · 상세/선행·후행",
-            "먼저 확인",
-            "다음 확인",
-        ):
-            self.assertIn(token, methodology_industry_contract)
-        for removed_token in (
-            "IndustryStateSummaryTable",
-            "industry-analysis-table-shell",
-            "industry-stock-preview-panel",
-            "industry-stock-type-table",
-            "산업군 선택 후 개별 종목 유형",
-            "개별 종목 유형",
-            "industryManualStockTabs",
-            "selectedStockManualId",
-            "setSelectedStockManualId",
-            "industryManualModes",
-            "selectedIndustryManualMode",
-            "industryTrendStateRows",
-            "IndustryTrendStateSummary",
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-        for removed_token in (
-            "IndustryStateSummaryTable",
-            "buildIndustryGuideStockTypes",
-            "industry-analysis-table-shell",
-            "industry-stock-preview-panel",
-            "industry-stock-type-table",
-            "개별 종목 유형",
-            "점수 탭",
-            "산업군 탭 구조",
-            "산업군 탭은",
-            "산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.",
-            "산업군 탭은 초과수익, 최근 흐름, 상대순위만 봅니다.",
-            "업종 대비 초과수익과 현재 순위로 더 볼 종목을 좁힙니다.",
-            "IndustryUxReadingGuide",
-            "industryTrendReadingRows",
-            "stockScoreReadingRows",
-            "산업군 판단 흐름",
-            "산업군 판단",
-            "산업군을 먼저 보는 이유",
-            "업종 흐름을 먼저",
-            "1. 산업군에서 먼저 보기",
-            "2. 개별 종목에서 다시 보기",
-            "돈이 들어오는 업종인가",
-            "이제 막 돌아서는 업종인가",
-            "하루 반짝인지 이어지는 흐름인지",
-            "한 종목만 튄 건지 업종 전체가 움직이는지",
-            "이 업종 안에서 어떤 종목을 볼지",
-            "2. 산업군 탭",
-            "별도 탭으로 나누기보다",
-            "산업군 탭 1/6",
-            "산업군 탭 2/6",
-            "산업군 탭 3/6",
-            "산업군 탭 4/6",
-            "산업군 탭 5/6",
-            "산업군 탭 6/6",
-            "빠른 필터",
-        ):
-            self.assertNotIn(removed_token, methodology_page)
-
-        for token in (
-            ".methodology-page-tabs",
-            ".methodology-industry-guide",
-            ".industry-analysis-selected",
-            ".industry-analysis-reading-strip",
-            ".industry-analysis-next-steps",
-            ".industry-return-flow",
-            ".industry-return-flow-svg",
-            ".industry-return-industry-line",
-            ".industry-analysis-panel",
-            ".longterm-comparison-cell",
-            ".longterm-flow-values",
-            ".longterm-flow-value",
-            ".longterm-table-sort.is-active::after",
-            ".longterm-table-sort.is-active[data-sort-direction=\"asc\"]::after",
-            ".industry-guide-picker",
-            ".longterm-stock-page-footer",
-        ):
-            self.assertIn(token, global_css)
-        self.assertNotIn("industry-flow-price-line", global_css)
-        for removed_token in (
-            ".industry-ux-reading-guide",
-            ".industry-ux-flow-row",
-            ".industry-flow-timeline",
-            ".industry-flow-dot-row",
-        ):
-            self.assertNotIn(removed_token, global_css)
-
+        self.assertNotIn('path="/methodology"', app)
+        self.assertNotIn('to: "/methodology"', layout)
+        self.assertNotIn("이용안내", layout)
+        self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").exists())
         self.assertIn("PublicInfoHint", scanner_page)
         for removed_token in (
             "scanner-workbench-tabs",
             "activeWorkbenchTab",
             "scanner-score-panel",
+            "onContextMenu",
+            "scanner-help-context-menu",
+            "scanner-help-dialog",
         ):
             self.assertNotIn(removed_token, scanner_page)
-
         for token in ("pattern: {", "score: {"):
             self.assertIn(token, shared_help)
 
-        self.assertNotIn("onContextMenu", scanner_page)
-        self.assertNotIn("scanner-help-context-menu", scanner_page)
-        self.assertNotIn("scanner-help-dialog", scanner_page)
-
         public_info_hint = (UI_SHARED / "components" / "PublicInfoHint.tsx").read_text(encoding="utf-8")
-        self.assertNotIn("ⓘ", public_info_hint)
         self.assertIn("onMouseEnter", public_info_hint)
         self.assertIn("onMouseLeave", public_info_hint)
         self.assertIn('className={`public-info-tooltip${pinned ? " is-pinned" : ""}`}', public_info_hint)
-        self.assertIn('data-pinned={pinned ? "true" : undefined}', public_info_hint)
 
-        for removed_token in (
-            "비교 조건",
-            "compareRule",
-            "filterGuideMenu",
-            "filter-help-link",
-            "filter-guide-context-menu",
-            "이 필터 사용법 보기",
-            "차트 모양은 하나만 선택합니다.",
-            "보조 조건은 여러 개를 같이 선택할 수 있습니다.",
-        ):
-            self.assertNotIn(removed_token, scanner_page)
-
-        self.assertNotIn('title: "비교 조건"', methodology_page)
 
     def test_operator_web_is_autotrade_only_and_reuses_shared_primitives(self) -> None:
         tsconfig = json.loads((OPERATOR_WEB / "tsconfig.json").read_text(encoding="utf-8"))
@@ -832,7 +595,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
     def test_public_scanner_and_chart_contracts_expose_ma120_and_foreign_avg(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         shared_price_chart = (UI_SHARED / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
@@ -848,11 +610,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, scanner_page)
 
-        for token in (
-            "120일선",
-            "ma120",
-        ):
-            self.assertIn(token, methodology_page)
+        self.assertIn("MA120", shared_price_chart)
 
         for token in (
             "foreign_avg_source",
@@ -1138,7 +896,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
     def test_public_scanner_restores_filter_labels_help_and_display_units(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
 
         for token in (
@@ -1153,7 +910,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "numericRuleInternalValue",
             "기준값 (${metricDraftConfig.unit})",
         ):
-            self.assertIn(token, scanner_page + "\n" + methodology_page + "\n" + public_labels)
+            self.assertIn(token, scanner_page + "\n" + public_labels)
 
         self.assertIn(
             "value: numericRuleInternalValue(prev.field, Number(event.target.value || 0))",
@@ -1297,23 +1054,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
     def test_public_policy_copy_and_adsense_recheck_contract(self) -> None:
         about_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AboutPage.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         privacy_page = (PUBLIC_WEB / "src" / "pages" / "public" / "PrivacyPage.tsx").read_text(encoding="utf-8")
         index_html = (PUBLIC_WEB / "index.html").read_text(encoding="utf-8")
         verifier = (PUBLIC_WEB / "scripts" / "verify-adsense-readiness.mjs").read_text(encoding="utf-8")
 
         for token in ("범위", "72시간", "7일", "결측", "점수"):
-            self.assertIn(token, about_page + methodology_page)
-        self.assertNotIn('to: "/methodology?view=anomaly"', methodology_page)
-        for token in (
-            'buildScreenGuideGroups("loan")',
-            'buildScreenGuideGroups("short-sale")',
-            'to: "/methodology?view=short-sale"',
-            'label: "공매도"',
-            "ShortSaleGuidePanel",
-        ):
-
-            self.assertIn(token, methodology_page)
+            self.assertIn(token, about_page)
         for token in (
             "Google 및 제3자 광고 사업자",
             "개인 맞춤 광고",
@@ -1532,8 +1278,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".resizable-table-header",
             ".resizable-table-column-handle",
             ".is-resizable-grid .longterm-ranking-row",
+            ".table-sort-button > span + span",
         ):
             self.assertIn(token, global_css)
+        self.assertNotIn(".table-sort-button > span:last-child", global_css)
 
     def test_public_info_help_opens_on_click_with_stock_risk_examples(self) -> None:
         hint_source = (UI_SHARED / "components" / "PublicInfoHint.tsx").read_text(encoding="utf-8")

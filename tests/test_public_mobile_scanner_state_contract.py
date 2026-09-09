@@ -13,7 +13,6 @@ APP_LAYOUT = ROOT / "public-web" / "src" / "app" / "AppLayout.tsx"
 STOCK_PRICE_CHART = ROOT / "ui-shared" / "components" / "StockPriceChart.tsx"
 STOCK_TYPES = ROOT / "ui-shared" / "types" / "publicStocks.ts"
 STATIC_FALLBACK = ROOT / "public-web" / "src" / "api" / "staticFallback.ts"
-METHODOLOGY_PAGE = ROOT / "public-web" / "src" / "pages" / "public" / "MethodologyPage.tsx"
 PUBLIC_CONTROL_SHELL = ROOT / "ui-shared" / "components" / "PublicControlShell.tsx"
 GLOBAL_CSS = ROOT / "public-web" / "src" / "styles" / "global.css"
 
@@ -93,18 +92,6 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         self.assertNotIn('role="application"', chart)
         self.assertIn('className="chart-svg" role="img"', chart)
 
-    def test_navigation_detail_mobile_reveals_selected_methodology_content(self) -> None:
-        methodology = METHODOLOGY_PAGE.read_text(encoding="utf-8")
-
-        for token in (
-            "detailPanelRef",
-            "revealDetail: true",
-            'window.matchMedia("(max-width: 720px)")',
-            "panel.focus({ preventScroll: true })",
-            "panel.scrollIntoView",
-        ):
-            self.assertIn(token, methodology)
-
     def test_mobile_scanner_sort_and_compact_decision_rows_preserve_url_contract(self) -> None:
         scanner = SCANNER_PAGE.read_text(encoding="utf-8")
         results = SCANNER_RESULTS.read_text(encoding="utf-8")
@@ -170,7 +157,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "@media (max-width: 720px)",
             "position: fixed",
             "safe-area-inset-bottom",
-            "grid-template-columns: repeat(6, minmax(0, 1fr))",
+            "grid-template-columns: repeat(5, minmax(0, 1fr))",
             "min-height: 44px",
             "position: fixed",
             ".public-shell .public-parameter-settings-panel",
@@ -181,6 +168,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "max-height: calc(100dvh - 5.8rem - env(safe-area-inset-bottom))",
         ):
             self.assertIn(token, css)
+        self.assertNotIn("이용안내", layout)
 
 
 if __name__ == "__main__":
