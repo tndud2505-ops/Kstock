@@ -1,6 +1,22 @@
+import type { CSSProperties } from "react";
 import type { PublicStockIndustryPerformance, PublicStockIndustryPerformancePeriod } from "../types/publicStocks";
 import { formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
+import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
+
+const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
+  { key: "period", initialWidth: 64, minWidth: 54, maxWidth: 120 },
+  { key: "stock", initialWidth: 104, minWidth: 82, maxWidth: 200 },
+  { key: "industry", initialWidth: 104, minWidth: 82, maxWidth: 200 },
+  { key: "excess", initialWidth: 104, minWidth: 82, maxWidth: 200 },
+];
+
+const INDUSTRY_TABLE_HELP: Record<string, string> = {
+  period: "수익률을 비교한 기간입니다. 예: 3M은 약 3개월 전 종가와 기준일 종가를 비교합니다.",
+  stock: "종목 수익률 = (기준일 종가 - 기간 시작 종가) ÷ 기간 시작 종가 × 100. 예: 10,000원에서 11,000원이면 +10%입니다.",
+  industry: "같은 산업군 종목의 해당 기간 수익률 평균입니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
+  excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%입니다.",
+};
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -64,6 +80,7 @@ export function StockIndustryPerformance({
 }: {
   performance: PublicStockIndustryPerformance | null | undefined;
 }) {
+  const resizable = useResizableTableColumns(INDUSTRY_TABLE_COLUMNS);
   if (!performance) return null;
 
   const periods = performance.periods;
@@ -76,6 +93,27 @@ export function StockIndustryPerformance({
   const industryLabel = formatPublicIndustryLabel(performance.industry_label || performance.group_key);
   const href = `/longterm/${encodeURIComponent(performance.group_key)}`;
   const unclassifiedIndustry = isUnclassifiedIndustry(performance);
+  const tableStyle = {
+    "--stock-industry-period-width": `${resizable.widthFor("period")}px`,
+    "--stock-industry-stock-width": `${resizable.widthFor("stock")}px`,
+    "--stock-industry-industry-width": `${resizable.widthFor("industry")}px`,
+    "--stock-industry-excess-width": `${resizable.widthFor("excess")}px`,
+    "--stock-industry-grid-width": `${INDUSTRY_TABLE_COLUMNS.reduce((sum, column) => sum + resizable.widthFor(column.key), 0)}px`,
+  } as CSSProperties;
+  const renderHeader = (key: string, label: string) => {
+    const spec = INDUSTRY_TABLE_COLUMNS.find((column) => column.key === key);
+    return <ResizableGridHeader
+      columnKey={key}
+      label={label}
+      help={INDUSTRY_TABLE_HELP[key]}
+      width={resizable.widthFor(key)}
+      minWidth={spec?.minWidth}
+      maxWidth={spec?.maxWidth}
+      onResizeStart={(event) => resizable.startResize(key, event)}
+      onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
+      onResetWidth={() => resizable.resetWidth(key)}
+    />;
+  };
 
   return (
     <section className="stock-full-chart-section stock-full-chart-section-industry" aria-label="산업군 수익률 비교">
@@ -117,12 +155,12 @@ export function StockIndustryPerformance({
         </svg>
       </div>
 
-      <div className="stock-full-chart-industry-table" role="table" aria-label="기간별 산업군 수익률 비교">
+      <div className="stock-full-chart-industry-table is-resizable-grid" role="table" aria-label="기간별 산업군 수익률 비교" style={tableStyle}>
         <div className="stock-full-chart-industry-row is-head" role="row">
-          <span role="columnheader">기간</span>
-          <span role="columnheader">종목</span>
-          <span role="columnheader">산업군</span>
-          <span role="columnheader">대비</span>
+          {renderHeader("period", "기간")}
+          {renderHeader("stock", "종목")}
+          {renderHeader("industry", "산업군")}
+          {renderHeader("excess", "대비")}
         </div>
         {periods.map((period) => (
           <div className="stock-full-chart-industry-row" role="row" key={period.key}>

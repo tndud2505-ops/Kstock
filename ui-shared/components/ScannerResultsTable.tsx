@@ -4,10 +4,11 @@ import type { PublicSignalRow } from "../types/publicSignals";
 import { formatNumber } from "../utils/formatters";
 import { ScoreBar } from "./ScoreBar";
 import { StatusBadge } from "./StatusBadge";
+import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">;
 
-type ScannerTableLabels = {
+export type ScannerTableLabels = {
   code: string;
   name: string;
   state: string;
@@ -15,10 +16,16 @@ type ScannerTableLabels = {
   pattern: string;
 };
 
+type ScannerHeaderKey = "code" | "name" | "state" | "total" | "pattern";
+
 type TrailingColumn<T extends SignalRowLike> = {
   header: ReactNode;
   dataLabel: string;
+  help?: ReactNode;
   renderCell: (row: T, normalized: PublicSignalRow) => ReactNode;
+  initialWidth?: number;
+  minWidth?: number;
+  maxWidth?: number;
   headerStyle?: CSSProperties;
   cellStyle?: CSSProperties;
 };
@@ -55,6 +62,9 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   tableClassName = "data-table",
   tableShellClassName = "",
   tableStyle,
+  enableColumnResize = false,
+  headerHelp,
+  columnWidths,
   onNameColumnResizeStart,
   renderTotalHeader,
   renderPatternHeader,
@@ -85,6 +95,9 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   tableClassName?: string;
   tableShellClassName?: string;
   tableStyle?: CSSProperties;
+  enableColumnResize?: boolean;
+  headerHelp?: Partial<Record<ScannerHeaderKey, ReactNode>>;
+  columnWidths?: Partial<Record<ScannerHeaderKey, number>>;
   onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   renderTotalHeader?: ReactNode;
   renderPatternHeader?: ReactNode;
@@ -109,6 +122,59 @@ export function ScannerResultsTable<T extends SignalRowLike>({
 }) {
   const normalizedRows = normalizePublicSignalRows(rows);
   const shellClassName = ["table-shell", tableShellClassName].filter(Boolean).join(" ");
+  const columnSpecs: ResizableColumnSpec[] = [
+    ...(showCodeColumn ? [{ key: "code", initialWidth: columnWidths?.code ?? 86, minWidth: 68, maxWidth: 180 }] : []),
+    { key: "name", initialWidth: columnWidths?.name ?? 190, minWidth: 128, maxWidth: 440 },
+    ...(showStateColumn ? [{ key: "state", initialWidth: columnWidths?.state ?? 122, minWidth: 92, maxWidth: 240 }] : []),
+    { key: "total", initialWidth: columnWidths?.total ?? 160, minWidth: 112, maxWidth: 320 },
+    { key: "pattern", initialWidth: columnWidths?.pattern ?? 184, minWidth: 120, maxWidth: 380 },
+    ...trailingColumns.map((column) => ({
+      key: `trailing:${column.dataLabel}`,
+      initialWidth: column.initialWidth ?? 150,
+      minWidth: column.minWidth ?? 96,
+      maxWidth: column.maxWidth ?? 360,
+    })),
+  ];
+  const resizable = useResizableTableColumns(columnSpecs);
+  const resolvedTableClassName = [tableClassName, enableColumnResize ? "is-resizable-data-table" : ""].filter(Boolean).join(" ");
+  const resolvedTableStyle = enableColumnResize ? { ...tableStyle, ...resizable.tableStyle } : tableStyle;
+
+  const renderHeaderCell = ({
+    key,
+    label,
+    help,
+    content,
+    className,
+    style,
+  }: {
+    key: string;
+    label: string;
+    help?: ReactNode;
+    content: ReactNode;
+    className?: string;
+    style?: CSSProperties;
+  }) => {
+    if (!enableColumnResize) return <th className={className} style={style}>{content}</th>;
+    const spec = columnSpecs.find((item) => item.key === key);
+    return (
+      <ResizableTableHeader
+        key={key}
+        columnKey={key}
+        label={label}
+        help={help ?? `${label} 열에 표시되는 값입니다.`}
+        width={resizable.widthFor(key)}
+        minWidth={spec?.minWidth}
+        maxWidth={spec?.maxWidth}
+        className={className}
+        style={style}
+        onResizeStart={(event) => resizable.startResize(key, event)}
+        onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
+        onResetWidth={() => resizable.resetWidth(key)}
+      >
+        {content}
+      </ResizableTableHeader>
+    );
+  };
 
   return (
     <div className={shellClassName}>
@@ -192,24 +258,33 @@ export function ScannerResultsTable<T extends SignalRowLike>({
           );
         })}
       </div> : null}
-      <table className={tableClassName} style={tableStyle}>
+      <table className={resolvedTableClassName} style={resolvedTableStyle}>
+        {enableColumnResize ? (
+          <colgroup>
+            {columnSpecs.map((spec) => <col key={spec.key} style={{ width: resizable.widthFor(spec.key) }} />)}
+          </colgroup>
+        ) : null}
         <thead>
           <tr>
-            {showCodeColumn ? <th>{labels.code}</th> : null}
-            <th className={onNameColumnResizeStart ? "is-resizable-column" : undefined}>
-              <span className="table-header-label">{labels.name}</span>
-              {onNameColumnResizeStart ? (
-                <button type="button" className="column-resize-handle" aria-label="종목 컬럼 폭 조절" onPointerDown={onNameColumnResizeStart} />
-              ) : null}
-            </th>
-            {showStateColumn ? <th>{labels.state}</th> : null}
-            <th>{renderTotalHeader || labels.total}</th>
-            <th>{renderPatternHeader || labels.pattern}</th>
-            {trailingColumns.map((column) => (
-              <th key={column.dataLabel} style={column.headerStyle}>
-                {column.header}
+            {showCodeColumn ? renderHeaderCell({ key: "code", label: labels.code, help: headerHelp?.code, content: labels.code }) : null}
+            {enableColumnResize ? renderHeaderCell({ key: "name", label: labels.name, help: headerHelp?.name, content: labels.name }) : (
+              <th className={onNameColumnResizeStart ? "is-resizable-column" : undefined}>
+                <span className="table-header-label">{labels.name}</span>
+                {onNameColumnResizeStart ? (
+                  <button type="button" className="column-resize-handle" aria-label="종목 컬럼 폭 조절" onPointerDown={onNameColumnResizeStart} />
+                ) : null}
               </th>
-            ))}
+            )}
+            {showStateColumn ? renderHeaderCell({ key: "state", label: labels.state, help: headerHelp?.state, content: labels.state }) : null}
+            {renderHeaderCell({ key: "total", label: labels.total, help: headerHelp?.total, content: renderTotalHeader || labels.total })}
+            {renderHeaderCell({ key: "pattern", label: labels.pattern, help: headerHelp?.pattern, content: renderPatternHeader || labels.pattern })}
+            {trailingColumns.map((column) => renderHeaderCell({
+              key: `trailing:${column.dataLabel}`,
+              label: column.dataLabel,
+              help: column.help,
+              content: column.header,
+              style: column.headerStyle,
+            }))}
           </tr>
         </thead>
         <tbody>

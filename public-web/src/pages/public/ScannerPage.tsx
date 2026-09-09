@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
@@ -295,6 +295,69 @@ const DEFAULT_CHART_CONDITIONS = [
   "VOLATILITY_EXPANSION",
   "BOX_TOP_NEAR",
 ];
+
+type ChartTypeShapeSpec = {
+  price: string;
+  guide?: string;
+  secondaryGuide?: string;
+  endX: number;
+  endY: number;
+};
+
+const CHART_TYPE_SHAPES: Record<string, ChartTypeShapeSpec> = {
+  ALL: {
+    price: "M4 25 L15 20 L25 23 L37 13 L49 18 L61 10 L79 13",
+    guide: "M4 29 C28 27 54 20 80 8",
+    secondaryGuide: "M4 12 C22 16 44 12 80 18",
+    endX: 79,
+    endY: 13,
+  },
+  BREAKOUT_READY: {
+    price: "M4 28 L15 25 L25 26 L36 20 L47 17 L58 13 L68 11 L79 10",
+    guide: "M4 7.5 H80",
+    endX: 79,
+    endY: 10,
+  },
+  EARLY_TURN: {
+    price: "M4 10 C15 12 22 21 33 25 C43 28 51 23 58 18 C65 13 72 10 80 9",
+    guide: "M4 19 C24 21 46 21 80 13",
+    endX: 80,
+    endY: 9,
+  },
+  TIGHT_BASE: {
+    price: "M4 27 L15 19 L25 11 L35 15 L45 17 L56 14 L67 15 L79 11",
+    guide: "M4 29 L80 17",
+    endX: 79,
+    endY: 11,
+  },
+  UP_CHANNEL: {
+    price: "M4 25 L15 20 L25 22 L36 16 L47 18 L58 12 L69 14 L80 8",
+    guide: "M4 28 C27 27 51 19 80 7",
+    secondaryGuide: "M4 31 C30 30 57 25 80 17",
+    endX: 80,
+    endY: 8,
+  },
+  WEAK_MIXED: {
+    price: "M4 18 L14 12 L25 22 L36 15 L47 23 L58 13 L69 20 L80 17",
+    guide: "M4 14 C25 18 55 18 80 20",
+    secondaryGuide: "M4 23 C29 18 54 16 80 14",
+    endX: 80,
+    endY: 17,
+  },
+};
+
+function ScannerChartTypeShape({ type }: { type: string }) {
+  const shape = CHART_TYPE_SHAPES[type] || CHART_TYPE_SHAPES.ALL;
+  return (
+    <svg className="scanner-chart-type-shape" viewBox="0 0 84 34" aria-hidden="true" focusable="false">
+      <path className="scanner-chart-type-axis" d="M3 31.5 H81" />
+      {shape.guide ? <path className="scanner-chart-type-guide" d={shape.guide} /> : null}
+      {shape.secondaryGuide ? <path className="scanner-chart-type-guide is-secondary" d={shape.secondaryGuide} /> : null}
+      <path className="scanner-chart-type-price" d={shape.price} />
+      <circle className="scanner-chart-type-end" cx={shape.endX} cy={shape.endY} r="2.2" />
+    </svg>
+  );
+}
 
 const SEARCH_ALIASES: Record<string, string[]> = {
   "삼전": ["삼성전자", "005930"],
@@ -712,7 +775,6 @@ export function ScannerPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
   const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
-  const [nameColumnWidth, setNameColumnWidth] = useState(14);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("rs_score"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
@@ -1073,7 +1135,6 @@ export function ScannerPage() {
       : "검색어나 필터를 바꿔 다시 확인해보세요.";
   const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue;
 
-  const scannerTableStyle = { "--scanner-name-col": `${nameColumnWidth}rem` } as CSSProperties;
   const resolvedScannerEmptyDescription =
     isKnownEmptyIndustry && matchedIndustryLabel
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
@@ -1089,28 +1150,6 @@ export function ScannerPage() {
     setSortBy("total_score");
     setSortDirection("desc");
     setMetricRules([]);
-  };
-
-  const handleNameColumnResizeStart = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = nameColumnWidth;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      const nextWidth = Math.min(28, Math.max(10, startWidth + (moveEvent.clientX - startX) / 16));
-      setNameColumnWidth(Math.round(nextWidth * 10) / 10);
-    };
-
-    const stopResize = () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", stopResize);
-      window.removeEventListener("pointercancel", stopResize);
-    };
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", stopResize);
-    window.addEventListener("pointercancel", stopResize);
   };
 
   const renderSortHeader = (field: SortKey, label: string) => {
@@ -1301,7 +1340,7 @@ export function ScannerPage() {
                     <strong>차트 유형</strong>
                   </PublicInfoHint>
                 </div>
-                <div className="scanner-condition-buttons">
+                <div className="scanner-condition-buttons scanner-chart-type-options">
                   <PublicInfoHint
                     label="전체 종목"
                     detail="차트 유형을 제한하지 않고 모든 종목을 표시합니다."
@@ -1311,10 +1350,12 @@ export function ScannerPage() {
                     <button
                       type="button"
                       aria-label="전체 종목. 차트 유형을 제한하지 않고 모든 종목을 표시합니다."
-                      className={!patternName ? "is-active" : ""}
+                      aria-pressed={!patternName}
+                      className={`scanner-chart-type-button${!patternName ? " is-active" : ""}`}
                       onClick={() => setPatternName("")}
                     >
-                      전체 종목
+                      <ScannerChartTypeShape type="ALL" />
+                      <span className="scanner-chart-type-label">전체 종목</span>
                     </button>
                   </PublicInfoHint>
                   {chartTypeOptions.map((pattern) => {
@@ -1326,10 +1367,12 @@ export function ScannerPage() {
                         <button
                           type="button"
                           aria-label={`${label}. ${detail}`}
-                          className={active ? "is-active" : ""}
+                          aria-pressed={active}
+                          className={`scanner-chart-type-button${active ? " is-active" : ""}`}
                           onClick={() => setPatternName((prev) => (prev === pattern ? "" : pattern))}
                         >
-                          {label}
+                          <ScannerChartTypeShape type={pattern} />
+                          <span className="scanner-chart-type-label">{label}</span>
                         </button>
                       </PublicInfoHint>
                     );
@@ -1451,12 +1494,19 @@ export function ScannerPage() {
           snapshotMeta={snapshotMeta}
           showStateColumn={false}
           showSnapshotStrip={showResultCounts}
+          labels={{ code: "코드", name: "종목", state: "상태", total: currentPrimaryScoreLabel, pattern: "차트 유형" }}
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
-          tableStyle={scannerTableStyle}
+          enableColumnResize
+          headerHelp={{
+            code: "거래소 종목코드입니다. 종목명과 같은 상세 화면으로 연결됩니다.",
+            name: "종목명과 공식 산업 분류를 함께 표시합니다.",
+            total: "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.",
+            pattern: "최근 일봉의 가격 위치·추세·거래량 조건을 분류한 차트 유형입니다. 상승확률이나 매수 확정 신호는 아닙니다.",
+          }}
+          columnWidths={{ code: 86, name: 210, total: 176, pattern: 190 }}
           mobileVariant="decision"
           mobileRankOffset={pageStart}
-          onNameColumnResizeStart={handleNameColumnResizeStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
           renderPatternHeader={renderSortHeader("chart_type_score", "차트 유형")}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
@@ -1635,6 +1685,8 @@ export function ScannerPage() {
             {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",
+              help: "20·60일선 기울기와 이격, 최근 고점 대비 눌림과 저점 대비 반등 위치를 합친 0~100점입니다. 상승확률은 아닙니다.",
+              initialWidth: 176,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(row.trend_structure_score, 1)}</strong>
@@ -1645,6 +1697,8 @@ export function ScannerPage() {
             {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
+              help: "공식 업종 안에서 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
+              initialWidth: 156,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
@@ -1655,6 +1709,8 @@ export function ScannerPage() {
             {
               header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
               dataLabel: "공매도·대차 감점",
+              help: "공매도 체결 흐름과 대차잔고 변화로 계산한 연구용 감점입니다. 예: 위험점수 30, 최대 감점 10점이면 3점 감점입니다. 실매매에는 적용하지 않습니다.",
+              initialWidth: 176,
               renderCell: (row) => {
                 const penalty = anomalyPenaltyByCode.get(row.code);
                 if (penalty == null) {
@@ -1676,6 +1732,8 @@ export function ScannerPage() {
             {
               header: renderSortHeader("quality_score", "거래 품질"),
               dataLabel: "거래 품질",
+              help: "14일 평균 변동폭과 최근 거래량 안정성을 가중 합산한 0~100점입니다. 이동평균 위치는 추세·가격 위치 점수에서 따로 봅니다.",
+              initialWidth: 170,
               renderCell: (row) => {
                 const qualityScore = qualityScoreByCode.get(row.code);
                 const stabilityMetrics = formatMetricParts([
@@ -1704,6 +1762,8 @@ export function ScannerPage() {
             {
               header: "다음",
               dataLabel: "다음",
+              help: "종목 상세 차트와 공매도·대차, 산업군 정보를 여는 링크입니다. 주문은 실행하지 않습니다.",
+              initialWidth: 92,
               renderCell: (row) => (
                 <Link className="table-action-link" to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>
                   상세

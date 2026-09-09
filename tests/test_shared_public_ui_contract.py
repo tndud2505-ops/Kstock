@@ -199,7 +199,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "ATR",
             "거래량",
             "거래대금",
-            "renderCandidateTable",
+            "CandidateTable",
             "showSummary: true",
         ):
             self.assertIn(token, shared_workspace_component)
@@ -1046,8 +1046,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("showStateColumn?: boolean;", scanner_table)
         self.assertIn("showCodeColumn?: boolean;", scanner_table)
         self.assertIn("showMobileList?: boolean;", scanner_table)
-        self.assertIn("{showCodeColumn ? <th>{labels.code}</th> : null}", scanner_table)
-        self.assertIn("{showStateColumn ? <th>{labels.state}</th> : null}", scanner_table)
+        self.assertIn('renderHeaderCell({ key: "code"', scanner_table)
+        self.assertIn('renderHeaderCell({ key: "state"', scanner_table)
         self.assertIn('{showMobileList ? <div className="mobile-result-list">', scanner_table)
         self.assertIn(".scanner-filter-grid", global_css)
 
@@ -1373,9 +1373,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "ObservationList",
             "anomaly-mobile-list",
             "AnomalyPagination",
-            "penaltyLabel(penalty)",
+            "penaltyLabel(penalty, normalizedMaxPenalty)",
         ):
             self.assertIn(token, anomaly_workspace)
+        self.assertNotIn("anomaly-toolbar-meta", anomaly_workspace)
+        self.assertNotIn("자료 상태:", anomaly_workspace)
 
     def test_public_scanner_recomputes_and_separates_anomaly_penalty(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -1470,6 +1472,65 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn(".brand-recent-data", stylesheet)
         self.assertNotIn("collected_at", anomaly)
         self.assertNotIn("수집시각", anomaly)
+
+    def test_public_data_tables_expose_help_and_resizable_columns(self) -> None:
+        resizable = (UI_SHARED / "components" / "ResizableTableHeader.tsx").read_text(encoding="utf-8")
+        scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        daily_lead_lag = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        industries = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
+        longterm_stocks = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        stock_industry = (UI_SHARED / "components" / "StockIndustryPerformance.tsx").read_text(encoding="utf-8")
+        anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for token in (
+            "useResizableTableColumns",
+            "ResizableTableHeader",
+            "resizable-table-header-help",
+            "resizable-table-column-handle",
+            "ArrowLeft",
+            "ArrowRight",
+            "onDoubleClick={onResetWidth}",
+        ):
+            self.assertIn(token, resizable)
+
+        for source in (scanner_table, daily_lead_lag, industries, anomaly):
+            self.assertIn("is-resizable-data-table", source)
+            self.assertIn("ResizableTableHeader", source)
+
+        self.assertIn("enableColumnResize", scanner_page)
+        self.assertIn("ResizableGridHeader", longterm_stocks)
+        self.assertIn("is-resizable-grid", longterm_stocks)
+        self.assertIn("ResizableGridHeader", stock_industry)
+        self.assertIn("is-resizable-grid", stock_industry)
+        for token in (
+            "당일 공매도 5,000주",
+            "공매도 거래대금 2억원",
+            "5거래일 전 100만주",
+            "최종 위험점수가 37점",
+            "환산식",
+        ):
+            self.assertIn(token, anomaly)
+        for token in (
+            ".is-resizable-data-table",
+            ".resizable-table-header",
+            ".resizable-table-column-handle",
+            ".is-resizable-grid .longterm-ranking-row",
+        ):
+            self.assertIn(token, global_css)
+
+    def test_public_info_help_opens_on_click_with_stock_risk_examples(self) -> None:
+        hint_source = (UI_SHARED / "components" / "PublicInfoHint.tsx").read_text(encoding="utf-8")
+        stock_source = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+
+        self.assertIn("onClick={handleClick}", hint_source)
+        self.assertIn("if (!pinned) hide();", hint_source)
+        self.assertIn("closeOnOutsidePointer", hint_source)
+        self.assertIn("5,000÷10,000×100 = 50%", stock_source)
+        self.assertIn("200÷20 = 10%", stock_source)
+        self.assertIn("(120-100)÷100×100 = +20%", stock_source)
+        self.assertIn("실제 공매도 잔고가 아니며", stock_source)
 
 
 if __name__ == "__main__":

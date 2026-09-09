@@ -8,6 +8,7 @@ import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSign
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 import { StatusBadge } from "./StatusBadge";
 import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
@@ -15,6 +16,18 @@ import { StockPriceChart } from "./StockPriceChart";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const TRUSTED_FOREIGN_AVG_SOURCES = new Set(["scan_snapshot"]);
+const DISCLOSURE_TABLE_COLUMNS: ResizableColumnSpec[] = [
+  { key: "date", initialWidth: 118, minWidth: 94, maxWidth: 220 },
+  { key: "category", initialWidth: 120, minWidth: 96, maxWidth: 240 },
+  { key: "title", initialWidth: 430, minWidth: 240, maxWidth: 720 },
+  { key: "source", initialWidth: 116, minWidth: 92, maxWidth: 220 },
+];
+const DISCLOSURE_TABLE_HELP: Record<string, string> = {
+  date: "OpenDART에 공시가 접수된 날짜입니다. 회사의 실제 사건 발생일과 다를 수 있습니다.",
+  category: "공시 성격을 묶은 분류입니다. 원문 판단을 대신하지 않습니다.",
+  title: "OpenDART에 등록된 공시 제목입니다. 제목을 누르면 공식 원문을 엽니다.",
+  source: "공시 원문의 공식 제공처입니다. 현재 공개 화면은 OpenDART 링크만 표시합니다.",
+};
 const GENERIC_EVENT_TEXT = new Set([
   "event",
   "이벤트",
@@ -237,6 +250,7 @@ export function PublicStockDetailWorkspace({
   actions?: ReactNode;
   chartAfterSlot?: ReactNode;
 }) {
+  const disclosureColumns = useResizableTableColumns(DISCLOSURE_TABLE_COLUMNS);
   const detail = normalizePublicStockDetail(detailData);
   const candles = chart?.candles || [];
   const completeCandles = candles.filter((candle) => typeof candle?.close === "number" && Number.isFinite(candle.close));
@@ -274,6 +288,22 @@ export function PublicStockDetailWorkspace({
       topRisks.length ||
       eventGroups.some((group) => group.items.length),
   );
+  const renderDisclosureHeader = (key: string, label: string) => {
+    const spec = DISCLOSURE_TABLE_COLUMNS.find((column) => column.key === key);
+    return (
+      <ResizableTableHeader
+        columnKey={key}
+        label={label}
+        help={DISCLOSURE_TABLE_HELP[key]}
+        width={disclosureColumns.widthFor(key)}
+        minWidth={spec?.minWidth}
+        maxWidth={spec?.maxWidth}
+        onResizeStart={(event) => disclosureColumns.startResize(key, event)}
+        onResizeKeyDown={(event) => disclosureColumns.handleResizeKeyDown(key, event)}
+        onResetWidth={() => disclosureColumns.resetWidth(key)}
+      />
+    );
+  };
   const metricItems: StockDetailMetricItem[] = [];
   if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: detailHelpLabel("종합 점수", STOCK_DETAIL_HELP.totalScore), value: formatNumber(detail?.total_score, 1), accent: true });
   if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: detailHelpLabel("선행·후행", STOCK_DETAIL_HELP.relative), value: formatNumber(detail?.rs_score, 1) });
@@ -566,13 +596,20 @@ export function PublicStockDetailWorkspace({
                 </div>
                 {disclosureRows.length ? (
                   <div className="stock-detail-disclosures-table-shell">
-                    <table className="stock-detail-disclosures-table" aria-labelledby="stock-detail-disclosures-title">
+                    <table
+                      className="stock-detail-disclosures-table is-resizable-data-table"
+                      aria-labelledby="stock-detail-disclosures-title"
+                      style={disclosureColumns.tableStyle}
+                    >
+                      <colgroup>
+                        {DISCLOSURE_TABLE_COLUMNS.map((column) => <col key={column.key} style={{ width: disclosureColumns.widthFor(column.key) }} />)}
+                      </colgroup>
                       <thead>
                         <tr>
-                          <th scope="col">접수일</th>
-                          <th scope="col">구분</th>
-                          <th scope="col">공시명</th>
-                          <th scope="col">출처</th>
+                          {renderDisclosureHeader("date", "접수일")}
+                          {renderDisclosureHeader("category", "구분")}
+                          {renderDisclosureHeader("title", "공시명")}
+                          {renderDisclosureHeader("source", "출처")}
                         </tr>
                       </thead>
                       <tbody>

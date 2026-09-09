@@ -1,5 +1,5 @@
 import { EmptyState } from "./EmptyState";
-import { ScannerResultsTable } from "./ScannerResultsTable";
+import { ScannerResultsTable, type ScannerTableLabels } from "./ScannerResultsTable";
 import { SignalSnapshotStrip } from "./SignalSnapshotStrip";
 import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
@@ -10,6 +10,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   rows,
   summaryRows,
   snapshotMeta,
+  labels,
   showStateColumn = true,
   renderCodeCell,
   renderNameCell,
@@ -22,6 +23,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   tableClassName,
   tableShellClassName,
   tableStyle,
+  enableColumnResize,
+  headerHelp,
+  columnWidths,
   onNameColumnResizeStart,
   renderTotalHeader,
   renderPatternHeader,
@@ -43,6 +47,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   rows: T[];
   summaryRows?: T[];
   snapshotMeta?: PublicSnapshotMeta | null;
+  labels?: ScannerTableLabels;
   showStateColumn?: boolean;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
@@ -52,7 +57,11 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   trailingColumns?: Array<{
     header: ReactNode;
     dataLabel: string;
+    help?: ReactNode;
     renderCell: (row: T, normalized: PublicSignalRow) => ReactNode;
+    initialWidth?: number;
+    minWidth?: number;
+    maxWidth?: number;
     headerStyle?: CSSProperties;
     cellStyle?: CSSProperties;
   }>;
@@ -61,6 +70,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   tableClassName?: string;
   tableShellClassName?: string;
   tableStyle?: CSSProperties;
+  enableColumnResize?: boolean;
+  headerHelp?: Partial<Record<"code" | "name" | "state" | "total" | "pattern", ReactNode>>;
+  columnWidths?: Partial<Record<"code" | "name" | "state" | "total" | "pattern", number>>;
   onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   renderTotalHeader?: ReactNode;
   renderPatternHeader?: ReactNode;
@@ -91,10 +103,14 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
       ) : (
         <ScannerResultsTable
           rows={visibleRows}
+          labels={labels}
           showStateColumn={showStateColumn}
           tableClassName={tableClassName}
           tableShellClassName={tableShellClassName}
           tableStyle={tableStyle}
+          enableColumnResize={enableColumnResize}
+          headerHelp={headerHelp}
+          columnWidths={columnWidths}
           onNameColumnResizeStart={onNameColumnResizeStart}
           renderTotalHeader={renderTotalHeader}
           renderPatternHeader={renderPatternHeader}

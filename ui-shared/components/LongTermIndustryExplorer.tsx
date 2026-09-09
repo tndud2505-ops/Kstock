@@ -11,6 +11,37 @@ import {
 import { buildWeightedHorizonXPositions } from "../utils/industryReturnSpacing";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
+import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
+
+const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
+  { key: "industry", initialWidth: 210, minWidth: 150, maxWidth: 400 },
+  { key: "state", initialWidth: 118, minWidth: 92, maxWidth: 220 },
+  { key: "turnaround", initialWidth: 128, minWidth: 104, maxWidth: 240 },
+  { key: "return12m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
+  { key: "return6m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
+  { key: "return3m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
+  { key: "return1m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
+  { key: "return5d", initialWidth: 92, minWidth: 76, maxWidth: 170 },
+  { key: "persistence", initialWidth: 130, minWidth: 104, maxWidth: 240 },
+  { key: "leaderRatio", initialWidth: 112, minWidth: 92, maxWidth: 210 },
+  { key: "leaderCount", initialWidth: 120, minWidth: 96, maxWidth: 220 },
+  { key: "action", initialWidth: 126, minWidth: 104, maxWidth: 220 },
+];
+
+const INDUSTRY_TABLE_HELP: Record<string, string> = {
+  industry: "공식 분류를 화면용 산업군으로 묶은 이름과 포함 종목 수입니다.",
+  state: "장기 산업 흐름을 상승 추세, 회복, 혼조, 둔화, 약세 등으로 분류한 현재 연구 상태입니다.",
+  turnaround: "장기 수익률 변화와 최근 회복 신호를 합친 산업 전환 비교점수입니다. 매수 확정 점수가 아닙니다.",
+  return12m: "최근 12개월 산업 수익률에서 비교 기준 수익률을 뺀 값입니다. +5%면 기준보다 5%p 높았다는 뜻입니다.",
+  return6m: "최근 6개월 산업 수익률에서 비교 기준 수익률을 뺀 값입니다.",
+  return3m: "최근 3개월 산업 수익률에서 비교 기준 수익률을 뺀 값입니다.",
+  return1m: "최근 1개월 산업 수익률에서 비교 기준 수익률을 뺀 값입니다.",
+  return5d: "최근 5거래일 산업 수익률에서 비교 기준 수익률을 뺀 값입니다.",
+  persistence: "최근 여러 기간에서 같은 방향의 흐름이 얼마나 이어졌는지 요약한 상태입니다.",
+  leaderRatio: "산업 내에서 선두 흐름으로 분류된 종목의 비율입니다. 예: 20종목 중 5종목이면 25%입니다.",
+  leaderCount: "산업 내에서 선두 흐름으로 분류된 실제 종목 수입니다.",
+  action: "선택한 산업의 종목 비교 화면을 엽니다. 주문이나 매매 실행은 없습니다.",
+};
 
 export type IndustryHelperRow = {
   groupKey: string;
@@ -724,6 +755,7 @@ export function LongTermIndustryExplorer({
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
   const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel>("상승 추세");
   const [mobileTrendFilterTouched, setMobileTrendFilterTouched] = useState(false);
+  const resizable = useResizableTableColumns(INDUSTRY_TABLE_COLUMNS);
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy);
@@ -786,6 +818,23 @@ export function LongTermIndustryExplorer({
     if (selectedIndustry === effectiveSelectedIndustry) return;
     onSelectIndustry(effectiveSelectedIndustry);
   }, [autoSelectFirst, effectiveSelectedIndustry, onSelectIndustry, selectedIndustry]);
+
+  const renderIndustryHeader = (key: string, label: string) => {
+    const spec = INDUSTRY_TABLE_COLUMNS.find((column) => column.key === key);
+    return (
+      <ResizableTableHeader
+        columnKey={key}
+        label={label}
+        help={INDUSTRY_TABLE_HELP[key]}
+        width={resizable.widthFor(key)}
+        minWidth={spec?.minWidth}
+        maxWidth={spec?.maxWidth}
+        onResizeStart={(event) => resizable.startResize(key, event)}
+        onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
+        onResetWidth={() => resizable.resetWidth(key)}
+      />
+    );
+  };
 
   const renderMobileRows = () =>
     visibleRows.map((row) => {
@@ -909,21 +958,24 @@ export function LongTermIndustryExplorer({
         <div className="industry-helper-grid industry-selection-grid">
           {rows.length ? (
             <div className="table-shell industry-selection-shell">
-              <table className="data-table industry-selection-table">
+              <table className="data-table industry-selection-table is-resizable-data-table" style={resizable.tableStyle}>
+                <colgroup>
+                  {INDUSTRY_TABLE_COLUMNS.map((column) => <col key={column.key} style={{ width: resizable.widthFor(column.key) }} />)}
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>산업군</th>
-                    <th>상태</th>
-                    <th>산업 전환</th>
-                    <th>12M</th>
-                    <th>6M</th>
-                    <th>3M</th>
-                    <th>1M</th>
-                    <th>5D</th>
-                    <th>최근 지속성</th>
-                    <th>선두 비율</th>
-                    <th>선두 종목 수</th>
-                    <th>보기</th>
+                    {renderIndustryHeader("industry", "산업군")}
+                    {renderIndustryHeader("state", "상태")}
+                    {renderIndustryHeader("turnaround", "산업 전환")}
+                    {renderIndustryHeader("return12m", "12M")}
+                    {renderIndustryHeader("return6m", "6M")}
+                    {renderIndustryHeader("return3m", "3M")}
+                    {renderIndustryHeader("return1m", "1M")}
+                    {renderIndustryHeader("return5d", "5D")}
+                    {renderIndustryHeader("persistence", "최근 지속성")}
+                    {renderIndustryHeader("leaderRatio", "선두 비율")}
+                    {renderIndustryHeader("leaderCount", "선두 종목 수")}
+                    {renderIndustryHeader("action", "보기")}
                   </tr>
                 </thead>
                 <tbody>

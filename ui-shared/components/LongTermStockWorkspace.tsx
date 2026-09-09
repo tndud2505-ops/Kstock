@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
@@ -6,6 +6,7 @@ import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const LONGTERM_SCORE_WEIGHTS = {
   industryTurnaround: 60,
@@ -21,6 +22,21 @@ const LONGTERM_QUERY_KEYS = {
   direction: "stock_dir",
   page: "stock_page",
 } as const;
+const LONGTERM_STOCK_COLUMNS: ResizableColumnSpec[] = [
+  { key: "stock", initialWidth: 150, minWidth: 112, maxWidth: 300 },
+  { key: "relative", initialWidth: 340, minWidth: 240, maxWidth: 560 },
+  { key: "stability", initialWidth: 230, minWidth: 170, maxWidth: 420 },
+  { key: "judgment", initialWidth: 250, minWidth: 180, maxWidth: 440 },
+  { key: "action", initialWidth: 92, minWidth: 76, maxWidth: 160 },
+];
+
+const LONGTERM_STOCK_COLUMN_HELP: Record<string, string> = {
+  stock: "선택한 산업에 속한 종목명과 거래소 종목코드입니다.",
+  relative: "종목 수익률에서 같은 산업의 평균 수익률을 뺀 기간별 차이입니다. 예: +4%p면 산업 평균보다 4%p 높았습니다.",
+  stability: "14일 ATR, 거래량, 거래대금 등 가격·거래 안정성 근거를 요약합니다. 높음·낮음은 수익 보장이 아닙니다.",
+  judgment: "현재 산업 상태와 종목 회복 흐름을 합쳐 정리한 연구 판단입니다. 주문이나 매수·매도 확정 지시가 아닙니다.",
+  action: "현재 공개 종목 상세 화면으로 이동합니다. 주문 기능은 없습니다.",
+};
 const COMPARISON_HORIZONS = [
   { label: "12M", excessKey: "industry_excess_return_12m_pct" },
   { label: "6M", excessKey: "industry_excess_return_6m_pct" },
@@ -761,24 +777,53 @@ function renderSortHeader(
   );
 }
 
-function renderCandidateTable(
-  candidates: PublicLongTermCandidate[],
-  trendLabel: string,
-  sortKey: StockSortKey,
-  sortDirection: StockSortDirection,
-  onSortChange: (value: StockSortKey) => void,
-  candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
+function CandidateTable({
+  candidates,
+  trendLabel,
+  sortKey,
+  sortDirection,
+  onSortChange,
+  candidateHrefBuilder,
   compactPublicMobile = false,
-) {
+}: {
+  candidates: PublicLongTermCandidate[];
+  trendLabel: string;
+  sortKey: StockSortKey;
+  sortDirection: StockSortDirection;
+  onSortChange: (value: StockSortKey) => void;
+  candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
+  compactPublicMobile?: boolean;
+}) {
+  const resizable = useResizableTableColumns(LONGTERM_STOCK_COLUMNS);
+  const gridStyle = {
+    "--longterm-stock-column": `${resizable.widthFor("stock")}px`,
+    "--longterm-relative-column": `${resizable.widthFor("relative")}px`,
+    "--longterm-stability-column": `${resizable.widthFor("stability")}px`,
+    "--longterm-judgment-column": `${resizable.widthFor("judgment")}px`,
+    "--longterm-action-column": `${resizable.widthFor("action")}px`,
+    "--longterm-ranking-width": `${LONGTERM_STOCK_COLUMNS.reduce((total, column) => total + resizable.widthFor(column.key), 0)}px`,
+  } as CSSProperties;
+  const renderGridHeader = (key: string, label: string, content?: ReactNode) => (
+    <ResizableGridHeader
+      columnKey={key}
+      label={label}
+      help={LONGTERM_STOCK_COLUMN_HELP[key]}
+      onResizeStart={(event) => resizable.startResize(key, event)}
+      onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
+      onResetWidth={() => resizable.resetWidth(key)}
+    >
+      {content ?? label}
+    </ResizableGridHeader>
+  );
   return (
-    <div className="table-shell longterm-ranking-shell longterm-ranking-mockup-shell">
+    <div className="table-shell longterm-ranking-shell longterm-ranking-mockup-shell is-resizable-grid" style={gridStyle}>
       <div className="longterm-ranking-table">
         <div className="longterm-ranking-head">
-          <span>종목</span>
-          {renderSortHeader("relative", "상대 흐름", sortKey, sortDirection, onSortChange, "산업 대비 기간별 강약 순서")}
-          {renderSortHeader("stability", "안정성", sortKey, sortDirection, onSortChange, "14일 ATR(종가 대비, %) · 거래량 · 거래대금 기준 안정성 순서")}
-          {renderSortHeader("judgment", "판단", sortKey, sortDirection, onSortChange, `${trendLabel} 기준 판단 순서`)}
-          <span>보기</span>
+          {renderGridHeader("stock", "종목")}
+          {renderGridHeader("relative", "상대 흐름", renderSortHeader("relative", "상대 흐름", sortKey, sortDirection, onSortChange, "산업 대비 기간별 강약 순서"))}
+          {renderGridHeader("stability", "안정성", renderSortHeader("stability", "안정성", sortKey, sortDirection, onSortChange, "14일 ATR(종가 대비, %) · 거래량 · 거래대금 기준 안정성 순서"))}
+          {renderGridHeader("judgment", "판단", renderSortHeader("judgment", "판단", sortKey, sortDirection, onSortChange, `${trendLabel} 기준 판단 순서`))}
+          {renderGridHeader("action", "보기")}
         </div>
         <div className="longterm-ranking-mockup-list">
           {candidates.map((candidate) => renderMockCandidateRow(candidate, trendLabel, candidateHrefBuilder))}
@@ -1144,15 +1189,15 @@ export function LongTermStockWorkspace({
                 </div>
                 {sortedFilteredCandidates.length ? (
                   <>
-                    {renderCandidateTable(
-                      visibleSelectedIndustryCandidates,
-                      selectedIndustryTrend.label,
-                      selectedStockSort,
-                      selectedStockSortDirection,
-                      handleStockSortChange,
-                      candidateHrefBuilder,
-                      publicControls,
-                    )}
+                    <CandidateTable
+                      candidates={visibleSelectedIndustryCandidates}
+                      trendLabel={selectedIndustryTrend.label}
+                      sortKey={selectedStockSort}
+                      sortDirection={selectedStockSortDirection}
+                      onSortChange={handleStockSortChange}
+                      candidateHrefBuilder={candidateHrefBuilder}
+                      compactPublicMobile={publicControls}
+                    />
                     {renderListPageButtons({
                       pages: selectedIndustryPages,
                       activeIndex: selectedIndustryPageIndex,

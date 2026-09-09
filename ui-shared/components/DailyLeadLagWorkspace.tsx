@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
+import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 type SortKey = "name" | "industry" | "leader" | "lag" | "status" | "score";
 type SortDirection = "asc" | "desc";
@@ -22,6 +23,24 @@ const mobileSortLabels: Record<SortKey, string> = {
   lag: "시차",
   status: "현재 단계",
   score: "관계점수",
+};
+
+const DAILY_LEAD_LAG_COLUMNS: ResizableColumnSpec[] = [
+  { key: "stock", initialWidth: 160, minWidth: 120, maxWidth: 320 },
+  { key: "industry", initialWidth: 220, minWidth: 150, maxWidth: 420 },
+  { key: "leader", initialWidth: 170, minWidth: 126, maxWidth: 320 },
+  { key: "lag", initialWidth: 132, minWidth: 108, maxWidth: 240 },
+  { key: "status", initialWidth: 150, minWidth: 112, maxWidth: 280 },
+  { key: "score", initialWidth: 156, minWidth: 122, maxWidth: 280 },
+];
+
+const DAILY_LEAD_LAG_HELP: Record<string, string> = {
+  stock: "종목명과 거래소 종목코드입니다. 종목명을 누르면 상세 화면으로 이동합니다.",
+  industry: "선행·후행 관계를 비교하는 공식 산업 분류입니다. 일별 종목 수익률에서 같은 산업의 중간 수익률을 뺀 뒤 비교합니다.",
+  leader: "해당 종목보다 먼저 움직인 것으로 확인된 기준 종목입니다. 인과관계나 향후 상승을 보장하지 않습니다.",
+  lag: "선행주의 업종조정 수익률과 후행주의 1~5거래일 뒤 수익률을 비교해 양의 상관이 가장 큰 시차를 고릅니다. 예: 2일 뒤 관계가 가장 강하면 2거래일입니다.",
+  status: "선행주, 후행 대기, 후행 반응 시작, 반응 완료, 관계 이탈·미확인 상태입니다. 후행 대기와 반응 시작만 후행점수로 인정합니다.",
+  score: "유효한 선행점수와 확인된 후행점수 중 높은 하나입니다. 예: 선행 64점, 후행 82점이면 82점만 한 번 반영합니다. 상승확률은 아닙니다.",
 };
 
 function scoreFor(row: PublicSignalRow) {
@@ -107,6 +126,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   const selected = useMemo(() => compatibleRows.filter((row) => (
     `${row.code} ${row.name} ${row.group_key} ${row.rs_group_key} ${row.leader_code} ${row.leader_name}`.toLowerCase().includes(search.trim().toLowerCase())
   )).sort((left, right) => compareRows(left, right, sortKey, sortDirection)), [compatibleRows, search, sortDirection, sortKey]);
+  const resizable = useResizableTableColumns(DAILY_LEAD_LAG_COLUMNS);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -136,6 +156,22 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     setSortKey(key);
     setSortDirection(key === "score" || key === "lag" ? "desc" : "asc");
   };
+  const renderHeader = (columnKey: string, sort: SortKey, label: string) => {
+    const spec = DAILY_LEAD_LAG_COLUMNS.find((column) => column.key === columnKey);
+    return <ResizableTableHeader
+      columnKey={columnKey}
+      label={label}
+      help={DAILY_LEAD_LAG_HELP[columnKey]}
+      width={resizable.widthFor(columnKey)}
+      minWidth={spec?.minWidth}
+      maxWidth={spec?.maxWidth}
+      onResizeStart={(event) => resizable.startResize(columnKey, event)}
+      onResizeKeyDown={(event) => resizable.handleResizeKeyDown(columnKey, event)}
+      onResetWidth={() => resizable.resetWidth(columnKey)}
+    >
+      <SortHeader sortKey={sort} activeKey={sortKey} direction={sortDirection} onSort={handleSort}>{label}</SortHeader>
+    </ResizableTableHeader>;
+  };
 
   return <section className="rs-workspace daily-lead-lag-workspace">
     <div className="rs-toolbar">
@@ -149,21 +185,24 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     </div>
     {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error || !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
       <div className="daily-lead-lag-table daily-lead-lag-desktop" data-screen="lead-lag-desktop">
-        <table className="rs-table"><thead><tr>
-          <th><SortHeader sortKey="name" activeKey={sortKey} direction={sortDirection} onSort={handleSort}>종목</SortHeader></th>
-          <th><SortHeader sortKey="industry" activeKey={sortKey} direction={sortDirection} onSort={handleSort}>업종</SortHeader></th>
-          <th><SortHeader sortKey="leader" activeKey={sortKey} direction={sortDirection} onSort={handleSort}>선행주</SortHeader></th>
-          <th><SortHeader sortKey="lag" activeKey={sortKey} direction={sortDirection} onSort={handleSort}>시차</SortHeader></th>
-          <th><SortHeader sortKey="status" activeKey={sortKey} direction={sortDirection} onSort={handleSort}>현재 단계</SortHeader></th>
-          <th><SortHeader sortKey="score" activeKey={sortKey} direction={sortDirection} onSort={handleSort}>관계점수</SortHeader></th>
-        </tr></thead><tbody>{selected.map((row) => <tr key={row.code}>
-          <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code}</span></div></td>
-          <td>{industryLabel(row)}</td>
-          <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
-          <td className="is-numeric">{lagLabel(row)}</td>
-          <td>{statusLabel(row)}</td>
-          <td className="is-numeric daily-lead-lag-score"><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></td>
-        </tr>)}</tbody></table>
+        <table className="rs-table is-resizable-data-table" style={resizable.tableStyle}>
+          <colgroup>{DAILY_LEAD_LAG_COLUMNS.map((column) => <col key={column.key} style={{ width: resizable.widthFor(column.key) }} />)}</colgroup>
+          <thead><tr>
+            {renderHeader("stock", "name", "종목")}
+            {renderHeader("industry", "industry", "업종")}
+            {renderHeader("leader", "leader", "선행주")}
+            {renderHeader("lag", "lag", "시차")}
+            {renderHeader("status", "status", "현재 단계")}
+            {renderHeader("score", "score", "관계점수")}
+          </tr></thead><tbody>{selected.map((row) => <tr key={row.code}>
+            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code}</span></div></td>
+            <td>{industryLabel(row)}</td>
+            <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
+            <td className="is-numeric">{lagLabel(row)}</td>
+            <td>{statusLabel(row)}</td>
+            <td className="is-numeric daily-lead-lag-score"><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></td>
+          </tr>)}</tbody>
+        </table>
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
         {selected.map((row) => <article key={row.code} className="daily-lead-lag-mobile-row">

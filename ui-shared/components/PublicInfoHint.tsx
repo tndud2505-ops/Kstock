@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 type PublicInfoHintProps = {
@@ -35,12 +35,11 @@ function attachPublicInfoHintListeners() {
   const closeOnOutsidePointer = (event: PointerEvent) => {
     if (!activePublicInfoHint?.ref.current?.contains(event.target as Node)) dismissActivePublicInfoHint();
   };
-  const closeOnViewportChange = () => dismissActivePublicInfoHint();
+  const closeOnViewportResize = () => dismissActivePublicInfoHint();
 
   window.addEventListener("keydown", closeOnEscape);
   document.addEventListener("pointerdown", closeOnOutsidePointer);
-  window.addEventListener("scroll", closeOnViewportChange, true);
-  window.addEventListener("resize", closeOnViewportChange);
+  window.addEventListener("resize", closeOnViewportResize);
 }
 
 function openPublicInfoHint(id: string, ref: RefObject<HTMLSpanElement | null>, hide: () => void) {
@@ -65,18 +64,18 @@ function tooltipPosition(point: { x: number; y: number }) {
 }
 
 /**
- * Public-only progressive help: no permanent info icon, just a tooltip while
- * the unfamiliar term is being inspected.
+ * Public-only progressive help. Hover/focus previews the explanation, while a
+ * click pins it until the user clicks outside, presses Escape, or clicks again.
  */
 export function PublicInfoHint({ label, detail, children, focusable = true, touchEnabled = true }: PublicInfoHintProps) {
   const tooltipId = useId();
   const hintId = useId();
   const hintRef = useRef<HTMLSpanElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const [touchPinned, setTouchPinned] = useState(false);
+  const [pinned, setPinned] = useState(false);
 
   const hide = () => {
-    setTouchPinned(false);
+    setPinned(false);
     setPoint(null);
     closePublicInfoHint(hintId);
   };
@@ -88,6 +87,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
     && window.matchMedia("(hover: none), (pointer: coarse), (max-width: 720px)").matches;
   const updateFromMouse = (event: ReactMouseEvent<HTMLSpanElement>) => {
     if (!touchEnabled && isCoarsePointer()) return;
+    if (pinned) return;
     showAt(event.clientX, event.clientY);
   };
   const showFromElement = (element: HTMLSpanElement) => {
@@ -97,13 +97,17 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
   useEffect(() => {
     return () => closePublicInfoHint(hintId);
   }, [hintId]);
-  const handlePointerDown = (event: ReactPointerEvent<HTMLSpanElement>) => {
-    if (!touchEnabled || event.pointerType !== "touch") return;
-    if (touchPinned) {
+  const handleClick = (event: ReactMouseEvent<HTMLSpanElement>) => {
+    if (!touchEnabled && isCoarsePointer()) return;
+    const target = event.target as HTMLElement;
+    const interactiveChild = target.closest("button, a, input, select, textarea, [role='button']");
+    const explicitHelpControl = target.closest(".resizable-table-header-help, .stock-full-chart-help-mark, [data-public-info-trigger='true']");
+    if (interactiveChild && !explicitHelpControl) return;
+    if (pinned) {
       hide();
       return;
     }
-    setTouchPinned(true);
+    setPinned(true);
     showFromElement(event.currentTarget);
   };
 
@@ -128,17 +132,23 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
         ref={hintRef}
         className="public-info-hint"
         tabIndex={focusable ? 0 : undefined}
-        aria-label={focusable ? `${label} help` : undefined}
+        aria-label={focusable ? `${label} 도움말` : undefined}
         aria-describedby={point ? tooltipId : undefined}
+        aria-expanded={point ? true : undefined}
+        data-open={point ? "true" : undefined}
         onMouseEnter={updateFromMouse}
         onMouseMove={updateFromMouse}
-        onMouseLeave={hide}
-        onPointerDown={handlePointerDown}
+        onMouseLeave={() => {
+          if (!pinned) hide();
+        }}
+        onClick={handleClick}
         onFocus={(event) => {
           if (!touchEnabled && isCoarsePointer()) return;
           showFromElement(event.currentTarget);
         }}
-        onBlur={hide}
+        onBlur={() => {
+          if (!pinned) hide();
+        }}
       >
         {children}
       </span>
