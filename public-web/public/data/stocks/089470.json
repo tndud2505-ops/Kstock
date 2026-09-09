@@ -1,1 +1,264 @@
-{"code":"089470","name":"HDC현대EP","signal_state":"BEARISH_WATCH","pattern_name":"WEAK_MIXED","primary_chart_state":"WEAK_MIXED","chart_conditions":[],"pattern_score":9.5,"bullish_score":9.5,"bearish_score":58.7,"breakdown_score":15.65,"rs_score":27.4,"quality_score":26.56,"short_sale_risk_score":0.0,"loan_risk_score":0.0,"anomaly_risk_score":null,"anomaly_risk_coverage_ratio":null,"anomaly_risk_confidence":null,"anomaly_risk_penalty":0.0,"anomaly_risk_flags":[],"short_trade_ratio":null,"short_trade_ratio_5d":null,"short_trade_ratio_20d":null,"net_short_balance_ratio":null,"net_short_balance_change_5d_pct":null,"net_short_as_of_date":null,"loan_change_5d_pct":null,"short_component_status":null,"net_short_component_status":null,"loan_component_status":null,"anomaly_as_of_date":null,"anomaly_risk_scoring_version":null,"total_score":24.55,"similarity":0.3623,"rs_gap":null,"rs_value":null,"leader_code":null,"leader_name":null,"is_laggard_candidate":false,"gap20":-7.72,"gap60":-17.19,"ma120":4764.92,"atr":2.4998,"pullback20":11.64,"rebound20":0.0,"vol_ratio":1.325,"group_key":"auto","reason":"BEARISH_WATCH / WEAK_MIXED / RS 점수 27 / gap20 -7.7 / ATR 2.5 / B10 / Be59 / Bd16","signal_reasons":["BEARISH_WATCH","WEAK_MIXED","RS 점수 27","gap20 -7.7","ATR 2.5","B10","Be59","Bd16"],"scanned_at":"2026-07-29T16:15:05+09:00","candidate_score_weights":{"rs":65.0,"pattern":15.0,"quality":20.0},"candidate_score_source":"public_3m_research_replay","candidate_weight_policy_id":"db250fefb1cb033863a11946310f9935bacc738e7c713606403a94cbba02bf2c","candidate_weight_window":"3m","rank":614,"last_event_summary":"리포트·실적 해석 성격 이벤트 확인. 투자 판단 보조 문맥으로 참고할 만함.","event_direction":"neutral","event_severity":44,"event_signal_level":"context","event_updated_at":"2026-07-28T09:10:34+00:00","top_risks":[],"top_catalysts":[],"event_payload":{"code":"089470","name":"HDC현대EP","last_updated_at":"2026-07-28T09:10:34+00:00","last_event_summary":"리포트·실적 해석 성격 이벤트 확인. 투자 판단 보조 문맥으로 참고할 만함.","event_direction":"neutral","event_severity":44,"event_signal_level":"context","direct_events":[{"source":"news","code":"089470","name":"HDC현대EP","scope":"direct","title":"HDC현대EP 투자분석 2026. 07. 28 - 주달","summary_source":"HDC현대EP 투자분석 2026. 07. 28 주달","event_type":"analyst_note","direction":"neutral","severity":44,"tag":"리포트관심","sector_hits":[],"numbers":{"pct":[],"amount_eok":[],"shares":["28"]},"published_at":"2026-07-28T09:10:34+00:00","summary":"리포트·실적 해석 성격 이벤트 확인. 투자 판단 보조 문맥으로 참고할 만함.","signal_level":"context"},{"source":"news","code":"089470","name":"HDC현대EP","scope":"direct","title":"HDC현대EP, 2026년 2분기 당기순이익 80억5400만원…전년동기 대비 22.5% 증가 - 디지털투데이","summary_source":"HDC현대EP, 2026년 2분기 당기순이익 80억5400만원…전년동기 대비 22.5% 증가 디지털투데이","event_type":"other","direction":"neutral","severity":35,"tag":"일반","sector_hits":[],"numbers":{"pct":["22.5","22.5"],"amount_eok":["80","80"],"shares":[]},"published_at":"2026-07-28T07:44:02+00:00","signal_level":"noise"},{"source":"news","code":"089470","name":"HDC현대EP","scope":"direct","title":"HDC현대EP, 2Q 연결 영업이익 128억...전년비 4%↓ - 데이터투자","summary_source":"HDC현대EP, 2Q 연결 영업이익 128억...전년비 4%↓ 데이터투자","event_type":"other","direction":"neutral","severity":35,"tag":"일반","sector_hits":[],"numbers":{"pct":["4","4"],"amount_eok":["128","128"],"shares":[]},"published_at":"2026-07-28T06:53:29+00:00","signal_level":"noise"},{"source":"disclosure","code":"089470","name":"HDC현대EP","scope":"direct","title":"연결재무제표기준영업(잠정)실적(공정공시)","summary_source":"연결재무제표기준영업(잠정)실적(공정공시)","event_type":"other","direction":"neutral","severity":35,"tag":"일반","sector_hits":[],"numbers":{"pct":[],"amount_eok":[],"shares":[]},"published_at":"2026-07-28T15:53:00+09:00","signal_level":"noise"},{"source":"news","code":"089470","name":"HDC현대EP","scope":"direct","title":"[잠정실적]HDC현대EP, 3년 중 최고 매출 달성, 영업이익은 전년동기 대비 -4.6%↓ (연결) - ThinkPool","summary_source":"[잠정실적]HDC현대EP, 3년 중 최고 매출 달성, 영업이익은 전년동기 대비 -4.6%↓ (연결) ThinkPool","event_type":"other","direction":"neutral","severity":35,"tag":"일반","sector_hits":[],"numbers":{"pct":["4.6","4.6"],"amount_eok":[],"shares":[]},"published_at":"2026-07-28T06:53:00+00:00","signal_level":"noise"},{"source":"disclosure","code":"089470","name":"HDC현대EP","scope":"direct","title":"결산실적공시 예고(안내공시)","summary_source":"결산실적공시 예고(안내공시)","event_type":"other","direction":"neutral","severity":35,"tag":"일반","sector_hits":[],"numbers":{"pct":[],"amount_eok":[],"shares":[]},"published_at":"2026-07-23T14:03:00+09:00","signal_level":"noise"}],"sector_events":[],"macro_events":[],"top_risks":[],"top_catalysts":[],"total_events":6,"queries":["HDC현대EP","HDC현대EP 실적 OR 공시 OR 가이던스 OR 목표가","HDC현대EP 수주 OR 계약 OR 승인 OR 파트너십","HDC현대EP 소송 OR 리콜 OR 생산중단 OR 영업정지","HDC현대EP auto"]}}
+{
+  "code": "089470",
+  "name": "HDC현대EP",
+  "signal_state": "NEUTRAL",
+  "pattern_name": "WEAK_MIXED",
+  "primary_chart_state": "WEAK_MIXED",
+  "chart_conditions": [
+    "VOLATILITY_EXPANSION"
+  ],
+  "pattern_score": 13.02,
+  "bullish_score": 13.02,
+  "bearish_score": 10.06,
+  "breakdown_score": 0.0,
+  "rs_score": 0.0,
+  "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+  "lead_lag_status": "relationship_unconfirmed",
+  "lead_lag_days": 3,
+  "quality_score": 22.8,
+  "short_sale_risk_score": 0.0,
+  "loan_risk_score": 0.0,
+  "anomaly_risk_score": 0.0,
+  "anomaly_risk_coverage_ratio": 0.8725,
+  "anomaly_risk_confidence": "high",
+  "anomaly_risk_penalty": 0.0,
+  "anomaly_risk_flags": [],
+  "short_trade_ratio": 3.71,
+  "short_trade_ratio_5d": 4.1,
+  "short_trade_ratio_20d": 2.24,
+  "short_trade_qty": 1027,
+  "short_trade_qty_5d": 5203,
+  "short_trade_qty_20d": 21412,
+  "short_trade_value_krw": 3988000,
+  "short_trade_value_ratio": null,
+  "short_trade_value_40d_avg_krw": 6026275,
+  "short_trade_value_40d_multiple": 0.66,
+  "short_avg_price_krw": 3883,
+  "net_short_balance_ratio": null,
+  "net_short_balance_change_5d_pct": null,
+  "net_short_as_of_date": null,
+  "loan_balance": 510349,
+  "loan_change_5d_pct": -1.26,
+  "short_component_status": "observed",
+  "net_short_component_status": "not_collected",
+  "loan_component_status": "observed",
+  "anomaly_as_of_date": "2026-09-08",
+  "anomaly_risk_scoring_version": "short-value-loan-composite-risk-v3",
+  "total_score": 15.55,
+  "similarity": null,
+  "rs_gap": null,
+  "rs_value": null,
+  "leader_code": "237880",
+  "leader_name": "클리오",
+  "leader_rs_value": null,
+  "is_laggard_candidate": false,
+  "gap20": -1.46,
+  "gap60": 0.14,
+  "ma120": 4388.71,
+  "atr": 3.555,
+  "pullback20": 4.08,
+  "rebound20": 1.97,
+  "vol_ratio": 0.608,
+  "group_key": "auto",
+  "rs_group_key": "industry:기타 화학제품 제조업",
+  "reason": "NEUTRAL / WEAK_MIXED / gap20 -1.5 / ATR 3.6 / B13 / Be10",
+  "signal_reasons": [
+    "NEUTRAL",
+    "WEAK_MIXED",
+    "gap20 -1.5",
+    "ATR 3.6",
+    "B13",
+    "Be10"
+  ],
+  "scanned_at": "2026-09-08T23:32:32+09:00",
+  "score_profile_weights": {
+    "lead_lag": 45.0,
+    "chart_type": 10.0,
+    "trend_structure": 30.0,
+    "quality": 15.0
+  },
+  "score_profile_source": "sealed_trading_parameter_profile",
+  "score_profile_id": "deployment-gpt-daily-applied-parameters-v4",
+  "rank": 1185,
+  "short_overheat_component_status": "not_collected",
+  "short_overheat_designated": null,
+  "short_overheat_restriction_start_date": null,
+  "short_overheat_restriction_end_date": null,
+  "last_event_summary": "리포트·실적 해석 성격 이벤트 확인. 투자 판단 보조 문맥으로 참고할 만함.",
+  "event_direction": "neutral",
+  "event_severity": 44,
+  "event_signal_level": "context",
+  "event_updated_at": "2026-07-28T09:10:34+00:00",
+  "top_risks": [],
+  "top_catalysts": [],
+  "event_payload": {
+    "code": "089470",
+    "name": "HDC현대EP",
+    "last_updated_at": "2026-07-28T09:10:34+00:00",
+    "last_event_summary": "리포트·실적 해석 성격 이벤트 확인. 투자 판단 보조 문맥으로 참고할 만함.",
+    "event_direction": "neutral",
+    "event_severity": 44,
+    "event_signal_level": "context",
+    "direct_events": [
+      {
+        "source": "news",
+        "code": "089470",
+        "name": "HDC현대EP",
+        "scope": "direct",
+        "title": "HDC현대EP 투자분석 2026. 07. 28 - 주달",
+        "summary_source": "HDC현대EP 투자분석 2026. 07. 28 주달",
+        "event_type": "analyst_note",
+        "direction": "neutral",
+        "severity": 44,
+        "tag": "리포트관심",
+        "sector_hits": [],
+        "numbers": {
+          "pct": [],
+          "amount_eok": [],
+          "shares": [
+            "28"
+          ]
+        },
+        "published_at": "2026-07-28T09:10:34+00:00",
+        "summary": "리포트·실적 해석 성격 이벤트 확인. 투자 판단 보조 문맥으로 참고할 만함.",
+        "signal_level": "context"
+      },
+      {
+        "source": "news",
+        "code": "089470",
+        "name": "HDC현대EP",
+        "scope": "direct",
+        "title": "HDC현대EP, 2026년 2분기 당기순이익 80억5400만원…전년동기 대비 22.5% 증가 - 디지털투데이",
+        "summary_source": "HDC현대EP, 2026년 2분기 당기순이익 80억5400만원…전년동기 대비 22.5% 증가 디지털투데이",
+        "event_type": "other",
+        "direction": "neutral",
+        "severity": 35,
+        "tag": "일반",
+        "sector_hits": [],
+        "numbers": {
+          "pct": [
+            "22.5",
+            "22.5"
+          ],
+          "amount_eok": [
+            "80",
+            "80"
+          ],
+          "shares": []
+        },
+        "published_at": "2026-07-28T07:44:02+00:00",
+        "signal_level": "noise"
+      },
+      {
+        "source": "news",
+        "code": "089470",
+        "name": "HDC현대EP",
+        "scope": "direct",
+        "title": "HDC현대EP, 2Q 연결 영업이익 128억...전년비 4%↓ - 데이터투자",
+        "summary_source": "HDC현대EP, 2Q 연결 영업이익 128억...전년비 4%↓ 데이터투자",
+        "event_type": "other",
+        "direction": "neutral",
+        "severity": 35,
+        "tag": "일반",
+        "sector_hits": [],
+        "numbers": {
+          "pct": [
+            "4",
+            "4"
+          ],
+          "amount_eok": [
+            "128",
+            "128"
+          ],
+          "shares": []
+        },
+        "published_at": "2026-07-28T06:53:29+00:00",
+        "signal_level": "noise"
+      },
+      {
+        "source": "disclosure",
+        "code": "089470",
+        "name": "HDC현대EP",
+        "scope": "direct",
+        "title": "연결재무제표기준영업(잠정)실적(공정공시)",
+        "summary_source": "연결재무제표기준영업(잠정)실적(공정공시)",
+        "event_type": "other",
+        "direction": "neutral",
+        "severity": 35,
+        "tag": "일반",
+        "sector_hits": [],
+        "numbers": {
+          "pct": [],
+          "amount_eok": [],
+          "shares": []
+        },
+        "published_at": "2026-07-28T15:53:00+09:00",
+        "signal_level": "noise"
+      },
+      {
+        "source": "news",
+        "code": "089470",
+        "name": "HDC현대EP",
+        "scope": "direct",
+        "title": "[잠정실적]HDC현대EP, 3년 중 최고 매출 달성, 영업이익은 전년동기 대비 -4.6%↓ (연결) - ThinkPool",
+        "summary_source": "[잠정실적]HDC현대EP, 3년 중 최고 매출 달성, 영업이익은 전년동기 대비 -4.6%↓ (연결) ThinkPool",
+        "event_type": "other",
+        "direction": "neutral",
+        "severity": 35,
+        "tag": "일반",
+        "sector_hits": [],
+        "numbers": {
+          "pct": [
+            "4.6",
+            "4.6"
+          ],
+          "amount_eok": [],
+          "shares": []
+        },
+        "published_at": "2026-07-28T06:53:00+00:00",
+        "signal_level": "noise"
+      },
+      {
+        "source": "disclosure",
+        "code": "089470",
+        "name": "HDC현대EP",
+        "scope": "direct",
+        "title": "결산실적공시 예고(안내공시)",
+        "summary_source": "결산실적공시 예고(안내공시)",
+        "event_type": "other",
+        "direction": "neutral",
+        "severity": 35,
+        "tag": "일반",
+        "sector_hits": [],
+        "numbers": {
+          "pct": [],
+          "amount_eok": [],
+          "shares": []
+        },
+        "published_at": "2026-07-23T14:03:00+09:00",
+        "signal_level": "noise"
+      }
+    ],
+    "sector_events": [],
+    "macro_events": [],
+    "top_risks": [],
+    "top_catalysts": [],
+    "total_events": 6,
+    "queries": [
+      "HDC현대EP",
+      "HDC현대EP 실적 OR 공시 OR 가이던스 OR 목표가",
+      "HDC현대EP 수주 OR 계약 OR 승인 OR 파트너십",
+      "HDC현대EP 소송 OR 리콜 OR 생산중단 OR 영업정지",
+      "HDC현대EP auto"
+    ]
+  },
+  "slope20": -0.0474,
+  "slope60": 0.0179,
+  "ma20_slope": -0.203,
+  "ma60_slope": -0.0796,
+  "lead_lag_score": 0.0,
+  "chart_type_score": 25.0,
+  "trend_structure_score": 32.11,
+  "score_model_version": "candidate-four-factor-v1",
+  "atr_definition": "wilder_true_range_14_v1"
+}

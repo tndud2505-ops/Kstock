@@ -101,14 +101,10 @@ export function StockIndustryPerformance({
     "--stock-industry-grid-width": `${INDUSTRY_TABLE_COLUMNS.reduce((sum, column) => sum + resizable.widthFor(column.key), 0)}px`,
   } as CSSProperties;
   const renderHeader = (key: string, label: string) => {
-    const spec = INDUSTRY_TABLE_COLUMNS.find((column) => column.key === key);
     return <ResizableGridHeader
       columnKey={key}
       label={label}
       help={INDUSTRY_TABLE_HELP[key]}
-      width={resizable.widthFor(key)}
-      minWidth={spec?.minWidth}
-      maxWidth={spec?.maxWidth}
       onResizeStart={(event) => resizable.startResize(key, event)}
       onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
       onResetWidth={() => resizable.resetWidth(key)}

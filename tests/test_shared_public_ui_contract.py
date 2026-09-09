@@ -1383,8 +1383,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
 
         for token in (
-            "computePublicAnomalyPenalty",
-            "computePublicAnomalyPenalty(row, settings)",
+            "effectivePublicScore",
+            "anomalyPenaltyByCode",
+            "score.anomalyPenalty",
             'renderSortHeader("anomaly_penalty", "공매도·대차 감점")',
             'dataLabel: "공매도·대차 감점"',
             'sortBy === "anomaly_penalty"',

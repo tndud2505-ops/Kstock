@@ -11,6 +11,9 @@ import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   anomalySimulationScoreParameters,
   computePublicAnomalyPenaltyMetrics,
+  normalizeAnomalyCompositeWeights,
+  normalizeAnomalyPeriodWeights,
+  normalizeAnomalyShortEvidenceWeights,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
@@ -494,6 +497,10 @@ export function PublicAnomalyWorkspace({
     () => readAnomalySimulationSettings(configuredSettings, profileFingerprint),
   );
   const [hasResolvedInitialSort, setHasResolvedInitialSort] = useState(() => Boolean(readAnomalySearchParam(ANOMALY_QUERY_KEYS.sort)));
+  const normalizedMaxPenalty = displaySettings.maxPenalty;
+  const displayPeriodWeights = normalizeAnomalyPeriodWeights(displaySettings);
+  const displayCompositeWeights = normalizeAnomalyCompositeWeights(displaySettings);
+  const displayEvidenceWeights = normalizeAnomalyShortEvidenceWeights(displaySettings);
   const mergedRows = useMemo(
     () => mergeRiskRows(summary, universeRows),
     [summary, universeRows],
