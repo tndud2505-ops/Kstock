@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
+import { PublicInfoHint } from "./PublicInfoHint";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 type SortKey = "name" | "industry" | "leader" | "lag" | "status" | "score";
@@ -34,13 +35,56 @@ const DAILY_LEAD_LAG_COLUMNS: ResizableColumnSpec[] = [
   { key: "score", initialWidth: 156, minWidth: 122, maxWidth: 280 },
 ];
 
-const DAILY_LEAD_LAG_HELP: Record<string, string> = {
-  stock: "종목명과 거래소 종목코드입니다. 종목명을 누르면 상세 화면으로 이동합니다.",
-  industry: "선행·후행 관계를 비교하는 공식 산업 분류입니다. 일별 종목 수익률에서 같은 산업의 중간 수익률을 뺀 뒤 비교합니다.",
-  leader: "해당 종목보다 먼저 움직인 것으로 확인된 기준 종목입니다. 인과관계나 향후 상승을 보장하지 않습니다.",
-  lag: "선행주의 업종조정 수익률과 후행주의 1~5거래일 뒤 수익률을 비교해 양의 상관이 가장 큰 시차를 고릅니다. 예: 2일 뒤 관계가 가장 강하면 2거래일입니다.",
-  status: "선행주, 후행 대기, 후행 반응 시작, 반응 완료, 관계 이탈·미확인 상태입니다. 후행 대기와 반응 시작만 후행점수로 인정합니다.",
-  score: "유효한 선행점수와 확인된 후행점수 중 높은 하나입니다. 예: 선행 64점, 후행 82점이면 82점만 한 번 반영합니다. 상승확률은 아닙니다.",
+function metricHelp(meaning: string, formula: ReactNode, example: string, limit: string) {
+  return (
+    <>
+      <p><strong>뜻</strong> {meaning}</p>
+      <p><strong>계산식</strong> {formula}</p>
+      <p><strong>예시</strong> {example}</p>
+      <p><strong>해석 제한</strong> {limit}</p>
+    </>
+  );
+}
+
+const DAILY_LEAD_LAG_HELP: Record<string, ReactNode> = {
+  stock: metricHelp(
+    "종목명과 거래소 종목코드입니다.",
+    "별도 계산 없이 공개 스냅샷의 종목 정보를 표시합니다.",
+    "종목명을 누르면 같은 종목의 상세 차트로 이동합니다.",
+    "표 순서만으로 매수 우선순위를 뜻하지 않습니다.",
+  ),
+  industry: metricHelp(
+    "같은 업종 안에서 시장 공통 움직임을 덜어낸 뒤 종목끼리 비교합니다.",
+    "업종조정 수익률 = 종목 일별 수익률 - 같은 업종의 일별 중간 수익률",
+    "종목이 +3%, 업종 중간값이 +1%면 업종조정 수익률은 +2%입니다.",
+    "업종 분류 안의 상대 비교이며 시장 전체 위험을 제거한 값은 아닙니다.",
+  ),
+  leader: metricHelp(
+    "해당 종목보다 먼저 움직인 관계가 과거 자료에서 확인된 기준 종목입니다.",
+    "선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%",
+    "현재 강도 70점, 과거 선행관계 60점이면 선행점수는 65점입니다.",
+    "통계적 선후 관계이며 인과관계나 향후 상승을 보장하지 않습니다.",
+  ),
+  lag: metricHelp(
+    "선행주 움직임 뒤 후행주가 가장 비슷하게 움직였던 거래일 간격입니다.",
+    "시차 = 1~5거래일 중 선행주와 후행주의 업종조정 수익률 양의 상관이 가장 큰 시차이며, 동률이면 더 짧은 시차를 선택합니다.",
+    "1일 0.21, 2일 0.38, 3일 0.31이면 시차는 2거래일입니다.",
+    "일봉 과거 관계이며 원인·결과나 정확한 반응 날짜를 확정하지 않습니다.",
+  ),
+  status: (
+    <>
+      <p><strong>뜻</strong> 지금 선행·후행 관계가 어느 단계인지 보여줍니다.</p>
+      <p><strong>단계 기준</strong> 후행 대기는 선행주가 먼저 움직였지만 후행 반응이 아직 약한 상태, 반응 시작은 후행주의 최근 움직임이 양수로 돌아선 상태, 반응 완료는 벌어진 차이가 닫힌 상태입니다. 관계 이탈·미확인은 과거 관계가 약해졌거나 확인되지 않은 상태입니다.</p>
+      <p><strong>예시</strong> 선행주가 먼저 오른 뒤 후행주의 최근 반응도 양수로 바뀌면 ‘후행 반응 시작’으로 표시합니다.</p>
+      <p><strong>해석 제한</strong> 후행 대기와 후행 반응 시작만 확인된 후행점수로 인정하며, 단계명은 매수 지시가 아닙니다.</p>
+    </>
+  ),
+  score: metricHelp(
+    "현재 강도와 과거 선행관계, 후행주의 현재 반응을 한 번만 반영한 0~100점 관계 비교값입니다.",
+    <><span>선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%</span><br /><span>후행점수 = 과거 관계 × 70% + 현재 반응 × 30%</span><br /><span>관계점수 = 유효한 선행점수와 후행점수 중 큰 값</span></>,
+    "선행점수 64점, 후행점수 82점이면 관계점수는 82점입니다.",
+    "두 점수를 더하지 않으며 상승 확률이나 자동 매수 신호가 아닙니다.",
+  ),
 };
 
 function scoreFor(row: PublicSignalRow) {
@@ -162,6 +206,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       columnKey={columnKey}
       label={label}
       help={DAILY_LEAD_LAG_HELP[columnKey]}
+      className={columnKey === "lag" || columnKey === "score" ? "is-numeric" : undefined}
       width={resizable.widthFor(columnKey)}
       minWidth={spec?.minWidth}
       maxWidth={spec?.maxWidth}
@@ -206,11 +251,11 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
         {selected.map((row) => <article key={row.code} className="daily-lead-lag-mobile-row">
-          <header><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code} · {industryLabel(row)}</span></div><div className="daily-lead-lag-score"><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></div></header>
+          <header><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code} · {industryLabel(row)}</span></div><div className="daily-lead-lag-score"><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}><span className="daily-lead-lag-mobile-score-label">관계점수</span></PublicInfoHint><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></div></header>
           <dl className="daily-lead-lag-mobile-grid">
-            <div><dt>선행주</dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
-            <div><dt>시차</dt><dd>{lagLabel(row)}</dd></div>
-            <div><dt>현재 단계</dt><dd>{statusLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
           </dl>
         </article>)}
       </div>

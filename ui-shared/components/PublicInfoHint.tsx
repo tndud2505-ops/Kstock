@@ -11,7 +11,8 @@ type PublicInfoHintProps = {
 
 type ActivePublicInfoHint = {
   id: string;
-  ref: RefObject<HTMLSpanElement | null>;
+  triggerRef: RefObject<HTMLSpanElement | null>;
+  tooltipRef: RefObject<HTMLDivElement | null>;
   hide: () => void;
 };
 
@@ -33,7 +34,11 @@ function attachPublicInfoHintListeners() {
     if (event.key === "Escape") dismissActivePublicInfoHint();
   };
   const closeOnOutsidePointer = (event: PointerEvent) => {
-    if (!activePublicInfoHint?.ref.current?.contains(event.target as Node)) dismissActivePublicInfoHint();
+    const activeHint = activePublicInfoHint;
+    if (!activeHint) return;
+    const target = event.target as Node;
+    if (activeHint.triggerRef.current?.contains(target) || activeHint.tooltipRef.current?.contains(target)) return;
+    dismissActivePublicInfoHint();
   };
   const closeOnViewportResize = () => dismissActivePublicInfoHint();
 
@@ -42,10 +47,15 @@ function attachPublicInfoHintListeners() {
   window.addEventListener("resize", closeOnViewportResize);
 }
 
-function openPublicInfoHint(id: string, ref: RefObject<HTMLSpanElement | null>, hide: () => void) {
+function openPublicInfoHint(
+  id: string,
+  triggerRef: RefObject<HTMLSpanElement | null>,
+  tooltipRef: RefObject<HTMLDivElement | null>,
+  hide: () => void,
+) {
   attachPublicInfoHintListeners();
   if (activePublicInfoHint?.id !== id) dismissActivePublicInfoHint();
-  activePublicInfoHint = { id, ref, hide };
+  activePublicInfoHint = { id, triggerRef, tooltipRef, hide };
 }
 
 function closePublicInfoHint(id: string) {
@@ -71,6 +81,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
   const tooltipId = useId();
   const hintId = useId();
   const hintRef = useRef<HTMLSpanElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const [pinned, setPinned] = useState(false);
 
@@ -81,7 +92,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
   };
   const showAt = (x: number, y: number) => {
     setPoint({ x, y });
-    openPublicInfoHint(hintId, hintRef, hide);
+    openPublicInfoHint(hintId, hintRef, tooltipRef, hide);
   };
   const isCoarsePointer = () => typeof window !== "undefined"
     && window.matchMedia("(hover: none), (pointer: coarse), (max-width: 720px)").matches;
@@ -114,9 +125,12 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
   const tooltip = point && typeof document !== "undefined"
     ? createPortal(
         <div
+          ref={tooltipRef}
           id={tooltipId}
-          className="public-info-tooltip"
+          className={`public-info-tooltip${pinned ? " is-pinned" : ""}`}
           role="tooltip"
+          tabIndex={pinned ? 0 : undefined}
+          data-pinned={pinned ? "true" : undefined}
           style={tooltipPosition(point)}
         >
           <strong>{label}</strong>

@@ -778,7 +778,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("ⓘ", public_info_hint)
         self.assertIn("onMouseEnter", public_info_hint)
         self.assertIn("onMouseLeave", public_info_hint)
-        self.assertIn('className="public-info-tooltip"', public_info_hint)
+        self.assertIn('className={`public-info-tooltip${pinned ? " is-pinned" : ""}`}', public_info_hint)
+        self.assertIn('data-pinned={pinned ? "true" : undefined}', public_info_hint)
 
         for removed_token in (
             "비교 조건",
@@ -1490,6 +1491,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "ResizableTableHeader",
             "resizable-table-header-help",
             "resizable-table-column-handle",
+            "showHelpIndicator = false",
             "ArrowLeft",
             "ArrowRight",
             "onDoubleClick={onResetWidth}",
@@ -1505,14 +1507,26 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("is-resizable-grid", longterm_stocks)
         self.assertIn("ResizableGridHeader", stock_industry)
         self.assertIn("is-resizable-grid", stock_industry)
+        self.assertIn("showHelpIndicator", stock_industry)
+        self.assertNotIn('className="anomaly-mobile-score-help"', anomaly)
         for token in (
             "당일 공매도 5,000주",
             "공매도 거래대금 2억원",
             "5거래일 전 100만주",
             "최종 위험점수가 37점",
-            "환산식",
+            "최근 5거래일의 일별 공매도 비중 합계 ÷ 5",
+            "최근 20거래일의 일별 공매도 비중 합계 ÷ 20",
+            "계산식",
         ):
             self.assertIn(token, anomaly)
+        for token in (
+            "업종조정 수익률 = 종목 일별 수익률 - 같은 업종의 일별 중간 수익률",
+            "동률이면 더 짧은 시차",
+            "선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%",
+            "후행점수 = 과거 관계 × 70% + 현재 반응 × 30%",
+            "관계점수 = 유효한 선행점수와 후행점수 중 큰 값",
+        ):
+            self.assertIn(token, daily_lead_lag)
         for token in (
             ".is-resizable-data-table",
             ".resizable-table-header",
@@ -1524,10 +1538,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_info_help_opens_on_click_with_stock_risk_examples(self) -> None:
         hint_source = (UI_SHARED / "components" / "PublicInfoHint.tsx").read_text(encoding="utf-8")
         stock_source = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertIn("onClick={handleClick}", hint_source)
         self.assertIn("if (!pinned) hide();", hint_source)
         self.assertIn("closeOnOutsidePointer", hint_source)
+        self.assertIn("tooltipRef.current?.contains(target)", hint_source)
+        self.assertIn('tabIndex={pinned ? 0 : undefined}', hint_source)
+        self.assertIn("stock-full-chart-help-mark", stock_source)
+        self.assertIn('type="button"', stock_source)
+        self.assertIn(".public-info-tooltip.is-pinned", stylesheet)
+        self.assertIn("pointer-events: auto", stylesheet)
+        self.assertIn("z-index: 1200", stylesheet)
         self.assertIn("5,000÷10,000×100 = 50%", stock_source)
         self.assertIn("200÷20 = 10%", stock_source)
         self.assertIn("(120-100)÷100×100 = +20%", stock_source)

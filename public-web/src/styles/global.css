@@ -3716,30 +3716,45 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 0.32rem;
+  width: 100%;
+  min-height: 1.75rem;
+  min-width: 0;
+}
+
+.resizable-table-header > .public-info-hint,
+.resizable-grid-header > .public-info-hint {
+  display: block;
+  width: 100%;
   min-width: 0;
 }
 
 .resizable-table-header-main {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .resizable-table-header-main > button {
+  width: 100%;
   max-width: 100%;
 }
 
 .resizable-table-header-help {
   display: inline-grid;
+  flex: 0 0 auto;
   place-items: center;
-  width: 1.05rem;
-  height: 1.05rem;
+  width: 1.3rem;
+  height: 1.3rem;
+  padding: 0;
   border: 1px solid rgba(100, 116, 139, 0.36);
   border-radius: 50%;
+  background: transparent;
   color: var(--muted);
   font-size: 0.66rem;
   font-weight: 850;
   line-height: 1;
+  cursor: help;
 }
 
 .resizable-table-header-help:hover,
@@ -4194,12 +4209,14 @@ body.is-table-column-resizing {
 
 .public-info-tooltip {
   position: fixed;
-  z-index: 100;
+  z-index: 1200;
   display: grid;
   gap: 0.38rem;
   width: min(22.5rem, calc(100vw - 1.5rem));
   max-height: min(22rem, calc(100vh - 1.5rem));
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 0.72rem 0.8rem;
   border: 1px solid rgba(26, 35, 51, 0.15);
   border-radius: 7px;
@@ -4209,6 +4226,15 @@ body.is-table-column-resizing {
   font-size: 0.78rem;
   line-height: 1.5;
   pointer-events: none;
+}
+
+.public-info-tooltip.is-pinned {
+  pointer-events: auto;
+}
+
+.public-info-tooltip.is-pinned:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.72);
+  outline-offset: -3px;
 }
 
 .public-info-tooltip > strong {
@@ -14615,7 +14641,7 @@ a.anomaly-hub-stock-link:hover strong {
 
   .public-info-tooltip {
     width: min(20rem, calc(100vw - 1.5rem));
-    max-height: min(14rem, calc(100dvh - 2rem));
+    max-height: min(55dvh, 22rem, calc(100dvh - 2rem));
     padding: 0.65rem 0.72rem;
     font-size: 0.75rem;
     line-height: 1.42;
@@ -15121,37 +15147,16 @@ a.anomaly-hub-stock-link:hover strong {
 
   .public-shell .anomaly-mobile-score {
     display: grid;
-    grid-template-columns: minmax(0, auto) auto;
-    column-gap: 0.28rem;
     gap: 0.05rem;
     justify-items: end;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
-  .public-shell .anomaly-mobile-score > strong,
-  .public-shell .anomaly-mobile-score > small {
-    grid-column: 1;
-  }
-
-  .public-shell .anomaly-mobile-score > .public-info-hint {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    align-self: center;
-    min-height: 1.4rem;
-  }
-
-  .public-shell .anomaly-mobile-score-help {
-    display: inline-grid;
-    width: 1rem;
-    height: 1rem;
-    place-items: center;
-    border: 1px solid var(--line-strong);
-    border-radius: 50%;
+  .public-shell .anomaly-mobile-score-label {
     color: var(--muted);
-    font-size: 0.68rem;
-    font-weight: 850;
-    line-height: 1;
+    font-size: 0.62rem;
+    font-weight: 750;
   }
 
   .public-shell .anomaly-mobile-score strong {
@@ -16107,14 +16112,32 @@ a.anomaly-hub-stock-link:hover strong {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 0.9rem;
-  height: 0.9rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: -0.2rem;
+  padding: 0;
   border: 1px solid rgba(100, 116, 139, 0.36);
   border-radius: 999px;
+  background: transparent;
   color: #64748b;
   font-size: 0.62rem;
   font-weight: 850;
   line-height: 1;
+  cursor: help;
+}
+
+.stock-full-chart-help-mark:hover,
+.stock-full-chart-help-mark:focus-visible,
+.resizable-table-header-help:hover,
+.resizable-table-header-help:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.stock-full-chart-help-mark:focus-visible,
+.resizable-table-header-help:focus-visible {
+  outline: 2px solid rgba(239, 75, 95, 0.34);
+  outline-offset: 2px;
 }
 
 .stock-full-chart-rows dd {
@@ -16410,6 +16433,78 @@ a.anomaly-hub-stock-link:hover strong {
   margin-top: 0.1rem;
   color: var(--muted);
   font-size: 0.68rem;
+}
+
+/* General data tables: help is attached to the label, while text and numbers keep a stable reading axis. */
+.resizable-table-header.is-numeric .resizable-table-header-content,
+.resizable-grid-header.is-numeric .resizable-table-header-content {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.resizable-table-header.is-rank .resizable-table-header-content,
+.resizable-grid-header.is-rank .resizable-table-header-content {
+  justify-content: center;
+  text-align: center;
+}
+
+.table-sort-button,
+.anomaly-sort-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1rem;
+  align-items: center;
+  column-gap: 0.28rem;
+  width: 100%;
+}
+
+.table-sort-button > span:first-child,
+.anomaly-sort-button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-sort-button > span:last-child,
+.anomaly-sort-button > span + span {
+  width: 1rem;
+  text-align: center;
+}
+
+.resizable-table-header.is-numeric :is(.table-sort-button, .anomaly-sort-button) {
+  text-align: right;
+}
+
+.daily-lead-lag-table .rs-table thead th,
+.anomaly-hub-table thead th {
+  height: 3rem;
+  white-space: nowrap;
+}
+
+.daily-lead-lag-table .rs-table tbody td,
+.anomaly-hub-table tbody td {
+  height: 3.35rem;
+}
+
+.daily-lead-lag-table .rs-table :is(th, td).is-numeric,
+.anomaly-hub-table :is(th, td).is-numeric {
+  text-align: right;
+}
+
+.daily-lead-lag-mobile-row .daily-lead-lag-score {
+  display: grid;
+  justify-items: end;
+  gap: 0.05rem;
+}
+
+.daily-lead-lag-mobile-row .daily-lead-lag-score > .public-info-hint {
+  display: block;
+}
+
+.daily-lead-lag-mobile-row .daily-lead-lag-mobile-score-label {
+  margin: 0;
+  font-size: 0.62rem;
+  font-weight: 750;
 }
 
 @media (max-width: 720px) {

@@ -561,7 +561,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("대차잔고 상위 200종목 중", methodology_content)
         self.assertIn('title="공매도·대차 점수"', common_settings)
         self.assertIn('label="최대 감점"', common_settings)
-        self.assertIn('maxPenalty={parameterDefaults?.anomaly.max_penalty}', page_content)
+        self.assertIn('maxPenalty={parameterDefaults?.anomaly.max_penalty ?? 0}', page_content)
         self.assertIn("anomalySettingsFromScoreParameters", page_content)
         self.assertIn("profileFingerprint={anomalyProfileFingerprint}", page_content)
         self.assertIn("universeRows={scannerQuery.data?.rows || []}", page_content)
@@ -653,7 +653,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn('label="관측 범위"', workspace)
         self.assertNotIn("coverageLabel", workspace)
         self.assertNotIn("AnomalyMetricHint", workspace)
-        self.assertNotIn("추천 감점 = 위험점수", workspace)
+        self.assertIn("추천 감점 = 위험점수", workspace)
         self.assertIn("공매도 거래량 비중", workspace)
         self.assertIn("공매도 거래대금", workspace)
         self.assertIn("거래대금 40일 대비", workspace)
@@ -735,10 +735,10 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn("대차잔고 기준:", common_settings)
         for key in ("shortFlowWeight", "loanBalanceWeight", "shortTodayWeight", "shortFiveDayWeight", "shortTwentyDayWeight"):
             self.assertIn(key, common_settings)
-        self.assertNotIn("normalizeAnomalyPeriodWeights", workspace)
-        self.assertNotIn("normalizeAnomalyCompositeWeights", workspace)
+        self.assertIn("normalizeAnomalyPeriodWeights", workspace)
+        self.assertIn("normalizeAnomalyCompositeWeights", workspace)
         self.assertNotIn("aggregateAvailabilityLabel", workspace)
-        self.assertNotIn('status === "not_collected"', workspace)
+        self.assertIn('status === "not_collected"', workspace)
         self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
         self.assertIn("riskRangeScale", common_settings)
         self.assertIn("shortVolumeFlowWeight", common_settings)
@@ -773,7 +773,7 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn('short_overheat_component_status: detail.short_overheat_component_status ?? "not_collected"', adapter)
         self.assertIn(".stock-detail-anomaly-evidence", public_css)
         self.assertIn("computePublicAnomalyPenaltyMetrics", full_chart)
-        self.assertIn("readAnomalySimulationSettings", full_chart)
+        self.assertIn("readPublicParameterSettings", full_chart)
         self.assertIn("PUBLIC_PARAMETER_SETTINGS_EVENT", full_chart)
         self.assertNotIn("현재 브라우저 설정을 반영합니다.", full_chart)
 
@@ -813,8 +813,15 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn('aria-label="선행·후행 정렬 기준"', lead_lag)
         self.assertIn('params.set("sort", sortKey)', lead_lag)
         self.assertIn('params.set("dir", sortDirection)', lead_lag)
-        for label in ("종목", "업종", "선행주", "시차", "현재 단계", "관계점수"):
-            self.assertIn(f">{label}</SortHeader>", lead_lag)
+        for column, key, label in (
+            ("stock", "name", "종목"),
+            ("industry", "industry", "업종"),
+            ("leader", "leader", "선행주"),
+            ("lag", "lag", "시차"),
+            ("status", "status", "현재 단계"),
+            ("score", "score", "관계점수"),
+        ):
+            self.assertIn(f'renderHeader("{column}", "{key}", "{label}")', lead_lag)
 
 
 if __name__ == "__main__":

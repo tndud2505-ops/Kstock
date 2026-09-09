@@ -128,10 +128,15 @@ function RailRows({
 
 function helpLabel(label: string, detail: ReactNode) {
   return (
-    <PublicInfoHint label={label} detail={detail}>
+    <PublicInfoHint label={label} detail={detail} focusable={false}>
       <span className="stock-full-chart-help-label">
         <span>{label}</span>
-        <span className="stock-full-chart-help-mark" aria-hidden="true">?</span>
+        <button
+          type="button"
+          className="stock-full-chart-help-mark"
+          data-public-info-trigger="true"
+          aria-label={`${label} 도움말`}
+        >?</button>
       </span>
     </PublicInfoHint>
   );
@@ -140,16 +145,27 @@ function helpLabel(label: string, detail: ReactNode) {
 function metricHelp(meaning: string, formula: string, example: string, caution?: string) {
   return (
     <>
-      <p>{meaning}</p>
+      <p><strong>뜻</strong>{` ${meaning}`}</p>
       <p><strong>계산식</strong>{` ${formula}`}</p>
       <p><strong>예시</strong>{` ${example}`}</p>
-      {caution ? <p><strong>주의</strong>{` ${caution}`}</p> : null}
+      {caution ? <p><strong>해석 제한</strong>{` ${caution}`}</p> : null}
     </>
   );
 }
 
 const RAIL_HELP = {
-  leader: "일봉에서 업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 점수입니다. 실시간 신호나 상승확률은 아닙니다.",
+  leader: (
+    <>
+      <p><strong>뜻</strong> 같은 업종 안에서 먼저 움직인 종목과 뒤따라 반응한 종목의 일봉 관계를 0~100점으로 비교합니다.</p>
+      <p><strong>계산식</strong> 업종조정 수익률 = 종목 일별 수익률 - 같은 업종의 일별 중간 수익률</p>
+      <p>시차는 1~5거래일 중 양의 상관이 가장 큰 값이며 동률이면 더 짧은 시차를 선택합니다.</p>
+      <p>선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%</p>
+      <p>후행점수 = 과거 관계 × 70% + 현재 반응 × 30%</p>
+      <p>관계점수 = 유효한 선행점수와 후행점수 중 큰 값</p>
+      <p><strong>예시</strong> 선행 64점, 후행 82점이면 관계점수는 82점입니다.</p>
+      <p><strong>해석 제한</strong> 두 점수를 더하지 않으며 실시간 신호나 상승 확률이 아닙니다.</p>
+    </>
+  ),
   chartType: "분류된 차트 유형에 부여한 점수입니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
   trendStructure: "20·60일선 기울기와 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
   stability: "14일 ATR과 거래량 안정성만 반영한 거래 품질 점수입니다.",

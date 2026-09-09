@@ -128,6 +128,7 @@ export function ResizableTableHeader({
   className,
   style,
   children,
+  showHelpIndicator = false,
   onResizeStart,
   onResizeKeyDown,
   onResetWidth,
@@ -141,6 +142,7 @@ export function ResizableTableHeader({
   className?: string;
   style?: CSSProperties;
   children?: ReactNode;
+  showHelpIndicator?: boolean;
   onResizeStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onResizeKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   onResetWidth: () => void;
@@ -155,12 +157,23 @@ export function ResizableTableHeader({
         "--resizable-column-width": `${Math.min(maxWidth ?? width, Math.max(minWidth ?? width, width))}px`,
       } as CSSProperties}
     >
-      <span className="resizable-table-header-content">
-        <span className="resizable-table-header-main">{children ?? label}</span>
-        <PublicInfoHint label={label} detail={help}>
-          <span className="resizable-table-header-help" aria-hidden="true">?</span>
-        </PublicInfoHint>
-      </span>
+      <PublicInfoHint
+        label={label}
+        detail={help}
+        focusable={!showHelpIndicator && (children === undefined || typeof children === "string" || typeof children === "number")}
+      >
+        <span className="resizable-table-header-content">
+          <span className="resizable-table-header-main">{children ?? label}</span>
+          {showHelpIndicator ? (
+            <button
+              type="button"
+              className="resizable-table-header-help"
+              data-public-info-trigger="true"
+              aria-label={`${label} 도움말`}
+            >?</button>
+          ) : null}
+        </span>
+      </PublicInfoHint>
       <button
         type="button"
         className="resizable-table-column-handle"
@@ -180,6 +193,7 @@ export function ResizableGridHeader({
   help,
   className,
   children,
+  showHelpIndicator = false,
   onResizeStart,
   onResizeKeyDown,
   onResetWidth,
@@ -189,18 +203,30 @@ export function ResizableGridHeader({
   help: ReactNode;
   className?: string;
   children?: ReactNode;
+  showHelpIndicator?: boolean;
   onResizeStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onResizeKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   onResetWidth: () => void;
 }) {
   return (
     <span role="columnheader" className={[className, "resizable-grid-header"].filter(Boolean).join(" ")} data-column-key={columnKey}>
-      <span className="resizable-table-header-content">
-        <span className="resizable-table-header-main">{children ?? label}</span>
-        <PublicInfoHint label={label} detail={help}>
-          <span className="resizable-table-header-help" aria-hidden="true">?</span>
-        </PublicInfoHint>
-      </span>
+      <PublicInfoHint
+        label={label}
+        detail={help}
+        focusable={!showHelpIndicator && (children === undefined || typeof children === "string" || typeof children === "number")}
+      >
+        <span className="resizable-table-header-content">
+          <span className="resizable-table-header-main">{children ?? label}</span>
+          {showHelpIndicator ? (
+            <button
+              type="button"
+              className="resizable-table-header-help"
+              data-public-info-trigger="true"
+              aria-label={`${label} 도움말`}
+            >?</button>
+          ) : null}
+        </span>
+      </PublicInfoHint>
       <button
         type="button"
         className="resizable-table-column-handle"

@@ -105,6 +105,7 @@ export function StockIndustryPerformance({
       columnKey={key}
       label={label}
       help={INDUSTRY_TABLE_HELP[key]}
+      showHelpIndicator
       onResizeStart={(event) => resizable.startResize(key, event)}
       onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
       onResetWidth={() => resizable.resetWidth(key)}

@@ -9,7 +9,6 @@ import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpe
 import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
-  anomalySimulationScoreParameters,
   computePublicAnomalyPenaltyMetrics,
   normalizeAnomalyCompositeWeights,
   normalizeAnomalyPeriodWeights,
@@ -638,12 +637,6 @@ export function PublicAnomalyWorkspace({
       >
         {sortKey === "name" ? (sortDirection === "asc" ? "가나다순" : "역순") : (sortDirection === "desc" ? "높은 순" : "낮은 순")}
       </button>
-      <PublicInfoHint
-        label="지표 설명"
-        detail="거래량·거래대금은 실제 체결 흐름, 대차잔고는 빌린 주식 잔고입니다. 거래대금 40일 대비는 키움 KRX 관측값의 내부 계산으로 공식 KRX 증가배율과 동일하지 않을 수 있습니다."
-      >
-        <span className="anomaly-mobile-metric-help">지표 설명</span>
-      </PublicInfoHint>
     </div>
   );
 
@@ -663,47 +656,73 @@ export function PublicAnomalyWorkspace({
     { key: "loan", initialWidth: 190, minWidth: 150, maxWidth: 340 },
   ];
   const resizable = useResizableTableColumns(anomalyColumns);
-  const displayScoreParameters = anomalySimulationScoreParameters(displaySettings);
   const riskScoreHelp = (
     <>
-      <p><strong>의미</strong> 공매도 체결 흐름·거래대금·대차잔고 변화를 합친 0~100점 내부 비교값입니다.</p>
-      <p><strong>환산식</strong> = (관측값 - 시작값) ÷ (충분값 - 시작값) × 100, 이후 0~100 범위로 제한합니다.</p>
-      <p>{`현재 충분값: 거래량·거래대금 비중 ${formatNumber(displayScoreParameters.short_ratio_risk_full_pct, 0)}% · 40일 대비 ${formatNumber(displayScoreParameters.short_value_multiple_risk_full ?? 6, 1)}배 · 대차 5일 변화 +${formatNumber(displayScoreParameters.loan_change_risk_full_pct, 0)}%`}</p>
-      <p>{`거래량 흐름 = 당일 비중점수 × ${Math.round(displayPeriodWeights.short_today)}% + 5일 평균점수 × ${Math.round(displayPeriodWeights.short_5d)}% + 20일 평균점수 × ${Math.round(displayPeriodWeights.short_20d)}%`}</p>
+      <p><strong>뜻</strong> 공매도 체결 흐름·거래대금·대차잔고 변화를 합친 0~100점 KSTOCK 내부 비교값입니다.</p>
+      <p><strong>계산식</strong> {`거래량 흐름 = 당일 비중점수 × ${Math.round(displayPeriodWeights.short_today)}% + 5일 평균점수 × ${Math.round(displayPeriodWeights.short_5d)}% + 20일 평균점수 × ${Math.round(displayPeriodWeights.short_20d)}%`}</p>
       <p>{`공매도 근거 = 거래량 흐름 × ${Math.round(evidenceWeights.volume_ratio_flow)}% + 거래대금 비중점수 × ${Math.round(evidenceWeights.trade_value_ratio ?? 0)}% + 40일 대비점수 × ${Math.round(evidenceWeights.trade_value_spike)}%`}</p>
       <p>{`위험점수 = 공매도 근거 × ${Math.round(displayCompositeWeights.short_flow)}% + 대차잔고 점수 × ${Math.round(displayCompositeWeights.loan_balance)}%`}</p>
-      <p>대차잔고 점수는 공매도 근거로 확인된 비율만큼 줄여 반영하며, 미관측 항목의 비중은 다른 항목으로 넘기지 않습니다.</p>
       <p>{`추천 감점 = 위험점수 × 최대 감점 ${formatNumber(normalizedMaxPenalty, 1)}점 ÷ 100`}</p>
       <p><strong>예시</strong> 최종 위험점수가 37점이고 최대 감점이 10점이면 37 × 10 ÷ 100 = 3.7점 감점입니다.</p>
       <p><strong>해석 제한</strong> 하락 확률·매도 신호가 아니며 실매매에는 적용하지 않습니다.</p>
     </>
   );
-  const shortVolumeHelp = (
+  const shortRatioHelp = (
     <>
-      <p><strong>당일 비중</strong> = 당일 공매도 체결수량 ÷ 당일 전체 거래량 × 100</p>
-      <p><strong>5일 평균</strong> = 최근 5거래일의 일별 공매도 비중 합계 ÷ 5</p>
-      <p><strong>20일 평균</strong> = 최근 20거래일의 일별 공매도 비중 합계 ÷ 20</p>
+      <p><strong>뜻</strong> 오늘 전체 체결수량 중 공매도로 체결된 수량의 비율입니다.</p>
+      <p><strong>계산식</strong> 당일 공매도 체결수량 ÷ 당일 전체 거래량 × 100</p>
       <p><strong>예시</strong> 당일 공매도 5,000주, 전체 거래량 1,000,000주라면 당일 비중은 0.5%입니다.</p>
-      <p>비중 아래 수량은 당일 수량 또는 해당 기간의 공매도 체결수량 합계입니다.</p>
-      <p><strong>해석 제한</strong> 5일·20일 비중은 기간 총 공매도수량 ÷ 기간 총거래량이 아니며, 남은 공매도 포지션도 아닙니다.</p>
+      <p>비중 아래 보조값은 당일 체결 수량입니다.</p>
+      <p><strong>해석 제한</strong> 남아 있는 공매도 잔고나 하락 확률이 아닙니다.</p>
     </>
   );
-  const shortValueHelp = (
+  const shortRatio5dHelp = (
     <>
-      <p><strong>거래대금 비중</strong> = 당일 공매도 거래대금 ÷ 당일 전체 거래대금 × 100</p>
-      <p><strong>40일 대비</strong> = 당일 공매도 거래대금 ÷ 직전 40관측일 평균 공매도 거래대금</p>
-      <p><strong>예시</strong> 공매도 거래대금 2억원, 전체 거래대금 100억원이면 비중은 2%; 직전 40일 평균이 1억원이면 2.0배입니다.</p>
-      <p>함께 표시되는 금액은 당일 실제 공매도 거래대금입니다.</p>
-      <p><strong>해석 제한</strong> 40일 대비는 KSTOCK 내부 비교값이며 공식 KRX 과열 지정 수치가 아닙니다.</p>
+      <p><strong>뜻</strong> 최근 5거래일의 하루별 공매도 거래량 비중을 평균한 값입니다.</p>
+      <p><strong>계산식</strong> 최근 5거래일의 일별 공매도 비중 합계 ÷ 5</p>
+      <p><strong>예시</strong> 5일 비중이 2%, 4%, 6%, 3%, 5%면 평균은 4%입니다.</p>
+      <p><strong>해석 제한</strong> 5일 공매도 총수량 ÷ 5일 전체 거래량으로 계산한 통합비율은 아닙니다.</p>
+    </>
+  );
+  const shortRatio20dHelp = (
+    <>
+      <p><strong>뜻</strong> 최근 20거래일의 하루별 공매도 거래량 비중을 평균한 값입니다.</p>
+      <p><strong>계산식</strong> 최근 20거래일의 일별 공매도 비중 합계 ÷ 20</p>
+      <p><strong>예시</strong> 20일의 일별 비중 합계가 120%면 평균은 6%입니다.</p>
+      <p><strong>해석 제한</strong> 20일 공매도 총수량 ÷ 20일 전체 거래량으로 계산한 통합비율은 아닙니다.</p>
+    </>
+  );
+  const shortValueAmountHelp = (
+    <>
+      <p><strong>뜻</strong> 오늘 공매도로 체결된 금액의 합계입니다.</p>
+      <p><strong>계산식</strong> 각 공매도 체결의 수량 × 체결가격을 모두 합산</p>
+      <p><strong>예시</strong> 10,000원에 20,000주가 공매도 체결되면 거래대금은 2억원입니다.</p>
+      <p><strong>해석 제한</strong> 당일 체결금액이며 남아 있는 공매도 잔고 금액이 아닙니다.</p>
+    </>
+  );
+  const shortValueRatioHelp = (
+    <>
+      <p><strong>뜻</strong> 오늘 전체 거래대금 중 공매도 거래대금이 차지한 비율입니다.</p>
+      <p><strong>계산식</strong> 당일 공매도 거래대금 ÷ 당일 전체 거래대금 × 100</p>
+      <p><strong>예시</strong> 공매도 거래대금 2억원, 전체 거래대금 100억원이면 2%입니다.</p>
+      <p><strong>해석 제한</strong> 거래량 비중은 주식 수 기준, 거래대금 비중은 원화 금액 기준입니다.</p>
+    </>
+  );
+  const shortValueMultipleHelp = (
+    <>
+      <p><strong>뜻</strong> 오늘 공매도 거래대금이 직전 40관측일 평균보다 몇 배인지 보여줍니다.</p>
+      <p><strong>계산식</strong> 당일 공매도 거래대금 ÷ 직전 40관측일 평균 공매도 거래대금</p>
+      <p><strong>예시</strong> 오늘 2억원, 직전 40일 평균 1억원이면 2.0배입니다.</p>
+      <p>배수 아래 보조값은 계산에 사용한 비교 평균입니다.</p>
+      <p><strong>해석 제한</strong> KSTOCK 내부 비교값이며 공식 KRX 과열 지정 증가배율과 같지 않을 수 있습니다.</p>
     </>
   );
   const loanChangeHelp = (
     <>
-      <p><strong>계산식</strong> = (현재 대차잔고 - 5거래일 전 대차잔고) ÷ 5거래일 전 대차잔고 × 100</p>
+      <p><strong>뜻</strong> 현재 대차잔고가 5거래일 전보다 얼마나 늘거나 줄었는지 보여줍니다.</p>
+      <p><strong>계산식</strong> (현재 대차잔고 - 5거래일 전 대차잔고) ÷ 5거래일 전 대차잔고 × 100</p>
       <p><strong>예시</strong> 5거래일 전 100만주에서 현재 120만주가 됐다면 (120만 - 100만) ÷ 100만 × 100 = +20%입니다.</p>
-      <p>양수는 증가, 음수는 감소이며 함께 표시되는 잔고는 기준일 대차계약 잔량입니다.</p>
-      <p>5일 변화는 대차잔고 상위 최대 200종목만 상세 수집되며, 미수집은 0%가 아닙니다.</p>
-      <p><strong>해석 제한</strong> 대차잔고는 실제 공매도 잔고나 예정 매도물량과 같지 않습니다.</p>
+      <p><strong>해석 제한</strong> 대차잔고는 빌려진 주식 수이며 실제 공매도 잔고나 예정 매도물량과 같지 않습니다. 미수집은 0%가 아닙니다.</p>
     </>
   );
   const rankHelp = "현재 선택한 정렬 기준에서의 화면 순서입니다. 위험도나 투자 우선순위를 뜻하지 않습니다.";
@@ -847,12 +866,12 @@ export function PublicAnomalyWorkspace({
                   {renderHeader("rank", "순위", rankHelp, "순위", "is-rank is-sticky-rank")}
                   {renderHeader("stock", "종목", stockHelp, <SortButton sortKey="name" activeKey={sortKey} direction={sortDirection} label="종목" onSort={handleSort} />, "is-sticky-stock")}
                   {renderHeader("risk", "위험점수 / 추천 감점", riskScoreHelp, <SortButton sortKey="riskScore" activeKey={sortKey} direction={sortDirection} label="위험점수·감점" onSort={handleSort} />, "is-numeric is-sticky-score")}
-                  {renderHeader("shortRatio", "당일 거래량 비중", shortVolumeHelp, <SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 거래량 비중" onSort={handleSort} />, "is-numeric")}
-                  {renderHeader("shortRatio5d", "5일 평균 비중", shortVolumeHelp, <SortButton sortKey="shortRatio5d" activeKey={sortKey} direction={sortDirection} label="5일 평균 비중" onSort={handleSort} />, "is-numeric")}
-                  {renderHeader("shortRatio20d", "20일 평균 비중", shortVolumeHelp, <SortButton sortKey="shortRatio20d" activeKey={sortKey} direction={sortDirection} label="20일 평균 비중" onSort={handleSort} />, "is-numeric")}
-                  {renderHeader("shortValue", "당일 거래대금", shortValueHelp, <SortButton sortKey="shortValue" activeKey={sortKey} direction={sortDirection} label="당일 거래대금" onSort={handleSort} />, "is-numeric")}
-                  {renderHeader("shortValueRatio", "거래대금 비중", shortValueHelp, <SortButton sortKey="shortValueRatio" activeKey={sortKey} direction={sortDirection} label="거래대금 비중" onSort={handleSort} />, "is-numeric")}
-                  {renderHeader("shortValueMultiple", "40일 평균 대비", shortValueHelp, <SortButton sortKey="shortValueMultiple" activeKey={sortKey} direction={sortDirection} label="40일 평균 대비" onSort={handleSort} />, "is-numeric")}
+                  {renderHeader("shortRatio", "당일 거래량 비중", shortRatioHelp, <SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 거래량 비중" onSort={handleSort} />, "is-numeric")}
+                  {renderHeader("shortRatio5d", "5일 평균 비중", shortRatio5dHelp, <SortButton sortKey="shortRatio5d" activeKey={sortKey} direction={sortDirection} label="5일 평균 비중" onSort={handleSort} />, "is-numeric")}
+                  {renderHeader("shortRatio20d", "20일 평균 비중", shortRatio20dHelp, <SortButton sortKey="shortRatio20d" activeKey={sortKey} direction={sortDirection} label="20일 평균 비중" onSort={handleSort} />, "is-numeric")}
+                  {renderHeader("shortValue", "당일 거래대금", shortValueAmountHelp, <SortButton sortKey="shortValue" activeKey={sortKey} direction={sortDirection} label="당일 거래대금" onSort={handleSort} />, "is-numeric")}
+                  {renderHeader("shortValueRatio", "거래대금 비중", shortValueRatioHelp, <SortButton sortKey="shortValueRatio" activeKey={sortKey} direction={sortDirection} label="거래대금 비중" onSort={handleSort} />, "is-numeric")}
+                  {renderHeader("shortValueMultiple", "40일 평균 대비", shortValueMultipleHelp, <SortButton sortKey="shortValueMultiple" activeKey={sortKey} direction={sortDirection} label="40일 평균 대비" onSort={handleSort} />, "is-numeric")}
                   {renderHeader("loan", "대차잔고 5일 변화", loanChangeHelp, <SortButton sortKey="loanChange" activeKey={sortKey} direction={sortDirection} label="대차잔고 5일 변화" onSort={handleSort} />, "is-numeric")}
                 </tr>
               </thead>
@@ -889,21 +908,21 @@ export function PublicAnomalyWorkspace({
                     <span className="anomaly-mobile-stock-identity">
                       <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
                     </span>
-                    <span className={`anomaly-mobile-score${riskScore === null ? " is-unavailable" : ""}`}>
-                      <strong>{riskScoreLabel(riskScore)}</strong>
-                      <small>{penaltyLabel(penalty, normalizedMaxPenalty)}</small>
-                      <PublicInfoHint label="위험점수 / 추천 감점" detail={riskScoreHelp}>
-                        <span className="anomaly-mobile-score-help" data-public-info-trigger="true" aria-hidden="true">?</span>
-                      </PublicInfoHint>
-                    </span>
+                    <PublicInfoHint label="위험점수 / 추천 감점" detail={riskScoreHelp}>
+                      <span className={`anomaly-mobile-score${riskScore === null ? " is-unavailable" : ""}`}>
+                        <span className="anomaly-mobile-score-label">위험점수</span>
+                        <strong>{riskScoreLabel(riskScore)}</strong>
+                        <small>{penaltyLabel(penalty, normalizedMaxPenalty)}</small>
+                      </span>
+                    </PublicInfoHint>
                   </header>
                   <dl className="anomaly-mobile-observation-grid" aria-label="주요 공매도·대차 관측값">
-                    <div><dt><PublicInfoHint label="당일 공매도 거래량" detail={shortVolumeHelp}>당일 거래량</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></div>
-                    <div><dt><PublicInfoHint label="5일 평균 공매도 거래량" detail={shortVolumeHelp}>5일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></div>
-                    <div><dt><PublicInfoHint label="20일 평균 공매도 거래량" detail={shortVolumeHelp}>20일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></div>
-                    <div><dt><PublicInfoHint label="공매도 거래대금 비중" detail={shortValueHelp}>거래대금 비중</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd><small>{tradeValueLabel(row.short_trade_value_krw) || "금액 미집계"}</small></div>
-                    <div><dt><PublicInfoHint label="당일 공매도 거래대금" detail={shortValueHelp}>당일 거래대금</PublicInfoHint></dt><dd>{tradeValueLabel(row.short_trade_value_krw) || "미집계"}</dd></div>
-                    <div><dt><PublicInfoHint label="공매도 거래대금 40일 대비" detail={shortValueHelp}>40일 대비</PublicInfoHint></dt><dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "평균 미집계"}</small></div>
+                    <div><dt><PublicInfoHint label="당일 공매도 거래량" detail={shortRatioHelp}>당일 거래량</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></div>
+                    <div><dt><PublicInfoHint label="5일 평균 공매도 거래량" detail={shortRatio5dHelp}>5일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd></div>
+                    <div><dt><PublicInfoHint label="20일 평균 공매도 거래량" detail={shortRatio20dHelp}>20일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd></div>
+                    <div><dt><PublicInfoHint label="공매도 거래대금 비중" detail={shortValueRatioHelp}>거래대금 비중</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd><small>{tradeValueLabel(row.short_trade_value_krw) || "금액 미집계"}</small></div>
+                    <div><dt><PublicInfoHint label="당일 공매도 거래대금" detail={shortValueAmountHelp}>당일 거래대금</PublicInfoHint></dt><dd>{tradeValueLabel(row.short_trade_value_krw) || "미집계"}</dd></div>
+                    <div><dt><PublicInfoHint label="공매도 거래대금 40일 대비" detail={shortValueMultipleHelp}>40일 대비</PublicInfoHint></dt><dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "평균 미집계"}</small></div>
                     <div><dt><PublicInfoHint label="대차잔고 5일 변화" detail={loanChangeHelp}>대차잔고 5일</PublicInfoHint></dt><dd>{loanChangeLabel(row)}</dd><small>{loanBalanceLabel(row.loan_balance) || "잔고 미집계"}</small></div>
                   </dl>
                 </article>
