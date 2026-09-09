@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-10 KST
+Last updated: 2026-09-09 KST
 
 ## Current public surface state
 

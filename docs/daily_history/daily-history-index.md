@@ -1,12 +1,12 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-10
+Last updated: 2026-09-09
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-09-10](2026-09-10.md): Restored complete inactive scanner sort labels, retired the standalone `이용안내` page and `/manual` alias, and kept metric formulas beside the active tables and stock-detail fields. TypeScript, release build, 95 focused contracts and desktop/mobile Playwright checks passed; score and trading logic were unchanged.
+- [2026-09-09](2026-09-09.md): Restored complete inactive scanner sort labels, retired the standalone `이용안내` page and `/manual` alias, and kept metric formulas beside the active tables and stock-detail fields. TypeScript, release build, 95 focused contracts and desktop/mobile Playwright checks passed; score and trading logic were unchanged.
 
 - [2026-09-08](2026-09-08.md): Activated `88aaf9733` with the 50m / 30-40m holdings-capacity policy and local funding UI. Ready short/long capacity is bounded at24/16; current staged increase gives target36.25m and22/16 slots. Cash, single-order1m, daily caps and SELL protections remain. Root/main UI builds, 249 integration and255 safety tests plus leadlag235 passed (overlapping suites). New daily-model study/artifacts and coherent source integration remain pending; preserve dirty work and deployed ancestry before enabling GitHub handoff.
 
