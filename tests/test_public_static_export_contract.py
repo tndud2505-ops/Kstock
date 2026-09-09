@@ -1020,6 +1020,10 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
             "score_model_version": "candidate-four-factor-v1",
             "pattern_score": 60.0 + index,
             "quality_score": 60.0 + index,
+            "atr": 4.9788,
+            "atr_definition": "wilder_true_range_14_v1",
+            "anomaly_risk_score": 80.0,
+            "anomaly_risk_penalty": 8.0,
             "scanned_at": scanned_at,
         }
         for index, code in enumerate(codes, start=1)
@@ -1101,6 +1105,11 @@ def test_linux_export_reuses_existing_public_event_payload_without_detail_refres
     assert unrelated.is_dir()
     assert result["swap_mode"] == ("in_place_windows_fallback" if in_place else "atomic_directory_rename")
     assert detail["total_score"] == 61.0
+    assert detail["anomaly_risk_penalty"] == 0.0
+    assert detail["atr_definition"] == "wilder_true_range_14_v1"
+    assert detail["atr"] == 4.9788
+    assert detail["chart_type_score"] == 61.0
+    assert detail["trend_structure_score"] == 61.0
     assert detail["scanned_at"] == scanned_at
     assert detail["event_payload"]["direct_events"][0]["title"] == "event-000001"
     assert detail["top_risks"] == ["risk-000001"]

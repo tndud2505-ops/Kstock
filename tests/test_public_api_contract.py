@@ -146,6 +146,12 @@ class PublicApiContractTest(unittest.TestCase):
                 "short_trade_value_40d_multiple": 1.54,
                 "short_avg_price_krw": 142300,
                 "loan_balance": 7654321,
+                "atr": 4.9788,
+                "atr_definition": "wilder_true_range_14_v1",
+                "lead_lag_score": 80.0,
+                "chart_type_score": 85.0,
+                "trend_structure_score": 91.25,
+                "score_model_version": "candidate-four-factor-v1",
                 "account_id": "must-not-leak",
             }
         )
@@ -162,6 +168,12 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["short_trade_value_40d_multiple"], 1.54)
         self.assertEqual(row["short_avg_price_krw"], 142300)
         self.assertEqual(row["loan_balance"], 7654321)
+        self.assertEqual(row["atr"], 4.9788)
+        self.assertEqual(row["atr_definition"], "wilder_true_range_14_v1")
+        self.assertEqual(row["lead_lag_score"], 80.0)
+        self.assertEqual(row["chart_type_score"], 85.0)
+        self.assertEqual(row["trend_structure_score"], 91.25)
+        self.assertEqual(row["score_model_version"], "candidate-four-factor-v1")
         self.assertNotIn("account_id", row)
 
     def test_public_direct_signal_routes_keep_daily_rows_and_quarantine_non_daily_rows(self) -> None:

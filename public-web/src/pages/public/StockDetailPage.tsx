@@ -4,9 +4,9 @@ import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom"
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import {
-  anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
 } from "@shared/utils/anomalySimulationSettings";
+import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
@@ -62,14 +62,8 @@ export function StockDetailPage() {
 
   const detail = normalizePublicStockDetail(detailQuery.data);
   const parameterDefaults = parameterDefaultsQuery.data;
-  const defaultAnomalySettings = useMemo(
-    () => anomalySettingsFromScoreParameters(
-      parameterDefaults?.anomaly.score_parameters,
-      parameterDefaults?.anomaly.max_penalty,
-      parameterDefaults?.anomaly.risk_scoring_version,
-    ),
-    [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
-  );
+  const defaultParameterSettings = useMemo(
+    () => publicParameterSettingsFromDefaults(parameterDefaults), [parameterDefaults]);
   const anomalyProfileFingerprint = anomalySettingsProfileFingerprint(
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
     parameterDefaults?.config_fingerprint,
@@ -109,7 +103,7 @@ export function StockDetailPage() {
         disclosures={disclosureQuery.data}
         industryPerformance={industryPerformance}
         anomalySummary={anomalyQuery.data}
-        defaultAnomalySettings={defaultAnomalySettings}
+        defaultParameterSettings={defaultParameterSettings}
         profileFingerprint={anomalyProfileFingerprint}
         activePeriod={period}
         onPeriodChange={setPeriod}

@@ -83,6 +83,10 @@ export type PublicStockDetail = {
   pattern_score?: number | null;
   total_score?: number | null;
   rs_score?: number | null;
+  lead_lag_score?: number | null;
+  chart_type_score?: number | null;
+  trend_structure_score?: number | null;
+  score_model_version?: string | null;
   rs_scoring_version?: string | null;
   leader_code?: string | null;
   leader_name?: string | null;

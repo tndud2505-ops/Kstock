@@ -2,7 +2,39 @@
 
 Last updated: 2026-09-09 KST
 
-## Four-factor release — AWS staged, public refresh/activation in progress
+## Current warning: public surface integration is incomplete
+
+Follow-up implementation is now in this worktree, not yet redeployed: scanner
+trend column, shared effective score/filter/sort/detail, versioned ATR transport,
+legacy preference cleanup and corrected help. Public defaults now project the
+execution anomaly cap (currently0) while explicit browser overrides remain local.
+This UI-alignment release must retain the user's50/10/25/15 numeric selection.
+Use the existing handoff with `--retain-candidate-weights`: it still attempts
+GPT review, preserves a validated previous selection and its original evidence,
+and rebinds the seal to the new source. Normal source releases still select GPT
+weights unless retention is explicitly requested. Final publication/activation
+and unmocked browser verification remain pending; do not report them complete.
+
+The07:22–07:32 KST user-requested review found real public UI/data-contract gaps:
+unversioned ATR is dropped before custom quality calculation (44.7→99.3 without
+changing quality weights), active stock detail labels legacy pattern64.2 as
+chart type instead of85.0 and omits trend, desktop scanner omits trend, and
+custom settings/filter/sort/detail meanings diverge. Prior complete-UI claims
+were too broad. No UI repair/redeployment was performed in that review turn.
+See `docs/strategy_reviews/2026-09-09-four-factor-surface-engine-review.md`.
+
+The user delegated bounded weight decisions without further preference questions.
+Maintain the valid50/10/25/15 seal and live anomaly cap0. The September9 KST
+read-only follow-up verified08:20 profile application and08:40:16 automatic start.
+At08:55 the real engine was active, with fresh successful cycles/live sync,
+matching source/seal/candidate/consumer identities and zero pending orders.
+PAUSED meant the ordinary pre09:15 BUY wait, not a stopped engine. All four
+services were healthy; morning data was ready. The completed one-shot `kstock`
+automation was deleted; server schedules remain unchanged. Public UI repairs
+remain unimplemented. Do not confuse those gaps with private candidate values
+or relax order gates.
+
+## Four-factor release — deployed and consumers verified
 
 The user approved replacing candidate weights with lead_lag/chart_type/
 trend_structure/quality (45/10/30/15 safety defaults), local GPT selection for
@@ -13,19 +45,32 @@ remains zero. This is a temporary ranking policy, not a proven profitable strate
 
 Continue in `.worktrees/leadlag-relationship-ui-20260908`; the main checkout has
 unrelated user changes. AWS source handoff completed at commit
-`b063f416f5796405bbf743c7874363a1b9861151`: four healthy services, matched pre/post
+`6ae39db5e5fd65fae94ad717402215c182cdd61d`: four healthy services, matched pre/post
 pending receipts and zero deployment-window submissions. The retired public research
-container was removed only after the parent postchecks; its rollback capture remains.
-The source-bound GPT seal selected50/10/25/15 from September8 completed-session
+container was removed only after the parent postchecks. Recovery follows the existing
+three-generation retention; do not assume older service captures remain indefinitely.
+The source-bound GPT seal retains50/10/25/15 from September8 completed-session
 evidence; profile fingerprint is
-`e102d20b95bf68c22a27596c08ac1182d02c9d3b9c25588b0f2edf1fa7bae1d4`.
+`49e5b1e3f08bea939033b8f7a3bc2225d051b0991f1d671aefc75904248bf02a`.
 The initial startup refresh was stopped after verifying that the latest September8
 anomaly receipt was already valid but the partitioned path recollected it. The source
 fix reuses the existing receipt validation before that early stage; it does not skip
-new scoring or weaken freshness/integrity checks. Restaging this correction, public
-refresh and guarded activation are not complete; deployment-owned BUY brakes
-and the normal activation timer remain. Actual numeric-only GPT selection succeeded
-with `gpt-5.6-terra`; no model-retirement date was independently confirmed.
+new scoring or weaken freshness/integrity checks. Orphaned simulation-only CSS was
+also removed with all surviving rules preserved and rendered UI checks passing.
+Cloudflare publication completed at03:22 KST on September9, followed by guarded
+activation. Deployment-owned BUY brakes are released; normal schedules remain.
+At03:34 the stopped trading API, runtime consumers and candidate cache matched the
+same seal/source/data identity, with no pending orders and zero profile-application
+submissions. The legacy active-profile file is not the current authority: the loader
+prefers the current valid deployment seal. No manual profile write was needed.
+Actual numeric-only GPT selection succeeded with `gpt-5.6-terra` in the preceding
+source stage. The final generation attempt rejected missing completed-session
+metadata and retained that selection with its original evidence; it did not obtain
+a fresh GPT proposal. No model-retirement date was independently confirmed.
+Production browser checks passed desktop/mobile sorting, browser-only settings and
+simulation404. There are1983 scanner rows and1982 accepted details;082640's old
+chart was explicitly quarantined. R2 simulation objects remain disconnected and
+retained pending reviewed, unreferenced-key cleanup after rollback expiry.
 See `docs/daily_history/2026-09-09.md` and the current override sections in the
 short-term runtime guide and AWS operations strategy. Older public-replay and
 weekly-selection descriptions below are historical, not this release's authority.

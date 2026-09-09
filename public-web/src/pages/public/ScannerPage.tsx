@@ -21,8 +21,6 @@ import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSign
 import {
   DEFAULT_QUALITY_WEIGHTS,
   USER_SCORE_PRESETS,
-  computeUserQualityScore,
-  computeUserScore,
   createDefaultUserScoreState,
   normalizeWeightMap,
   qualityScoreBreakdown,
@@ -30,11 +28,11 @@ import {
 import {
   anomalySettingsFromScoreParameters,
   anomalySettingsProfileFingerprint,
-  computePublicAnomalyPenalty,
   type PublicAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
 import {
   PUBLIC_PARAMETER_SETTINGS_EVENT,
+  effectivePublicScore,
   readPublicParameterSettings,
   type PublicParameterSettings,
 } from "@shared/utils/publicParameterSettings";
@@ -43,7 +41,7 @@ const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
 const INDUSTRY_COLLAPSED_LIMIT = 6;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "chart_type_score", "trend_structure_score", "quality_score"] as const;
-const DEFAULT_ANOMALY_MAX_PENALTY = 10;
+const DEFAULT_ANOMALY_MAX_PENALTY = 0;
 
 function parameterEvidenceLabel(status?: string | null) {
   return status === "deployment_gpt_profile_applied"
@@ -534,32 +532,8 @@ function numericRuleValueLabel(field: NumericField, value: number) {
 type DisplayScoreContext = {
   rsScoreByCode?: Map<string, number>;
   totalScoreByCode?: Map<string, number>;
+  qualityScoreByCode?: Map<string, number>;
 };
-
-function weightedCompositeScore(
-  row: PublicSignalRow,
-  rsScore: number | null | undefined,
-  weights: PublicUserScoreWeights,
-  anomalySettings: PublicAnomalySimulationSettings,
-) {
-  const leadLagWeight = Math.max(0, weights.lead_lag);
-  const chartTypeWeight = Math.max(0, weights.chart_type);
-  const trendStructureWeight = Math.max(0, weights.trend_structure);
-  const qualityWeight = Math.max(0, weights.quality);
-  const totalWeight = leadLagWeight + chartTypeWeight + trendStructureWeight + qualityWeight;
-  if (totalWeight <= 0) return row.total_score ?? 0;
-  const score =
-    (rsScore ?? row.lead_lag_score ?? 0) * leadLagWeight +
-    (row.chart_type_score ?? 0) * chartTypeWeight +
-    (row.trend_structure_score ?? 0) * trendStructureWeight +
-    (row.quality_score ?? 0) * qualityWeight;
-  const appliedRiskPenalty = anomalyPenalty(displayAnomalyPenalty(row, anomalySettings));
-  return Math.round(Math.max(0, score / totalWeight - appliedRiskPenalty) * 10) / 10;
-}
-
-function displayAnomalyPenalty(row: PublicSignalRow, settings: PublicAnomalySimulationSettings) {
-  return computePublicAnomalyPenalty(row, settings);
-}
 
 function anomalyPenalty(penalty: number | null | undefined) {
   return penalty == null ? 0 : Math.max(0, penalty);
@@ -579,6 +553,10 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
   }
   if (field === "total_score") {
     const value = displayScores?.totalScoreByCode?.get(row.code) ?? row.total_score;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  if (field === "quality_score") {
+    const value = displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   const value = row[field];
@@ -770,9 +748,9 @@ export function ScannerPage() {
   const hasModelDataIssue = hasDataConnectionIssue && snapshotQuery.error instanceof DailyLeadLagDataError;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
     () => ({
-      lead_lag: parameterDefaults?.shortterm.score.outer.lead_lag ?? snapshotMeta?.weights?.lead_lag ?? 45,
+      lead_lag: parameterDefaults?.shortterm.score.outer.lead_lag ?? snapshotMeta?.weights?.lead_lag ?? 50,
       chart_type: parameterDefaults?.shortterm.score.outer.chart_type ?? snapshotMeta?.weights?.chart_type ?? 10,
-      trend_structure: parameterDefaults?.shortterm.score.outer.trend_structure ?? snapshotMeta?.weights?.trend_structure ?? 30,
+      trend_structure: parameterDefaults?.shortterm.score.outer.trend_structure ?? snapshotMeta?.weights?.trend_structure ?? 25,
       quality: parameterDefaults?.shortterm.score.outer.quality ?? snapshotMeta?.weights?.quality ?? 15,
     }),
     [
@@ -837,47 +815,21 @@ export function ScannerPage() {
     () => new Map(rows.map((row) => [row.code, row.lead_lag_score ?? row.rs_score ?? 0])),
     [rows],
   );
+  const effectiveScores = useMemo(() => new Map(rows.map((row) => [row.code,
+    effectivePublicScore(row, {
+      mainWeights: userScore.customActive ? userScore.mainWeights : baselineWeights,
+      qualityWeights: userScore.customActive ? userScore.qualityWeights : baselineQualityWeights,
+      anomaly: anomalySettings,
+      customActive: { score: userScore.customActive, anomaly: false },
+    }),
+  ])), [anomalySettings, baselineQualityWeights, baselineWeights, rows, userScore]);
   const anomalyPenaltyByCode = useMemo(
-    () => new Map(rows.map((row) => [row.code, displayAnomalyPenalty(row, anomalySettings)])),
-    [anomalySettings, rows],
-  );
+    () => new Map([...effectiveScores].map(([code, score]) => [code, score.anomalyPenalty])), [effectiveScores]);
   const displayTotalScoreByCode = useMemo(
-    () =>
-      new Map(
-        rows.map((row) => [
-          row.code,
-          weightedCompositeScore(
-            row,
-            rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
-            baselineWeights,
-            anomalySettings,
-          ),
-        ]),
-      ),
-    [anomalySettings, baselineWeights, rows, rsDisplayScoreByCode],
-  );
-  const derivedScoreByCode = useMemo(() => {
-    if (!userScore.customActive) return new Map<string, number>();
-    return new Map(
-      rows.map((row) => [
-        row.code,
-        Math.round(
-          Math.max(
-            0,
-            computeUserScore(
-              {
-                ...row,
-                rs_score: rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
-              },
-              userScore,
-            ) - (
-              anomalyPenalty(displayAnomalyPenalty(row, anomalySettings))
-            ),
-          ) * 10,
-        ) / 10,
-      ]),
-    );
-  }, [anomalySettings, rows, rsDisplayScoreByCode, userScore]);
+    () => new Map([...effectiveScores].map(([code, score]) => [code, score.totalScore])), [effectiveScores]);
+  const qualityScoreByCode = useMemo(
+    () => new Map([...effectiveScores].map(([code, score]) => [code, score.qualityScore])), [effectiveScores]);
+  const derivedScoreByCode = displayTotalScoreByCode;
   const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
@@ -970,7 +922,7 @@ export function ScannerPage() {
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
         }
         if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
-        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode }))) return false;
+        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode }))) return false;
         return true;
       })
       .sort((left, right) => {
@@ -999,19 +951,21 @@ export function ScannerPage() {
             ? rsDisplayScoreByCode.get(right.code) ?? SORT_ACCESSORS.rs_score(right)
             : sortBy === "total_score"
               ? displayTotalScoreByCode.get(right.code) ?? SORT_ACCESSORS.total_score(right)
+              : sortBy === "quality_score" ? qualityScoreByCode.get(right.code) ?? SORT_ACCESSORS.quality_score(right)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(right);
         const leftValue =
           sortBy === "rs_score"
             ? rsDisplayScoreByCode.get(left.code) ?? SORT_ACCESSORS.rs_score(left)
             : sortBy === "total_score"
               ? displayTotalScoreByCode.get(left.code) ?? SORT_ACCESSORS.total_score(left)
+              : sortBy === "quality_score" ? qualityScoreByCode.get(left.code) ?? SORT_ACCESSORS.quality_score(left)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
         const delta = rightValue - leftValue;
         const directedDelta = sortDirection === "asc" ? -delta : delta;
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyPenaltyByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [anomalyPenaltyByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1522,9 +1476,7 @@ export function ScannerPage() {
               : null;
             const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
             const rsScore = rsDisplayScoreByCode.get(row.code);
-            const qualityScore = userScore.customActive
-              ? computeUserQualityScore(row, activeQualityWeights)
-              : row.quality_score;
+            const qualityScore = qualityScoreByCode.get(row.code);
             return (
               <ScannerHoverHint
                 label={`${currentPrimaryScoreLabel} 상세`}
@@ -1611,9 +1563,9 @@ export function ScannerPage() {
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
-              { label: "차트", value: row.chart_type_score },
-              { label: "추세", value: row.trend_structure_score },
-              { label: "품질", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
+              { label: "차트 유형", value: row.chart_type_score },
+              { label: "추세·가격 위치", value: row.trend_structure_score },
+              { label: "거래 품질", value: qualityScoreByCode.get(row.code) },
             ])
           }
           renderMobileExplanation={(row) => {
@@ -1626,9 +1578,7 @@ export function ScannerPage() {
               : null;
             const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
             const rsScore = rsDisplayScoreByCode.get(row.code);
-            const qualityScore = userScore.customActive
-              ? computeUserQualityScore(row, activeQualityWeights)
-              : row.quality_score;
+            const qualityScore = qualityScoreByCode.get(row.code);
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
               <>
@@ -1683,6 +1633,16 @@ export function ScannerPage() {
           )}
           trailingColumns={[
             {
+              header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
+              dataLabel: "추세·가격 위치",
+              renderCell: (row) => (
+                <div className="cell-stack">
+                  <strong>{formatNumber(row.trend_structure_score, 1)}</strong>
+                  <span className="cell-subtle">20·60일선 · 눌림·반등</span>
+                </div>
+              ),
+            },
+            {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
               renderCell: (row) => (
@@ -1707,7 +1667,7 @@ export function ScannerPage() {
                 }
                 return (
                   <div className="cell-stack">
-                    <strong>{`-${formatNumber(penalty, 1)}점`}</strong>
+                    <strong>{penalty > 0 ? `-${formatNumber(penalty, 1)}점` : "0.0점"}</strong>
                     <span className="cell-subtle">종합점수 반영값</span>
                   </div>
                 );
@@ -1717,9 +1677,7 @@ export function ScannerPage() {
               header: renderSortHeader("quality_score", "거래 품질"),
               dataLabel: "거래 품질",
               renderCell: (row) => {
-                const qualityScore = userScore.customActive
-                  ? computeUserQualityScore(row, activeQualityWeights)
-                  : row.quality_score;
+                const qualityScore = qualityScoreByCode.get(row.code);
                 const stabilityMetrics = formatMetricParts([
                   { label: "14일 ATR(%)", value: row.atr, digits: 2 },
                   { label: "거래량", value: row.vol_ratio, digits: 2 },

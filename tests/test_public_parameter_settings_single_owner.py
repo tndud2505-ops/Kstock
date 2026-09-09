@@ -227,6 +227,54 @@ if (JSON.stringify(restored.mainWeights) !== JSON.stringify(defaults.mainWeights
 if (restored.customActive.score || restored.customActive.anomaly) {{
   throw new Error("cancel restore retained explicit override flags");
 }}
+const row = {{
+  code: "013580", name: "fixture", rs_score: 80, lead_lag_score: 80,
+  chart_type_score: 85, trend_structure_score: 91.25, pattern_score: 64.2,
+  score_model_version: "candidate-four-factor-v1", quality_score: 44.66,
+  rs_scoring_version: "industry-lead-lag-daily-role-max-v1",
+  atr: 4.9788, atr_definition: "wilder_true_range_14_v1", vol_ratio: 1.209,
+}};
+const scoreSettings = {{ ...base,
+  mainWeights: {{ lead_lag: 50, chart_type: 10, trend_structure: 25, quality: 15 }},
+  anomaly: {{ ...base.anomaly, maxPenalty: 0 }},
+}};
+const score = settingsModule.effectivePublicScore(row, scoreSettings);
+const custom = settingsModule.effectivePublicScore(row, {{ ...scoreSettings, customActive: {{ score: true, anomaly: false }} }});
+if (score.totalScore !== 78.01 || custom.totalScore !== score.totalScore || custom.qualityScore !== 44.66) {{
+  throw new Error("unchanged custom weights changed four-factor score or quality");
+}}
+const leadOnly = settingsModule.effectivePublicScore(row, {{ ...scoreSettings,
+  mainWeights: {{ lead_lag: 100, chart_type: 0, trend_structure: 0, quality: 0 }},
+  customActive: {{ score: true, anomaly: false }},
+}});
+if (leadOnly.totalScore !== 80 || leadOnly.qualityScore !== 44.66 || leadOnly.anomalyPenalty !== 0) {{
+  throw new Error("outer weights changed quality or zero-penalty policy");
+}}
+const detailModule = loadTs({json.dumps(str(ROOT / 'ui-shared/adapters/publicReadModels.ts'))});
+const detail = detailModule.normalizePublicStockDetail(row);
+if (detail.chart_type_score !== 85 || detail.trend_structure_score !== 91.25 || detail.lead_lag_score !== 80) {{
+  throw new Error("detail lost independent scoring factors");
+}}
+const identity = loadTs({json.dumps(str(ROOT / 'ui-shared/utils/dailyLeadLagScore.ts'))});
+if (!identity.hasCurrentCandidateScoreModel(detail)
+  || identity.hasCurrentCandidateScoreModel({{ ...detail, rs_scoring_version: "legacy-rs" }})
+  || identity.hasCurrentCandidateScoreModel({{ ...detail, score_model_version: null }})) {{
+  throw new Error("stale-model scores could be presented as current four-factor scores");
+}}
+const customSettings = {{ ...scoreSettings, customActive: {{ score: true, anomaly: false }} }};
+const untrusted = settingsModule.effectivePublicScore({{ ...row, atr_definition: "legacy" }}, customSettings);
+const missing = settingsModule.effectivePublicScore({{ ...row, atr: null, atr_definition: null }}, customSettings);
+if (untrusted.qualityScore !== missing.qualityScore) throw new Error("untrusted ATR was consumed");
+const userModule = loadTs({json.dumps(str(ROOT / 'ui-shared/utils/userScore.ts'))});
+values.set(userModule.SHARED_USER_SCORE_STORAGE_KEY, JSON.stringify({{
+  preset: "custom", customActive: true, mainWeights: scoreSettings.mainWeights,
+  qualityWeights: {{ atr: 15, vol_ratio: 15, gap20: 35, gap60: 35 }},
+}}));
+const migrated = userModule.readSharedUserScoreState(scoreSettings.mainWeights);
+if (Object.keys(migrated.qualityWeights).sort().join(",") !== "atr,vol_ratio"
+  || migrated.qualityWeights.atr + migrated.qualityWeights.vol_ratio !== 100) {{
+  throw new Error("legacy hidden quality keys still affect current sliders");
+}}
 """
     completed = subprocess.run(
         ["node", "-e", script],

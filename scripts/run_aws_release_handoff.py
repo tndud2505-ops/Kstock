@@ -395,6 +395,7 @@ def prepare_source_handoff_script(*, project_root: Path, workspace: Path, target
 def prepare_local_deployment_profile(
     *, project_root: Path, workspace: Path, target_commit: str,
     ssh_host: str, ssh_key: Path, remote_project_root: str,
+    retain_candidate_weights: bool = False,
 ) -> dict[str, Any]:
     from scripts.generate_candidate_score_deployment_profile import generate_deployment_profile
     from domains.strategy_parameters.deployment_profile import write_sealed_deployment_score_profile
@@ -424,7 +425,8 @@ print(json.dumps({'snapshot_text':path.read_text(encoding='utf-8'), 'previous_pr
                      ssh_host=ssh_host, ssh_key=ssh_key, timeout=60)
     inputs = json.loads(result.stdout)
     sealed = generate_deployment_profile(inputs["snapshot_text"].encode("utf-8"),
-        source_commit=target_commit, previous=inputs.get("previous_profile"))
+        source_commit=target_commit, previous=inputs.get("previous_profile"),
+        retain_previous_weights=retain_candidate_weights)
     local_path = workspace / "candidate-score-profile.json"
     write_sealed_deployment_score_profile(sealed, local_path)
     inbox = f"{remote_project_root}/tmp/candidate-score-profiles/{sealed['profile_fingerprint']}"
@@ -513,6 +515,7 @@ def run_release_handoff(
     target_ref: str,
     mode: str,
     extra_options: Sequence[str],
+    retain_candidate_weights: bool = False,
 ) -> dict[str, Any]:
     root = Path(project_root).resolve()
     key = Path(ssh_key).resolve()
@@ -531,6 +534,7 @@ def run_release_handoff(
         deployment_profile = prepare_local_deployment_profile(
             project_root=root, workspace=workspace, target_commit=target_commit,
             ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
+            retain_candidate_weights=retain_candidate_weights,
         )
         bundle = prepare_git_bundle(
             project_root=root,
@@ -578,6 +582,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--remote-project-root", default="/home/ubuntu/Kstock")
     parser.add_argument("--target-ref", required=True)
     parser.add_argument("--mode", choices=("full", "stage-only"), required=True)
+    parser.add_argument("--retain-candidate-weights", action="store_true",
+                        help="attempt local GPT review but retain the validated current numeric weights for an explicitly weight-preserving release")
     parser.add_argument(
         "--preflight-only",
         action="store_true",
@@ -615,6 +621,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 target_ref=args.target_ref,
                 mode=args.mode,
                 extra_options=args.handoff_options,
+                retain_candidate_weights=args.retain_candidate_weights,
             )
     except Exception as exc:
         print(

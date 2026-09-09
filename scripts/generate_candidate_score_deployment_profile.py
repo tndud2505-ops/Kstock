@@ -178,9 +178,33 @@ def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = N
             "uses_account_state": False, "orders_authorized": False, "generator_model": model}
 
 
+def _retain_deployment_selection(previous: dict[str, Any], *, source_commit: str,
+                                 status: str, now: datetime | None,
+                                 review: dict[str, Any] | None = None) -> dict[str, Any]:
+    retained = validate_deployment_score_profile(previous, require_decision_context=True)
+    origin = retained.get("selection_origin") or {
+        "source_commit": retained["source_commit"],
+        "profile_fingerprint": retained["profile_fingerprint"],
+        "generated_at": retained["generated_at"],
+    }
+    retained.update(source_commit=source_commit, selection_status=status,
+                    selection_origin=origin, bound_at=(now or datetime.now(KST)).isoformat())
+    retained.pop("deployment_review", None)
+    if review is not None:
+        retained["deployment_review"] = review
+    retained.pop("profile_fingerprint")
+    retained["profile_fingerprint"] = _fingerprint(retained)
+    return validate_deployment_score_profile(retained, expected_source_commit=source_commit)
+
+
 def generate_deployment_profile(snapshot_bytes: bytes, *, source_commit: str,
                                 previous: dict[str, Any] | None = None,
-                                now: datetime | None = None) -> dict[str, Any]:
+                                now: datetime | None = None,
+                                retain_previous_weights: bool = False) -> dict[str, Any]:
+    if retain_previous_weights:
+        if previous is None:
+            raise ValueError("retaining weights requires a valid previous deployment profile")
+        validate_deployment_score_profile(previous, require_decision_context=True)
     try:
         context = build_decision_context(snapshot_bytes, now=now)
         decision_bytes = json.dumps(context, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -188,21 +212,21 @@ def generate_deployment_profile(snapshot_bytes: bytes, *, source_commit: str,
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
         if previous is None:
             raise RuntimeError("no valid four-factor deployment profile after GPT failure") from exc
-        retained = validate_deployment_score_profile(previous, require_decision_context=True)
         # Keep original selection evidence and weights; only the release binding advances.
-        origin = retained.get("selection_origin") or {
-            "source_commit": retained["source_commit"],
-            "profile_fingerprint": retained["profile_fingerprint"],
-            "generated_at": retained["generated_at"],
-        }
-        retained.update(source_commit=source_commit, selection_status="retained_after_gpt_failure",
-                        selection_origin=origin, bound_at=(now or datetime.now(KST)).isoformat())
-        retained.pop("profile_fingerprint")
-        retained["profile_fingerprint"] = _fingerprint(retained)
-        return validate_deployment_score_profile(retained, expected_source_commit=source_commit)
+        return _retain_deployment_selection(previous, source_commit=source_commit,
+            status="retained_after_gpt_failure", now=now)
     sealed = seal_deployment_score_profile(proposal, source_commit=source_commit,
         reference_trading_date=context["reference_trading_date"], decision_data=decision_bytes, generated_at=now)
     sealed.update(decision_context=context, generator_model=proposal["generator_model"], selection_status="gpt_selected")
     sealed.pop("profile_fingerprint")
     sealed["profile_fingerprint"] = _fingerprint(sealed)
+    if retain_previous_weights:
+        assert previous is not None
+        validate_deployment_score_profile(sealed, expected_source_commit=source_commit, require_decision_context=True)
+        return _retain_deployment_selection(previous, source_commit=source_commit,
+            status="operator_retained_after_gpt_review", now=now,
+            review={key: sealed[key] for key in (
+                "weights", "rationale", "generator_model", "reference_trading_date",
+                "decision_data_fingerprint", "decision_context", "profile_fingerprint",
+            )})
     return validate_deployment_score_profile(sealed, expected_source_commit=source_commit)

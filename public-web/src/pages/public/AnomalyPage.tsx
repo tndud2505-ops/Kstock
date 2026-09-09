@@ -39,7 +39,7 @@ export function AnomalyPage() {
   const defaultAnomalySettings = useMemo(
     () => anomalySettingsFromScoreParameters(
       parameterDefaults?.anomaly.score_parameters,
-      parameterDefaults?.anomaly.max_penalty,
+      parameterDefaults?.anomaly.max_penalty ?? 0,
       parameterDefaults?.anomaly.risk_scoring_version,
     ),
     [parameterDefaults?.anomaly.max_penalty, parameterDefaults?.anomaly.risk_scoring_version, parameterDefaults?.anomaly.score_parameters],
@@ -52,7 +52,7 @@ export function AnomalyPage() {
       <PublicAnomalyWorkspace
         summary={summaryQuery.data}
         universeRows={scannerQuery.data?.rows || []}
-        maxPenalty={parameterDefaults?.anomaly.max_penalty}
+        maxPenalty={parameterDefaults?.anomaly.max_penalty ?? 0}
         defaultSettings={defaultAnomalySettings}
         profileFingerprint={anomalyProfileFingerprint}
         isLoading={summaryQuery.isLoading}

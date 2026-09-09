@@ -119,16 +119,18 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             'mobileSort={mobileSortControls}',
             'total_score: "비교점수"',
             'user_score: "사용자 점수"',
-            'rs_score: "후발연동"',
-            'quality_score: "안정성"',
-            'pattern_score: "차트 유형"',
+            'rs_score: "선행·후행"',
+            'quality_score: "거래 품질"',
+            'chart_type_score: "차트 유형"',
+            'trend_structure_score: "추세·위치"',
             'anomaly_penalty: "공매도 감점"',
             'userScore.customActive ? key !== "total_score" : key !== "user_score"',
             'mobileVariant="decision"',
             "mobileRankOffset={pageStart}",
             "summaryRows={filteredRows}",
             'mobileSecondaryLabel="구성 점수"',
-            '{ label: "차트", value: row.pattern_score }',
+            '{ label: "차트 유형", value: row.chart_type_score }',
+            '{ label: "추세·가격 위치", value: row.trend_structure_score }',
             "매수 신호·상승확률·수익 예측이 아닙니다.",
             "renderMobileTitleLink",
             'state={{ from: stockDetailReturnLocation }}',
@@ -146,8 +148,9 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         layout = APP_LAYOUT.read_text(encoding="utf-8")
         css = GLOBAL_CSS.read_text(encoding="utf-8")
 
-        for label in ("검색", "RS", "공매도", "시뮬", "산업", "더보기"):
+        for label in ("검색", "선행·후행", "공매도", "산업", "더보기"):
             self.assertIn(label, layout)
+        self.assertNotIn('path: "/simulation"', layout)
         for token in (
             "isMobileMoreOpen",
             "closeOnOutsidePointer",

@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -539,6 +539,82 @@ def _verify_ui_fast_surfaces(
     }
 
 
+def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, Any]], checks: dict[str, Any]) -> None:
+    eligible = [row for row in rows if row.get("atr_definition") == "wilder_true_range_14_v1"
+                and row.get("score_model_version") == "candidate-four-factor-v1"
+                and all(_finite(row.get(key)) is not None for key in (
+                    "lead_lag_score", "chart_type_score", "trend_structure_score", "quality_score", "vol_ratio"))]
+    if not eligible:
+        raise RuntimeError("four-factor parity check needs a fresh versioned-ATR public fixture")
+    fixture = max(eligible, key=lambda row: float(row["lead_lag_score"]))
+    code = str(fixture["code"])
+    page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": code}), wait_until="domcontentloaded")
+    table_row = page.locator(".scanner-data-table tbody tr", has_text=code).first
+    table_row.wait_for(state="visible")
+    quality = table_row.locator('td[data-label="거래 품질"] strong').first
+    trend = table_row.locator('td[data-label="추세·가격 위치"] strong').first
+    initial_quality = _number_from_text(quality.inner_text())
+    initial_total = _number_from_text(table_row.locator(".table-emphasis").inner_text())
+    if abs(_number_from_text(trend.inner_text()) - float(fixture["trend_structure_score"])) > 0.11:
+        raise RuntimeError("scanner trend column does not show its independent component")
+    page.get_by_role("button", name="기준 설정", exact=True).click()
+    group = page.locator("details.public-parameter-group", has_text="후보 종합점수")
+    if group.get_attribute("open") is None:
+        group.locator("summary").click()
+    _set_range(page.locator('input[aria-label="선행·후행"]'), 100)
+    _wait_for(lambda: "사용자 점수" in table_row.inner_text(), detail="four-factor custom score applied")
+    page.get_by_role("button", name="기준 설정", exact=True).click()
+    custom_total = _number_from_text(table_row.locator(".table-emphasis").inner_text())
+    if abs(_number_from_text(quality.inner_text()) - initial_quality) > 0.11:
+        raise RuntimeError("changing only outer weight changed the quality component")
+    table_row.get_by_role("link", name="상세", exact=True).click()
+    rail = page.locator(".stock-full-chart-section-score")
+    rail.wait_for(state="visible")
+    _wait_for(lambda: "사용자 비교점수" in rail.inner_text(), detail="detail shared browser settings")
+    _wait_for(lambda: bool(NUMBER_PATTERN.search(rail.locator(".stock-full-chart-score-value").inner_text())), detail="detail score data loaded")
+    detail_total = _number_from_text(rail.locator(".stock-full-chart-score-value").inner_text())
+    if abs(detail_total - custom_total) > 0.11:
+        raise RuntimeError("detail and scanner use different effective totals")
+    for label, expected in (("차트 유형", fixture["chart_type_score"]),
+                            ("추세·가격 위치", fixture["trend_structure_score"]),
+                            ("거래 품질", initial_quality)):
+        item = rail.locator("dl > div").filter(has=page.locator("dt", has_text=label)).first
+        actual = _number_from_text(item.locator("dd").inner_text())
+        if abs(actual - float(expected)) > 0.11:
+            raise RuntimeError(f"detail component differs: {label}")
+    if abs(custom_total - initial_total) > 0.2:
+        threshold = (custom_total + initial_total) / 2
+        operator = ">=" if custom_total > initial_total else "<="
+        page.goto(base_url.rstrip("/") + "/?" + urlencode({
+            "q": code, "rule": f"total_score:{operator}:{threshold}",
+        }), wait_until="domcontentloaded")
+        page.locator(".scanner-data-table tbody tr", has_text=code).first.wait_for(state="visible")
+    page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
+    page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
+    trend_header = page.locator(".scanner-data-table thead button", has_text="추세·가격 위치")
+    trend_sorts = []
+    for _ in range(2):
+        trend_header.click()
+        _wait_for(lambda: "sort=trend_structure_score" in page.url, detail="trend sorting URL")
+        values = [_number_from_text(text) for text in page.locator('td[data-label="추세·가격 위치"] strong').all_text_contents()]
+        ascending = "order=asc" in page.url
+        if values != sorted(values, reverse=not ascending):
+            raise RuntimeError("visible trend scores disagree with header sort")
+        trend_sorts.append("asc" if ascending else "desc")
+    page.reload(wait_until="domcontentloaded")
+    if "sort=trend_structure_score" not in page.url:
+        raise RuntimeError("trend sort was not preserved by reload")
+    page.get_by_role("button", name="기준 설정", exact=True).click()
+    page.get_by_role("button", name="기본값으로 초기화", exact=True).click()
+    page.get_by_role("button", name="기준 설정", exact=True).click()
+    checks["four_factor_surface_parity"] = {
+        "code": code, "quality_unchanged": initial_quality,
+        "scanner_custom_total": custom_total, "detail_custom_total": detail_total,
+        "detail_separate_type_trend": True, "effective_total_filter": True,
+        "trend_sorts": trend_sorts, "trend_url_reload": True,
+    }
+
+
 def verify_site(
     *,
     base_url: str,
@@ -629,10 +705,9 @@ def verify_site(
             checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
 
             search.fill(str(rs_row["code"]))
-            # The fifth desktop column is the RS-derived comparison score. Keep
-            # this interaction check independent from user-facing label wording.
+            # Bind to the component, not a column number that moves with new factors.
             rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
-                "td:nth-child(5) strong"
+                'td[data-label="선행·후행"] strong'
             ).first
             rs_display.wait_for(state="visible")
             initial_rs = _number_from_text(rs_display.inner_text())
@@ -654,6 +729,8 @@ def verify_site(
                 "total_before": initial_total_text, "total_after": total_display.inner_text(),
             }
             page.get_by_role("button", name="기본값으로 초기화").click()
+            page.get_by_role("button", name="기준 설정", exact=True).click()
+            _verify_four_factor_parity(page, base_url, rows, checks)
 
             _verify_ui_fast_surfaces(
                 page=page,

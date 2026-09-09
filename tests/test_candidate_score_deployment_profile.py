@@ -191,3 +191,28 @@ def test_scheduler_reuses_only_the_current_deployment_seal(tmp_path, monkeypatch
     assert scheduler._premarket_marker_matches_runtime(GENERATED_AT) is False
     with pytest.raises(OSError):
         scheduler._prepare_premarket_runtime_profile(GENERATED_AT)
+
+
+def test_explicit_weight_retention_still_reviews_gpt_without_changing_selection(monkeypatch) -> None:
+    from scripts import generate_candidate_score_deployment_profile as generator
+    approved = {"lead_lag": 50, "chart_type": 10, "trend_structure": 25, "quality": 15}
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {**_proposal(**approved), "generator_model": "gpt-test"})
+    previous = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
+    calls = []
+    def changed_proposal(context):
+        calls.append(context)
+        return {**_proposal(), "generator_model": "gpt-test"}
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", changed_proposal)
+    retained = generator.generate_deployment_profile(
+        _decision_scan(), source_commit="b" * 40, previous=previous,
+        now=GENERATED_AT, retain_previous_weights=True,
+    )
+    assert len(calls) == 1
+    assert retained["weights"] == approved
+    assert retained["decision_context"] == previous["decision_context"]
+    assert retained["decision_data_fingerprint"] == previous["decision_data_fingerprint"]
+    assert retained["selection_status"] == "operator_retained_after_gpt_review"
+    assert retained["deployment_review"]["weights"] == _proposal()["weights"]
+    validate_deployment_score_profile(retained, expected_source_commit="b" * 40, require_decision_context=True)
+    with pytest.raises(ValueError, match="previous"):
+        generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40, now=GENERATED_AT, retain_previous_weights=True)

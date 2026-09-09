@@ -2,20 +2,37 @@
 
 Last updated: 2026-09-09 KST
 
-## Four-factor release transition
+## Four-factor release — operational
 
 The approved target has four services: public-api, trading-api, morning-pipeline,
 trading-scheduler. `public-research-scheduler` is retired. Earlier five-service,
 public replay and automatic weekly-weight passages below describe the old release.
-Source `b063f416f5796405bbf743c7874363a1b9861151` has passed the four-service staged
-handoff with matched pending receipts and zero submitted orders. Public refresh and
-guarded activation remain pending; see the September9 daily record for receipts.
+Source `6ae39db5e5fd65fae94ad717402215c182cdd61d` passed the four-service handoff,
+Cloudflare publication and guarded activation on2026-09-09 KST, with matched pending
+receipts and zero deployment-window submissions. At03:34 the API consumers and
+candidate cache matched the source-bound50/10/25/15 seal; deployment brakes were
+released and normal schedules preserved. See the September9 daily record for
+receipts, one explicitly quarantined old chart and non-blocking cleanup warnings.
+
+Before08:20, `verify-automatic-premarket` can confirm only the scheduled next run.
+Do not present that receipt alone as actual consumer agreement. Inspect the trading
+API's applied runtime fingerprint, consumer state and candidate deployment identity.
+The runtime loader prefers the current valid deployment seal over the legacy
+active-profile file; do not overwrite that file merely because it still looks old.
 
 `scripts/run_aws_release_handoff.py` attempts local GPT selection from the latest
 completed numeric scan evidence, uploads a hash-verified sealed candidate profile,
 and runs the exact target-commit source-handoff parent from an owned verified FD.
 This avoids executing an old Bash parent's five-service postchecks after checkout.
 Automatic data-only runs never invoke GPT. No valid four-factor seal means no release.
+
+For an explicitly weight-preserving source release, the same local handoff accepts
+`--retain-candidate-weights`. It still attempts current-context GPT review; a valid
+proposal is recorded separately, while the current validated numeric selection and
+original decision evidence remain authoritative. Missing/invalid previous evidence
+blocks retention. Source rebinding changes the seal identity even when weights stay
+the same. This option is not the default for ordinary source selection and does not
+skip any upload, exact-target, BUY fence, pending-reconciliation or activation gate.
 
 `run_aws_deploy_harness.sh` verifies the proposed seal without replacing the active
 one. It backs up the old seal (or absence) in the existing owner-only deployment

@@ -1,14 +1,15 @@
 import { createPublicStocksApi } from "@shared/api/publicStocksApi";
 import type { PublicStockDisclosurePayload } from "@shared/types/publicStocks";
 import { apiRequest } from "./client";
-import { DAILY_LEAD_LAG_SCORE_VERSION } from "@shared/utils/dailyLeadLagScore";
+import { hasCurrentCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
 
 const publicStocksApi = createPublicStocksApi(apiRequest);
 
 export const fetchStockDetail = async (code: string) => {
   const detail = await publicStocksApi.fetchStockDetail(code);
-  if (detail.rs_scoring_version !== DAILY_LEAD_LAG_SCORE_VERSION) {
-    return { ...detail, rs_score: null, total_score: null };
+  if (!hasCurrentCandidateScoreModel(detail)) {
+    return { ...detail, rs_score: null, lead_lag_score: null, chart_type_score: null,
+      trend_structure_score: null, quality_score: null, total_score: null };
   }
   return detail;
 };

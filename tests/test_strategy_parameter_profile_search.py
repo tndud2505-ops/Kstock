@@ -21,12 +21,14 @@ from domains.strategy_parameters.profile_search import (
 
 
 def test_default_profiles_match_checked_in_policy() -> None:
+    config = load_premarket_parameter_config()
     shortterm = build_default_shortterm_profile()
     longterm = build_default_longterm_profile()
 
     assert shortterm["outer_weights"] == {
-        "rs": 45,
-        "pattern": 40,
+        "lead_lag": 45,
+        "chart_type": 10,
+        "trend_structure": 30,
         "quality": 15,
     }
     assert shortterm["rs_parameters"] == {
@@ -36,14 +38,20 @@ def test_default_profiles_match_checked_in_policy() -> None:
     }
     assert {
         key: shortterm["quality_parameters"][key]
-        for key in ("atr_weight", "gap20_weight", "gap60_weight", "volume_weight")
+        for key in ("atr_weight", "volume_weight")
     } == {
-        "atr_weight": 25,
-        "gap20_weight": 25,
-        "gap60_weight": 30,
-        "volume_weight": 20,
+        "atr_weight": 55,
+        "volume_weight": 45,
     }
-    assert shortterm["maximum_positions"] == 4
+    assert not any(key.startswith("gap") for key in shortterm["quality_parameters"])
+    assert shortterm["score_model_version"] == "candidate-four-factor-v1"
+    assert shortterm["chart_type_parameters"] == config["shortterm"]["scoring"][
+        "chart_type"
+    ]["defaults"]
+    assert "slope20_weight" in shortterm["trend_structure_parameters"]
+    assert shortterm["maximum_positions"] == config["shortterm"]["trade"][
+        "defaults"
+    ]["maximum_positions"]
     assert shortterm["maximum_new_buys_per_day"] == 1
     assert shortterm["maximum_new_buys_per_cycle"] == 1
     assert shortterm["anomaly_parameters"]["short_window_weights"] == {
@@ -77,7 +85,9 @@ def test_default_profiles_match_checked_in_policy() -> None:
     assert shortterm["daily_overlay_parameters"] == longterm[
         "daily_overlay_parameters"
     ]
-    assert shortterm["allocation_parameters"]["ramp_sessions"] == 60
+    assert shortterm["allocation_parameters"]["ramp_sessions"] == config[
+        "allocation"
+    ]["ramp"]["default_sessions"]
     assert shortterm["allocation_parameters"]["market_strength_weights"] == {
         "market_risk_weight": 40.0,
         "breadth_weakness_weight": 30.0,

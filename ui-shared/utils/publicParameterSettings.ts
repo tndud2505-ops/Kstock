@@ -1,14 +1,18 @@
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   anomalySettingsFromScoreParameters,
+  computePublicAnomalyPenalty,
   normalizeAnomalySimulationSettings,
   readAnomalySimulationSettings,
   type PublicAnomalySimulationSettings,
+  type PublicAnomalyScoreObservation,
   writeAnomalySimulationSettings,
 } from "./anomalySimulationSettings";
 import {
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
+  computeUserQualityScore,
+  normalizedWeightFractions,
   normalizeWeightMap,
   rebalanceWeightMap,
   readSharedUserScoreState,
@@ -16,6 +20,7 @@ import {
 } from "./userScore";
 import type {
   PublicQualityDetailWeights,
+  PublicSignalRow,
   PublicUserScoreWeights,
 } from "../types/publicSignals";
 import type { PublicParameterDefaults } from "../types/publicParameters";
@@ -43,9 +48,35 @@ export type PublicParameterSettings = {
 export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
   mainWeights: DEFAULT_MAIN_WEIGHTS,
   qualityWeights: DEFAULT_QUALITY_WEIGHTS,
-  anomaly: DEFAULT_ANOMALY_SIMULATION_SETTINGS,
+  anomaly: { ...DEFAULT_ANOMALY_SIMULATION_SETTINGS, maxPenalty: 0 },
   customActive: DEFAULT_OVERRIDE_STATE,
 };
+
+/** One score basis for search, filters, sorting and active stock detail. */
+export function effectivePublicScore(
+  row: Pick<Partial<PublicSignalRow>, "lead_lag_score" | "rs_score" | "chart_type_score"
+    | "trend_structure_score" | "quality_score" | "atr" | "atr_definition" | "vol_ratio"> & PublicAnomalyScoreObservation,
+  settings: PublicParameterSettings,
+) {
+  const fractions = normalizedWeightFractions(settings.mainWeights);
+  const qualityScore = settings.customActive.score
+    ? computeUserQualityScore({
+        atr: row.atr_definition === "wilder_true_range_14_v1" ? row.atr : null,
+        vol_ratio: row.vol_ratio,
+      }, settings.qualityWeights)
+    : row.quality_score ?? 0;
+  const baseScore = (row.lead_lag_score ?? row.rs_score ?? 0) * fractions.lead_lag
+    + (row.chart_type_score ?? 0) * fractions.chart_type
+    + (row.trend_structure_score ?? 0) * fractions.trend_structure
+    + qualityScore * fractions.quality;
+  const anomalyPenalty = settings.anomaly.maxPenalty === 0
+    ? 0 : computePublicAnomalyPenalty(row, settings.anomaly);
+  return {
+    qualityScore,
+    anomalyPenalty,
+    totalScore: Math.round(Math.max(0, baseScore - (anomalyPenalty ?? 0)) * 100) / 100,
+  };
+}
 
 export type PublicParameterSettingsPatch = {
   mainWeights?: Partial<PublicUserScoreWeights>;
@@ -132,6 +163,7 @@ export function readPublicParameterSettings(
 ): PublicParameterSettings {
   const userScore = readSharedUserScoreState(defaults.mainWeights);
   const customActive = readStoredOverrideState(userScore.customActive);
+  customActive.score = customActive.score && userScore.customActive;
   return {
     mainWeights: customActive.score ? userScore.mainWeights : defaults.mainWeights,
     qualityWeights: customActive.score ? userScore.qualityWeights : defaults.qualityWeights,

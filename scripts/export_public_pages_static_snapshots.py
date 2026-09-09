@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from domains.recommendation.scoring_logic_domain import build_reason, compute_total_score  # noqa: E402
+from domains.anomaly.scoring_policy import compute_anomaly_risk_penalty  # noqa: E402
 from scripts.public_partial_release_policy import (  # noqa: E402
     DEFAULT_MINIMUM_COVERAGE_RATIO,
     assess_partial_release,
@@ -342,6 +343,11 @@ def _apply_runtime_profile_to_scan(
         if not isinstance(raw_row, dict):
             raise RuntimeError("scan snapshot contains a non-object row")
         row = dict(raw_row)
+        row["anomaly_risk_penalty"] = compute_anomaly_risk_penalty(
+            row.get("short_sale_risk_score"), row.get("loan_risk_score"),
+            anomaly_risk_score=row.get("anomaly_risk_score"),
+            weights={"max_penalty": parameter_defaults["shortterm"]["score"]["anomaly_max_penalty"]},
+        )
         row["total_score"] = compute_total_score(
             lead_lag_score=row.get("lead_lag_score", row.get("rs_score")),
             chart_type_score=row.get("chart_type_score"),

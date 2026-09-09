@@ -361,6 +361,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "gap60",
     "ma120",
     "atr",
+    "atr_definition",
     "pullback20",
     "rebound20",
     "vol_ratio",

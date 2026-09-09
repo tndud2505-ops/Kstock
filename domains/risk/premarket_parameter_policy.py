@@ -2257,6 +2257,11 @@ def build_public_parameter_defaults(
     research_max_penalty = normalize_anomaly_risk_weights(
         {"max_penalty": policy["anomaly"]["defaults"]["max_penalty"]}
     )["max_penalty"]
+    # Public comparison starts from the deployed execution cap; browser users
+    # may still explicitly explore a different deduction without live authority.
+    comparison_max_penalty = min(
+        research_max_penalty, float(policy["anomaly"]["execution"]["live_max_penalty"])
+    )
     return {
         "schema_version": policy["schema_version"],
         "profile_id": policy["profile_id"],
@@ -2277,7 +2282,7 @@ def build_public_parameter_defaults(
                 "trend_structure": shortterm["scoring"]["trend_structure"]["defaults"],
                 "quality": shortterm["scoring"]["quality"]["defaults"],
                 "outer": shortterm["scoring"]["final"]["defaults"],
-                "anomaly_max_penalty": research_max_penalty,
+                "anomaly_max_penalty": comparison_max_penalty,
             },
             "trade": shortterm["trade"]["defaults"],
             "deployment": {
@@ -2299,7 +2304,7 @@ def build_public_parameter_defaults(
         },
         "anomaly": {
             "risk_scoring_version": "short-value-loan-composite-risk-v3",
-            "max_penalty": research_max_penalty,
+            "max_penalty": comparison_max_penalty,
             "score_parameters": build_public_anomaly_score_parameters(
                 policy["anomaly"]["defaults"]
             ),

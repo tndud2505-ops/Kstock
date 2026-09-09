@@ -9,9 +9,9 @@ import type {
 export const SHARED_USER_SCORE_STORAGE_KEY = "kiwom.userScoreSettings.v1";
 
 export const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = {
-  lead_lag: 45,
+  lead_lag: 50,
   chart_type: 10,
-  trend_structure: 30,
+  trend_structure: 25,
   quality: 15,
 };
 
@@ -104,7 +104,7 @@ export function normalizedWeightFractions<T extends Record<string, number>>(weig
   ) as Record<keyof T, number>;
 }
 
-export function qualityComponentScore(row: PublicSignalRow, key: keyof PublicQualityDetailWeights) {
+export function qualityComponentScore(row: Pick<PublicSignalRow, "atr" | "vol_ratio">, key: keyof PublicQualityDetailWeights) {
   if (key === "atr") {
     const atr = row.atr;
     if (typeof atr !== "number" || !Number.isFinite(atr) || atr <= 0 || atr >= 3) return 0;
@@ -124,7 +124,7 @@ export type PublicQualityScoreBreakdownItem = {
   contribution: number | null;
 };
 
-export function qualityScoreBreakdown(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
+export function qualityScoreBreakdown(row: Pick<PublicSignalRow, "atr" | "vol_ratio">, weights: PublicQualityDetailWeights) {
   const entries: Array<[keyof PublicQualityDetailWeights, number | null | undefined]> = [
     ["atr", row.atr],
     ["vol_ratio", row.vol_ratio],
@@ -160,7 +160,7 @@ export function qualityScoreBreakdown(row: PublicSignalRow, weights: PublicQuali
   };
 }
 
-export function computeUserQualityScore(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
+export function computeUserQualityScore(row: Pick<PublicSignalRow, "atr" | "vol_ratio">, weights: PublicQualityDetailWeights) {
   return qualityScoreBreakdown(row, weights).totalScore;
 }
 
@@ -203,25 +203,20 @@ export function readSharedUserScoreState(fallbackMainWeights: PublicUserScoreWei
     const parsed = JSON.parse(raw) as Partial<PublicUserScoreState>;
     let mainWeights = fallbackMainWeights;
     if (isWeightMap(parsed.mainWeights, ["lead_lag", "chart_type", "trend_structure", "quality"])) {
-      mainWeights = parsed.mainWeights as PublicUserScoreWeights;
-    } else if (isWeightMap(parsed.mainWeights, ["rs", "chart", "quality"])) {
-      const legacy = parsed.mainWeights as unknown as { rs: number; chart: number; quality: number };
-      mainWeights = normalizeWeightMap({
-        lead_lag: legacy.rs,
-        chart_type: 0,
-        trend_structure: legacy.chart,
-        quality: legacy.quality,
-      });
+      const current = parsed.mainWeights as PublicUserScoreWeights;
+      mainWeights = normalizeWeightMap({ lead_lag: current.lead_lag, chart_type: current.chart_type,
+        trend_structure: current.trend_structure, quality: current.quality });
     }
     const qualityWeights = isWeightMap(parsed.qualityWeights, ["atr", "vol_ratio"])
-      ? (parsed.qualityWeights as PublicQualityDetailWeights)
+      ? normalizeWeightMap({ atr: parsed.qualityWeights!.atr, vol_ratio: parsed.qualityWeights!.vol_ratio })
       : DEFAULT_QUALITY_WEIGHTS;
     const preset = USER_SCORE_PRESETS.some((item) => item.value === parsed.preset) ? parsed.preset! : "default";
     return {
       preset,
       panelOpen: Boolean(parsed.panelOpen),
       qualityDetailOpen: Boolean(parsed.qualityDetailOpen),
-      customActive: Boolean(parsed.customActive) && preset !== "default",
+      customActive: Boolean(parsed.customActive) && preset !== "default"
+        && isWeightMap(parsed.mainWeights, ["lead_lag", "chart_type", "trend_structure", "quality"]),
       mainWeights,
       qualityWeights,
     };

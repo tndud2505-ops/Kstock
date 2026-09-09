@@ -62,6 +62,8 @@ def test_export_matches_canonical_builder_and_fingerprint(tmp_path: Path) -> Non
     assert persisted["schema_version"] == 2
     assert persisted["config_fingerprint"] == expected["config_fingerprint"]
     validate_public_parameter_defaults(persisted)
+    assert persisted["anomaly"]["max_penalty"] == 0
+    assert persisted["shortterm"]["score"]["anomaly_max_penalty"] == 0
 
 
 
@@ -90,6 +92,8 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(tmp_p
     assert output["selection"]["status"] == "deployment_gpt_profile_applied"
     assert output["shortterm"]["score"]["outer"] == runtime["lanes"]["shortterm"]["profile"]["outer_weights"]
     assert output["selection"]["effective_profile_id"] == runtime["profile_fingerprint"]
+    assert output["anomaly"]["max_penalty"] == 0
+    assert output["shortterm"]["score"]["anomaly_max_penalty"] == 0
     validate_public_parameter_defaults(output)
 
 
@@ -249,7 +253,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "similarity_weight: number;" in public_parameter_types
     assert "DailyLeadLagWorkspace" in rs_page
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner
-    assert "?? snapshotMeta?.weights?.lead_lag ?? 45" in scanner
+    assert "?? snapshotMeta?.weights?.lead_lag ?? 50" in scanner
     assert "loadStaticParameterDefaults" in app_layout
     assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
     assert "defaults={deployedParameterSettings}" in app_layout

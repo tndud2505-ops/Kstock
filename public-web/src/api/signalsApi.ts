@@ -1,6 +1,6 @@
 import { createPublicSignalsApi } from "@shared/api/publicSignalsApi";
 import { apiRequest } from "./client";
-import { requireDailyLeadLagModel } from "@shared/utils/dailyLeadLagScore";
+import { DailyLeadLagDataError, hasCurrentCandidateScoreModel, requireDailyLeadLagModel } from "@shared/utils/dailyLeadLagScore";
 
 const publicSignalsApi = createPublicSignalsApi(apiRequest);
 
@@ -8,7 +8,10 @@ export const PUBLIC_SCAN_SNAPSHOT_QUERY_KEY = ["public", "scan", "snapshot"] as 
 
 export const fetchScannerSnapshot = async () => {
   const snapshot = await publicSignalsApi.fetchScannerSnapshot();
-  for (const row of snapshot.rows) requireDailyLeadLagModel(row.rs_scoring_version);
+  for (const row of snapshot.rows) {
+    requireDailyLeadLagModel(row.rs_scoring_version);
+    if (!hasCurrentCandidateScoreModel(row)) throw new DailyLeadLagDataError("4요소 분석 자료를 준비 중입니다. 구형 점수는 대신 표시하지 않습니다.");
+  }
   return snapshot;
 };
 export const fetchFilterMeta = publicSignalsApi.fetchFilterMeta;

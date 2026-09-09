@@ -5,12 +5,11 @@ import { StockPriceChart } from "@shared/components/StockPriceChart";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
+import { hasCurrentCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
 import {
   computePublicAnomalyPenaltyMetrics,
-  readAnomalySimulationSettings,
-  type PublicAnomalySimulationSettings,
 } from "@shared/utils/anomalySimulationSettings";
-import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "@shared/utils/publicParameterSettings";
+import { PUBLIC_PARAMETER_SETTINGS_EVENT, effectivePublicScore, readPublicParameterSettings, type PublicParameterSettings } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
@@ -140,8 +139,9 @@ function helpLabel(label: string, detail: ReactNode) {
 
 const RAIL_HELP = {
   leader: "일봉에서 업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 점수입니다. 실시간 신호나 상승확률은 아닙니다.",
-  chartType: "이동평균선, 박스권, 회복 흐름 같은 가격 패턴을 종목 비교용으로 점수화한 값입니다.",
-  stability: "14일 ATR, 거래량, 중기 이동평균선과의 거리 등 공개 가격·거래 지표로 본 안정성 비교값입니다.",
+  chartType: "분류된 차트 유형에 부여한 점수입니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
+  trendStructure: "20·60일선 기울기와 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
+  stability: "14일 ATR과 거래량 안정성만 반영한 거래 품질 점수입니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
   pattern: "현재 차트가 어떤 흐름 후보로 분류됐는지 보여줍니다. 미분류는 신호가 확정되지 않았다는 뜻입니다.",
   gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
@@ -175,7 +175,7 @@ export function PublicStockFullChartView({
   disclosures,
   industryPerformance,
   anomalySummary,
-  defaultAnomalySettings,
+  defaultParameterSettings,
   profileFingerprint,
   activePeriod,
   onPeriodChange,
@@ -188,7 +188,7 @@ export function PublicStockFullChartView({
   disclosures?: PublicStockDisclosurePayload | null;
   industryPerformance?: PublicStockIndustryPerformance | null;
   anomalySummary?: PublicAnomalySummary | null;
-  defaultAnomalySettings: PublicAnomalySimulationSettings;
+  defaultParameterSettings: PublicParameterSettings;
   profileFingerprint?: string;
   activePeriod: number;
   onPeriodChange: (period: number) => void;
@@ -200,7 +200,6 @@ export function PublicStockFullChartView({
   const latestClose = numberValue(latest?.close);
   const movePct = closeMovePct(candles);
   const foreignAverage = pickForeignAverage(chart);
-  const score = numberValue(detail?.total_score);
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const pattern = detail?.primary_chart_state || detail?.pattern_name;
@@ -211,9 +210,13 @@ export function PublicStockFullChartView({
   const [infoOpen, setInfoOpen] = useState(true);
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
-  const [anomalySettings, setAnomalySettings] = useState(
-    () => readAnomalySimulationSettings(defaultAnomalySettings, profileFingerprint),
+  const [parameterSettings, setParameterSettings] = useState(
+    () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
   );
+  const anomalySettings = parameterSettings.anomaly;
+  const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings) : null;
+  const score = scores?.totalScore ?? null;
+  const weights = parameterSettings.mainWeights;
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
@@ -270,13 +273,11 @@ export function PublicStockFullChartView({
     anomaly_risk_scoring_version: detail?.anomaly_risk_scoring_version,
   }, anomalySettings);
   const anomalyRiskScore = configuredAnomalyMetrics.riskScore ?? storedAnomalyRiskScore;
-  const anomalyPenalty = configuredAnomalyMetrics.riskScore === null
-    ? numberValue(detail?.anomaly_risk_penalty)
-    : configuredAnomalyMetrics.penalty;
+  const anomalyPenalty = scores?.anomalyPenalty ?? null;
 
   useEffect(() => {
     const syncAnomalySettings = () => {
-      setAnomalySettings(readAnomalySimulationSettings(defaultAnomalySettings, profileFingerprint));
+      setParameterSettings(readPublicParameterSettings(defaultParameterSettings, profileFingerprint));
     };
     syncAnomalySettings();
     window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncAnomalySettings);
@@ -285,7 +286,7 @@ export function PublicStockFullChartView({
       window.removeEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncAnomalySettings);
       window.removeEventListener("storage", syncAnomalySettings);
     };
-  }, [defaultAnomalySettings, profileFingerprint]);
+  }, [defaultParameterSettings, profileFingerprint]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -399,7 +400,7 @@ export function PublicStockFullChartView({
             <div className="stock-full-chart-section-head">
               <div>
                 <span>KSTOCK</span>
-                <h2>현재 비교 점수</h2>
+                <h2>{parameterSettings.customActive.score || parameterSettings.customActive.anomaly ? "사용자 비교점수" : "현재 비교 점수"}</h2>
               </div>
               <span className={`stock-full-chart-score-value ${scoreTone(score)}`}>
                 {score === null ? "—" : formatNumber(score, 1)}
@@ -407,9 +408,10 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "leader", label: helpLabel("선행·후행", RAIL_HELP.leader), value: displayNumber(detail?.rs_score, 1) },
-                { key: "chart-type-score", label: helpLabel("차트 유형", RAIL_HELP.chartType), value: displayNumber(detail?.pattern_score, 1) },
-                { key: "stability", label: helpLabel("안정성", RAIL_HELP.stability), value: displayNumber(detail?.quality_score, 1) },
+                { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(detail?.lead_lag_score, 1) },
+                { key: "chart-type-score", label: helpLabel(`차트 유형 ${formatNumber(weights.chart_type, 0)}%`, RAIL_HELP.chartType), value: displayNumber(detail?.chart_type_score, 1) },
+                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, RAIL_HELP.trendStructure), value: displayNumber(detail?.trend_structure_score, 1) },
+                { key: "stability", label: helpLabel(`거래 품질 ${formatNumber(weights.quality, 0)}%`, RAIL_HELP.stability), value: displayNumber(scores?.qualityScore, 1) },
                 { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
               ]}
             />

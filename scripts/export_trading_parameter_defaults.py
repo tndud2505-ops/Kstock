@@ -208,6 +208,9 @@ def _apply_runtime_profile(
     lanes = runtime_profile["lanes"]
     shortterm = lanes["shortterm"]["profile"]
     longterm = lanes["longterm"]["profile"]
+    comparison_max_penalty = min(
+        float(shortterm["max_penalty"]), float(payload["anomaly"]["max_penalty"])
+    )
 
     result["selection"] = {
         "requested_profile_id": str(shortterm.get("profile_id") or result["profile_id"]),
@@ -232,7 +235,7 @@ def _apply_runtime_profile(
         "trend_structure": deepcopy(shortterm["trend_structure_parameters"]),
         "quality": _public_quality_parameters(shortterm["quality_parameters"]),
         "outer": deepcopy(shortterm["outer_weights"]),
-        "anomaly_max_penalty": float(shortterm["max_penalty"]),
+        "anomaly_max_penalty": comparison_max_penalty,
     }
     shortterm_trade_fields = (
         "minimum_total_score",
@@ -264,7 +267,7 @@ def _apply_runtime_profile(
     result["longterm"]["trade"] = {
         field: longterm[field] for field in longterm_trade_fields
     }
-    result["anomaly"]["max_penalty"] = float(shortterm["max_penalty"])
+    result["anomaly"]["max_penalty"] = comparison_max_penalty
     result["anomaly"]["score_parameters"] = (
         build_public_anomaly_score_parameters(shortterm["anomaly_parameters"])
     )
