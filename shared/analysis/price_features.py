@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pandas as pd
@@ -290,6 +291,20 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
     cur = arr[-1]
     recent_high_20 = _rolling_max(arr, 20)
     recent_low_20 = _rolling_min(arr, 20)
+    high_ser = pd.to_numeric(df.get("high"), errors="coerce") if "high" in df.columns else None
+
+    def _recent_price_high(window: int) -> float | None:
+        if high_ser is None:
+            return None
+        values = high_ser.dropna().tail(window)
+        if len(values) < window:
+            return None
+        value = float(values.max())
+        return round(value, 2) if math.isfinite(value) and value > 0.0 else None
+
+    recent_price_high_20 = _recent_price_high(20)
+    recent_price_high_60 = _recent_price_high(60)
+    recent_price_high_120 = _recent_price_high(120)
     gap_ma5 = _safe_pct(cur, ma5)
     gap_ma20 = _safe_pct(cur, ma20)
     gap_ma60 = _safe_pct(cur, ma60)
@@ -323,6 +338,9 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
             "gap_ma60_pct": round(gap_ma60, 2) if not _is_nan(gap_ma60) else None,
             "pullback_from_20d_high_pct": round(pullback, 2) if not _is_nan(pullback) else None,
             "rebound_from_20d_low_pct": round(rebound, 2) if not _is_nan(rebound) else None,
+            "recent_high_20": recent_price_high_20,
+            "recent_high_60": recent_price_high_60,
+            "recent_high_120": recent_price_high_120,
             "vol_ratio_5_20": round(vol_ratio, 3) if not _is_nan(vol_ratio) else None,
             "box_upper": box_upper,
             "box_lower": box_lower,

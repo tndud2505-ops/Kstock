@@ -948,7 +948,7 @@ def _age_minutes_from_iso(value: Any) -> float | None:
 
 def _snapshot_staleness_from_scanned_at(value: Any) -> tuple[bool, float | None]:
     age_minutes = _age_minutes_from_iso(value)
-    return bool(age_minutes is None or age_minutes > 180.0), age_minutes
+    return bool(age_minutes is None or age_minutes > 30.0), age_minutes
 
 
 def _market_stale_guard_active(now: datetime | None = None) -> bool:
@@ -1402,6 +1402,9 @@ def _snapshot_row_to_main_row(snapshot_row, *, use_daily_cache: bool = False) ->
         slope60=_coalesce_metric(features.get("slope_ma60_pct")),
         pullback20=_coalesce_metric(getattr(snapshot_row, "pullback20", None), features.get("pullback_from_20d_high_pct")),
         rebound20=_coalesce_metric(getattr(snapshot_row, "rebound20", None), features.get("rebound_from_20d_low_pct")),
+        recent_high_20=_coalesce_metric(features.get("recent_high_20")),
+        recent_high_60=_coalesce_metric(features.get("recent_high_60")),
+        recent_high_120=_coalesce_metric(features.get("recent_high_120")),
         vol_ratio=_coalesce_metric(getattr(snapshot_row, "vol_ratio", None), features.get("vol_ratio_5_20")),
         foreign_avg_5=_coalesce_metric(getattr(snapshot_row, "foreign_avg_5", None))
         if getattr(snapshot_row, "foreign_avg_method", None) == FOREIGN_AVG_METHOD else None,

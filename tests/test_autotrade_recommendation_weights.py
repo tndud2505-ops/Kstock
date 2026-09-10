@@ -1242,7 +1242,7 @@ def test_runtime_anomaly_internals_and_trade_thresholds_are_effective() -> None:
         shortterm_updates={
             "anomaly_parameters": mutated_parameters,
             "minimum_total_score": 54.0,
-            "minimum_risk_reward": 1.3,
+            "minimum_risk_reward": 1.5,
             "wait_now_tolerance_pct": 2.0,
         }
     )
@@ -1271,7 +1271,7 @@ def test_runtime_anomaly_internals_and_trade_thresholds_are_effective() -> None:
     candidate = web_shell_service._autotrade_candidate_to_dict(
         row,
         minimum_total_score=54.0,
-        minimum_risk_reward=1.3,
+        minimum_risk_reward=1.5,
         wait_now_tolerance_pct=2.0,
     )
     runtime_payload = {
@@ -1287,7 +1287,7 @@ def test_runtime_anomaly_internals_and_trade_thresholds_are_effective() -> None:
     )
     assert candidate["block_reason"] is None
     assert candidate["minimum_total_score"] == 54.0
-    assert candidate["minimum_risk_reward"] == 1.3
+    assert candidate["minimum_risk_reward"] == 1.5
     assert candidate["wait_now_tolerance_pct"] == 2.0
     assert (
         web_shell_service.WebShellService._runtime_execution_status(
@@ -1313,7 +1313,7 @@ def test_runtime_profile_trade_values_are_bounded_before_all_consumers() -> None
     context = web_shell_service._runtime_parameter_context(profile)
 
     assert context["shortterm_profile"]["minimum_total_score"] == 50.0
-    assert context["shortterm_profile"]["minimum_risk_reward"] == 1.3
+    assert context["shortterm_profile"]["minimum_risk_reward"] == 1.5
     assert context["shortterm_profile"]["wait_now_tolerance_pct"] == 1.0
     assert context["shortterm_profile"]["maximum_positions"] == 24
     assert context["shortterm_profile"]["maximum_new_buys_per_day"] == 8

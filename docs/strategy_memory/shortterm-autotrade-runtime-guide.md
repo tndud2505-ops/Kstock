@@ -1,16 +1,16 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-09 KST
+Last updated: 2026-09-10 KST
 
-## Approved four-factor deployment contract — implementation, not yet live
+## Approved four-factor deployment contract
 
 This section supersedes older three-factor and weekly-selection descriptions.
 
 | Component | Responsibility | Initial weight | GPT bounds |
 | --- | --- | ---: | ---: |
-| `lead_lag` | Existing daily 1–5-session official-industry relationships | 45 | 30–55 |
+| `lead_lag` | Existing daily 1–5-session official-industry relationships | 50 | 30–55 |
 | `chart_type` | Type label alone: TIGHT_BASE / BREAKOUT_READY / UP_CHANNEL / EARLY_TURN | 10 | 5–25 |
-| `trend_structure` | MA20/60 slopes, distances, pullback and rebound location | 30 | 20–45 |
+| `trend_structure` | MA20/60 slopes, distances, pullback and rebound location | 25 | 20–45 |
 | `quality` | ATR and volume stability; no moving-average distance | 15 | 10–25 |
 
 Final score is the four weighted components minus the separate short/loan penalty.
@@ -43,19 +43,17 @@ and parameter evaluation remain for future offline validation. This temporary GP
 policy is not a backtested edge. Rollback restores source, matching seal and runtime
 images together under the existing BUY fence and broker/local reconciliation.
 
-## Pending daily lead/lag score migration (not deployed)
+## Daily lead/lag score
 
-The approved local replacement changes only the RS recommendation component to
+The active replacement changes only the RS recommendation component to
 `industry-lead-lag-daily-role-max-v1`. It uses daily official-industry peer
 relationships, not realtime price reactions or a separate entry engine. `rs_score`
 remains the wire slot; legacy gap/similarity parameters no longer affect it.
 Training varies the outer score weight; internal temporal weights are fixed.
 Unconfirmed relations contribute zero without creating a new entry veto.
 Existing setup, SELL, cash, order-count and broker/readiness checks still decide
-execution. The older defaults/receipts below describe historical runtime, not proof
-that this migration is active. Fresh artifacts, retraining and bounded capacity
-validation are required before deployment. Rollback source and matching artifacts
-together; an old profile or replay must not be relabelled as the new model.
+execution. Rollback restores source and its matching sealed profile together; an
+old profile or replay must not be relabelled as the current model.
 
 ## Scope
 
@@ -237,8 +235,11 @@ Trade-plan output:
 - stop:
   - `min(box_lower or ma20, close - 1.1 * ATR price width)`
 - targets:
-  - `target_1 = entry_max + 1.5R`
-  - `target_2 = entry_max + 2.5R`
+  - first use the nearest valid resistance above entry from box upper and
+    20/60/120-session highs
+  - block the entry when that first structural target is below `1.5R`
+  - use `1.5R / 2.5R` only when no valid structural target exists
+  - keep `target_2` at least one additional risk unit above `target_1`
 - size base:
   - `_position_pct(base=10)` and then clamped to `5..15%`
 
@@ -287,7 +288,9 @@ Trade-plan output:
 - stop:
   - `min(ma20 or box_lower, close - 1.0 * ATR price width)`
 - targets:
-  - same `1.5R / 2.5R` model
+  - use the next 20/60/120-session resistance and box measured move
+  - block when the nearest structural target is below `1.5R`
+  - use `1.5R / 2.5R` only when no valid structural target exists
 - size:
   - same `_position_pct(base=10)` base as bullish long setups
 
@@ -325,7 +328,9 @@ Trade-plan output:
 - stop:
   - `base - max(1.2 * width, 1.0 * ATR price width)`
 - targets:
-  - same `1.5R / 2.5R`
+  - use MA20, box upper and 20/60/120-session highs in price order
+  - block when the nearest structural target is below `1.5R`
+  - use `1.5R / 2.5R` only when no valid structural target exists
 - size:
   - `_position_pct(base=10)`
   - then capped to `<= 8%` before the harder runtime brakes
@@ -614,6 +619,20 @@ When `target_1` is reached and `partial_taken` is false:
 
 - sell `max(1, qty // 2)`
 - later remaining shares are managed by break-even/trailing stop and `target_2`
+- immediate fills and later holdings reconciliation use the same canonical
+  `target_1` reason, so the partial exit cannot submit twice
+
+Protective stop, break-even and trailing orders use a 60-second stale-order
+threshold. Before 15:15, a stale working order may be cancelled only after exact
+account/session/code/side/quantity and original-order identity reconcile. Market
+reissue waits for terminal cancellation evidence. At or after 15:15, the engine
+keeps the existing order and does not begin a cancel/reissue sequence that cannot
+finish before the 15:20 SELL boundary. A reprice-owned BUY pause is released only
+after a fresh live sync proves that no working SELL or pending reprice remains.
+
+Each SELL journal keeps the position's explicit strategy scope, observed holding
+sessions, MFE, MAE and target status. Unscoped/manual positions are still protected,
+but their SELL proceeds do not receive short-term lane recycling credit.
 
 ## 8. Candidate Runtime Contract
 
@@ -711,6 +730,9 @@ Order size is the min of:
 
 - cash/allocation budget
 - risk budget
+- remaining daily, rolling-5 and rolling-20 BUY budget
+- broker quantity/value limits
+- the general-path `1,000,000 KRW` per-order ceiling
 
 Inputs that can reduce size:
 
@@ -726,7 +748,15 @@ Inputs that can reduce size:
 - drawdown penalty
 - capital profile
 - regime daily cash cap and remaining shared BUY budget
-- regime target exposure / target position count
+- regime target exposure / target position count, which can cap but never raise
+  a risk-reduced amount
+
+The regime minimum is an economic filter, not an uplift target. If the calculated
+order is below 100,000/200,000/300,000 KRW for defensive/neutral/good, the BUY is
+skipped; quantity is never increased to reach the minimum. One share is allowed
+only when that share itself is at or above the minimum and every cash, risk,
+rolling-budget and gateway cap permits it. Preclose 0.5 scaling follows the same
+rule and cannot restore the original quantity.
 
 ### Fixed Strategy Planning Capital
 
@@ -771,15 +801,19 @@ and overrides these target/cap amounts.
 - Working BUY orders reserve notional. Final rejection or cancellation releases
   only the unfilled portion.
 - Same-day SELL does not replenish consumed BUY budget.
+- A filled SELL recycles total and matching strategy-lane rolling capacity from
+  the next actual KRX session. The fill session, not submission session, is used.
+- Missing fill time, unfilled/rejected/cancelled SELL, and unscoped historical
+  SELL receive no lane recycling credit. Partial fills recycle only the confirmed
+  filled quantity.
 - `700,000` is only the fixed-fallback good-regime soft target, not the active
   continuous profile's minimum. Do not weaken score, RR, CTX, price, loss, or
   broker gates to fill it.
 - The 09:01 long-term phase uses only its share of the current account-
   proportional daily and rolling shared caps. There is no fixed 300,000 KRW
   long-term quota; remaining short-term room is recalculated after reservations.
-- The old `minimum_order_notional_krw=300,000` was per order. Defensive and
-  neutral regimes now lower the effective minimum so it cannot force an order
-  above the daily cap.
+- The economic minimum is never lowered because a daily or per-cycle budget is
+  smaller. The order is skipped instead of forcing or shrinking the policy floor.
 
 ### Short-Sale / Lending Composite Risk
 
@@ -902,7 +936,7 @@ Automation ownership:
 
 Current freshness windows:
 
-- normal real scan freshness: `180` minutes
+- normal real scan freshness: `30` minutes
 - preclose decision snapshot freshness: `15` minutes
 - preclose live quote freshness: `120` seconds
 - live sync freshness requirement: roughly `4` minutes max age
@@ -914,8 +948,8 @@ Current freshness windows:
 Buy window:
 
 - opens: `09:15 KST`
-- closes: `15:20 KST`
-- the narrower preclose decision submit deadline is `15:15 KST`
+- closes: `15:15 KST`
+- protective SELL monitoring remains separate through `15:20 KST`
 
 Start rule:
 

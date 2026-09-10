@@ -39,7 +39,8 @@ def _age_seconds(value: Any, *, now: datetime) -> float | None:
     parsed = _parse_datetime(value)
     if parsed is None:
         return None
-    return max(0.0, (now - parsed).total_seconds())
+    age = (now - parsed).total_seconds()
+    return None if age < 0.0 else age
 
 
 def _number(value: Any) -> float:

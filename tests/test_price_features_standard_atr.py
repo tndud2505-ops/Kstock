@@ -60,6 +60,29 @@ def test_standard_atr_sorts_daily_bars_and_does_not_mix_in_a_live_quote() -> Non
     assert features["atr_pct"] == 20.0
 
 
+def test_feature_bundle_exposes_recent_ohlc_resistance_highs() -> None:
+    highs = [100.0] * 120
+    highs[0] = 300.0
+    highs[70] = 250.0
+    highs[105] = 200.0
+    frame = pd.DataFrame(
+        {
+            "date": pd.date_range("2026-01-02", periods=120, freq="B").strftime("%Y%m%d"),
+            "open": [90.0] * 120,
+            "high": highs,
+            "low": [80.0] * 120,
+            "close": [90.0] * 120,
+            "volume": [1_000.0] * 120,
+        }
+    )
+
+    features = compute_feature_bundle(frame)
+
+    assert features["recent_high_20"] == 200.0
+    assert features["recent_high_60"] == 250.0
+    assert features["recent_high_120"] == 300.0
+
+
 
 def test_foreign_buy_average_uses_gross_buy_amount_and_quantity() -> None:
     foreign = pd.DataFrame(

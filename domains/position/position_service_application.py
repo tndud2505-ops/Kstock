@@ -104,6 +104,9 @@ class PositionService:
             if float(price) > float(prev.get("highest_price") or 0.0):
                 prev["highest_price"] = float(price)
                 prev["highest_price_at"] = now
+            if float(price) < float(prev.get("lowest_price") or price):
+                prev["lowest_price"] = float(price)
+                prev["lowest_price_at"] = now
         else:
             positions[key] = {
                 "code": key,
@@ -130,6 +133,13 @@ class PositionService:
                 "target_weight_pct": float(target_weight_pct) if target_weight_pct is not None else None,
                 "highest_price": float(price),
                 "highest_price_at": now,
+                "lowest_price": float(price),
+                "lowest_price_at": now,
+                "max_favorable_excursion_pct": 0.0,
+                "max_adverse_excursion_pct": 0.0,
+                "observed_holding_sessions": 1,
+                "last_observed_session_date": now[:10],
+                "target_1_status": "below_target" if target_1 is not None else "missing_target",
             }
         self._store.save(db)
 
@@ -155,7 +165,8 @@ class PositionService:
         pos["last_action"] = reason
         pos["updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
         pos["synced_at"] = pos["updated_at"]
-        if reason.upper() == "TARGET1" and remaining > 0:
+        normalized_reason = reason.upper().replace("_", "").replace("-", "")
+        if normalized_reason == "TARGET1" and remaining > 0:
             pos["partial_taken"] = True
             pos["stop_loss"] = max(float(pos.get("stop_loss") or 0.0), avg) if avg > 0 else pos.get("stop_loss")
         if remaining <= 0:
@@ -172,11 +183,37 @@ class PositionService:
             return None
         avg = float(pos.get("avg_price", 0.0))
         pnl_pct = compute_unrealized_pct(avg, current_price)
+        now = datetime.now(_KST)
+        now_text = now.isoformat(timespec="seconds")
+        session_date = now.date().isoformat()
         pos["current_price"] = float(current_price)
         pos["unrealized_pct"] = round(pnl_pct, 4)
         if float(current_price) > float(pos.get("highest_price") or 0.0):
             pos["highest_price"] = float(current_price)
-            pos["highest_price_at"] = datetime.now(_KST).isoformat(timespec="seconds")
+            pos["highest_price_at"] = now_text
+        if float(current_price) < float(pos.get("lowest_price") or current_price):
+            pos["lowest_price"] = float(current_price)
+            pos["lowest_price_at"] = now_text
+        if str(pos.get("last_observed_session_date") or "") != session_date:
+            pos["observed_holding_sessions"] = max(
+                1,
+                int(pos.get("observed_holding_sessions") or 0) + 1,
+            )
+            pos["last_observed_session_date"] = session_date
+        highest = float(pos.get("highest_price") or current_price)
+        lowest = float(pos.get("lowest_price") or current_price)
+        if avg > 0.0:
+            pos["max_favorable_excursion_pct"] = round((highest - avg) / avg * 100.0, 4)
+            pos["max_adverse_excursion_pct"] = round((lowest - avg) / avg * 100.0, 4)
+        target_1 = pos.get("target_1")
+        if bool(pos.get("partial_taken")):
+            pos["target_1_status"] = "reached_partial"
+        elif target_1 is None:
+            pos["target_1_status"] = "missing_target"
+        elif float(current_price) < float(target_1):
+            pos["target_1_status"] = "below_target"
+        else:
+            pos["target_1_status"] = "reached_pending_exit"
         self._store.save(db)
         return pos
 
@@ -294,6 +331,16 @@ class PositionService:
                 "target_weight_pct": row.get("target_weight_pct", prev.get("target_weight_pct")),
                 "highest_price": prev.get("highest_price", current_price or avg_price),
                 "highest_price_at": prev.get("highest_price_at", now),
+                "lowest_price": prev.get("lowest_price", current_price or avg_price),
+                "lowest_price_at": prev.get("lowest_price_at", now),
+                "max_favorable_excursion_pct": prev.get("max_favorable_excursion_pct", 0.0),
+                "max_adverse_excursion_pct": prev.get("max_adverse_excursion_pct", 0.0),
+                "observed_holding_sessions": max(1, int(prev.get("observed_holding_sessions") or 1)),
+                "last_observed_session_date": prev.get("last_observed_session_date", now[:10]),
+                "target_1_status": prev.get(
+                    "target_1_status",
+                    "below_target" if row.get("target_1") is not None else "missing_target",
+                ),
             }
             for key in (
                 "partial_fill_below_minimum_notional",

@@ -774,7 +774,7 @@ class PrecloseIntradayScanTests(unittest.TestCase):
             def _fake_meta(*, path=web_shell_service.DEFAULT_SNAPSHOT_PATH):
                 target = Path(path)
                 if target == web_shell_service._PRECLOSE_SNAPSHOT_PATH:
-                    return {"scanned_at": "2026-07-27T14:40:36+09:00"}
+                    return {"scanned_at": "2026-07-27T14:41:00+09:00"}
                 return {"scanned_at": "2026-07-27T14:56:08+09:00"}
 
             web_shell_service.get_snapshot_meta = _fake_meta
@@ -808,7 +808,7 @@ class PrecloseIntradayScanTests(unittest.TestCase):
             service,
             {
                 "source_kind": "preclose_intraday",
-                "scanned_at": "2026-07-27T14:40:36+09:00",
+                "scanned_at": "2026-07-27T14:41:00+09:00",
             },
             now=fixed_now,
         )
@@ -836,7 +836,7 @@ class PrecloseIntradayScanTests(unittest.TestCase):
 
         self.assertEqual(
             reason,
-            "The scheduled preclose candidate snapshot is older than 60 minutes.",
+            "The scheduled preclose candidate snapshot is older than 15 minutes.",
         )
 
     def test_load_candidate_snapshot_prefers_same_day_fresher_preclose_snapshot_after_preclose_window(self) -> None:

@@ -88,18 +88,18 @@ def test_validated_runtime_profile_changes_rr_positions_cycle_and_proportional_c
     )
 
     assert result["runtime_allocation_active"] is True
-    assert result["minimum_risk_reward"] == 1.35
+    assert result["minimum_risk_reward"] == 1.5
     assert regime.target_position_count == 6
     assert regime.max_new_buys_per_cycle == 2
     assert regime.target_investment_ratio == 0.33
     assert regime.daily_new_buy_target_krw == 55_000.0
     assert regime.daily_new_buy_cap_krw == 440_000.0
-    assert regime.effective_minimum_order_notional_krw == 27_500.0
-    assert _preflight(service, risk_reward=1.35)["ok"] is True
-    assert _preflight(service, risk_reward=1.34)["ok"] is False
+    assert regime.effective_minimum_order_notional_krw == 300_000.0
+    assert _preflight(service, risk_reward=1.5)["ok"] is True
+    assert _preflight(service, risk_reward=1.49)["ok"] is False
 
 
-def test_runtime_minimum_order_never_exceeds_available_daily_buy_budget() -> None:
+def test_runtime_minimum_order_is_not_lowered_to_fit_daily_buy_budget() -> None:
     service = RiskService()
     allocation = _active_allocation()
     allocation.update(
@@ -126,7 +126,7 @@ def test_runtime_minimum_order_never_exceeds_available_daily_buy_budget() -> Non
 
     assert regime.name == "defensive"
     assert regime.daily_new_buy_cap_krw == 50_000.0
-    assert regime.effective_minimum_order_notional_krw == 50_000.0
+    assert regime.effective_minimum_order_notional_krw == 100_000.0
 
 
 def test_runtime_parameters_cannot_exceed_hard_ceilings_or_search_rr_floor() -> None:
@@ -142,7 +142,7 @@ def test_runtime_parameters_cannot_exceed_hard_ceilings_or_search_rr_floor() -> 
         active_allocation_parameters=_active_allocation(),
     )
 
-    assert result["minimum_risk_reward"] == 1.3
+    assert result["minimum_risk_reward"] == 1.5
     assert result["maximum_positions"] == 12
     assert result["maximum_new_buys_per_day"] == 8
     assert result["maximum_new_buys_per_cycle"] == 4
@@ -287,6 +287,9 @@ def test_execution_blocks_when_rolling_20_session_cap_is_exhausted(
         total_score=70.0,
         rs_score=68.0,
         quality_score=67.0,
+        lead_lag_score=68.0,
+        chart_type_score=67.0,
+        trend_structure_score=67.0,
         trade_setup="pullback",
         execution_status="now",
         entry_min=99_000.0,
@@ -294,7 +297,7 @@ def test_execution_blocks_when_rolling_20_session_cap_is_exhausted(
         stop_loss=96_000.0,
         target_1=108_000.0,
         target_2=112_000.0,
-        risk_reward_1=1.35,
+        risk_reward_1=2.0,
         warning_text="",
         suggested_position_pct=10.0,
         atr=2.0,

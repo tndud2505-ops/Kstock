@@ -47,6 +47,32 @@ def test_recent_sessions_stops_at_requested_session_count(tmp_path: Path) -> Non
     assert [str(row["ts"])[:10] for row in rows] == ["2026-08-03", "2026-08-04"]
 
 
+def test_recent_sessions_keeps_old_submission_filled_in_recent_session(tmp_path: Path) -> None:
+    store = OrderStore(tmp_path / "orders.json")
+    store.add(
+        {
+            "ts": "2026-08-01T09:00:00+09:00",
+            "filled_at": "2026-08-04T10:00:00+09:00",
+            "action": "SELL",
+            "code": "100001",
+            "status": "FILLED",
+        }
+    )
+    for day in (2, 3, 4):
+        store.add(
+            {
+                "ts": f"2026-08-0{day}T09:00:00+09:00",
+                "action": "BUY",
+                "code": f"10{day:04d}",
+                "status": "FILLED",
+            }
+        )
+
+    rows = store.list_recent_sessions(2)
+
+    assert [row["code"] for row in rows] == ["100001", "100003", "100004"]
+
+
 def test_pre_submission_attempts_are_compacted_only_within_same_date(tmp_path: Path) -> None:
     store = OrderStore(tmp_path / "orders.json")
     payload = {

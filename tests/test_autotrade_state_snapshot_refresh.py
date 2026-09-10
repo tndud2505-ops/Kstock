@@ -169,7 +169,7 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
         self.assertTrue(state["candidate_snapshot_cache_refresh_due"])
         self.assertTrue(state["real_scan_fresh"])
         self.assertEqual(state["candidate_snapshot_cache_refresh_minutes"], 15.0)
-        self.assertEqual(state["real_scan_max_age_minutes"], 180.0)
+        self.assertEqual(state["real_scan_max_age_minutes"], 30.0)
         self.assertEqual(
             state["scan_freshness_note"],
             "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",

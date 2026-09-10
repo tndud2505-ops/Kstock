@@ -111,6 +111,9 @@ class MainRowData:
     ma60_slope: float | None = None
     pullback20: float | None = None
     rebound20: float | None = None
+    recent_high_20: float | None = None
+    recent_high_60: float | None = None
+    recent_high_120: float | None = None
     vol_ratio: float | None = None
     foreign_avg_5: float | None = None
     foreign_avg_20: float | None = None

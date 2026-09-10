@@ -4,6 +4,8 @@ import math
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 
+from scripts.market_data_lifecycle import parse_closed_dates
+
 
 KST = timezone(timedelta(hours=9))
 _WORKING_BUY_STATUSES = {"ACCEPTED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
@@ -38,8 +40,8 @@ def _quantity(value: Any) -> int:
     return max(0, int(abs(parsed or 0.0)))
 
 
-def _order_date(row: dict[str, Any]) -> str:
-    for key in ("ts", "created_at", "submitted_at", "updated_at", "filled_at"):
+def _session_date_from(row: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
         text = str(row.get(key) or "").strip()
         if text:
             try:
@@ -50,6 +52,14 @@ def _order_date(row: dict[str, Any]) -> str:
                 parsed = parsed.replace(tzinfo=KST)
             return parsed.astimezone(KST).date().isoformat()
     return ""
+
+
+def _submitted_session_date(row: dict[str, Any]) -> str:
+    return _session_date_from(row, ("ts", "created_at", "submitted_at"))
+
+
+def _filled_session_date(row: dict[str, Any]) -> str:
+    return _session_date_from(row, ("filled_at", "execution_at", "last_fill_at"))
 
 
 def _price(row: dict[str, Any], *keys: str) -> float:
@@ -85,9 +95,12 @@ def _recent_business_session_dates(
 ) -> set[str]:
     remaining = max(1, int(sessions))
     cursor: date = now.astimezone(KST).date()
+    closed_dates = parse_closed_dates(
+        years=(cursor.year - 1, cursor.year, cursor.year + 1)
+    )
     result: set[str] = set()
     while len(result) < remaining:
-        if cursor.weekday() < 5:
+        if cursor.weekday() < 5 and cursor.strftime("%Y%m%d") not in closed_dates:
             result.add(cursor.isoformat())
         cursor -= timedelta(days=1)
     return result
@@ -119,8 +132,6 @@ def buy_budget_usage_for_recent_sessions(
     for row in rows:
         if not isinstance(row, dict):
             continue
-        if _order_date(row) not in session_dates:
-            continue
         if normalized_scope and _strategy_scope(row) != normalized_scope:
             continue
         if str(row.get("action") or row.get("side") or "").strip().upper() != "BUY":
@@ -132,11 +143,13 @@ def buy_budget_usage_for_recent_sessions(
         fill_price = _price(row, "fill_price", "price", "submitted_price")
         submitted_price = _price(row, "submitted_price", "price", "fill_price")
 
-        if filled_qty > 0:
+        fill_session = _filled_session_date(row) or _submitted_session_date(row)
+        submit_session = _submitted_session_date(row)
+        if filled_qty > 0 and fill_session in session_dates:
             filled_total += float(filled_qty) * fill_price
 
         working = bool(row.get("fill_pending")) or status in _WORKING_BUY_STATUSES
-        if working:
+        if working and submit_session in session_dates:
             remaining_raw = row.get("remaining_qty")
             remaining_qty = (
                 _quantity(remaining_raw)
@@ -148,7 +161,7 @@ def buy_budget_usage_for_recent_sessions(
 
         if status in _RELEASED_BUY_STATUSES:
             continue
-        if filled_qty <= 0 and requested_qty > 0:
+        if filled_qty <= 0 and requested_qty > 0 and submit_session in session_dates:
             reserved_total += float(requested_qty) * submitted_price
 
     filled = round(max(0.0, filled_total), 4)
@@ -176,8 +189,8 @@ def _recycled_sell_notional_for_recent_sessions(
     for row in rows:
         if not isinstance(row, dict):
             continue
-        order_date = _order_date(row)
-        if order_date not in session_dates or order_date >= current_session:
+        fill_session = _filled_session_date(row)
+        if not fill_session or fill_session not in session_dates or fill_session >= current_session:
             continue
         if normalized_scope and _strategy_scope(row) != normalized_scope:
             continue

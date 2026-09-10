@@ -80,7 +80,7 @@ def test_rejected_and_cancelled_unfilled_buys_release_budget_but_partial_fill_do
     assert committed_buy_notional_today(rows, now=NOW) == 49_000.0
 
 
-def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget() -> None:
+def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget_directly() -> None:
     rows = [
         {
             "ts": "2026-07-30T09:40:00+09:00",
@@ -170,6 +170,7 @@ def test_filled_sell_releases_rolling_budget_from_the_next_session_only() -> Non
         },
         {
             "ts": "2026-07-30T10:00:00+09:00",
+            "filled_at": "2026-07-30T10:00:00+09:00",
             "action": "SELL",
             "strategy_scope": "shortterm",
             "qty": 10,
@@ -238,6 +239,7 @@ def test_same_day_sell_never_replenishes_the_daily_buy_cap() -> None:
         },
         {
             "ts": "2026-07-30T14:00:00+09:00",
+            "filled_at": "2026-07-30T14:00:00+09:00",
             "action": "SELL",
             "strategy_scope": "shortterm",
             "qty": 4,
@@ -259,7 +261,143 @@ def test_same_day_sell_never_replenishes_the_daily_buy_cap() -> None:
 
     assert limits["periods"]["daily"]["total_committed_krw"] == 400_000.0
     assert limits["periods"]["daily"]["total_recycled_sell_krw"] == 0.0
+    assert limits["periods"]["rolling_5_session"]["total_recycled_sell_krw"] == 0.0
+    assert limits["periods"]["rolling_20_session"]["total_recycled_sell_krw"] == 0.0
+    assert limits["periods"]["daily"]["lane_recycled_sell_krw"] == 0.0
+    assert limits["periods"]["rolling_5_session"]["lane_recycled_sell_krw"] == 0.0
+    assert limits["periods"]["rolling_20_session"]["lane_recycled_sell_krw"] == 0.0
     assert limits["effective_remaining_krw"] == 100_000.0
+
+
+def test_sell_recycling_uses_fill_session_not_submission_session() -> None:
+    rows = [
+        {
+            "ts": "2026-07-29T14:50:00+09:00",
+            "filled_at": "2026-07-30T09:10:00+09:00",
+            "action": "SELL",
+            "strategy_scope": "shortterm",
+            "qty": 2,
+            "filled_qty": 2,
+            "fill_price": 100_000,
+            "status": "FILLED",
+        }
+    ]
+
+    same_session = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=500_000,
+        rolling_5_session_cap_krw=3_000_000,
+        rolling_20_session_cap_krw=12_000_000,
+        now=NOW,
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+    next_session = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=500_000,
+        rolling_5_session_cap_krw=3_000_000,
+        rolling_20_session_cap_krw=12_000_000,
+        now=datetime(2026, 7, 31, 10, 0, tzinfo=KST),
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+
+    assert same_session["periods"]["rolling_5_session"]["lane_recycled_sell_krw"] == 0.0
+    assert next_session["periods"]["rolling_5_session"]["lane_recycled_sell_krw"] == 200_000.0
+
+
+def test_only_actual_filled_sell_quantity_recycles_budget() -> None:
+    rows = [
+        {
+            "ts": "2026-07-29T10:00:00+09:00",
+            "action": "SELL",
+            "strategy_scope": "shortterm",
+            "qty": 3,
+            "submitted_price": 100_000,
+            "status": status,
+            "fill_pending": status in {"SUBMITTED", "PENDING"},
+        }
+        for status in ("SUBMITTED", "PENDING", "REJECTED")
+    ]
+    rows.append(
+        {
+            "ts": "2026-07-29T11:00:00+09:00",
+            "filled_at": "2026-07-29T11:05:00+09:00",
+            "action": "SELL",
+            "strategy_scope": "shortterm",
+            "qty": 5,
+            "filled_qty": 2,
+            "fill_price": 110_000,
+            "remaining_qty": 3,
+            "status": "PARTIAL",
+            "fill_pending": True,
+        }
+    )
+
+    limits = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=500_000,
+        rolling_5_session_cap_krw=3_000_000,
+        rolling_20_session_cap_krw=12_000_000,
+        now=NOW,
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+
+    assert limits["periods"]["rolling_5_session"]["lane_recycled_sell_krw"] == 220_000.0
+
+
+def test_prior_session_sell_recycling_is_scoped_by_strategy_lane() -> None:
+    rows = [
+        {
+            "ts": "2026-07-29T10:00:00+09:00",
+            "filled_at": "2026-07-29T10:00:00+09:00",
+            "action": "SELL",
+            "strategy_scope": scope,
+            "qty": 1,
+            "filled_qty": 1,
+            "fill_price": price,
+            "status": "FILLED",
+        }
+        for scope, price in (("shortterm", 120_000), ("longterm", 300_000))
+    ]
+
+    limits = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=1_000_000,
+        rolling_5_session_cap_krw=3_000_000,
+        now=NOW,
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+    rolling = limits["periods"]["rolling_5_session"]
+
+    assert rolling["total_recycled_sell_krw"] == 420_000.0
+    assert rolling["lane_recycled_sell_krw"] == 120_000.0
+
+
+def test_rolling_window_uses_configured_krx_closed_dates(monkeypatch) -> None:
+    monkeypatch.setenv("KIWOM_KRX_MARKET_CLOSED_DATES", "20260729")
+    rows = [
+        {
+            "ts": "2026-07-28T10:00:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "shortterm",
+            "qty": 1,
+            "filled_qty": 1,
+            "fill_price": 100_000,
+            "status": "FILLED",
+        }
+    ]
+
+    usage = buy_budget_usage_for_recent_sessions(
+        rows,
+        sessions=2,
+        now=NOW,
+        strategy_scope="shortterm",
+    )
+
+    assert usage["committed_krw"] == 100_000.0
 
 
 def test_pre_submission_authorization_blocks_do_not_reserve_buy_budget() -> None:

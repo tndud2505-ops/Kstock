@@ -1,16 +1,18 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-09-09 KST
+Last updated: 2026-09-10 KST
 
-## Current override: four-factor source-deployment policy (not deployed)
+## Current override: four-factor source-deployment policy
 
 The September9 continuation supersedes earlier public replay/weekly-weight plans.
 Candidate ranking uses lead_lag, chart_type, trend_structure and quality with
-45/10/30/15 safety defaults. GPT proposes bounded five-point weights locally for
+the source-bound `50/10/25/15` selection. GPT proposes bounded five-point weights locally for
 each Git source release; it sees completed-session market evidence, never account
 state. Weekly37-grid auto-selection is paused and08:20 validates the deployed seal.
 Short/loan live deduction stays0; no short/loan parameter search is enabled.
-Order authority, sizing, allocation and SELL rules remain separate and unchanged.
+Order authority and allocation remain separate. The September 10 execution changes
+to target selection, sizing caps, rolling net-BUY accounting and protective SELL
+reconciliation are documented in the dedicated strategy entries below.
 This is a temporary ranking policy, not evidence of profitability.
 
 The public simulation page/API/replay/R2 publishers are removed; internal Python
@@ -34,7 +36,7 @@ and live trust boundaries, and
 Detailed short-term runtime and execution flow lives in
 `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`.
 
-## Daily leader/follower recommendation component — local migration, not deployed
+## Daily leader/follower recommendation component — active
 
 ### Agreed contract and evidence routing
 
@@ -54,10 +56,10 @@ Detailed short-term runtime and execution flow lives in
 | 서버 자동 운영 | 매번 로컬 PC로 계산할 필요가 없는 서버 재사용 구조다. 최초 전체 계산 비용은 남는다. 학습 후보 생성, 검증·조건부 채택, 사이트 공개, GitHub 소스 반영은 서로 다른 단계다. | [자동 가중치와 배포](../process/aws-operations-strategy.md#automatic-weights-versus-automatic-publication) |
 | 실패·롤백 | 데이터/모델 불일치나 연구 실패를 이유로 준비 검사를 우회하지 않는다. 직전 정상 소스·자료·프로필을 함께 보존한다. 사이트의 독립 결과물 일부 실패와 실전 매수 데이터 장애를 구분한다. | [AWS 운영 기준](../process/aws-operations-strategy.md), [검증 표](../process/task-validation-matrix.md#daily-leadlag-agreement-bundle) |
 
-현재 확인 범위: 일별 고정 점수 캐시와 API/테이프 일관성은 로컬 검증됐고,
-AWS 이틀치 전체 종목 점수 재사용은 실측했다. 별도 1년치 연구는 8월 31일
-사본으로 시작했으나 완료를 확인하지 않았다. 현재 자료 복구, 연구 결과의
-기존 채택 경로 연결, 새 모델의 소스·자료·프로필 배포는 미완료다.
+현재 확인 범위: 일별 고정 점수 캐시와 API/테이프 일관성, 배포 소스와
+후보 소비자 신원은 확인됐다. 별도 1년치 연구와 수익성은 완료·입증되지
+않았으며, 현재 활성화는 검증된 수익 전략이 아니라 사용자 승인 임시 운영
+정책이다.
 현재 실행 상태는 [agent_state.json](agent_state.json)과
 [최근 기록](../daily_history/daily-history-index.md)을 읽고 실제 증거를 확인한다.
 연구 보고서의 `promotion_allowed=false`를 문서 합의만으로 바꾸지 않는다.
@@ -503,7 +505,7 @@ need post-market review evidence.
   - Current-session 08:20 proof that selected, runtime, and consumer weights and
     fingerprints match, plus verified zero-BUY fail-closed behavior on mismatch.
 - Rollback:
-  - Use the checked-in 45/40/15, RS 70/30, quality 25/25/30/20, minimum score
+  - Restore the source-bound four-factor `50/10/25/15` seal, minimum score
     55, public-research anomaly maximum deduction 10, live anomaly maximum
     deduction zero (`shadow`), and price-confirmed exits. The live
     execution universe is read from the current sealed membership rather than
@@ -521,7 +523,10 @@ need post-market review evidence.
   supplies the active target/cap when ready; fixed regime bands are fallback.
 - Confirmed from code:
   - Filled and submitted/accepted/working BUY notional is counted across both
-    `shortterm` and `longterm`. SELL does not consume or restore the budget.
+    `shortterm` and `longterm`.
+  - Confirmed SELL proceeds restore rolling net-BUY capacity from the next KRX
+    session. Credit uses the fill session and explicit strategy scope; same-day,
+    unfilled, missing-fill-time, or unscoped SELL does not restore a lane.
   - When runtime allocation is inactive, fallback budget bands are:
     - `risk_off`: target/cap `0 / 0 KRW`
     - `defensive`: target/cap `200,000 / 300,000 KRW`
@@ -533,7 +538,9 @@ need post-market review evidence.
     price, cash, or broker limits may leave actual spend below target or at zero.
   - Effective minimum order notional steps down with the regime:
     `100,000 / 200,000 / 300,000 KRW` for defensive/neutral/good.
-    A one-share price above remaining budget is blocked.
+    It is never reduced to fit a smaller budget and never uplifts quantity. A
+    one-share exception applies only when the share itself clears the minimum
+    and all cash, risk, rolling-budget, gateway and `1,000,000 KRW` order caps.
   - Weak market, group-breadth, or CTX evidence prevents promotion to the good
     budget even when recommendation count and top score are high.
   - The operator surface shows regime, target, cap, filled, reserved,
@@ -773,8 +780,9 @@ need post-market review evidence.
   the market open as an unrestricted chase signal.
 - Confirmed from code:
   - New buys are time-gated through risk preflight.
-  - Default buy window is 09:15 KST through just before the 15:20 KST boundary;
-    exactly 15:20 is closed.
+  - Default buy window is 09:15 KST through just before the 15:15 KST boundary;
+    exactly 15:15 is closed. Protective SELL monitoring remains separate until
+    15:20.
   - Real autotrade start can use a previous-close reference snapshot during the
     08:30-09:14 KST premarket window instead of forcing a fresh scan first.
   - If no valid previous-close reference snapshot exists, real autotrade start
@@ -983,14 +991,15 @@ need post-market review evidence.
     it does not disable a readiness-passing continuous allocation by itself.
   - New buy sizing uses the current market regime's effective minimum order
     notional: defensive `100,000`, neutral `200,000`, and good `300,000 KRW`.
-    The legacy configured `minimum_order_notional_krw=300000` cannot force a
-    defensive order above the shared daily cap. Quantity may be uplifted only
-    when spendable cash, per-trade stop-risk, target exposure, and the remaining
-    shared daily BUY budget all allow it. If the remaining daily budget is below
-    the effective minimum or even one share costs more than the remainder, the
-    buy is blocked before the broker call. Existing-position top-ups follow the
-    same regime minimum and shared-budget check; positions flagged as
-    under-minimum partial-fill cleanup remain cleanup-only.
+    Quantity is never uplifted to reach that floor. If the risk-adjusted amount
+    is smaller, the order is skipped. Target exposure and target position count
+    can only cap the result. Existing-position top-ups cannot exceed the natural
+    strategy quantity; under-minimum partial-fill positions remain cleanup-only.
+  - The general REST path independently caps every BUY at `1,000,000 KRW`, even
+    if a gateway is configured with a larger value.
+  - Target 1 uses the nearest valid MA20/box/20-60-120-session high or breakout
+    measured move. Structural reward below `1.5R` blocks the entry; synthetic
+    `1.5R/2.5R` is used only when no valid structural target exists.
   - Capital profiles explicitly handle <=12m, <=20m, <=40m, and <=70m KRW; the
     <=20m profile is named `seed_15m` and the <=70m profile is named
     `seed_50m`.
@@ -1000,13 +1009,15 @@ need post-market review evidence.
   - Stale safety-exit sell limits have an automatic cancel-then-reprice rule:
     for `stop_loss`, `trailing_stop`, `break_even_stop`, and
     `under_minimum_partial_fill_cleanup`, if a live SELL remains working for
-    180+ seconds and the live price is below the submitted sell limit, the old
+    60+ seconds and the live price is below the submitted sell limit, the old
     sell is canceled first, and only after the working order disappears does the
     next cycle submit a market-like Kiwoom `hoga="03"` SELL. Stop-loss style
     exits pause all new buys while recovery is pending; under-minimum partial
     cleanup stays symbol-scoped and does not freeze unrelated new buys. The
     automatic reprice cap is 2 attempts per position; profit-target sells are
-    excluded.
+    excluded. No new cancel/reprice sequence begins at or after 15:15. Broker
+    cancellation confirmation matches the original order by exact identity and
+    never converts cancellation quantity into a fake fill.
 - Not confirmed:
   - Separate strategy branches by nominal stock price level.
   - A low-price/high-price playbook such as "cheap stocks use strategy A,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from shared.models import MainRowData, TradePlan
 
 
@@ -39,6 +41,55 @@ def _rr(entry: float | None, stop: float | None, target: float | None, side: str
     if risk <= 0:
         return None
     return round(reward / risk, 2)
+
+
+def _recent_high_20(close: float | None, pullback_pct: float | None) -> float | None:
+    if close is None or pullback_pct is None:
+        return None
+    denominator = 1.0 - float(pullback_pct) / 100.0
+    if denominator <= 0.0:
+        return None
+    value = float(close) / denominator
+    return value if math.isfinite(value) and value > 0.0 else None
+
+
+def _structural_targets(
+    *,
+    row: MainRowData,
+    setup: str,
+    entry: float,
+    close: float | None,
+) -> list[float]:
+    candidates: list[float | None] = []
+    recent_high_20 = _safe(getattr(row, "recent_high_20", None)) or _recent_high_20(
+        close, _safe(row.pullback20)
+    )
+    recent_high_60 = _safe(getattr(row, "recent_high_60", None))
+    recent_high_120 = _safe(getattr(row, "recent_high_120", None))
+    box_upper = _safe(row.box_upper)
+    box_lower = _safe(row.box_lower)
+    ma20 = _safe(row.ma20)
+
+    if setup == "pullback":
+        candidates.extend((box_upper, recent_high_20, recent_high_60, recent_high_120))
+    elif setup == "breakout":
+        candidates.extend((recent_high_20, recent_high_60, recent_high_120))
+        if box_upper is not None and box_lower is not None and box_upper > box_lower:
+            candidates.append(box_upper + (box_upper - box_lower))
+    elif setup == "rebound":
+        candidates.extend(
+            (ma20, box_upper, recent_high_20, recent_high_60, recent_high_120)
+        )
+
+    normalized: list[float] = []
+    for raw in candidates:
+        if raw is None or not math.isfinite(float(raw)) or float(raw) <= entry:
+            continue
+        price = float(_round_price(raw) or 0.0)
+        if price <= entry or any(abs(price - item) < 0.01 for item in normalized):
+            continue
+        normalized.append(price)
+    return sorted(normalized)
 
 
 def _position_pct(*, base: float, bullish: float, breakdown: float, atr: float | None, rr1: float | None) -> float:
@@ -180,11 +231,30 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
         else:
             plan.execution_status = "now"
 
+        structural_target_used = False
         if plan.entry_max and plan.stop_loss:
-            risk = plan.entry_max - plan.stop_loss
+            entry = float(plan.entry_max)
+            risk = entry - float(plan.stop_loss)
             if risk > 0:
-                plan.target_1 = _round_price(plan.entry_max + risk * 1.5)
-                plan.target_2 = _round_price(plan.entry_max + risk * 2.5)
+                fallback_target_1 = entry + risk * 1.5
+                fallback_target_2 = entry + risk * 2.5
+                structural_targets = _structural_targets(
+                    row=row,
+                    setup=plan.trade_setup,
+                    entry=entry,
+                    close=close,
+                )
+                if structural_targets:
+                    structural_target_used = True
+                    plan.target_1 = _round_price(structural_targets[0])
+                    plan.target_2 = _round_price(
+                        max(structural_targets[1], structural_targets[0] + risk)
+                        if len(structural_targets) > 1
+                        else max(fallback_target_2, structural_targets[0] + risk)
+                    )
+                else:
+                    plan.target_1 = _round_price(fallback_target_1)
+                    plan.target_2 = _round_price(fallback_target_2)
 
         plan.risk_reward_1 = _rr(plan.entry_max or plan.entry_min, plan.stop_loss, plan.target_1, "long")
         plan.risk_reward_2 = _rr(plan.entry_max or plan.entry_min, plan.stop_loss, plan.target_2, "long")
@@ -197,6 +267,12 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
         )
         if plan.trade_setup == "rebound":
             plan.suggested_position_pct = min(plan.suggested_position_pct, 8.0)
+        if structural_target_used and (
+            plan.risk_reward_1 is None or plan.risk_reward_1 < 1.5
+        ):
+            plan.execution_status = "wait"
+            plan.execution_reason = "Nearest structural resistance offers less than 1.5R."
+            plan.warning_text = "Skip the entry until price, stop, and resistance leave at least 1.5R of room."
 
         if gap20 is not None and gap20 >= 9.0:
             plan.execution_status = "chase_forbidden"

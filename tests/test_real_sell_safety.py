@@ -167,6 +167,25 @@ class _CancelThenMarketSellBroker:
         )
 
 
+class _FilledMarketSellBroker:
+    mode = "real"
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def place_sell(self, *, code: str, qty: int, price: float, hoga: str | None = None) -> OrderResult:
+        return OrderResult(
+            ok=True,
+            order_id=f"SELL-{code}",
+            fill_price=price,
+            filled_qty=qty,
+            reason="immediate_fill",
+            status="FILLED",
+            submitted_price=price,
+            fill_pending=False,
+        )
+
+
 class RealSellSafetyTests(unittest.TestCase):
     def test_real_sell_monitor_does_not_submit_outside_regular_safety_window(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -241,7 +260,7 @@ class RealSellSafetyTests(unittest.TestCase):
         )
 
         self.assertFalse(buy_readiness["live_ready"])
-        self.assertIn("Candidate scan is older than 180 minutes.", buy_readiness["live_blockers"])
+        self.assertIn("Candidate scan is older than 30 minutes.", buy_readiness["live_blockers"])
         self.assertTrue(sell_readiness["live_ready"])
         self.assertNotIn("Candidate scan is older than 180 minutes.", sell_readiness["live_blockers"])
 
@@ -281,7 +300,10 @@ class RealSellSafetyTests(unittest.TestCase):
                 stop_loss=18_238.87,
                 target_1=20_230.69,
                 target_2=21_027.42,
+                strategy_scope="shortterm",
             )
+            position_service.update_mark_price("008060", 21_000.0)
+            position_service.update_mark_price("008060", 18_000.0)
             service = ExecutionService(
                 position_service=position_service,
                 risk_service=RiskService(),
@@ -302,6 +324,9 @@ class RealSellSafetyTests(unittest.TestCase):
         self.assertEqual(rows[0]["action"], "SELL")
         self.assertEqual(rows[0]["position_avg_price"], 18_550.0)
         self.assertEqual(rows[0]["cost_basis_price"], 18_550.0)
+        self.assertEqual(rows[0]["strategy_scope"], "shortterm")
+        self.assertGreater(rows[0]["max_favorable_excursion_pct"], 0.0)
+        self.assertLess(rows[0]["max_adverse_excursion_pct"], 0.0)
 
     def test_live_target_one_fill_sets_partial_taken_after_holdings_sync(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -371,6 +396,7 @@ class RealSellSafetyTests(unittest.TestCase):
         self.assertTrue(synced["partial_taken"])
         self.assertEqual(second, [])
         self.assertEqual(len(sell_rows), 1)
+        self.assertNotIn("strategy_scope", sell_rows[0])
 
     def test_under_minimum_partial_fill_position_is_cleaned_up_before_targets(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -551,6 +577,42 @@ class RealSellSafetyTests(unittest.TestCase):
         self.assertIsNone(position_service.get_position("008060"))
         self.assertEqual(rows[0]["reason"], "target_2")
 
+    def test_immediate_target_one_fill_sets_partial_state_and_cannot_repeat(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="005930",
+                name="Samsung Electronics",
+                group_key="semiconductor",
+                qty=4,
+                price=100.0,
+                stop_loss=95.0,
+                target_1=110.0,
+                target_2=120.0,
+                strategy_scope="shortterm",
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_FilledSellBroker(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("paper")
+
+            first = service.monitor_and_sell(current_price_by_code={"005930": 111.0})
+            after_first = position_service.get_position("005930")
+            second = service.monitor_and_sell(current_price_by_code={"005930": 111.0})
+
+        self.assertEqual(first[0]["action"], "SELL_PART")
+        self.assertEqual(first[0]["qty"], 2)
+        self.assertIsNotNone(after_first)
+        self.assertEqual(after_first["qty"], 2)
+        self.assertTrue(after_first["partial_taken"])
+        self.assertEqual(after_first["stop_loss"], 100.0)
+        self.assertEqual(second, [])
+
     def test_rejected_sell_is_recorded_and_position_stays_open(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -682,7 +744,8 @@ class RealSellSafetyTests(unittest.TestCase):
     def test_stale_stop_sell_cancels_first_without_duplicate_market_sell(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            stale_ts = (datetime.now(_KST) - timedelta(minutes=4)).isoformat(timespec="seconds")
+            now = datetime(2026, 9, 10, 10, 0, tzinfo=_KST)
+            stale_ts = (now - timedelta(minutes=4)).isoformat(timespec="seconds")
             order_store = OrderStore(root / "orders.json")
             position_service = PositionService(PositionStore(root / "positions.json"))
             position_service.upsert_buy(
@@ -726,6 +789,7 @@ class RealSellSafetyTests(unittest.TestCase):
                 current_price_by_code={"032640": 15_160.0},
                 price_source_by_code={"032640": "live"},
                 require_live_prices=True,
+                now=now,
             )
             row = order_store.list_recent(1)[0]
             position = position_service.get_position("032640")
@@ -738,10 +802,66 @@ class RealSellSafetyTests(unittest.TestCase):
         self.assertTrue(position["exit_reprice_pending_after_cancel"])
         self.assertEqual(position["exit_reprice_attempt_count"], 1)
 
+    def test_stale_sell_is_not_cancelled_at_or_after_reprice_cutoff(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 9, 10, 15, 15, tzinfo=_KST)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="032640",
+                name="LG Uplus",
+                group_key="software",
+                qty=47,
+                price=15_710.0,
+                stop_loss=15_250.0,
+                target_1=16_665.0,
+                target_2=17_231.0,
+                strategy_scope="shortterm",
+            )
+            order_store.add(
+                {
+                    "action": "SELL",
+                    "code": "032640",
+                    "qty": 47,
+                    "order_qty": 47,
+                    "remaining_qty": 47,
+                    "submitted_price": 15_250.0,
+                    "reason": "stop_loss",
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "order_no": "0207618",
+                    "ts": "2026-09-10T15:13:00+09:00",
+                }
+            )
+            broker = _CancelThenMarketSellBroker()
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=broker,
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.monitor_and_sell(
+                current_price_by_code={"032640": 15_160.0},
+                price_source_by_code={"032640": "live"},
+                require_live_prices=True,
+                now=now,
+            )
+            pending_row = order_store.list_recent(1)[0]
+
+        self.assertEqual(actions, [])
+        self.assertEqual(broker.cancel_calls, [])
+        self.assertTrue(pending_row["fill_pending"])
+
     def test_under_minimum_cleanup_reprice_does_not_pause_all_new_buys(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            stale_ts = (datetime.now(_KST) - timedelta(minutes=4)).isoformat(timespec="seconds")
+            now = datetime(2026, 9, 10, 10, 0, tzinfo=_KST)
+            stale_ts = (now - timedelta(minutes=4)).isoformat(timespec="seconds")
             order_store = OrderStore(root / "orders.json")
             position_service = PositionService(PositionStore(root / "positions.json"))
             state_store = AutoTradeStateStore(root / "autotrade_state.json")
@@ -792,6 +912,7 @@ class RealSellSafetyTests(unittest.TestCase):
                 current_price_by_code={"483570": 17_445.0},
                 price_source_by_code={"483570": "live"},
                 require_live_prices=True,
+                now=now,
             )
             state = state_store.load()
 
@@ -863,6 +984,94 @@ class RealSellSafetyTests(unittest.TestCase):
         self.assertEqual(row["reason"], "stop_loss")
         self.assertEqual(row["exit_reprice_mode"], "market_after_cancel")
         self.assertFalse(position.get("exit_reprice_pending_after_cancel", False))
+
+    def test_stale_reprice_pause_releases_only_after_fresh_terminal_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 9, 10, 10, 0, tzinfo=_KST)
+            state_store = AutoTradeStateStore(root / "autotrade_state.json")
+            state_store.save(
+                {
+                    "mode": "real",
+                    "new_buys_paused": True,
+                    "sell_only": True,
+                    "new_buys_paused_reason": "working_sell_orders_pending_reprice",
+                    "sell_only_reason": "working_sell_orders_pending_reprice",
+                    "new_buys_paused_updated_by": "stale_sell_reprice",
+                    "last_live_sync_status": "OK",
+                    "last_live_sync_at": now.isoformat(timespec="seconds"),
+                }
+            )
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="032640",
+                name="LG Uplus",
+                group_key="software",
+                qty=2,
+                price=15_710.0,
+                stop_loss=15_250.0,
+                target_1=16_665.0,
+                target_2=17_231.0,
+                strategy_scope="shortterm",
+            )
+            position_service.mark_exit_reprice_pending(
+                code="032640",
+                reason="stop_loss",
+                qty=2,
+                original_order_no="0207618",
+                attempt_count=1,
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_FilledMarketSellBroker(),
+                order_store=order_store,
+                state_store=state_store,
+            )
+            service.start("real")
+
+            actions = service.monitor_and_sell(
+                current_price_by_code={"032640": 15_120.0},
+                price_source_by_code={"032640": "live"},
+                require_live_prices=True,
+                now=now,
+            )
+            state = state_store.load()
+
+        self.assertEqual(actions[0]["action"], "SELL_ALL")
+        self.assertFalse(state["new_buys_paused"])
+        self.assertFalse(state["sell_only"])
+
+    def test_sell_skipped_is_informational_but_working_sell_blocks_new_buys(self) -> None:
+        classify = _WEB_SHELL_SERVICE_MODULE._sell_action_blocks_new_buys
+
+        self.assertFalse(
+            classify(
+                {
+                    "action": "SELL_SKIPPED",
+                    "reason": "current_price_unavailable",
+                    "ok": False,
+                }
+            )
+        )
+        self.assertTrue(
+            classify(
+                {
+                    "action": "SELL_ALL",
+                    "reason": "stop_loss",
+                    "fill_pending": True,
+                }
+            )
+        )
+        self.assertTrue(
+            classify(
+                {
+                    "action": "SELL_REPRICE_CANCEL_SUBMITTED",
+                    "reason": "stale_stop_loss_sell_reprice",
+                }
+            )
+        )
     def test_live_sell_fill_reconciles_realized_pnl_from_cost_basis(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

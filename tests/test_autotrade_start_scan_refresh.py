@@ -1573,7 +1573,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertFalse(result["attempted"])
         self.assertFalse(result["refreshed"])
         self.assertEqual(result["reason"], "preclose_scheduler_snapshot_required")
-        self.assertEqual(result["preclose_refresh_max_age_minutes"], 60.0)
+        self.assertEqual(result["preclose_refresh_max_age_minutes"], 15.0)
 
     def test_runtime_cycle_does_not_launch_full_scan_when_preclose_snapshot_is_missing(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -1596,7 +1596,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertFalse(result["refreshed"])
         self.assertEqual(result["reason"], "preclose_scheduler_snapshot_required")
 
-    def test_runtime_cycle_keeps_preclose_snapshot_past_general_cache_refresh_age(self) -> None:
+    def test_runtime_cycle_rejects_preclose_snapshot_older_than_fifteen_minutes(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: True})()
@@ -1604,7 +1604,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             web_shell_service._now_kst() - web_shell_service.timedelta(minutes=16)
         ).isoformat(timespec="seconds")
         service._refresh_scan_before_real_start_if_needed = lambda **kwargs: self.fail(
-            "the dedicated preclose snapshot uses the 60-minute preclose freshness limit"
+            "the runtime loop must not launch a full preclose scan"
         )
 
         result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
@@ -1617,10 +1617,10 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             buy_window_open=True,
         )
 
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
         self.assertFalse(result["attempted"])
-        self.assertEqual(result["reason"], "scan_already_fresh")
-        self.assertFalse(result["candidate_snapshot_cache_refresh_due"])
+        self.assertEqual(result["reason"], "preclose_scheduler_snapshot_required")
+        self.assertEqual(result["preclose_refresh_max_age_minutes"], 15.0)
 
     def test_runtime_cycle_does_not_refresh_stale_scan_when_buy_window_is_closed(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -1667,7 +1667,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertFalse(result["attempted"])
-        self.assertEqual(result["reason"], "scan_already_fresh")
+        self.assertEqual(result["reason"], "buy_window_closed")
 
     def test_runtime_cycle_keeps_fresh_intraday_premarket_scan_without_repeating_refresh(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -1694,7 +1694,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertTrue(result["real_scan_fresh"])
         self.assertTrue(result["candidate_snapshot_cache_refresh_due"])
         self.assertEqual(result["candidate_snapshot_cache_refresh_minutes"], 15.0)
-        self.assertEqual(result["real_scan_max_age_minutes"], 180.0)
+        self.assertEqual(result["real_scan_max_age_minutes"], 30.0)
         self.assertEqual(
             result["freshness_note"],
             "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",
@@ -2348,7 +2348,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertTrue(sell_context["live_ready"])
         self.assertEqual(sell_context["reason"], "")
 
-    def test_run_once_0841_disk_profile_mismatch_monitors_before_apply_without_buying(
+    def test_run_once_0841_disk_profile_mismatch_monitors_without_late_profile_apply(
         self,
     ) -> None:
         events: list[str] = []
@@ -2459,7 +2459,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         )
         service._load_candidate_snapshot = lambda limit=100, force=False: {
             "built_at": "2026-06-04T10:00:00+09:00",
-            "scanned_at": web_shell_service._now_iso(),
+            "scanned_at": now.isoformat(timespec="seconds"),
             "candidate_count": 1,
             "candidates": [
                 {
@@ -2567,20 +2567,14 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
         self.assertEqual(service.execution_service.monitor_calls, 1)
         self.assertEqual(service.execution_service.buy_calls, 0)
-        self.assertEqual(events, ["monitor_and_sell", "profile_apply_attempt"])
+        self.assertEqual(events, ["monitor_and_sell"])
         self.assertEqual(cycle_summary["buy_actions"], [])
         self.assertTrue(cycle_summary["new_buys_paused"])
         self.assertEqual(
             cycle_summary["new_buy_block_reason"],
             "runtime_parameter_consumers_not_ready",
         )
-        prepared_profile = json.loads(
-            scheduler.active_profile_path.read_text(encoding="utf-8")
-        )
-        self.assertNotEqual(
-            prepared_profile["profile_fingerprint"],
-            active_fingerprint,
-        )
+        self.assertFalse(scheduler.active_profile_path.exists())
         self.assertFalse(scheduler_result["last_premarket_weights"]["ok"])
 
     def test_run_autotrade_cycle_blocks_buys_but_keeps_monitoring_when_preclose_snapshot_is_missing(self) -> None:

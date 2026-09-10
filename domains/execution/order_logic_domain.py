@@ -145,7 +145,7 @@ def build_order_plan(
             remaining_target_value,
             spendable_cash,
             max_single_position_budget,
-            max(allocation_budget, target_floor_budget),
+            allocation_budget,
         )
     budget_qty = int(allocation_budget // float(current_price))
     cash_qty = int(spendable_cash // float(current_price))
@@ -170,28 +170,25 @@ def build_order_plan(
         capped_by = "risk"
     elif qty == 0:
         capped_by = "target_investment_ratio" if target_remaining_value == 0.0 else "none"
+    if (
+        qty == 0
+        and minimum_notional > 0.0
+        and float(current_price) >= minimum_notional
+        and cash_qty >= 1
+        and cap_qty >= 1
+        and risk_qty >= 1
+        and (target_remaining_value is None or target_remaining_value >= float(current_price))
+    ):
+        qty = 1
+        capped_by = "one_share_above_economic_minimum"
     computed_notional_before_minimum = float(qty) * float(current_price)
     notional = computed_notional_before_minimum
     minimum_notional_qty = int(math.ceil(minimum_notional / float(current_price))) if minimum_notional > 0.0 else 0
     minimum_notional_uplift_qty = 0
     if qty > 0 and minimum_notional > 0.0 and computed_notional_before_minimum < minimum_notional:
-        minimum_notional_uplift_qty = minimum_notional_qty
-        if minimum_notional_qty <= 0:
-            qty = 0
-            notional = 0.0
-            capped_by = "minimum_notional"
-        elif cash_qty < minimum_notional_qty:
-            qty = 0
-            notional = 0.0
-            capped_by = "minimum_notional_cash"
-        elif risk_qty < minimum_notional_qty:
-            qty = 0
-            notional = 0.0
-            capped_by = "minimum_notional_risk"
-        else:
-            qty = minimum_notional_qty
-            notional = float(qty) * float(current_price)
-            capped_by = "minimum_notional_uplift"
+        qty = 0
+        notional = 0.0
+        capped_by = "below_economic_minimum"
     if qty > 0 and target_remaining_value is not None and notional > target_remaining_value:
         target_cap_qty = int(target_remaining_value // float(current_price))
         if target_cap_qty <= 0 or (

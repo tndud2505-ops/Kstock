@@ -1,18 +1,25 @@
 # AWS Operations Strategy
 
-Last updated: 2026-09-09 KST
+Last updated: 2026-09-10 KST
 
 ## Four-factor release — operational
 
 The approved target has four services: public-api, trading-api, morning-pipeline,
 trading-scheduler. `public-research-scheduler` is retired. Earlier five-service,
 public replay and automatic weekly-weight passages below describe the old release.
-Source `6ae39db5e5fd65fae94ad717402215c182cdd61d` passed the four-service handoff,
-Cloudflare publication and guarded activation on2026-09-09 KST, with matched pending
-receipts and zero deployment-window submissions. At03:34 the API consumers and
-candidate cache matched the source-bound50/10/25/15 seal; deployment brakes were
-released and normal schedules preserved. See the September9 daily record for
-receipts, one explicitly quarantined old chart and non-blocking cleanup warnings.
+The September 10 integrated source release keeps the source-bound `50/10/25/15`
+seal and live anomaly penalty `0`. It adds structural-target RR gating, no-uplift
+order sizing, fill-session/strategy-scoped rolling net-BUY accounting, a hard
+`1,000,000 KRW` general order ceiling, 30-minute normal scan freshness and the
+15:15 new-BUY cutoff. These execution changes require the ordinary four-service
+guarded handoff; they are not a UI-only Pages deployment.
+
+Postchecks must prove four healthy services, exact source/profile/candidate-cache
+identity, broker/local working-order agreement, zero deployment-window submissions,
+and restored schedules. Also inspect the next-session short-term rolling-5/20
+budget receipt: same-session SELL must recycle zero, and only an explicitly scoped
+filled SELL may restore its matching lane. Cancellation reconciliation must retain
+the original broker order number and must not manufacture fill quantity.
 
 Before08:20, `verify-automatic-premarket` can confirm only the scheduled next run.
 Do not present that receipt alone as actual consumer agreement. Inspect the trading
@@ -94,7 +101,7 @@ daily factors. A concurrent source change rejects the read/build rather than
 publishing mixed inputs. Public API rebuilds exclude daily bars after the current
 scan's KST date. Packaged partition metadata preserves the same provenance.
 
-This implementation is not deployed. A source-only capacity probe is available at
+This daily-factor implementation is deployed. A source-only capacity probe remains available at
 `scripts/benchmark_daily_lead_lag_cache.py`; run it only in a separate resource-
 limited, network-disabled container with read-only active-universe/daily inputs
 and an empty disposable output cache. It measures daily factors, not a complete
@@ -955,6 +962,9 @@ an operational trial, not a claim that the learned profile is profitable.
   plan ID, action ID, source session, runtime commit, quantity, 103% price
   guard, `SUBMITTING` ledger row, and 09:01-09:10 KST window
 - a real protective SELL attempt outside the 09:00-15:20 KST safety window
+- a real new-BUY attempt at or after 15:15 KST
+- a general-path BUY above 1,000,000 KRW or a quantity uplift used only to meet
+  an economic minimum
 - public bundle/data contract failure before deployment
 
 Every morning-pipeline stage records `started_at`, `finished_at`,

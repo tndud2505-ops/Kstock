@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-09-04
+Last updated: 2026-09-10
 
 ## Meaning
 
@@ -28,8 +28,8 @@ implementation belongs in
 | 09:15 | Normal short-term BUY window opens | Pullback, breakout, and rebound may trade only after all runtime gates |
 | 13:50-14:40 | Preclose preparation | Full read-only scan creates the near-close candidate universe; no order |
 | 14:40-15:15 | Current-price rerank and constrained BUY | Reprice every eligible candidate, rerank, and allow only the selected pullback rows through the normal execution path |
-| 15:15 | Preclose submit deadline | No new preclose decision may submit after this boundary |
-| 15:20 | General short-term BUY boundary | Existing position and order monitoring may continue |
+| 15:15 | All short-term BUY submissions stop | No normal or preclose new BUY may submit at or after this boundary |
+| 15:20 | Protective SELL boundary | Existing position and order monitoring may continue, but no new protective SELL submits at or after this boundary |
 | 16:20 | Post-close public data refresh/deploy | Data update only; never a close BUY event |
 | 18:05 | Long-term close cycle | Builds the next-session plan; no same-day order |
 | 20:30 | Preclose outcome collection | Records next-session gap/return/MFE/MAE and fill evidence when available; no order |
@@ -43,25 +43,23 @@ The public data clocks are owned separately by
 The runtime audit separates current obligation from the next scheduled event.
 
 - The full premarket parameter profile is required from 08:20 through the
-  15:20 new-entry boundary. WebShell validates, activates or stages the dated
+  15:15 new-entry boundary. WebShell validates, activates or stages the dated
   profile and falls back as one complete short/long snapshot for invalid input.
   Candidate scoring and candidate-level thresholds consume it; WebShell also
   calls the execution applicator, which forwards the same short-term/allocation
   values to RiskService. Parameter application grants no order authority and
   submits no order.
-- The active harness compares exactly 37 outer-weight profiles on the latest
-  63 completed sessions: all 36 positive 10-point combinations plus the exact
-  checked-in 45/40/15 baseline. There is no later fold, validation window, or
-  holdout gate in this active rule.
+- Weekly 37-profile live selection is suspended. Each Git source release seals
+  one bounded 5-point four-factor profile; 08:20 verifies and applies that exact
+  source/data identity without searching again.
 - The 2026-07-31 decision retires the manual 3-month parameter approval lane.
   The scheduler applies an automatically validated all-lane profile or the
   complete checked-in fallback. This removes the parameter switch, not broker,
   account, reconciliation, BUY-pause, price, or order-preflight safety gates.
-- A live CTX feed is required only during 09:00-15:20. `STALE` after the
+- A live CTX feed is required only during 09:00-15:15. `STALE` after the
   market is expected while the engine remains active for account and position
   reconciliation.
-- Preclose freshness is required only during 14:40-15:20. The immutable
-  decision deadline remains 15:15.
+- Preclose freshness is required only during 14:40-15:15.
 - A complete winner is applied only when its objective is strictly greater
   than the exact baseline objective. The winner and baseline may both be
   negative. Ties, worse objectives, incomplete evidence, or identity mismatch
@@ -79,12 +77,10 @@ The runtime audit separates current obligation from the next scheduled event.
   `runtime_profile:*`, validates search-domain values and cross-field
   constraints, applies both promoted lanes atomically, or falls back both lanes
   atomically. No parameter application grants order authority or may force SELL.
-- Weekly live selection searches only short-term RS/pattern/quality outer
-  weights. Score internals, minimum score, minimum RR, activity caps, anomaly,
-  long-term, allocation, risk, and order settings remain checked-in defaults.
-- The complete 37-profile ledger and exact baseline identity determine
-  eligibility. The best candidate must beat the baseline objective strictly;
-  absolute negativity does not itself reject it.
+- The selected candidate profile is fixed at the source-bound four-factor keys
+  `lead_lag/chart_type/trend_structure/quality`; the current seal is
+  `50/10/25/15`. GPT sees completed-session market/breadth/candidate/data state,
+  never account cash or holdings, and it receives no order authority.
 - The daily 08:20 event selects a validated profile, derives market strength
   from market/breadth/context risk, scales targets from account net equity, and
   stores one atomic snapshot.
@@ -106,7 +102,7 @@ The runtime audit separates current obligation from the next scheduled event.
 - `breakout`: active only when live CTX/group/risk gates do not indicate chase
   risk.
 - `rebound`: smaller and more defensive.
-- Normal entries begin at 09:15 and stop at the general 15:20 boundary.
+- Normal entries begin at 09:15 and stop at the 15:15 boundary.
 - Existing positions, partial fills, pending orders, stops, and targets remain
   monitored independently of new-buy eligibility.
 
@@ -130,6 +126,10 @@ the target/cap columns; `risk_off` still zeroes new BUY capacity.
   reserved until final cancellation/rejection reconciliation.
 - Filled BUY notional remains consumed even if the stock is sold later that
   day.
+- Confirmed SELL proceeds reduce rolling net-BUY usage from the next KRX
+  session, using the fill session and exact strategy scope. Same-session SELL,
+  missing fill time, unfilled SELL and unscoped historical SELL do not restore a
+  strategy lane.
 - SELL and cancel safety actions are never blocked by the BUY budget.
 - The fixed-table `good` target is optional and is not the current continuous
   profile's guaranteed spend. Candidate thresholds must not be lowered to spend
@@ -142,7 +142,24 @@ the target/cap columns; `risk_off` still zeroes new BUY capacity.
 - Weak market-risk, group-breadth, or CTX evidence holds the budget at
   defensive even when recommendation count or top score appears strong.
 
-## 2.2 Continuous Exposure Calibration (`automatic contract`)
+## 2.2 Entry Targets And Order Size
+
+- Target 1 uses the nearest valid chart resistance above entry: MA20 where
+  relevant, box upper, 20/60/120-session highs, or breakout box measured move.
+- If the nearest structural target offers less than `1.5R`, the candidate is
+  watch-only. `1.5R/2.5R` remains a fallback only when no valid structural
+  target exists.
+- Final quantity is the minimum of strategy allocation, stop-risk quantity,
+  broker cash, daily/5/20-session remaining capacity, gateway limits and the
+  hard `1,000,000 KRW` general-order ceiling.
+- Pullback/breakout/rebound/preclose multipliers remain `1.0/0.9/0.45/0.5`.
+  Exposure targets and position counts can only cap the result; they cannot
+  raise a reduced order.
+- Regime minimums `100,000/200,000/300,000 KRW` are economic filters. A smaller
+  calculated order is skipped, never uplifted. The one-share exception applies
+  only when one share itself clears the minimum and all other limits.
+
+## 2.3 Continuous Exposure Calibration (`automatic contract`)
 
 The calibration contract uses combined marked exposure, not a daily spend
 quota. Market strength is continuous; regime names are compatibility labels.
@@ -172,11 +189,10 @@ quota. Market strength is continuous; regime names are compatibility labels.
 - The replay is not promotion-ready until it models raw score inputs, cash,
   quantities, pending orders, combined short/long exposure, costs, and rolling
   budgets.
-- The current checked-in fallback uses outer weights 45/40/15, RS internals
-  70/30, quality internals 25/25/30/20, minimum score 55, maximum anomaly
-  deduction 10, and maximum positions/new BUYs 4/1 per day/1 per cycle. It was
-  adopted as an operator-approved relative winner on the 946-symbol runtime;
-  the 1,985-symbol research universe remains non-live.
+- The current checked-in candidate fallback is the four-factor
+  `lead_lag/chart_type/trend_structure/quality = 50/10/25/15` seal with minimum
+  score 55 and live anomaly deduction zero. Internal research profiles cannot
+  replace it without a new source-bound deployment seal.
 - Continuous allocation and risk/execution limits are forwarded through
   `ExecutionService.apply_runtime_parameters` to RiskService with no order
   authorization. Readiness failure zeroes BUY caps and clears the consumer
@@ -339,7 +355,7 @@ an actually held and sellable position, or a cancel for an actually working
 order, may pass outside the entry allowlist after the same fresh account and
 final pre-submit checks. This prevents a pilot entry restriction from disabling
 protection for an existing holding. Real SELL submission is additionally
-bounded to 09:00-15:20 KST; outside that window the engine may reconcile and
+  bounded to 09:00-15:20 KST; outside that window the engine may reconcile and
 monitor state but does not send a protective market order.
 
 ## Evidence And Review

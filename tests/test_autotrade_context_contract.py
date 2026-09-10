@@ -1329,7 +1329,7 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(state["capital_deployment"]["rollback_profile"], "current_safe")
         self.assertEqual(
             state["regime_deployment_policy_preview"]["policy_id"],
-            "weekly-validated-daily-selected-parameters-v3",
+            "deployment-gpt-daily-applied-parameters-v4",
         )
         self.assertFalse(state["regime_deployment_policy_preview"]["shadow_only"])
         self.assertFalse(state["regime_deployment_policy_preview"]["live_applied"])

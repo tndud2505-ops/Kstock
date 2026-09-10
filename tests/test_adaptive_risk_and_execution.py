@@ -60,6 +60,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             total_score=69.5,
             rs_score=68.0,
             quality_score=67.0,
+            lead_lag_score=68.0,
+            chart_type_score=67.0,
+            trend_structure_score=67.0,
             trade_setup="pullback",
             execution_status="now",
             entry_min=99_000.0,
@@ -125,6 +128,79 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertLess(neutral.target_position_count, good.target_position_count)
         self.assertLess(neutral.max_new_buys_per_cycle, good.max_new_buys_per_cycle)
 
+    def test_runtime_profile_cannot_lower_live_risk_reward_below_one_point_five(self) -> None:
+        service = RiskService()
+        service.apply_runtime_parameters(
+            shortterm_profile={"minimum_risk_reward": 1.3},
+            active_allocation_parameters=None,
+        )
+
+        def preflight(risk_reward: float) -> dict:
+            return service.build_buy_preflight(
+                daily_realized_pnl=0.0,
+                current_group_count=0,
+                actionable_candidates_count=5,
+                top_candidate_score=70.0,
+                current_price=100_000.0,
+                available_cash=10_000_000.0,
+                account_equity=15_000_000.0,
+                stop_loss=96_000.0,
+                target_1=106_000.0,
+                risk_reward_1=risk_reward,
+                suggested_position_pct=10.0,
+                snapshot_age_minutes=5.0,
+                has_position=False,
+                has_pending_buy=False,
+                trade_setup="pullback",
+                now=datetime(2026, 9, 10, 10, 0, tzinfo=_KST),
+            )
+
+        self.assertEqual(service.config.minimum_risk_reward, 1.5)
+        self.assertFalse(preflight(1.49)["ok"])
+        self.assertTrue(preflight(1.5)["ok"])
+
+    def test_general_execution_hard_caps_each_order_at_one_million_won(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            risk_service = RiskService()
+            risk_service.config.runtime_allocation_active = True
+            risk_service.config.runtime_target_investment_ratio = 0.60
+            risk_service.config.runtime_target_position_count = 9
+            risk_service.config.runtime_daily_new_buy_target_krw = 3_000_000.0
+            risk_service.config.runtime_daily_new_buy_cap_krw = 5_000_000.0
+            risk_service.config.runtime_total_daily_new_buy_cap_krw = 5_000_000.0
+            risk_service.config.runtime_rolling_5_session_buy_cap_krw = 5_000_000.0
+            risk_service.config.runtime_rolling_20_session_buy_cap_krw = 20_000_000.0
+            risk_service.config.runtime_shortterm_share_ratio = 0.60
+            broker = self._RecordingBroker()
+            service = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=risk_service,
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+                broker_client=broker,
+            )
+            service.start("paper")
+
+            result = service.evaluate_and_buy(
+                candidate=self._fixed_capital_candidate(),
+                available_cash=50_000_000.0,
+                account_equity=50_000_000.0,
+                current_price=100_000.0,
+                current_group_count=0,
+                actionable_candidates_count=6,
+                top_candidate_score=70.0,
+                snapshot_age_minutes=5.0,
+                max_order_value=100_000_000.0,
+                use_regime_minimum_order_notional=True,
+                now=datetime(2026, 9, 10, 10, 0, tzinfo=_KST),
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["qty"], 10)
+        self.assertLessEqual(result["order_plan"]["notional"], 1_000_000.0)
+        self.assertEqual(broker.buy_calls[0]["qty"], 10)
+
     def test_market_regime_turns_risk_off_after_stop_loss_streak(self) -> None:
         service = RiskService()
 
@@ -173,6 +249,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=70.0,
                 rs_score=70.0,
                 quality_score=70.0,
+                lead_lag_score=70.0,
+                chart_type_score=70.0,
+                trend_structure_score=70.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=69_000.0,
@@ -666,7 +745,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(preflight["capital_profile"]["name"], "seed_30m")
         self.assertNotEqual(preflight["market_regime"]["name"], "risk_off")
 
-    def test_order_plan_uses_target_investment_floor_for_small_account(self) -> None:
+    def test_target_investment_floor_does_not_raise_risk_adjusted_size(self) -> None:
         plan = build_order_plan(
             available_cash=1_996_431.0,
             account_equity=2_061_226.0,
@@ -690,9 +769,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             current_open_positions=0,
         )
 
-        self.assertEqual(plan["qty"], 3)
-        self.assertGreater(plan["target_floor_budget"], 0.0)
-        self.assertGreater(plan["allocation_budget"], 180_000.0)
+        self.assertEqual(plan["qty"], 1)
+        self.assertGreater(plan["target_floor_budget"], plan["allocation_budget"])
+        self.assertLess(plan["allocation_budget"], 100_000.0)
         self.assertEqual(plan["capped_by"], "cash")
 
     def test_order_plan_target_floor_cannot_exceed_single_position_cap(self) -> None:
@@ -770,10 +849,10 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         )
 
         self.assertEqual(plan["qty"], 0)
-        self.assertEqual(plan["capped_by"], "target_investment_ratio_below_minimum_notional")
+        self.assertEqual(plan["capped_by"], "below_economic_minimum")
         self.assertLess(plan["target_remaining_value"], 300_000.0)
 
-    def test_order_plan_uplifts_below_300k_notional_when_risk_allows(self) -> None:
+    def test_order_plan_never_uplifts_below_300k_notional(self) -> None:
         plan = build_order_plan(
             available_cash=2_000_000.0,
             account_equity=15_000_000.0,
@@ -794,12 +873,12 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             minimum_order_notional=300_000.0,
         )
 
-        self.assertEqual(plan["qty"], 5)
-        self.assertEqual(plan["capped_by"], "minimum_notional_uplift")
+        self.assertEqual(plan["qty"], 0)
+        self.assertEqual(plan["capped_by"], "below_economic_minimum")
         self.assertEqual(plan["minimum_order_notional"], 300_000.0)
         self.assertLess(plan["computed_notional_before_minimum"], 300_000.0)
-        self.assertGreaterEqual(plan["notional"], 300_000.0)
-        self.assertEqual(plan["minimum_notional_uplift_qty"], 5)
+        self.assertEqual(plan["notional"], 0.0)
+        self.assertEqual(plan["minimum_notional_uplift_qty"], 0)
 
     def test_order_plan_caps_qty_by_gateway_max_order_value(self) -> None:
         plan = build_order_plan(
@@ -829,7 +908,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(plan["gateway_max_value_qty"], 11)
         self.assertGreater(plan["computed_notional_before_gateway_cap"], 1_500_000.0)
 
-    def test_order_plan_blocks_minimum_notional_uplift_when_risk_is_too_high(self) -> None:
+    def test_order_plan_does_not_raise_risk_limited_quantity_to_minimum(self) -> None:
         plan = build_order_plan(
             available_cash=2_000_000.0,
             account_equity=15_000_000.0,
@@ -851,7 +930,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         )
 
         self.assertEqual(plan["qty"], 0)
-        self.assertEqual(plan["capped_by"], "minimum_notional_risk")
+        self.assertEqual(plan["capped_by"], "below_economic_minimum")
         self.assertLess(plan["risk_qty"], plan["minimum_notional_qty"])
         self.assertLess(plan["computed_notional_before_minimum"], 300_000.0)
 
@@ -878,7 +957,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
 
         self.assertEqual(plan["qty"], 1)
         self.assertEqual(plan["notional"], 350_000.0)
-        self.assertNotEqual(plan["capped_by"], "minimum_notional")
+        self.assertEqual(plan["minimum_notional_uplift_qty"], 0)
 
     def test_evaluate_and_buy_blocks_new_entry_after_daily_trade_limit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -918,6 +997,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=69.5,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=60_500.0,
@@ -980,6 +1062,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=70.0,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=99_000.0,
@@ -1034,6 +1119,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=69.5,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=60_500.0,
@@ -1065,7 +1153,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(
             result["reason"],
-            "Gateway max order value is below the minimum order notional.",
+            "Risk-adjusted order value is below the economic minimum of 300000 KRW.",
         )
         self.assertEqual(
             result["order_plan"]["effective_minimum_order_notional"],
@@ -1098,6 +1186,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=69.5,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=128_000.0,
@@ -1158,6 +1249,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=69.5,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=60_500.0,
@@ -1225,6 +1319,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=69.5,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=60_500.0,
@@ -1300,6 +1397,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=69.5,
                 rs_score=68.0,
                 quality_score=67.0,
+                lead_lag_score=68.0,
+                chart_type_score=67.0,
+                trend_structure_score=67.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=60_500.0,
@@ -1459,7 +1559,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(preflight["loss_reassessment"]["classification"], "idiosyncratic_failure_rerank")
         self.assertEqual(preflight["loss_reassessment"]["position_scale"], 0.5)
 
-    def test_loss_reassessment_blocks_minimum_notional_uplift(self) -> None:
+    def test_loss_reassessment_never_reuplifts_a_reduced_order(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             order_store = OrderStore(root / "orders.json")
@@ -1527,6 +1627,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=66.0,
                 rs_score=65.0,
                 quality_score=65.0,
+                lead_lag_score=65.0,
+                chart_type_score=65.0,
+                trend_structure_score=65.0,
                 trade_setup="pullback",
                 execution_status="now",
                 entry_min=3_400.0,
@@ -1559,9 +1662,12 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             )
 
         self.assertFalse(result["ok"])
-        self.assertEqual(result["reason"], "Minimum order notional uplift is blocked during loss reassessment.")
+        self.assertEqual(
+            result["reason"],
+            "Risk-adjusted order value is below the economic minimum of 300000 KRW.",
+        )
         self.assertEqual(result["loss_reassessment"]["state"], "actionable")
-        self.assertEqual(result["order_plan"]["capped_by"], "minimum_notional_uplift_loss_reassessment")
+        self.assertEqual(result["order_plan"]["capped_by"], "below_economic_minimum")
 
     def test_loss_reassessment_preflight_block_returns_stop_loss_summary(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1602,6 +1708,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 total_score=66.0,
                 rs_score=65.0,
                 quality_score=65.0,
+                lead_lag_score=65.0,
+                chart_type_score=65.0,
+                trend_structure_score=65.0,
                 trade_setup="rebound",
                 execution_status="now",
                 entry_min=3_400.0,

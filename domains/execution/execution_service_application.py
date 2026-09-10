@@ -40,6 +40,7 @@ _SELL_REPRICE_REASONS = {
     "under_minimum_partial_fill_cleanup",
 }
 _MARKET_SELL_HOGA = "03"
+_GENERAL_MAX_ORDER_VALUE_KRW = 1_000_000.0
 _NON_COUNTING_TRADE_STATUSES = {
     "BLOCKED",
     "IDEMPOTENCY_KEY_CONFLICT",
@@ -70,7 +71,7 @@ class EngineConfig:
     preclose_entry_start_hour: int = 14
     preclose_entry_start_minute: int = 40
     preclose_entry_end_hour: int = 15
-    preclose_entry_end_minute: int = 20
+    preclose_entry_end_minute: int = 15
     preclose_entry_position_scale: float = 0.5
     trailing_atr_multiplier: float = 0.8
     trailing_stop_min_pct: float = 1.2
@@ -83,8 +84,10 @@ class EngineConfig:
     live_sell_start_minute: int = 0
     live_sell_end_hour: int = 15
     live_sell_end_minute: int = 20
-    stale_sell_reprice_after_sec: int = 180
+    stale_sell_reprice_after_sec: int = 60
     stale_sell_reprice_max_attempts: int = 2
+    stale_sell_reprice_cancel_end_hour: int = 15
+    stale_sell_reprice_cancel_end_minute: int = 15
 
 
 class ExecutionService:
@@ -503,6 +506,14 @@ class ExecutionService:
         current_price: float,
         now: datetime,
     ) -> bool:
+        cancel_cutoff = now.astimezone(_KST).replace(
+            hour=int(self.config.stale_sell_reprice_cancel_end_hour),
+            minute=int(self.config.stale_sell_reprice_cancel_end_minute),
+            second=0,
+            microsecond=0,
+        )
+        if now.astimezone(_KST) >= cancel_cutoff:
+            return False
         candidate = self._stale_sell_reprice_candidate(row=row, pos=pos, current_price=current_price, now=now)
         if candidate is None:
             return False
@@ -587,6 +598,37 @@ class ExecutionService:
             }
         )
         return True
+
+    def _release_stale_sell_reprice_pause_if_safe(self, *, now: datetime) -> None:
+        state = self.state_store.load()
+        if str(state.get("new_buys_paused_updated_by") or "") != "stale_sell_reprice":
+            return
+        if str(state.get("last_live_sync_status") or "").upper() != "OK":
+            return
+        live_sync_at = self._parse_order_timestamp(state.get("last_live_sync_at"))
+        if live_sync_at is None:
+            return
+        live_sync_age = (now.astimezone(_KST) - live_sync_at).total_seconds()
+        if live_sync_age < 0.0 or live_sync_age > 120.0:
+            return
+        if any(
+            str(row.get("action") or "").upper() == "SELL"
+            for row in self.order_store.list_pending(1000)
+        ):
+            return
+        if any(
+            bool(pos.get("exit_reprice_pending_after_cancel"))
+            for pos in self._shortterm_positions()
+        ):
+            return
+        self._save_state(
+            new_buys_paused=False,
+            sell_only=False,
+            new_buys_paused_reason="",
+            sell_only_reason="",
+            new_buys_paused_updated_at=now.astimezone(_KST).isoformat(timespec="seconds"),
+            new_buys_paused_updated_by="stale_sell_reprice",
+        )
 
     def _active_gateway_intent_block(self, order: OrderResult) -> dict[str, Any] | None:
         if str(order.status or "").upper() != "LIVE_SUBMIT_BLOCKED":
@@ -738,6 +780,11 @@ class ExecutionService:
                 "preclose_price_at",
                 "position_avg_price",
                 "cost_basis_price",
+                "observed_holding_sessions",
+                "max_favorable_excursion_pct",
+                "max_adverse_excursion_pct",
+                "target_1_status",
+                "target_not_reached_reason",
                 "existing_position_top_up",
                 "existing_position_notional",
                 "minimum_position_notional",
@@ -764,7 +811,7 @@ class ExecutionService:
             second=0,
             microsecond=0,
         )
-        return start <= current <= end
+        return start <= current < end
 
     def _is_pullback_preclose_candidate(self, *, candidate: Any, current_price: float, now: datetime | None) -> bool:
         if not bool(getattr(candidate, "preclose_entry_ready", False)):
@@ -993,6 +1040,7 @@ class ExecutionService:
         now: datetime | None = None,
         capital_deployment_profile: str = "current_safe",
         minimum_order_notional: float | None = None,
+        use_regime_minimum_order_notional: bool = False,
         max_order_qty: int | None = None,
         max_order_value: float | None = None,
         pilot_arm_nonce: str | None = None,
@@ -1251,8 +1299,20 @@ class ExecutionService:
                 "negative_position_ratio": negative_position_ratio,
             }
         configured_minimum_notional = max(0.0, float(minimum_order_notional or 0.0))
-        effective_minimum_order_notional = configured_minimum_notional
+        effective_minimum_order_notional = (
+            max(
+                0.0,
+                float(regime_info.get("effective_minimum_order_notional_krw") or 0.0),
+            )
+            if use_regime_minimum_order_notional
+            else configured_minimum_notional
+        )
         effective_max_order_value = remaining_daily_buy_budget_krw
+        if use_regime_minimum_order_notional:
+            effective_max_order_value = min(
+                effective_max_order_value,
+                _GENERAL_MAX_ORDER_VALUE_KRW,
+            )
         if max_order_value is not None and float(max_order_value) > 0.0:
             effective_max_order_value = min(effective_max_order_value, float(max_order_value))
 
@@ -1288,14 +1348,6 @@ class ExecutionService:
             "effective_minimum_order_notional": round(effective_minimum_order_notional, 4),
             "strategy_capital_policy": strategy_capital_policy,
         }
-        if (
-            str(order_plan.get("capped_by") or "") == "minimum_notional_uplift"
-            and str(loss_reassessment.get("state") or "normal") != "normal"
-        ):
-            order_plan = dict(order_plan)
-            order_plan["qty"] = 0
-            order_plan["notional"] = 0.0
-            order_plan["capped_by"] = "minimum_notional_uplift_loss_reassessment"
         qty = int(order_plan["qty"])
         if existing_top_up_allowed:
             order_plan = dict(order_plan)
@@ -1311,6 +1363,11 @@ class ExecutionService:
                 order_plan["qty"] = 0
                 order_plan["notional"] = 0.0
                 order_plan["capped_by"] = "shared_daily_buy_budget"
+            elif int(order_plan.get("qty") or 0) < needed_qty:
+                qty = 0
+                order_plan["qty"] = 0
+                order_plan["notional"] = 0.0
+                order_plan["capped_by"] = "minimum_position_notional_strategy_budget"
             elif int(order_plan.get("cash_qty") or 0) < needed_qty:
                 qty = 0
                 order_plan["qty"] = 0
@@ -1340,33 +1397,31 @@ class ExecutionService:
                 }
             )
         if is_preclose_entry and qty > 0:
-            original_qty_before_preclose_scale = qty
-            qty = max(1, int(qty * float(self.config.preclose_entry_position_scale)))
+            scaled_qty = max(1, int(qty * float(self.config.preclose_entry_position_scale)))
+            qty = scaled_qty
+            order_plan = dict(order_plan)
+            order_plan["qty"] = qty
+            order_plan["notional"] = round(float(qty) * float(current_price), 4)
+            order_plan["preclose_scaled_qty"] = scaled_qty
+            order_plan["capped_by"] = "preclose_position_scale"
             if effective_minimum_order_notional > 0.0:
                 scaled_notional = float(qty) * float(current_price)
                 if scaled_notional < effective_minimum_order_notional:
-                    order_plan = dict(order_plan)
-                    minimum_qty = int(order_plan.get("minimum_notional_qty") or 0)
-                    if minimum_qty > 0 and int(order_plan.get("risk_qty") or 0) >= minimum_qty and int(order_plan.get("cash_qty") or 0) >= minimum_qty:
-                        qty = min(original_qty_before_preclose_scale, minimum_qty)
-                        order_plan["qty"] = qty
-                        order_plan["notional"] = round(float(qty) * float(current_price), 4)
-                        order_plan["capped_by"] = "minimum_notional_uplift_after_preclose_scale"
-                    else:
-                        order_plan["qty"] = 0
-                        order_plan["notional"] = 0.0
-                        order_plan["capped_by"] = "minimum_notional_risk" if int(order_plan.get("risk_qty") or 0) < minimum_qty else "minimum_notional_cash"
-                        qty = 0
+                    order_plan["qty"] = 0
+                    order_plan["notional"] = 0.0
+                    order_plan["capped_by"] = "preclose_scaled_below_economic_minimum"
+                    qty = 0
                     order_plan["computed_notional_before_minimum"] = round(scaled_notional, 4)
-                    order_plan["preclose_scaled_qty"] = max(1, int(original_qty_before_preclose_scale * float(self.config.preclose_entry_position_scale)))
         if qty <= 0:
             minimum_block_reasons = {
                 "minimum_notional": "Minimum order notional is below {minimum} KRW.",
                 "minimum_notional_cash": "Minimum order notional requires more spendable cash than available.",
                 "minimum_notional_risk": "Minimum order notional would exceed the per-trade risk budget.",
+                "below_economic_minimum": "Risk-adjusted order value is below the economic minimum of {minimum} KRW.",
+                "preclose_scaled_below_economic_minimum": "Preclose-scaled order value is below the economic minimum of {minimum} KRW.",
+                "minimum_position_notional_strategy_budget": "Position top-up would exceed the risk-adjusted strategy amount.",
                 "minimum_position_notional_cash": "Minimum position top-up requires more spendable cash than available.",
                 "minimum_position_notional_risk": "Minimum position top-up would exceed the per-trade risk budget.",
-                "minimum_notional_uplift_loss_reassessment": "Minimum order notional uplift is blocked during loss reassessment.",
                 "gateway_max_quantity_below_minimum_notional": "Gateway max order quantity is below the minimum order notional.",
                 "gateway_max_value_below_minimum_notional": "Gateway max order value is below the minimum order notional.",
                 "shared_daily_buy_budget": "Shared daily new-buy budget is below the required position top-up.",
@@ -1824,6 +1879,7 @@ class ExecutionService:
                     label="SELL_PART",
                 )
 
+        self._release_stale_sell_reprice_pause_if_safe(now=current_time)
         return actions
 
     def _handle_sell_action(
@@ -1866,7 +1922,21 @@ class ExecutionService:
         sell_context = {
             "position_avg_price": avg_price,
             "cost_basis_price": avg_price,
+            "observed_holding_sessions": int(pos.get("observed_holding_sessions") or 1),
+            "max_favorable_excursion_pct": float(pos.get("max_favorable_excursion_pct") or 0.0),
+            "max_adverse_excursion_pct": float(pos.get("max_adverse_excursion_pct") or 0.0),
+            "target_1_status": str(pos.get("target_1_status") or ""),
         }
+        explicit_scope = str(pos.get("strategy_scope") or "").strip().lower()
+        if explicit_scope:
+            sell_context["strategy_scope"] = explicit_scope
+        normalized_exit_reason = str(reason or "").strip().lower().replace("-", "_")
+        if normalized_exit_reason not in {"target_1", "target1", "target_2", "target2"}:
+            sell_context["target_not_reached_reason"] = (
+                "exit_after_target_1_before_target_2"
+                if bool(pos.get("partial_taken"))
+                else "exit_before_target_1"
+            )
         if reprice_mode:
             sell_context["exit_reprice_mode"] = reprice_mode
             sell_context["exit_reprice_hoga"] = hoga

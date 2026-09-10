@@ -361,6 +361,28 @@ class OrderStore:
             return None
 
         order_no = str(payload.get("order_no") or "").strip()
+        original_order_no = str(payload.get("original_order_no") or "").strip()
+        status_hint = _canonical_status_hint(
+            payload.get("order_status")
+            or payload.get("normalized_status")
+            or payload.get("status")
+        )
+        is_cancel_confirmation = bool(
+            original_order_no
+            and original_order_no != "0000000"
+            and status_hint
+            in {"확인", "CONFIRMED", "CANCEL_CONFIRMED", "CANCELLED", "CANCELED"}
+        )
+        if is_cancel_confirmation:
+            cancellation_matches = [
+                index
+                for index, row in enumerate(rows)
+                if _broker_order_numbers_equal(row.get("order_no"), original_order_no)
+                and sealed_identity(row) == incoming_identity
+                and self._working(row)
+            ]
+            return cancellation_matches[0] if len(cancellation_matches) == 1 else None
+
         if order_no:
             incoming_account, incoming_session, _, _, _ = incoming_identity
             canonical_matches = [
@@ -602,6 +624,8 @@ class OrderStore:
             item["action"] = self._normalize_action(item.get("action"))
         rows = db.setdefault("orders", [])
         status = str(item.get("normalized_status") or item.get("status") or "").strip().upper()
+        if status == "FILLED":
+            item.setdefault("filled_at", item["ts"])
         if status in self._PRE_SUBMISSION_COMPACT_STATUSES:
             key = self._pre_submission_key(item)
             for index in range(len(rows) - 1, -1, -1):
@@ -622,22 +646,23 @@ class OrderStore:
         return [dict(row) for row in rows[-max(1, int(limit)):] if isinstance(row, dict)]
 
     def list_recent_sessions(self, session_count: int = 20) -> list[dict[str, Any]]:
-        """Return rows from the latest distinct dated sessions only."""
+        """Return rows touching the latest distinct submit or fill sessions."""
         target = max(1, int(session_count))
         rows = self._load().get("orders", [])
-        seen_dates: set[str] = set()
-        selected: list[dict[str, Any]] = []
-        for raw in reversed(rows):
+        dated_rows: list[tuple[dict[str, Any], set[str]]] = []
+        all_dates: set[str] = set()
+        for raw in rows:
             if not isinstance(raw, dict):
                 continue
-            date_key = str(raw.get("ts") or "")[:10]
-            if date_key:
-                seen_dates.add(date_key)
-                if len(seen_dates) > target:
-                    break
-            selected.append(dict(raw))
-        selected.reverse()
-        return selected
+            dates = {
+                str(raw.get(key) or "")[:10]
+                for key in ("ts", "filled_at")
+                if str(raw.get(key) or "").strip()
+            }
+            dated_rows.append((dict(raw), dates))
+            all_dates.update(dates)
+        recent_dates = set(sorted(all_dates, reverse=True)[:target])
+        return [row for row, dates in dated_rows if dates & recent_dates]
 
     @_serialized_mutation
     def compact_pre_submission_attempts(self) -> dict[str, int]:
@@ -770,6 +795,18 @@ class OrderStore:
         code = self._normalize_code(payload.get("code"))
         action = self._normalize_action(payload.get("action"))
         order_no = str(payload.get("order_no") or "").strip()
+        original_order_no = str(payload.get("original_order_no") or "").strip()
+        incoming_status_hint = _canonical_status_hint(
+            payload.get("order_status")
+            or payload.get("normalized_status")
+            or payload.get("status")
+        )
+        is_cancel_confirmation = bool(
+            original_order_no
+            and original_order_no != "0000000"
+            and incoming_status_hint
+            in {"확인", "CONFIRMED", "CANCEL_CONFIRMED", "CANCELLED", "CANCELED"}
+        )
         index = (
             self._find_live_upsert_index(rows, payload)
             if strict_broker_identity
@@ -800,9 +837,10 @@ class OrderStore:
                     missing_value=0,
                 )
             )
-            effective_filled_qty = max(
-                strict_existing_filled_qty or 0,
-                strict_filled_qty or 0,
+            effective_filled_qty = (
+                strict_existing_filled_qty or 0
+                if is_cancel_confirmation
+                else max(strict_existing_filled_qty or 0, strict_filled_qty or 0)
             )
             quantities_valid = bool(
                 order_qty_valid
@@ -830,12 +868,25 @@ class OrderStore:
                 }
         row = dict(rows[index]) if index is not None else {}
 
-        requested_qty = int(abs(float(payload.get("order_qty") or row.get("qty") or row.get("order_qty") or 0)))
+        requested_qty_value = (
+            (row.get("qty") or row.get("order_qty") or payload.get("order_qty") or 0)
+            if is_cancel_confirmation
+            else (payload.get("order_qty") or row.get("qty") or row.get("order_qty") or 0)
+        )
+        requested_qty = int(abs(float(requested_qty_value)))
         existing_filled_qty = int(abs(float(row.get("filled_qty") or 0)))
-        incoming_filled_qty = int(abs(float(payload.get("filled_qty_total") or 0)))
+        incoming_filled_qty = (
+            existing_filled_qty
+            if is_cancel_confirmation
+            else int(abs(float(payload.get("filled_qty_total") or 0)))
+        )
         filled_qty_total = max(existing_filled_qty, incoming_filled_qty)
         remaining_qty_raw = payload.get("remaining_qty")
-        remaining_qty = None if remaining_qty_raw in (None, "") else int(abs(float(remaining_qty_raw or 0)))
+        remaining_qty = (
+            0
+            if is_cancel_confirmation
+            else None if remaining_qty_raw in (None, "") else int(abs(float(remaining_qty_raw or 0)))
+        )
         status = self._status_from_quantities(
             requested_qty=requested_qty,
             filled_qty_total=filled_qty_total,
@@ -896,7 +947,9 @@ class OrderStore:
                 "fill_price": fill_price,
                 "last_fill_qty": last_fill_qty,
                 "order_no": (
-                    _preserve_broker_order_no(row.get("order_no"), order_no)
+                    str(row.get("order_no") or order_no)
+                    if is_cancel_confirmation and row
+                    else _preserve_broker_order_no(row.get("order_no"), order_no)
                     if strict_broker_identity
                     else order_no or row.get("order_no")
                 ),
@@ -912,6 +965,7 @@ class OrderStore:
         )
         if status in {"CANCELLED", "CANCELED"} and row.get("original_order_no"):
             row["cancel_original_order_no"] = row.get("original_order_no")
+            row["cancel_confirmation_order_no"] = order_no
 
         if payload.get("metadata") is not None:
             row["sync_metadata"] = payload.get("metadata")

@@ -242,6 +242,94 @@ class RealOrderCancelWorkflowTests(unittest.TestCase):
         self.assertEqual(row["raw_order_status"], "확인")
         self.assertEqual(row["cancel_original_order_no"], "0339360")
 
+    def test_strict_cancel_confirmation_reconciles_original_order_without_fake_fill(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = OrderStore(Path(temp_dir) / "orders.json")
+            store.add(
+                {
+                    "action": "SELL",
+                    "code": "120240",
+                    "qty": 5,
+                    "order_qty": 5,
+                    "filled_qty": 2,
+                    "remaining_qty": 3,
+                    "status": "PARTIAL",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "account_no": "0000009999",
+                    "order_no": "0339360",
+                    "ts": "2026-09-10T10:20:00+09:00",
+                }
+            )
+
+            reconciled = store.apply_order_history(
+                [
+                    {
+                        "source": "ka10075",
+                        "account_no": "0000009999",
+                        "order_no": "0340819",
+                        "original_order_no": "0339360",
+                        "code": "120240",
+                        "action": "SELL",
+                        "order_status": "확인",
+                        "order_qty": 5,
+                        "remaining_qty": 0,
+                        "filled_qty_total": 5,
+                        "order_date": "2026-09-10",
+                    }
+                ]
+            )[0]
+            row = store.list_recent(1)[0]
+
+        self.assertEqual(reconciled["status"], "CANCELLED")
+        self.assertEqual(row["order_no"], "0339360")
+        self.assertEqual(row["cancel_confirmation_order_no"], "0340819")
+        self.assertEqual(row["filled_qty"], 2)
+        self.assertEqual(row["remaining_qty"], 0)
+        self.assertFalse(row["fill_pending"])
+
+    def test_strict_cancel_confirmation_rejects_identity_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = OrderStore(Path(temp_dir) / "orders.json")
+            store.add(
+                {
+                    "action": "SELL",
+                    "code": "120240",
+                    "qty": 5,
+                    "order_qty": 5,
+                    "remaining_qty": 5,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "account_no": "0000009999",
+                    "order_no": "0339360",
+                    "ts": "2026-09-10T10:20:00+09:00",
+                }
+            )
+
+            reconciled = store.apply_order_history(
+                [
+                    {
+                        "source": "ka10075",
+                        "account_no": "0000001111",
+                        "order_no": "0340819",
+                        "original_order_no": "0339360",
+                        "code": "120240",
+                        "action": "SELL",
+                        "order_status": "확인",
+                        "order_qty": 5,
+                        "remaining_qty": 0,
+                        "filled_qty_total": 5,
+                        "order_date": "2026-09-10",
+                    }
+                ]
+            )[0]
+            row = store.list_recent(1)[0]
+
+        self.assertTrue(reconciled["reconciliation_ignored"])
+        self.assertEqual(row["status"], "SUBMITTED")
+        self.assertTrue(row["fill_pending"])
+
     def test_execution_service_cancels_only_live_working_orders_with_order_numbers(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

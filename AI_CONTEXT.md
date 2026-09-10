@@ -1,11 +1,34 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-09 KST
+Last updated: 2026-09-10 KST
+
+## September 10 short-term execution release
+
+The current source keeps CTX, candidate weights `50/10/25/15`, live anomaly
+penalty `0`, setup ownership, and broker/order authority boundaries unchanged.
+It changes only the approved short-term execution semantics:
+
+- target 1 first uses MA20/box/20-60-120-session resistance; structural RR below
+  `1.5` blocks a BUY, while `1.5R/2.5R` remains fallback only when structure is
+  unavailable
+- sizing is never raised by exposure targets or economic minimums; the general
+  path has a hard `1,000,000 KRW` order ceiling
+- confirmed SELL proceeds restore rolling net-BUY room from the next actual KRX
+  session and only for the explicit matching strategy scope
+- normal scan freshness is 30 minutes, all new BUY ends at 15:15, and protective
+  SELL monitoring remains through 15:20
+- protective SELL repricing begins after 60 seconds only before 15:15, waits for
+  exact cancellation reconciliation, and preserves holding-session/MFE/MAE
+  evidence in the terminal journal
+
+The September 8 public data used for the 13-stock static review is stale for live
+orders on September 10; those scenarios verify logic only and do not authorize a
+BUY. Profitability remains `needs_evidence`.
 
 ## Current public surface state
 
-The current public source keeps score and trading behavior unchanged while
-repairing the user-facing explanation surfaces. General table headers expose
+The current public source at `main 635e1782` repairs the user-facing explanation
+surfaces. General table headers expose
 help through the full label without visible question marks; stock-detail help
 uses real, scrollable buttons. The scanner inactive-sort label regression is
 fixed by applying the 16px arrow width only when a second arrow span exists.
@@ -29,12 +52,11 @@ each Git source deployment, and suspension of weekly 37-grid auto-selection.
 BUY sizing and SELL rules are not GPT inputs or outputs. Live short/loan penalty
 remains zero. This is a temporary ranking policy, not a proven profitable strategy.
 
-Continue in `.worktrees/leadlag-relationship-ui-20260908`; the main checkout has
-unrelated user changes. AWS source handoff completed at commit
-`6ae39db5e5fd65fae94ad717402215c182cdd61d`: four healthy services, matched pre/post
-pending receipts and zero deployment-window submissions. The retired public research
-container was removed only after the parent postchecks. Recovery follows the existing
-three-generation retention; do not assume older service captures remain indefinitely.
+The dirty primary checkout remains user-owned; strategy work was isolated before
+rebasing onto the deployed public `main`. The next AWS handoff must use the exact
+merged source commit across four services with matched pre/post pending receipts
+and zero deployment-window submissions. The retired public research container stays
+retired. Recovery follows the existing three-generation retention.
 The source-bound GPT seal retains50/10/25/15 from September8 completed-session
 evidence; profile fingerprint is
 `49e5b1e3f08bea939033b8f7a3bc2225d051b0991f1d671aefc75904248bf02a`.
@@ -188,8 +210,9 @@ to these owners instead of maintaining another independent operating policy.
   falls back to the existing server calculation without changing the named
   morning-pipeline stage. This adds no service, timer, environment authority,
   manual date, broker access, or order authority.
-- The checked-in short-term fallback is RS/pattern/quality `45/40/15`.
-  The latest-63-session outer search remains automatic research but cannot
+- The checked-in short-term candidate fallback is the source-bound four-factor
+  `50/10/25/15` seal. The legacy latest-63-session outer search remains archived
+  research and cannot
   promote itself. A separate, explicitly user-approved internal-weight canary
   runs Sunday at 21:00 on one sealed replay of at most 1,000 symbols, after the
   public pipelines. The current sample contains 946 symbols; that observed

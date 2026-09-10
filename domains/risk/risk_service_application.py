@@ -45,11 +45,11 @@ class RiskConfig:
     min_stop_width_pct: float = 0.8
     max_stop_width_pct: float = 12.0
     max_unrealized_drawdown_loss_ratio: float = 0.5
-    snapshot_refresh_minutes: int = 180
+    snapshot_refresh_minutes: int = 30
     buy_start_hour: int = 9
     buy_start_minute: int = 15
     buy_end_hour: int = 15
-    buy_end_minute: int = 20
+    buy_end_minute: int = 15
     risk_off_daily_new_buy_target_krw: float = 0.0
     risk_off_daily_new_buy_cap_krw: float = 0.0
     risk_off_minimum_order_notional_krw: float = 0.0
@@ -167,7 +167,7 @@ class RiskService:
             return max(minimum, min(requested, hard_ceiling))
 
         self.config.minimum_risk_reward = max(
-            _MINIMUM_SEARCH_RISK_REWARD,
+            _FALLBACK_MINIMUM_RISK_REWARD,
             min(
                 finite(
                     profile.get("minimum_risk_reward"),
@@ -556,21 +556,7 @@ class RiskService:
             configured_minimum_order_notional = float(
                 getattr(self.config, f"{name}_minimum_order_notional_krw")
             )
-            if runtime_allocation_active:
-                per_order_budget = (
-                    effective_daily_target / max(1, effective_cycle_limit)
-                    if effective_daily_target > 0.0
-                    else effective_daily_cap / max(1, effective_cycle_limit)
-                )
-                effective_minimum_order_notional = min(
-                    configured_minimum_order_notional,
-                    effective_daily_cap,
-                    max(0.0, per_order_budget),
-                )
-            else:
-                effective_minimum_order_notional = (
-                    configured_minimum_order_notional
-                )
+            effective_minimum_order_notional = configured_minimum_order_notional
             return MarketRegimeProfile(
                 name=name,
                 target_investment_ratio=effective_target_ratio,

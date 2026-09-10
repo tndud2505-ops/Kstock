@@ -60,7 +60,12 @@ class PrecloseCurrentPriceRerankContractTests(unittest.TestCase):
             candidates=candidates,
             snapshot_scanned_at="2026-07-23T14:35:00+09:00",
             now=datetime(2026, 7, 23, 14, 41, tzinfo=KST),
-            weights={"rs": 50, "pattern": 35, "quality": 15},
+            weights={
+                "lead_lag": 50,
+                "chart_type": 10,
+                "trend_structure": 25,
+                "quality": 15,
+            },
             scoring_version="preclose-v1",
             runtime_commit="abc123",
             **kwargs,
@@ -149,6 +154,46 @@ class PrecloseCurrentPriceRerankContractTests(unittest.TestCase):
         self.assertEqual(decision["status"], "blocked")
         self.assertIn("outside_preclose_submit_window", decision["blockers"])
         self.assertEqual(decision["selected_count"], 0)
+
+    def test_snapshot_freshness_accepts_exactly_fifteen_minutes_and_rejects_older(self) -> None:
+        now = datetime(2026, 9, 10, 14, 55, tzinfo=KST)
+        candidate = _candidate("000001")
+        candidate["preclose_price_at"] = "2026-09-10T14:54:00+09:00"
+
+        exact = build_preclose_rerank_decision(
+            candidates=[candidate],
+            snapshot_scanned_at="2026-09-10T14:40:00+09:00",
+            now=now,
+            weights={},
+            scoring_version="preclose-v1",
+            runtime_commit="abc123",
+        )
+        older = build_preclose_rerank_decision(
+            candidates=[candidate],
+            snapshot_scanned_at="2026-09-10T14:39:59.999000+09:00",
+            now=now,
+            weights={},
+            scoring_version="preclose-v1",
+            runtime_commit="abc123",
+        )
+
+        self.assertNotIn("preclose_snapshot_stale", exact["blockers"])
+        self.assertIn("preclose_snapshot_stale", older["blockers"])
+
+    def test_future_snapshot_and_quote_are_never_treated_as_fresh(self) -> None:
+        candidate = _candidate("000001")
+        candidate["preclose_price_at"] = "2026-09-10T14:56:00+09:00"
+        decision = build_preclose_rerank_decision(
+            candidates=[candidate],
+            snapshot_scanned_at="2026-09-10T14:56:00+09:00",
+            now=datetime(2026, 9, 10, 14, 55, tzinfo=KST),
+            weights={},
+            scoring_version="preclose-v1",
+            runtime_commit="abc123",
+        )
+
+        self.assertIn("snapshot_scanned_at_missing", decision["blockers"])
+        self.assertIn("live_price_coverage_incomplete", decision["blockers"])
 
     def test_same_inputs_create_same_decision_id(self) -> None:
         first = self._build([_candidate("000001")])

@@ -123,8 +123,8 @@ _CONTEXT_LIVE_MIN_GROUP_LIVE_COUNT = 2
 _CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT = 95.0
 _GROUP_SURGE_SCORE_THRESHOLD = 65.0
 _GROUP_BREAKDOWN_SCORE_THRESHOLD = 65.0
-_REAL_SCAN_MAX_AGE_MINUTES = 180.0
-_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES = 60.0
+_REAL_SCAN_MAX_AGE_MINUTES = 30.0
+_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES = 15.0
 _PRECLOSE_INTRADAY_PRICE_LIMIT = 48
 _PRECLOSE_QUOTE_ERROR_CODE_LIMIT = 24
 _START_SCAN_REFRESH_COOLDOWN_SEC = 600.0
@@ -204,6 +204,21 @@ _AUTO_MANAGED_POSITION_ACTIONS = {
     "TRAILING_STOP",
     "BREAK_EVEN_STOP",
 }
+
+
+def _sell_action_blocks_new_buys(action: dict[str, Any]) -> bool:
+    label = str(action.get("action") or "").strip().upper()
+    reason = str(action.get("reason") or "").strip().lower()
+    if bool(action.get("fill_pending")):
+        return True
+    if label in {
+        "SELL_ALL",
+        "SELL_PART",
+        "SELL_REPRICE_CANCEL_SUBMITTED",
+        "SELL_BLOCKED_ACTIVE_INTENT",
+    }:
+        return True
+    return reason == "active_gateway_intent_pending"
 _ACTIVE_GATEWAY_INTENT_BLOCK_TEXT = "active gateway order intent already exists"
 _NON_COUNTING_RUNTIME_ORDER_STATUSES = {
     "BLOCKED",
@@ -556,9 +571,9 @@ def _bounded_runtime_shortterm_profile(
             ),
         )
 
-    # Runtime consumers share one bounded trade contract. The lower RR bound
-    # is the configured simulation search floor, while counts keep the
-    # pre-existing hard execution ceilings.
+    # Runtime consumers share one bounded trade contract. Strategy research
+    # may retain wider candidates, but live recommendation/execution never
+    # lowers the approved 1.5R admission floor.
     shortterm["minimum_total_score"] = bounded_number(
         "minimum_total_score",
         fallback=55.0,
@@ -568,7 +583,7 @@ def _bounded_runtime_shortterm_profile(
     shortterm["minimum_risk_reward"] = bounded_number(
         "minimum_risk_reward",
         fallback=1.5,
-        minimum=1.3,
+        minimum=1.5,
         maximum=2.2,
     )
     shortterm["wait_now_tolerance_pct"] = bounded_number(
@@ -1612,7 +1627,8 @@ def _age_minutes(value: Any, *, now: datetime | None = None) -> float | None:
         return None
     current = now or _now_kst()
     delta = current - parsed
-    return max(0.0, delta.total_seconds() / 60.0)
+    age = delta.total_seconds() / 60.0
+    return None if age < 0.0 else age
 
 
 _PREMARKET_MARKET_SCORE_KEYS = (
@@ -6093,8 +6109,9 @@ class WebShellService:
         elif candidate_snapshot_cache_refresh_due:
             scan_reason = f"Candidate snapshot cache is older than {int(_SNAPSHOT_REFRESH_MINUTES)} minutes."
         if not buy_window_open:
+            premarket_wait = _premarket_start_window_open(now=now)
             return {
-                "ok": False,
+                "ok": bool(premarket_wait),
                 "attempted": False,
                 "reason": "buy_window_closed",
                 "scan_blocker": scan_reason,
@@ -11969,10 +11986,16 @@ class WebShellService:
                 enforce_live_sell_window=mode == "real",
                 now=_now_kst(),
             )
-        cycle_new_buys_paused = bool(state_new_buys_paused or (mode == "real" and bool(sell_actions)))
+        blocking_sell_actions = [
+            action for action in sell_actions if _sell_action_blocks_new_buys(action)
+        ]
+        cycle_new_buys_paused = bool(
+            state_new_buys_paused
+            or (mode == "real" and bool(blocking_sell_actions))
+        )
         new_buy_block_reason = state_new_buy_block_reason
         if cycle_new_buys_paused and not new_buy_block_reason:
-            new_buy_block_reason = "sell_actions_in_cycle" if sell_actions else "new_buys_paused"
+            new_buy_block_reason = "sell_actions_in_cycle" if blocking_sell_actions else "new_buys_paused"
 
         cycle_scan_refresh = {
             "ok": True,
@@ -12480,6 +12503,9 @@ class WebShellService:
                 now=_now_kst(),
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional=minimum_order_notional_krw,
+                use_regime_minimum_order_notional=(
+                    str(execution_limits.get("execution_mode") or "").lower() == "general"
+                ),
                 max_order_qty=gateway_max_order_qty,
                 max_order_value=gateway_max_order_value,
                 pilot_arm_nonce=str(os.getenv("KIWOOM_REST_PILOT_ARM_NONCE") or "").strip() or None,
