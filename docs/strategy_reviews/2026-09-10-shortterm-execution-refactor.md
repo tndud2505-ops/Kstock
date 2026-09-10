@@ -41,6 +41,9 @@ needs_evidence**.
 - Added the 15:15 cancel/reprice cutoff and owner-scoped pause release after a
   fresh terminal live sync.
 - Made future scan and preclose timestamps fail closed.
+- Added a no-symlink, inode-checked ownership handoff for `cache/orders.json` so
+  host-side broker reconciliation cannot fail solely because the root-running
+  trading container last replaced the journal file.
 
 ## Scenario evidence
 

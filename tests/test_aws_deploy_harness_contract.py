@@ -2655,6 +2655,27 @@ exit 137
             self.assertEqual(payload["working_orders"], [])
             self.assertEqual(payload["local_pending"], [])
 
+    def test_private_handoff_normalizes_root_owned_order_store_before_host_reconcile(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        access_helper = content.split(
+            "prepare_private_handoff_order_store_access() {", 1
+        )[1].split("\n}\n\nreconcile_private_handoff_order_store()", 1)[0]
+        reconcile_helper = content.split(
+            "reconcile_private_handoff_order_store() {", 1
+        )[1].split("\n}\n\ncapture_private_handoff_receipt()", 1)[0]
+        receipt_helper = content.split(
+            "capture_private_handoff_receipt() {", 1
+        )[1].split("\n}\n\ncompare_private_handoff_receipts()", 1)[0]
+
+        self.assertIn("sudo -n python3", access_helper)
+        self.assertIn("os.O_NOFOLLOW", access_helper)
+        self.assertIn("os.fchown", access_helper)
+        self.assertIn("os.fchmod(descriptor, 0o600)", access_helper)
+        self.assertIn("prepare_private_handoff_order_store_access", reconcile_helper)
+        self.assertIn("prepare_private_handoff_order_store_access", receipt_helper)
+
     def test_private_handoff_rollback_restores_guarded_monitoring_behind_fences(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

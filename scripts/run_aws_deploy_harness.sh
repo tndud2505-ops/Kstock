@@ -1641,8 +1641,50 @@ PY
   capture_private_handoff_control_state "$trading_container_id" "$handoff_pre_control_path"
 }
 
+prepare_private_handoff_order_store_access() {
+  local order_store_path="$PROJECT_ROOT/cache/orders.json"
+  [[ -e "$order_store_path" ]] || return 0
+  sudo -n python3 - "$PROJECT_ROOT" "$order_store_path" "$(id -u)" "$(id -g)" <<'PY'
+import os
+import stat
+import sys
+
+project_root, raw_path, raw_uid, raw_gid = sys.argv[1:]
+root = os.path.realpath(project_root)
+path = os.path.abspath(raw_path)
+if os.path.commonpath([root, path]) != root or path == root:
+    raise SystemExit("order-store access path escaped the project root")
+observed = os.lstat(path)
+if not stat.S_ISREG(observed.st_mode) or stat.S_ISLNK(observed.st_mode):
+    raise SystemExit("order-store access target is not a regular file")
+target_uid = int(raw_uid)
+target_gid = int(raw_gid)
+if observed.st_uid not in {0, target_uid}:
+    raise SystemExit("order-store access target has an unexpected owner")
+flags = os.O_RDWR
+if hasattr(os, "O_NOFOLLOW"):
+    flags |= os.O_NOFOLLOW
+descriptor = os.open(path, flags)
+try:
+    current = os.fstat(descriptor)
+    if (
+        current.st_dev != observed.st_dev
+        or current.st_ino != observed.st_ino
+        or not stat.S_ISREG(current.st_mode)
+    ):
+        raise SystemExit("order-store access target changed during validation")
+    os.fchown(descriptor, target_uid, target_gid)
+    os.fchmod(descriptor, 0o600)
+finally:
+    os.close(descriptor)
+PY
+  [[ -f "$order_store_path" && ! -L "$order_store_path" \
+    && -r "$order_store_path" && -w "$order_store_path" ]]
+}
+
 reconcile_private_handoff_order_store() {
   local report_path="$1"
+  prepare_private_handoff_order_store_access
   python3 - "$report_path" "$PROJECT_ROOT/cache/orders.json" <<'PY'
 import json
 import sys
@@ -1669,6 +1711,7 @@ PY
 capture_private_handoff_receipt() {
   local phase="$1" report_path="$2" control_path="$3" output_path="$4"
   [[ -e "$durable_buy_brake_path" && -e "$pause_path" ]] || return 1
+  prepare_private_handoff_order_store_access
   python3 - "$phase" "$report_path" "$control_path" "$PROJECT_ROOT/cache/orders.json" \
     "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" \
     "$PROJECT_ROOT/kiwoom.rest.execution.env" "$output_path" <<'PY'
