@@ -27,8 +27,8 @@ def test_public_anomaly_research_settings_are_shared_but_never_touch_autotrade()
     assert "computePublicAnomalyPenalty" in settings
     assert "shortTwentyDayWeight" in settings
     assert "updateAnomalyPeriodWeight" in settings
-    assert "displayAnomalyPenalty(row, anomalySettings)" in content
-    assert "computePublicAnomalyPenalty(" in content
+    assert "effectivePublicScore(row" in content
+    assert "anomaly: anomalySettings" in content
     assert "net_short_balance_weight" not in content
     assert "실매매에는 적용하지 않습니다." in workspace
     assert "/api/autotrade/" not in content

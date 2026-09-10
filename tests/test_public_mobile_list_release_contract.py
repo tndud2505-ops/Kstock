@@ -14,7 +14,8 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         self.assertIn('aria-label="선행·후행 정렬 기준"', source)
         self.assertIn("daily-lead-lag-mobile-grid", source)
         for label in ("선행주", "시차", "현재 단계"):
-            self.assertIn(f"<dt>{label}</dt>", source)
+            self.assertIn(f'label="{label}"', source)
+            self.assertIn(f">{label}</PublicInfoHint>", source)
         self.assertIn('className="daily-lead-lag-score"', source)
         self.assertIn('scoreFor(row)?.toFixed(1)', source)
 
@@ -22,18 +23,19 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         source = (ROOT / "ui-shared/components/PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         self.assertIn("anomaly-mobile-observation-grid", source)
         self.assertNotIn("anomaly-mobile-observation-strip", source)
-        for label in (
-            "당일 거래량 비중",
-            "5일 평균 거래량 비중",
-            "20일 평균 거래량 비중",
-            "거래대금 비중",
-            "당일 공매도 거래대금",
-            "40일 평균 대비",
-            "대차잔고 5일",
+        for label, mobile_label in (
+            ("당일 공매도 거래량", "당일 거래량"),
+            ("5일 평균 공매도 거래량", "5일 평균"),
+            ("20일 평균 공매도 거래량", "20일 평균"),
+            ("공매도 거래대금 비중", "거래대금 비중"),
+            ("당일 공매도 거래대금", "당일 거래대금"),
+            ("공매도 거래대금 40일 대비", "40일 대비"),
+            ("대차잔고 5일 변화", "대차잔고 5일"),
         ):
-            self.assertIn(f"<dt>{label}</dt>", source)
+            self.assertIn(f'label="{label}"', source)
+            self.assertIn(f">{mobile_label}</PublicInfoHint>", source)
         self.assertIn("당일 체결 수량", source)
-        self.assertIn("전체 거래대금 기준", source)
+        self.assertIn("당일 전체 거래대금", source)
 
     def test_industry_rows_use_discrete_period_bars(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")

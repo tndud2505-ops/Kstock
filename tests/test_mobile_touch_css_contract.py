@@ -16,7 +16,7 @@ class MobileTouchCssContractTest(unittest.TestCase):
         mobile = content[content.index(marker) :]
 
         for token in (
-            ".simulation-v2-mobile-trade-detail,\n.rs-mobile-list {\n  display: none;",
+            ".rs-mobile-list {\n  display: none;",
             "grid-template-columns: repeat(3, minmax(0, 1fr));",
             ".scanner-topic-heading,",
             ".scanner-topic-map button,",
@@ -26,18 +26,12 @@ class MobileTouchCssContractTest(unittest.TestCase):
             ".chart-controls .segmented-control button,",
             ".stock-detail-panel .chart-reset-button,",
             ".filter-manual-buttons button,",
-            ".methodology-page-tabs a,",
             ".scanner-page-number,",
             "min-height: 44px;",
-            ".simulation-v2-inline-fields input,",
-            ".simulation-v2-date-range input {",
             ".chart-controls button:disabled,",
             "cursor: not-allowed;",
-            ".simulation-v2-static-notice {",
             "background: transparent;",
-            ".simulation-v2-mobile-trade-detail dl {",
             "grid-template-columns: repeat(2, minmax(0, 1fr));",
-            ".simulation-v2-mobile-detail-link {",
             ".rs-table-shell-top,",
             ".rs-mobile-list {\n    display: grid;",
             ".rs-section-label > strong,",

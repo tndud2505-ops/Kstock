@@ -187,7 +187,6 @@ class PublicRouteShellContractTest(unittest.TestCase):
                 "anomaly.html",
                 "rs.html",
                 "longterm.html",
-                "methodology.html",
                 "about.html",
                 "contact.html",
                 "privacy.html",
@@ -233,8 +232,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
             sitemap = (dist / "sitemap.xml").read_text(encoding="utf-8")
             self.assertIn("<loc>https://kstockclock.com/stocks/005930</loc>", sitemap)
             self.assertIn("<loc>https://kstockclock.com/stocks/000660</loc>", sitemap)
-            self.assertEqual(sitemap.count("<loc>"), 14)
-            self.assertEqual(sitemap.count("<lastmod>"), 14)
+            self.assertEqual(sitemap.count("<loc>"), 13)
+            self.assertEqual(sitemap.count("<lastmod>"), 13)
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
 
     def test_sitemap_includes_the_public_anomaly_route(self) -> None:

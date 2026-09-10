@@ -4,11 +4,14 @@
   "config_fingerprint": "2952b9c24eb5b4f6ac3b60cc26587644503f6c4b398734ac3f6513be2ae2dfcc",
   "mode": "research_default",
   "selection": {
-    "requested_profile_id": "deployment-gpt-daily-applied-parameters-v4",
-    "effective_profile_id": "deployment-gpt-daily-applied-parameters-v4",
-    "status": "checked_in_fallback_automatically_applied",
+    "requested_profile_id": "deployment-gpt:bd824b5300d6492d:short",
+    "effective_profile_id": "cbb946861949f9da2cd0bf08184d86ff3ef08171a333a576f2b17e7545af8e2d",
+    "shortterm_profile_fingerprint": "50ebab133ba11a8e89b9da7e10cfc51ee81c291679fd793589f4a8eead32b23c",
+    "evidence_fingerprint": "bd824b5300d6492d7287d59521a75412f8b413cb1aa50317edb07b71f80fc1d5",
+    "deployment_reference_date": "2026-09-08",
+    "status": "deployment_gpt_profile_applied",
     "fallback_profile_id": "deployment-gpt-daily-applied-parameters-v4",
-    "source": "config/premarket_parameter_policy.json"
+    "source": "sealed_deployment_gpt_profile"
   },
   "shortterm": {
     "score": {
@@ -36,7 +39,7 @@
           "WEAK_MIXED": -10,
           "EXTENDED": -20,
           "NONE": -15,
-          "MA_MIXED": -3
+          "MA_MIXED": -3.0
         },
         "ranges": {
           "slope20_cap": 0.2,
@@ -75,29 +78,25 @@
         "score_max": 100
       },
       "trend_structure": {
-        "component_weights": {
-          "slope20": 22,
-          "slope60": 13,
-          "gap20": 12,
-          "gap60": 8,
-          "pullback": 10,
-          "rebound": 10
-        },
-        "ranges": {
-          "slope20_cap": 0.2,
-          "slope60_cap": 0.12,
-          "gap20_min": -2.0,
-          "gap20_max": 6.0,
-          "gap20_ideal": 1.5,
-          "gap20_distance": 6.0,
-          "gap60_min": -3.0,
-          "pullback_min": 3.0,
-          "pullback_max": 15.0,
-          "rebound_min": 5.0,
-          "rebound_cap": 15.0,
-          "score_min": 0.0,
-          "score_max": 100.0
-        }
+        "slope20_cap": 0.2,
+        "slope20_weight": 22,
+        "slope60_cap": 0.12,
+        "slope60_weight": 13,
+        "gap20_min": -2.0,
+        "gap20_max": 6.0,
+        "gap20_ideal": 1.5,
+        "gap20_distance": 6.0,
+        "gap20_weight": 12,
+        "gap60_min": -3.0,
+        "gap60_weight": 8,
+        "pullback_min": 3.0,
+        "pullback_max": 15.0,
+        "pullback_weight": 10,
+        "rebound_min": 5.0,
+        "rebound_cap": 15.0,
+        "rebound_weight": 10,
+        "score_min": 0.0,
+        "score_max": 100.0
       },
       "quality": {
         "component_weights": {
@@ -116,12 +115,12 @@
         }
       },
       "outer": {
-        "lead_lag": 45.0,
+        "lead_lag": 50.0,
         "chart_type": 10.0,
-        "trend_structure": 30.0,
+        "trend_structure": 25.0,
         "quality": 15.0
       },
-      "anomaly_max_penalty": 10.0
+      "anomaly_max_penalty": 0.0
     },
     "trade": {
       "minimum_total_score": 55,
@@ -228,7 +227,7 @@
   },
   "anomaly": {
     "risk_scoring_version": "short-value-loan-composite-risk-v3",
-    "max_penalty": 10.0,
+    "max_penalty": 0.0,
     "score_parameters": {
       "short_today_weight": 50.0,
       "short_5d_weight": 30.0,

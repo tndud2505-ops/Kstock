@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-09
+Last updated: 2026-09-10
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-10](2026-09-10.md): Prepared the corrected public UI for a new
+  production release after two stale-source deployments replaced it. Preserved
+  the current September 10 production data exactly, kept score and trading
+  logic unchanged, and retained the stock-detail help and guide-route removal
+  already merged into `main`.
 
 - [2026-09-09](2026-09-09.md): Restored complete inactive scanner sort labels, retired the standalone `이용안내` page and `/manual` alias, and kept metric formulas beside the active tables and stock-detail fields. TypeScript, release build, 95 focused contracts and desktop/mobile Playwright checks passed; score and trading logic were unchanged.
 
