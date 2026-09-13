@@ -438,6 +438,7 @@ function comparisonRightOptions(left: ComparisonField, operator: ComparisonOpera
 type ChartFilterPreset = {
   key: string;
   label: string;
+  detail: string;
   patternName: string;
   chartConditions?: string[];
   metricRules: NumericRule[];
@@ -448,31 +449,38 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "trend_pullback",
     label: "상승 추세 눌림",
-    patternName: "TIGHT_BASE",
+    detail: "현재가가 20일선 -2~+3%이고 최근 20일 고점 대비 3~12% 조정된 후보입니다. 20일선은 상승, 60일선은 비하락이며 20일선이 60일선 위에 있습니다. 지지·반등 확정은 아닙니다.",
+    patternName: "",
     metricRules: [
       { field: "gap20", operator: ">=", value: -2 },
       { field: "gap20", operator: "<=", value: 3 },
       { field: "pullback20", operator: ">=", value: 3 },
       { field: "pullback20", operator: "<=", value: 12 },
+      { field: "slope20", operator: ">", value: 0 },
+      { field: "slope60", operator: ">=", value: 0 },
     ],
     comparisonRules: [{ left: "ma20", operator: ">", right: "ma60", withinDays: null }],
   },
   {
     key: "bullish_alignment",
     label: "정배열 상승",
+    detail: "현재가 > 5일선 > 20일선 > 60일선 > 120일선이고 20·60일선 기울기가 상승인 후보입니다. 추세 지속 확정은 아닙니다.",
     patternName: "UP_CHANNEL",
     metricRules: [
       { field: "slope20", operator: ">", value: 0 },
       { field: "slope60", operator: ">", value: 0 },
     ],
     comparisonRules: [
-      { left: "current_price", operator: ">", right: "ma20", withinDays: null },
+      { left: "current_price", operator: ">", right: "ma5", withinDays: null },
+      { left: "ma5", operator: ">", right: "ma20", withinDays: null },
       { left: "ma20", operator: ">", right: "ma60", withinDays: null },
+      { left: "ma60", operator: ">", right: "ma120", withinDays: null },
     ],
   },
   {
     key: "early_turn",
     label: "상승 전환 초기",
+    detail: "단기 흐름 회복형 중 최근 10일 안에 5일선이 20일선을 상향 돌파하고, 20일 저점 대비 5% 이상 반등한 후보입니다. 전환 확정은 아닙니다.",
     patternName: "EARLY_TURN",
     metricRules: [{ field: "rebound20", operator: ">=", value: 5 }],
     comparisonRules: [{ left: "ma5", operator: "cross_up", right: "ma20", withinDays: 10 }],
@@ -480,6 +488,7 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "breakout_watch",
     label: "고점 돌파 대기",
+    detail: "최근 20일 고점 부근이면서 40일 박스 상단을 1% 이내 넘어섰거나 상단까지 4% 이내 남은 후보입니다. 돌파 확정은 아닙니다.",
     patternName: "BREAKOUT_READY",
     chartConditions: ["BOX_TOP_NEAR"],
     metricRules: [
@@ -490,7 +499,8 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "support_check",
-    label: "돌파 후 지지 확인",
+    label: "20일선 재돌파·지지",
+    detail: "최근 10일 안에 현재가가 20일선을 상향 돌파했고 지금은 20일선 -2~+2%에 있는 후보입니다. 고점 돌파를 뜻하지 않습니다.",
     patternName: "",
     metricRules: [
       { field: "gap20", operator: ">=", value: -2 },
@@ -1666,15 +1676,17 @@ export function ScannerPage() {
               </div>
               <div className="scanner-preset-row scanner-chart-filter-presets">
                 {CHART_FILTER_PRESETS.map((preset) => (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    className={activeChartPresetKey === preset.key ? "is-active" : ""}
-                    aria-pressed={activeChartPresetKey === preset.key}
-                    onClick={() => applyChartPreset(preset)}
-                  >
-                    {preset.label}
-                  </button>
+                  <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
+                    <button
+                      type="button"
+                      className={activeChartPresetKey === preset.key ? "is-active" : ""}
+                      aria-label={`${preset.label}. ${preset.detail}`}
+                      aria-pressed={activeChartPresetKey === preset.key}
+                      onClick={() => applyChartPreset(preset)}
+                    >
+                      {preset.label}
+                    </button>
+                  </PublicInfoHint>
                 ))}
               </div>
             </section>

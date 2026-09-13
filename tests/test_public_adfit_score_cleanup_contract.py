@@ -76,6 +76,16 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertNotIn(".scanner-workbench-tabs", stylesheet)
         self.assertIn('const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL"]', scanner)
         self.assertIn('searchParams.getAll("compare")', scanner)
+        self.assertIn('label: "20일선 재돌파·지지"', scanner)
+        self.assertIn('{ left: "current_price", operator: ">", right: "ma5", withinDays: null }', scanner)
+        self.assertIn('{ left: "ma5", operator: ">", right: "ma20", withinDays: null }', scanner)
+        self.assertIn('{ left: "ma60", operator: ">", right: "ma120", withinDays: null }', scanner)
+        trend_pullback = scanner[scanner.index('key: "trend_pullback"') : scanner.index('key: "bullish_alignment"')]
+        self.assertIn('patternName: ""', trend_pullback)
+        self.assertIn('{ field: "slope20", operator: ">", value: 0 }', trend_pullback)
+        self.assertIn('{ field: "slope60", operator: ">=", value: 0 }', trend_pullback)
+        self.assertIn("detail={preset.detail}", scanner)
+        self.assertIn('aria-label={`${preset.label}. ${preset.detail}`}', scanner)
 
 
 if __name__ == "__main__":
