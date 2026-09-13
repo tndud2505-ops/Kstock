@@ -1,0 +1,228 @@
+/* Public comparison lists share a reading hierarchy, not identical columns. */
+.public-shell {
+  --ranking-body: 0.8125rem;
+  --ranking-secondary: 0.6875rem;
+  --ranking-header: 0.6875rem;
+  --ranking-ink: #172b43;
+  --ranking-muted: #64748b;
+  --ranking-header-bg: #f6f7f9;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) {
+  font: inherit;
+  font-size: var(--ranking-body);
+  color: var(--ranking-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) :is(th, td) {
+  padding: 10px 12px;
+  vertical-align: middle;
+  line-height: 1.45;
+  text-align: left;
+  min-width: 0;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) thead th {
+  height: 44px;
+  padding-block: 8px;
+  background: var(--ranking-header-bg);
+  color: var(--ranking-muted);
+  font-size: var(--ranking-header);
+  font-weight: 700;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) tbody td {
+  height: 58px;
+  font-size: var(--ranking-body);
+}
+
+.public-shell :is(.table-sort-button, .anomaly-sort-button, .longterm-table-sort) {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) strong {
+  font-size: var(--ranking-body);
+  font-weight: 700;
+}
+
+.public-shell :is(.scanner-data-table td:nth-child(2) a, .rs-table-stock a, .anomaly-hub-stock-link strong, .industry-selection-name strong, .longterm-stock-meta strong, .mobile-result-title strong, .longterm-mobile-industry-name strong) {
+  color: var(--ranking-ink);
+  font-size: var(--ranking-body);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.public-shell :is(.scanner-data-table td:first-child a, .ranking-code, .ranking-code a, .rs-table-stock > span, .cell-subtle, .anomaly-hub-stock-link > span, .industry-selection-name small, .longterm-stock-meta small, .mobile-result-title a > span, .anomaly-metric-cell > span, .anomaly-raw-cell > span, .anomaly-score-cell > span) {
+  color: var(--ranking-muted);
+  font-size: var(--ranking-secondary);
+  font-weight: 400;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table) a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) :is(th, td).is-numeric,
+.public-shell .scanner-data-table :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8)),
+.public-shell .industry-selection-table td:is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(10), :nth-child(11)) {
+  text-align: right;
+}
+
+.public-shell .scanner-data-table th:is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8)) .table-sort-button {
+  text-align: right;
+}
+
+.public-shell .scanner-data-table td:is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8)) .cell-stack {
+  align-items: flex-end;
+}
+
+.public-shell .rs-table td:nth-child(3) {
+  color: var(--ranking-muted);
+  overflow-wrap: anywhere;
+}
+
+.public-shell .rs-table td:nth-child(4) a {
+  color: var(--ranking-ink);
+  font-weight: 700;
+}
+
+.public-shell .daily-lead-lag-table .rs-table {
+  min-width: 100%;
+}
+
+.public-shell .daily-lead-lag-table .rs-table :is(th, td):first-child {
+  min-width: 0;
+  width: var(--ranking-code-width);
+  left: 0;
+  background: #fff;
+  z-index: 3;
+}
+
+.public-shell .daily-lead-lag-table .rs-table :is(th, td):nth-child(2) {
+  position: sticky;
+  left: var(--ranking-code-width);
+  background: #fff;
+  z-index: 3;
+}
+
+.public-shell .daily-lead-lag-table .rs-table thead :is(th:first-child, th:nth-child(2), th:last-child),
+.public-shell .anomaly-hub-table thead :is(.is-sticky-rank, .is-sticky-stock, .is-sticky-score) {
+  z-index: 5;
+  background: var(--ranking-header-bg);
+}
+
+.public-shell .anomaly-hub-table .ranking-code {
+  text-align: left;
+}
+
+.public-shell .anomaly-hub-table th:nth-child(2) .resizable-table-header-content {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.public-shell .anomaly-hub-table th.is-numeric .resizable-table-header-content {
+  justify-content: flex-end;
+}
+
+.public-shell .anomaly-hub-stock-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.public-shell .anomaly-score-cell > strong,
+.public-shell .anomaly-metric-cell > strong,
+.public-shell .anomaly-raw-cell > strong {
+  color: var(--ranking-ink);
+}
+
+.public-shell .industry-selection-state {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ranking-ink);
+  font-size: var(--ranking-body);
+  font-weight: 400;
+}
+
+.public-shell .industry-selection-action,
+.public-shell .longterm-row-action {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.public-shell .longterm-ranking-head {
+  min-height: 44px;
+  background: var(--ranking-header-bg);
+  color: var(--ranking-muted);
+  font-size: var(--ranking-header);
+  font-weight: 700;
+}
+
+.public-shell .longterm-ranking-row {
+  color: var(--ranking-ink);
+  font-size: var(--ranking-body);
+  line-height: 1.45;
+}
+
+.public-shell .longterm-ranking-row :is(.longterm-evidence-cell small, .longterm-flow-caption) {
+  color: var(--ranking-muted);
+  font-size: var(--ranking-secondary);
+  font-weight: 400;
+}
+
+@media (max-width: 720px) {
+  .public-shell .mobile-result-rank { display: none; }
+
+  .public-shell .daily-lead-lag-mobile-row header {
+    align-items: start;
+  }
+
+  .public-shell .daily-lead-lag-mobile-row .daily-lead-lag-score {
+    align-content: start;
+    gap: 4px;
+    height: auto;
+  }
+
+  .public-shell .daily-lead-lag-mobile-row .daily-lead-lag-score > .public-info-hint {
+    display: grid;
+    align-content: start;
+    justify-items: end;
+    gap: 4px;
+  }
+
+  .public-shell .daily-lead-lag-mobile-grid dd a {
+    color: var(--ranking-ink);
+    font-size: var(--ranking-body);
+    font-weight: 700;
+  }
+
+  .public-shell :is(.mobile-result-decision-head, .anomaly-mobile-row-head) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .public-shell :is(.daily-lead-lag-mobile-row, .anomaly-mobile-row, .mobile-result-row, .longterm-mobile-candidate-row) {
+    font-size: var(--ranking-body);
+    line-height: 1.45;
+    padding-block: 12px;
+  }
+
+  .public-shell :is(.daily-lead-lag-mobile-score-label, .anomaly-mobile-score-label, .mobile-result-primary > span, .anomaly-mobile-score small, .longterm-mobile-candidate-row small) {
+    color: var(--ranking-muted);
+    font-size: var(--ranking-secondary);
+    font-weight: 400;
+  }
+
+  .public-shell :is(.daily-lead-lag-score strong, .anomaly-mobile-score strong, .mobile-result-primary strong) {
+    color: var(--ranking-ink);
+    font-size: var(--ranking-body);
+    font-weight: 700;
+  }
+}

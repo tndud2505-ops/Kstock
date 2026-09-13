@@ -5,6 +5,7 @@ param(
     [string]$Route = "/anomaly",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [string]$DeployedBundleBase = "https://www.kstockclock.com",
+    [switch]$PublishCompletedUi,
     [switch]$RefreshStaticSnapshots,
     [switch]$SkipDeployedBundleSync,
     [ValidateSet("ui-fast", "full", "none")]
@@ -68,6 +69,14 @@ if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
 
 if ($RefreshStaticSnapshots.IsPresent -and $BrowserProfile -eq "ui-fast") {
     $BrowserProfile = "full"
+}
+if ($PublishCompletedUi.IsPresent) {
+    if ($UseSealedDist.IsPresent -or $RefreshStaticSnapshots.IsPresent) {
+        throw "Completed UI publication cannot refresh data or reuse an unverified prior build."
+    }
+    & $pythonPath (Join-Path $ProjectRoot "scripts\run_public_ui_release.py") --project-root $ProjectRoot
+    if ($LASTEXITCODE -ne 0) { throw "Completed UI publication failed. exit_code=$LASTEXITCODE" }
+    return
 }
 if ($UseSealedDist.IsPresent -and $RefreshStaticSnapshots.IsPresent) {
     throw "UseSealedDist cannot refresh snapshots or rebuild the release."

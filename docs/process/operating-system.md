@@ -88,6 +88,45 @@ low-value if nobody should start there anymore.
 
 ## First Reading Path
 
+### Completed UI Publication
+
+The user's September 13 standing instruction is to publish completed public UI
+edits without asking for a second deployment message. The agent still owns the
+review and stages only its reviewed files; neither Git hooks nor a background
+file watcher publishes unfinished saves. Preview-only requests and read-only
+reviews remain unpublished.
+
+After the reviewed commit is on remote main, run:
+
+```powershell
+python scripts/run_public_ui_release.py --project-root .
+# Equivalent site-harness entrypoint:
+powershell -NoProfile -File scripts/run_kstock_site_harness.ps1 -PublishCompletedUi
+```
+
+The wrapper reuses the existing build, seal, browser smoke and Pages deployer.
+It admits only public presentation/documentation paths, preserves the current
+production data by SHA-256, restores the checkout's source data even if the build
+fails, and verifies www/apex release identities. A verified local data copy may
+be passed with `--data-cache`; otherwise it downloads the current public bundle.
+`--check-only` performs admission without a build or upload. Concurrent local
+worktrees share one process-owned publication lock. An already deployed commit
+is a no-op after checking both production aliases. A changed production marker
+before upload aborts rather than publishing over a newer generation.
+
+This does not change engine weights, broker permissions, AWS sources or scheduled
+data publishers. Cross-host publications are not protected by the local lock;
+the pre-upload marker check and post-upload alias checks detect conflicts, but
+are not a distributed atomic lock. A failed upload or alias verification is not
+success. Keep the prior Pages deployment and the run's `previous-production.json`
+under `tmp/ui-release-*` for recovery; inspect the live marker before retrying or
+rolling back to that exact prior deployment. An interrupted source-data swap
+leaves `source-data` in that run directory for recovery; do not delete it.
+
+Source data timestamps remain unchanged; allowing the same existing public data
+through this UI-only lane does not make it fresh or authorize trading. Public
+data/formula changes and private execution releases use their owning workflows.
+
 For almost every KIWOM task, read in this order:
 
 1. `AGENTS.md`

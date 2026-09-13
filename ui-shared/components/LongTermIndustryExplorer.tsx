@@ -14,18 +14,18 @@ import { Panel } from "./Panel";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
-  { key: "industry", initialWidth: 210, minWidth: 150, maxWidth: 400 },
+  { key: "industry", initialWidth: 160, minWidth: 140, maxWidth: 400 },
   { key: "state", initialWidth: 118, minWidth: 92, maxWidth: 220 },
-  { key: "turnaround", initialWidth: 128, minWidth: 104, maxWidth: 240 },
+  { key: "turnaround", initialWidth: 108, minWidth: 100, maxWidth: 240 },
   { key: "return12m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
   { key: "return6m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
   { key: "return3m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
   { key: "return1m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
   { key: "return5d", initialWidth: 92, minWidth: 76, maxWidth: 170 },
-  { key: "persistence", initialWidth: 130, minWidth: 104, maxWidth: 240 },
+  { key: "persistence", initialWidth: 112, minWidth: 100, maxWidth: 240 },
   { key: "leaderRatio", initialWidth: 112, minWidth: 92, maxWidth: 210 },
   { key: "leaderCount", initialWidth: 120, minWidth: 96, maxWidth: 220 },
-  { key: "action", initialWidth: 126, minWidth: 104, maxWidth: 220 },
+  { key: "action", initialWidth: 104, minWidth: 96, maxWidth: 220 },
 ];
 
 const INDUSTRY_TABLE_HELP: Record<string, string> = {
@@ -826,6 +826,7 @@ export function LongTermIndustryExplorer({
         columnKey={key}
         label={label}
         help={INDUSTRY_TABLE_HELP[key]}
+        className={key === "turnaround" || key.startsWith("return") || key === "leaderRatio" || key === "leaderCount" ? "is-numeric" : undefined}
         width={resizable.widthFor(key)}
         minWidth={spec?.minWidth}
         maxWidth={spec?.maxWidth}

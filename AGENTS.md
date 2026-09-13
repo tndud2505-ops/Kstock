@@ -195,6 +195,15 @@ report_format:
 
 ## Completion Rule
 
+For completed public UI-only edits, the user has authorized automatic publication
+without another deployment prompt. Commit only the owned/reviewed files, merge or
+fast-forward them to remote main without force, then run
+`scripts/run_kstock_site_harness.ps1 -PublishCompletedUi` (or its
+`scripts/run_public_ui_release.py` entrypoint). This is a task-completion step,
+not a file-save watcher. Respect explicit preview-only requests. Read-only review
+does not trigger publication. Do not use this lane for scoring/data/backend/AWS
+or trading changes. See `docs/process/operating-system.md#completed-ui-publication`.
+
 Before saying work is complete, verify:
 
 - changed files are real and in the intended locations

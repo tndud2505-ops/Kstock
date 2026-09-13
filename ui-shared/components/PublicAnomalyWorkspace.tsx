@@ -347,10 +347,12 @@ function StockIdentity({
   code,
   name,
   renderLink,
+  showCode = true,
 }: {
   code: string;
   name: string;
   renderLink: (props: { to: string; className: string; children: ReactNode }) => ReactNode;
+  showCode?: boolean;
 }) {
   return (
     <>
@@ -360,7 +362,7 @@ function StockIdentity({
         children: (
           <>
             <strong>{name}</strong>
-            <span>{code}</span>
+            {showCode ? <span>{code}</span> : null}
           </>
         ),
       })}
@@ -644,16 +646,16 @@ export function PublicAnomalyWorkspace({
     trade_value_ratio?: number;
   };
   const anomalyColumns: ResizableColumnSpec[] = [
-    { key: "rank", initialWidth: 72, minWidth: 62, maxWidth: 120 },
-    { key: "stock", initialWidth: 188, minWidth: 138, maxWidth: 360 },
-    { key: "risk", initialWidth: 184, minWidth: 148, maxWidth: 340 },
-    { key: "shortRatio", initialWidth: 154, minWidth: 126, maxWidth: 280 },
-    { key: "shortRatio5d", initialWidth: 154, minWidth: 126, maxWidth: 280 },
-    { key: "shortRatio20d", initialWidth: 154, minWidth: 126, maxWidth: 280 },
-    { key: "shortValue", initialWidth: 184, minWidth: 148, maxWidth: 340 },
-    { key: "shortValueRatio", initialWidth: 164, minWidth: 132, maxWidth: 300 },
-    { key: "shortValueMultiple", initialWidth: 176, minWidth: 142, maxWidth: 320 },
-    { key: "loan", initialWidth: 190, minWidth: 150, maxWidth: 340 },
+    { key: "rank", initialWidth: 80, minWidth: 68, maxWidth: 180 },
+    { key: "stock", initialWidth: 144, minWidth: 128, maxWidth: 360 },
+    { key: "risk", initialWidth: 132, minWidth: 120, maxWidth: 340 },
+    { key: "shortRatio", initialWidth: 140, minWidth: 126, maxWidth: 280 },
+    { key: "shortRatio5d", initialWidth: 120, minWidth: 112, maxWidth: 280 },
+    { key: "shortRatio20d", initialWidth: 120, minWidth: 112, maxWidth: 280 },
+    { key: "shortValue", initialWidth: 140, minWidth: 126, maxWidth: 340 },
+    { key: "shortValueRatio", initialWidth: 132, minWidth: 120, maxWidth: 300 },
+    { key: "shortValueMultiple", initialWidth: 140, minWidth: 126, maxWidth: 320 },
+    { key: "loan", initialWidth: 152, minWidth: 140, maxWidth: 340 },
   ];
   const resizable = useResizableTableColumns(anomalyColumns);
   const riskScoreHelp = (
@@ -864,7 +866,7 @@ export function PublicAnomalyWorkspace({
               </colgroup>
               <thead>
                 <tr className="anomaly-table-head">
-                  {renderHeader("rank", "순위", rankHelp, "순위", "is-rank is-sticky-rank")}
+                  {renderHeader("rank", publicControls ? "코드" : "순위", publicControls ? "거래소 종목코드입니다." : rankHelp, publicControls ? "코드" : "순위", `${publicControls ? "ranking-code" : "is-rank"} is-sticky-rank`)}
                   {renderHeader("stock", "종목", stockHelp, <SortButton sortKey="name" activeKey={sortKey} direction={sortDirection} label="종목" onSort={handleSort} />, "is-sticky-stock")}
                   {renderHeader("risk", "위험점수 / 추천 감점", riskScoreHelp, <SortButton sortKey="riskScore" activeKey={sortKey} direction={sortDirection} label="위험점수·감점" onSort={handleSort} />, "is-numeric is-sticky-score")}
                   {renderHeader("shortRatio", "당일 거래량 비중", shortRatioHelp, <SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 거래량 비중" onSort={handleSort} />, "is-numeric")}
@@ -879,8 +881,8 @@ export function PublicAnomalyWorkspace({
               <tbody>
                 {visibleRows.map(({ row, riskScore, penalty }, index) => (
                   <tr key={row.code}>
-                    <td className="is-rank is-sticky-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</td>
-                    <td className="is-sticky-stock"><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} /></td>
+                    <td className={`${publicControls ? "ranking-code" : "is-rank"} is-sticky-rank`}>{publicControls ? renderStockLink({ to: `/stocks/${row.code}`, className: "ranking-code-link", children: row.code }) : pageIndex * ANOMALY_PAGE_SIZE + index + 1}</td>
+                    <td className="is-sticky-stock"><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} showCode={!publicControls} /></td>
                     <td className={`is-numeric is-emphasis is-sticky-score anomaly-score-cell${riskScore === null ? " is-unavailable" : ""}`}>
                       <strong>{riskScoreLabel(riskScore)}</strong>
                       <span>{penaltyLabel(penalty, normalizedMaxPenalty)}</span>
@@ -905,7 +907,6 @@ export function PublicAnomalyWorkspace({
               publicControls ? (
                 <article className="anomaly-mobile-row" role="listitem" key={row.code}>
                   <header className="anomaly-mobile-row-head">
-                    <span className="anomaly-mobile-rank">{pageIndex * ANOMALY_PAGE_SIZE + index + 1}</span>
                     <span className="anomaly-mobile-stock-identity">
                       <StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} />
                     </span>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
 import { PublicInfoHint } from "./PublicInfoHint";
@@ -28,12 +28,13 @@ const mobileSortLabels: Record<SortKey, string> = {
 };
 
 const DAILY_LEAD_LAG_COLUMNS: ResizableColumnSpec[] = [
-  { key: "stock", initialWidth: 160, minWidth: 120, maxWidth: 320 },
-  { key: "industry", initialWidth: 220, minWidth: 150, maxWidth: 420 },
-  { key: "leader", initialWidth: 170, minWidth: 126, maxWidth: 320 },
-  { key: "lag", initialWidth: 132, minWidth: 108, maxWidth: 240 },
-  { key: "status", initialWidth: 150, minWidth: 112, maxWidth: 280 },
-  { key: "score", initialWidth: 156, minWidth: 122, maxWidth: 280 },
+  { key: "code", initialWidth: 80, minWidth: 68, maxWidth: 180 },
+  { key: "stock", initialWidth: 144, minWidth: 128, maxWidth: 320 },
+  { key: "industry", initialWidth: 204, minWidth: 150, maxWidth: 420 },
+  { key: "leader", initialWidth: 144, minWidth: 126, maxWidth: 320 },
+  { key: "lag", initialWidth: 96, minWidth: 88, maxWidth: 240 },
+  { key: "status", initialWidth: 144, minWidth: 112, maxWidth: 280 },
+  { key: "score", initialWidth: 112, minWidth: 100, maxWidth: 280 },
 ];
 
 function metricHelp(meaning: string, formula: ReactNode, example: string, limit: string) {
@@ -233,9 +234,10 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     />
     {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error || !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
       <div className="daily-lead-lag-table daily-lead-lag-desktop" data-screen="lead-lag-desktop">
-        <table className="rs-table is-resizable-data-table" style={resizable.tableStyle}>
+        <table className="rs-table is-resizable-data-table" style={{ ...resizable.tableStyle, "--ranking-code-width": `${resizable.widthFor("code")}px` } as CSSProperties}>
           <colgroup>{DAILY_LEAD_LAG_COLUMNS.map((column) => <col key={column.key} style={{ width: resizable.widthFor(column.key) }} />)}</colgroup>
           <thead><tr>
+            <ResizableTableHeader columnKey="code" label="코드" help="거래소 종목코드입니다." width={resizable.widthFor("code")} onResizeStart={(event) => resizable.startResize("code", event)} onResizeKeyDown={(event) => resizable.handleResizeKeyDown("code", event)} onResetWidth={() => resizable.resetWidth("code")} />
             {renderHeader("stock", "name", "종목")}
             {renderHeader("industry", "industry", "업종")}
             {renderHeader("leader", "leader", "선행주")}
@@ -243,7 +245,8 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             {renderHeader("status", "status", "현재 단계")}
             {renderHeader("score", "score", "관계점수")}
           </tr></thead><tbody>{selected.map((row) => <tr key={row.code}>
-            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code}</span></div></td>
+            <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
+            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div></td>
             <td>{industryLabel(row)}</td>
             <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
             <td className="is-numeric">{lagLabel(row)}</td>
@@ -254,7 +257,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
         {selected.map((row) => <article key={row.code} className="daily-lead-lag-mobile-row">
-          <header><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code} · {industryLabel(row)}</span></div><div className="daily-lead-lag-score"><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}><span className="daily-lead-lag-mobile-score-label">관계점수</span></PublicInfoHint><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></div></header>
+          <header><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code} · {industryLabel(row)}</span></div><div className="daily-lead-lag-score"><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}><span className="daily-lead-lag-mobile-score-label">관계점수</span><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></PublicInfoHint></div></header>
           <dl className="daily-lead-lag-mobile-grid">
             <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
             <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
