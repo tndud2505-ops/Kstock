@@ -12,7 +12,10 @@ class PublicUiReleaseTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 assert_ui_paths([path])
         assert_ui_paths(["public-web/src/styles/rankingTables.css",
-                         "ui-shared/components/DailyLeadLagWorkspace.tsx"])
+                         "ui-shared/components/DailyLeadLagWorkspace.tsx",
+                         "tests/test_public_adfit_score_cleanup_contract.py",
+                         "tests/test_public_web_scaffold_contract.py",
+                         "tests/test_shared_public_ui_contract.py"])
 
     def test_publication_identity_includes_source_data_and_assets(self):
         base = dict(git_commit="source", data_sha256="data", asset_sha256="assets")
