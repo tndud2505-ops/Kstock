@@ -50,12 +50,15 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertIn(".public-chart-ad-container.is-empty", stylesheet)
         self.assertIn(".stock-full-chart-rail > .stock-full-chart-rail-ad", stylesheet)
 
-    def test_scanner_keeps_filters_without_the_redundant_score_tab(self) -> None:
+    def test_scanner_groups_filters_and_integrates_the_score_tab(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            '<summary>차트 필터</summary>',
+            'className="scanner-advanced-panel scanner-chart-filter-panel"',
+            'className="scanner-advanced-panel scanner-condition-filter-panel"',
+            '<span>차트 필터</span>',
+            '<span>조건 필터</span>',
             'className="scanner-workbench-panel"',
             'aria-label="차트 유형"',
             'aria-label="조건 선택"',
@@ -63,13 +66,16 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
             'aria-controls="scanner-quick-conditions"',
             'aria-controls="scanner-metric-builder"',
             'aria-controls="scanner-comparison-builder"',
+            'aria-controls="scanner-score-builder"',
             '빠른 선택',
             '수치·위치',
             '선 관계·교차',
+            '점수',
             'scanner-quick-condition-panel',
-            'className="scanner-condition-subtitle">차트 조합</span>',
+            'className="scanner-condition-subtitle">조건 조합</span>',
             'className="scanner-condition-subtitle">거래 특성</span>',
-            'aria-label="고급 점수 조건"',
+            'origin: "score"',
+            'origin: "quick"',
         ):
             self.assertIn(token, scanner)
         for removed_token in (
@@ -93,8 +99,14 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertIn('patternName: ""', trend_pullback)
         self.assertIn('{ field: "slope20", operator: ">", value: 0 }', trend_pullback)
         self.assertIn('{ field: "slope60", operator: ">=", value: 0 }', trend_pullback)
-        self.assertIn("detail={preset.detail}", scanner)
-        self.assertIn('aria-label={`${preset.label}. ${preset.detail}`}', scanner)
+        self.assertIn('detail={`${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`}', scanner)
+        self.assertIn('aria-label={`${preset.label}. ${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`}', scanner)
+        self.assertIn('setMetricRules((prev) => [', scanner)
+        self.assertIn('setComparisonRules((prev) => [', scanner)
+        self.assertIn('setSelectedChartConditions((prev) => uniqueValues([...prev, ...(preset.chartConditions ?? [])]))', scanner)
+        self.assertNotIn('setMetricRules(preset.metricRules)', scanner)
+        self.assertNotIn('setComparisonRules(preset.comparisonRules)', scanner)
+        self.assertNotIn('setSelectedChartConditions(preset.chartConditions ?? [])', scanner)
         self.assertIn('comparisonDraft.operator.startsWith("cross_") ? (', scanner)
         self.assertIn('const COMPARISON_OPERATOR_HELP', scanner)
         self.assertIn('aria-label={`교차 발생 시점.', scanner)

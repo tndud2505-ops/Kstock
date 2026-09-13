@@ -421,21 +421,22 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "변압기",
             "금융",
             "헬스케어",
-            "빠른 탐색",
+            "종목 선택",
             "PUBLIC_INDUSTRY_OVERRIDES_BY_CODE",
             "formatRowCategoryLabel",
             "INDUSTRY_COLLAPSED_LIMIT",
             "전체 ${formatInteger(groupCounts.length)}개 보기",
             'setQuery("");',
-            "setGroupKey(industry);",
+            'setGroupKey((current) => current === industry ? "" : industry)',
             "matchedIndustryLabel",
             "${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다",
             "formatCategoryLabel(row.group_key)",
         ):
             self.assertIn(token, scanner_page)
         self.assertNotIn("setQuery(industry);", scanner_page)
-        self.assertIn('isQuickExploreOpen ? "-" : "+"', scanner_page)
-        self.assertIn('aria-label={`빠른 탐색 ${isQuickExploreOpen ? "접기" : "펼치기"}`}', scanner_page)
+        self.assertIn('headerLabel="종목 선택"', scanner_page)
+        self.assertIn("headerOpen={isStockSelectionOpen}", scanner_page)
+        self.assertIn("onHeaderToggle={setIsStockSelectionOpen}", scanner_page)
         self.assertNotIn("scan-route-shortcuts", scanner_page)
         self.assertNotIn("시뮬레이션", scanner_page)
 

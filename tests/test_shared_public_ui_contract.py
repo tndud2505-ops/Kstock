@@ -866,10 +866,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('const stockFullChartPath = (code: string) => `/stocks/${code}`;', scanner_page)
         self.assertIn('renderMobileDetailHref={(row) => stockFullChartPath(row.code)}', scanner_page)
         self.assertIn('to={stockFullChartPath(row.code)}', scanner_page)
-        self.assertIn('const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));', scanner_page)
-        self.assertIn('open={isQuickExploreOpen}', scanner_page)
-        self.assertIn('onToggle={(event) => setIsQuickExploreOpen(event.currentTarget.open)}', scanner_page)
-        self.assertIn('{isQuickExploreOpen ? "접기" : "펼치기"}', scanner_page)
+        self.assertIn('const [isStockSelectionOpen, setIsStockSelectionOpen] = useState(true);', scanner_page)
+        self.assertIn('headerOpen={isStockSelectionOpen}', scanner_page)
+        self.assertIn('onHeaderToggle={setIsStockSelectionOpen}', scanner_page)
+        self.assertIn('aria-label={`조건 필터 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
 
     def test_public_scanner_merges_quality_and_volatility_into_stability_column(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

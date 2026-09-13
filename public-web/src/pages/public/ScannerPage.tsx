@@ -79,11 +79,14 @@ type NumericField =
   | "breakdown_score";
 
 type RuleOperator = ">=" | ">" | "<=" | "<";
+type ConditionOrigin = "quick" | "metric" | "comparison" | "score";
 
 type NumericRule = {
   field: NumericField;
   operator: RuleOperator;
   value: number;
+  origin?: ConditionOrigin;
+  sourceKey?: string;
 };
 
 type NumericFieldOption = {
@@ -104,6 +107,13 @@ type ComparisonRule = {
   operator: ComparisonOperator;
   right: Exclude<ComparisonField, "current_price">;
   withinDays: 3 | 5 | 10 | 20 | null;
+  origin?: ConditionOrigin;
+  sourceKey?: string;
+};
+
+type QuickPatternRule = {
+  patternName: string;
+  sourceKey: string;
 };
 
 type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
@@ -112,12 +122,22 @@ type ScannerRouteState = {
   query: string;
   groupKey: string;
   patternName: string;
+  quickPatternRules: QuickPatternRule[];
   selectedChartConditions: string[];
   metricRules: NumericRule[];
   comparisonRules: ComparisonRule[];
   sortBy: SortKey;
   sortDirection: SortDirection;
   currentPage: number;
+};
+
+type ConditionTone = "stock" | "chart" | "quick" | "metric" | "comparison" | "score";
+type ActiveFilterChip = {
+  key: string;
+  label: string;
+  sourceLabel: string;
+  tone: ConditionTone;
+  clear: () => void;
 };
 
 const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
@@ -666,6 +686,7 @@ const OPERATOR_LABELS: Record<RuleOperator, string> = {
 };
 
 const RULE_OPERATORS = new Set<RuleOperator>([">=", ">", "<=", "<"]);
+const CONDITION_ORIGINS = new Set<ConditionOrigin>(["quick", "metric", "comparison", "score"]);
 const ROUTE_SORT_KEYS = new Set<SortKey>([
   "chart_type_score",
   "trend_structure_score",
@@ -689,17 +710,19 @@ const ROUTE_SORT_KEYS = new Set<SortKey>([
 ]);
 
 function parseRouteRule(value: string): NumericRule | null {
-  const [fieldValue, operatorValue, numericValue] = value.split(":");
+  const [fieldValue, operatorValue, numericValue, originValue, sourceKeyValue] = value.split(":");
   const field = fieldValue as NumericField;
   const operator = operatorValue as RuleOperator;
   const numeric = Number(numericValue);
   if (!NUMERIC_FIELD_OPTIONS.some((option) => option.value === field)) return null;
   if (!RULE_OPERATORS.has(operator) || !Number.isFinite(numeric)) return null;
-  return { field, operator, value: numeric };
+  const fallbackOrigin: ConditionOrigin = SCORE_FIELD_OPTIONS.some((option) => option.value === field) ? "score" : "metric";
+  const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : fallbackOrigin;
+  return { field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
 }
 
 function parseComparisonRule(value: string): ComparisonRule | null {
-  const [leftValue, operatorValue, rightValue, withinDaysValue] = value.split(":");
+  const [leftValue, operatorValue, rightValue, withinDaysValue, originValue, sourceKeyValue] = value.split(":");
   const left = leftValue as ComparisonField;
   const operator = operatorValue as ComparisonOperator;
   const right = rightValue as Exclude<ComparisonField, "current_price">;
@@ -710,7 +733,22 @@ function parseComparisonRule(value: string): ComparisonRule | null {
   if (!COMPARISON_FIELDS.includes(left)) return null;
   if (!Object.prototype.hasOwnProperty.call(COMPARISON_OPERATOR_LABELS, operator)) return null;
   if (!COMPARISON_RIGHT_FIELDS.includes(right) || left === right) return null;
-  return { left, operator, right, withinDays: operator.startsWith("cross_") ? withinDays : null };
+  const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : "comparison";
+  return {
+    left,
+    operator,
+    right,
+    withinDays: operator.startsWith("cross_") ? withinDays : null,
+    origin,
+    sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined,
+  };
+}
+
+function parseQuickPatternRule(value: string): QuickPatternRule | null {
+  const [sourceKey, patternName] = value.split(":");
+  if (!sourceKey || !CHART_FILTER_PRESETS.some((preset) => preset.key === sourceKey)) return null;
+  if (!CHART_TYPE_VALUES.includes(patternName)) return null;
+  return { sourceKey, patternName };
 }
 
 function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState {
@@ -721,6 +759,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
     query: searchParams.get("q") || "",
     groupKey: searchParams.get("industry") || "",
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
+    quickPatternRules: searchParams.getAll("quick_pattern").map(parseQuickPatternRule).filter((rule): rule is QuickPatternRule => Boolean(rule)),
     selectedChartConditions: uniqueValues(searchParams.getAll("condition")),
     metricRules: searchParams.getAll("rule").map(parseRouteRule).filter((rule): rule is NumericRule => Boolean(rule)),
     comparisonRules: searchParams.getAll("compare").map(parseComparisonRule).filter((rule): rule is ComparisonRule => Boolean(rule)),
@@ -736,9 +775,10 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (query) nextParams.set("q", query);
   if (state.groupKey) nextParams.set("industry", state.groupKey);
   if (state.patternName) nextParams.set("pattern", state.patternName);
+  state.quickPatternRules.forEach((rule) => nextParams.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
   state.selectedChartConditions.forEach((condition) => nextParams.append("condition", condition));
-  state.metricRules.forEach((rule) => nextParams.append("rule", `${rule.field}:${rule.operator}:${rule.value}`));
-  state.comparisonRules.forEach((rule) => nextParams.append("compare", `${rule.left}:${rule.operator}:${rule.right}:${rule.withinDays ?? ""}`));
+  state.metricRules.forEach((rule) => nextParams.append("rule", `${rule.field}:${rule.operator}:${rule.value}:${rule.origin ?? "metric"}:${rule.sourceKey ?? ""}`));
+  state.comparisonRules.forEach((rule) => nextParams.append("compare", `${rule.left}:${rule.operator}:${rule.right}:${rule.withinDays ?? ""}:${rule.origin ?? "comparison"}:${rule.sourceKey ?? ""}`));
   if (state.sortBy !== "total_score") nextParams.set("sort", state.sortBy);
   if (state.sortDirection === "asc") nextParams.set("order", "asc");
   if (state.currentPage > 1) nextParams.set("page", String(state.currentPage));
@@ -1069,14 +1109,21 @@ export function ScannerPage() {
   const [query, setQuery] = useState(initialRouteState.query);
   const [groupKey, setGroupKey] = useState(initialRouteState.groupKey);
   const [patternName, setPatternName] = useState(initialRouteState.patternName);
+  const [quickPatternRules, setQuickPatternRules] = useState<QuickPatternRule[]>(initialRouteState.quickPatternRules);
   const [selectedChartConditions, setSelectedChartConditions] = useState<string[]>(initialRouteState.selectedChartConditions);
   const [sortBy, setSortBy] = useState<SortKey>(initialRouteState.sortBy);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
-  const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));
-  const [isFilterOpen, setIsFilterOpen] = useState(true);
+  const [isStockSelectionOpen, setIsStockSelectionOpen] = useState(true);
+  const [isChartFilterOpen, setIsChartFilterOpen] = useState(Boolean(initialRouteState.patternName));
+  const [isConditionFilterOpen, setIsConditionFilterOpen] = useState(Boolean(
+    initialRouteState.quickPatternRules.length
+      || initialRouteState.selectedChartConditions.length
+      || initialRouteState.metricRules.length
+      || initialRouteState.comparisonRules.length,
+  ));
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [conditionBuilderTab, setConditionBuilderTab] = useState<"quick" | "metric" | "comparison">("quick");
+  const [conditionBuilderTab, setConditionBuilderTab] = useState<"quick" | "metric" | "comparison" | "score">("quick");
   const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
@@ -1231,6 +1278,7 @@ export function ScannerPage() {
     setQuery(routeState.query);
     setGroupKey(routeState.groupKey);
     setPatternName(routeState.patternName);
+    setQuickPatternRules(routeState.quickPatternRules);
     setSelectedChartConditions(routeState.selectedChartConditions);
     setMetricRules(routeState.metricRules);
     setComparisonRules(routeState.comparisonRules);
@@ -1238,7 +1286,7 @@ export function ScannerPage() {
     setSortDirection(routeState.sortDirection);
     setCurrentPage(routeState.currentPage);
     if (routeState.groupKey) {
-      setIsQuickExploreOpen(true);
+      setIsStockSelectionOpen(true);
       setShowAllIndustries(true);
     }
   }, [searchParams]);
@@ -1253,6 +1301,7 @@ export function ScannerPage() {
       query,
       groupKey,
       patternName,
+      quickPatternRules,
       selectedChartConditions,
       metricRules,
       comparisonRules,
@@ -1274,6 +1323,7 @@ export function ScannerPage() {
     metricRules,
     patternName,
     query,
+    quickPatternRules,
     searchParams,
     selectedChartConditions,
     setSearchParams,
@@ -1299,6 +1349,7 @@ export function ScannerPage() {
       .filter((row) => {
         if (groupKey && (row.group_key || "") !== groupKey) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
+        if (!quickPatternRules.every((rule) => primaryChartState(row) === rule.patternName)) return false;
         if (selectedChartConditions.length) {
           const rowConditions = chartConditionsForRow(row);
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
@@ -1348,7 +1399,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyPenaltyByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [anomalyPenaltyByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1356,6 +1407,7 @@ export function ScannerPage() {
         deferredQuery,
         groupKey,
         patternName,
+        quickPatternRules,
         selectedChartConditions,
         metricRules,
         comparisonRules,
@@ -1369,7 +1421,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [comparisonRules, deferredQuery, groupKey, metricRules, patternName, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [comparisonRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1420,35 +1472,91 @@ export function ScannerPage() {
   const chartConditionOptions = uniqueValues([...(filters?.chart_condition_options ?? []), ...DEFAULT_CHART_CONDITIONS]).filter(
     (value) => DEFAULT_CHART_CONDITIONS.includes(value),
   );
+  const appliedPresetKeys = new Set(CHART_FILTER_PRESETS.filter((preset) => {
+    const hasPattern = !preset.patternName || quickPatternRules.some((rule) => rule.sourceKey === preset.key && rule.patternName === preset.patternName);
+    const hasChartConditions = (preset.chartConditions ?? []).every((condition) => selectedChartConditions.includes(condition));
+    const hasMetricRules = preset.metricRules.every((rule) => metricRules.some((candidate) => (
+      candidate.origin === "quick"
+      && candidate.sourceKey === preset.key
+      && candidate.field === rule.field
+      && candidate.operator === rule.operator
+      && candidate.value === rule.value
+    )));
+    const hasComparisonRules = preset.comparisonRules.every((rule) => comparisonRules.some((candidate) => (
+      candidate.origin === "quick"
+      && candidate.sourceKey === preset.key
+      && candidate.left === rule.left
+      && candidate.operator === rule.operator
+      && candidate.right === rule.right
+      && candidate.withinDays === rule.withinDays
+    )));
+    return hasPattern && hasChartConditions && hasMetricRules && hasComparisonRules;
+  }).map((preset) => preset.key));
+  const quickMetricConditionCount = metricRules.filter((rule) => rule.origin === "quick").length;
+  const quickComparisonConditionCount = comparisonRules.filter((rule) => rule.origin === "quick").length;
+  const quickConditionCount = quickPatternRules.length
+    + selectedChartConditions.length
+    + quickMetricConditionCount
+    + quickComparisonConditionCount;
+  const scoreConditionCount = metricRules.filter((rule) => rule.origin === "score").length;
+  const metricConditionCount = metricRules.filter((rule) => rule.origin !== "quick" && rule.origin !== "score").length;
+  const comparisonConditionCount = comparisonRules.filter((rule) => rule.origin !== "quick").length;
+  const conditionFilterCount = quickPatternRules.length + selectedChartConditions.length + metricRules.length + comparisonRules.length;
   const activeChips = [
-    groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, clear: () => setGroupKey("") } : null,
-    patternName ? { key: "pattern", label: `차트 유형: ${formatPatternLabel(patternName)}`, clear: () => setPatternName("") } : null,
-    ...selectedChartConditions.map((condition) => ({ key: `condition-${condition}`, label: `보조 조건: ${formatPublicChartCondition(condition)}`, clear: () => setSelectedChartConditions((prev) => prev.filter((item) => item !== condition)) })),
-    deferredQuery ? { key: "query", label: `검색: ${query}`, clear: () => setQuery("") } : null,
-    ...metricRules.map((rule, index) => ({ key: `metric-${index}`, label: metricChipLabel(rule), clear: () => setMetricRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)) })),
-    ...comparisonRules.map((rule, index) => ({ key: `compare-${index}`, label: comparisonChipLabel(rule), clear: () => setComparisonRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)) })),
+    groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
+    deferredQuery ? { key: "query", label: `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
+    patternName ? { key: "pattern", label: `차트 유형: ${formatPatternLabel(patternName)}`, sourceLabel: "차트", tone: "chart" as const, clear: () => setPatternName("") } : null,
+    ...quickPatternRules.map((rule, index) => ({
+      key: `quick-pattern-${index}`,
+      label: `차트 유형: ${formatPatternLabel(rule.patternName)}`,
+      sourceLabel: "빠른",
+      tone: "quick" as const,
+      clear: () => setQuickPatternRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)),
+    })),
+    ...selectedChartConditions.map((condition) => ({
+      key: `condition-${condition}`,
+      label: formatPublicChartCondition(condition),
+      sourceLabel: "빠른",
+      tone: "quick" as const,
+      clear: () => setSelectedChartConditions((prev) => prev.filter((item) => item !== condition)),
+    })),
+    ...metricRules.map((rule, index) => {
+      const tone: ConditionTone = rule.origin === "quick" ? "quick" : rule.origin === "score" ? "score" : "metric";
+      const sourceLabel = tone === "quick" ? "빠른" : tone === "score" ? "점수" : "수치";
+      return { key: `metric-${index}`, label: metricChipLabel(rule), sourceLabel, tone, clear: () => setMetricRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)) };
+    }),
+    ...comparisonRules.map((rule, index) => ({
+      key: `compare-${index}`,
+      label: comparisonChipLabel(rule),
+      sourceLabel: rule.origin === "quick" ? "빠른" : "선 관계",
+      tone: (rule.origin === "quick" ? "quick" : "comparison") as ConditionTone,
+      clear: () => setComparisonRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)),
+    })),
     userScore.customActive
       ? {
           key: "user-score",
           label: `사용자 기준 점수: ${USER_SCORE_PRESETS.find((item) => item.value === userScore.preset)?.label || "직접 조정"}`,
-           clear: () => {
-             setUserScore((prev) => ({ ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights), panelOpen: prev.panelOpen }));
-             setSortBy("total_score");
-             setSortDirection("desc");
-           },
+          sourceLabel: "점수 설정",
+          tone: "score" as const,
+          clear: () => {
+            setUserScore((prev) => ({ ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights), panelOpen: prev.panelOpen }));
+            setSortBy("total_score");
+            setSortDirection("desc");
+          },
         }
       : null,
-  ].filter((chip): chip is { key: string; label: string; clear: () => void } => Boolean(chip));
+  ].filter((chip): chip is ActiveFilterChip => Boolean(chip));
   const hasResettableState = Boolean(
     query.trim() ||
       groupKey ||
       patternName ||
+      quickPatternRules.length ||
       selectedChartConditions.length ||
-       metricRules.length ||
-       comparisonRules.length ||
-       sortBy !== "total_score" ||
-       sortDirection !== "desc" ||
-       userScore.customActive,
+      metricRules.length ||
+      comparisonRules.length ||
+      sortBy !== "total_score" ||
+      sortDirection !== "desc" ||
+      userScore.customActive,
   );
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
@@ -1465,24 +1573,46 @@ export function ScannerPage() {
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
   const stockFullChartPath = (code: string) => `/stocks/${code}`;
-  const activeChartPresetKey = CHART_FILTER_PRESETS.find((preset) => (
-    patternName === preset.patternName
-    && JSON.stringify(selectedChartConditions) === JSON.stringify(preset.chartConditions ?? [])
-    && JSON.stringify(metricRules) === JSON.stringify(preset.metricRules)
-    && JSON.stringify(comparisonRules) === JSON.stringify(preset.comparisonRules)
-  ))?.key;
-
   const applyChartPreset = (preset: ChartFilterPreset) => {
-    setPatternName(preset.patternName);
-    setSelectedChartConditions(preset.chartConditions ?? []);
-    setMetricRules(preset.metricRules);
-    setComparisonRules(preset.comparisonRules);
+    if (appliedPresetKeys.has(preset.key)) return;
+    if (preset.patternName) {
+      setQuickPatternRules((prev) => prev.some((rule) => rule.sourceKey === preset.key && rule.patternName === preset.patternName)
+        ? prev
+        : [...prev, { sourceKey: preset.key, patternName: preset.patternName }]);
+    }
+    setSelectedChartConditions((prev) => uniqueValues([...prev, ...(preset.chartConditions ?? [])]));
+    setMetricRules((prev) => [
+      ...prev,
+      ...preset.metricRules
+        .filter((rule) => !prev.some((candidate) => (
+          candidate.origin === "quick"
+          && candidate.sourceKey === preset.key
+          && candidate.field === rule.field
+          && candidate.operator === rule.operator
+          && candidate.value === rule.value
+        )))
+        .map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
+    ]);
+    setComparisonRules((prev) => [
+      ...prev,
+      ...preset.comparisonRules
+        .filter((rule) => !prev.some((candidate) => (
+          candidate.origin === "quick"
+          && candidate.sourceKey === preset.key
+          && candidate.left === rule.left
+          && candidate.operator === rule.operator
+          && candidate.right === rule.right
+          && candidate.withinDays === rule.withinDays
+        )))
+        .map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
+    ]);
   };
 
   const clearAllFilters = () => {
     setQuery("");
     setGroupKey("");
     setPatternName("");
+    setQuickPatternRules([]);
     setSelectedChartConditions([]);
     setSortBy("total_score");
     setSortDirection("desc");
@@ -1563,8 +1693,12 @@ export function ScannerPage() {
       <Panel title="" hideHeader className="scanner-page-panel">
         <PublicControlShell
           className="scanner-public-control-shell"
+          headerLabel="종목 선택"
+          headerStatus={query.trim() || groupKey ? `${Number(Boolean(query.trim())) + Number(Boolean(groupKey))}개 적용 중` : undefined}
+          headerOpen={isStockSelectionOpen}
+          onHeaderToggle={setIsStockSelectionOpen}
           search={(
-            <section className="scanner-command" aria-label="종목 빠른 검색">
+            <section className="scanner-command" aria-label="종목 검색">
               <div className="scanner-command-main">
                 <label className="field-block scanner-search-field">
                   <span>종목명 또는 코드</span>
@@ -1604,79 +1738,65 @@ export function ScannerPage() {
             </div>
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
+          headerChildren={(
+            <div className={`scanner-stock-selection-content${showAllIndustries ? " is-expanded" : ""}`}>
+              <div className="scanner-topic-content">
+                <div className="scanner-topic-group">
+                  <span>테마</span>
+                  <div className="scanner-topic-buttons">
+                    {TOPIC_QUICK_SEARCHES.map((topic) => (
+                      <button
+                        key={topic.query}
+                        type="button"
+                        className={normalizeSearchToken(query) === normalizeSearchToken(topic.query) ? "is-active" : ""}
+                        onClick={() => setQuery(topic.query)}
+                      >
+                        <strong>{topic.label}</strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {industryOptions.length ? (
+                  <div className="scanner-topic-group">
+                    <span>산업군</span>
+                    <div className="scanner-topic-buttons">
+                      {visibleIndustryButtons.map(({ value: industry, count }) => (
+                        <button
+                          key={industry}
+                          type="button"
+                          className={groupKey === industry || deferredQuery === industry.toLowerCase() ? "is-active" : ""}
+                          onClick={() => setGroupKey((current) => current === industry ? "" : industry)}
+                        >
+                          <strong>{formatCategoryLabel(industry)}</strong>
+                          <span>{`${formatInteger(count)}개`}</span>
+                        </button>
+                      ))}
+                      {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (
+                        <button type="button" className="scanner-industry-more" onClick={() => setShowAllIndustries((value) => !value)}>
+                          <strong>{showAllIndustries ? "간단히 보기" : `전체 ${formatInteger(groupCounts.length)}개 보기`}</strong>
+                          <span>{showAllIndustries ? "접기" : `+${formatInteger(groupCounts.length - INDUSTRY_COLLAPSED_LIMIT)}개`}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          )}
           mobileSort={mobileSortControls}
         >
 
         <details
-          className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`}
-          open={isQuickExploreOpen}
-          onToggle={(event) => setIsQuickExploreOpen(event.currentTarget.open)}
+          className="scanner-advanced-panel scanner-chart-filter-panel"
+          open={isChartFilterOpen}
+          onToggle={(event) => setIsChartFilterOpen(event.currentTarget.open)}
         >
-          <summary
-            className="scanner-topic-heading"
-            aria-label={`빠른 탐색 ${isQuickExploreOpen ? "접기" : "펼치기"}`}
-          >
-            <strong>빠른 탐색</strong>
-            <span className="scanner-topic-disclosure" aria-hidden="true">{isQuickExploreOpen ? "-" : "+"}</span>
+          <summary aria-label={`차트 필터 ${isChartFilterOpen ? "접기" : "펼치기"}`}>
+            <span className="scanner-section-summary-title">
+              <span>차트 필터</span>
+              {patternName ? <span className="scanner-section-count">1개 적용 중</span> : null}
+            </span>
           </summary>
-          <div className="scanner-topic-content">
-            <div className="scanner-topic-group">
-              <span>테마</span>
-              <div className="scanner-topic-buttons">
-                {TOPIC_QUICK_SEARCHES.map((topic) => (
-                  <button
-                    key={topic.query}
-                    type="button"
-                    className={normalizeSearchToken(query) === normalizeSearchToken(topic.query) ? "is-active" : ""}
-                    onClick={() => {
-                      setQuery(topic.query);
-                      setGroupKey("");
-                      setPatternName("");
-                    }}
-                  >
-                    <strong>{topic.label}</strong>
-                  </button>
-                ))}
-              </div>
-            </div>
-            {industryOptions.length ? (
-              <div className="scanner-topic-group">
-                <span>산업군</span>
-                <div className="scanner-topic-buttons">
-                  {visibleIndustryButtons.map(({ value: industry, count }) => {
-                    return (
-                      <button
-                        key={industry}
-                        type="button"
-                        className={groupKey === industry || deferredQuery === industry.toLowerCase() ? "is-active" : ""}
-                        onClick={() => {
-                          setQuery("");
-                          setGroupKey(industry);
-                        }}
-                      >
-                        <strong>{formatCategoryLabel(industry)}</strong>
-                        <span>{`${formatInteger(count)}개`}</span>
-                      </button>
-                    );
-                  })}
-                  {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (
-                    <button type="button" className="scanner-industry-more" onClick={() => setShowAllIndustries((value) => !value)}>
-                      <strong>{showAllIndustries ? "간단히 보기" : `전체 ${formatInteger(groupCounts.length)}개 보기`}</strong>
-                      <span>{showAllIndustries ? "접기" : `+${formatInteger(groupCounts.length - INDUSTRY_COLLAPSED_LIMIT)}개`}</span>
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </details>
-
-        <details
-          className="scanner-advanced-panel"
-          open={isFilterOpen}
-          onToggle={(event) => setIsFilterOpen(event.currentTarget.open)}
-        >
-          <summary>차트 필터</summary>
           <div className="scanner-workbench-panel">
             <section className="scanner-condition-filter" aria-label="차트 유형">
                 <div className="scanner-condition-filter-head">
@@ -1723,61 +1843,85 @@ export function ScannerPage() {
                   })}
                 </div>
             </section>
+          </div>
+        </details>
 
+        <details
+          className="scanner-advanced-panel scanner-condition-filter-panel"
+          open={isConditionFilterOpen}
+          onToggle={(event) => setIsConditionFilterOpen(event.currentTarget.open)}
+        >
+          <summary aria-label={`조건 필터 ${isConditionFilterOpen ? "접기" : "펼치기"}`}>
+            <span className="scanner-section-summary-title">
+              <span>조건 필터</span>
+              {conditionFilterCount ? <span className="scanner-section-count">{conditionFilterCount}개 적용 중</span> : null}
+            </span>
+          </summary>
+          <div className="scanner-workbench-panel">
             <section className="scanner-condition-filter scanner-condition-builder" aria-label="조건 선택">
-              <div className="scanner-condition-filter-head">
-                <PublicInfoHint label="조건 선택" detail="완성된 조합을 바로 선택하거나 수치와 이동평균선 관계를 직접 지정합니다.">
-                  <strong>조건 선택</strong>
-                </PublicInfoHint>
-              </div>
               <div className="scanner-condition-builder-tabs" role="tablist" aria-label="조건 종류">
                 <button
                   type="button"
                   role="tab"
+                  data-tone="quick"
                   aria-selected={conditionBuilderTab === "quick"}
                   aria-controls="scanner-quick-conditions"
-                  aria-label="빠른 선택. 미리 구성된 차트 조합 또는 거래 특성을 선택합니다."
+                  aria-label="빠른 선택. 기존 조건을 지우지 않고 미리 구성된 차트 조합 또는 거래 특성을 추가합니다."
                   className={conditionBuilderTab === "quick" ? "is-active" : ""}
                   onClick={() => setConditionBuilderTab("quick")}
                 >
-                  빠른 선택
+                  빠른 선택{quickConditionCount ? <span>{quickConditionCount}</span> : null}
                 </button>
                 <button
                   type="button"
                   role="tab"
+                  data-tone="metric"
                   aria-selected={conditionBuilderTab === "metric"}
                   aria-controls="scanner-metric-builder"
                   aria-label="수치·위치. 이동평균선 거리, 고점·저점, 거래량 또는 변동성 기준값을 지정합니다."
                   className={conditionBuilderTab === "metric" ? "is-active" : ""}
                   onClick={() => setConditionBuilderTab("metric")}
                 >
-                  수치·위치
+                  수치·위치{metricConditionCount ? <span>{metricConditionCount}</span> : null}
                 </button>
                 <button
                   type="button"
                   role="tab"
+                  data-tone="comparison"
                   aria-selected={conditionBuilderTab === "comparison"}
                   aria-controls="scanner-comparison-builder"
                   aria-label="선 관계·교차. 현재가와 이동평균선의 위·아래 관계 또는 최근 교차를 지정합니다."
                   className={conditionBuilderTab === "comparison" ? "is-active" : ""}
                   onClick={() => setConditionBuilderTab("comparison")}
                 >
-                  선 관계·교차
+                  선 관계·교차{comparisonConditionCount ? <span>{comparisonConditionCount}</span> : null}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  data-tone="score"
+                  aria-selected={conditionBuilderTab === "score"}
+                  aria-controls="scanner-score-builder"
+                  aria-label="점수 조건. 종합 비교점수 또는 구성 점수의 기준값을 지정합니다."
+                  className={conditionBuilderTab === "score" ? "is-active" : ""}
+                  onClick={() => setConditionBuilderTab("score")}
+                >
+                  점수{scoreConditionCount ? <span>{scoreConditionCount}</span> : null}
                 </button>
               </div>
 
               {conditionBuilderTab === "quick" ? (
                 <div id="scanner-quick-conditions" role="tabpanel" className="scanner-condition-builder-panel scanner-quick-condition-panel">
                   <div className="scanner-quick-condition-group">
-                    <span className="scanner-condition-subtitle">차트 조합</span>
+                    <span className="scanner-condition-subtitle">조건 조합</span>
                     <div className="scanner-preset-row scanner-chart-filter-presets">
                       {CHART_FILTER_PRESETS.map((preset) => (
-                        <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
+                        <PublicInfoHint key={preset.key} label={preset.label} detail={`${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`} focusable={false} touchEnabled={false}>
                           <button
                             type="button"
-                            className={activeChartPresetKey === preset.key ? "is-active" : ""}
-                            aria-label={`${preset.label}. ${preset.detail}`}
-                            aria-pressed={activeChartPresetKey === preset.key}
+                            className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
+                            aria-label={`${preset.label}. ${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`}
+                            aria-pressed={appliedPresetKeys.has(preset.key)}
                             onClick={() => applyChartPreset(preset)}
                           >
                             {preset.label}
@@ -1859,11 +2003,11 @@ export function ScannerPage() {
                       <span aria-hidden="true">{metricDraftConfig.unit}</span>
                     </div>
                   </label>
-                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, metricDraft])}>
+                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, { ...metricDraft, origin: "metric" }])}>
                     조건 추가
                   </button>
                 </div>
-              ) : (
+              ) : conditionBuilderTab === "comparison" ? (
               <div
                 id="scanner-comparison-builder"
                 role="tabpanel"
@@ -1937,17 +2081,12 @@ export function ScannerPage() {
                     </div>
                   </label>
                 ) : null}
-                <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, comparisonDraft])}>
+                <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, { ...comparisonDraft, origin: "comparison" }])}>
                   조건 추가
                 </button>
               </div>
-              )}
-            </section>
-
-            <details className="scanner-score-rule-panel">
-              <summary>점수 조건</summary>
-              <section className="scanner-condition-filter" aria-label="고급 점수 조건">
-                <div className="scanner-rule-builder">
+              ) : (
+                <div id="scanner-score-builder" role="tabpanel" className="scanner-rule-builder scanner-condition-builder-panel">
                   <label className="field-block">
                     <span>항목</span>
                     <div className="scanner-rule-field-hint">
@@ -1997,21 +2136,22 @@ export function ScannerPage() {
                       <span aria-hidden="true">{scoreDraftConfig.unit}</span>
                     </div>
                   </label>
-                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, scoreDraft])}>
+                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, { ...scoreDraft, origin: "score" }])}>
                     조건 추가
                   </button>
                 </div>
-              </section>
-            </details>
+              )}
+            </section>
           </div>
         </details>
 
         {activeChips.length ? (
           <div className="scanner-chip-row" aria-label="적용된 검색 조건">
             {activeChips.map((chip) => (
-              <button key={chip.key} type="button" onClick={chip.clear}>
+              <button key={chip.key} type="button" data-tone={chip.tone} onClick={chip.clear}>
+                <span className="scanner-chip-source">{chip.sourceLabel}</span>
                 {chip.label}
-                <span aria-hidden="true">×</span>
+                <span className="scanner-chip-remove" aria-hidden="true">×</span>
               </button>
             ))}
           </div>
