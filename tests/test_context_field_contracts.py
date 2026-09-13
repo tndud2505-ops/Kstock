@@ -100,6 +100,39 @@ class ContextFieldContractsTests(unittest.TestCase):
         self.assertEqual(restored.foreign_avg_20, 119500.0)
         self.assertEqual(restored.foreign_avg_40, 121000.0)
 
+    def test_operator_api_row_projection_preserves_chart_filter_fields(self) -> None:
+        row = _row()
+        expected = {
+            "current_price": 123000.0,
+            "ma5": 122000.0,
+            "ma20": 120000.0,
+            "ma60": 115000.0,
+            "gap5": 0.82,
+            "slope5": 0.31,
+            "box_upper": 124000.0,
+            "box_lower": 112000.0,
+            "box_width_pct": 10.71,
+            "breakout_proximity_pct": 0.81,
+            "days_since_bullish_alignment": 2,
+            "days_since_ma5_cross_ma20": 3,
+            "days_since_ma20_cross_ma60": 4,
+            "days_since_ma5_cross_down_ma20": 12,
+            "days_since_ma20_cross_down_ma60": 18,
+            "days_since_price_cross_above_ma5": 1,
+            "days_since_price_cross_above_ma20": 5,
+            "days_since_price_cross_below_ma5": 9,
+            "days_since_price_cross_below_ma20": 15,
+            "recent_large_drop_pct_20d": -6.2,
+            "recent_large_drop_pct_60d": -11.4,
+        }
+        for field_name, value in expected.items():
+            setattr(row, field_name, value)
+
+        projected = _api_row_to_dict(row)
+
+        for field_name, value in expected.items():
+            self.assertEqual(projected[field_name], value)
+
     def test_api_row_contract_includes_context_fields(self) -> None:
         payload = _api_row_to_dict(_row())
 
