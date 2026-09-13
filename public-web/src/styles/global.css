@@ -2556,6 +2556,10 @@ a:focus-visible {
   color: var(--accent-strong);
 }
 
+.scanner-chart-filter-presets button {
+  min-height: 2.2rem;
+}
+
 .scanner-slider-group {
   display: grid;
   gap: 0.6rem;
@@ -2710,6 +2714,14 @@ a:focus-visible {
   color: var(--accent-strong);
 }
 
+.scanner-condition-buttons button:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
 .scanner-chart-type-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
@@ -2831,6 +2843,45 @@ a:focus-visible {
   grid-template-columns: minmax(8rem, 1.05fr) minmax(7rem, 0.9fr) minmax(6rem, 0.9fr) auto;
   gap: 0.55rem;
   align-items: end;
+}
+
+.scanner-comparison-builder {
+  grid-template-columns: minmax(7rem, 0.9fr) minmax(7rem, 0.9fr) minmax(7rem, 0.9fr) minmax(7rem, 0.85fr) auto;
+}
+
+.scanner-score-rule-panel {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.scanner-score-rule-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.35rem;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 800;
+  list-style: none;
+}
+
+.scanner-score-rule-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.scanner-score-rule-panel > summary::after {
+  content: "+";
+  color: var(--accent);
+}
+
+.scanner-score-rule-panel[open] > summary::after {
+  content: "-";
+}
+
+.scanner-score-rule-panel .scanner-condition-filter {
+  padding-top: 0.65rem;
+  border-top: 0;
 }
 
 .scanner-rule-builder input {

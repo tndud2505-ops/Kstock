@@ -1,10 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-10
+Last updated: 2026-09-13
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-13](2026-09-13.md): Reorganized the public scanner around desired
+  chart structure and current price location, added moving-average comparisons
+  and recent-cross filters plus five presets, and moved score filters behind the
+  structural filters. Public projection fields, tests, and desktop/mobile
+  behavior were updated; live trading behavior is unchanged.
 
 - [2026-09-10](2026-09-10.md): Preserved the corrected public UI and current
   production data after stale-source deployments, then implemented structural

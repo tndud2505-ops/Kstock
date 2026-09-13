@@ -835,7 +835,16 @@ class PublicApiContractTest(unittest.TestCase):
                 "chart_conditions": ["BREAKOUT_READY", "EXTENDED"],
                 "rs_score": 71.5,
                 "total_score": 68.0,
+                "ma5": 71000.0,
+                "ma20": 70000.0,
+                "ma60": 68000.0,
                 "ma120": 120000.0,
+                "gap5": 1.2,
+                "gap20": 2.0,
+                "slope20": 0.8,
+                "slope60": 0.3,
+                "breakout_proximity_pct": 1.5,
+                "days_since_ma20_cross_ma60": 4,
                 "trade_plan": {"entry_min": 70000, "stop_loss": 65000},
                 "risk_reasons": ["operator-only"],
                 "preclose_entry_score": 91.0,
@@ -849,6 +858,11 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["name"], "\uc0bc\uc131\uc804\uc790")
         self.assertEqual(row["rs_score"], 71.5)
         self.assertEqual(row["ma120"], 120000.0)
+        self.assertEqual(row["ma20"], 70000.0)
+        self.assertEqual(row["current_price"], 71400.0)
+        self.assertEqual(row["slope20"], 0.8)
+        self.assertEqual(row["breakout_proximity_pct"], 1.5)
+        self.assertEqual(row["days_since_ma20_cross_ma60"], 4)
         self.assertEqual(row["primary_chart_state"], "BREAKOUT_READY")
         self.assertEqual(row["chart_conditions"], ["EXTENDED"])
         for forbidden in (

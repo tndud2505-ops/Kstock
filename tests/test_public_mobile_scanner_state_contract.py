@@ -30,6 +30,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             'searchParams.get("pattern")',
             'searchParams.getAll("condition")',
             'searchParams.getAll("rule")',
+            'searchParams.getAll("compare")',
             'searchParams.get("sort")',
             'searchParams.get("page")',
         ):

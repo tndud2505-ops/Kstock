@@ -55,11 +55,14 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            '<summary>필터</summary>',
+            '<summary>차트 필터</summary>',
             'className="scanner-workbench-panel"',
+            'aria-label="빠른 차트 조건"',
             'aria-label="차트 유형"',
-            'aria-label="보조 조건"',
-            'aria-label="수치 조건"',
+            'aria-label="현재 위치"',
+            'aria-label="선 관계와 최근 변화"',
+            'aria-label="거래 특성"',
+            'aria-label="고급 점수 조건"',
         ):
             self.assertIn(token, scanner)
         for removed_token in (
@@ -71,6 +74,8 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, scanner)
         self.assertNotIn(".scanner-workbench-tabs", stylesheet)
+        self.assertIn('const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL"]', scanner)
+        self.assertIn('searchParams.getAll("compare")', scanner)
 
 
 if __name__ == "__main__":

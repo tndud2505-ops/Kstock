@@ -349,6 +349,7 @@ class ScanService:
             leader_name=getattr(rs_item, "leader_name", None),
             leader_rs_value=safe_float(getattr(rs_item, "leader_rs_value", None)),
             is_laggard_candidate=bool(getattr(rs_item, "is_laggard_candidate", False)),
+            current_price=safe_float(current_price) if current_price is not None else safe_float(feature.get("current_price")),
             ma5=safe_float(feature.get("ma5")),
             ma20=safe_float(feature.get("ma20")),
             ma60=safe_float(feature.get("ma60")),

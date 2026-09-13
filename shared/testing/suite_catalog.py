@@ -193,6 +193,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_rest_refresh_contract",
         "test_public_feature_tape_handoff",
         "test_public_runtime_launch_contract",
+        "test_public_ui_release",
         "test_production_source_guard_stat_contract",
         "test_prune_kstock_docker_artifacts",
         "test_prune_kstock_deploy_backups",

@@ -54,11 +54,20 @@ function parameterEvidenceLabel(status?: string | null) {
 type NumericField =
   | "chart_type_score"
   | "trend_structure_score"
+  | "current_price"
+  | "gap5"
   | "rs_score"
   | "similarity"
   | "gap20"
   | "gap60"
   | "ma120"
+  | "slope20"
+  | "slope60"
+  | "box_width_pct"
+  | "breakout_proximity_pct"
+  | "recent_large_drop_pct_20d"
+  | "recent_large_drop_pct_60d"
+  | "ma20_ma60_gap_pct"
   | "pullback20"
   | "rebound20"
   | "vol_ratio"
@@ -88,6 +97,15 @@ type NumericFieldOption = {
   detail: string;
 };
 
+type ComparisonField = "current_price" | "ma5" | "ma20" | "ma60" | "ma120";
+type ComparisonOperator = ">" | "<" | "cross_up" | "cross_down";
+type ComparisonRule = {
+  left: ComparisonField;
+  operator: ComparisonOperator;
+  right: Exclude<ComparisonField, "current_price">;
+  withinDays: 3 | 5 | 10 | 20 | null;
+};
+
 type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
@@ -96,12 +114,13 @@ type ScannerRouteState = {
   patternName: string;
   selectedChartConditions: string[];
   metricRules: NumericRule[];
+  comparisonRules: ComparisonRule[];
   sortBy: SortKey;
   sortDirection: SortDirection;
   currentPage: number;
 };
 
-const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
+const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "total_score",
     label: "종합 비교점수",
@@ -174,6 +193,27 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     inputStep: 1,
     detail: "40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 0~100점입니다. 35점 이상은 하단 이탈 후보이며, 제외하려면 35점 미만으로 설정합니다.",
   },
+];
+
+const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
+  {
+    value: "current_price",
+    label: "현재가",
+    unit: "원",
+    defaultOperator: ">=",
+    defaultValue: 10000,
+    inputStep: 100,
+    detail: "최근 공개 스냅샷의 현재가입니다. 가격대 검색에 사용합니다.",
+  },
+  {
+    value: "gap5",
+    label: "5일선 거리",
+    unit: "%",
+    defaultOperator: "<=",
+    defaultValue: 2,
+    inputStep: 0.1,
+    detail: "현재가가 5일 이동평균선에서 떨어진 거리입니다. 선 근처는 아래·위 범위를 함께 지정합니다.",
+  },
   {
     value: "gap20",
     label: "20일선 거리",
@@ -191,15 +231,6 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultValue: 0,
     inputStep: 0.1,
     detail: "현재가가 60일 이동평균선에서 떨어진 거리입니다. 0% 이상은 60일선 위, 0% 미만은 60일선 아래라는 뜻입니다.",
-  },
-  {
-    value: "ma120",
-    label: "120일 평균가격",
-    unit: "원",
-    defaultOperator: ">=",
-    defaultValue: 10000,
-    inputStep: 100,
-    detail: "최근 120거래일 종가의 평균가격 자체입니다. 10,000원 이상은 평균가격대를 거르는 조건이며, 현재가가 120일선 위인지 아래인지는 뜻하지 않습니다.",
   },
   {
     value: "pullback20",
@@ -220,6 +251,27 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     detail: "현재가가 최근 20일 저점보다 얼마나 올라왔는지 나타냅니다. 5% 이상은 저점에서 5% 이상 반등한 후보입니다.",
   },
   {
+    value: "breakout_proximity_pct",
+    label: "40일 박스 상단까지 거리",
+    unit: "%",
+    defaultOperator: "<=",
+    defaultValue: 3,
+    inputStep: 0.1,
+    detail: "현재가에서 40일 박스 상단까지 남은 거리입니다. 0% 부근은 상단 근처이며 음수는 이미 상단을 넘은 상태입니다.",
+  },
+  {
+    value: "ma20_ma60_gap_pct",
+    label: "20·60일선 간격",
+    unit: "%",
+    defaultOperator: "<=",
+    defaultValue: 2,
+    inputStep: 0.1,
+    detail: "20일선이 60일선에서 떨어진 비율입니다. 0% 근처는 두 선이 모인 상태입니다.",
+  },
+];
+
+const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
+  {
     value: "vol_ratio",
     label: "최근 거래량 비율",
     unit: "배",
@@ -237,6 +289,57 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     inputStep: 0.1,
     detail: "최근 14일의 하루 가격 변동폭을 현재가 대비 비율로 나타낸 ATR입니다. 낮을수록 비교적 조용하고, 5% 이상이면 흔들림이 큰 편입니다.",
   },
+  {
+    value: "slope20",
+    label: "20일선 기울기",
+    unit: "%",
+    defaultOperator: ">",
+    defaultValue: 0,
+    inputStep: 0.1,
+    detail: "최근 20일 이동평균선의 방향입니다. 0% 초과는 상승 방향입니다.",
+  },
+  {
+    value: "slope60",
+    label: "60일선 기울기",
+    unit: "%",
+    defaultOperator: ">",
+    defaultValue: 0,
+    inputStep: 0.1,
+    detail: "최근 60일 이동평균선의 방향입니다. 0% 초과는 상승 방향입니다.",
+  },
+  {
+    value: "box_width_pct",
+    label: "40일 박스 폭",
+    unit: "%",
+    defaultOperator: "<=",
+    defaultValue: 15,
+    inputStep: 0.1,
+    detail: "최근 40일 고가와 저가 사이의 폭입니다. 낮을수록 가격 범위가 좁습니다.",
+  },
+  {
+    value: "recent_large_drop_pct_20d",
+    label: "20일 최대 하락폭",
+    unit: "%",
+    defaultOperator: ">=",
+    defaultValue: 12,
+    inputStep: 0.1,
+    detail: "최근 20거래일 안의 큰 하락폭입니다. 하락 후 회복 차트를 찾을 때 사용합니다.",
+  },
+  {
+    value: "recent_large_drop_pct_60d",
+    label: "60일 최대 하락폭",
+    unit: "%",
+    defaultOperator: ">=",
+    defaultValue: 18,
+    inputStep: 0.1,
+    detail: "최근 60거래일 안의 큰 하락폭입니다. 중기 낙폭 이력을 확인할 때 사용합니다.",
+  },
+];
+
+const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
+  ...POSITION_FIELD_OPTIONS,
+  ...ACTIVITY_FIELD_OPTIONS,
+  ...SCORE_FIELD_OPTIONS,
 ];
 
 const NUMERIC_FIELD_CONFIG = Object.fromEntries(
@@ -288,13 +391,113 @@ const CHART_CONDITION_HELP: Record<string, string> = {
   BOX_TOP_NEAR: "최근 40일 가격 범위의 상단 부근에 있는 후보입니다. 상단 돌파 확정은 아닙니다.",
 };
 
-const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL", "WEAK_MIXED"];
+const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL"];
 
 const DEFAULT_CHART_CONDITIONS = [
   "EXTENDED",
   "VOLUME_EXPANSION",
   "VOLATILITY_EXPANSION",
   "BOX_TOP_NEAR",
+];
+
+const COMPARISON_FIELD_LABELS: Record<ComparisonField, string> = {
+  current_price: "현재가",
+  ma5: "5일선",
+  ma20: "20일선",
+  ma60: "60일선",
+  ma120: "120일선",
+};
+
+const COMPARISON_OPERATOR_LABELS: Record<ComparisonOperator, string> = {
+  ">": "위",
+  "<": "아래",
+  cross_up: "상향 돌파",
+  cross_down: "하향 이탈",
+};
+
+const COMPARISON_FIELDS: ComparisonField[] = ["current_price", "ma5", "ma20", "ma60", "ma120"];
+const COMPARISON_RIGHT_FIELDS: Array<Exclude<ComparisonField, "current_price">> = ["ma5", "ma20", "ma60", "ma120"];
+const RECENT_DAY_OPTIONS: Array<3 | 5 | 10 | 20> = [3, 5, 10, 20];
+
+function comparisonOperatorOptions(left: ComparisonField): ComparisonOperator[] {
+  return left === "current_price" || left === "ma5" || left === "ma20"
+    ? [">", "<", "cross_up", "cross_down"]
+    : [">", "<"];
+}
+
+function comparisonRightOptions(left: ComparisonField, operator: ComparisonOperator) {
+  if (operator === "cross_up" || operator === "cross_down") {
+    if (left === "current_price") return ["ma5", "ma20"] as Array<Exclude<ComparisonField, "current_price">>;
+    if (left === "ma5") return ["ma20"] as Array<Exclude<ComparisonField, "current_price">>;
+    if (left === "ma20") return ["ma60"] as Array<Exclude<ComparisonField, "current_price">>;
+    return [];
+  }
+  return COMPARISON_RIGHT_FIELDS.filter((field) => field !== left);
+}
+
+type ChartFilterPreset = {
+  key: string;
+  label: string;
+  patternName: string;
+  chartConditions?: string[];
+  metricRules: NumericRule[];
+  comparisonRules: ComparisonRule[];
+};
+
+const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
+  {
+    key: "trend_pullback",
+    label: "상승 추세 눌림",
+    patternName: "TIGHT_BASE",
+    metricRules: [
+      { field: "gap20", operator: ">=", value: -2 },
+      { field: "gap20", operator: "<=", value: 3 },
+      { field: "pullback20", operator: ">=", value: 3 },
+      { field: "pullback20", operator: "<=", value: 12 },
+    ],
+    comparisonRules: [{ left: "ma20", operator: ">", right: "ma60", withinDays: null }],
+  },
+  {
+    key: "bullish_alignment",
+    label: "정배열 상승",
+    patternName: "UP_CHANNEL",
+    metricRules: [
+      { field: "slope20", operator: ">", value: 0 },
+      { field: "slope60", operator: ">", value: 0 },
+    ],
+    comparisonRules: [
+      { left: "current_price", operator: ">", right: "ma20", withinDays: null },
+      { left: "ma20", operator: ">", right: "ma60", withinDays: null },
+    ],
+  },
+  {
+    key: "early_turn",
+    label: "상승 전환 초기",
+    patternName: "EARLY_TURN",
+    metricRules: [{ field: "rebound20", operator: ">=", value: 5 }],
+    comparisonRules: [{ left: "ma5", operator: "cross_up", right: "ma20", withinDays: 10 }],
+  },
+  {
+    key: "breakout_watch",
+    label: "고점 돌파 대기",
+    patternName: "BREAKOUT_READY",
+    chartConditions: ["BOX_TOP_NEAR"],
+    metricRules: [
+      { field: "breakout_proximity_pct", operator: ">=", value: -1 },
+      { field: "breakout_proximity_pct", operator: "<=", value: 4 },
+    ],
+    comparisonRules: [],
+  },
+  {
+    key: "support_check",
+    label: "돌파 후 지지 확인",
+    patternName: "",
+    metricRules: [
+      { field: "gap20", operator: ">=", value: -2 },
+      { field: "gap20", operator: "<=", value: 2 },
+    ],
+    comparisonRules: [{ left: "current_price", operator: "cross_up", right: "ma20", withinDays: 10 }],
+  },
 ];
 
 type ChartTypeShapeSpec = {
@@ -478,15 +681,32 @@ function parseRouteRule(value: string): NumericRule | null {
   return { field, operator, value: numeric };
 }
 
+function parseComparisonRule(value: string): ComparisonRule | null {
+  const [leftValue, operatorValue, rightValue, withinDaysValue] = value.split(":");
+  const left = leftValue as ComparisonField;
+  const operator = operatorValue as ComparisonOperator;
+  const right = rightValue as Exclude<ComparisonField, "current_price">;
+  const withinDaysNumber = Number(withinDaysValue);
+  const withinDays = RECENT_DAY_OPTIONS.includes(withinDaysNumber as 3 | 5 | 10 | 20)
+    ? withinDaysNumber as 3 | 5 | 10 | 20
+    : null;
+  if (!COMPARISON_FIELDS.includes(left)) return null;
+  if (!Object.prototype.hasOwnProperty.call(COMPARISON_OPERATOR_LABELS, operator)) return null;
+  if (!COMPARISON_RIGHT_FIELDS.includes(right) || left === right) return null;
+  return { left, operator, right, withinDays: operator.startsWith("cross_") ? withinDays : null };
+}
+
 function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState {
   const routeSort = searchParams.get("sort") as SortKey | null;
   const routePage = Number(searchParams.get("page"));
+  const routePattern = searchParams.get("pattern") || "";
   return {
     query: searchParams.get("q") || "",
     groupKey: searchParams.get("industry") || "",
-    patternName: searchParams.get("pattern") || "",
+    patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
     selectedChartConditions: uniqueValues(searchParams.getAll("condition")),
     metricRules: searchParams.getAll("rule").map(parseRouteRule).filter((rule): rule is NumericRule => Boolean(rule)),
+    comparisonRules: searchParams.getAll("compare").map(parseComparisonRule).filter((rule): rule is ComparisonRule => Boolean(rule)),
     sortBy: routeSort && ROUTE_SORT_KEYS.has(routeSort) ? routeSort : "total_score",
     sortDirection: searchParams.get("order") === "asc" ? "asc" : "desc",
     currentPage: Number.isInteger(routePage) && routePage > 0 ? routePage : 1,
@@ -501,6 +721,7 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (state.patternName) nextParams.set("pattern", state.patternName);
   state.selectedChartConditions.forEach((condition) => nextParams.append("condition", condition));
   state.metricRules.forEach((rule) => nextParams.append("rule", `${rule.field}:${rule.operator}:${rule.value}`));
+  state.comparisonRules.forEach((rule) => nextParams.append("compare", `${rule.left}:${rule.operator}:${rule.right}:${rule.withinDays ?? ""}`));
   if (state.sortBy !== "total_score") nextParams.set("sort", state.sortBy);
   if (state.sortDirection === "asc") nextParams.set("order", "asc");
   if (state.currentPage > 1) nextParams.set("page", String(state.currentPage));
@@ -623,6 +844,18 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
     const value = displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
+  if (field === "current_price") {
+    const direct = row.current_price;
+    if (typeof direct === "number" && Number.isFinite(direct)) return direct;
+    if (typeof row.ma20 === "number" && typeof row.gap20 === "number") {
+      return row.ma20 * (1 + row.gap20 / 100);
+    }
+    return null;
+  }
+  if (field === "ma20_ma60_gap_pct") {
+    if (typeof row.ma20 !== "number" || typeof row.ma60 !== "number" || row.ma60 === 0) return null;
+    return (row.ma20 - row.ma60) / row.ma60 * 100;
+  }
   const value = row[field];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -695,6 +928,54 @@ function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, dis
 
 function metricChipLabel(rule: NumericRule) {
   return `${numericFieldLabel(rule.field)} ${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
+}
+
+function comparisonFieldValue(row: PublicSignalRow, field: ComparisonField) {
+  if (field === "current_price") return numericValue(row, "current_price");
+  const value = row[field];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function comparisonEventDays(row: PublicSignalRow, rule: ComparisonRule) {
+  const eventKey = `${rule.left}:${rule.operator}:${rule.right}`;
+  const events: Record<string, number | null | undefined> = {
+    "ma5:cross_up:ma20": row.days_since_ma5_cross_ma20,
+    "ma20:cross_up:ma60": row.days_since_ma20_cross_ma60,
+    "current_price:cross_up:ma5": row.days_since_price_cross_above_ma5,
+    "current_price:cross_up:ma20": row.days_since_price_cross_above_ma20,
+    "ma5:cross_down:ma20": row.days_since_ma5_cross_down_ma20,
+    "ma20:cross_down:ma60": row.days_since_ma20_cross_down_ma60,
+    "current_price:cross_down:ma5": row.days_since_price_cross_below_ma5,
+    "current_price:cross_down:ma20": row.days_since_price_cross_below_ma20,
+  };
+  const value = events[eventKey];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function evaluateComparisonRule(row: PublicSignalRow, rule: ComparisonRule) {
+  if (rule.operator === "cross_up" || rule.operator === "cross_down") {
+    const days = comparisonEventDays(row, rule);
+    return days !== null && (rule.withinDays === null || days <= rule.withinDays);
+  }
+  const left = comparisonFieldValue(row, rule.left);
+  const right = comparisonFieldValue(row, rule.right);
+  if (left === null || right === null) return false;
+  return rule.operator === ">" ? left > right : left < right;
+}
+
+function comparisonChipLabel(rule: ComparisonRule) {
+  const base = `${COMPARISON_FIELD_LABELS[rule.left]} ${COMPARISON_OPERATOR_LABELS[rule.operator]} ${COMPARISON_FIELD_LABELS[rule.right]}`;
+  return rule.withinDays ? `${base} · 최근 ${rule.withinDays}일` : base;
+}
+
+function rowStructureSummary(row: PublicSignalRow) {
+  const parts: string[] = [];
+  if (typeof row.gap20 === "number") parts.push(`20일선 ${row.gap20 >= 0 ? "+" : ""}${formatNumber(row.gap20, 1)}%`);
+  if (typeof row.ma20 === "number" && typeof row.ma60 === "number") parts.push(row.ma20 > row.ma60 ? "20일선 > 60일선" : "20일선 < 60일선");
+  if (typeof row.days_since_price_cross_above_ma20 === "number" && row.days_since_price_cross_above_ma20 <= 10) {
+    parts.push(`20일선 상향 돌파 ${row.days_since_price_cross_above_ma20}일`);
+  }
+  return parts.slice(0, 3).join(" · ");
 }
 
 function formatSimilarityPercent(value: number) {
@@ -775,11 +1056,21 @@ export function ScannerPage() {
   const [sortBy, setSortBy] = useState<SortKey>(initialRouteState.sortBy);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
   const [isQuickExploreOpen, setIsQuickExploreOpen] = useState(Boolean(initialRouteState.groupKey));
+  const [isFilterOpen, setIsFilterOpen] = useState(true);
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("rs_score"));
+  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
+  const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
+  const scoreDraftConfig = NUMERIC_FIELD_CONFIG[scoreDraft.field];
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
+  const [comparisonDraft, setComparisonDraft] = useState<ComparisonRule>({
+    left: "current_price",
+    operator: ">",
+    right: "ma20",
+    withinDays: null,
+  });
+  const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [userScore, setUserScore] = useState<PublicUserScoreState>(
     () => userScoreStateFromPublicSettings(initialParameterSettingsRef.current),
@@ -924,6 +1215,7 @@ export function ScannerPage() {
     setPatternName(routeState.patternName);
     setSelectedChartConditions(routeState.selectedChartConditions);
     setMetricRules(routeState.metricRules);
+    setComparisonRules(routeState.comparisonRules);
     setSortBy(routeState.sortBy);
     setSortDirection(routeState.sortDirection);
     setCurrentPage(routeState.currentPage);
@@ -945,6 +1237,7 @@ export function ScannerPage() {
       patternName,
       selectedChartConditions,
       metricRules,
+      comparisonRules,
       sortBy,
       sortDirection,
       currentPage,
@@ -958,6 +1251,7 @@ export function ScannerPage() {
     setSearchParams(nextParams, { replace: true });
   }, [
     currentPage,
+    comparisonRules,
     groupKey,
     metricRules,
     patternName,
@@ -975,6 +1269,13 @@ export function ScannerPage() {
     }
   }, [sortBy, sortKeyOptions]);
 
+  useEffect(() => {
+    if (!(["EARLY_TURN", "TIGHT_BASE"].includes(patternName))) return;
+    setSelectedChartConditions((current) => current.includes("VOLATILITY_EXPANSION")
+      ? current.filter((condition) => condition !== "VOLATILITY_EXPANSION")
+      : current);
+  }, [patternName]);
+
   const filteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
@@ -986,6 +1287,7 @@ export function ScannerPage() {
         }
         if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
         if (!metricRules.every((rule) => evaluateNumericRule(row, rule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode }))) return false;
+        if (!comparisonRules.every((rule) => evaluateComparisonRule(row, rule))) return false;
         return true;
       })
       .sort((left, right) => {
@@ -1028,7 +1330,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyPenaltyByCode, compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [anomalyPenaltyByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1038,6 +1340,7 @@ export function ScannerPage() {
         patternName,
         selectedChartConditions,
         metricRules,
+        comparisonRules,
         sortBy,
         sortDirection,
         userScore: userScore.customActive
@@ -1048,7 +1351,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [deferredQuery, groupKey, metricRules, patternName, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [comparisonRules, deferredQuery, groupKey, metricRules, patternName, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1097,7 +1400,7 @@ export function ScannerPage() {
     CHART_TYPE_VALUES.includes(value),
   );
   const chartConditionOptions = uniqueValues([...(filters?.chart_condition_options ?? []), ...DEFAULT_CHART_CONDITIONS]).filter(
-    (value) => !CHART_TYPE_VALUES.includes(value) && value !== "NONE",
+    (value) => DEFAULT_CHART_CONDITIONS.includes(value),
   );
   const activeChips = [
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, clear: () => setGroupKey("") } : null,
@@ -1105,6 +1408,7 @@ export function ScannerPage() {
     ...selectedChartConditions.map((condition) => ({ key: `condition-${condition}`, label: `보조 조건: ${formatPublicChartCondition(condition)}`, clear: () => setSelectedChartConditions((prev) => prev.filter((item) => item !== condition)) })),
     deferredQuery ? { key: "query", label: `검색: ${query}`, clear: () => setQuery("") } : null,
     ...metricRules.map((rule, index) => ({ key: `metric-${index}`, label: metricChipLabel(rule), clear: () => setMetricRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)) })),
+    ...comparisonRules.map((rule, index) => ({ key: `compare-${index}`, label: comparisonChipLabel(rule), clear: () => setComparisonRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)) })),
     userScore.customActive
       ? {
           key: "user-score",
@@ -1123,6 +1427,7 @@ export function ScannerPage() {
       patternName ||
       selectedChartConditions.length ||
        metricRules.length ||
+       comparisonRules.length ||
        sortBy !== "total_score" ||
        sortDirection !== "desc" ||
        userScore.customActive,
@@ -1142,6 +1447,19 @@ export function ScannerPage() {
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
   const stockFullChartPath = (code: string) => `/stocks/${code}`;
+  const activeChartPresetKey = CHART_FILTER_PRESETS.find((preset) => (
+    patternName === preset.patternName
+    && JSON.stringify(selectedChartConditions) === JSON.stringify(preset.chartConditions ?? [])
+    && JSON.stringify(metricRules) === JSON.stringify(preset.metricRules)
+    && JSON.stringify(comparisonRules) === JSON.stringify(preset.comparisonRules)
+  ))?.key;
+
+  const applyChartPreset = (preset: ChartFilterPreset) => {
+    setPatternName(preset.patternName);
+    setSelectedChartConditions(preset.chartConditions ?? []);
+    setMetricRules(preset.metricRules);
+    setComparisonRules(preset.comparisonRules);
+  };
 
   const clearAllFilters = () => {
     setQuery("");
@@ -1151,6 +1469,7 @@ export function ScannerPage() {
     setSortBy("total_score");
     setSortDirection("desc");
     setMetricRules([]);
+    setComparisonRules([]);
   };
 
   const renderSortHeader = (field: SortKey, label: string) => {
@@ -1334,9 +1653,32 @@ export function ScannerPage() {
           </div>
         </details>
 
-        <details className="scanner-advanced-panel">
-          <summary>필터</summary>
+        <details
+          className="scanner-advanced-panel"
+          open={isFilterOpen}
+          onToggle={(event) => setIsFilterOpen(event.currentTarget.open)}
+        >
+          <summary>차트 필터</summary>
           <div className="scanner-workbench-panel">
+            <section className="scanner-condition-filter" aria-label="빠른 차트 조건">
+              <div className="scanner-condition-filter-head">
+                <strong>빠른 조건</strong>
+              </div>
+              <div className="scanner-preset-row scanner-chart-filter-presets">
+                {CHART_FILTER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className={activeChartPresetKey === preset.key ? "is-active" : ""}
+                    aria-pressed={activeChartPresetKey === preset.key}
+                    onClick={() => applyChartPreset(preset)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
             <section className="scanner-condition-filter" aria-label="차트 유형">
                 <div className="scanner-condition-filter-head">
                   <PublicInfoHint label="차트 유형" detail="최근 가격 흐름을 분류한 유형입니다. 매수 신호나 확정 예측은 아닙니다.">
@@ -1383,63 +1725,28 @@ export function ScannerPage() {
                 </div>
             </section>
 
-            <section className="scanner-condition-filter" aria-label="보조 조건">
+            <section className="scanner-condition-filter" aria-label="현재 위치">
                 <div className="scanner-condition-filter-head">
-                  <PublicInfoHint label="보조 조건" detail="차트 유형과 함께 확인할 거래량·변동성·추세 조건입니다.">
-                    <strong>보조 조건</strong>
-                  </PublicInfoHint>
-                </div>
-                <div className="scanner-condition-buttons">
-                  {chartConditionOptions.map((condition) => {
-                    const active = selectedChartConditions.includes(condition);
-                    const label = formatPublicChartCondition(condition);
-                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
-                    return (
-                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
-                        <button
-                          type="button"
-                          aria-label={`${label}. ${detail}`}
-                          className={active ? "is-active" : ""}
-                          onClick={() =>
-                            setSelectedChartConditions((prev) =>
-                              prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
-                            )
-                          }
-                        >
-                          {label}
-                        </button>
-                      </PublicInfoHint>
-                    );
-                  })}
-                </div>
-            </section>
-
-            <section className="scanner-condition-filter" aria-label="수치 조건">
-                <div className="scanner-condition-filter-head">
-                  <PublicInfoHint label="수치 조건" detail="선택한 수치가 현재 공개 스냅샷의 조건을 만족하는 종목만 남깁니다.">
-                    <strong>수치 조건</strong>
+                  <PublicInfoHint label="현재 위치" detail="현재가와 이평선·고점·저점·박스 상단 사이의 거리를 범위로 찾습니다.">
+                    <strong>현재 위치</strong>
                   </PublicInfoHint>
                 </div>
                 <div className="scanner-rule-builder">
                   <label className="field-block">
                     <span>항목</span>
                     <div className="scanner-rule-field-hint">
-                      <PublicInfoHint
-                        label={metricDraftConfig.label}
-                        detail={metricDraftConfig.detail}
-                        focusable={false}
-                        touchEnabled={false}
-                      >
+                      <PublicInfoHint label={metricDraftConfig.label} detail={metricDraftConfig.detail} focusable={false} touchEnabled={false}>
                         <select
                           value={metricDraft.field}
-                          aria-label={`수치 조건 항목. 현재 ${metricDraftConfig.label}. ${metricDraftConfig.detail}`}
+                          aria-label={`위치·거래 조건 항목. 현재 ${metricDraftConfig.label}. ${metricDraftConfig.detail}`}
                           onChange={(event) => setMetricDraft(defaultNumericRule(event.target.value as NumericField))}
                         >
-                          {NUMERIC_FIELD_OPTIONS.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.label}
-                            </option>
-                          ))}
+                          <optgroup label="현재 위치">
+                            {POSITION_FIELD_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                          </optgroup>
+                          <optgroup label="거래 특성">
+                            {ACTIVITY_FIELD_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                          </optgroup>
                         </select>
                       </PublicInfoHint>
                     </div>
@@ -1447,11 +1754,7 @@ export function ScannerPage() {
                   <label className="field-block">
                     <span>조건</span>
                     <select value={metricDraft.operator} onChange={(event) => setMetricDraft((prev) => ({ ...prev, operator: event.target.value as RuleOperator }))}>
-                      {Object.entries(OPERATOR_LABELS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
+                      {Object.entries(OPERATOR_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                   </label>
                   <label className="field-block">
@@ -1471,10 +1774,162 @@ export function ScannerPage() {
                     </div>
                   </label>
                   <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, metricDraft])}>
-                    조건 적용
+                    조건 추가
                   </button>
                 </div>
             </section>
+
+            <section className="scanner-condition-filter" aria-label="선 관계와 최근 변화">
+              <div className="scanner-condition-filter-head">
+                <PublicInfoHint label="선 관계와 최근 변화" detail="현재가와 이동평균선을 비교하거나 최근 교차가 발생한 종목을 찾습니다.">
+                  <strong>선 관계·최근 변화</strong>
+                </PublicInfoHint>
+              </div>
+              <div className="scanner-rule-builder scanner-comparison-builder">
+                <label className="field-block">
+                  <span>왼쪽</span>
+                  <select
+                    value={comparisonDraft.left}
+                    onChange={(event) => {
+                      const left = event.target.value as ComparisonField;
+                      const operators = comparisonOperatorOptions(left);
+                      const operator = operators.includes(comparisonDraft.operator) ? comparisonDraft.operator : operators[0];
+                      const rights = comparisonRightOptions(left, operator);
+                      setComparisonDraft((current) => ({ ...current, left, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
+                    }}
+                  >
+                    {COMPARISON_FIELDS.map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
+                  </select>
+                </label>
+                <label className="field-block">
+                  <span>관계</span>
+                  <select
+                    value={comparisonDraft.operator}
+                    onChange={(event) => {
+                      const operator = event.target.value as ComparisonOperator;
+                      const rights = comparisonRightOptions(comparisonDraft.left, operator);
+                      setComparisonDraft((current) => ({ ...current, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
+                    }}
+                  >
+                    {comparisonOperatorOptions(comparisonDraft.left).map((operator) => <option key={operator} value={operator}>{COMPARISON_OPERATOR_LABELS[operator]}</option>)}
+                  </select>
+                </label>
+                <label className="field-block">
+                  <span>오른쪽</span>
+                  <select value={comparisonDraft.right} onChange={(event) => setComparisonDraft((current) => ({ ...current, right: event.target.value as ComparisonRule["right"] }))}>
+                    {comparisonRightOptions(comparisonDraft.left, comparisonDraft.operator).map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
+                  </select>
+                </label>
+                <label className="field-block">
+                  <span>발생 시점</span>
+                  <select
+                    value={comparisonDraft.withinDays ?? ""}
+                    disabled={!comparisonDraft.operator.startsWith("cross_")}
+                    onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
+                  >
+                    {!comparisonDraft.operator.startsWith("cross_") ? <option value="">현재 상태</option> : null}
+                    {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}일</option>)}
+                  </select>
+                </label>
+                <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, comparisonDraft])}>
+                  조건 추가
+                </button>
+              </div>
+            </section>
+
+            <section className="scanner-condition-filter" aria-label="거래 특성">
+                <div className="scanner-condition-filter-head">
+                  <PublicInfoHint label="거래 특성" detail="거래량·변동성·이격 상태를 차트 구조와 함께 확인합니다.">
+                    <strong>거래 특성</strong>
+                  </PublicInfoHint>
+                </div>
+                <div className="scanner-condition-buttons">
+                  {chartConditionOptions.map((condition) => {
+                    const active = selectedChartConditions.includes(condition);
+                    const label = formatPublicChartCondition(condition);
+                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
+                    const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
+                    return (
+                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                        <button
+                          type="button"
+                          aria-label={`${label}. ${detail}`}
+                          className={active ? "is-active" : ""}
+                          disabled={disabled}
+                          title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
+                          onClick={() =>
+                            setSelectedChartConditions((prev) =>
+                              prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      </PublicInfoHint>
+                    );
+                  })}
+                </div>
+            </section>
+
+            <details className="scanner-score-rule-panel">
+              <summary>점수 조건</summary>
+              <section className="scanner-condition-filter" aria-label="고급 점수 조건">
+                <div className="scanner-rule-builder">
+                  <label className="field-block">
+                    <span>항목</span>
+                    <div className="scanner-rule-field-hint">
+                      <PublicInfoHint
+                        label={scoreDraftConfig.label}
+                        detail={scoreDraftConfig.detail}
+                        focusable={false}
+                        touchEnabled={false}
+                      >
+                        <select
+                          value={scoreDraft.field}
+                          aria-label={`점수 조건 항목. 현재 ${scoreDraftConfig.label}. ${scoreDraftConfig.detail}`}
+                          onChange={(event) => setScoreDraft(defaultNumericRule(event.target.value as NumericField))}
+                        >
+                          {SCORE_FIELD_OPTIONS.map((item) => (
+                            <option key={item.value} value={item.value}>
+                              {item.label}
+                            </option>
+                          ))}
+                        </select>
+                      </PublicInfoHint>
+                    </div>
+                  </label>
+                  <label className="field-block">
+                    <span>조건</span>
+                    <select value={scoreDraft.operator} onChange={(event) => setScoreDraft((prev) => ({ ...prev, operator: event.target.value as RuleOperator }))}>
+                      {Object.entries(OPERATOR_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field-block">
+                    <span>{`기준값 (${scoreDraftConfig.unit})`}</span>
+                    <div className="scanner-rule-value-control">
+                      <input
+                        type="number"
+                        step={scoreDraftConfig.inputStep}
+                        value={numericRuleDisplayValue(scoreDraft.field, scoreDraft.value)}
+                        aria-label={`${scoreDraftConfig.label} 기준값 ${scoreDraftConfig.unit}`}
+                        onChange={(event) => setScoreDraft((prev) => ({
+                          ...prev,
+                          value: numericRuleInternalValue(prev.field, Number(event.target.value || 0)),
+                        }))}
+                      />
+                      <span aria-hidden="true">{scoreDraftConfig.unit}</span>
+                    </div>
+                  </label>
+                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, scoreDraft])}>
+                    조건 추가
+                  </button>
+                </div>
+              </section>
+            </details>
           </div>
         </details>
 
@@ -1563,6 +2018,7 @@ export function ScannerPage() {
             const patternMetrics = formatMetricParts([
               { label: "유형점수", value: row.chart_type_score },
             ]);
+            const structureSummary = rowStructureSummary(row);
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
               <ScannerHoverHint
@@ -1579,17 +2035,18 @@ export function ScannerPage() {
               >
                 <div className="cell-stack">
                   <strong className="scanner-single-line">{formatCompactPatternLabel(primaryChartState(row))}</strong>
-                  {patternMetrics ? <span className="cell-subtle scanner-single-line">{patternMetrics}</span> : null}
+                  {structureSummary || patternMetrics ? <span className="cell-subtle scanner-single-line">{structureSummary || patternMetrics}</span> : null}
                 </div>
               </ScannerHoverHint>
             );
           }}
           renderMobileSummary={(row) => {
             const primaryReason = (row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0];
+            const structureSummary = rowStructureSummary(row);
             return (
               <>
                 <strong>{formatPatternLabel(primaryChartState(row))}</strong>
-                <small>{primaryReason || "분류 사유 미관측"}</small>
+                <small>{structureSummary || primaryReason || "분류 사유 미관측"}</small>
               </>
             );
           }}

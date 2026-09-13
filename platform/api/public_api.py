@@ -357,14 +357,37 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "leader_name",
     "leader_rs_value",
     "is_laggard_candidate",
+    "current_price",
+    "ma5",
+    "ma20",
+    "ma60",
     "gap20",
     "gap60",
+    "gap5",
     "ma120",
     "atr",
     "atr_definition",
+    "slope5",
+    "slope20",
+    "slope60",
     "pullback20",
     "rebound20",
     "vol_ratio",
+    "box_upper",
+    "box_lower",
+    "box_width_pct",
+    "breakout_proximity_pct",
+    "days_since_bullish_alignment",
+    "days_since_ma5_cross_ma20",
+    "days_since_ma20_cross_ma60",
+    "days_since_ma5_cross_down_ma20",
+    "days_since_ma20_cross_down_ma60",
+    "days_since_price_cross_above_ma5",
+    "days_since_price_cross_above_ma20",
+    "days_since_price_cross_below_ma5",
+    "days_since_price_cross_below_ma20",
+    "recent_large_drop_pct_20d",
+    "recent_large_drop_pct_60d",
     "ma_status",
     "group_key",
     "rs_group_key",
@@ -550,6 +573,11 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
             for condition in row["chart_conditions"]
             if str(condition) in _PUBLIC_CHART_CONDITION_VALUES
         ]
+    if row.get("current_price") is None:
+        ma20 = row.get("ma20")
+        gap20 = row.get("gap20")
+        if isinstance(ma20, (int, float)) and isinstance(gap20, (int, float)):
+            row["current_price"] = round(float(ma20) * (1.0 + float(gap20) / 100.0), 4)
     return row
 
 

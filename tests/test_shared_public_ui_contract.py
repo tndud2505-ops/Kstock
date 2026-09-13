@@ -605,8 +605,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             '"ma120"',
-            'value: "ma120"',
+            'ma120: "120일선"',
             'ma120: (row) => row.ma120',
+            'current_price: "현재가"',
+            'label: "20·60일선 간격"',
         ):
             self.assertIn(token, scanner_page)
 
@@ -1037,7 +1039,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("settings", shell)
         self.assertIn("PublicControlShell", scanner)
         self.assertIn('className="scanner-public-control-shell"', scanner)
-        self.assertIn('className="anomaly-public-control-shell"', anomaly_workspace)
+        self.assertIn("anomaly-public-control-shell", anomaly_workspace)
         self.assertIn("<DailyLeadLagWorkspace", rs_page)
         self.assertIn("publicControls", anomaly_page)
         self.assertIn('aria-label="선행·후행 검색"', rs_workspace)
