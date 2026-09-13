@@ -415,6 +415,13 @@ const COMPARISON_OPERATOR_LABELS: Record<ComparisonOperator, string> = {
   cross_down: "하향 이탈",
 };
 
+const COMPARISON_OPERATOR_HELP: Record<ComparisonOperator, string> = {
+  ">": "현재 시점에 왼쪽 값이 오른쪽 값보다 높은 종목을 찾습니다.",
+  "<": "현재 시점에 왼쪽 값이 오른쪽 값보다 낮은 종목을 찾습니다.",
+  cross_up: "왼쪽 값이 오른쪽 값을 아래에서 위로 지난 종목을 찾습니다.",
+  cross_down: "왼쪽 값이 오른쪽 값을 위에서 아래로 지난 종목을 찾습니다.",
+};
+
 const COMPARISON_FIELDS: ComparisonField[] = ["current_price", "ma5", "ma20", "ma60", "ma120"];
 const COMPARISON_RIGHT_FIELDS: Array<Exclude<ComparisonField, "current_price">> = ["ma5", "ma20", "ma60", "ma120"];
 const RECENT_DAY_OPTIONS: Array<3 | 5 | 10 | 20> = [3, 5, 10, 20];
@@ -1069,7 +1076,7 @@ export function ScannerPage() {
   const [isFilterOpen, setIsFilterOpen] = useState(true);
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [conditionBuilderTab, setConditionBuilderTab] = useState<"metric" | "comparison">("metric");
+  const [conditionBuilderTab, setConditionBuilderTab] = useState<"quick" | "metric" | "comparison">("quick");
   const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
@@ -1671,27 +1678,6 @@ export function ScannerPage() {
         >
           <summary>차트 필터</summary>
           <div className="scanner-workbench-panel">
-            <section className="scanner-condition-filter" aria-label="빠른 차트 조건">
-              <div className="scanner-condition-filter-head">
-                <strong>빠른 조건</strong>
-              </div>
-              <div className="scanner-preset-row scanner-chart-filter-presets">
-                {CHART_FILTER_PRESETS.map((preset) => (
-                  <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
-                    <button
-                      type="button"
-                      className={activeChartPresetKey === preset.key ? "is-active" : ""}
-                      aria-label={`${preset.label}. ${preset.detail}`}
-                      aria-pressed={activeChartPresetKey === preset.key}
-                      onClick={() => applyChartPreset(preset)}
-                    >
-                      {preset.label}
-                    </button>
-                  </PublicInfoHint>
-                ))}
-              </div>
-            </section>
-
             <section className="scanner-condition-filter" aria-label="차트 유형">
                 <div className="scanner-condition-filter-head">
                   <PublicInfoHint label="차트 유형" detail="최근 가격 흐름을 분류한 유형입니다. 매수 신호나 확정 예측은 아닙니다.">
@@ -1738,18 +1724,30 @@ export function ScannerPage() {
                 </div>
             </section>
 
-            <section className="scanner-condition-filter scanner-condition-builder" aria-label="조건 만들기">
+            <section className="scanner-condition-filter scanner-condition-builder" aria-label="조건 선택">
               <div className="scanner-condition-filter-head">
-                <PublicInfoHint label="조건 만들기" detail="수치 범위 또는 현재가·이동평균선 관계를 선택해 검색 조건을 추가합니다.">
-                  <strong>조건 만들기</strong>
+                <PublicInfoHint label="조건 선택" detail="완성된 조합을 바로 선택하거나 수치와 이동평균선 관계를 직접 지정합니다.">
+                  <strong>조건 선택</strong>
                 </PublicInfoHint>
               </div>
               <div className="scanner-condition-builder-tabs" role="tablist" aria-label="조건 종류">
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={conditionBuilderTab === "quick"}
+                  aria-controls="scanner-quick-conditions"
+                  aria-label="빠른 선택. 미리 구성된 차트 조합 또는 거래 특성을 선택합니다."
+                  className={conditionBuilderTab === "quick" ? "is-active" : ""}
+                  onClick={() => setConditionBuilderTab("quick")}
+                >
+                  빠른 선택
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={conditionBuilderTab === "metric"}
                   aria-controls="scanner-metric-builder"
+                  aria-label="수치·위치. 이동평균선 거리, 고점·저점, 거래량 또는 변동성 기준값을 지정합니다."
                   className={conditionBuilderTab === "metric" ? "is-active" : ""}
                   onClick={() => setConditionBuilderTab("metric")}
                 >
@@ -1760,6 +1758,7 @@ export function ScannerPage() {
                   role="tab"
                   aria-selected={conditionBuilderTab === "comparison"}
                   aria-controls="scanner-comparison-builder"
+                  aria-label="선 관계·교차. 현재가와 이동평균선의 위·아래 관계 또는 최근 교차를 지정합니다."
                   className={conditionBuilderTab === "comparison" ? "is-active" : ""}
                   onClick={() => setConditionBuilderTab("comparison")}
                 >
@@ -1767,7 +1766,57 @@ export function ScannerPage() {
                 </button>
               </div>
 
-              {conditionBuilderTab === "metric" ? (
+              {conditionBuilderTab === "quick" ? (
+                <div id="scanner-quick-conditions" role="tabpanel" className="scanner-condition-builder-panel scanner-quick-condition-panel">
+                  <div className="scanner-quick-condition-group">
+                    <span className="scanner-condition-subtitle">차트 조합</span>
+                    <div className="scanner-preset-row scanner-chart-filter-presets">
+                      {CHART_FILTER_PRESETS.map((preset) => (
+                        <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
+                          <button
+                            type="button"
+                            className={activeChartPresetKey === preset.key ? "is-active" : ""}
+                            aria-label={`${preset.label}. ${preset.detail}`}
+                            aria-pressed={activeChartPresetKey === preset.key}
+                            onClick={() => applyChartPreset(preset)}
+                          >
+                            {preset.label}
+                          </button>
+                        </PublicInfoHint>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="scanner-quick-condition-group">
+                    <span className="scanner-condition-subtitle">거래 특성</span>
+                    <div className="scanner-condition-buttons">
+                      {chartConditionOptions.map((condition) => {
+                        const active = selectedChartConditions.includes(condition);
+                        const label = formatPublicChartCondition(condition);
+                        const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
+                        const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
+                        return (
+                          <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                            <button
+                              type="button"
+                              aria-label={`${label}. ${detail}`}
+                              className={active ? "is-active" : ""}
+                              disabled={disabled}
+                              title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
+                              onClick={() =>
+                                setSelectedChartConditions((prev) =>
+                                  prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
+                                )
+                              }
+                            >
+                              {label}
+                            </button>
+                          </PublicInfoHint>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : conditionBuilderTab === "metric" ? (
                 <div id="scanner-metric-builder" role="tabpanel" className="scanner-rule-builder scanner-condition-builder-panel">
                   <label className="field-block">
                     <span>항목</span>
@@ -1822,47 +1871,70 @@ export function ScannerPage() {
               >
                 <label className="field-block">
                   <span>왼쪽</span>
-                  <select
-                    value={comparisonDraft.left}
-                    onChange={(event) => {
-                      const left = event.target.value as ComparisonField;
-                      const operators = comparisonOperatorOptions(left);
-                      const operator = operators.includes(comparisonDraft.operator) ? comparisonDraft.operator : operators[0];
-                      const rights = comparisonRightOptions(left, operator);
-                      setComparisonDraft((current) => ({ ...current, left, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
-                    }}
-                  >
-                    {COMPARISON_FIELDS.map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
-                  </select>
+                  <div className="scanner-rule-field-hint">
+                    <PublicInfoHint label={`왼쪽: ${COMPARISON_FIELD_LABELS[comparisonDraft.left]}`} detail="비교의 기준이 되는 현재가 또는 이동평균선입니다." focusable={false} touchEnabled={false}>
+                      <select
+                        value={comparisonDraft.left}
+                        aria-label={`왼쪽 비교 기준. 현재 ${COMPARISON_FIELD_LABELS[comparisonDraft.left]}. 비교의 기준이 되는 현재가 또는 이동평균선입니다.`}
+                        onChange={(event) => {
+                          const left = event.target.value as ComparisonField;
+                          const operators = comparisonOperatorOptions(left);
+                          const operator = operators.includes(comparisonDraft.operator) ? comparisonDraft.operator : operators[0];
+                          const rights = comparisonRightOptions(left, operator);
+                          setComparisonDraft((current) => ({ ...current, left, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
+                        }}
+                      >
+                        {COMPARISON_FIELDS.map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
+                      </select>
+                    </PublicInfoHint>
+                  </div>
                 </label>
                 <label className="field-block">
                   <span>관계</span>
-                  <select
-                    value={comparisonDraft.operator}
-                    onChange={(event) => {
-                      const operator = event.target.value as ComparisonOperator;
-                      const rights = comparisonRightOptions(comparisonDraft.left, operator);
-                      setComparisonDraft((current) => ({ ...current, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
-                    }}
-                  >
-                    {comparisonOperatorOptions(comparisonDraft.left).map((operator) => <option key={operator} value={operator}>{COMPARISON_OPERATOR_LABELS[operator]}</option>)}
-                  </select>
+                  <div className="scanner-rule-field-hint">
+                    <PublicInfoHint label={`관계: ${COMPARISON_OPERATOR_LABELS[comparisonDraft.operator]}`} detail={COMPARISON_OPERATOR_HELP[comparisonDraft.operator]} focusable={false} touchEnabled={false}>
+                      <select
+                        value={comparisonDraft.operator}
+                        aria-label={`비교 관계. 현재 ${COMPARISON_OPERATOR_LABELS[comparisonDraft.operator]}. ${COMPARISON_OPERATOR_HELP[comparisonDraft.operator]}`}
+                        onChange={(event) => {
+                          const operator = event.target.value as ComparisonOperator;
+                          const rights = comparisonRightOptions(comparisonDraft.left, operator);
+                          setComparisonDraft((current) => ({ ...current, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
+                        }}
+                      >
+                        {comparisonOperatorOptions(comparisonDraft.left).map((operator) => <option key={operator} value={operator}>{COMPARISON_OPERATOR_LABELS[operator]}</option>)}
+                      </select>
+                    </PublicInfoHint>
+                  </div>
                 </label>
                 <label className="field-block">
                   <span>오른쪽</span>
-                  <select value={comparisonDraft.right} onChange={(event) => setComparisonDraft((current) => ({ ...current, right: event.target.value as ComparisonRule["right"] }))}>
-                    {comparisonRightOptions(comparisonDraft.left, comparisonDraft.operator).map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
-                  </select>
+                  <div className="scanner-rule-field-hint">
+                    <PublicInfoHint label={`오른쪽: ${COMPARISON_FIELD_LABELS[comparisonDraft.right]}`} detail="왼쪽 값과 비교할 이동평균선입니다." focusable={false} touchEnabled={false}>
+                      <select
+                        value={comparisonDraft.right}
+                        aria-label={`오른쪽 비교 기준. 현재 ${COMPARISON_FIELD_LABELS[comparisonDraft.right]}. 왼쪽 값과 비교할 이동평균선입니다.`}
+                        onChange={(event) => setComparisonDraft((current) => ({ ...current, right: event.target.value as ComparisonRule["right"] }))}
+                      >
+                        {comparisonRightOptions(comparisonDraft.left, comparisonDraft.operator).map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
+                      </select>
+                    </PublicInfoHint>
+                  </div>
                 </label>
                 {comparisonDraft.operator.startsWith("cross_") ? (
                   <label className="field-block">
                     <span>발생 시점</span>
-                    <select
-                      value={comparisonDraft.withinDays ?? 10}
-                      onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
-                    >
-                      {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}일</option>)}
-                    </select>
+                    <div className="scanner-rule-field-hint">
+                      <PublicInfoHint label="발생 시점" detail="교차가 최근 몇 거래일 안에 발생했는지 지정합니다. 위·아래 관계에는 적용되지 않습니다." focusable={false} touchEnabled={false}>
+                        <select
+                          value={comparisonDraft.withinDays ?? 10}
+                          aria-label={`교차 발생 시점. 현재 최근 ${comparisonDraft.withinDays ?? 10}일. 교차가 최근 몇 거래일 안에 발생했는지 지정합니다.`}
+                          onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
+                        >
+                          {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}일</option>)}
+                        </select>
+                      </PublicInfoHint>
+                    </div>
                   </label>
                 ) : null}
                 <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, comparisonDraft])}>
@@ -1870,40 +1942,6 @@ export function ScannerPage() {
                 </button>
               </div>
               )}
-            </section>
-
-            <section className="scanner-condition-filter" aria-label="거래 특성">
-                <div className="scanner-condition-filter-head">
-                  <PublicInfoHint label="거래 특성" detail="거래량·변동성·이격 상태를 차트 구조와 함께 확인합니다.">
-                    <strong>거래 특성</strong>
-                  </PublicInfoHint>
-                </div>
-                <div className="scanner-condition-buttons">
-                  {chartConditionOptions.map((condition) => {
-                    const active = selectedChartConditions.includes(condition);
-                    const label = formatPublicChartCondition(condition);
-                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
-                    const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
-                    return (
-                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
-                        <button
-                          type="button"
-                          aria-label={`${label}. ${detail}`}
-                          className={active ? "is-active" : ""}
-                          disabled={disabled}
-                          title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
-                          onClick={() =>
-                            setSelectedChartConditions((prev) =>
-                              prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
-                            )
-                          }
-                        >
-                          {label}
-                        </button>
-                      </PublicInfoHint>
-                    );
-                  })}
-                </div>
             </section>
 
             <details className="scanner-score-rule-panel">

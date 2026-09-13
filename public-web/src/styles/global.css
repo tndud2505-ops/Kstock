@@ -2887,6 +2887,25 @@ a:focus-visible {
   padding-top: 0.08rem;
 }
 
+.scanner-quick-condition-panel {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.scanner-quick-condition-group {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+}
+
+.scanner-condition-filter .scanner-condition-subtitle {
+  padding-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
 .scanner-score-rule-panel {
   padding-top: 0.9rem;
   border-top: 1px solid var(--line);
@@ -10331,6 +10350,15 @@ body.is-table-column-resizing {
   .scanner-comparison-builder.has-time-field,
   .scanner-rule-builder {
     grid-template-columns: 1fr;
+  }
+
+  .scanner-quick-condition-group {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+
+  .scanner-condition-filter .scanner-condition-subtitle {
+    padding-top: 0.2rem;
   }
 
   .public-header {

@@ -57,15 +57,18 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         for token in (
             '<summary>차트 필터</summary>',
             'className="scanner-workbench-panel"',
-            'aria-label="빠른 차트 조건"',
             'aria-label="차트 유형"',
-            'aria-label="조건 만들기"',
+            'aria-label="조건 선택"',
             'role="tablist" aria-label="조건 종류"',
+            'aria-controls="scanner-quick-conditions"',
             'aria-controls="scanner-metric-builder"',
             'aria-controls="scanner-comparison-builder"',
+            '빠른 선택',
             '수치·위치',
             '선 관계·교차',
-            'aria-label="거래 특성"',
+            'scanner-quick-condition-panel',
+            'className="scanner-condition-subtitle">차트 조합</span>',
+            'className="scanner-condition-subtitle">거래 특성</span>',
             'aria-label="고급 점수 조건"',
         ):
             self.assertIn(token, scanner)
@@ -75,6 +78,8 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
             "scanner-score-panel",
             'nextParams.set("tab"',
             'searchParams.get("tab")',
+            'aria-label="빠른 차트 조건"',
+            'aria-label="거래 특성"',
         ):
             self.assertNotIn(removed_token, scanner)
         self.assertNotIn(".scanner-workbench-tabs", stylesheet)
@@ -91,6 +96,8 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertIn("detail={preset.detail}", scanner)
         self.assertIn('aria-label={`${preset.label}. ${preset.detail}`}', scanner)
         self.assertIn('comparisonDraft.operator.startsWith("cross_") ? (', scanner)
+        self.assertIn('const COMPARISON_OPERATOR_HELP', scanner)
+        self.assertIn('aria-label={`교차 발생 시점.', scanner)
         self.assertNotIn('disabled={!comparisonDraft.operator.startsWith("cross_")}', scanner)
 
 
