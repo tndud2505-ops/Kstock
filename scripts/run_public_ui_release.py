@@ -43,7 +43,9 @@ def assert_ui_paths(paths: list[str]) -> None:
 
 
 def marker(origin: str = ORIGIN) -> dict:
-    request = Request(origin + "/release-marker.json", headers={"Cache-Control": "no-cache"})
+    request = Request(origin + "/release-marker.json", headers={
+        "Cache-Control": "no-cache", "Accept": "application/json", "User-Agent": "KSTOCK-ui-release/1",
+    })
     with urlopen(request, timeout=25) as response:
         result = json.load(response)
     if (not isinstance(result, dict)
