@@ -29,6 +29,7 @@ ALIASES = (ORIGIN, "https://kstockclock.com")
 HARNESS_FILES = {
     "scripts/run_public_ui_release.py",
     "scripts/run_kstock_site_harness.ps1",
+    "scripts/verify_kstock_public_site_browser.py",
     "tests/test_public_ui_release.py",
 }
 
@@ -109,9 +110,15 @@ def powershell(root: Path, script: str, *args: str) -> None:
     env = dict(os.environ)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     env["PYTHONUTF8"] = "1"
-    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", str(root / "scripts" / script), "-ProjectRoot", str(root), *args],
-                   cwd=root, env=env, check=True)
+    log = root / "tmp" / (script + ".log")
+    with log.open("w", encoding="utf-8") as output:
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                 "-File", str(root / "scripts" / script), "-ProjectRoot", str(root), *args],
+                                cwd=root, env=env, stdout=output, stderr=subprocess.STDOUT)
+    if result.returncode:
+        print(log.read_text(encoding="utf-8", errors="replace")[-6000:], flush=True)
+        raise RuntimeError(f"{script} failed; log={log}")
+    print(f"PASS {script}; log={log}", flush=True)
 
 
 def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
@@ -140,6 +147,7 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
         run = Path(tempfile.mkdtemp(prefix="ui-release-", dir=tmp))
         (run / "previous-production.json").write_text(json.dumps(before, indent=2), encoding="utf-8")
         staged = run / "data"
+        cache = cache or root / "public-web/dist/data"
         if cache and cache.is_dir() and _sha256_tree(cache, excluded=set())[0] == before["data_sha256"]:
             print("Reusing hash-verified production data cache", flush=True)
             shutil.copytree(cache, staged)

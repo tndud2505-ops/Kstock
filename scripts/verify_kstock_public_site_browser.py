@@ -510,7 +510,8 @@ def _verify_ui_fast_surfaces(
                 const delta = typeof value === 'number' ? prior-value : prior.localeCompare(value, 'ko');
                 return direction === 'asc' ? delta <= 0 : delta >= 0;
               });
-            }""", {"index": list(labels).index(key), "key": key, "direction": direction})
+            }""", {"index": header.evaluate("button => button.closest('th').cellIndex"),
+                    "key": key, "direction": direction})
             if not ordered:
                 raise RuntimeError(f"relationship table rendered order mismatch: {key}/{direction}")
             checked_sorts.append(f"{key}:{direction}")
