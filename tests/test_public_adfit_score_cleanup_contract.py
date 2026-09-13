@@ -59,8 +59,12 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
             'className="scanner-workbench-panel"',
             'aria-label="빠른 차트 조건"',
             'aria-label="차트 유형"',
-            'aria-label="현재 위치"',
-            'aria-label="선 관계와 최근 변화"',
+            'aria-label="조건 만들기"',
+            'role="tablist" aria-label="조건 종류"',
+            'aria-controls="scanner-metric-builder"',
+            'aria-controls="scanner-comparison-builder"',
+            '수치·위치',
+            '선 관계·교차',
             'aria-label="거래 특성"',
             'aria-label="고급 점수 조건"',
         ):
@@ -86,6 +90,8 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertIn('{ field: "slope60", operator: ">=", value: 0 }', trend_pullback)
         self.assertIn("detail={preset.detail}", scanner)
         self.assertIn('aria-label={`${preset.label}. ${preset.detail}`}', scanner)
+        self.assertIn('comparisonDraft.operator.startsWith("cross_") ? (', scanner)
+        self.assertNotIn('disabled={!comparisonDraft.operator.startsWith("cross_")}', scanner)
 
 
 if __name__ == "__main__":

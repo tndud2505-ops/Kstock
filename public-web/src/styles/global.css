@@ -2846,7 +2846,45 @@ a:focus-visible {
 }
 
 .scanner-comparison-builder {
+  grid-template-columns: minmax(7rem, 1fr) minmax(7rem, 1fr) minmax(7rem, 1fr) auto;
+}
+
+.scanner-comparison-builder.has-time-field {
   grid-template-columns: minmax(7rem, 0.9fr) minmax(7rem, 0.9fr) minmax(7rem, 0.9fr) minmax(7rem, 0.85fr) auto;
+}
+
+.scanner-condition-builder-tabs {
+  display: flex;
+  gap: 1.35rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.scanner-condition-builder-tabs button {
+  min-height: 2.45rem;
+  padding: 0.28rem 0.08rem 0.48rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 800;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+
+.scanner-condition-builder-tabs button:hover,
+.scanner-condition-builder-tabs button:focus-visible,
+.scanner-condition-builder-tabs button.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.scanner-condition-builder-tabs button:focus-visible {
+  outline: 2px solid rgba(239, 75, 95, 0.18);
+  outline-offset: 2px;
+}
+
+.scanner-condition-builder-panel {
+  padding-top: 0.08rem;
 }
 
 .scanner-score-rule-panel {
@@ -10290,6 +10328,7 @@ body.is-table-column-resizing {
   .scanner-topic-map,
   .scanner-filter-grid,
   .scanner-condition-filter,
+  .scanner-comparison-builder.has-time-field,
   .scanner-rule-builder {
     grid-template-columns: 1fr;
   }

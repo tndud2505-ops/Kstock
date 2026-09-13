@@ -1069,6 +1069,7 @@ export function ScannerPage() {
   const [isFilterOpen, setIsFilterOpen] = useState(true);
   const [showAllIndustries, setShowAllIndustries] = useState(Boolean(initialRouteState.groupKey));
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
+  const [conditionBuilderTab, setConditionBuilderTab] = useState<"metric" | "comparison">("metric");
   const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
@@ -1737,13 +1738,37 @@ export function ScannerPage() {
                 </div>
             </section>
 
-            <section className="scanner-condition-filter" aria-label="현재 위치">
-                <div className="scanner-condition-filter-head">
-                  <PublicInfoHint label="현재 위치" detail="현재가와 이평선·고점·저점·박스 상단 사이의 거리를 범위로 찾습니다.">
-                    <strong>현재 위치</strong>
-                  </PublicInfoHint>
-                </div>
-                <div className="scanner-rule-builder">
+            <section className="scanner-condition-filter scanner-condition-builder" aria-label="조건 만들기">
+              <div className="scanner-condition-filter-head">
+                <PublicInfoHint label="조건 만들기" detail="수치 범위 또는 현재가·이동평균선 관계를 선택해 검색 조건을 추가합니다.">
+                  <strong>조건 만들기</strong>
+                </PublicInfoHint>
+              </div>
+              <div className="scanner-condition-builder-tabs" role="tablist" aria-label="조건 종류">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={conditionBuilderTab === "metric"}
+                  aria-controls="scanner-metric-builder"
+                  className={conditionBuilderTab === "metric" ? "is-active" : ""}
+                  onClick={() => setConditionBuilderTab("metric")}
+                >
+                  수치·위치
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={conditionBuilderTab === "comparison"}
+                  aria-controls="scanner-comparison-builder"
+                  className={conditionBuilderTab === "comparison" ? "is-active" : ""}
+                  onClick={() => setConditionBuilderTab("comparison")}
+                >
+                  선 관계·교차
+                </button>
+              </div>
+
+              {conditionBuilderTab === "metric" ? (
+                <div id="scanner-metric-builder" role="tabpanel" className="scanner-rule-builder scanner-condition-builder-panel">
                   <label className="field-block">
                     <span>항목</span>
                     <div className="scanner-rule-field-hint">
@@ -1789,15 +1814,12 @@ export function ScannerPage() {
                     조건 추가
                   </button>
                 </div>
-            </section>
-
-            <section className="scanner-condition-filter" aria-label="선 관계와 최근 변화">
-              <div className="scanner-condition-filter-head">
-                <PublicInfoHint label="선 관계와 최근 변화" detail="현재가와 이동평균선을 비교하거나 최근 교차가 발생한 종목을 찾습니다.">
-                  <strong>선 관계·최근 변화</strong>
-                </PublicInfoHint>
-              </div>
-              <div className="scanner-rule-builder scanner-comparison-builder">
+              ) : (
+              <div
+                id="scanner-comparison-builder"
+                role="tabpanel"
+                className={`scanner-rule-builder scanner-comparison-builder scanner-condition-builder-panel${comparisonDraft.operator.startsWith("cross_") ? " has-time-field" : ""}`}
+              >
                 <label className="field-block">
                   <span>왼쪽</span>
                   <select
@@ -1832,21 +1854,22 @@ export function ScannerPage() {
                     {comparisonRightOptions(comparisonDraft.left, comparisonDraft.operator).map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
                   </select>
                 </label>
-                <label className="field-block">
-                  <span>발생 시점</span>
-                  <select
-                    value={comparisonDraft.withinDays ?? ""}
-                    disabled={!comparisonDraft.operator.startsWith("cross_")}
-                    onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
-                  >
-                    {!comparisonDraft.operator.startsWith("cross_") ? <option value="">현재 상태</option> : null}
-                    {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}일</option>)}
-                  </select>
-                </label>
+                {comparisonDraft.operator.startsWith("cross_") ? (
+                  <label className="field-block">
+                    <span>발생 시점</span>
+                    <select
+                      value={comparisonDraft.withinDays ?? 10}
+                      onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
+                    >
+                      {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}일</option>)}
+                    </select>
+                  </label>
+                ) : null}
                 <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, comparisonDraft])}>
                   조건 추가
                 </button>
               </div>
+              )}
             </section>
 
             <section className="scanner-condition-filter" aria-label="거래 특성">
