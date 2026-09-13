@@ -13793,6 +13793,19 @@ a.anomaly-hub-stock-link:hover strong {
   text-align: right;
 }
 
+.public-control-meta .scanner-result-meta {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.scanner-toolbar-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
 .public-control-notices {
   display: grid;
   gap: 0.28rem;
@@ -14794,8 +14807,9 @@ a.anomaly-hub-stock-link:hover strong {
     grid-column: 1 / -1;
   }
 
-  .scanner-public-control-shell .scanner-toolbar-meta > :not(:nth-child(2)) {
-    display: none;
+  .scanner-public-control-shell .scanner-toolbar-meta {
+    justify-content: flex-start;
+    text-align: left;
   }
 }
 

@@ -9,6 +9,7 @@ import { Panel } from "@shared/components/Panel";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
+import { SignalSnapshotStrip } from "@shared/components/SignalSnapshotStrip";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import type {
   PublicQualityDetailWeights,
@@ -1250,17 +1251,19 @@ export function ScannerPage() {
           )}
           meta={(
             <div className="scanner-toolbar-meta" aria-live="polite">
-              <PublicInfoHint
-                label="선행·후행 기준"
-                detail="일봉의 1~5거래일 시차와 이벤트 이후 반응으로 계산합니다. 실시간 신호나 상승확률은 아닙니다."
-              >
-                <span>일봉 기반 선행·후행 점수</span>
-              </PublicInfoHint>
-              {showResultCounts ? <>
-                <span>{`${formatInteger(filteredRows.length)}종목 검색 결과`}</span>
-                <span>{`${formatInteger(rows.length)}종목 공통 표`}</span>
-              </> : null}
-              <span>{parameterProfileLabel}</span>
+              {showResultCounts ? (
+                <SignalSnapshotStrip rows={filteredRows} snapshotMeta={snapshotMeta} />
+              ) : null}
+              <span className="scanner-toolbar-context">
+                <PublicInfoHint
+                  label="선행·후행 기준"
+                  detail="일봉의 1~5거래일 시차와 이벤트 이후 반응으로 계산합니다. 실시간 신호나 상승확률은 아닙니다."
+                >
+                  <span>일봉 선행·후행</span>
+                </PublicInfoHint>
+                <span aria-hidden="true">·</span>
+                <span>{parameterProfileLabel}</span>
+              </span>
             </div>
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
@@ -1493,7 +1496,7 @@ export function ScannerPage() {
           summaryRows={filteredRows}
           snapshotMeta={snapshotMeta}
           showStateColumn={false}
-          showSnapshotStrip={showResultCounts}
+          showSnapshotStrip={false}
           labels={{ code: "코드", name: "종목", state: "상태", total: currentPrimaryScoreLabel, pattern: "차트 유형" }}
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
