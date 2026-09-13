@@ -166,6 +166,27 @@ class RecommendationRowData:
     leader_name: str | None = None
     leader_rs_value: float | None = None
     is_laggard_candidate: bool = False
+    current_price: float | None = None
+    ma5: float | None = None
+    ma20: float | None = None
+    ma60: float | None = None
+    gap5: float | None = None
+    slope5: float | None = None
+    box_upper: float | None = None
+    box_lower: float | None = None
+    box_width_pct: float | None = None
+    breakout_proximity_pct: float | None = None
+    days_since_bullish_alignment: int | None = None
+    days_since_ma5_cross_ma20: int | None = None
+    days_since_ma20_cross_ma60: int | None = None
+    days_since_ma5_cross_down_ma20: int | None = None
+    days_since_ma20_cross_down_ma60: int | None = None
+    days_since_price_cross_above_ma5: int | None = None
+    days_since_price_cross_above_ma20: int | None = None
+    days_since_price_cross_below_ma5: int | None = None
+    days_since_price_cross_below_ma20: int | None = None
+    recent_large_drop_pct_20d: float | None = None
+    recent_large_drop_pct_60d: float | None = None
 
 
 @dataclass

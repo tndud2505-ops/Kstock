@@ -548,6 +548,15 @@ def test_four_factor_snapshot_roundtrip_preserves_trend_inputs() -> None:
     row = scan._build_row(scan.build_scan_item_result(_service_collected_data()), rs_data=RSComputedData())
     row.slope20, row.slope60 = 0.10, 0.06
     row.ma20_slope, row.ma60_slope = 0.08, 0.04
+    row.days_since_bullish_alignment = 3
+    row.days_since_ma5_cross_ma20 = 4
+    row.days_since_ma20_cross_ma60 = 5
+    row.days_since_ma5_cross_down_ma20 = 6
+    row.days_since_ma20_cross_down_ma60 = 7
+    row.days_since_price_cross_above_ma5 = 8
+    row.days_since_price_cross_above_ma20 = 9
+    row.days_since_price_cross_below_ma5 = 10
+    row.days_since_price_cross_below_ma20 = 11
     row.rs_scoring_version = "industry-lead-lag-daily-role-max-v1"
     recommendation = RecommendationService(watchlist_store=_EmptyWatchlist()).build_recommendations([row])[0]
     saved = snapshot_to_dict(RecommendationSnapshot(
@@ -556,6 +565,30 @@ def test_four_factor_snapshot_roundtrip_preserves_trend_inputs() -> None:
     restored = dict_to_snapshot(saved).items[0]
     assert (restored.slope20, restored.slope60) == (0.10, 0.06)
     assert (restored.ma20_slope, restored.ma60_slope) == (0.08, 0.04)
+    for field_name in (
+        "current_price",
+        "ma5",
+        "ma20",
+        "ma60",
+        "gap5",
+        "slope5",
+        "box_upper",
+        "box_lower",
+        "box_width_pct",
+        "breakout_proximity_pct",
+        "days_since_bullish_alignment",
+        "days_since_ma5_cross_ma20",
+        "days_since_ma20_cross_ma60",
+        "days_since_ma5_cross_down_ma20",
+        "days_since_ma20_cross_down_ma60",
+        "days_since_price_cross_above_ma5",
+        "days_since_price_cross_above_ma20",
+        "days_since_price_cross_below_ma5",
+        "days_since_price_cross_below_ma20",
+        "recent_large_drop_pct_20d",
+        "recent_large_drop_pct_60d",
+    ):
+        assert getattr(restored, field_name) == getattr(row, field_name)
     assert restored.score_model_version == "candidate-four-factor-v1"
     assert restored.trend_structure_score == compute_trend_structure_score(
         slope20=restored.ma20_slope, slope60=restored.ma60_slope,
