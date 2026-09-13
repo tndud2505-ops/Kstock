@@ -774,9 +774,9 @@ export function PublicAnomalyWorkspace({
     <section className="anomaly-hub">
       {publicControls ? (
         <PublicControlShell
-          className="anomaly-public-control-shell"
+          className="anomaly-public-control-shell ranking-control-shell"
           search={(
-            <label className="anomaly-search-field">
+            <label className="ranking-search-field">
               <span>검색</span>
               <input
                 type="search"
@@ -790,6 +790,7 @@ export function PublicAnomalyWorkspace({
             </label>
           )}
           mobileSort={publicMobileSortControls}
+          meta={<span aria-live="polite">{rankedRows.length.toLocaleString("ko-KR")}종목</span>}
         />
       ) : (
         <>

@@ -1504,7 +1504,7 @@ export function ScannerPage() {
             total: "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.",
             pattern: "최근 일봉의 가격 위치·추세·거래량 조건을 분류한 차트 유형입니다. 상승확률이나 매수 확정 신호는 아닙니다.",
           }}
-          columnWidths={{ code: 86, name: 210, total: 176, pattern: 190 }}
+          columnWidths={{ code: 80, name: 128, total: 140, pattern: 124 }}
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
@@ -1686,7 +1686,7 @@ export function ScannerPage() {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",
               help: "20·60일선 기울기와 이격, 최근 고점 대비 눌림과 저점 대비 반등 위치를 합친 0~100점입니다. 상승확률은 아닙니다.",
-              initialWidth: 176,
+              initialWidth: 124,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(row.trend_structure_score, 1)}</strong>
@@ -1698,7 +1698,7 @@ export function ScannerPage() {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
               help: "공식 업종 안에서 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
-              initialWidth: 156,
+              initialWidth: 110,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
@@ -1710,7 +1710,7 @@ export function ScannerPage() {
               header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
               dataLabel: "공매도·대차 감점",
               help: "공매도 체결 흐름과 대차잔고 변화로 계산한 연구용 감점입니다. 예: 위험점수 30, 최대 감점 10점이면 3점 감점입니다. 실매매에는 적용하지 않습니다.",
-              initialWidth: 176,
+              initialWidth: 116,
               renderCell: (row) => {
                 const penalty = anomalyPenaltyByCode.get(row.code);
                 if (penalty == null) {

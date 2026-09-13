@@ -16394,18 +16394,58 @@ a.anomaly-hub-stock-link:hover strong {
   min-width: 7.5rem;
 }
 
-.anomaly-hub-table .is-sticky-rank,
-.anomaly-hub-table .is-sticky-stock,
-.anomaly-hub-table .is-sticky-score {
+.public-shell .anomaly-hub-table .is-sticky-rank,
+.public-shell .anomaly-hub-table .is-sticky-stock,
+.public-shell .anomaly-hub-table .is-sticky-score {
   position: sticky;
-  background: var(--surface);
+  z-index: 3;
+  background: #fff;
 }
 
-.anomaly-hub-table thead .is-sticky-rank,
-.anomaly-hub-table thead .is-sticky-stock,
-.anomaly-hub-table thead .is-sticky-score {
+.public-shell .anomaly-hub-table thead .is-sticky-rank,
+.public-shell .anomaly-hub-table thead .is-sticky-stock,
+.public-shell .anomaly-hub-table thead .is-sticky-score {
   z-index: 5;
-  background: #f7f5f1;
+  background: #f6f7f9;
+}
+
+.public-shell .anomaly-hub-table.is-resizable-data-table :is(th, td) {
+  min-width: 0;
+}
+
+.public-shell .anomaly-hub-table.is-resizable-data-table th:nth-child(1) { width: var(--anomaly-sticky-rank-width); }
+.public-shell .anomaly-hub-table.is-resizable-data-table th:nth-child(2) { width: var(--anomaly-sticky-stock-width); }
+.public-shell .anomaly-hub-table.is-resizable-data-table th:nth-child(3) { width: var(--anomaly-sticky-score-width); }
+
+.public-shell .daily-lead-lag-workspace {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.public-shell .ranking-search-field {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 26rem);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.public-shell .ranking-search-field input {
+  width: 100%;
+  min-height: 2.6rem;
+  box-sizing: border-box;
+}
+
+.public-shell .daily-lead-lag-table {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.public-shell .daily-lead-lag-table .rs-table thead th {
+  background: #f6f7f9;
 }
 
 .anomaly-hub-table .is-sticky-rank {
@@ -16517,6 +16557,17 @@ a.anomaly-hub-stock-link:hover strong {
 
   .daily-lead-lag-mobile-sort select {
     grid-column: 1;
+  }
+
+  .daily-lead-lag-mobile-sort :is(select, button) {
+    min-width: 0;
+    min-height: 2.6rem;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
   }
 
   .daily-lead-lag-mobile-sort button {

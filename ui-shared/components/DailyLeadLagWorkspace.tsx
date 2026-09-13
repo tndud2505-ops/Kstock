@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { PublicControlShell } from "./PublicControlShell";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 type SortKey = "name" | "industry" | "leader" | "lag" | "status" | "score";
@@ -219,15 +220,17 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   };
 
   return <section className="rs-workspace daily-lead-lag-workspace">
-    <div className="rs-toolbar">
-      <label>검색 <input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목·업종·선행주" /></label>
-      <label className="daily-lead-lag-mobile-sort">정렬
+    <PublicControlShell
+      className="ranking-control-shell"
+      search={<label className="ranking-search-field"><span>검색</span><input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목명·코드·업종·선행주 검색" /></label>}
+      meta={<span aria-live="polite">{selected.length.toLocaleString("ko-KR")}종목</span>}
+      mobileSort={<label className="daily-lead-lag-mobile-sort">정렬
         <select aria-label="선행·후행 정렬 기준" value={sortKey} onChange={(event) => handleSort(event.target.value as SortKey)}>
           {Object.entries(mobileSortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <button type="button" onClick={() => setSortDirection((current) => current === "asc" ? "desc" : "asc")}>{sortDirection === "asc" ? "오름차순" : "내림차순"}</button>
-      </label>
-    </div>
+      </label>}
+    />
     {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error || !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
       <div className="daily-lead-lag-table daily-lead-lag-desktop" data-screen="lead-lag-desktop">
         <table className="rs-table is-resizable-data-table" style={resizable.tableStyle}>
