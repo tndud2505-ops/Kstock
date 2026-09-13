@@ -112,7 +112,8 @@ def powershell(root: Path, script: str, *args: str) -> None:
     env["PYTHONUTF8"] = "1"
     log = root / "tmp" / (script + ".log")
     with log.open("w", encoding="utf-8") as output:
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        shell = shutil.which("pwsh") or "powershell.exe"
+        result = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
                                  "-File", str(root / "scripts" / script), "-ProjectRoot", str(root), *args],
                                 cwd=root, env=env, stdout=output, stderr=subprocess.STDOUT)
     if result.returncode:
@@ -185,6 +186,9 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
 
 
 def main() -> int:
+    # Some Windows launchers retain cp949; a diagnostic emoji must not hide the actual error.
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=ROOT)
     parser.add_argument("--data-cache", type=Path, help="Optional read-only copy of production data; verified against live marker")
