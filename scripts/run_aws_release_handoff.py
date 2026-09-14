@@ -440,6 +440,102 @@ print(json.dumps({'snapshot_text':path.read_text(encoding='utf-8'), 'previous_pr
             "weights": sealed["weights"], "selection_status": sealed.get("selection_status")}
 
 
+_REMOTE_PARAMETER_HARNESS_REPORT = """
+import json,sys
+from pathlib import Path
+path=Path(sys.argv[1])/'cache/trading_parameter_harness_latest.json'
+if not path.is_file():
+    print(json.dumps({'status':'unavailable','report':None}))
+    raise SystemExit(0)
+if path.stat().st_size>16777216:
+    raise SystemExit('parameter harness report is oversized')
+value=json.loads(path.read_text(encoding='utf-8'))
+if not isinstance(value,dict):
+    raise SystemExit('parameter harness report must be an object')
+print(json.dumps({'status':'available','report':value},ensure_ascii=False))
+""".strip()
+
+
+def prepare_deployment_holdings_goal_receipt(
+    *,
+    project_root: Path,
+    workspace: Path,
+    target_commit: str,
+    ssh_host: str,
+    ssh_key: Path,
+    remote_project_root: str,
+) -> dict[str, Any]:
+    from scripts.check_deployment_holdings_goal import (
+        build_deployment_holdings_goal_check,
+    )
+    from domains.strategy_parameters.promotion_policy import write_json_atomic
+
+    head = _run(
+        ["git", "rev-parse", "HEAD"], cwd=project_root, timeout=30
+    ).stdout.strip()
+    if head != target_commit:
+        raise RuntimeError(
+            "holdings-goal deployment check requires the exact checked-out target commit"
+        )
+    remote_result = _remote(
+        ["python3", "-c", _REMOTE_PARAMETER_HARNESS_REPORT, remote_project_root],
+        ssh_host=ssh_host,
+        ssh_key=ssh_key,
+        timeout=60,
+    )
+    remote_payload = json.loads(remote_result.stdout)
+    historical_report = (
+        remote_payload.get("report")
+        if isinstance(remote_payload, dict)
+        and remote_payload.get("status") == "available"
+        else None
+    )
+    receipt = build_deployment_holdings_goal_check(
+        source_commit=target_commit,
+        historical_report=historical_report,
+    )
+    if receipt["deployment_admission"] != "pass":
+        raise RuntimeError(
+            "deployment holdings-goal integrity check failed: "
+            + ",".join(receipt["integrity_failures"])
+        )
+    local_path = workspace / "deployment-holdings-goal-check.json"
+    write_json_atomic(local_path, receipt)
+    inbox = (
+        f"{remote_project_root}/tmp/deployment-holdings-goal-checks/"
+        f"{target_commit}"
+    )
+    _remote(
+        ["python3", "-c", _REMOTE_MKDIR_SCRIPT, f"{remote_project_root}/tmp", inbox],
+        ssh_host=ssh_host,
+        ssh_key=ssh_key,
+        timeout=30,
+    )
+    destination = f"{inbox}/{receipt['receipt_fingerprint']}.json"
+    _publish_one_remote_file(
+        local_path=local_path,
+        remote_partial=f"{destination}.partial-{uuid.uuid4().hex[:8]}",
+        remote_final=destination,
+        expected_sha256=_sha256_file(local_path),
+        ssh_host=ssh_host,
+        ssh_key=ssh_key,
+    )
+    strong = receipt["structural_replay"]["scenarios"]["strong_cash_start"]
+    return {
+        "status": receipt["status"],
+        "deployment_admission": receipt["deployment_admission"],
+        "goal_outcome_blocks_deployment": False,
+        "receipt_fingerprint": receipt["receipt_fingerprint"],
+        "remote_path": destination,
+        "strong_combined_checkpoint_holdings_krw": strong[
+            "checkpoint_holdings_krw"
+        ],
+        "strong_combined_goal_status": strong["status"],
+        "historical_replay_status": receipt["historical_replay"]["status"],
+        "warnings": receipt["warnings"],
+    }
+
+
 def remote_preflight_command(remote_project_root: str) -> list[str]:
     quoted_root = shlex.quote(remote_project_root)
     script = f"""
@@ -531,6 +627,14 @@ def run_release_handoff(
     target_commit = _resolve_target_commit(root, target_ref)
     with tempfile.TemporaryDirectory(prefix="kstock-release-handoff-") as temporary:
         workspace = Path(temporary)
+        holdings_goal_check = prepare_deployment_holdings_goal_receipt(
+            project_root=root,
+            workspace=workspace,
+            target_commit=target_commit,
+            ssh_host=ssh_host,
+            ssh_key=key,
+            remote_project_root=remote_project_root,
+        )
         deployment_profile = prepare_local_deployment_profile(
             project_root=root, workspace=workspace, target_commit=target_commit,
             ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
@@ -571,6 +675,7 @@ def run_release_handoff(
         "precompute": None,
         "source_handoff_invoked": True,
         "deployment_profile": deployment_profile,
+        "holdings_goal_check": holdings_goal_check,
     }
 
 

@@ -3711,14 +3711,26 @@ def _candidate_specific_shared_account_replay(
             "shared_candidate_account_policy_missing"
         )
     replay_input["policy"] = dict(policy)
-    candidate_max_positions = int(
-        _number(shortterm_profile.get("maximum_positions"), policy.get("max_positions") or 1)
+    shortterm_max_positions = int(
+        _number(
+            shortterm_profile.get("maximum_positions"),
+            policy.get("shortterm_max_positions") or policy.get("max_positions") or 1,
+        )
     )
-    if candidate_max_positions <= 0:
+    longterm_max_positions = int(
+        _number(
+            longterm_profile.get("maximum_positions"),
+            policy.get("longterm_max_positions") or 1,
+        )
+    )
+    candidate_max_positions = shortterm_max_positions + longterm_max_positions
+    if shortterm_max_positions <= 0 or longterm_max_positions <= 0:
         return _incomplete_shared_account_evidence(
             "shared_candidate_max_positions_invalid"
         )
     replay_input["policy"]["max_positions"] = candidate_max_positions
+    replay_input["policy"]["shortterm_max_positions"] = shortterm_max_positions
+    replay_input["policy"]["longterm_max_positions"] = longterm_max_positions
     replay_input.pop("session_cap_ratio_overrides", None)
     replay_input["session_allocation_overrides"] = allocation_overrides
     result = _account_replay_evidence(

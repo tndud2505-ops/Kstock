@@ -7,6 +7,10 @@ from domains.strategy_parameters.account_ledger_replay import (
     replay_account_ledger,
     summarize_holdings_goal,
 )
+from scripts.check_deployment_holdings_goal import (
+    build_deployment_holdings_goal_check,
+    historical_goal_evidence,
+)
 
 
 def test_holdings_goal_uses_session_40_after_sells_not_turnover_or_pending() -> None:
@@ -15,11 +19,30 @@ def test_holdings_goal_uses_session_40_after_sells_not_turnover_or_pending() -> 
     report = run_holdings_goal_scenarios()
     from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
 
-    configured_capacity = load_premarket_parameter_config()["shortterm"]["trade"]["defaults"]["maximum_positions"]
-    assert report["scope"] == "shortterm_only_capacity_stress"
-    assert report["position_capacity"] == configured_capacity
+    config = load_premarket_parameter_config()
+    configured_capacities = {
+        "shortterm": config["shortterm"]["trade"]["defaults"]["maximum_positions"],
+        "longterm": config["longterm"]["portfolio"]["defaults"]["maximum_positions"],
+    }
+    assert report["scope"] == "combined_shortterm_longterm_capacity_stress"
+    assert report["position_capacities"] == configured_capacities
+    assert report["position_capacity"] == sum(configured_capacities.values())
     strong = report["scenarios"]["strong_cash_start"]
-    assert 12 < max(row["position_count"] for row in strong["sessions"]) <= configured_capacity
+    assert strong["goal"]["status"] == "within_goal"
+    assert strong["goal"]["shortfall_krw"] == 0
+    assert all(
+        strong["goal"]["checkpoint_holdings_by_scope_krw"][scope] > 0
+        for scope in ("shortterm", "longterm")
+    )
+    assert max(row["position_count"] for row in strong["sessions"]) <= report[
+        "position_capacity"
+    ]
+    assert max(
+        row["position_count_by_scope"]["shortterm"] for row in strong["sessions"]
+    ) <= configured_capacities["shortterm"]
+    assert max(
+        row["position_count_by_scope"]["longterm"] for row in strong["sessions"]
+    ) <= configured_capacities["longterm"]
     assert report["orders_authorized"] is False
     assert report["promotion_eligible"] is False
     for scenario in report["scenarios"].values():
@@ -43,6 +66,118 @@ def test_holdings_goal_uses_session_40_after_sells_not_turnover_or_pending() -> 
     outage = report["scenarios"]["data_outage"]
     outage_dates = {row["date"] for row in outage["sessions"][10:20]}
     assert not any(event["event"] == "buy_fill" and event["date"] in outage_dates for event in outage["events"])
+
+
+def test_combined_replay_enforces_lane_position_caps() -> None:
+    sessions = [
+        {
+            "date": "2026-07-01",
+            "bars": [
+                _bar("S1", 100, 100, 100, 100),
+                _bar("S2", 100, 100, 100, 100),
+                _bar("L1", 100, 100, 100, 100),
+                _bar("L2", 100, 100, 100, 100),
+            ],
+            "buy_orders": [
+                _buy("S-1", "S1", 1, 100, status="filled", strategy_scope="shortterm"),
+                _buy("S-2", "S2", 1, 100, status="filled", strategy_scope="shortterm"),
+                _buy("L-1", "L1", 1, 100, status="filled", strategy_scope="longterm"),
+                _buy("L-2", "L2", 1, 100, status="filled", strategy_scope="longterm"),
+            ],
+        }
+    ]
+    result = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=sessions,
+        policy=_policy(
+            max_positions=4,
+            shortterm_max_positions=1,
+            longterm_max_positions=1,
+            daily_committed_buy_cap=1_000,
+            rolling_5_session_committed_buy_cap=1_000,
+            rolling_20_session_committed_buy_cap=1_000,
+        ),
+    )
+
+    assert result["completeness"] is True
+    assert result["position_count_by_scope"] == {
+        "shortterm": 1,
+        "longterm": 1,
+        "unscoped": 0,
+    }
+    assert sorted(
+        event["reason"]
+        for event in result["events"]
+        if event["event"] == "buy_blocked"
+    ) == ["longterm_max_positions", "shortterm_max_positions"]
+
+
+def test_deployment_goal_check_uses_both_lanes_without_authorizing_orders() -> None:
+    result = build_deployment_holdings_goal_check(source_commit="a" * 40)
+
+    assert result["deployment_admission"] == "pass"
+    assert result["goal_outcome_blocks_deployment"] is False
+    assert result["orders_authorized"] is False
+    assert result["forced_buy"] is False
+    assert result["forced_sell"] is False
+    assert result["position_capacities"] == {
+        "shortterm": 24,
+        "longterm": 16,
+    }
+    strong = result["structural_replay"]["scenarios"]["strong_cash_start"]
+    assert strong["status"] == "within_goal"
+    assert strong["shortfall_krw"] == 0
+    assert strong["checkpoint_holdings_by_scope_krw"]["shortterm"] > 0
+    assert strong["checkpoint_holdings_by_scope_krw"]["longterm"] > 0
+    assert result["historical_replay"] == {
+        "status": "unavailable",
+        "reason": "latest_parameter_harness_report_unavailable",
+        "candidates": [],
+    }
+
+
+def test_historical_goal_prefers_shared_account_evidence() -> None:
+    goal = {
+        "status": "below_goal",
+        "checkpoint_holdings_krw": 25_000_000,
+        "shortfall_krw": 5_000_000,
+        "buy_block_reasons": {"score_below_threshold": 3},
+    }
+    evidence = historical_goal_evidence(
+        {
+            "generated_at": "2026-09-14T12:00:00+09:00",
+            "shortterm": {"holdings_goal": {**goal, "checkpoint_holdings_krw": 10}},
+            "shared_allocation": {
+                "final_holdout": {
+                    "candidate_specific": True,
+                    "research_candidate_intent_count": 8,
+                    "holdings_goal": goal,
+                },
+            },
+        }
+    )
+
+    assert evidence["status"] == "available"
+    assert len(evidence["candidates"]) == 1
+    assert "/shared_allocation/" in evidence["candidates"][0]["path"]
+    assert evidence["candidates"][0]["shortfall_krw"] == 5_000_000
+
+
+def test_historical_goal_does_not_accept_single_lane_evidence_as_combined() -> None:
+    evidence = historical_goal_evidence(
+        {
+            "generated_at": "2026-09-14T12:00:00+09:00",
+            "shortterm": {
+                "holdings_goal": {
+                    "status": "within_goal",
+                    "checkpoint_holdings_krw": 33_000_000,
+                }
+            },
+        }
+    )
+
+    assert evidence["status"] == "unavailable"
+    assert evidence["reason"] == "combined_historical_holdings_goal_not_found"
 
 
 def test_incomplete_or_short_goal_evidence_never_claims_deadline_success() -> None:

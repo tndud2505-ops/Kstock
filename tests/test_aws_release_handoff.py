@@ -130,6 +130,9 @@ def test_preflight_only_does_not_prepare_bundle_or_invoke_handoff(
     monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *args, **kwargs: "a" * 40)
     monkeypatch.setattr(handoff, "_remote", fake_remote)
     monkeypatch.setattr(handoff, "prepare_local_deployment_profile", fail_if_called)
+    monkeypatch.setattr(
+        handoff, "prepare_deployment_holdings_goal_receipt", fail_if_called
+    )
     monkeypatch.setattr(handoff, "prepare_source_handoff_script", fail_if_called)
     monkeypatch.setattr(handoff, "prepare_git_bundle", fail_if_called)
     monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", fail_if_called)
@@ -159,6 +162,17 @@ def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp
 
     monkeypatch.setattr(handoff, "prepare_git_bundle", lambda **kwargs: tmp_path / "code.bundle")
     monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *args, **kwargs: "a" * 40)
+    monkeypatch.setattr(
+        handoff,
+        "prepare_deployment_holdings_goal_receipt",
+        lambda **kwargs: (
+            events.append("holdings-goal-check")
+            or {
+                "status": "ok_with_warnings",
+                "deployment_admission": "pass",
+            }
+        ),
+    )
     monkeypatch.setattr(handoff, "prepare_local_deployment_profile", lambda **kwargs: (
         events.append("local-gpt-seal") or {"remote_path": "/tmp/sealed-profile.json"}
     ))
@@ -178,10 +192,64 @@ def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp
         extra_options=[],
     )
 
-    assert events == ["local-gpt-seal", "bundle", "target-parent", "handoff"]
+    assert events == [
+        "holdings-goal-check",
+        "local-gpt-seal",
+        "bundle",
+        "target-parent",
+        "handoff",
+    ]
     assert result["precompute_status"] == "public_simulation_removed"
     assert result["precompute"] is None
     assert result["source_handoff_invoked"] is True
+    assert result["holdings_goal_check"]["deployment_admission"] == "pass"
+
+
+def test_deployment_handoff_publishes_advisory_holdings_goal_receipt(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    target = "a" * 40
+    key = tmp_path / "key.pem"
+    key.write_text("test", encoding="utf-8")
+    published = []
+
+    monkeypatch.setattr(
+        handoff,
+        "_run",
+        lambda *args, **kwargs: type("Result", (), {"stdout": target + "\n"})(),
+    )
+
+    def fake_remote(tokens, **_kwargs):
+        payload = (
+            '{"status":"unavailable","report":null}'
+            if handoff._REMOTE_PARAMETER_HARNESS_REPORT in tokens
+            else ""
+        )
+        return type("Result", (), {"stdout": payload, "stderr": "", "returncode": 0})()
+
+    monkeypatch.setattr(handoff, "_remote", fake_remote)
+    monkeypatch.setattr(
+        handoff,
+        "_publish_one_remote_file",
+        lambda **kwargs: published.append(kwargs),
+    )
+
+    result = handoff.prepare_deployment_holdings_goal_receipt(
+        project_root=tmp_path,
+        workspace=tmp_path,
+        target_commit=target,
+        ssh_host="ubuntu@example.invalid",
+        ssh_key=key,
+        remote_project_root="/home/ubuntu/Kstock",
+    )
+
+    assert result["deployment_admission"] == "pass"
+    assert result["strong_combined_goal_status"] == "within_goal"
+    assert result["goal_outcome_blocks_deployment"] is False
+    assert result["historical_replay_status"] == "unavailable"
+    assert len(published) == 1
+    assert result["receipt_fingerprint"] in published[0]["remote_final"]
 
 
 def test_preflight_cli_failure_is_bounded_json(

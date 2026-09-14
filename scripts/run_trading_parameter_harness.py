@@ -1809,8 +1809,8 @@ def run_harness(
 
 
 def run_holdings_goal_scenarios() -> dict[str, Any]:
-    """Short-lane synthetic stress checks, not combined holdings or profit proof."""
-    from domains.risk.premarket_parameter_policy import interpolate_allocation_parameters, shortterm_buy_count_limits
+    """Combined-lane structural stress checks, not historical profit proof."""
+    from domains.risk.premarket_parameter_policy import interpolate_allocation_parameters
     from domains.strategy_parameters.account_ledger_replay import (
         AccountLedgerReplayPolicy, replay_account_ledger, summarize_holdings_goal,
     )
@@ -1819,7 +1819,12 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
     goal = config["evaluation"]["holdings_goal"]
     capital = goal["planning_capital_krw"]
     shortterm_defaults = config["shortterm"]["trade"]["defaults"]
-    position_capacity = int(shortterm_defaults["maximum_positions"])
+    longterm_defaults = config["longterm"]["portfolio"]["defaults"]
+    position_capacities = {
+        "shortterm": int(shortterm_defaults["maximum_positions"]),
+        "longterm": int(longterm_defaults["maximum_positions"]),
+    }
+    position_capacity = sum(position_capacities.values())
     strong_allocation = interpolate_allocation_parameters(100, config=config)
     dates = []
     cursor = date(2026, 1, 5)
@@ -1827,38 +1832,83 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
         if cursor.weekday() < 5:
             dates.append(cursor.isoformat())
         cursor += timedelta(days=1)
-    codes = [f"SYN{index:03}" for index in range(position_capacity)]
+    shortterm_codes = [
+        f"STS{index:03}" for index in range(position_capacities["shortterm"])
+    ]
+    longterm_codes = [
+        f"LTS{index:03}" for index in range(position_capacities["longterm"])
+    ]
+    codes = shortterm_codes + longterm_codes
+
+    def research_intent(*, session: str, code: str, lane: str, priority: int) -> dict[str, Any]:
+        return {
+            "intent_id": f"{session}:{lane}:{code}",
+            "code": code,
+            "lane": lane,
+            "action": "RESEARCH_BUY_INTENT",
+            "hypothetical": True,
+            "broker_order": False,
+            "priority": priority,
+            "entry_max": 10000,
+            "stop_loss": 9000,
+            "stop_loss_pct": 10,
+            "target_1_r_multiple": 1.5,
+            "target_2_r_multiple": 2.5,
+            "trailing_stop_pct": 10,
+            "max_holding_sessions": 80 if lane == "shortterm" else 120,
+        }
+
     reports = {}
     for scenario in ("strong_cash_start", "weak_market", "data_outage", "protective_sell", "pending_cash"):
         sessions, overrides = [], {}
         for index, session in enumerate(dates):
             strength = 25 if scenario == "weak_market" else 100
             allocation = interpolate_allocation_parameters(strength, config=config)
-            daily, _ = shortterm_buy_count_limits(
-                market_strength=strength, neutral_market_strength=50,
-                strong_market_strength=80, maximum_multiplier=2,
-                maximum_positions=position_capacity,
-                base_daily_limit=shortterm_defaults["maximum_new_buys_per_day"],
-                base_cycle_limit=shortterm_defaults["maximum_new_buys_per_cycle"],
-                daily_buy_limits=config["daily_overlay"]["daily_buy_limits"],
-            )
-            # Conservative first-session stabilization; subsequent strong days use five.
-            daily = min(daily, 4) if index == 0 else daily
             ready = not (scenario == "data_outage" and 10 <= index < 20)
             bars = [dict(code=code, open=10000, high=10000, low=10000, close=10000) for code in codes]
             if scenario == "protective_sell" and index == 20:
                 bars[0].update(open=8900, high=8900, low=8800, close=8900)
+            intents = []
+            if ready and scenario not in {"weak_market", "pending_cash"}:
+                intents = [
+                    research_intent(
+                        session=session,
+                        code=shortterm_codes[index % len(shortterm_codes)],
+                        lane="shortterm",
+                        priority=0,
+                    ),
+                    research_intent(
+                        session=session,
+                        code=longterm_codes[index % len(longterm_codes)],
+                        lane="longterm",
+                        priority=1,
+                    ),
+                ]
             orders = []
-            for slot in range(daily if ready else 0):
-                code = codes[(index * 5 + slot) % len(codes)]
-                orders.append(dict(
-                    order_id=f"{session}:{code}", code=code, quantity=100,
-                    limit_price=10000, fill_price=10000,
-                    status="pending" if scenario == "pending_cash" else "filled",
+            if scenario == "pending_cash" and index == 0:
+                orders = [dict(
+                    order_id=f"{session}:pending", code=shortterm_codes[0],
+                    strategy_scope="shortterm", quantity=100,
+                    limit_price=10000, status="pending",
                     stop_loss=9000, target_1=11000, target_2=12000,
                     trailing_stop_pct=10, max_holding_sessions=80,
-                ))
-            sessions.append(dict(date=session, bars=bars, buy_orders=orders))
+                )]
+            elif scenario == "pending_cash" and index == 1:
+                orders = [dict(
+                    order_id=f"{session}:cash-check", code=shortterm_codes[1],
+                    strategy_scope="shortterm", quantity=100,
+                    limit_price=10000, fill_price=10000, status="filled",
+                    stop_loss=9000, target_1=11000, target_2=12000,
+                    trailing_stop_pct=10, max_holding_sessions=80,
+                )]
+            sessions.append(
+                dict(
+                    date=session,
+                    bars=bars,
+                    buy_orders=orders,
+                    research_intents=intents,
+                )
+            )
             overrides[session] = {
                 key: allocation[key] for key in (
                     "target_exposure_ratio", "ceiling_ratio", "daily_hard_buy_ratio",
@@ -1871,7 +1921,8 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
         if scenario == "protective_sell":
             initial_cash = 19000000
             initial_positions = [dict(
-                code=codes[0], quantity=3100, avg_price=10000,
+                code=shortterm_codes[0], strategy_scope="shortterm",
+                quantity=3100, avg_price=10000,
                 opened_on="2026-01-02", holding_sessions=0,
                 stop_loss=9000, target_1=11000, target_2=12000,
                 trailing_stop_pct=10, max_holding_sessions=80,
@@ -1885,6 +1936,8 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             session_allocation_overrides=None if scenario == "pending_cash" else overrides,
             policy=AccountLedgerReplayPolicy(
                 max_positions=position_capacity,
+                shortterm_max_positions=position_capacities["shortterm"],
+                longterm_max_positions=position_capacities["longterm"],
                 planning_capital_krw=capital,
                 minimum_position_notional_krw=300000,
                 daily_committed_buy_cap=capital * strong_allocation["daily_hard_buy_ratio"],
@@ -1904,16 +1957,17 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
     return {
         "status": "research_only", "config_fingerprint": canonical_fingerprint(config),
         "goal": goal, "scenarios": reports,
-        "scope": "shortterm_only_capacity_stress",
+        "scope": "combined_shortterm_longterm_capacity_stress",
         "position_capacity": position_capacity,
+        "position_capacities": position_capacities,
         "orders_authorized": False, "promotion_eligible": False,
         "limitations": [
             "synthetic_weekdays_and_flat_prices_not_historical_market_evidence",
             "readiness_is_modeled_by_absent_buy_intents_not_live_gate_proof",
             "count_stabilization_is_simplified_not_a_full_runtime_replay",
             "topups_only_repair_under_minimum_positions_not_general_scaling",
-            "not_a_full_intraday_broker_risk_or_shortterm_longterm_parity_proof",
-            "shortterm_configured_capacity_and_one_million_orders_do_not_model_combined_longterm_exposure",
+            "not_a_full_intraday_broker_risk_or_live_readiness_proof",
+            "historical_candidate_evidence_is_reported_separately_when_available",
         ],
     }
 

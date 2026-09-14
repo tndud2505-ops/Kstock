@@ -544,6 +544,18 @@ selection from completed-session numeric evidence, seals the proposed profile,
 and binds the immutable upload to the exact source and data identities. Public
 feature-tape precomputation/transfer is no longer part of a source release.
 
+Each non-preflight source handoff also runs
+`scripts/check_deployment_holdings_goal.py` against the exact target checkout.
+It replays a single cash account with separate short-term 24-slot and long-term
+16-slot limits, reads the latest historical shared-account goal evidence when
+available, and uploads an immutable receipt below
+`tmp/deployment-holdings-goal-checks/<commit>/`. Structural integrity, target
+source identity, arithmetic, and no-order-authority violations fail closed.
+Being below the 30–40m goal, or an older harness report lacking the optional
+goal field, is recorded as a warning and never relaxes score, risk, cash, price,
+or broker gates. `--preflight-only` validates prerequisites but does not create
+or publish this deployment receipt.
+
 When AWS reachability is uncertain, run the wrapper in read-only preflight mode
 first:
 

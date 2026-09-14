@@ -33,6 +33,8 @@ class AccountLedgerReplayPolicy:
     planning_capital_krw: float | None = None
     strategy_remaining_capital_stop_krw: float = 500_000.0
     minimum_position_notional_krw: float = 0.0
+    shortterm_max_positions: int | None = None
+    longterm_max_positions: int | None = None
 
     def __post_init__(self) -> None:
         if self.planning_capital_krw is not None:
@@ -41,6 +43,14 @@ class AccountLedgerReplayPolicy:
             raise ValueError("capital floor and minimum position must be nonnegative")
         if self.max_positions <= 0:
             raise ValueError("max_positions must be positive")
+        for field, value in (
+            ("shortterm_max_positions", self.shortterm_max_positions),
+            ("longterm_max_positions", self.longterm_max_positions),
+        ):
+            if value is not None and (
+                isinstance(value, bool) or int(value) <= 0 or float(value) != int(value)
+            ):
+                raise ValueError(f"{field} must be a positive integer")
         caps = (
             self.daily_committed_buy_cap,
             self.rolling_5_session_committed_buy_cap,
@@ -135,6 +145,19 @@ def _text(value: Any, field: str) -> str:
     return text
 
 
+def _strategy_scope(row: Mapping[str, Any], *, prefix: str) -> str:
+    value = row.get("strategy_scope", row.get("lane"))
+    scope = str(value or "unscoped").strip().lower()
+    if scope not in {"shortterm", "longterm", "unscoped"}:
+        raise _InputProblem(f"{prefix}.strategy_scope:invalid")
+    return scope
+
+
+def _event_scope(scope: Any) -> dict[str, str]:
+    normalized = str(scope or "unscoped")
+    return {} if normalized == "unscoped" else {"strategy_scope": normalized}
+
+
 def _money(value: Decimal) -> float:
     return float(value.quantize(_MONEY_QUANTUM, rounding=ROUND_HALF_UP))
 
@@ -185,6 +208,7 @@ def _normalize_position(row: Mapping[str, Any], *, prefix: str) -> dict[str, Any
         raise _InputProblem(f"{prefix}.remaining_buy_cost:must_be_zero_or_positive")
     return {
         "code": code,
+        "strategy_scope": _strategy_scope(row, prefix=prefix),
         "quantity": quantity,
         "avg_price": avg_price,
         **plan,
@@ -221,6 +245,7 @@ def _normalize_buy(row: Mapping[str, Any], *, prefix: str, initial: bool = False
     return {
         "order_id": order_id,
         "code": code,
+        "strategy_scope": _strategy_scope(row, prefix=prefix),
         "quantity": quantity,
         "limit_price": limit_price,
         **plan,
@@ -683,6 +708,25 @@ def replay_account_ledger(
     )
     if len(position_codes | pending_codes) > initial_max_positions:
         blockers.append("initial_state:projected_position_count_exceeds_limit")
+    for scope, limit in (
+        ("shortterm", policy.shortterm_max_positions),
+        ("longterm", policy.longterm_max_positions),
+    ):
+        if limit is None:
+            continue
+        scoped_codes = {
+            code
+            for code, position in normalized_positions.items()
+            if position["strategy_scope"] == scope
+        } | {
+            pending["code"]
+            for pending in normalized_pending.values()
+            if pending["strategy_scope"] == scope
+        }
+        if len(scoped_codes) > limit:
+            blockers.append(
+                f"initial_state:{scope}_projected_position_count_exceeds_limit"
+            )
 
     buy_cost_bps = _decimal(policy.buy_cost_bps)
     sell_cost_bps = _decimal(policy.sell_cost_bps)
@@ -787,6 +831,9 @@ def replay_account_ledger(
         else:
             positions[order["code"]] = {
                 **order, "quantity": quantity, "avg_price": price,
+                "strategy_scope": order.get("research_lane")
+                or order.get("strategy_scope")
+                or "unscoped",
                 "opened_on": session_date, "holding_sessions": 0,
                 "highest_price": price, "partial_taken": False,
                 "remaining_buy_cost": cost,
@@ -836,6 +883,7 @@ def replay_account_ledger(
             "sell",
             session_date,
             code=code,
+            **_event_scope(position.get("strategy_scope")),
             quantity=quantity,
             price=price,
             reason=reason,
@@ -1196,6 +1244,7 @@ def replay_account_ledger(
                     "priority": intent["priority"],
                     "research_hypothetical": True,
                     "research_lane": intent["lane"],
+                    "strategy_scope": intent["lane"],
                     "intent_id": intent["intent_id"],
                 }
             )
@@ -1214,6 +1263,11 @@ def replay_account_ledger(
             committed = order["limit_price"] * order["quantity"]
             projected_codes = set(positions) | {item["code"] for item in pending_buys.values()}
             existing = positions.get(code)
+            strategy_scope = str(
+                order.get("research_lane")
+                or order.get("strategy_scope")
+                or "unscoped"
+            )
             top_up = existing_position_top_up_context(
                 position={**existing, "qty": existing["quantity"]} if existing else None,
                 current_price=float(order["limit_price"]),
@@ -1227,6 +1281,23 @@ def replay_account_ledger(
                 block_reason = "existing_or_pending_position"
             elif not is_top_up and len(projected_codes) >= max_positions_for(session_date):
                 block_reason = "max_positions"
+            elif not is_top_up and strategy_scope in {"shortterm", "longterm"}:
+                scope_limit = (
+                    policy.shortterm_max_positions
+                    if strategy_scope == "shortterm"
+                    else policy.longterm_max_positions
+                )
+                scoped_codes = {
+                    item_code
+                    for item_code, position in positions.items()
+                    if position.get("strategy_scope") == strategy_scope
+                } | {
+                    pending["code"]
+                    for pending in pending_buys.values()
+                    if pending.get("strategy_scope") == strategy_scope
+                }
+                if scope_limit is not None and len(scoped_codes) >= scope_limit:
+                    block_reason = f"{strategy_scope}_max_positions"
             elif not is_top_up and committed < _decimal(policy.minimum_position_notional_krw):
                 block_reason = "minimum_order_notional"
             elif committed_by_date.get(session_date, _ZERO) + committed > cap_for(
@@ -1272,6 +1343,7 @@ def replay_account_ledger(
                     session_date,
                     order_id=order_id,
                     code=code,
+                    **_event_scope(strategy_scope),
                     committed_notional=committed,
                     reason=block_reason,
                 )
@@ -1288,6 +1360,7 @@ def replay_account_ledger(
                     session_date,
                     order_id=order_id,
                     code=code,
+                    **_event_scope(strategy_scope),
                     quantity=order["quantity"],
                     limit_price=order["limit_price"],
                     committed_notional=committed,
@@ -1322,6 +1395,7 @@ def replay_account_ledger(
                     order.get("research_hypothetical") is True
                 ),
                 research_lane=order.get("research_lane"),
+                **_event_scope(strategy_scope),
                 intent_id=order.get("intent_id"),
             )
 
@@ -1340,6 +1414,27 @@ def replay_account_ledger(
             ),
             _ZERO,
         )
+        session_market_value_by_scope = {
+            scope: _money(
+                sum(
+                    (
+                        position["mark_price"] * position["quantity"]
+                        for position in positions.values()
+                        if position.get("strategy_scope") == scope
+                    ),
+                    _ZERO,
+                )
+            )
+            for scope in ("shortterm", "longterm", "unscoped")
+        }
+        session_position_count_by_scope = {
+            scope: sum(
+                1
+                for position in positions.values()
+                if position.get("strategy_scope") == scope
+            )
+            for scope in ("shortterm", "longterm", "unscoped")
+        }
         session_reports.append(
             {
                 "date": session_date,
@@ -1353,6 +1448,8 @@ def replay_account_ledger(
                 ),
                 "pending_buy_count": len(pending_buys),
                 "market_value": _money(session_market_value),
+                "market_value_by_scope": session_market_value_by_scope,
+                "position_count_by_scope": session_position_count_by_scope,
                 "equity": _money(cash + session_market_value),
                 "committed_buy": {
                     "daily": _money(committed_by_date.get(session_date, _ZERO)),
@@ -1436,6 +1533,7 @@ def replay_account_ledger(
             "holding_sessions": position["holding_sessions"],
             "opened_on": position["opened_on"],
             "max_holding_sessions": position["max_holding_sessions"],
+            "strategy_scope": position.get("strategy_scope", "unscoped"),
         }
         for code, position in sorted(positions.items())
     ]
@@ -1447,6 +1545,7 @@ def replay_account_ledger(
             "limit_price": _money(pending["limit_price"]),
             "submitted_on": pending["submitted_on"],
             "filled_quantity": pending.get("filled_quantity", 0),
+            "strategy_scope": pending.get("strategy_scope", "unscoped"),
             "reserved_cash": _money(
                 pending["limit_price"] * pending["quantity"]
                 + _cost(pending["limit_price"] * pending["quantity"], buy_cost_bps)
@@ -1468,10 +1567,26 @@ def replay_account_ledger(
         "market_value": _money(market_value),
         "ending_equity": _money(cash + market_value),
         "position_count": len(positions),
+        "position_count_by_scope": {
+            scope: sum(
+                1
+                for position in positions.values()
+                if position.get("strategy_scope") == scope
+            )
+            for scope in ("shortterm", "longterm", "unscoped")
+        },
         "projected_position_count": len(
             set(positions) | {item["code"] for item in pending_buys.values()}
         ),
         "pending_buy_count": len(pending_buys),
+        "pending_buy_count_by_scope": {
+            scope: sum(
+                1
+                for pending in pending_buys.values()
+                if pending.get("strategy_scope") == scope
+            )
+            for scope in ("shortterm", "longterm", "unscoped")
+        },
         "realized_pnl": _money(realized_pnl),
         "costs": {
             "buy": _money(total_buy_cost),
@@ -1570,6 +1685,11 @@ def summarize_holdings_goal(
         "target_min_krw": _money(minimum),
         "target_max_krw": _money(maximum),
         "checkpoint_holdings_krw": _money(value) if value is not None else None,
+        "checkpoint_holdings_by_scope_krw": (
+            dict(checkpoint.get("market_value_by_scope") or {})
+            if checkpoint
+            else {}
+        ),
         "shortfall_krw": _money(max(_ZERO, minimum - value)) if value is not None else None,
         "checkpoint_cash_krw": checkpoint.get("cash") if checkpoint else None,
         "checkpoint_reserved_cash_krw": checkpoint.get("reserved_cash") if checkpoint else None,

@@ -1,6 +1,17 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-10 KST
+Last updated: 2026-09-14 KST
+
+## September 14 combined holdings-goal deployment check
+
+Every actual Git source handoff runs an offline combined-account replay before
+deployment. It keeps separate 24-slot short-term and 16-slot long-term caps and
+records each scenario checkpoint's holdings, the 30–40m planning goal,
+shortfall, lane values, and BUY blockers in an immutable exact-source receipt.
+Goal misses and unavailable
+legacy historical goal evidence warn; broken source/replay/account integrity
+blocks. This check cannot authorize orders, force activity, or lower score,
+risk, cash, price, sizing, and broker gates.
 
 ## September 10 short-term execution release
 

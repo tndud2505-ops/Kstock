@@ -336,6 +336,16 @@ SELL behavior still determine the actual result.
 Existing holdings above a target or ceiling stop new-BUY capacity. Market
 strength, target exposure, and anomaly data never force a SELL.
 
+Every actual Git source handoff now runs one combined short-term and long-term
+account-ledger check before deployment. The structural stress uses the approved
+24 short-term and 16 long-term position caps in one cash account and records
+each scenario checkpoint's holdings, the 30–40m goal range, shortfall, lane
+values, and reasons a scenario could not buy. A goal miss or unavailable older historical goal field
+is a warning, never a request to lower a score/risk condition or manufacture an
+order. Only a broken replay contract, lane identity, account arithmetic, or
+evidence receipt blocks the handoff. The check is offline and has no broker or
+order authority.
+
 The production collector requests both short-sale and lending history for every
 member of the active dynamic common universe. Failed symbols remain explicitly
 missing; non-zero collected coverage is reported in the receipt rather than
