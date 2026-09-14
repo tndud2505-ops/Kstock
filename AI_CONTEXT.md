@@ -8,18 +8,28 @@ Every actual Git source handoff runs an offline combined-account replay before
 deployment. It keeps separate 24-slot short-term and 16-slot long-term caps and
 records each scenario checkpoint's holdings, the 30–40m planning goal,
 shortfall, lane values, and BUY blockers in an immutable exact-source receipt.
-Goal misses and unavailable
-legacy historical goal evidence warn; broken source/replay/account integrity
-blocks. This check cannot authorize orders, force activity, or lower score,
-risk, cash, price, sizing, and broker gates.
+Goal misses and unavailable legacy historical goal evidence warn; broken
+source/replay/account integrity blocks. This check cannot authorize orders,
+force activity, or lower score, risk, cash, price, sizing, and broker gates.
 The receipt also keeps the same fields and that day's blocker counts for every
 one of the 40 replay sessions.
 
+AWS source `6fda4e6e2fb61599d91fc7170bbbf44fac631a53` is the verified
+deployment. Its immutable receipt
+`14d656e2178d705f610e4fffab96b17cb49af74aa8d33fffd741206fa15174bb`
+contains 40 daily rows for each of five structural scenarios. All four services
+are healthy; the post-deploy audit reports ready/live-orders, 11 positions,
+zero pending orders, and three pre-existing same-day orders. Short-term is
+paused after its order window and long-term is running. The stale combined
+historical-goal evidence, partitioned research failure, and after-hours CTX
+feed are warnings, not evidence of strategy profitability.
+
 ## September 10 short-term execution release
 
-The current source keeps CTX, candidate weights `50/10/25/15`, live anomaly
-penalty `0`, setup ownership, and broker/order authority boundaries unchanged.
-It changes only the approved short-term execution semantics:
+The September 10 execution change kept its then-active candidate weights,
+live anomaly penalty `0`, setup ownership, and broker/order authority boundaries
+unchanged. The later verified source uses `40/5/35/20`; this section describes
+only the approved short-term execution semantics:
 
 - target 1 first uses MA20/box/20-60-120-session resistance; structural RR below
   `1.5` blocks a BUY, while `1.5R/2.5R` remains fallback only when structure is
