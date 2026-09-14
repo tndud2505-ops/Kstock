@@ -1,10 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-13
+Last updated: 2026-09-14
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-14](2026-09-14.md): Restored the completed grouped scanner UI in
+  production and changed quick filters to a single-selection model: choosing a
+  new preset or trade characteristic replaces the previous quick selection
+  while preserving manually built conditions.
 
 - [2026-09-13](2026-09-13.md): Reorganized the public scanner around desired
   chart structure and current price location, added moving-average comparisons

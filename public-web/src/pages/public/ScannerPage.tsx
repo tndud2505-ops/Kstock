@@ -755,14 +755,30 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
   const routeSort = searchParams.get("sort") as SortKey | null;
   const routePage = Number(searchParams.get("page"));
   const routePattern = searchParams.get("pattern") || "";
+  const parsedQuickPatternRules = searchParams.getAll("quick_pattern").map(parseQuickPatternRule).filter((rule): rule is QuickPatternRule => Boolean(rule));
+  const parsedChartConditions = uniqueValues(searchParams.getAll("condition"));
+  const parsedMetricRules = searchParams.getAll("rule").map(parseRouteRule).filter((rule): rule is NumericRule => Boolean(rule));
+  const parsedComparisonRules = searchParams.getAll("compare").map(parseComparisonRule).filter((rule): rule is ComparisonRule => Boolean(rule));
+  const quickSourceKeys = [
+    ...parsedQuickPatternRules.map((rule) => rule.sourceKey),
+    ...parsedMetricRules.filter((rule) => rule.origin === "quick").map((rule) => rule.sourceKey || ""),
+    ...parsedComparisonRules.filter((rule) => rule.origin === "quick").map((rule) => rule.sourceKey || ""),
+  ].filter(Boolean);
+  const quickPreset = CHART_FILTER_PRESETS.find((preset) => preset.key === quickSourceKeys[quickSourceKeys.length - 1]);
   return {
     query: searchParams.get("q") || "",
     groupKey: searchParams.get("industry") || "",
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
-    quickPatternRules: searchParams.getAll("quick_pattern").map(parseQuickPatternRule).filter((rule): rule is QuickPatternRule => Boolean(rule)),
-    selectedChartConditions: uniqueValues(searchParams.getAll("condition")),
-    metricRules: searchParams.getAll("rule").map(parseRouteRule).filter((rule): rule is NumericRule => Boolean(rule)),
-    comparisonRules: searchParams.getAll("compare").map(parseComparisonRule).filter((rule): rule is ComparisonRule => Boolean(rule)),
+    quickPatternRules: quickPreset?.patternName ? [{ sourceKey: quickPreset.key, patternName: quickPreset.patternName }] : [],
+    selectedChartConditions: quickPreset ? (quickPreset.chartConditions ?? []) : parsedChartConditions.slice(-1),
+    metricRules: [
+      ...parsedMetricRules.filter((rule) => rule.origin !== "quick"),
+      ...(quickPreset?.metricRules ?? []).map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: quickPreset?.key })),
+    ],
+    comparisonRules: [
+      ...parsedComparisonRules.filter((rule) => rule.origin !== "quick"),
+      ...(quickPreset?.comparisonRules ?? []).map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: quickPreset?.key })),
+    ],
     sortBy: routeSort && ROUTE_SORT_KEYS.has(routeSort) ? routeSort : "total_score",
     sortDirection: searchParams.get("order") === "asc" ? "asc" : "desc",
     currentPage: Number.isInteger(routePage) && routePage > 0 ? routePage : 1,
@@ -1492,45 +1508,54 @@ export function ScannerPage() {
     )));
     return hasPattern && hasChartConditions && hasMetricRules && hasComparisonRules;
   }).map((preset) => preset.key));
+  const activeQuickPreset = CHART_FILTER_PRESETS.find((preset) => appliedPresetKeys.has(preset.key));
   const quickMetricConditionCount = metricRules.filter((rule) => rule.origin === "quick").length;
   const quickComparisonConditionCount = comparisonRules.filter((rule) => rule.origin === "quick").length;
   const quickConditionCount = quickPatternRules.length
-    + selectedChartConditions.length
-    + quickMetricConditionCount
-    + quickComparisonConditionCount;
+    || selectedChartConditions.length
+    || quickMetricConditionCount
+    || quickComparisonConditionCount
+    ? 1
+    : 0;
   const scoreConditionCount = metricRules.filter((rule) => rule.origin === "score").length;
   const metricConditionCount = metricRules.filter((rule) => rule.origin !== "quick" && rule.origin !== "score").length;
   const comparisonConditionCount = comparisonRules.filter((rule) => rule.origin !== "quick").length;
-  const conditionFilterCount = quickPatternRules.length + selectedChartConditions.length + metricRules.length + comparisonRules.length;
+  const conditionFilterCount = quickConditionCount + metricRules.filter((rule) => rule.origin !== "quick").length + comparisonConditionCount;
+  const clearQuickFilter = () => {
+    setQuickPatternRules([]);
+    setSelectedChartConditions([]);
+    setMetricRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
+    setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
+  };
   const activeChips = [
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
     deferredQuery ? { key: "query", label: `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `차트 유형: ${formatPatternLabel(patternName)}`, sourceLabel: "차트", tone: "chart" as const, clear: () => setPatternName("") } : null,
-    ...quickPatternRules.map((rule, index) => ({
-      key: `quick-pattern-${index}`,
-      label: `차트 유형: ${formatPatternLabel(rule.patternName)}`,
+    activeQuickPreset ? {
+      key: `quick-preset-${activeQuickPreset.key}`,
+      label: activeQuickPreset.label,
       sourceLabel: "빠른",
       tone: "quick" as const,
-      clear: () => setQuickPatternRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)),
-    })),
-    ...selectedChartConditions.map((condition) => ({
+      clear: clearQuickFilter,
+    } : null,
+    ...(!activeQuickPreset ? selectedChartConditions : []).map((condition) => ({
       key: `condition-${condition}`,
       label: formatPublicChartCondition(condition),
       sourceLabel: "빠른",
       tone: "quick" as const,
-      clear: () => setSelectedChartConditions((prev) => prev.filter((item) => item !== condition)),
+      clear: clearQuickFilter,
     })),
-    ...metricRules.map((rule, index) => {
-      const tone: ConditionTone = rule.origin === "quick" ? "quick" : rule.origin === "score" ? "score" : "metric";
-      const sourceLabel = tone === "quick" ? "빠른" : tone === "score" ? "점수" : "수치";
-      return { key: `metric-${index}`, label: metricChipLabel(rule), sourceLabel, tone, clear: () => setMetricRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)) };
+    ...metricRules.filter((rule) => rule.origin !== "quick").map((rule, index) => {
+      const tone: ConditionTone = rule.origin === "score" ? "score" : "metric";
+      const sourceLabel = tone === "score" ? "점수" : "수치";
+      return { key: `metric-${index}`, label: metricChipLabel(rule), sourceLabel, tone, clear: () => setMetricRules((prev) => prev.filter((candidate) => candidate !== rule)) };
     }),
-    ...comparisonRules.map((rule, index) => ({
+    ...comparisonRules.filter((rule) => rule.origin !== "quick").map((rule, index) => ({
       key: `compare-${index}`,
       label: comparisonChipLabel(rule),
-      sourceLabel: rule.origin === "quick" ? "빠른" : "선 관계",
-      tone: (rule.origin === "quick" ? "quick" : "comparison") as ConditionTone,
-      clear: () => setComparisonRules((prev) => prev.filter((_, itemIndex) => itemIndex !== index)),
+      sourceLabel: "선 관계",
+      tone: "comparison" as ConditionTone,
+      clear: () => setComparisonRules((prev) => prev.filter((candidate) => candidate !== rule)),
     })),
     userScore.customActive
       ? {
@@ -1575,37 +1600,30 @@ export function ScannerPage() {
   const stockFullChartPath = (code: string) => `/stocks/${code}`;
   const applyChartPreset = (preset: ChartFilterPreset) => {
     if (appliedPresetKeys.has(preset.key)) return;
-    if (preset.patternName) {
-      setQuickPatternRules((prev) => prev.some((rule) => rule.sourceKey === preset.key && rule.patternName === preset.patternName)
-        ? prev
-        : [...prev, { sourceKey: preset.key, patternName: preset.patternName }]);
-    }
-    setSelectedChartConditions((prev) => uniqueValues([...prev, ...(preset.chartConditions ?? [])]));
+    setQuickPatternRules(preset.patternName
+      ? [{ sourceKey: preset.key, patternName: preset.patternName }]
+      : []);
+    setSelectedChartConditions(preset.chartConditions ?? []);
     setMetricRules((prev) => [
-      ...prev,
-      ...preset.metricRules
-        .filter((rule) => !prev.some((candidate) => (
-          candidate.origin === "quick"
-          && candidate.sourceKey === preset.key
-          && candidate.field === rule.field
-          && candidate.operator === rule.operator
-          && candidate.value === rule.value
-        )))
-        .map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
+      ...prev.filter((rule) => rule.origin !== "quick"),
+      ...preset.metricRules.map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
     ]);
     setComparisonRules((prev) => [
-      ...prev,
-      ...preset.comparisonRules
-        .filter((rule) => !prev.some((candidate) => (
-          candidate.origin === "quick"
-          && candidate.sourceKey === preset.key
-          && candidate.left === rule.left
-          && candidate.operator === rule.operator
-          && candidate.right === rule.right
-          && candidate.withinDays === rule.withinDays
-        )))
-        .map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
+      ...prev.filter((rule) => rule.origin !== "quick"),
+      ...preset.comparisonRules.map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
     ]);
+  };
+
+  const applyQuickChartCondition = (condition: string) => {
+    const isOnlyActiveQuickFilter = selectedChartConditions.length === 1
+      && selectedChartConditions[0] === condition
+      && quickPatternRules.length === 0
+      && quickMetricConditionCount === 0
+      && quickComparisonConditionCount === 0;
+    setQuickPatternRules([]);
+    setSelectedChartConditions(isOnlyActiveQuickFilter ? [] : [condition]);
+    setMetricRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
+    setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
   };
 
   const clearAllFilters = () => {
@@ -1866,7 +1884,7 @@ export function ScannerPage() {
                   data-tone="quick"
                   aria-selected={conditionBuilderTab === "quick"}
                   aria-controls="scanner-quick-conditions"
-                  aria-label="빠른 선택. 기존 조건을 지우지 않고 미리 구성된 차트 조합 또는 거래 특성을 추가합니다."
+                  aria-label="빠른 선택. 미리 구성된 차트 조합 또는 거래 특성 중 하나만 적용합니다. 다른 항목을 선택하면 이전 빠른 선택은 해제됩니다."
                   className={conditionBuilderTab === "quick" ? "is-active" : ""}
                   onClick={() => setConditionBuilderTab("quick")}
                 >
@@ -1916,11 +1934,11 @@ export function ScannerPage() {
                     <span className="scanner-condition-subtitle">조건 조합</span>
                     <div className="scanner-preset-row scanner-chart-filter-presets">
                       {CHART_FILTER_PRESETS.map((preset) => (
-                        <PublicInfoHint key={preset.key} label={preset.label} detail={`${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`} focusable={false} touchEnabled={false}>
+                        <PublicInfoHint key={preset.key} label={preset.label} detail={`${preset.detail} 다른 빠른 선택을 적용하면 이 선택은 해제됩니다.`} focusable={false} touchEnabled={false}>
                           <button
                             type="button"
                             className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
-                            aria-label={`${preset.label}. ${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`}
+                            aria-label={`${preset.label}. ${preset.detail} 다른 빠른 선택을 적용하면 이 선택은 해제됩니다.`}
                             aria-pressed={appliedPresetKeys.has(preset.key)}
                             onClick={() => applyChartPreset(preset)}
                           >
@@ -1934,7 +1952,7 @@ export function ScannerPage() {
                     <span className="scanner-condition-subtitle">거래 특성</span>
                     <div className="scanner-condition-buttons">
                       {chartConditionOptions.map((condition) => {
-                        const active = selectedChartConditions.includes(condition);
+                        const active = !activeQuickPreset && selectedChartConditions.includes(condition);
                         const label = formatPublicChartCondition(condition);
                         const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
                         const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
@@ -1946,11 +1964,7 @@ export function ScannerPage() {
                               className={active ? "is-active" : ""}
                               disabled={disabled}
                               title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
-                              onClick={() =>
-                                setSelectedChartConditions((prev) =>
-                                  prev.includes(condition) ? prev.filter((item) => item !== condition) : [...prev, condition],
-                                )
-                              }
+                              onClick={() => applyQuickChartCondition(condition)}
                             >
                               {label}
                             </button>
