@@ -59,5 +59,19 @@ handoff.
 - The final live audit keeps every strict gate but now performs a bounded retry
   for transient account synchronization. Deploy/source/rollback contracts
   passed 101 tests, 6 platform skips, and 20 subtests.
-- Deployment and live post-check receipts are recorded in the daily history
-  after the guarded handoff completes.
+- The first successful target activation exposed a second deployment-only BUY
+  window: the harness released the API pause for 35 seconds although the
+  scheduler already classified the morning/startup data as stale. 삼천리
+  (`004690`) 1 share at 136,000 KRW filled before the scheduler restored its
+  data-owned pause. This fill is not treated as score-quality evidence, and no
+  compensating order was manufactured.
+- The full release now requires a fresh scheduler heartbeat plus explicit
+  trading-data readiness. A stale result atomically retains the API pause under
+  `linux_autotrade_scheduler/public_trading_data_not_ready`; missing evidence
+  fails closed. The combined deployment contracts passed 113 tests, 6 skips,
+  and 20 subtests.
+- Final AWS source `36b1a6421` runs on four healthy services. The corrective
+  deployment preserved exactly 28 order intents, 11 holdings, zero pending
+  orders, and both engines `RUNNING`. The strict audit passed ready/live-orders;
+  the current scheduler-owned data pause is intentional until a qualifying
+  fresh checkpoint, and the unrelated partitioned-research warning remains.
