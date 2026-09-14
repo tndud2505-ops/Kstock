@@ -129,6 +129,19 @@ def test_deployment_goal_check_uses_both_lanes_without_authorizing_orders() -> N
     assert strong["shortfall_krw"] == 0
     assert strong["checkpoint_holdings_by_scope_krw"]["shortterm"] > 0
     assert strong["checkpoint_holdings_by_scope_krw"]["longterm"] > 0
+    assert len(strong["daily_records"]) == 40
+    assert strong["daily_records"][-1]["holdings_krw"] == 33_320_000
+    assert strong["daily_records"][-1]["shortfall_krw"] == 0
+    weak_daily = result["structural_replay"]["scenarios"]["weak_market"][
+        "daily_records"
+    ]
+    assert weak_daily[0]["buy_block_reasons"] == {
+        "market_strength_below_activity_condition": 1
+    }
+    outage_daily = result["structural_replay"]["scenarios"]["data_outage"][
+        "daily_records"
+    ]
+    assert outage_daily[10]["buy_block_reasons"]["data_readiness_unavailable"] == 1
     assert result["historical_replay"] == {
         "status": "unavailable",
         "reason": "latest_parameter_harness_report_unavailable",

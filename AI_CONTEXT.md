@@ -12,6 +12,8 @@ Goal misses and unavailable
 legacy historical goal evidence warn; broken source/replay/account integrity
 blocks. This check cannot authorize orders, force activity, or lower score,
 risk, cash, price, sizing, and broker gates.
+The receipt also keeps the same fields and that day's blocker counts for every
+one of the 40 replay sessions.
 
 ## September 10 short-term execution release
 

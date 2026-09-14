@@ -554,7 +554,9 @@ source identity, arithmetic, and no-order-authority violations fail closed.
 Being below the 30–40m goal, or an older harness report lacking the optional
 goal field, is recorded as a warning and never relaxes score, risk, cash, price,
 or broker gates. `--preflight-only` validates prerequisites but does not create
-or publish this deployment receipt.
+or publish this deployment receipt. The receipt keeps a 40-session daily ledger
+of holdings, lane values, target range, shortfall, cash/reservations, and that
+session's BUY blockers in addition to the final checkpoint summary.
 
 When AWS reachability is uncertain, run the wrapper in read-only preflight mode
 first:

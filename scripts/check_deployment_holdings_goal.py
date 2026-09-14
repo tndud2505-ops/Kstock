@@ -44,6 +44,67 @@ def _goal_summary(goal: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _daily_goal_records(
+    scenario: Mapping[str, Any],
+    goal: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    reasons_by_date: dict[str, dict[str, int]] = {}
+    for event in scenario.get("events") or []:
+        if not isinstance(event, Mapping) or event.get("event") not in {
+            "buy_blocked",
+            "research_intent_blocked",
+        }:
+            continue
+        session_date = str(event.get("date") or "")
+        reason = str(event.get("reason") or "unknown")
+        counts = reasons_by_date.setdefault(session_date, {})
+        counts[reason] = counts.get(reason, 0) + 1
+    for session_date, reasons in dict(
+        scenario.get("modeled_buy_block_reasons") or {}
+    ).items():
+        counts = reasons_by_date.setdefault(str(session_date), {})
+        for reason in reasons:
+            text = str(reason or "unknown")
+            counts[text] = counts.get(text, 0) + 1
+
+    target_min = float(goal["target_min_krw"])
+    target_max = float(goal["target_max_krw"])
+    records = []
+    for session in scenario.get("sessions") or []:
+        if not isinstance(session, Mapping):
+            continue
+        holdings = float(session.get("market_value") or 0)
+        allocation = session.get("allocation_cap_evidence")
+        adaptive_target = None
+        if isinstance(allocation, Mapping):
+            adaptive_target = round(
+                float(allocation.get("allocation_capital_krw") or 0)
+                * float(allocation.get("target_exposure_ratio") or 0),
+                2,
+            )
+        session_date = str(session.get("date") or "")
+        records.append(
+            {
+                "date": session_date,
+                "holdings_krw": holdings,
+                "holdings_by_scope_krw": dict(
+                    session.get("market_value_by_scope") or {}
+                ),
+                "target_min_krw": target_min,
+                "target_max_krw": target_max,
+                "shortfall_krw": max(0.0, target_min - holdings),
+                "adaptive_target_krw": adaptive_target,
+                "cash_krw": session.get("cash"),
+                "reserved_cash_krw": session.get("reserved_cash"),
+                "total_equity_krw": session.get("equity"),
+                "buy_block_reasons": dict(
+                    sorted(reasons_by_date.get(session_date, {}).items())
+                ),
+            }
+        )
+    return records
+
+
 def historical_goal_evidence(payload: Mapping[str, Any] | None) -> dict[str, Any]:
     if not isinstance(payload, Mapping):
         return {
@@ -111,7 +172,10 @@ def build_deployment_holdings_goal_check(
         if not isinstance(goal, Mapping):
             integrity_failures.append(f"{name}:holdings_goal_missing")
             continue
-        scenarios[name] = _goal_summary(goal)
+        scenarios[name] = {
+            **_goal_summary(goal),
+            "daily_records": _daily_goal_records(scenario, goal),
+        }
         if any(
             goal.get(field) is not False
             for field in ("orders_authorized", "forced_buy", "forced_sell")

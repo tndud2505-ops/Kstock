@@ -344,7 +344,8 @@ values, and reasons a scenario could not buy. A goal miss or unavailable older h
 is a warning, never a request to lower a score/risk condition or manufacture an
 order. Only a broken replay contract, lane identity, account arithmetic, or
 evidence receipt blocks the handoff. The check is offline and has no broker or
-order authority.
+order authority. The immutable receipt retains the same values and per-session
+BUY blocker counts for all 40 replay sessions, not only the last checkpoint.
 
 The production collector requests both short-sale and lending history for every
 member of the active dynamic common universe. Failed symbols remain explicitly

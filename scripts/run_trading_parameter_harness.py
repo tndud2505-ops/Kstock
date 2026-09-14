@@ -1861,10 +1861,17 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
     reports = {}
     for scenario in ("strong_cash_start", "weak_market", "data_outage", "protective_sell", "pending_cash"):
         sessions, overrides = [], {}
+        modeled_buy_block_reasons: dict[str, list[str]] = {}
         for index, session in enumerate(dates):
             strength = 25 if scenario == "weak_market" else 100
             allocation = interpolate_allocation_parameters(strength, config=config)
             ready = not (scenario == "data_outage" and 10 <= index < 20)
+            if scenario == "weak_market":
+                modeled_buy_block_reasons[session] = [
+                    "market_strength_below_activity_condition"
+                ]
+            elif not ready:
+                modeled_buy_block_reasons[session] = ["data_readiness_unavailable"]
             bars = [dict(code=code, open=10000, high=10000, low=10000, close=10000) for code in codes]
             if scenario == "protective_sell" and index == 20:
                 bars[0].update(open=8900, high=8900, low=8800, close=8900)
@@ -1953,6 +1960,7 @@ def run_holdings_goal_scenarios() -> dict[str, Any]:
             "initial_cash": initial_cash,
             "events": replay["events"],
             "sessions": replay["sessions"],
+            "modeled_buy_block_reasons": modeled_buy_block_reasons,
         }
     return {
         "status": "research_only", "config_fingerprint": canonical_fingerprint(config),

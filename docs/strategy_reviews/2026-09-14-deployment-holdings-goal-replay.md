@@ -14,6 +14,8 @@ number and cannot authorize an order.
 - The deployment receipt records each scenario checkpoint's holdings value,
   target range, shortfall, holdings by lane, pending/cash state, and BUY
   blockers.
+- The receipt also preserves those fields plus that day's BUY blocker counts
+  for each of the 40 replay sessions.
 - The latest historical shared-account replay is included when its harness
   report exposes goal evidence.
 - Goal misses and missing legacy goal evidence are warnings.
