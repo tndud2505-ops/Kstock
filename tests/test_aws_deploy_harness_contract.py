@@ -1275,21 +1275,52 @@ exit 137
         self.assertIn('inherited_lock_path="$(readlink -f --', content)
         self.assertIn("inherited deployment lock does not match", content)
 
-    def test_full_release_removes_durable_brake_before_api_buy_pause(self) -> None:
+    def test_full_release_resolves_data_gate_before_api_buy_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
 
         durable_release = content.index('sudo rm -- "$durable_buy_brake_path"')
+        data_gate = content.index(
+            'scheduler_data_gate="$(current_scheduler_trading_data_gate)"',
+            durable_release,
+        )
         normal_api_release = content.index(
             "set_current_new_buys_pause false aws_deploy_verified",
-            durable_release,
+            data_gate,
         )
         final_audit = content.index(
             "if ! run_final_live_audit; then", normal_api_release
         )
-        self.assertLess(durable_release, normal_api_release)
+        self.assertLess(durable_release, data_gate)
+        self.assertLess(data_gate, normal_api_release)
         self.assertLess(normal_api_release, final_audit)
+
+    def test_full_release_keeps_api_pause_when_current_data_is_stale(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        gate_body = content.split("current_scheduler_trading_data_gate() {", 1)[1].split(
+            "\n}\n\nverify_stage_only_runtime()", 1
+        )[0]
+        self.assertIn('payload.get("status") == "running"', gate_body)
+        self.assertIn("0 <= heartbeat_age <= 30", gate_body)
+        self.assertIn('print("ready" if data_ready else "not_ready")', gate_body)
+
+        release_body = content.split(
+            'if [[ "$activate_staged" -eq 0 && "$stage_owned_pause_at_start" -eq 0 ]]',
+            1,
+        )[1].split("# A Friday stage-only pause", 1)[0]
+        stale_branch = release_body.split(
+            'if [[ "$scheduler_data_gate" == "not_ready" ]]', 1
+        )[1].split("else", 1)[0]
+        self.assertIn(
+            "set_current_new_buys_pause true public_trading_data_not_ready",
+            stale_branch,
+        )
+        self.assertIn("linux_autotrade_scheduler", stale_branch)
+        self.assertNotIn("set_current_new_buys_pause false", stale_branch)
 
     def test_full_rollback_captures_and_restores_all_four_services(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

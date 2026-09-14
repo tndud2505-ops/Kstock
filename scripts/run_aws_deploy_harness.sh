@@ -2368,6 +2368,7 @@ PY
 
 set_current_new_buys_pause() {
   local enabled="$1" reason="$2" trading_container_id="${3:-}"
+  local source="${4:-aws_deploy_harness}"
   local -a exec_prefix=(docker compose exec -T trading-api)
   if [[ -n "$trading_container_id" ]]; then
     exec_prefix=(docker exec -i "$trading_container_id")
@@ -2376,7 +2377,7 @@ set_current_new_buys_pause() {
 import json,sys,urllib.error,urllib.request
 from pathlib import Path
 enabled=sys.argv[1].lower()=="true"
-body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":"aws_deploy_harness"}).encode("utf-8")
+body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":sys.argv[3]}).encode("utf-8")
 request=urllib.request.Request("http://127.0.0.1:8200/api/autotrade/new-buys-pause",data=body,headers={"Content-Type":"application/json"},method="POST")
 try:
     with urllib.request.urlopen(request,timeout=15) as response:
@@ -2393,7 +2394,55 @@ payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if bool(payload.get("new_buys_paused")) is not enabled:
     raise SystemExit("trading API did not confirm the requested new-buy pause state")
 print(json.dumps({"ok":True,"new_buys_paused":enabled,"reason":payload.get("new_buys_paused_reason")}))
-' "$enabled" "$reason"
+' "$enabled" "$reason" "$source"
+}
+
+current_scheduler_trading_data_gate() {
+  python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
+import json
+import os
+import sys
+import time
+from datetime import datetime, time as clock_time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+path = Path(sys.argv[1])
+deadline = time.monotonic() + 45
+
+def parse_clock(name, default):
+    value = str(os.environ.get(name) or default).strip()
+    hour, minute = value.split(":", 1)
+    return clock_time(int(hour), int(minute))
+
+start_clock = parse_clock("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40")
+end_clock = parse_clock("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45")
+while time.monotonic() < deadline:
+    now = datetime.now(ZoneInfo("Asia/Seoul"))
+    current_clock = now.timetz().replace(tzinfo=None)
+    if now.weekday() >= 5 or current_clock < start_clock or current_clock > end_clock:
+        print("outside_window")
+        raise SystemExit(0)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+        heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
+        last = payload.get("last_autotrade")
+        last = last if isinstance(last, dict) else {}
+        data_ready = last.get("trading_data_ready")
+        if (
+            payload.get("status") == "running"
+            and 0 <= heartbeat_age <= 30
+            and str(last.get("action") or "") in {"already_active", "started"}
+            and isinstance(data_ready, bool)
+        ):
+            print("ready" if data_ready else "not_ready")
+            raise SystemExit(0)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        pass
+    time.sleep(2)
+raise SystemExit("fresh scheduler trading-data readiness was not observed")
+PY
 }
 
 verify_stage_only_runtime() {
@@ -3810,10 +3859,22 @@ if payload.get("durable_buy_brake_engaged") is not False:
         exit 1
       fi
     fi
-    set_current_new_buys_pause false aws_deploy_verified \
-      >>"$LOG_PATH" 2>&1
-    new_buys_pause_engaged=0
-    sleep 35
+    if ! scheduler_data_gate="$(current_scheduler_trading_data_gate)"; then
+      echo "deploy=failed phase=resolve-current-trading-data-readiness safety=api-pause-retained" >&2
+      exit 1
+    fi
+    if [[ "$scheduler_data_gate" == "not_ready" ]]; then
+      set_current_new_buys_pause true public_trading_data_not_ready "" \
+        linux_autotrade_scheduler >>"$LOG_PATH" 2>&1
+      new_buys_pause_engaged=1
+      echo "api_buy_pause=RETAINED source=linux_autotrade_scheduler reason=public_trading_data_not_ready" \
+        >>"$LOG_PATH"
+    else
+      set_current_new_buys_pause false aws_deploy_verified \
+        >>"$LOG_PATH" 2>&1
+      new_buys_pause_engaged=0
+      sleep 35
+    fi
   fi
   # A Friday stage-only pause may be released by Monday 08:30 quick private
   # only after account, profile, universe, audit, and both BUY-brake gates pass.
