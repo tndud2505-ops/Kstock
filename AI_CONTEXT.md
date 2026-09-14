@@ -15,14 +15,16 @@ force activity, or lower score, risk, cash, price, sizing, and broker gates.
 The receipt also keeps the same fields and that day's blocker counts for every
 one of the 40 replay sessions.
 
-AWS source `6fda4e6e2fb61599d91fc7170bbbf44fac631a53` is the verified
+AWS source `77a6ac58cf9860fab2dbbd6a5fbb9fad499697fa` is the verified
 deployment. Its immutable receipt
-`14d656e2178d705f610e4fffab96b17cb49af74aa8d33fffd741206fa15174bb`
+`b61a6dace9c4e4a42b263075151049fedd70b23b59926139430b8c112b22f2d1`
 contains 40 daily rows for each of five structural scenarios. All four services
 are healthy; the post-deploy audit reports ready/live-orders, 11 positions,
 zero pending orders, and three pre-existing same-day orders. Short-term is
 paused after its order window and long-term is running. The after-hours CTX
 feed remains contextual runtime evidence, not evidence of strategy profitability.
+The historical-goal lookup and partitioned-research top-level warning were
+removed; the research result remains available in detailed diagnostics.
 
 ## September 10 short-term execution release
 

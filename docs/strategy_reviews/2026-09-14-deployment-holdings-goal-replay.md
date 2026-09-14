@@ -44,9 +44,9 @@ check pass.
 
 ## Deployment verification
 
-- Exact AWS source: `6fda4e6e2fb61599d91fc7170bbbf44fac631a53`.
+- Exact AWS source: `77a6ac58cf9860fab2dbbd6a5fbb9fad499697fa`.
 - Immutable receipt:
-  `14d656e2178d705f610e4fffab96b17cb49af74aa8d33fffd741206fa15174bb`.
+  `b61a6dace9c4e4a42b263075151049fedd70b23b59926139430b8c112b22f2d1`.
 - All five scenarios contain exactly 40 daily records. The strong scenario
   closes at 33.32m: 19.96m short-term and 13.36m long-term.
 - All four services are healthy. The passive audit reports ready/live-orders,
@@ -57,6 +57,9 @@ check pass.
   The after-hours `ctx_feed_not_live` state remains contextual runtime evidence.
   Partitioned-research failure stays in its detailed diagnostic record but no
   longer appears as a top-level trading-runtime warning.
+- Post-deploy audit is ready/live-orders. The only current warning is the
+  after-hours `ctx_feed_not_live` context; positions remain 11, pending orders
+  remain zero, and same-day orders remain three.
 
 The first activation attempt crossed the 14:40–15:20 preclose freshness window
 and failed closed. A later attempt occurred after the completed-session date
