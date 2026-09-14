@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-09-09 KST
+Last rechecked: 2026-09-14 KST
 
 The whole-system handbook's candidate-score and profile-selection sections now
 describe the approved four-factor, source-deployment GPT policy. The release is
@@ -95,7 +95,7 @@ confirmed from the latest runtime audit and daily-history evidence.
 | --- | --- | --- |
 | `kstock-operations-data-trading-handbook.html` | canonical operator handbook | Start here for server, data, deployment, short-term, long-term, and recovery behavior. |
 | `kiwom-public-local-ui-boundary-reveal.html` | current boundary guide | Public/local/private runtime ownership and Docker service boundaries. |
-| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Latest-63-session 37-profile short outer-weight selection, strict objective improvement over the checked-in 45/40/15 fallback even when both results are negative, exact selected/runtime/consumer deployment parity, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
+| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Source-bound four-factor profile, neutral handling of missing lead/lag evidence while confirmed zeroes stay zero, fail-closed readiness, active continuous BUY allocation, anomaly shadow control, buy/sell, partial-fill, and recovery rules. |
 | `internal-canary-operations.html` | current canary guide | Complete 10-point outer grid, sealed relative-baseline comparison, bounded one-new-BUY canary, and fail-closed fallback. |
 | `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow, bounded runtime-event search, and safe audit tools. |
 | `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |

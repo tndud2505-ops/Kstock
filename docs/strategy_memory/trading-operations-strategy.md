@@ -78,8 +78,9 @@ The runtime audit separates current obligation from the next scheduled event.
   constraints, applies both promoted lanes atomically, or falls back both lanes
   atomically. No parameter application grants order authority or may force SELL.
 - The selected candidate profile is fixed at the source-bound four-factor keys
-  `lead_lag/chart_type/trend_structure/quality`; the current seal is
-  `50/10/25/15`. GPT sees completed-session market/breadth/candidate/data state,
+  `lead_lag/chart_type/trend_structure/quality`; the actual selection comes
+  from the current source-bound seal and the checked-in fallback is
+  `45/10/30/15`. GPT sees completed-session market/breadth/candidate/data state,
   never account cash or holdings, and it receives no order authority.
 - The daily 08:20 event selects a validated profile, derives market strength
   from market/breadth/context risk, scales targets from account net equity, and
@@ -190,9 +191,13 @@ quota. Market strength is continuous; regime names are compatibility labels.
   quantities, pending orders, combined short/long exposure, costs, and rolling
   budgets.
 - The current checked-in candidate fallback is the four-factor
-  `lead_lag/chart_type/trend_structure/quality = 50/10/25/15` seal with minimum
+  `lead_lag/chart_type/trend_structure/quality = 45/10/30/15` profile with minimum
   score 55 and live anomaly deduction zero. Internal research profiles cannot
   replace it without a new source-bound deployment seal.
+- A missing daily relationship is not treated as a bearish 0. Only
+  `relationship_unconfirmed` and `insufficient_sample` use neutral 50 inside
+  the weighted total. Confirmed `caught_up` and `relationship_departed` zeroes
+  remain zero. The 55-point entry threshold and every downstream gate remain.
 - Continuous allocation and risk/execution limits are forwarded through
   `ExecutionService.apply_runtime_parameters` to RiskService with no order
   authorization. Readiness failure zeroes BUY caps and clears the consumer
@@ -208,6 +213,10 @@ quota. Market strength is continuous; regime names are compatibility labels.
 
 - The 18:05 close cycle creates a stable plan and stable action IDs from the
   completed source session.
+- A changed long-term runtime profile invalidates the previous plan and forces
+  one new close plan without waiting for the normal rebalance interval. The
+  refreshed board must carry the same current profile; otherwise the close
+  cycle stays fail-closed and keeps `new_close_plan_required=true`.
 - Orders may run only on a later session date.
 - Long-term live execution requires both
   `KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED=1` and
@@ -230,6 +239,10 @@ quota. Market strength is continuous; regime names are compatibility labels.
   liquidity/stability 15%, less the integrated anomaly deduction. Every child
   range, multiplier, bonus, and penalty is represented in the weekly research
   profile.
+- The primary scenario may admit only soft `risk_review` flags and caps them at
+  the existing small-new-buy multiplier. Data/classification gaps, thin
+  liquidity, high ATR, overheat, and chase risk remain hard exclusions. The
+  defensive-core scenario does not admit soft-risk exceptions.
 - Removal from a target allocation, rank loss, sector cap, short pressure, or
   lending pressure changes an existing holding to `HOLD_NO_ADD`; it does not
   liquidate it.

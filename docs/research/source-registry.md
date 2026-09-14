@@ -251,8 +251,12 @@ Methodology rule:
 - Long-term scenario models are paper-only. They may show candidate weights,
   sector caps, cash weight, and estimated turnover cost drag, but these are
   review assumptions, not allocation instructions.
-- Scenario models must exclude candidates without daily-cache metrics or with
-  unresolved risk flags before displaying paper weights.
+- Scenario models must exclude candidates without daily-cache metrics and all
+  hard-risk candidates before displaying weights. Missing classification or
+  history, thin liquidity, high ATR, overheat, and chase risk are hard. The
+  primary quality-core scenario may retain soft drawdown, trend-rollover, weak
+  trend, or volatility review flags only at the existing small-new-buy sizing
+  cap; defensive-core keeps excluding every risk-review candidate.
 - Scenario cost drag uses candidate membership turnover only. Treat tax,
   slippage, spread, rank/weight changes, and name-specific liquidity costs as
   unmodeled until paper outcomes prove the model is useful.

@@ -27,6 +27,7 @@ from scripts.public_partial_release_policy import (
     PartialReleaseBlocked,
     assess_partial_release,
 )
+from domains.recommendation.scoring_logic_domain import resolve_lead_lag_score
 
 
 CODE_RE = re.compile(r"^[0-9]{6}$")
@@ -1042,7 +1043,14 @@ def _validate_scan_weight_application(
                 0.0,
                 min(
                     100.0,
-                    applied_weights["lead_lag"] / weight_total * float(row.get("lead_lag_score") or 0.0)
+                    applied_weights["lead_lag"] / weight_total
+                    * float(
+                        resolve_lead_lag_score(
+                            row.get("lead_lag_score"),
+                            row.get("lead_lag_status"),
+                        )
+                        or 0.0
+                    )
                     + applied_weights["chart_type"] / weight_total * float(row.get("chart_type_score") or 0.0)
                     + applied_weights["trend_structure"] / weight_total * float(row.get("trend_structure_score") or 0.0)
                     + applied_weights["quality"] / weight_total * float(row.get("quality_score") or 0.0)

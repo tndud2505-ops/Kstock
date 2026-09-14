@@ -1,12 +1,13 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-09-10 KST
+Last updated: 2026-09-14 KST
 
 ## Current override: four-factor source-deployment policy
 
 The September9 continuation supersedes earlier public replay/weekly-weight plans.
 Candidate ranking uses lead_lag, chart_type, trend_structure and quality with
-the source-bound `50/10/25/15` selection. GPT proposes bounded five-point weights locally for
+a source-bound deployment selection; the checked-in fallback is `45/10/30/15`.
+GPT proposes bounded five-point weights locally for
 each Git source release; it sees completed-session market evidence, never account
 state. Weekly37-grid auto-selection is paused and08:20 validates the deployed seal.
 Short/loan live deduction stays0; no short/loan parameter search is enabled.
@@ -65,8 +66,8 @@ Detailed short-term runtime and execution flow lives in
 연구 보고서의 `promotion_allowed=false`를 문서 합의만으로 바꾸지 않는다.
 
 - User approved replacing the RS recommendation component, not introducing a realtime engine. Historical branch `codex/lead-lag-isolated-20260902` contains the daily temporal model now reused in `domains/rs/rs_lead_lag_domain.py`; the adapter is `domains/rs/daily_lead_lag_score.py`.
-- Model identity: `industry-lead-lag-daily-role-max-v1`. Within official-industry peers, use 1–5-session lag/reverse correlations, next-three-session event CAR and 60/120-session stability. One score is the maximum of a valid selected leader role and confirmed waiting/reaction-start follower roles; no additive role bonus or old RS term. Unconfirmed/insufficient relations contribute zero, not a new hard BUY veto.
-- Training and browser/Python replay consume the same scalar, with fixed internals and adjustable outer weights. Every historical score is refit from that close's data prefix; current membership replay is still not historical membership evidence. Legacy gap/similarity columns stay null. Old learned profiles, replay bases and public summaries cannot silently cross this model boundary.
+- Model identity: `industry-lead-lag-daily-role-max-v1`. Within official-industry peers, use 1–5-session lag/reverse correlations, next-three-session event CAR and 60/120-session stability. One score is the maximum of a valid selected leader role and confirmed waiting/reaction-start follower roles; no additive role bonus or old RS term. The raw relation score remains zero for unconfirmed/insufficient evidence, but the four-factor total uses a neutral 50 for only those two statuses. Confirmed `caught_up` and `relationship_departed` zeroes stay zero. This prevents missing evidence from consuming the full outer weight without turning it into a BUY signal.
+- Training and browser/Python replay consume the same score plus status. Every historical score is refit from that close's data prefix; feature tape v3 preserves the point-in-time status so neutral imputation cannot leak today's state backward. Current membership replay is still not historical membership evidence. Legacy gap/similarity columns stay null. Old learned profiles, replay bases and public summaries cannot silently cross this model boundary.
 - Fixed-factor reuse is implemented locally in `domains/rs/daily_lead_lag_cache.py`: cache each official-industry/date calculation using normalized trailing input, membership, configuration and calculation source identity. A hit is the same dated calculation, not today's score copied backward. Candidate ranking, entry/exit and capital replay still run for each outer-weight profile. Corrections invalidate affected factors; corrupt/unwritable entries recompute without granting order authority. Fixed historical 54-peer/two-session evidence: cold 12.341s, warm 0.762s with exact uncached parity; this is not full-universe optimization speed or AWS memory evidence.
 - Status: local implementation/verification; full-universe data rebuild, actual retraining, out-of-sample benefit and capacity validation pending. The earlier role-bonus study failed promotion and is not evidence for this replacement. Measured synthetic fit cost was about 0.95s for 20 peers and 6.93s for 60 peers on the local host; this does not establish AWS capacity. Do not activate the full daily/PIT pipeline on AWS without bounded capacity evidence.
 - Existing entry setups, SELL, cash/position/count limits, readiness and broker authority remain separate. Rollback requires reverting this scoped migration with its matching old data/profile artifacts; never mix old scores with the new identity. No AWS/Cloudflare deploy or broker action was performed.
@@ -280,6 +281,16 @@ need post-market review evidence.
   - Scenario review now allocates only `buy_or_hold`, `small_new_buy`, and
     `buy_or_add` decisions. `small_new_buy` receives a smaller paper weight than
     the full-size buy states.
+  - The primary quality-core scenario may include a `risk_review` candidate
+    only when every risk is soft. Drawdown, weak-trend, rollover, or volatility
+    labels cap the candidate at the existing small-new-buy multiplier. Missing
+    data/classification, thin liquidity, high ATR, overheat, and chase risk
+    remain hard exclusions. The defensive-core scenario still excludes all
+    risk-review candidates.
+  - A runtime long-term profile change invalidates the old close plan. The
+    next close cycle bypasses the ordinary 20-session cadence only to build a
+    new plan from a board carrying the same current profile. An old-profile
+    board remains fail-closed and submits no order.
   - The next-session BUY path submits a current-price limit order through the
     shared execution submitter. It requires a live current price, blocks above
     103% of the plan reference price, and writes shared order rows tagged

@@ -16,11 +16,17 @@ from typing import Any, Iterable, Iterator, Mapping
 
 
 LEGACY_SCHEMA_VERSION = "shortterm-feature-tape-v1"
-SCHEMA_VERSION = "shortterm-feature-tape-v2"
-SUPPORTED_SCHEMA_VERSIONS = {LEGACY_SCHEMA_VERSION, SCHEMA_VERSION}
+ANOMALY_VALUE_SCHEMA_VERSION = "shortterm-feature-tape-v2"
+SCHEMA_VERSION = "shortterm-feature-tape-v3"
+SUPPORTED_SCHEMA_VERSIONS = {
+    LEGACY_SCHEMA_VERSION,
+    ANOMALY_VALUE_SCHEMA_VERSION,
+    SCHEMA_VERSION,
+}
 BLOCK_MAGIC_BY_SCHEMA = {
     LEGACY_SCHEMA_VERSION: b"KSTFTB1\0",
-    SCHEMA_VERSION: b"KSTFTB2\0",
+    ANOMALY_VALUE_SCHEMA_VERSION: b"KSTFTB2\0",
+    SCHEMA_VERSION: b"KSTFTB3\0",
 }
 BLOCK_MAGIC = BLOCK_MAGIC_BY_SCHEMA[SCHEMA_VERSION]
 MAX_TAPE_UNIVERSE_COUNT = 2_500
@@ -68,13 +74,17 @@ LEGACY_NULLABLE_FLOAT_COLUMNS = (
     "short_trade_ratio_20d",
     "loan_change_5d_pct",
 )
-NULLABLE_FLOAT_COLUMNS = (
+ANOMALY_VALUE_NULLABLE_FLOAT_COLUMNS = (
     *LEGACY_NULLABLE_FLOAT_COLUMNS[:-1],
     "short_trade_value_ratio",
     "short_trade_value_40d_multiple",
     LEGACY_NULLABLE_FLOAT_COLUMNS[-1],
 )
-ENUM_COLUMNS = {
+NULLABLE_FLOAT_COLUMNS = (
+    *ANOMALY_VALUE_NULLABLE_FLOAT_COLUMNS,
+    "lead_lag_score",
+)
+LEGACY_ENUM_COLUMNS = {
     "trade_setup": {
         "none": 0,
         "pullback": 1,
@@ -87,6 +97,19 @@ ENUM_COLUMNS = {
         "unavailable": 0,
         "point_in_time_verified": 1,
         "derived_unverified": 2,
+    },
+}
+ENUM_COLUMNS = {
+    **LEGACY_ENUM_COLUMNS,
+    "lead_lag_status": {
+        "": 0,
+        "insufficient_sample": 1,
+        "relationship_unconfirmed": 2,
+        "relationship_departed": 3,
+        "waiting": 4,
+        "reaction_start": 5,
+        "caught_up": 6,
+        "leader": 7,
     },
 }
 
@@ -299,6 +322,8 @@ class _BlockBuffer:
 def _nullable_columns_for_schema(schema_version: str) -> tuple[str, ...]:
     if schema_version == LEGACY_SCHEMA_VERSION:
         return LEGACY_NULLABLE_FLOAT_COLUMNS
+    if schema_version == ANOMALY_VALUE_SCHEMA_VERSION:
+        return ANOMALY_VALUE_NULLABLE_FLOAT_COLUMNS
     if schema_version == SCHEMA_VERSION:
         return NULLABLE_FLOAT_COLUMNS
     raise ValueError("feature tape schema is invalid")
@@ -307,8 +332,16 @@ def _nullable_columns_for_schema(schema_version: str) -> tuple[str, ...]:
 def _anomaly_columns_for_schema(schema_version: str) -> tuple[str, ...]:
     if schema_version == LEGACY_SCHEMA_VERSION:
         return LEGACY_ANOMALY_RAW_COLUMNS
-    if schema_version == SCHEMA_VERSION:
+    if schema_version in {ANOMALY_VALUE_SCHEMA_VERSION, SCHEMA_VERSION}:
         return ANOMALY_RAW_COLUMNS
+    raise ValueError("feature tape schema is invalid")
+
+
+def _enum_columns_for_schema(schema_version: str) -> dict[str, dict[str, int]]:
+    if schema_version in {LEGACY_SCHEMA_VERSION, ANOMALY_VALUE_SCHEMA_VERSION}:
+        return LEGACY_ENUM_COLUMNS
+    if schema_version == SCHEMA_VERSION:
+        return ENUM_COLUMNS
     raise ValueError("feature tape schema is invalid")
 
 
@@ -323,6 +356,7 @@ def _anomaly_contract(schema_version: str) -> dict[str, Any]:
 
 def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
     nullable_columns = _nullable_columns_for_schema(schema_version)
+    enum_columns = _enum_columns_for_schema(schema_version)
     return {
         "block_layout": {
             "magic_hex": BLOCK_MAGIC_BY_SCHEMA[schema_version].hex(),
@@ -336,7 +370,7 @@ def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
             "symbol_index",
             *REQUIRED_FLOAT_COLUMNS,
             *nullable_columns,
-            *ENUM_COLUMNS,
+            *enum_columns,
         ],
         "session_index": "uint16-le-block-local",
         "symbol_index": "uint32-le",
@@ -345,7 +379,7 @@ def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
         "null_encoding": "validity-bitmap-lsb-first",
         "float_rounding": "none_raw_float64",
         "enum_uint8": {
-            column: dict(values) for column, values in ENUM_COLUMNS.items()
+            column: dict(values) for column, values in enum_columns.items()
         },
     }
 
@@ -732,6 +766,7 @@ def _decode_block(
         raise ValueError("feature tape block schema is invalid")
     nullable_columns = _nullable_columns_for_schema(expected_schema)
     anomaly_columns = _anomaly_columns_for_schema(expected_schema)
+    enum_columns = _enum_columns_for_schema(expected_schema)
     if header.get("block_index") != expected.get("index") or header.get(
         "sessions"
     ) != expected.get("sessions"):
@@ -778,12 +813,12 @@ def _decode_block(
             value if _is_valid(bitmap, index) else None
             for index, value in enumerate(values)
         ]
-    enums = {column: take(row_count) for column in ENUM_COLUMNS}
+    enums = {column: take(row_count) for column in enum_columns}
     if cursor != len(payload):
         raise ValueError("feature tape block has trailing bytes")
     reverse_enums = {
         column: {value: key for key, value in values.items()}
-        for column, values in ENUM_COLUMNS.items()
+        for column, values in enum_columns.items()
     }
     sessions = list(header["sessions"])
     for index, symbol_index in enumerate(symbol_indexes):
@@ -1062,6 +1097,7 @@ def iter_feature_tape_rows(
 
 __all__ = [
     "ANOMALY_RAW_COLUMNS",
+    "ANOMALY_VALUE_SCHEMA_VERSION",
     "DEFAULT_BLOCK_SESSION_COUNT",
     "LEGACY_ANOMALY_RAW_COLUMNS",
     "LEGACY_SCHEMA_VERSION",

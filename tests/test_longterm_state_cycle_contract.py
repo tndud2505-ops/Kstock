@@ -159,6 +159,63 @@ class LongTermStateCycleContractTests(unittest.TestCase):
         self.assertLess(weights["222222"], weights["111111"])
         self.assertEqual(weights["111111"], weights["333333"])
 
+    def test_scenario_review_caps_soft_risk_and_excludes_hard_risk(self) -> None:
+        service = self._service()
+        payload = {
+            "candidates": [
+                {
+                    "code": "111111",
+                    "name": "Clear",
+                    "sector": "display",
+                    "review_bucket": "core_review",
+                    "longterm_score": 82.0,
+                    "risk_flags": [],
+                    "data_quality": "daily_cache",
+                    "trade_decision": "buy_or_add",
+                },
+                {
+                    "code": "222222",
+                    "name": "Soft review",
+                    "sector": "steel",
+                    "review_bucket": "risk_review",
+                    "longterm_score": 80.0,
+                    "risk_flags": ["high_drawdown_6m", "high_volatility_60d"],
+                    "data_quality": "daily_cache",
+                    "trade_decision": "buy_or_add",
+                },
+                {
+                    "code": "333333",
+                    "name": "Hard risk",
+                    "sector": "semiconductor",
+                    "review_bucket": "risk_review",
+                    "longterm_score": 90.0,
+                    "risk_flags": ["thin_volume"],
+                    "data_quality": "daily_cache",
+                    "trade_decision": "buy_or_add",
+                },
+            ],
+            "portfolio_review": {"warnings": []},
+            "snapshot_stale": False,
+            "research_stale": False,
+        }
+
+        primary = service._build_scenario_review(payload)["scenarios"][0]
+        allocations = {
+            item["code"]: item for item in primary["allocations"]
+        }
+
+        self.assertEqual(set(allocations), {"111111", "222222"})
+        self.assertEqual(allocations["222222"]["scenario_risk_tier"], "soft_review")
+        self.assertEqual(
+            allocations["222222"]["scenario_soft_risk_flags"],
+            ["high_drawdown_6m", "high_volatility_60d"],
+        )
+        self.assertLess(
+            allocations["222222"]["paper_weight_pct"],
+            allocations["111111"]["paper_weight_pct"],
+        )
+        self.assertEqual(primary["excluded_counts"]["hard_risk_flags"], 1)
+
     def test_backend_industry_classifier_matches_ui_cycle_examples(self) -> None:
         source = (ROOT / "ui-shared" / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
         state_blocks = re.findall(r'"([^"]+)":\s*\{(.*?)exampleConfirmations:\s*\{([^}]+)\}', source, re.S)

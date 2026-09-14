@@ -133,6 +133,7 @@ class RecommendationService:
                 quality_score=quality,
                 weights=weights,
                 anomaly_risk_penalty=anomaly_penalty,
+                lead_lag_status=r.lead_lag_status,
             )
             row = RecommendationRowData(
                 rank=0,

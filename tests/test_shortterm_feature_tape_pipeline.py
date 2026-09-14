@@ -50,16 +50,14 @@ def _base() -> dict:
                     "total_score": 67.125,
                     "pattern_score": 63.25 - code_index,
                     "rs_score": 70.512345678901 - code_index,
-                    "rs_gap": (
-                        None
-                        if code_index == 0 and session_index == 2
-                        else 4.123456789012 + code_index
+                    "lead_lag_score": 70.512345678901 - code_index,
+                    "lead_lag_status": (
+                        "relationship_unconfirmed"
+                        if session_index == 2
+                        else "waiting"
                     ),
-                    "similarity": (
-                        None
-                        if code_index == 0 and session_index == 2
-                        else 81.234567890123 - session_index
-                    ),
+                    "rs_gap": None,
+                    "similarity": None,
                     "quality_score": 58.75123456789,
                     "gap20": None if code_index == 1 else 3.125678901234,
                     "gap60": 7.512345678901,
@@ -114,7 +112,7 @@ def _base() -> dict:
         "meta": {
             "base_id": base_id,
             "simulation_logic_version": "shortterm-pit-next-open-v2",
-            "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
+            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
             "universe_id": "public_scan_common_equity_v1",
             "universe_count": len(codes),
             "membership_fingerprint": hashlib.sha256(
@@ -134,8 +132,8 @@ def _base() -> dict:
             "excluded_bullish_count": 0,
             "anomaly_history_row_count": 2,
             "replay_row_count": row_count,
-            "rs_component_row_count": row_count - 1,
-            "rs_component_coverage_ratio": round((row_count - 1) / row_count, 6),
+            "rs_component_row_count": row_count,
+            "rs_component_coverage_ratio": 1.0,
             "snapshot_scanned_at": "2026-01-07T16:00:00+09:00",
         },
     }
@@ -249,8 +247,9 @@ def test_pipeline_preserves_raw_float64_without_rounding(tmp_path: Path) -> None
         )
     )
     first = rows[0]
-    assert first["rs_gap"] == 4.123456789012
-    assert first["similarity"] == 81.234567890123
+    assert first["rs_gap"] is None
+    assert first["similarity"] is None
+    assert first["lead_lag_status"] == "waiting"
     assert first["quality_score"] == 58.75123456789
     assert first["short_trade_ratio"] == 28.512345678901
     assert first["short_trade_value_ratio"] == 4.512345678901

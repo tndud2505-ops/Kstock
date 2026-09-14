@@ -127,11 +127,18 @@ export function computeUserQualityScore(row, weights) {
   return qualityScoreBreakdown(row, weights).totalScore;
 }
 
+export function effectiveLeadLagScore(row) {
+  if (row.lead_lag_status === "relationship_unconfirmed" || row.lead_lag_status === "insufficient_sample") {
+    return 50;
+  }
+  return row.lead_lag_score ?? row.rs_score ?? 0;
+}
+
 export function computeUserScore(row, scoring) {
   const fractions = normalizedWeightFractions(scoring.mainWeights);
   const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
   const total =
-    (row.lead_lag_score ?? row.rs_score ?? 0) * fractions.lead_lag +
+    effectiveLeadLagScore(row) * fractions.lead_lag +
     (row.chart_type_score ?? 0) * fractions.chart_type +
     (row.trend_structure_score ?? 0) * fractions.trend_structure +
     qualityScore * fractions.quality;

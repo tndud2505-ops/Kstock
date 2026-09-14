@@ -18,7 +18,10 @@ from domains.anomaly.scoring_policy import (
     normalize_anomaly_score_parameters,
     normalize_anomaly_risk_weights,
 )
-from domains.recommendation.scoring_logic_domain import compute_quality_score
+from domains.recommendation.scoring_logic_domain import (
+    compute_quality_score,
+    resolve_lead_lag_score,
+)
 from domains.rs.rs_logic_domain import compute_rs_follow_score
 from domains.rs.daily_lead_lag_cache import DEFAULT_DAILY_SCORE_CACHE_DIR, calculation_identity
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
@@ -462,6 +465,10 @@ def _load_replays(
                 date: values.get("score")
                 for date, values in components_by_date.items()
             },
+            rs_statuses_by_date={
+                date: values.get("status")
+                for date, values in components_by_date.items()
+            },
             rs_gaps_by_date={
                 date: values.get("rs_gap")
                 for date, values in components_by_date.items()
@@ -516,7 +523,10 @@ def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _Sc
         if quality_score is not None and score_config.preset == DEFAULT_SCORE_PRESET
         else _custom_quality_score(row, score_config.quality_weights)
     )
-    lead_lag_score = _safe_float(row.lead_lag_score)
+    lead_lag_score = resolve_lead_lag_score(
+        _safe_float(row.lead_lag_score),
+        row.lead_lag_status,
+    )
     chart_type_score = _safe_float(row.chart_type_score)
     trend_structure_score = _safe_float(row.trend_structure_score)
     if chart_type_score is None and trend_structure_score is None:
@@ -1097,6 +1107,7 @@ def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
         "pattern_score": round(float(row.pattern_score or 0.0), 4),
         "rs_score": _safe_float(row.rs_score),
         "lead_lag_score": _safe_float(row.lead_lag_score),
+        "lead_lag_status": row.lead_lag_status,
         "chart_type_score": _safe_float(row.chart_type_score),
         "trend_structure_score": _safe_float(row.trend_structure_score),
         "rs_gap": _safe_float(row.rs_gap),
@@ -1272,6 +1283,11 @@ def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
         breakdown_score=0.0,
         rs_score=_safe_float(payload.get("rs_score")),
         lead_lag_score=_safe_float(payload.get("lead_lag_score")),
+        lead_lag_status=(
+            str(payload.get("lead_lag_status")).strip()
+            if payload.get("lead_lag_status")
+            else None
+        ),
         chart_type_score=_safe_float(payload.get("chart_type_score")),
         trend_structure_score=_safe_float(payload.get("trend_structure_score")),
         rs_gap=_safe_float(payload.get("rs_gap")),

@@ -4976,6 +4976,7 @@ class WebShellService:
                 quality_score=getattr(row, "quality_score", None),
                 weights=weights_model,
                 anomaly_risk_penalty=getattr(row, "anomaly_risk_penalty", 0.0),
+                lead_lag_status=getattr(row, "lead_lag_status", None),
             )
             row.preclose_entry_score = _candidate_preclose_entry_score(row=row, total_score=float(row.total_score or 0.0))
         rows.sort(key=lambda row: float(getattr(row, "total_score", 0.0) or 0.0), reverse=True)

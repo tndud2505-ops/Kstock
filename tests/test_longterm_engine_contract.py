@@ -510,6 +510,22 @@ class LongTermEngineContractTests(unittest.TestCase):
 
     def test_next_session_blocks_plan_from_superseded_longterm_profile(self) -> None:
         submitted: list[dict] = []
+        allocation_policy = {
+            "active_allocation_parameters": {
+                "market_strength": 100.0,
+                "target_exposure_ratio": 0.70,
+                "shortterm_share_ratio": 0.60,
+                "longterm_share_ratio": 0.40,
+                "daily_hard_buy_ratio": 0.04,
+                "rolling_5_buy_ratio": 0.10,
+                "rolling_20_buy_ratio": 0.16,
+                "orders_ready": True,
+                "display_reference_only": False,
+            },
+            "longterm_profile_id": "longterm-profile-old",
+            "orders_ready": True,
+            "live_applied": True,
+        }
         board = {
             "generated_at": "2026-06-30T18:20:00+09:00",
             "freshness_status": "fresh",
@@ -531,7 +547,7 @@ class LongTermEngineContractTests(unittest.TestCase):
         }
         service = self._build_service(
             board=board,
-            longterm_profile_id="longterm-profile-new",
+            allocation_policy_provider=lambda: allocation_policy,
             current_prices={"005930": 30_000},
             live_execution_enabled=True,
             submitter=lambda action: submitted.append(dict(action)) or {
@@ -541,6 +557,7 @@ class LongTermEngineContractTests(unittest.TestCase):
         )
         service.start()
         close_result = service.run_close_cycle()
+        allocation_policy["longterm_profile_id"] = "longterm-profile-new"
 
         result = service.run_next_session_orders()
 
@@ -559,6 +576,95 @@ class LongTermEngineContractTests(unittest.TestCase):
             "longterm-profile-new",
         )
         self.assertEqual(submitted, [])
+
+    def test_profile_mismatch_forces_fresh_close_plan_before_normal_cadence(self) -> None:
+        allocation_policy = {
+            "active_allocation_parameters": {
+                "market_strength": 100.0,
+                "target_exposure_ratio": 0.70,
+                "shortterm_share_ratio": 0.60,
+                "longterm_share_ratio": 0.40,
+                "daily_hard_buy_ratio": 0.04,
+                "rolling_5_buy_ratio": 0.10,
+                "rolling_20_buy_ratio": 0.16,
+                "orders_ready": True,
+                "display_reference_only": False,
+            },
+            "longterm_profile_id": "longterm-profile-old",
+            "orders_ready": True,
+            "live_applied": True,
+        }
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "runtime_parameter_profile": {
+                "profile_id": "longterm-profile-old",
+            },
+            "portfolio_parameters": {
+                "rebalance_sessions": 20,
+                "minimum_holding_sessions": 20,
+            },
+            "candidates": [{"code": "005930", "close": 30_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "max_single_weight_pct": 10.0,
+                        "allocations": [
+                            {"code": "005930", "paper_weight_pct": 10.0}
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            allocation_policy_provider=lambda: allocation_policy,
+            current_prices={"005930": 30_000},
+            live_execution_enabled=True,
+        )
+        service.start()
+        first = service.run_close_cycle()
+        allocation_policy["longterm_profile_id"] = "longterm-profile-new"
+        mismatch = service.run_next_session_orders()
+
+        self.assertTrue(first["ran"])
+        self.assertEqual(
+            mismatch["reason"],
+            "longterm_profile_changed_since_plan",
+        )
+        self.assertTrue(
+            mismatch["last_profile_guard"]["new_close_plan_required"]
+        )
+
+        stale_board = service.run_close_cycle()
+        self.assertFalse(stale_board["ran"])
+        self.assertEqual(
+            stale_board["reason"],
+            "longterm_board_profile_not_current",
+        )
+
+        board["generated_at"] = "2026-07-01T18:20:00+09:00"
+        board["runtime_parameter_profile"] = {
+            "profile_id": "longterm-profile-new",
+        }
+        replanned = service.run_close_cycle()
+
+        self.assertTrue(replanned["ran"])
+        self.assertTrue(
+            replanned["rebalance_cadence"]["profile_change_replan_required"]
+        )
+        self.assertEqual(
+            replanned["rebalance_cadence"]["cadence_basis"],
+            "runtime_profile_change_requires_new_close_plan",
+        )
+        self.assertEqual(
+            replanned["rebalance_plan"]["runtime_parameter_profile"]["profile_id"],
+            "longterm-profile-new",
+        )
+        self.assertFalse(
+            replanned["last_profile_guard"]["new_close_plan_required"]
+        )
 
     def test_combined_target_exposure_blocks_only_new_longterm_buy(self) -> None:
         submitted: list[dict] = []

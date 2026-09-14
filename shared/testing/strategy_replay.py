@@ -43,6 +43,7 @@ class ReplayRow:
     similarity: float | None = None
     quality_score: float | None = None
     lead_lag_score: float | None = None
+    lead_lag_status: str | None = None
     chart_type_score: float | None = None
     trend_structure_score: float | None = None
     gap20: float | None = None
@@ -168,6 +169,7 @@ def replay_dataframe(
     group_key: str,
     rs_score: float = 60.0,
     rs_scores_by_date: Mapping[str, float | None] | None = None,
+    rs_statuses_by_date: Mapping[str, str | None] | None = None,
     rs_gaps_by_date: Mapping[str, float | None] | None = None,
     rs_similarities_by_date: Mapping[str, float | None] | None = None,
     warmup_bars: int = 60,
@@ -192,6 +194,12 @@ def replay_dataframe(
                 float(point_in_time_value)
                 if point_in_time_value is not None and pd.notna(point_in_time_value)
                 else 0.0
+            )
+        point_in_time_lead_lag_status = None
+        if rs_statuses_by_date is not None:
+            status_value = rs_statuses_by_date.get(replay_date)
+            point_in_time_lead_lag_status = (
+                str(status_value).strip() if status_value else None
             )
         point_in_time_rs_gap = None
         if rs_gaps_by_date is not None:
@@ -244,6 +252,7 @@ def replay_dataframe(
             trend_structure_score=trend_structure_score,
             quality_score=quality_score,
             weights=weights,
+            lead_lag_status=point_in_time_lead_lag_status,
         )
         close_value = float(window["close"].iloc[-1])
         rows.append(
@@ -268,6 +277,7 @@ def replay_dataframe(
                 similarity=point_in_time_similarity,
                 quality_score=quality_score,
                 lead_lag_score=point_in_time_rs_score,
+                lead_lag_status=point_in_time_lead_lag_status,
                 chart_type_score=chart_type_score,
                 trend_structure_score=trend_structure_score,
                 gap20=row.gap20,

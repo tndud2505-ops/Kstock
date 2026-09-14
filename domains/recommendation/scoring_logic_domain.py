@@ -72,6 +72,21 @@ class TrendStructureScoringParameters:
 
 DEFAULT_CHART_TYPE_SCORING_PARAMETERS = ChartTypeScoringParameters()
 DEFAULT_TREND_STRUCTURE_SCORING_PARAMETERS = TrendStructureScoringParameters()
+NEUTRAL_LEAD_LAG_SCORE = 50.0
+NEUTRAL_LEAD_LAG_STATUSES = frozenset(
+    {"insufficient_sample", "relationship_unconfirmed"}
+)
+
+
+def resolve_lead_lag_score(
+    score: float | None,
+    status: str | None,
+) -> float | None:
+    """Keep missing relationship evidence neutral without hiding a real zero."""
+
+    if str(status or "").strip() in NEUTRAL_LEAD_LAG_STATUSES:
+        return NEUTRAL_LEAD_LAG_SCORE
+    return None if score is None else float(score)
 
 
 def _resolve_dataclass_parameters(
@@ -246,11 +261,18 @@ def compute_total_score(
     quality_score: float | None,
     weights: RecommendationWeights,
     anomaly_risk_penalty: float | None = None,
+    lead_lag_status: str | None = None,
     rs_score: float | None = None,
     pattern_score: float | None = None,
 ) -> float:
     w_lead_lag, w_chart_type, w_trend, w_quality = weights.normalized()
-    lead_lag = float(lead_lag_score if lead_lag_score is not None else (rs_score or 0.0))
+    lead_lag = float(
+        resolve_lead_lag_score(
+            lead_lag_score if lead_lag_score is not None else rs_score,
+            lead_lag_status,
+        )
+        or 0.0
+    )
     if (
         getattr(weights, "_legacy_three_factor", False)
         and chart_type_score is None

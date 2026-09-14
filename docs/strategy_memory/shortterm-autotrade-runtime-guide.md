@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-10 KST
+Last updated: 2026-09-14 KST
 
 ## Approved four-factor deployment contract
 
@@ -8,9 +8,9 @@ This section supersedes older three-factor and weekly-selection descriptions.
 
 | Component | Responsibility | Initial weight | GPT bounds |
 | --- | --- | ---: | ---: |
-| `lead_lag` | Existing daily 1–5-session official-industry relationships | 50 | 30–55 |
+| `lead_lag` | Existing daily 1–5-session official-industry relationships | 45 | 30–55 |
 | `chart_type` | Type label alone: TIGHT_BASE / BREAKOUT_READY / UP_CHANNEL / EARLY_TURN | 10 | 5–25 |
-| `trend_structure` | MA20/60 slopes, distances, pullback and rebound location | 25 | 20–45 |
+| `trend_structure` | MA20/60 slopes, distances, pullback and rebound location | 30 | 20–45 |
 | `quality` | ATR and volume stability; no moving-average distance | 15 | 10–25 |
 
 Final score is the four weighted components minus the separate short/loan penalty.
@@ -50,7 +50,12 @@ The active replacement changes only the RS recommendation component to
 relationships, not realtime price reactions or a separate entry engine. `rs_score`
 remains the wire slot; legacy gap/similarity parameters no longer affect it.
 Training varies the outer score weight; internal temporal weights are fixed.
-Unconfirmed relations contribute zero without creating a new entry veto.
+Unconfirmed and insufficient relations keep a raw relation score of zero, but
+their four-factor contribution is calculated from a neutral score of 50. A
+confirmed `caught_up` or `relationship_departed` zero remains zero. The minimum
+total score stays 55; this is a missing-evidence calibration, not a threshold
+relaxation or positive lead/lag signal. Point-in-time replay and feature tape v3
+carry the status used by this rule.
 Existing setup, SELL, cash, order-count and broker/readiness checks still decide
 execution. Rollback restores source and its matching sealed profile together; an
 old profile or replay must not be relabelled as the current model.

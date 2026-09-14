@@ -132,7 +132,10 @@ def point_in_time_daily_scores(price_map, meta_map, *, target_sessions=None, cac
         for group in compute_daily_lead_lag_groups(available, meta_map, as_of_date=cutoff, cache=cache):
             for item in group.items:
                 result[item.code][session] = {
-                    "score": item.total_score, "rs_gap": None, "similarity": None,
+                    "score": item.total_score,
+                    "status": item.lead_lag_status,
+                    "rs_gap": None,
+                    "similarity": None,
                 }
     if cache_stats is not None and cache is not None:
         cache_stats.update(cache.stats)

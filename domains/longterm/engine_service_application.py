@@ -307,6 +307,7 @@ class LongTermEngineService:
             "runtime_parameter_profile": None,
             "portfolio_parameters": {},
             "allocation_profile": None,
+            "last_profile_guard": None,
         }
 
     def _load_state(self) -> dict[str, Any]:
@@ -520,6 +521,69 @@ class LongTermEngineService:
             if isinstance(state.get("last_rebalance_plan"), dict)
             else {}
         )
+        prior_runtime_profile = (
+            prior_plan.get("runtime_parameter_profile")
+            if isinstance(prior_plan.get("runtime_parameter_profile"), dict)
+            else {}
+        )
+        prior_longterm_profile_id = str(
+            prior_runtime_profile.get("profile_id") or ""
+        ).strip()
+        board_runtime_profile = (
+            board.get("runtime_parameter_profile")
+            if isinstance(board.get("runtime_parameter_profile"), dict)
+            else {}
+        )
+        board_longterm_profile_id = str(
+            board_runtime_profile.get("profile_id") or ""
+        ).strip()
+        current_longterm_profile_id = str(
+            allocation_profile.get("longterm_profile_id")
+            or board_longterm_profile_id
+            or ""
+        ).strip()
+        prior_profile_guard = (
+            state.get("last_profile_guard")
+            if isinstance(state.get("last_profile_guard"), dict)
+            else {}
+        )
+        profile_change_replan_required = bool(
+            prior_profile_guard.get("new_close_plan_required")
+            or (
+                prior_longterm_profile_id
+                and current_longterm_profile_id
+                and prior_longterm_profile_id != current_longterm_profile_id
+            )
+        )
+        if (
+            board_longterm_profile_id
+            and current_longterm_profile_id
+            and board_longterm_profile_id != current_longterm_profile_id
+            and allocation_profile.get("orders_ready") is True
+        ):
+            profile_guard = {
+                "planned_longterm_profile_id": prior_longterm_profile_id,
+                "board_longterm_profile_id": board_longterm_profile_id,
+                "current_longterm_profile_id": current_longterm_profile_id,
+                "new_close_plan_required": True,
+                "orders_submitted": False,
+            }
+            saved = self._save_state(
+                {
+                    **self._load_state(),
+                    "engine_state": "RUNNING",
+                    "is_active": True,
+                    "last_cycle_error": None,
+                    "last_profile_guard": profile_guard,
+                }
+            )
+            return {
+                **saved,
+                "ran": False,
+                "reason": "longterm_board_profile_not_current",
+                "profile_guard": profile_guard,
+                "readiness": readiness,
+            }
         previous_rebalance_session = str(
             state.get("last_rebalance_session_date")
             or prior_plan.get("source_session_date")
@@ -544,20 +608,27 @@ class LongTermEngineService:
                 else max(0, rebalance_sessions - sessions_since_rebalance)
             ),
             "rebalance_due": bool(
-                sessions_since_rebalance is None
+                profile_change_replan_required
+                or sessions_since_rebalance is None
                 or sessions_since_rebalance >= rebalance_sessions
             ),
             "cadence_evidence_ready": sessions_since_rebalance is not None,
             "cadence_basis": (
-                "business_sessions_since_previous_rebalance"
-                if sessions_since_rebalance is not None
-                else "initial_rebalance_without_previous_session"
+                "runtime_profile_change_requires_new_close_plan"
+                if profile_change_replan_required
+                else (
+                    "business_sessions_since_previous_rebalance"
+                    if sessions_since_rebalance is not None
+                    else "initial_rebalance_without_previous_session"
+                )
             ),
+            "profile_change_replan_required": profile_change_replan_required,
             "target_or_score_change_forced_sell": False,
         }
         if (
             sessions_since_rebalance is not None
             and sessions_since_rebalance < rebalance_sessions
+            and not profile_change_replan_required
         ):
             saved = self._save_state(
                 {
@@ -641,6 +712,18 @@ class LongTermEngineService:
                 ),
                 "portfolio_parameters": portfolio_parameters,
                 "allocation_profile": allocation_profile,
+                "last_profile_guard": {
+                    "planned_longterm_profile_id": str(
+                        (plan.get("runtime_parameter_profile") or {}).get(
+                            "profile_id"
+                        )
+                        or ""
+                    ).strip(),
+                    "current_longterm_profile_id": current_longterm_profile_id,
+                    "new_close_plan_required": False,
+                    "orders_submitted": False,
+                    "replanned_for_profile_change": profile_change_replan_required,
+                },
             }
         )
         return {

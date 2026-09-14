@@ -294,7 +294,7 @@
             <div class="clock-time">20:30</div><div class="clock-event"><strong>익일 결과 수집</strong>장마감 선택·차단 후보의 gap·수익률·MFE·MAE·체결 증거 기록</div>
           </div>
           <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 공개 수집이 실패해도 명시적으로 확인된 private 스케줄러는 Gateway 연결과 계좌·주문·보유 캐시 준비, 기존 포지션의 SELL 감시를 독립 수행합니다. 엔진이 이미 실행 중이거나 장전 모니터링을 시작해도 공개 거래 데이터가 신선해지기 전까지 신규 BUY pause를 반드시 유지합니다.</p></div>
-          <p class="lead">2026년 9월 10일 통합 소스는 선행·후행 50 / 유형 10 / 추세·위치 25 / 품질 15와 실매매 공매도 감점 0점을 유지합니다. 구조적 목표가·순매수 한도·주문금액 안전선은 별도 실행 규칙이며, 수익성이 검증된 전략이라는 뜻은 아닙니다.</p>
+          <p class="lead">후보 비중은 소스에 봉인된 배포 프로필을 사용하고, 코드 fallback은 선행·후행 45 / 유형 10 / 추세·위치 30 / 품질 15입니다. 실매매 공매도 감점은 0점을 유지합니다. 구조적 목표가·순매수 한도·주문금액 안전선은 별도 실행 규칙이며, 수익성이 검증된 전략이라는 뜻은 아닙니다.</p>
           <div class="rule stop"><strong>16:20은 매수 시간이 아님</strong><p>장마감 현재가 재평가 매수는 14:40~15:15에만 가능합니다. 16:20은 종가 데이터·공개 사이트 갱신이며 주문 경로가 없습니다.</p></div>
         </section>
 
@@ -459,11 +459,12 @@
           <p class="lead">서버는 네 요소를 분리해 계산하며 종목검색·상세보기·기준 설정도 같은 네 점수 축을 사용합니다. 브라우저 설정은 실매매 봉인 프로필을 바꾸지 않습니다.</p>
           <div class="formula"><code>최종점수 = 선행·후행 × w₁ + 차트 유형 × w₂ + 추세·가격 위치 × w₃ + 거래 품질 × w₄ − 공매도·대차 감점</code></div>
           <table><thead><tr><th>요소</th><th>담당하는 값</th><th>현재 선택 비중</th></tr></thead><tbody>
-            <tr><td>선행·후행</td><td>일봉 1~5거래일 공식 업종 관계</td><td>50%</td></tr>
-            <tr><td>차트 유형</td><td>눌림·돌파 준비·상승채널·초기 반전 등 유형 자체</td><td>10%</td></tr>
-            <tr><td>추세·가격 위치</td><td>20·60일선 기울기·이격과 눌림·반등 위치</td><td>25%</td></tr>
-            <tr><td>거래 품질</td><td>ATR과 거래량 안정성만 사용</td><td>15%</td></tr>
+            <tr><td>선행·후행</td><td>일봉 1~5거래일 공식 업종 관계</td><td>배포 프로필</td></tr>
+            <tr><td>차트 유형</td><td>눌림·돌파 준비·상승채널·초기 반전 등 유형 자체</td><td>배포 프로필</td></tr>
+            <tr><td>추세·가격 위치</td><td>20·60일선 기울기·이격과 눌림·반등 위치</td><td>배포 프로필</td></tr>
+            <tr><td>거래 품질</td><td>ATR과 거래량 안정성만 사용</td><td>배포 프로필</td></tr>
           </tbody></table>
+          <div class="rule warn"><strong>결측은 약세와 다르게 처리</strong><p>관계 미확인·표본 부족의 원점수 0만 중립 50으로 계산합니다. 관계가 확인된 뒤 따라잡았거나 이탈한 0점은 그대로 유지합니다. 최소 총점 55는 낮추지 않습니다.</p></div>
           <div class="rule warn"><strong>중복 계산 제거</strong><p>차트 유형에 이동평균·ATR·거래량을 다시 더하지 않습니다. 품질에 이동평균 이격을 넣지 않습니다. 기존 복합 <code>pattern_score</code>는 매매 유형 판정 호환용으로만 남깁니다.</p></div>
           <div class="rule stop"><strong>실매매 경계</strong><p>공매도·대차 기본 감점은 사이트와 실매매 모두 0점입니다. 기준 설정에서 직접 바꾼 값은 같은 브라우저의 검색·정렬·필터·상세에만 적용됩니다. 공매도 자동 탐색, 주문 권한·매수금액·손절·익절·SELL 조건은 바꾸지 않습니다.</p></div>
         </section>
@@ -578,6 +579,7 @@
           <div class="rule stop"><strong>현재 실행 경계</strong><p>파라미터 profile의 자동 적용에는 별도 수동 승인 스위치가 없습니다. 그러나 실주문은 다른 경계입니다. private REST 장기 submitter와 독립 스케줄의 코드 경로는 구현되어 있지만 AWS의 연속 자동 실행과 주문 성공은 아직 증명되지 않았으며, broker live opt-in·stable plan/action ID·계획 세션·현재가 상한·중복·미체결 게이트를 모두 통과한 정확한 계획만 주문할 수 있습니다.</p></div>
           <div class="rule warn"><strong>개장 가격 보호</strong><p>BUY는 계획 기준가의 103%를 넘으면 차단하고 live 현재가 지정가로 제출합니다. stable plan/action ID, 동일 주문 방지, working order 확인, 모호 응답 재정합성이 적용됩니다.</p></div>
           <div class="rule warn"><strong>개장 BUY 예산</strong><p>09:01 장기 신규 BUY는 단기와 같은 계좌 원장을 쓰되 장세강도·순자산·장기 lane 비율로 계산한 현재 세션 한도를 넘지 않습니다. allocation profile이 없거나 오래됐으면 장기 BUY 한도는 0이며, 매도 판단은 이 BUY 예산과 분리됩니다.</p></div>
+          <div class="rule warn"><strong>프로필 변경 뒤 재계획</strong><p>08:20 장기 프로필이 바뀌면 옛 계획은 주문하지 않습니다. 18:05는 20거래일 주기를 기다리지 않고 새 계획을 만들되, 새 보드의 프로필이 현재 런타임과 같을 때만 완료합니다.</p></div>
           <div class="rule stop"><strong>현재 장기 SELL 경계</strong><p>장기 엔진은 가격으로 확인된 stop·target·trailing 신호와 계획가·현재가·최소 보유기간이 모두 있어야 SELL할 수 있습니다. 현재 production에는 이 가격 트리거 생산자가 없으므로 자동 SELL은 활성화하지 않고 <code>HOLD_NO_ADD</code>로 유지합니다.</p></div>
         </section>
 
@@ -591,6 +593,7 @@
             <div class="panel"><h3>유동성·위험</h3><p>거래량 비율, ATR, 20일 거래대금을 사용합니다. 변동성·낙폭은 별도 risk flag로도 작동합니다.</p></div>
           </div>
           <div class="rule stop"><strong>점수 제외</strong><p>뉴스·루머·AI 설명, 공식 이벤트 점수, 분류품질 점수는 현재 핵심 가중치 0입니다. 분류 신뢰도 0.70 미만은 오히려 점수 진입을 차단합니다.</p></div>
+          <div class="rule warn"><strong>리스크 등급</strong><p>품질 코어는 낙폭·약한 장기 추세·추세 둔화·고변동성 같은 소프트 검토 라벨을 소규모 신규매수 상한으로만 허용합니다. 데이터·분류 결손, 저유동성, 고ATR, 과열, 추격 위험은 계속 제외하고 방어 코어는 모든 리스크 검토 후보를 제외합니다.</p></div>
           <div class="rule warn"><strong>보유종목 매도 경계</strong><p>순위 탈락, 목표배분 제외, 업종 한도, 공매도·대차 압력만으로는 기존 보유를 팔지 않고 <code>HOLD_NO_ADD</code>로 둡니다. 명시적인 <code>trim_hold</code> 또는 <code>exit</code>과 가격 확인이 있을 때만 SELL 후보가 됩니다.</p></div>
         </section>
 

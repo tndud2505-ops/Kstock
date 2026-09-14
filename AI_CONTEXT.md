@@ -43,6 +43,21 @@ do not alter broker, account, order, allocation, stop, SELL, scheduler or privat
 runtime authority. Verify Git main, the sealed release receipt and the deployed
 marker before reporting a production publication complete.
 
+## September 14 score-availability and long-term recovery change
+
+The user approved correcting two inactivity causes without lowering the
+55-point short-term threshold or bypassing order gates. Raw daily lead/lag zero
+is treated as neutral 50 only when its point-in-time status is
+`relationship_unconfirmed` or `insufficient_sample`; confirmed `caught_up` and
+`relationship_departed` zeroes stay zero. Replay and feature tape v3 preserve
+that status. Long-term quality-core scenarios may admit soft risk-review names
+only at the existing small-new-buy multiplier, while data/classification,
+liquidity, ATR, overheat and chase risks remain hard exclusions. A changed
+long-term runtime profile forces a new close plan before ordinary cadence, but
+only from a board carrying the same current profile. These changes do not grant
+order authority, relax price/account/pending/risk gates, or activate automatic
+long-term SELL.
+
 ## Four-factor release — deployed and consumers verified
 
 The user approved replacing candidate weights with lead_lag/chart_type/

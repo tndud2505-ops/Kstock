@@ -86,6 +86,8 @@ def test_unavailable_scan_row_has_zero_daily_identity_without_invented_relation(
     rows = scanner.build_all_main_rows({"X": item}, computed)
     service = RecommendationService.__new__(RecommendationService)
     service.quality_scoring_parameters = None
+    service.chart_type_scoring_parameters = None
+    service.trend_structure_scoring_parameters = None
     recommendations = service.build_recommendations(rows, watchlist_codes=set())
     assert recommendations[0].rs_score == 0
     assert recommendations[0].rs_scoring_version == DAILY_LEAD_LAG_SCORE_VERSION
@@ -99,6 +101,10 @@ def test_insufficient_history_never_reuses_latest_rs():
     token = prices["L"]["date"].iloc[-1].strftime("%Y%m%d")
     actual = point_in_time_daily_scores(prices, metadata, target_sessions={token})
     assert all(rows[token]["score"] == 0 for rows in actual.values())
+    assert all(
+        rows[token]["status"] == "insufficient_sample"
+        for rows in actual.values()
+    )
 
 
 def test_role_max_uses_one_eligible_role_and_keeps_inactive_follower_out():

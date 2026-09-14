@@ -111,6 +111,7 @@ def _row(*, session: str, code: str, rs_gap=None) -> dict:
         "trade_setup": "pullback",
         "trade_side": "long",
         "anomaly_availability_status": "point_in_time_verified",
+        "lead_lag_status": "relationship_unconfirmed",
     }
 
 
@@ -173,11 +174,12 @@ def test_feature_tape_is_deterministic_and_preserves_nulls_and_source_floats(
     assert restored[0]["anomaly_availability_status"] == (
         "point_in_time_verified"
     )
+    assert restored[0]["lead_lag_status"] == "relationship_unconfirmed"
     assert restored[0]["short_trade_value_ratio"] == 0.0
     assert restored[0]["short_trade_value_40d_multiple"] == 0.0
     assert first_manifest["schema_version"] == FEATURE_TAPE_SCHEMA_VERSION
     assert first_manifest["column_contract"]["block_layout"]["magic_hex"] == (
-        "4b53544654423200"
+        "4b53544654423300"
     )
     assert first_manifest["research_only"] is True
     assert first_manifest["live_authority"] is False

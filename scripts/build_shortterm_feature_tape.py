@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from domains.recommendation.shortterm_feature_tape import (  # noqa: E402
     ANOMALY_RAW_COLUMNS,
+    ANOMALY_VALUE_SCHEMA_VERSION,
     DEFAULT_BLOCK_SESSION_COUNT,
     LEGACY_ANOMALY_RAW_COLUMNS,
     LEGACY_SCHEMA_VERSION,
@@ -52,6 +53,7 @@ REPLAY_FLOAT_FIELDS = (
     "total_score",
     "pattern_score",
     "rs_score",
+    "lead_lag_score",
     "rs_gap",
     "similarity",
     "quality_score",
@@ -62,7 +64,8 @@ REPLAY_FLOAT_FIELDS = (
     "stop_loss",
     "target_1",
 )
-REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side")
+LEGACY_REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side")
+REPLAY_TEXT_FIELDS = (*LEGACY_REPLAY_TEXT_FIELDS, "lead_lag_status")
 LEGACY_ANOMALY_FIELDS = LEGACY_ANOMALY_RAW_COLUMNS
 ANOMALY_FIELDS = ANOMALY_RAW_COLUMNS
 
@@ -70,16 +73,29 @@ ANOMALY_FIELDS = ANOMALY_RAW_COLUMNS
 def _tape_projection_contract(schema_version: str) -> str:
     if schema_version == LEGACY_SCHEMA_VERSION:
         return "shortterm-feature-tape-semantic-projection-v1"
-    if schema_version == FEATURE_TAPE_SCHEMA_VERSION:
+    if schema_version == ANOMALY_VALUE_SCHEMA_VERSION:
         return "shortterm-feature-tape-semantic-projection-v2"
+    if schema_version == FEATURE_TAPE_SCHEMA_VERSION:
+        return "shortterm-feature-tape-semantic-projection-v3"
     raise ValueError("feature-tape projection schema is unsupported")
 
 
 def _anomaly_fields_for_tape_schema(schema_version: str) -> tuple[str, ...]:
     if schema_version == LEGACY_SCHEMA_VERSION:
         return LEGACY_ANOMALY_FIELDS
-    if schema_version == FEATURE_TAPE_SCHEMA_VERSION:
+    if schema_version in {
+        ANOMALY_VALUE_SCHEMA_VERSION,
+        FEATURE_TAPE_SCHEMA_VERSION,
+    }:
         return ANOMALY_FIELDS
+    raise ValueError("feature-tape projection schema is unsupported")
+
+
+def _replay_text_fields_for_tape_schema(schema_version: str) -> tuple[str, ...]:
+    if schema_version in {LEGACY_SCHEMA_VERSION, ANOMALY_VALUE_SCHEMA_VERSION}:
+        return LEGACY_REPLAY_TEXT_FIELDS
+    if schema_version == FEATURE_TAPE_SCHEMA_VERSION:
+        return REPLAY_TEXT_FIELDS
     raise ValueError("feature-tape projection schema is unsupported")
 
 
@@ -144,6 +160,7 @@ def _extract_source(
     base_payload: Mapping[str, Any],
     *,
     anomaly_fields: tuple[str, ...] = ANOMALY_FIELDS,
+    replay_text_fields: tuple[str, ...] = REPLAY_TEXT_FIELDS,
 ) -> tuple[
     list[str],
     list[dict[str, Any]],
@@ -216,7 +233,7 @@ def _extract_source(
                     "session": date,
                     "code": expected_code,
                     **{field: raw.get(field) for field in REPLAY_FLOAT_FIELDS},
-                    **{field: raw.get(field) for field in REPLAY_TEXT_FIELDS},
+                    **{field: raw.get(field) for field in replay_text_fields},
                     **(
                         anomaly
                         if anomaly is not None
@@ -249,9 +266,11 @@ def _projection_from_base(
     tape_schema_version: str = FEATURE_TAPE_SCHEMA_VERSION,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     anomaly_fields = _anomaly_fields_for_tape_schema(tape_schema_version)
+    replay_text_fields = _replay_text_fields_for_tape_schema(tape_schema_version)
     codes, symbols, sessions, tape_rows, anomaly_join_audit = _extract_source(
         base_payload,
         anomaly_fields=anomaly_fields,
+        replay_text_fields=replay_text_fields,
     )
     return {
         "schema_version": _tape_projection_contract(tape_schema_version),
@@ -296,6 +315,9 @@ def reconstruct_shortterm_public_base(
     anomaly_fields = _anomaly_fields_for_tape_schema(
         str(manifest.get("schema_version") or "")
     )
+    replay_text_fields = _replay_text_fields_for_tape_schema(
+        str(manifest.get("schema_version") or "")
+    )
     rows_by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
     anomaly_by_code: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for raw in iter_feature_tape_rows(
@@ -318,6 +340,11 @@ def reconstruct_shortterm_public_base(
                 "low": row["low"],
                 "trade_setup": row["trade_setup"],
                 "trade_side": row["trade_side"],
+                **{
+                    field: row[field]
+                    for field in replay_text_fields
+                    if field not in {"trade_setup", "trade_side"}
+                },
                 "total_score": row["total_score"],
                 "pattern_score": row["pattern_score"],
                 **{

@@ -60,6 +60,22 @@ DEFAULT_ISSUE_CLASSIFICATION_POLICY_PATH = Path("config/longterm_issue_classific
 UNCLASSIFIED_SECTORS = {"", "unset", "none", "null", "nan"}
 DATA_CHECK_SCORE_CAP = 39.9
 MIN_CLASSIFICATION_CONFIDENCE = 0.70
+LONGTERM_SCENARIO_HARD_RISK_FLAGS = frozenset(
+    {
+        "daily_cache_missing",
+        "industry_classification_missing",
+        "insufficient_12m_history",
+        "low_classification_confidence",
+        "sub_industry_missing",
+        "value_chain_missing",
+        "manual_review_required",
+        "high_atr",
+        "thin_volume",
+        "overheated_3m",
+        "overheated_12m",
+        "extended_momentum_chase_risk",
+    }
+)
 SOURCE_REGISTRY = [
     {
         "name": "KRX 시장데이터",
@@ -128,6 +144,7 @@ SCENARIO_POLICIES = [
         "objective": "일봉 종가 기준으로 산업군 우선 + 종목 회복 후보를 매일 재평가합니다.",
         "rebalance_interval": "daily_close_review_next_session_execution",
         "allowed_buckets": {"core_review", "watch_review"},
+        "allow_soft_risk_review": True,
         "min_score": 58.0,
         "max_positions": 10,
         "max_sector_weight_pct": 30.0,
@@ -140,6 +157,7 @@ SCENARIO_POLICIES = [
         "objective": "핵심 후보만 남기고 매일 종가에 편중과 회전율을 더 보수적으로 점검합니다.",
         "rebalance_interval": "daily_close_review_next_session_execution",
         "allowed_buckets": {"core_review"},
+        "allow_soft_risk_review": False,
         "min_score": 70.0,
         "max_positions": 8,
         "max_sector_weight_pct": 25.0,
@@ -152,6 +170,7 @@ SCENARIO_POLICIES = [
         "objective": "여러 산업의 중상위 후보를 넓게 관찰하되 주문은 연결하지 않습니다.",
         "rebalance_interval": "daily_close_watch_only",
         "allowed_buckets": {"core_review", "watch_review"},
+        "allow_soft_risk_review": True,
         "min_score": 58.0,
         "max_positions": 16,
         "max_sector_weight_pct": 25.0,
@@ -3639,6 +3658,7 @@ class LongTermResearchService:
             )
             min_score = float(policy["min_score"])
             allowed_buckets = set(policy["allowed_buckets"])
+            allow_soft_risk_review = bool(policy.get("allow_soft_risk_review"))
             max_positions = int(policy["max_positions"])
             max_sector_weight_pct = float(policy["max_sector_weight_pct"])
             max_single_weight_pct = float(policy["max_single_weight_pct"])
@@ -3648,16 +3668,24 @@ class LongTermResearchService:
 
             for candidate in candidates:
                 risk_flags = [str(flag) for flag in candidate.get("risk_flags") or []]
+                hard_risk_flags = sorted(
+                    set(risk_flags) & LONGTERM_SCENARIO_HARD_RISK_FLAGS
+                )
+                soft_risk_flags = sorted(set(risk_flags) - set(hard_risk_flags))
                 score = _safe_float(candidate.get("longterm_score")) or 0.0
                 data_quality = str(candidate.get("data_quality") or "")
                 bucket = str(candidate.get("review_bucket") or "")
                 if data_quality != "daily_cache":
                     excluded_counts["data_not_daily_cache"] += 1
                     continue
-                if risk_flags:
-                    excluded_counts["risk_flags"] += 1
+                if hard_risk_flags:
+                    excluded_counts["hard_risk_flags"] += 1
                     continue
-                if bucket not in allowed_buckets:
+                if bucket not in allowed_buckets and not (
+                    allow_soft_risk_review
+                    and bucket == "risk_review"
+                    and soft_risk_flags
+                ):
                     excluded_counts["review_bucket"] += 1
                     continue
                 if score < min_score:
@@ -3682,6 +3710,11 @@ class LongTermResearchService:
                     {
                         **candidate,
                         "portfolio_score_action": portfolio_score_action,
+                        "scenario_risk_tier": (
+                            "soft_review" if soft_risk_flags else "clear"
+                        ),
+                        "scenario_hard_risk_flags": hard_risk_flags,
+                        "scenario_soft_risk_flags": soft_risk_flags,
                     }
                 )
 
@@ -3712,12 +3745,17 @@ class LongTermResearchService:
             sector_weights: dict[str, float] = {}
             for candidate in selected:
                 sector = str(candidate.get("sector") or "UNSET")
-                requested_weight = (
-                    base_weight_pct
-                    * trade_decision_weight_multiplier(
-                        candidate.get("trade_decision")
-                    )
+                trade_weight_multiplier = trade_decision_weight_multiplier(
+                    candidate.get("trade_decision")
                 )
+                if candidate.get("scenario_risk_tier") == "soft_review":
+                    trade_weight_multiplier = min(
+                        trade_weight_multiplier,
+                        trade_decision_weight_multiplier(
+                            TRADE_DECISION_SMALL_NEW_BUY
+                        ),
+                    )
+                requested_weight = base_weight_pct * trade_weight_multiplier
                 remaining_sector_weight = max(
                     0.0,
                     max_sector_weight_pct
@@ -3734,7 +3772,10 @@ class LongTermResearchService:
                 if effective_weight < requested_weight:
                     sector_cap_binding = True
                 allocation = self._scenario_allocation(
-                    candidate,
+                    {
+                        **candidate,
+                        "scenario_trade_weight_multiplier": trade_weight_multiplier,
+                    },
                     effective_weight,
                 )
                 allocations.append(allocation)
@@ -3791,6 +3832,7 @@ class LongTermResearchService:
                     "paper_only": True,
                     "order_enabled": False,
                     "autotrade_eligible": False,
+                    "allow_soft_risk_review": allow_soft_risk_review,
                     "min_score": min_score,
                     "max_positions": max_positions,
                     "max_sector_weight_pct": max_sector_weight_pct,
@@ -3815,6 +3857,11 @@ class LongTermResearchService:
                         "limitations": COST_MODEL_LIMITATIONS,
                     },
                     "eligible_count": len(eligible),
+                    "soft_review_eligible_count": sum(
+                        1
+                        for candidate in eligible
+                        if candidate.get("scenario_risk_tier") == "soft_review"
+                    ),
                     "selected_count": len(selected),
                     "cash_weight_pct": cash_weight_pct,
                     "sector_weights_pct": sector_weights,
@@ -4087,6 +4134,9 @@ class LongTermResearchService:
             "paper_weight_pct": _round(paper_weight_pct) or 0.0,
             "target_weight_pct": _round(paper_weight_pct) or 0.0,
             "risk_flags": [str(flag) for flag in candidate.get("risk_flags") or []],
+            "scenario_risk_tier": candidate.get("scenario_risk_tier") or "clear",
+            "scenario_hard_risk_flags": list(candidate.get("scenario_hard_risk_flags") or []),
+            "scenario_soft_risk_flags": list(candidate.get("scenario_soft_risk_flags") or []),
             "data_quality": str(candidate.get("data_quality") or ""),
             "industry_state": candidate.get("industry_state"),
             "industry_state_label": candidate.get("industry_state_label"),
@@ -4094,7 +4144,11 @@ class LongTermResearchService:
             "stock_state_label": candidate.get("stock_state_label"),
             "trade_decision": candidate.get("trade_decision"),
             "trade_decision_label": candidate.get("trade_decision_label"),
-            "trade_weight_multiplier": _round(candidate.get("trade_weight_multiplier")) or 0.0,
+            "trade_weight_multiplier": _round(
+                candidate.get("scenario_trade_weight_multiplier")
+                if candidate.get("scenario_trade_weight_multiplier") is not None
+                else candidate.get("trade_weight_multiplier")
+            ) or 0.0,
             "portfolio_score_action": candidate.get("portfolio_score_action"),
         }
 

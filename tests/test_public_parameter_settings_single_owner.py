@@ -172,10 +172,18 @@ global.window = {{
 const settingsModule = loadTs({json.dumps(str(settings_path))});
 const {{
   DEFAULT_PUBLIC_PARAMETER_SETTINGS: base,
+  publicParameterSettingsFromDefaults: fromDefaults,
   readPublicParameterSettings: read,
   commitPublicParameterSettings: commit,
   restorePublicParameterSettings: restore,
 }} = settingsModule;
+const legacyDefaults = fromDefaults(JSON.parse(fs.readFileSync(
+  {json.dumps(str(ROOT / 'public-web/public/data/parameter-defaults.json'))},
+  "utf8",
+)));
+if (JSON.stringify(legacyDefaults.mainWeights) !== JSON.stringify({{ lead_lag: 50, chart_type: 0, trend_structure: 35, quality: 15 }})) {{
+  throw new Error(`legacy deployed weights were not migrated: ${{JSON.stringify(legacyDefaults.mainWeights)}}`);
+}}
 const defaults = {{
   ...base,
   mainWeights: {{ lead_lag: 40, chart_type: 15, trend_structure: 25, quality: 20 }},
@@ -249,6 +257,23 @@ const leadOnly = settingsModule.effectivePublicScore(row, {{ ...scoreSettings,
 }});
 if (leadOnly.totalScore !== 80 || leadOnly.qualityScore !== 44.66 || leadOnly.anomalyPenalty !== 0) {{
   throw new Error("outer weights changed quality or zero-penalty policy");
+}}
+const missingRelationship = settingsModule.effectivePublicScore({{
+  ...row,
+  lead_lag_score: 0,
+  lead_lag_status: "relationship_unconfirmed",
+}}, {{ ...scoreSettings,
+  mainWeights: {{ lead_lag: 100, chart_type: 0, trend_structure: 0, quality: 0 }},
+}});
+const confirmedZero = settingsModule.effectivePublicScore({{
+  ...row,
+  lead_lag_score: 0,
+  lead_lag_status: "caught_up",
+}}, {{ ...scoreSettings,
+  mainWeights: {{ lead_lag: 100, chart_type: 0, trend_structure: 0, quality: 0 }},
+}});
+if (missingRelationship.totalScore !== 50 || confirmedZero.totalScore !== 0) {{
+  throw new Error("missing-evidence neutral score hid or changed a confirmed zero");
 }}
 const detailModule = loadTs({json.dumps(str(ROOT / 'ui-shared/adapters/publicReadModels.ts'))});
 const detail = detailModule.normalizePublicStockDetail(row);

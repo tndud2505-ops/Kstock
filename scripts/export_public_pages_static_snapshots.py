@@ -355,6 +355,7 @@ def _apply_runtime_profile_to_scan(
             quality_score=row.get("quality_score"),
             weights=weights_model,
             anomaly_risk_penalty=row.get("anomaly_risk_penalty"),
+            lead_lag_status=row.get("lead_lag_status"),
         )
         row["reason"] = build_reason(
             SimpleNamespace(

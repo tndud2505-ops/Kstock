@@ -12,6 +12,7 @@ import {
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
   computeUserQualityScore,
+  effectiveLeadLagScore,
   normalizedWeightFractions,
   normalizeWeightMap,
   rebalanceWeightMap,
@@ -54,7 +55,7 @@ export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
 
 /** One score basis for search, filters, sorting and active stock detail. */
 export function effectivePublicScore(
-  row: Pick<Partial<PublicSignalRow>, "lead_lag_score" | "rs_score" | "chart_type_score"
+  row: Pick<Partial<PublicSignalRow>, "lead_lag_score" | "rs_score" | "lead_lag_status" | "chart_type_score"
     | "trend_structure_score" | "quality_score" | "atr" | "atr_definition" | "vol_ratio"> & PublicAnomalyScoreObservation,
   settings: PublicParameterSettings,
 ) {
@@ -65,7 +66,7 @@ export function effectivePublicScore(
         vol_ratio: row.vol_ratio,
       }, settings.qualityWeights)
     : row.quality_score ?? 0;
-  const baseScore = (row.lead_lag_score ?? row.rs_score ?? 0) * fractions.lead_lag
+  const baseScore = effectiveLeadLagScore(row) * fractions.lead_lag
     + (row.chart_type_score ?? 0) * fractions.chart_type
     + (row.trend_structure_score ?? 0) * fractions.trend_structure
     + qualityScore * fractions.quality;
@@ -137,12 +138,16 @@ export function publicParameterSettingsFromDefaults(
   value: PublicParameterDefaults | null | undefined,
 ): PublicParameterSettings {
   if (!value) return DEFAULT_PUBLIC_PARAMETER_SETTINGS;
+  const outer = value.shortterm.score.outer as typeof value.shortterm.score.outer & {
+    rs?: number;
+    pattern?: number;
+  };
   return {
     mainWeights: {
-      lead_lag: value.shortterm.score.outer.lead_lag,
-      chart_type: value.shortterm.score.outer.chart_type,
-      trend_structure: value.shortterm.score.outer.trend_structure,
-      quality: value.shortterm.score.outer.quality,
+      lead_lag: outer.lead_lag ?? outer.rs ?? DEFAULT_MAIN_WEIGHTS.lead_lag,
+      chart_type: outer.chart_type ?? 0,
+      trend_structure: outer.trend_structure ?? outer.pattern ?? DEFAULT_MAIN_WEIGHTS.trend_structure,
+      quality: outer.quality ?? DEFAULT_MAIN_WEIGHTS.quality,
     },
     qualityWeights: {
       atr: value.shortterm.score.quality.component_weights.atr,

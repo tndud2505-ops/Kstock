@@ -525,6 +525,39 @@ def test_four_factor_total_and_separate_anomaly_penalty() -> None:
     assert adjusted == 67.5
 
 
+def test_missing_lead_lag_evidence_is_neutral_but_confirmed_zero_stays_zero() -> None:
+    weights = RecommendationWeights(
+        lead_lag=40,
+        chart_type=5,
+        trend_structure=35,
+        quality=20,
+    )
+    shared = {
+        "lead_lag_score": 0,
+        "chart_type_score": 80,
+        "trend_structure_score": 70,
+        "quality_score": 40,
+        "weights": weights,
+    }
+
+    assert compute_total_score(
+        **shared,
+        lead_lag_status="relationship_unconfirmed",
+    ) == 56.5
+    assert compute_total_score(
+        **shared,
+        lead_lag_status="insufficient_sample",
+    ) == 56.5
+    assert compute_total_score(
+        **shared,
+        lead_lag_status="caught_up",
+    ) == 36.5
+    assert compute_total_score(
+        **shared,
+        lead_lag_status="relationship_departed",
+    ) == 36.5
+
+
 def test_legacy_three_factor_weights_are_read_only_compatible() -> None:
     legacy = RecommendationWeights(rs=50, pattern=35, quality=15)
     assert legacy.lead_lag == 50.0
