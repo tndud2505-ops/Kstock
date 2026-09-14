@@ -51,5 +51,13 @@ handoff.
 - The public release build passed. Playwright verified the scanner at desktop
   and 390px mobile widths, opened the common score settings, expanded the score
   group, and rendered the operator guide with no console warnings or errors.
+- The first AWS handoff activated the target but rolled back after a transient
+  account-sync audit failure. One valid strategy BUY filled during the existing
+  post-release interval, so exact rollback receipt parity was impossible.
+  Guarded recovery retained BUY brakes and reconciled 10 holdings with zero
+  pending/working orders; the passive audit then passed ready/live-orders.
+- The final live audit keeps every strict gate but now performs a bounded retry
+  for transient account synchronization. Deploy/source/rollback contracts
+  passed 101 tests, 6 platform skips, and 20 subtests.
 - Deployment and live post-check receipts are recorded in the daily history
   after the guarded handoff completes.

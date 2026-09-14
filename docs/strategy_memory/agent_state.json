@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-09-14",
-  "last_run_status": "score_availability_recovery_validating",
+  "last_run_status": "score_availability_deployment_recovery_pending",
   "review_run_count": 42,
   "current_contract": {
     "public_ui_review": "September9 KST review confirms incomplete public migration: missing ATR identity changes browser custom quality44.7 to99.3, active detail uses old pattern score under chart-type label and omits trend, scanner desktop trend/filter/sort and custom-detail parity remain incomplete. No UI fix in that review turn. See docs/strategy_reviews/2026-09-09-four-factor-surface-engine-review.md. Backend candidates remain coherent; do not equate deployed source with complete rendered integration.",

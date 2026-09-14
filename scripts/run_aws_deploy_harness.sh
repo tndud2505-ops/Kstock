@@ -2679,6 +2679,26 @@ raise SystemExit("restarted trading scheduler did not publish a fresh heartbeat 
 PY
 }
 
+run_final_live_audit() {
+  local attempt audit_status=1
+  local -a audit_args=(audit)
+  [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] \
+    && audit_args+=(--require-live-orders)
+  for attempt in 1 2 3 4 5 6; do
+    if KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
+        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
+      [[ "$attempt" -eq 1 ]] \
+        || echo "final_live_audit=recovered attempt=$attempt"
+      return 0
+    fi
+    audit_status=$?
+    [[ "$attempt" -lt 6 ]] || return "$audit_status"
+    echo "final_live_audit=retry attempt=$attempt"
+    sleep 10
+  done
+  return "$audit_status"
+}
+
 start_staged_guarded_position_monitoring() {
   local stop_afterhours="${1:-0}"
   local start_status=0 reclaim_status=0 restart_status=0 release_result
@@ -3859,10 +3879,7 @@ if payload.get("durable_buy_brake_engaged") is not False:
 fi
 
 if [[ "$activate_staged" -eq 0 ]]; then
-  audit_args=(audit)
-  [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
-  if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-      ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
+  if ! run_final_live_audit; then
     exit 1
   fi
 else

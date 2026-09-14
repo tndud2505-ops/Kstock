@@ -26,6 +26,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_final_live_audit_retries_without_relaxing_the_audit(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        body = content.split("run_final_live_audit() {", 1)[1].split(
+            "start_staged_guarded_position_monitoring() {", 1
+        )[0]
+        self.assertIn("./scripts/run_real_kstock_harness.sh", body)
+        self.assertIn("--require-live-orders", body)
+        self.assertIn("for attempt in 1 2 3 4 5 6", body)
+        self.assertIn('return "$audit_status"', body)
+        self.assertNotIn("|| true", body)
+        self.assertIn("if ! run_final_live_audit; then", content)
+
     def test_manual_stage_never_installs_or_enables_activation_timer(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(encoding="utf-8")
         body = content.split("install_staged_activation_timer() {", 1)[1].split(
@@ -1271,7 +1285,9 @@ exit 137
             "set_current_new_buys_pause false aws_deploy_verified",
             durable_release,
         )
-        final_audit = content.index("audit_args=(audit)", normal_api_release)
+        final_audit = content.index(
+            "if ! run_final_live_audit; then", normal_api_release
+        )
         self.assertLess(durable_release, normal_api_release)
         self.assertLess(normal_api_release, final_audit)
 
