@@ -547,13 +547,12 @@ feature-tape precomputation/transfer is no longer part of a source release.
 Each non-preflight source handoff also runs
 `scripts/check_deployment_holdings_goal.py` against the exact target checkout.
 It replays a single cash account with separate short-term 24-slot and long-term
-16-slot limits, reads the latest historical shared-account goal evidence when
-available, and uploads an immutable receipt below
+16-slot limits and uploads an immutable receipt below
 `tmp/deployment-holdings-goal-checks/<commit>/`. Structural integrity, target
 source identity, arithmetic, and no-order-authority violations fail closed.
-Being below the 30–40m goal, or an older harness report lacking the optional
-goal field, is recorded as a warning and never relaxes score, risk, cash, price,
-or broker gates. `--preflight-only` validates prerequisites but does not create
+Being below or above the 30–40m goal is a scenario result, not a deployment
+warning, and never relaxes score, risk, cash, price, or broker gates. The check
+does not fetch or require a historical goal report. `--preflight-only` validates prerequisites but does not create
 or publish this deployment receipt. The receipt keeps a 40-session daily ledger
 of holdings, lane values, target range, shortfall, cash/reservations, and that
 session's BUY blockers in addition to the final checkpoint summary.

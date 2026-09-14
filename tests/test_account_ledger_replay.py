@@ -7,10 +7,7 @@ from domains.strategy_parameters.account_ledger_replay import (
     replay_account_ledger,
     summarize_holdings_goal,
 )
-from scripts.check_deployment_holdings_goal import (
-    build_deployment_holdings_goal_check,
-    historical_goal_evidence,
-)
+from scripts.check_deployment_holdings_goal import build_deployment_holdings_goal_check
 
 
 def test_holdings_goal_uses_session_40_after_sells_not_turnover_or_pending() -> None:
@@ -115,6 +112,8 @@ def test_combined_replay_enforces_lane_position_caps() -> None:
 def test_deployment_goal_check_uses_both_lanes_without_authorizing_orders() -> None:
     result = build_deployment_holdings_goal_check(source_commit="a" * 40)
 
+    assert result["status"] == "ok"
+    assert result["schema_version"] == "deployment-holdings-goal-check-v2"
     assert result["deployment_admission"] == "pass"
     assert result["goal_outcome_blocks_deployment"] is False
     assert result["orders_authorized"] is False
@@ -142,55 +141,8 @@ def test_deployment_goal_check_uses_both_lanes_without_authorizing_orders() -> N
         "daily_records"
     ]
     assert outage_daily[10]["buy_block_reasons"]["data_readiness_unavailable"] == 1
-    assert result["historical_replay"] == {
-        "status": "unavailable",
-        "reason": "latest_parameter_harness_report_unavailable",
-        "candidates": [],
-    }
-
-
-def test_historical_goal_prefers_shared_account_evidence() -> None:
-    goal = {
-        "status": "below_goal",
-        "checkpoint_holdings_krw": 25_000_000,
-        "shortfall_krw": 5_000_000,
-        "buy_block_reasons": {"score_below_threshold": 3},
-    }
-    evidence = historical_goal_evidence(
-        {
-            "generated_at": "2026-09-14T12:00:00+09:00",
-            "shortterm": {"holdings_goal": {**goal, "checkpoint_holdings_krw": 10}},
-            "shared_allocation": {
-                "final_holdout": {
-                    "candidate_specific": True,
-                    "research_candidate_intent_count": 8,
-                    "holdings_goal": goal,
-                },
-            },
-        }
-    )
-
-    assert evidence["status"] == "available"
-    assert len(evidence["candidates"]) == 1
-    assert "/shared_allocation/" in evidence["candidates"][0]["path"]
-    assert evidence["candidates"][0]["shortfall_krw"] == 5_000_000
-
-
-def test_historical_goal_does_not_accept_single_lane_evidence_as_combined() -> None:
-    evidence = historical_goal_evidence(
-        {
-            "generated_at": "2026-09-14T12:00:00+09:00",
-            "shortterm": {
-                "holdings_goal": {
-                    "status": "within_goal",
-                    "checkpoint_holdings_krw": 33_000_000,
-                }
-            },
-        }
-    )
-
-    assert evidence["status"] == "unavailable"
-    assert evidence["reason"] == "combined_historical_holdings_goal_not_found"
+    assert "historical_replay" not in result
+    assert "warnings" not in result
 
 
 def test_incomplete_or_short_goal_evidence_never_claims_deadline_success() -> None:

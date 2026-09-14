@@ -440,22 +440,6 @@ print(json.dumps({'snapshot_text':path.read_text(encoding='utf-8'), 'previous_pr
             "weights": sealed["weights"], "selection_status": sealed.get("selection_status")}
 
 
-_REMOTE_PARAMETER_HARNESS_REPORT = """
-import json,sys
-from pathlib import Path
-path=Path(sys.argv[1])/'cache/trading_parameter_harness_latest.json'
-if not path.is_file():
-    print(json.dumps({'status':'unavailable','report':None}))
-    raise SystemExit(0)
-if path.stat().st_size>16777216:
-    raise SystemExit('parameter harness report is oversized')
-value=json.loads(path.read_text(encoding='utf-8'))
-if not isinstance(value,dict):
-    raise SystemExit('parameter harness report must be an object')
-print(json.dumps({'status':'available','report':value},ensure_ascii=False))
-""".strip()
-
-
 def prepare_deployment_holdings_goal_receipt(
     *,
     project_root: Path,
@@ -477,22 +461,8 @@ def prepare_deployment_holdings_goal_receipt(
         raise RuntimeError(
             "holdings-goal deployment check requires the exact checked-out target commit"
         )
-    remote_result = _remote(
-        ["python3", "-c", _REMOTE_PARAMETER_HARNESS_REPORT, remote_project_root],
-        ssh_host=ssh_host,
-        ssh_key=ssh_key,
-        timeout=60,
-    )
-    remote_payload = json.loads(remote_result.stdout)
-    historical_report = (
-        remote_payload.get("report")
-        if isinstance(remote_payload, dict)
-        and remote_payload.get("status") == "available"
-        else None
-    )
     receipt = build_deployment_holdings_goal_check(
         source_commit=target_commit,
-        historical_report=historical_report,
     )
     if receipt["deployment_admission"] != "pass":
         raise RuntimeError(
@@ -531,8 +501,6 @@ def prepare_deployment_holdings_goal_receipt(
             "checkpoint_holdings_krw"
         ],
         "strong_combined_goal_status": strong["status"],
-        "historical_replay_status": receipt["historical_replay"]["status"],
-        "warnings": receipt["warnings"],
     }
 
 

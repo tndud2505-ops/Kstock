@@ -8,8 +8,9 @@ Every actual Git source handoff runs an offline combined-account replay before
 deployment. It keeps separate 24-slot short-term and 16-slot long-term caps and
 records each scenario checkpoint's holdings, the 30–40m planning goal,
 shortfall, lane values, and BUY blockers in an immutable exact-source receipt.
-Goal misses and unavailable legacy historical goal evidence warn; broken
-source/replay/account integrity blocks. This check cannot authorize orders,
+Goal outcomes are recorded without becoming deployment warnings, and the check
+has no historical-report dependency; broken source/replay/account integrity
+blocks. This check cannot authorize orders,
 force activity, or lower score, risk, cash, price, sizing, and broker gates.
 The receipt also keeps the same fields and that day's blocker counts for every
 one of the 40 replay sessions.
@@ -20,9 +21,8 @@ deployment. Its immutable receipt
 contains 40 daily rows for each of five structural scenarios. All four services
 are healthy; the post-deploy audit reports ready/live-orders, 11 positions,
 zero pending orders, and three pre-existing same-day orders. Short-term is
-paused after its order window and long-term is running. The stale combined
-historical-goal evidence, partitioned research failure, and after-hours CTX
-feed are warnings, not evidence of strategy profitability.
+paused after its order window and long-term is running. The after-hours CTX
+feed remains contextual runtime evidence, not evidence of strategy profitability.
 
 ## September 10 short-term execution release
 

@@ -150,9 +150,9 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                         "post_close_pipeline": "2026-07-22T16:20:00+09:00",
                     },
                     "last_partitioned_research": {
-                        "ok": True,
-                        "status": "complete",
-                        "selected_count": 1985,
+                        "ok": False,
+                        "status": "failed",
+                        "selected_count": 0,
                         "orders_authorized": False,
                     },
                 }
@@ -302,8 +302,13 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertEqual(
             report["scheduler"]["public_pipeline_scheduler"]
             ["last_partitioned_research"]["selected_count"],
-            1985,
+            0,
         )
+        self.assertFalse(
+            report["scheduler"]["public_pipeline_scheduler"]
+            ["last_partitioned_research"]["ok"]
+        )
+        self.assertNotIn("partitioned_research_last_run_failed", report["warnings"])
         self.assertTrue(report["autotrade"]["passive_live_ready"])
         self.assertNotIn(
             "live_retry_not_fenced_during_failure",

@@ -341,8 +341,9 @@ account-ledger check before deployment. The structural stress uses the approved
 24 short-term and 16 long-term position caps in one cash account and records
 each scenario checkpoint's holdings, the 30–40m goal range, shortfall, lane
 values, and reasons a scenario could not buy. A goal miss or unavailable older historical goal field
-is a warning, never a request to lower a score/risk condition or manufacture an
-order. Only a broken replay contract, lane identity, account arithmetic, or
+is no longer a deployment warning or dependency. It remains a scenario result,
+never a request to lower a score/risk condition or manufacture an order. Only a
+broken replay contract, lane identity, account arithmetic, or
 evidence receipt blocks the handoff. The check is offline and has no broker or
 order authority. The immutable receipt retains the same values and per-session
 BUY blocker counts for all 40 replay sessions, not only the last checkpoint.

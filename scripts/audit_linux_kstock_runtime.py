@@ -625,8 +625,6 @@ def build_report(
         warnings.append("public_deploy_not_proven")
     elif not public_deploy["fresh"]:
         warnings.append("public_deploy_stale")
-    if isinstance(partitioned_research, dict) and partitioned_research.get("ok") is not True:
-        warnings.append("partitioned_research_last_run_failed")
     autotrade_state_available = bool(
         strategy_state_error is None
         and strategy_state

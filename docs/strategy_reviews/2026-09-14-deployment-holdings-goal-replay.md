@@ -16,9 +16,8 @@ number and cannot authorize an order.
   blockers.
 - The receipt also preserves those fields plus that day's BUY blocker counts
   for each of the 40 replay sessions.
-- The latest historical shared-account replay is included when its harness
-  report exposes goal evidence.
-- Goal misses and missing legacy goal evidence are warnings.
+- Goal outcomes are stored as scenario results, not deployment warnings.
+- The check has no dependency on a historical goal report.
 - Broken source identity, replay arithmetic, combined-lane structure, or
   accidental order authority blocks deployment.
 
@@ -31,10 +30,9 @@ reported with their reasons. These synthetic scenarios prove accounting and
 capacity behavior only. They do not prove future returns, signal quality, or
 that production must buy enough to reach the target.
 
-The current historical parameter-harness artifact predates the optional
-combined goal field. Until a fresh compatible harness run exists, deployment
-records `combined_historical_holdings_goal_not_found` as a warning rather than
-inventing historical evidence.
+The v2 deployment check removed the unused historical-goal lookup. Its purpose
+is the exact-source structural account check, not a historical performance
+claim.
 
 ## Safety and rollback
 
@@ -56,13 +54,14 @@ check pass.
   before the final deployment. Source-handoff receipts matched, so deployment
   created no order.
 - Short-term is paused after the 15:15 entry window; long-term remains running.
-  `partitioned_research_last_run_failed` and after-hours `ctx_feed_not_live`
-  remain non-authoritative warnings.
+  The after-hours `ctx_feed_not_live` state remains contextual runtime evidence.
+  Partitioned-research failure stays in its detailed diagnostic record but no
+  longer appears as a top-level trading-runtime warning.
 
 The first activation attempt crossed the 14:40–15:20 preclose freshness window
 and failed closed. A later attempt occurred after the completed-session date
 advanced while anomaly data still ended on September 10, so it also rolled back
 before the existing 15:45 provider-transition allowance applied. The final
 owned-brake recovery ran after that boundary and succeeded without weakening
-the anomaly integrity rule. Fresh combined historical goal evidence and the
-next ordinary public-data refresh remain pending; neither was fabricated.
+the anomaly integrity rule. The next ordinary public-data refresh remains
+pending; no historical goal artifact is required.

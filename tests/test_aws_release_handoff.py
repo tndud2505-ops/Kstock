@@ -168,7 +168,7 @@ def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp
         lambda **kwargs: (
             events.append("holdings-goal-check")
             or {
-                "status": "ok_with_warnings",
+                "status": "ok",
                 "deployment_admission": "pass",
             }
         ),
@@ -221,12 +221,7 @@ def test_deployment_handoff_publishes_advisory_holdings_goal_receipt(
     )
 
     def fake_remote(tokens, **_kwargs):
-        payload = (
-            '{"status":"unavailable","report":null}'
-            if handoff._REMOTE_PARAMETER_HARNESS_REPORT in tokens
-            else ""
-        )
-        return type("Result", (), {"stdout": payload, "stderr": "", "returncode": 0})()
+        return type("Result", (), {"stdout": "", "stderr": "", "returncode": 0})()
 
     monkeypatch.setattr(handoff, "_remote", fake_remote)
     monkeypatch.setattr(
@@ -245,9 +240,11 @@ def test_deployment_handoff_publishes_advisory_holdings_goal_receipt(
     )
 
     assert result["deployment_admission"] == "pass"
+    assert result["status"] == "ok"
     assert result["strong_combined_goal_status"] == "within_goal"
     assert result["goal_outcome_blocks_deployment"] is False
-    assert result["historical_replay_status"] == "unavailable"
+    assert "historical_replay_status" not in result
+    assert "warnings" not in result
     assert len(published) == 1
     assert result["receipt_fingerprint"] in published[0]["remote_final"]
 
