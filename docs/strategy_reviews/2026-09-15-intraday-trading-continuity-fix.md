@@ -71,6 +71,13 @@ deployment_and_live_result:
 - the close-cycle endpoint now rejects a current/future source session before
   15:30 without replacing the prior plan; no same-session long-term order was
   manufactured
+- safety follow-up source `1761d329d1618bf82fd7a9ee911a3776ec7c13d5`
+  deployed successfully with profile `b7adde2d073f4570...`; the production
+  11:00 KST check returned `source_session_not_complete`, `plan_created=false`,
+  and `orders_submitted=false`
+- final audit remained `OK`, `ready=yes`, `live-orders=yes`; no additional
+  deployment order appeared, and `109860` order `0373709` remained the only
+  broker/local-matched working order with 75 shares remaining
 
 recommended_next_action:
 

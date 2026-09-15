@@ -15,7 +15,7 @@
   },
   "active_review_task": "Observe the ordinary18:05 completed-session long-term replan, its next-session one-time execution/reconciliation, and terminal reconciliation of short-term order0373709; do not bypass close or next-session guards or manufacture activity.",
   "completed_review_tasks": [
-    "Deployed exact AWS source2a9a0037d5 with executable-candidate live-quote priority and sealed long-term zero-quantity recovery. The corrected short-term path filled197140 quantity62 and left one broker/local-matched109860 quantity75 working order. A stale-profile long-term attempt submitted zero. A follow-up check exposed and invalidated an intraday close plan with zero orders, forced the ordinary18:05 replan, and added a pre15:30 same-session source guard. Profitability remains unproven.",
+    "Deployed exact AWS sources2a9a0037d5 then1761d329d with executable-candidate live-quote priority, sealed long-term zero-quantity recovery and a pre15:30 same-session close-plan guard. The corrected short-term path filled197140 quantity62 and left one broker/local-matched109860 quantity75 working order. A stale-profile attempt and invalidated intraday plan submitted zero. Production verified source_session_not_complete with no plan/order; the ordinary18:05 replan is forced. Profitability remains unproven.",
     "Deployed exact AWS source77a6ac58c after removing the non-authoritative historical-goal dependency and goal-outcome warnings from the exact-source combined account check. Partitioned-research failure remains visible in detailed diagnostics but no longer appears as a top-level trading-runtime warning; all four services are healthy, audit is ready/live-orders with11 positions and zero pending, and no score, risk, sizing, broker or order rule changed.",
     "Deployed the September14 score-availability recovery on exact AWS source36b1a6421: missing-evidence lead-lag statuses use neutral50 while confirmed zero states remain zero, with replay/API/browser parity and feature tape v3 compatibility. Long-term soft review risks are bounded by existing small-new-buy sizing, hard risks remain excluded, and profile changes force a matching fresh close plan while stale boards fail closed. Four services are healthy, both engines RUNNING, 11 positions and zero pending are reconciled, and the corrective deployment added zero orders while continuously retaining the scheduler-owned stale-data BUY pause.",
     "Implemented the September10 short-term execution refactor in an isolated worktree. Structural targets now consume MA20/box/20-60-120-session highs, RR<1.5 blocks, sizing never uplifts, general orders cap at1m, SELL recycling uses next-session fill/scope, and protective reprice uses exact cancellation identity with a15:15 cutoff. Thirteen existing-stock scenarios and focused execution contracts passed; profitability remains needs_evidence and deployment receipts are pending.",
@@ -100,7 +100,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-09-15",
-      "summary": "Deployed exact2a9a0037d5 to repair bounded live-quote candidate priority and same-profile long-term allocation recovery. Short-term filled197140 quantity62 and has one reconciled109860 quantity75 working order. The long-term profile guard blocked stale-plan submission. A follow-up check exposed and invalidated a zero-order intraday close plan, forced the ordinary18:05 replan, and added a pre15:30 same-session source guard. No profitability claim.",
+      "summary": "Deployed exact2a9a0037d5 then safety follow-up1761d329d to repair bounded live-quote candidate priority, same-profile long-term allocation recovery and pre15:30 same-session close-plan sealing. Short-term filled197140 quantity62 and has one reconciled109860 quantity75 working order. Stale-profile and invalidated intraday paths submitted zero; production verified source_session_not_complete with no plan/order and the ordinary18:05 replan forced. No profitability claim.",
       "review_path": "docs/strategy_reviews/2026-09-15-intraday-trading-continuity-fix.md"
     },
     {
@@ -216,7 +216,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-09-15.md",
-    "last_entry": "Deployed exact AWS2a9a0037d5. Short-term live-watch continuity produced one filled197140 BUY and one reconciled109860 working BUY. Long-term stale-profile submission stayed zero; an intraday plan was invalidated with zero orders, the18:05 replan was forced, and a pre15:30 source guard was added."
+    "last_entry": "Deployed exact AWS2a9a0037d5 then1761d329d. Short-term produced one filled197140 BUY and one reconciled109860 working BUY. Long-term stale/intraday paths submitted zero; production verified the pre15:30 source guard and forced the ordinary18:05 replan."
   },
   "critic_verification": {
     "last_task_answered": "Continue the approved four-factor score, source-bound GPT profile and public-simulation-retirement plan through integrated deployment.",
