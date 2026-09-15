@@ -3983,6 +3983,23 @@ class WebShellService:
         sorted_candidates = sorted(
             [item for item in candidates or [] if isinstance(item, dict)],
             key=lambda item: (
+                0 if not str(item.get("block_reason") or "").strip() else 1,
+                {
+                    "now": 0,
+                    "wait": 1,
+                    "chase_forbidden": 2,
+                }.get(
+                    str(item.get("execution_status") or "").strip().lower(),
+                    3,
+                ),
+                {
+                    "pullback": 0,
+                    "breakout": 1,
+                    "rebound": 2,
+                }.get(
+                    str(item.get("trade_setup") or "").strip().lower(),
+                    3,
+                ),
                 -float(_safe_number(item.get("total_score"), 4) or 0.0),
                 -float(_safe_number(item.get("rs_score"), 4) or 0.0),
                 -float(_safe_number(item.get("quality_score"), 4) or 0.0),

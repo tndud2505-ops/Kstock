@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-14
+Last updated: 2026-09-15
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-15](2026-09-15.md): Corrected two safe-but-inactive live paths:
+  supported executable short-term setups now receive bounded live-quote
+  priority, and an approved long-term close decision sized to zero only because
+  allocation was unavailable can recover quantity from the next session's
+  ready matching policy. Score, risk, budget, ownership, price, duplicate-order,
+  and SELL gates remain unchanged.
 
 - [2026-09-14](2026-09-14.md): Restored the completed grouped scanner UI in
   production and changed quick filters to a single-selection model: choosing a

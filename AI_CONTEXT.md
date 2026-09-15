@@ -1,6 +1,21 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-14 KST
+Last updated: 2026-09-15 KST
+
+## September 15 intraday execution continuity correction
+
+The user approved correcting two safe-but-inactive paths without changing
+scores, setup eligibility, risk limits, allocation caps, price guards, SELL
+meaning, or broker authority. The bounded live-price watch set now keeps
+positions, pending orders, and market proxies first, then prioritizes unblocked
+`now` candidates with supported pullback/breakout/rebound setups before
+score-only watch rows. Long-term next-session execution may recover BUY
+quantities only when the sealed close plan contains an approved buy decision
+but was sized to zero solely because close-time allocation was unavailable and
+the current matching allocation is ready. Recovery retains the close decision,
+target weight, reference price, plan identity, stable idempotency, shared
+short/long budget, cross-scope ownership, current-price 103% guard, and all
+submission gates. It cannot create a new signal or recover a SELL.
 
 ## September 14 combined holdings-goal deployment check
 

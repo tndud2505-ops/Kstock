@@ -1099,6 +1099,103 @@ class LongTermEngineContractTests(unittest.TestCase):
             ]
         )
 
+    def test_next_session_recovers_buy_quantity_when_close_allocation_was_not_ready(self) -> None:
+        submitted: list[dict] = []
+        ready_active = {
+            "market_strength": 70.0,
+            "target_exposure_ratio": 0.60,
+            "longterm_share_ratio": 0.40,
+            "daily_hard_buy_ratio": 0.04,
+            "rolling_5_buy_ratio": 0.10,
+            "rolling_20_buy_ratio": 0.16,
+            "orders_ready": True,
+            "display_reference_only": False,
+        }
+        ready_policy = {
+            "active_allocation_parameters": ready_active,
+            "orders_ready": True,
+            "live_applied": True,
+            "policy_id": "ready-next-session-policy",
+        }
+        policy_holder: dict[str, dict | None] = {"value": None}
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [
+                {
+                    "code": "005930",
+                    "close": 80_000,
+                    "trade_decision": "buy_or_hold",
+                }
+            ],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "allocations": [
+                            {
+                                "code": "005930",
+                                "paper_weight_pct": 10.0,
+                                "trade_decision": "buy_or_hold",
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            total_equity_krw=10_000_000.0,
+            available_cash_krw=4_000_000.0,
+            live_execution_enabled=True,
+            current_prices={"005930": 80_000},
+            allocation_policy_provider=lambda: policy_holder["value"],
+            submitter=lambda action: submitted.append(dict(action))
+            or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+            },
+        )
+        service.start()
+        close_result = service.run_close_cycle()
+        self.assertEqual(
+            close_result["rebalance_plan"]["actions"][0]["action"],
+            "HOLD",
+        )
+        self.assertEqual(
+            close_result["rebalance_plan"]["actions"][0]["target_qty"],
+            0,
+        )
+
+        policy_holder["value"] = ready_policy
+        result = service.run_next_session_orders()
+
+        self.assertEqual(result["submitted_count"], 1)
+        self.assertEqual(submitted[0]["action"], "BUY")
+        self.assertEqual(submitted[0]["qty"], 2)
+        self.assertTrue(
+            submitted[0]["allocation_recovered_at_next_session"]
+        )
+        self.assertEqual(
+            submitted[0]["reason"],
+            "next_session_allocation_recovered",
+        )
+        self.assertEqual(
+            result["allocation_recovery"]["recovered_codes"],
+            ["005930"],
+        )
+
+        repeated = service.run_next_session_orders()
+
+        self.assertEqual(repeated["submitted_count"], 0)
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(
+            repeated["skipped"][0]["reason"],
+            "action_already_processed",
+        )
+
     def test_sell_management_remains_available_when_allocation_not_ready(self) -> None:
         submitted: list[dict] = []
         policy_holder: dict[str, dict | None] = {"value": None}

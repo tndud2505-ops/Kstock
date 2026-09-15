@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-14 KST
+Last updated: 2026-09-15 KST
 
 ## Approved four-factor deployment contract
 
@@ -59,6 +59,16 @@ carry the status used by this rule.
 Existing setup, SELL, cash, order-count and broker/readiness checks still decide
 execution. Rollback restores source and its matching sealed profile together; an
 old profile or replay must not be relabelled as the current model.
+
+## Live-price watch priority
+
+The bounded live-price set always preserves open positions, working orders, and
+market proxies first. Remaining slots prioritize candidates that have no static
+block reason and are `now`, followed by supported pullback, breakout, and
+rebound setups. A higher raw score with no supported setup must not consume the
+last quote slot ahead of a currently executable supported setup. The limit
+remains 48; this change only prevents false no-trade outcomes caused by missing
+live quotes and does not make a candidate actionable by itself.
 
 ## Scope
 

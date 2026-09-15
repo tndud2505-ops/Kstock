@@ -25,6 +25,10 @@ from .rebalance_logic_domain import (
     build_rebalance_plan,
     holding_sessions_for_position,
 )
+from .state_cycle_domain import (
+    normalize_trade_decision,
+    trade_decision_allows_new_buy,
+)
 
 
 _KST = timezone(timedelta(hours=9))
@@ -419,6 +423,161 @@ class LongTermEngineService:
             return self._now().date() > datetime.fromisoformat(value[:10]).date()
         except ValueError:
             return False
+
+    def _recover_deferred_buy_quantities(
+        self,
+        *,
+        plan: dict[str, Any],
+        current_positions: dict[str, dict[str, Any]],
+        current_account_context: dict[str, Any],
+        allocation_profile: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        planned_allocation = (
+            plan.get("allocation_profile")
+            if isinstance(plan.get("allocation_profile"), dict)
+            else {}
+        )
+        recovery = {
+            "applied": False,
+            "reason": "not_needed",
+            "source_plan_id": plan.get("plan_id"),
+            "recovered_action_count": 0,
+            "recovered_codes": [],
+        }
+        if planned_allocation.get("orders_ready") is True:
+            recovery["reason"] = "close_plan_allocation_was_ready"
+            return plan, recovery
+        if allocation_profile.get("orders_ready") is not True:
+            recovery["reason"] = "current_allocation_not_ready"
+            return plan, recovery
+
+        plan_id = str(plan.get("plan_id") or "").strip()
+        total_equity_krw = float(
+            current_account_context.get("total_equity_krw") or 0.0
+        )
+        engine_budget_ratio = float(
+            allocation_profile.get("longterm_target_ratio") or 0.0
+        )
+        if not plan_id or total_equity_krw <= 0.0 or engine_budget_ratio <= 0.0:
+            recovery["reason"] = "recovery_identity_or_budget_unavailable"
+            return plan, recovery
+
+        budget_krw = total_equity_krw * engine_budget_ratio
+        recovered_actions: list[dict[str, Any]] = []
+        recovered_codes: list[str] = []
+        for raw_action in list(plan.get("actions") or []):
+            if not isinstance(raw_action, dict):
+                continue
+            action = dict(raw_action)
+            side = str(action.get("action") or "").strip().upper()
+            code = str(action.get("code") or "").strip().upper()
+            trade_decision = normalize_trade_decision(
+                action.get("trade_decision")
+            )
+            portfolio_score_action = str(
+                action.get("portfolio_score_action") or ""
+            ).strip().lower()
+            current_position = current_positions.get(code)
+            conflicting_scope = bool(
+                current_position is not None
+                and not is_longterm_owned(current_position)
+                and current_holding_qty(current_position) > 0
+            )
+            if (
+                side != "HOLD"
+                or int(action.get("qty") or 0) > 0
+                or not code
+                or conflicting_scope
+                or not trade_decision_allows_new_buy(trade_decision)
+                or (
+                    portfolio_score_action
+                    and portfolio_score_action != "add"
+                )
+            ):
+                recovered_actions.append(action)
+                continue
+
+            reference_price = float(action.get("reference_price") or 0.0)
+            target_weight_pct = max(
+                0.0,
+                float(action.get("target_weight_pct") or 0.0),
+            )
+            if reference_price <= 0.0 or target_weight_pct <= 0.0:
+                recovered_actions.append(action)
+                continue
+            current_qty = (
+                current_holding_qty(current_position)
+                if is_longterm_owned(current_position)
+                else 0
+            )
+            target_value_krw = budget_krw * target_weight_pct / 100.0
+            target_qty = max(0, int(target_value_krw // reference_price))
+            buy_qty = max(0, target_qty - current_qty)
+            if buy_qty <= 0:
+                recovered_actions.append(action)
+                continue
+
+            action.update(
+                {
+                    "action": "BUY",
+                    "qty": buy_qty,
+                    "current_qty": current_qty,
+                    "target_qty": target_qty,
+                    "target_value_krw": round(target_value_krw, 4),
+                    "reason": "next_session_allocation_recovered",
+                    "allocation_recovered_at_next_session": True,
+                    "action_id": self._stable_id(
+                        {
+                            "plan_id": plan_id,
+                            "action": "BUY",
+                            "code": code,
+                            "deferred_allocation_recovery": True,
+                        },
+                        prefix="lta",
+                    ),
+                }
+            )
+            recovered_actions.append(action)
+            recovered_codes.append(code)
+
+        recovered_plan = {
+            **plan,
+            "engine_budget_pct": round(engine_budget_ratio * 100.0, 4),
+            "engine_budget_ratio": round(engine_budget_ratio, 6),
+            "budget_krw": round(budget_krw, 4),
+            "available_cash_krw": round(
+                max(
+                    0.0,
+                    float(
+                        current_account_context.get("available_cash_krw")
+                        or 0.0
+                    ),
+                ),
+                4,
+            ),
+            "actions": recovered_actions,
+            "actionable_count": sum(
+                1
+                for action in recovered_actions
+                if str(action.get("action") or "").strip().upper()
+                in {"BUY", "SELL"}
+                and int(action.get("qty") or 0) > 0
+            ),
+        }
+        recovery.update(
+            {
+                "applied": bool(recovered_codes),
+                "reason": (
+                    "current_ready_allocation_applied_to_close_decisions"
+                    if recovered_codes
+                    else "no_deferred_buy_decision_required_quantity"
+                ),
+                "recovered_action_count": len(recovered_codes),
+                "recovered_codes": recovered_codes,
+                "current_policy_id": allocation_profile.get("policy_id"),
+            }
+        )
+        return recovered_plan, recovery
 
     def _readiness(self, board: dict[str, Any] | None = None) -> dict[str, Any]:
         current_board = board or self._board_loader(False) or {}
@@ -820,6 +979,12 @@ class LongTermEngineService:
                 "reason": "longterm_profile_changed_since_plan",
                 "profile_guard": profile_guard,
             }
+        plan, allocation_recovery = self._recover_deferred_buy_quantities(
+            plan=plan,
+            current_positions=current_positions,
+            current_account_context=current_account_context,
+            allocation_profile=allocation_profile,
+        )
         current_total_exposure_krw = sum(
             _position_mark_value(row)
             for row in current_positions.values()
@@ -1184,6 +1349,7 @@ class LongTermEngineService:
             "submitted": submitted,
             "rejected": rejected,
             "skipped": skipped,
+            "allocation_recovery": allocation_recovery,
             "daily_buy_budget": {
                 "policy_version": _DAILY_BUY_BUDGET_POLICY_VERSION,
                 "strategy_scope": LONGTERM_STRATEGY_SCOPE,

@@ -44,9 +44,26 @@ class ContextLiveWatchSetTests(unittest.TestCase):
             market_proxy_codes=["069500", "229200"],
         )
 
-        self.assertEqual(watch_set["limit"], 32)
-        self.assertEqual(watch_set["count"], 32)
+        self.assertEqual(watch_set["limit"], 48)
+        self.assertEqual(watch_set["count"], 48)
         self.assertEqual(watch_set["codes"][:4], ["200000", "200001", "200002", "200003"])
+
+    def test_context_live_watch_set_prioritizes_executable_supported_setups(self) -> None:
+        service = object.__new__(WebShellService)
+        unsupported = _candidate("100000", "group-a", 99.0, 99.0, setup="none")
+        executable = _candidate("100001", "group-b", 60.0, 55.0, setup="rebound")
+        executable["execution_status"] = "now"
+
+        watch_set = WebShellService._build_context_live_watch_set(
+            service,
+            candidates=[unsupported, executable],
+            positions=[],
+            pending_orders=[],
+            market_proxy_codes=["069500"],
+            limit=2,
+        )
+
+        self.assertEqual(watch_set["codes"], ["069500", "100001"])
 
     def test_context_live_watch_set_uses_bounded_priority_universe(self) -> None:
         service = object.__new__(WebShellService)

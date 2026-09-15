@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-09-14 KST
+Last updated: 2026-09-15 KST
 
 ## Current override: four-factor source-deployment policy
 
@@ -15,6 +15,14 @@ Order authority and allocation remain separate. The September 10 execution chang
 to target selection, sizing caps, rolling net-BUY accounting and protective SELL
 reconciliation are documented in the dedicated strategy entries below.
 This is a temporary ranking policy, not evidence of profitability.
+
+The September 15 continuity correction preserves the 48-symbol live quote cap
+but fills candidate slots by execution readiness and supported setup before
+raw-score-only watch rows. Long-term execution can resize an existing sealed
+close decision at the next session when close-time allocation alone forced its
+quantity to zero and the current matching allocation is ready. Neither path
+changes recommendation weights, creates a new signal, relaxes the 103% opening
+price guard, bypasses shared budgets, or changes SELL behavior.
 
 The public simulation page/API/replay/R2 publishers are removed; internal Python
 simulation and feature-tape generation remain. Implementation and deployment
