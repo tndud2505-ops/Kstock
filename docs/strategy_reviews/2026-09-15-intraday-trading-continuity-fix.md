@@ -55,10 +55,28 @@ required_verification:
 - exact-source guarded AWS handoff with pre/post account reconciliation
 - post-deploy ready/live-orders audit and current-session candidate/order check
 
+deployment_and_live_result:
+
+- exact source `2a9a0037d5e1e1608b508cb724d9bc58a6a02f15` deployed successfully;
+  post-activation audit returned `OK`, `ready=yes`, and `live-orders=yes`
+- short-term live-watch correction was observed in production: `197140` BUY 62
+  shares filled at 2,445 KRW; one `109860` BUY 75 shares at 7,530 KRW remained
+  working with broker/local quantities matched and no duplicate working order
+- the long-term profile-identity guard rejected the stale-plan manual attempt
+  with zero submissions
+- a follow-up manual close cycle exposed a missing pre-close source-session
+  gate: it sealed 11 intraday rows but submitted no order. That plan was
+  archived and invalidated, active plan/cadence identity was cleared, and the
+  18:05 owner event was forced to rebuild from completed-session evidence
+- the close-cycle endpoint now rejects a current/future source session before
+  15:30 without replacing the prior plan; no same-session long-term order was
+  manufactured
+
 recommended_next_action:
 
-- retain the correction only if exact deployed source, zero unintended
-  deployment-window submissions, and post-deploy account/order continuity pass
+- retain the correction; exact deployment and account/order continuity passed
+- observe the ordinary 18:05 close-plan rebuild, next-session one-time
+  execution, and terminal reconciliation of the working `109860` order
 
 rollback_condition:
 

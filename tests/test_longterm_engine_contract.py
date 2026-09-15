@@ -158,6 +158,43 @@ class LongTermEngineContractTests(unittest.TestCase):
         self.assertEqual(result["rebalance_plan"]["runtime_commit"], "test-runtime-commit")
         self.assertEqual(result["rebalance_plan"]["source_session_date"], "2026-06-30")
 
+    def test_close_cycle_does_not_seal_same_session_board_before_market_close(self) -> None:
+        board = {
+            "generated_at": "2026-09-15T10:40:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "label": "quality_core_monthly",
+                        "allocations": [],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            now=datetime(
+                2026,
+                9,
+                15,
+                10,
+                48,
+                tzinfo=timezone(timedelta(hours=9)),
+            ),
+        )
+        service.start()
+
+        result = service.run_close_cycle()
+
+        self.assertFalse(result["ran"])
+        self.assertEqual(result["reason"], "source_session_not_complete")
+        self.assertEqual(result["engine_state"], "SCHEDULED")
+        self.assertIsNone(result["last_rebalance_plan"])
+        self.assertFalse(result["close_cycle_guard"]["plan_created"])
+        self.assertFalse(result["close_cycle_guard"]["orders_submitted"])
+
     def test_close_cycle_skips_buy_when_symbol_is_owned_by_other_strategy_scope(self) -> None:
         board = {
             "generated_at": "2026-06-30T18:20:00+09:00",
@@ -622,6 +659,14 @@ class LongTermEngineContractTests(unittest.TestCase):
             allocation_policy_provider=lambda: allocation_policy,
             current_prices={"005930": 30_000},
             live_execution_enabled=True,
+            now=datetime(
+                2026,
+                7,
+                1,
+                18,
+                30,
+                tzinfo=timezone(timedelta(hours=9)),
+            ),
         )
         service.start()
         first = service.run_close_cycle()

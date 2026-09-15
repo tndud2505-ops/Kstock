@@ -37,6 +37,7 @@ _WORKING_ORDER_STATES = {"ACCEPTED", "CANCEL_REQUESTED", "PARTIAL", "PENDING", "
 _ACCEPTED_ORDER_STATES = {"ACCEPTED", "FILLED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
 _REJECTED_ORDER_STATES = {"CANCELLED", "ERROR", "FAILED", "REJECTED"}
 _DAILY_BUY_BUDGET_POLICY_VERSION = "shared-buy-budget-v2"
+_REGULAR_SESSION_CLOSE_MINUTE = (15 * 60) + 30
 
 
 def _position_mark_value(position: dict[str, Any] | None) -> float:
@@ -675,6 +676,43 @@ class LongTermEngineService:
             int(portfolio_parameters.get("rebalance_sessions") or 20),
         )
         source_session_date = self._source_session_date(board)
+        now = self._now()
+        source_date = None
+        if source_session_date:
+            try:
+                source_date = datetime.fromisoformat(
+                    source_session_date[:10]
+                ).date()
+            except ValueError:
+                source_date = None
+        before_regular_close = (
+            (now.hour * 60) + now.minute
+        ) < _REGULAR_SESSION_CLOSE_MINUTE
+        if source_date is not None and (
+            source_date > now.date()
+            or (source_date == now.date() and before_regular_close)
+        ):
+            close_cycle_guard = {
+                "source_session_date": source_session_date,
+                "checked_at": self._now_iso(),
+                "regular_session_close": "15:30",
+                "plan_created": False,
+                "orders_submitted": False,
+            }
+            saved = self._save_state(
+                {
+                    **state,
+                    "last_cycle_error": None,
+                    "last_close_cycle_guard": close_cycle_guard,
+                }
+            )
+            return {
+                **saved,
+                "ran": False,
+                "reason": "source_session_not_complete",
+                "close_cycle_guard": close_cycle_guard,
+                "readiness": readiness,
+            }
         prior_plan = (
             state.get("last_rebalance_plan")
             if isinstance(state.get("last_rebalance_plan"), dict)
