@@ -59,8 +59,12 @@ execution_findings:
   cash, shared-budget, source/profile, price, ownership, or idempotency guards
 - the September 15 plan remains available for one recovered execution attempt;
   a successful or ambiguous result remains non-retryable
-- production is unchanged until an explicitly approved guarded backend/trading
-  deployment is completed
+- exact source `8af0990d48fdffc01301af465f12d32232c9392a` was deployed through
+  the guarded backend/trading handoff with zero deployment orders, nine
+  reconciled positions, zero pending orders, and four healthy services
+- the source-bound next profile is `45/5/35/15`; the already-applied September
+  16 runtime remains `40/5/35/20` until the ordinary next 08:20 application,
+  so no after-hours profile mutation was performed
 
 preclose_findings:
 
@@ -85,15 +89,14 @@ failure_modes:
 
 required_verification:
 
-- guarded exact-source deployment outside this review-only implementation step
-- pre/post broker-local reconciliation with zero unexpected orders
 - one next-session owner event, then terminal broker/order-journal confirmation
+- corrected preclose preparation and rerank in the next live window
 
 recommended_next_action:
 
-- deploy the reviewed source before the next 09:01 long-term window only after
-  explicit operator approval; do not manually replay orders after success
-- verify the corrected preclose preparation and rerank in the next live window
+- do not manually replay the historical actions or force-apply the next profile
+- verify the ordinary 08:20 profile consumer, the next 09:01 long-term owner
+  event, and the corrected preclose preparation/rerank in the next live window
 
 rollback_condition:
 
@@ -103,5 +106,5 @@ rollback_condition:
 memory_or_doc_update:
 
 - strategy catalog, AI context, compact agent state, review index, and daily
-  history updated; no operator HTML change is needed because the intended
-  workflow and visible controls did not change
+  history updated; the operator explanation HTML was also updated because the
+  visible score controls and fixed-versus-adjustable boundary changed
