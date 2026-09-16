@@ -8,7 +8,6 @@ import pytest
 import scripts.run_trading_parameter_harness as harness_module
 
 from domains.risk.premarket_parameter_policy import (
-    _daily_overlay_parameter_source,
     build_premarket_parameter_policy,
     derive_market_strength,
     interpolate_allocation_parameters,
@@ -43,15 +42,16 @@ def _validated_runtime_profile(
     longterm = lane_profile(checked_in, "longterm")
     shortterm["profile_id"] = "shortterm-auto-test"
     shortterm["outer_weights"] = {
-        "rs": 50,
-        "pattern": 30,
+        "lead_lag": 50,
+        "chart_type": 10,
+        "trend_structure": 20,
         "quality": 20,
     }
     shortterm["minimum_total_score"] = 55
     shortterm["max_penalty"] = 7
     shortterm["anomaly_parameters"]["composite_weights"] = {
-        "short_flow": 80,
-        "loan_balance": 20,
+        "short_flow": 85,
+        "loan_balance": 15,
     }
     longterm["profile_id"] = "longterm-auto-test"
     longterm["watch_score"] = 56
@@ -104,7 +104,7 @@ def _validated_runtime_profile(
 
 def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     policy = build_premarket_parameter_policy(
-        candidate_score_weights={"rs": 65, "pattern": 15, "quality": 20},
+        candidate_score_weights={"lead_lag": 55, "chart_type": 10, "trend_structure": 20, "quality": 15},
         account_equity_krw=20_000_000,
         market_strength=25,
         ramp_sessions=60,
@@ -118,9 +118,10 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
     assert policy["live_applied"] is True
     assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 45,
-        "pattern": 40,
-        "quality": 15,
+        "lead_lag": 45.0,
+        "chart_type": 10.0,
+        "trend_structure": 30.0,
+        "quality": 15.0,
     }
     assert (
         policy["effective"]["trade_parameters"]["shortterm"][
@@ -389,14 +390,15 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert policy["fallback_used"] is False
     assert policy["atomic_application"]["status"] == "applied"
     assert policy["candidate_score_weights"] == {
-        "rs": 50.0,
-        "pattern": 30.0,
+        "lead_lag": 50.0,
+        "chart_type": 10.0,
+        "trend_structure": 20.0,
         "quality": 20.0,
     }
     effective = policy["effective"]
     assert effective["shortterm_profile"]["minimum_total_score"] == 55
     assert effective["longterm_profile"]["watch_score"] == 55.5
-    assert effective["outer_weights"]["shortterm"]["rs"] == 50.0
+    assert effective["outer_weights"]["shortterm"]["lead_lag"] == 50.0
     assert policy["requested"]["anomaly_max_penalty"] == 7.0
     assert effective["anomaly_parameters"]["max_penalty"] == 0.0
     assert policy["anomaly_execution"] == {
@@ -405,8 +407,8 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
         "activation_requires_separate_change": True,
     }
     assert effective["anomaly_parameters"]["composite_weights"] == {
-        "short_flow": 80,
-        "loan_balance": 20,
+        "short_flow": 85,
+        "loan_balance": 15,
     }
     assert effective["trade_parameters"]["shortterm"][
         "wait_now_tolerance_pct"
@@ -446,9 +448,10 @@ def test_recent_window_runtime_profile_falls_back_to_checked_in_weights() -> Non
     assert runtime_profile["status"] == "fallback_applied"
     assert policy["fallback_used"] is True
     assert policy["candidate_score_weights"] == {
-        "rs": 45,
-        "pattern": 40,
-        "quality": 15,
+        "lead_lag": 45.0,
+        "chart_type": 10.0,
+        "trend_structure": 30.0,
+        "quality": 15.0,
     }
 
 
@@ -567,7 +570,7 @@ def test_promoted_lane_allocation_mismatch_falls_back_atomically() -> None:
     ]
 
 
-def test_promoted_daily_overlay_profile_is_consumed_with_protected_exits() -> None:
+def test_promoted_daily_overlay_profile_is_ignored_while_weekly_search_is_disabled() -> None:
     config = load_premarket_parameter_config()
     parameters = {
         "schema_version": 1,
@@ -594,13 +597,14 @@ def test_promoted_daily_overlay_profile_is_consumed_with_protected_exits() -> No
         session_date="2026-07-31",
     )
 
-    assert policy["daily_overlay"]["parameter_source"]["source"] == (
-        "weekly_fingerprinted_lane_profiles"
-    )
+    assert policy["daily_overlay"]["parameter_source"]["source"] == "checked_in_conservative_domain"
+    assert policy["daily_overlay"]["parameter_source"]["fallback_reasons"] == [
+        "weekly_overlay_search_not_enabled"
+    ]
     assert policy["effective"]["shortterm_profile"][
         "minimum_total_score"
     ] == 55.0
-    assert policy["effective"]["longterm_profile"]["watch_score"] == 55.75
+    assert policy["effective"]["longterm_profile"]["watch_score"] == 55.5
     assert policy["effective"]["longterm_profile"]["hold_score"] == 55
     assert policy["effective"]["longterm_profile"]["trim_score"] == 48
     assert policy["effective"]["longterm_profile"]["exit_score"] == 40
@@ -634,8 +638,8 @@ def test_user_anomaly_payload_can_override_only_maximum_penalty() -> None:
     assert policy["requested"]["anomaly_max_penalty"] == 4.0
     assert anomaly["max_penalty"] == 0.0
     assert anomaly["composite_weights"] == {
-        "short_flow": 80,
-        "loan_balance": 20,
+        "short_flow": 85,
+        "loan_balance": 15,
     }
 
 
@@ -1036,24 +1040,11 @@ def test_daily_overlay_shortterm_score_stays_inside_absolute_50_70(
     ] == expected
 
 
-def test_weekly_fingerprinted_overlay_schema_has_a_future_consumer() -> None:
+def test_weekly_fingerprinted_overlay_search_remains_disabled() -> None:
     config = load_premarket_parameter_config()
     config["daily_overlay"]["weekly_search_enabled"] = True
-    config = load_premarket_parameter_config_from_payload(config)
-    parameters = config["daily_overlay"]["defaults"]
-    shortterm = {"daily_overlay_parameters": parameters}
-    longterm = {"daily_overlay_parameters": parameters}
-
-    resolved, provenance = _daily_overlay_parameter_source(
-        runtime_profile={"status": "auto_validated_applied"},
-        shortterm_profile=shortterm,
-        longterm_profile=longterm,
-        config=config,
-    )
-
-    assert resolved == parameters
-    assert provenance["source"] == "weekly_fingerprinted_lane_profiles"
-    assert provenance["fallback_reasons"] == []
+    with pytest.raises(ValueError, match="weekly search must remain disabled"):
+        load_premarket_parameter_config_from_payload(config)
 
 
 def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
@@ -1068,10 +1059,8 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
     assert policy["shortterm"]["scoring"]["rs"]["defaults"]["gap_weight"] == 70
     assert policy["shortterm"]["scoring"]["pattern"]["defaults"]["component_weights"]["atr"] == 15
     assert policy["shortterm"]["scoring"]["quality"]["defaults"]["component_weights"] == {
-        "atr": 25,
-        "gap20": 25,
-        "gap60": 30,
-        "volume": 20,
+        "atr": 55,
+        "volume": 45,
     }
     assert policy["longterm"]["scoring"]["defaults"]["industry_turnaround_weight"] == 60
     assert policy["longterm"]["portfolio"]["defaults"]["core_score"] == 72
@@ -1090,13 +1079,7 @@ def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
         "trade_value_spike": 15,
     }
     assert sum(policy["anomaly"]["defaults"]["short_evidence_weights"].values()) == 100
-    assert policy["anomaly"]["user_controls"] == [
-        "short_window_weights",
-        "short_evidence_weights",
-        "composite_weights",
-        "risk_range_scale",
-        "max_penalty",
-    ]
+    assert policy["anomaly"]["user_controls"] == ["max_penalty"]
     assert policy["safety"]["anomaly_forced_sell_enabled"] is False
     assert policy["safety"]["target_forced_buy_enabled"] is False
     assert policy["safety"]["parameter_application_authorizes_orders"] is False

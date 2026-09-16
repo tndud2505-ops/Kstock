@@ -15,7 +15,7 @@ class SimulationRsMobileUiContractTests(unittest.TestCase):
             "ui-shared/components/PublicParameterSettings.tsx": ('["lead_lag", "선행·후행"', "분류된 차트 유형 자체"),
             "public-web/src/pages/public/ScannerPage.tsx": ("선행·후행", "rs_score"),
             "ui-shared/components/PublicStockDetailWorkspace.tsx": ("선행·후행", "detail.rs_score"),
-            "public-web/src/pages/public/PublicStockFullChartView.tsx": ("선행·후행", "detail?.lead_lag_score"),
+            "public-web/src/pages/public/PublicStockFullChartView.tsx": ("선행·후행", "scores?.leadLagScore"),
             "ui-shared/utils/userScore.ts": ("선행·후행 우선", 'value: "rs_focus"'),
         }
         for relative_path, tokens in surfaces.items():

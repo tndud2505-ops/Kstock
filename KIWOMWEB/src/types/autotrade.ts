@@ -1,8 +1,9 @@
 export type AutoTradeMode = "real" | "readonly";
 
 export type AutoTradeScoreWeights = {
-  rs: number;
-  pattern: number;
+  lead_lag: number;
+  chart_type: number;
+  trend_structure: number;
   quality: number;
 };
 

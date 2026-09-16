@@ -12,6 +12,29 @@ export const DEFAULT_QUALITY_WEIGHTS = {
   vol_ratio: 45,
 };
 
+export const DEFAULT_CHART_TYPE_SCORES = {
+  TIGHT_BASE: 90,
+  BREAKOUT_READY: 85,
+  EARLY_TURN: 80,
+  UP_CHANNEL: 75,
+  WEAK_MIXED: 0,
+  EXTENDED: 0,
+  NONE: 0,
+};
+
+export function normalizeChartTypeScores(value, fallback = DEFAULT_CHART_TYPE_SCORES) {
+  const source = value || {};
+  return {
+    TIGHT_BASE: clampScore(Number(source.TIGHT_BASE ?? fallback.TIGHT_BASE), 60, 100),
+    BREAKOUT_READY: clampScore(Number(source.BREAKOUT_READY ?? fallback.BREAKOUT_READY), 60, 100),
+    EARLY_TURN: clampScore(Number(source.EARLY_TURN ?? fallback.EARLY_TURN), 60, 100),
+    UP_CHANNEL: clampScore(Number(source.UP_CHANNEL ?? fallback.UP_CHANNEL), 60, 100),
+    WEAK_MIXED: clampScore(Number(source.WEAK_MIXED ?? fallback.WEAK_MIXED), 0, 40),
+    EXTENDED: clampScore(Number(source.EXTENDED ?? fallback.EXTENDED), 0, 20),
+    NONE: 0,
+  };
+}
+
 export const USER_SCORE_PRESETS = [
   { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
   { value: "rs_focus", label: "선행·후행 우선", description: "관계점수 비중을 더 크게 둡니다.", weights: { lead_lag: 55, chart_type: 10, trend_structure: 25, quality: 10 } },
@@ -127,6 +150,11 @@ export function computeUserQualityScore(row, weights) {
   return qualityScoreBreakdown(row, weights).totalScore;
 }
 
+export function computeUserChartTypeScore(patternName, scores) {
+  const key = String(patternName || "NONE").trim().toUpperCase();
+  return clampScore(Number(scores[key] ?? scores.NONE ?? 0));
+}
+
 export function effectiveLeadLagScore(row) {
   if (row.lead_lag_status === "relationship_unconfirmed" || row.lead_lag_status === "insufficient_sample") {
     return 50;
@@ -139,20 +167,25 @@ export function computeUserScore(row, scoring) {
   const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
   const total =
     effectiveLeadLagScore(row) * fractions.lead_lag +
-    (row.chart_type_score ?? 0) * fractions.chart_type +
+    computeUserChartTypeScore(row.pattern_name, scoring.chartTypeScores) * fractions.chart_type +
     (row.trend_structure_score ?? 0) * fractions.trend_structure +
     qualityScore * fractions.quality;
   return Math.round(total * 100) / 100;
 }
 
-export function createDefaultUserScoreState(mainWeights = DEFAULT_MAIN_WEIGHTS) {
+export function createDefaultUserScoreState(
+  mainWeights = DEFAULT_MAIN_WEIGHTS,
+  qualityWeights = DEFAULT_QUALITY_WEIGHTS,
+  chartTypeScores = DEFAULT_CHART_TYPE_SCORES,
+) {
   return {
     preset: "default",
     panelOpen: false,
     qualityDetailOpen: false,
     customActive: false,
     mainWeights,
-    qualityWeights: DEFAULT_QUALITY_WEIGHTS,
+    qualityWeights,
+    chartTypeScores,
   };
 }
 
@@ -161,11 +194,17 @@ function isWeightMap(value, keys) {
   return keys.every((key) => typeof value[key] === "number" && Number.isFinite(value[key]));
 }
 
-export function readSharedUserScoreState(fallbackMainWeights = DEFAULT_MAIN_WEIGHTS) {
-  if (typeof window === "undefined") return createDefaultUserScoreState(fallbackMainWeights);
+export function readSharedUserScoreState(
+  fallbackMainWeights = DEFAULT_MAIN_WEIGHTS,
+  fallbackQualityWeights = DEFAULT_QUALITY_WEIGHTS,
+  fallbackChartTypeScores = DEFAULT_CHART_TYPE_SCORES,
+) {
+  if (typeof window === "undefined") {
+    return createDefaultUserScoreState(fallbackMainWeights, fallbackQualityWeights, fallbackChartTypeScores);
+  }
   try {
     const raw = window.localStorage.getItem(SHARED_USER_SCORE_STORAGE_KEY);
-    if (!raw) return createDefaultUserScoreState(fallbackMainWeights);
+    if (!raw) return createDefaultUserScoreState(fallbackMainWeights, fallbackQualityWeights, fallbackChartTypeScores);
     const parsed = JSON.parse(raw);
     let mainWeights = fallbackMainWeights;
     if (isWeightMap(parsed.mainWeights, ["lead_lag", "chart_type", "trend_structure", "quality"])) {
@@ -178,7 +217,15 @@ export function readSharedUserScoreState(fallbackMainWeights = DEFAULT_MAIN_WEIG
         quality: parsed.mainWeights.quality,
       });
     }
-    const qualityWeights = isWeightMap(parsed.qualityWeights, ["atr", "vol_ratio"]) ? parsed.qualityWeights : DEFAULT_QUALITY_WEIGHTS;
+    const qualityWeights = isWeightMap(parsed.qualityWeights, ["atr", "vol_ratio"])
+      ? normalizeWeightMap(parsed.qualityWeights)
+      : fallbackQualityWeights;
+    const chartTypeScores = isWeightMap(
+      parsed.chartTypeScores,
+      ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL", "WEAK_MIXED", "EXTENDED", "NONE"],
+    )
+      ? normalizeChartTypeScores(parsed.chartTypeScores, fallbackChartTypeScores)
+      : fallbackChartTypeScores;
     const preset = USER_SCORE_PRESETS.some((item) => item.value === parsed.preset) ? parsed.preset : "default";
     return {
       preset,
@@ -187,9 +234,10 @@ export function readSharedUserScoreState(fallbackMainWeights = DEFAULT_MAIN_WEIG
       customActive: Boolean(parsed.customActive) && preset !== "default",
       mainWeights,
       qualityWeights,
+      chartTypeScores,
     };
   } catch {
-    return createDefaultUserScoreState(fallbackMainWeights);
+    return createDefaultUserScoreState(fallbackMainWeights, fallbackQualityWeights, fallbackChartTypeScores);
   }
 }
 
@@ -202,6 +250,7 @@ export function writeSharedUserScoreState(state) {
     customActive: state.customActive,
     mainWeights: normalizeWeightMap(state.mainWeights),
     qualityWeights: normalizeWeightMap(state.qualityWeights),
+    chartTypeScores: normalizeChartTypeScores(state.chartTypeScores),
   };
   window.localStorage.setItem(SHARED_USER_SCORE_STORAGE_KEY, JSON.stringify(payload));
 }

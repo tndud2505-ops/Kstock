@@ -12,6 +12,7 @@ import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview"
 import { SignalSnapshotStrip } from "@shared/components/SignalSnapshotStrip";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import type {
+  PublicChartTypeScores,
   PublicQualityDetailWeights,
   PublicSignalRow,
   PublicUserScoreState,
@@ -20,9 +21,13 @@ import type {
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
 import {
+  DEFAULT_CHART_TYPE_SCORES,
+  DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
   USER_SCORE_PRESETS,
   createDefaultUserScoreState,
+  effectiveLeadLagScore,
+  normalizeChartTypeScores,
   normalizeWeightMap,
   qualityScoreBreakdown,
 } from "@shared/utils/userScore";
@@ -889,6 +894,7 @@ function numericRuleValueLabel(field: NumericField, value: number) {
 
 type DisplayScoreContext = {
   rsScoreByCode?: Map<string, number>;
+  chartTypeScoreByCode?: Map<string, number>;
   totalScoreByCode?: Map<string, number>;
   qualityScoreByCode?: Map<string, number>;
 };
@@ -907,6 +913,10 @@ function anomalyPenaltyTone(penalty: number | null | undefined, maxPenalty: numb
 function numericValue(row: PublicSignalRow, field: NumericField, displayScores?: DisplayScoreContext) {
   if (field === "rs_score") {
     const value = displayScores?.rsScoreByCode?.get(row.code) ?? row.rs_score;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  if (field === "chart_type_score") {
+    const value = displayScores?.chartTypeScoreByCode?.get(row.code) ?? row.chart_type_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "total_score") {
@@ -1105,7 +1115,11 @@ function userScoreStateFromPublicSettings(
   previous?: PublicUserScoreState,
 ): PublicUserScoreState {
   return {
-    ...createDefaultUserScoreState(settings.mainWeights, settings.qualityWeights),
+    ...createDefaultUserScoreState(
+      settings.mainWeights,
+      settings.qualityWeights,
+      settings.chartTypeScores,
+    ),
     panelOpen: previous?.panelOpen ?? false,
     preset: settings.customActive.score ? "custom" : "default",
     customActive: settings.customActive.score,
@@ -1183,10 +1197,10 @@ export function ScannerPage() {
   const hasModelDataIssue = hasDataConnectionIssue && snapshotQuery.error instanceof DailyLeadLagDataError;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
     () => ({
-      lead_lag: parameterDefaults?.shortterm.score.outer.lead_lag ?? snapshotMeta?.weights?.lead_lag ?? 50,
-      chart_type: parameterDefaults?.shortterm.score.outer.chart_type ?? snapshotMeta?.weights?.chart_type ?? 10,
-      trend_structure: parameterDefaults?.shortterm.score.outer.trend_structure ?? snapshotMeta?.weights?.trend_structure ?? 25,
-      quality: parameterDefaults?.shortterm.score.outer.quality ?? snapshotMeta?.weights?.quality ?? 15,
+      lead_lag: parameterDefaults?.shortterm.score.outer.lead_lag ?? snapshotMeta?.weights?.lead_lag ?? DEFAULT_MAIN_WEIGHTS.lead_lag,
+      chart_type: parameterDefaults?.shortterm.score.outer.chart_type ?? snapshotMeta?.weights?.chart_type ?? DEFAULT_MAIN_WEIGHTS.chart_type,
+      trend_structure: parameterDefaults?.shortterm.score.outer.trend_structure ?? snapshotMeta?.weights?.trend_structure ?? DEFAULT_MAIN_WEIGHTS.trend_structure,
+      quality: parameterDefaults?.shortterm.score.outer.quality ?? snapshotMeta?.weights?.quality ?? DEFAULT_MAIN_WEIGHTS.quality,
     }),
     [
       parameterDefaults?.shortterm.score.outer.chart_type,
@@ -1198,6 +1212,13 @@ export function ScannerPage() {
       snapshotMeta?.weights?.quality,
       snapshotMeta?.weights?.trend_structure,
     ],
+  );
+  const baselineChartTypeScores = useMemo<PublicChartTypeScores>(
+    () => normalizeChartTypeScores(
+      parameterDefaults?.shortterm.score.chart_type?.type_scores as Partial<PublicChartTypeScores> | undefined,
+      DEFAULT_CHART_TYPE_SCORES,
+    ),
+    [parameterDefaults?.shortterm.score.chart_type?.type_scores],
   );
   const baselineQualityWeights = useMemo<PublicQualityDetailWeights>(
     () => ({
@@ -1224,9 +1245,10 @@ export function ScannerPage() {
   const deployedParameterSettings = useMemo<PublicParameterSettings>(() => ({
     mainWeights: baselineWeights,
     qualityWeights: baselineQualityWeights,
+    chartTypeScores: baselineChartTypeScores,
     anomaly: baselineAnomalySettings,
     customActive: { score: false, anomaly: false },
-  }), [baselineAnomalySettings, baselineQualityWeights, baselineWeights]);
+  }), [baselineAnomalySettings, baselineChartTypeScores, baselineQualityWeights, baselineWeights]);
 
   useEffect(() => {
     const syncSharedParameterSettings = () => {
@@ -1247,23 +1269,26 @@ export function ScannerPage() {
   }, [anomalyProfileFingerprint, deployedParameterSettings]);
 
   const rsDisplayScoreByCode = useMemo(
-    () => new Map(rows.map((row) => [row.code, row.lead_lag_score ?? row.rs_score ?? 0])),
+    () => new Map(rows.map((row) => [row.code, effectiveLeadLagScore(row)])),
     [rows],
   );
   const effectiveScores = useMemo(() => new Map(rows.map((row) => [row.code,
     effectivePublicScore(row, {
       mainWeights: userScore.customActive ? userScore.mainWeights : baselineWeights,
       qualityWeights: userScore.customActive ? userScore.qualityWeights : baselineQualityWeights,
+      chartTypeScores: userScore.customActive ? userScore.chartTypeScores : baselineChartTypeScores,
       anomaly: anomalySettings,
       customActive: { score: userScore.customActive, anomaly: false },
     }),
-  ])), [anomalySettings, baselineQualityWeights, baselineWeights, rows, userScore]);
+  ])), [anomalySettings, baselineChartTypeScores, baselineQualityWeights, baselineWeights, rows, userScore]);
   const anomalyPenaltyByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.anomalyPenalty])), [effectiveScores]);
   const displayTotalScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.totalScore])), [effectiveScores]);
   const qualityScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.qualityScore])), [effectiveScores]);
+  const chartTypeScoreByCode = useMemo(
+    () => new Map([...effectiveScores].map(([code, score]) => [code, score.chartTypeScore])), [effectiveScores]);
   const derivedScoreByCode = displayTotalScoreByCode;
   const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
@@ -1371,7 +1396,12 @@ export function ScannerPage() {
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
         }
         if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
-        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode }))) return false;
+        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, {
+          rsScoreByCode: rsDisplayScoreByCode,
+          chartTypeScoreByCode,
+          totalScoreByCode: displayTotalScoreByCode,
+          qualityScoreByCode,
+        }))) return false;
         if (!comparisonRules.every((rule) => evaluateComparisonRule(row, rule))) return false;
         return true;
       })
@@ -1401,6 +1431,7 @@ export function ScannerPage() {
             ? rsDisplayScoreByCode.get(right.code) ?? SORT_ACCESSORS.rs_score(right)
             : sortBy === "total_score"
               ? displayTotalScoreByCode.get(right.code) ?? SORT_ACCESSORS.total_score(right)
+              : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(right.code) ?? SORT_ACCESSORS.chart_type_score(right)
               : sortBy === "quality_score" ? qualityScoreByCode.get(right.code) ?? SORT_ACCESSORS.quality_score(right)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(right);
         const leftValue =
@@ -1408,6 +1439,7 @@ export function ScannerPage() {
             ? rsDisplayScoreByCode.get(left.code) ?? SORT_ACCESSORS.rs_score(left)
             : sortBy === "total_score"
               ? displayTotalScoreByCode.get(left.code) ?? SORT_ACCESSORS.total_score(left)
+              : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(left.code) ?? SORT_ACCESSORS.chart_type_score(left)
               : sortBy === "quality_score" ? qualityScoreByCode.get(left.code) ?? SORT_ACCESSORS.quality_score(left)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
         const delta = rightValue - leftValue;
@@ -1415,7 +1447,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyPenaltyByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1564,7 +1596,14 @@ export function ScannerPage() {
           sourceLabel: "점수 설정",
           tone: "score" as const,
           clear: () => {
-            setUserScore((prev) => ({ ...createDefaultUserScoreState(baselineWeights, baselineQualityWeights), panelOpen: prev.panelOpen }));
+            setUserScore((prev) => ({
+              ...createDefaultUserScoreState(
+                baselineWeights,
+                baselineQualityWeights,
+                baselineChartTypeScores,
+              ),
+              panelOpen: prev.panelOpen,
+            }));
             setSortBy("total_score");
             setSortDirection("desc");
           },
@@ -2220,7 +2259,7 @@ export function ScannerPage() {
                     title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                     rows={[
                       { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
-                      { label: "차트 유형", value: weightedScoreDetail(row.chart_type_score, normalizedMainWeights.chart_type) },
+                      { label: "차트 유형", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
                       { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
                       { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -2243,7 +2282,7 @@ export function ScannerPage() {
           }}
           renderPatternCell={(row) => {
             const patternMetrics = formatMetricParts([
-              { label: "유형점수", value: row.chart_type_score },
+              { label: "유형점수", value: chartTypeScoreByCode.get(row.code) },
             ]);
             const structureSummary = rowStructureSummary(row);
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
@@ -2254,7 +2293,7 @@ export function ScannerPage() {
                   <ScannerScoreDetail
                     title={formatPatternLabel(primaryChartState(row))}
                     rows={[
-                      { label: "차트 유형 점수", value: `${formatNumber(row.chart_type_score, 1)}점` },
+                      { label: "차트 유형 점수", value: `${formatNumber(chartTypeScoreByCode.get(row.code), 1)}점` },
                       { label: "조건", value: chartConditions || "해당 없음" },
                     ]}
                   />
@@ -2300,7 +2339,7 @@ export function ScannerPage() {
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
-              { label: "차트 유형", value: row.chart_type_score },
+              { label: "차트 유형", value: chartTypeScoreByCode.get(row.code) },
               { label: "추세·가격 위치", value: row.trend_structure_score },
               { label: "거래 품질", value: qualityScoreByCode.get(row.code) },
             ])
@@ -2326,7 +2365,7 @@ export function ScannerPage() {
                   title={`비교점수 ${formatNumber(finalScore, 1)}`}
                   rows={[
                     { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
-                    { label: "차트 유형", value: weightedScoreDetail(row.chart_type_score, normalizedMainWeights.chart_type) },
+                    { label: "차트 유형", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
                     { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
                     { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -2338,7 +2377,7 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={formatPatternLabel(primaryChartState(row))}
                   rows={[
-                    { label: "차트 유형 점수", value: `${formatNumber(row.chart_type_score, 1)}점` },
+                    { label: "차트 유형 점수", value: `${formatNumber(chartTypeScoreByCode.get(row.code), 1)}점` },
                     { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
                     { label: "조건", value: chartConditions || "해당 없음" },
                   ]}

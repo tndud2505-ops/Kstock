@@ -490,9 +490,9 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(detail?.lead_lag_score, 1) },
-                { key: "chart-type-score", label: helpLabel(`차트 유형 ${formatNumber(weights.chart_type, 0)}%`, RAIL_HELP.chartType), value: displayNumber(detail?.chart_type_score, 1) },
-                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, RAIL_HELP.trendStructure), value: displayNumber(detail?.trend_structure_score, 1) },
+                { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(scores?.leadLagScore, 1) },
+                { key: "chart-type-score", label: helpLabel(`차트 유형 ${formatNumber(weights.chart_type, 0)}%`, RAIL_HELP.chartType), value: displayNumber(scores?.chartTypeScore, 1) },
+                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, RAIL_HELP.trendStructure), value: displayNumber(scores?.trendStructureScore, 1) },
                 { key: "stability", label: helpLabel(`거래 품질 ${formatNumber(weights.quality, 0)}%`, RAIL_HELP.stability), value: displayNumber(scores?.qualityScore, 1) },
                 { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
               ]}

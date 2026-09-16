@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-09-15 KST
+Last updated: 2026-09-16 KST
 
 ## Current override: four-factor source-deployment policy
 
@@ -11,6 +11,15 @@ GPT proposes bounded five-point weights locally for
 each Git source release; it sees completed-session market evidence, never account
 state. Weekly37-grid auto-selection is paused and08:20 validates the deployed seal.
 Short/loan live deduction stays0; no short/loan parameter search is enabled.
+
+The public settings surface now mirrors that score contract without granting
+runtime authority. Users may vary the four outer weights, the per-chart-type
+lookup score, and the ATR/volume quality mix for browser-local comparison.
+Lead/lag internals, trend/position bands (`47/27/26`), and the short/loan
+`50/30/20 -> 70/15/15 -> 85/15` formula remain fixed and are shown as help
+text. `WEAK_MIXED`, `EXTENDED`, and `NONE` have zero default chart-type credit;
+the public short/loan maximum deduction is research-only while the live cap
+remains sealed at zero.
 Order authority and allocation remain separate. The September 10 execution changes
 to target selection, sizing caps, rolling net-BUY accounting and protective SELL
 reconciliation are documented in the dedicated strategy entries below.
@@ -147,7 +156,8 @@ need post-market review evidence.
     all-lane runtime profile. A non-default profile still requires exact OOS
     promotion evidence; otherwise both lanes use the checked-in fallback.
   - Missing, stale, corrupt, or non-promotable runtime-profile input falls back
-    to the checked-in short-term weights `RS 45 / pattern 40 / quality 15` and
+    to the checked-in short-term weights `lead_lag 45 / chart_type 10 /
+    trend_structure 30 / quality 15` and
     the complete checked-in long-term/anomaly profile. The fallback does not
     bypass execution safety gates.
   - Public short-sale/lending display rows and private scoring rows are
@@ -242,7 +252,7 @@ need post-market review evidence.
 
 ## Strategy: Long-Term Industry Cycle Engine
 
-- Status: code path active; AWS automatic order continuity is not yet proven
+- Status: local REST routing fix verified; AWS automatic order continuity is not yet proven
 - Purpose: Rank industries first, then build stock-level rebalance actions
   from the selected long-term scenario at the daily close and submit approved
   orders only in the next session.
@@ -300,9 +310,14 @@ need post-market review evidence.
     new plan from a board carrying the same current profile. An old-profile
     board remains fail-closed and submits no order.
   - The next-session BUY path submits a current-price limit order through the
-    shared execution submitter. It requires a live current price, blocks above
-    103% of the plan reference price, and writes shared order rows tagged
-    `strategy_scope=longterm`. The SELL submit path exists, but production has
+    sealed general REST `BrokerClient`, not the operator-liquidation gateway;
+    non-REST providers keep their existing gateway reservation route. It
+    requires a live current price, blocks above 103% of the plan reference
+    price, and writes shared order rows tagged `strategy_scope=longterm`. A
+    shared-budget cap can only reduce the sealed planned quantity. The exact
+    September 16 pre-submit operator-route legacy record may retry once with
+    the same action identity; ordinary rejected, accepted, or ambiguous
+    outcomes remain duplicate-suppressed. The SELL submit path exists, but production has
     no price-trigger producer today, so it remains `HOLD_NO_ADD` rather than
     automatically using the market-exit path.
   - Long-term rebalance planning now skips BUY actions when the same symbol is
@@ -858,6 +873,12 @@ need post-market review evidence.
   - The complete structured bullish setup universe is required. A universe
     larger than the live-quote cap of 48 blocks the decision instead of being
     silently truncated.
+  - Full-universe preparation passes unavailable daily rows through the daily
+    lead/lag service so they receive an explicit versioned
+    `insufficient_sample` zero contribution. One unavailable symbol therefore
+    cannot erase the scoring identity of the whole preparation scan, and the
+    partial rerank cannot reuse that symbol's stale reference score. Existing
+    setup, score, quote, CTX, price, and order gates still decide eligibility.
   - The decision requires a snapshot no older than 15 minutes, quotes no older
     than 120 seconds, and 100% live-price coverage.
   - Ranking uses preclose score, total score, RS, then code.

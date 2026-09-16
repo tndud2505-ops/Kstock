@@ -253,7 +253,7 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "similarity_weight: number;" in public_parameter_types
     assert "DailyLeadLagWorkspace" in rs_page
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" not in scanner
-    assert "?? snapshotMeta?.weights?.lead_lag ?? 50" in scanner
+    assert "?? snapshotMeta?.weights?.lead_lag ?? DEFAULT_MAIN_WEIGHTS.lead_lag" in scanner
     assert "loadStaticParameterDefaults" in app_layout
     assert "publicParameterSettingsFromDefaults(parameterDefaults)" in app_layout
     assert "defaults={deployedParameterSettings}" in app_layout
@@ -269,22 +269,23 @@ def test_public_parameter_settings_follow_screen_order_and_explain_data_gates() 
 
     group_titles = [
         'title="후보 종합점수"',
+        'title="차트 유형 점수표"',
         'title="품질 세부 기준"',
-        'title="공매도·대차 점수"',
+        'title="공매도·대차 감점"',
     ]
     positions = [common_settings.index(title) for title in group_titles]
     assert positions == sorted(positions)
     assert "const [isOpen, setIsOpen] = useState(false);" in common_settings
     assert '<details className="public-parameter-group">' in common_settings
     assert '<details className="public-parameter-group" open>' not in common_settings
-    assert "각 그룹 합계는 100%로 자동 조정됩니다." in common_settings
+    assert "네 항목 합계는 100%로 자동 조정" in common_settings
 
     for token in (
         "PublicInfoHint",
         "분류된 차트 유형 자체",
-        "이동평균 값은 추세·가격 위치에서만 반영합니다.",
-        "실매매 프로필은 바꾸지 않습니다.",
-        "그룹 합계는 100%로 자동 조정됩니다.",
+        "혼조·약세, 과열·이격, 해당 없음은 기본 가점 0점입니다.",
+        "이동평균 기울기와 이격은 거래 품질이 아니라 추세·가격 위치에서만 반영합니다.",
+        "이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다.",
     ):
         assert token in common_settings
     assert "PARAMETER_SCOPES" not in common_settings
@@ -366,7 +367,7 @@ def test_public_longterm_and_anomaly_use_authoritative_compact_scores() -> None:
     assert "위험점수 / 추천 감점" in anomaly
     assert "수급 관찰점수" not in anomaly
     assert "점수 산정 가능" not in anomaly
-    assert 'title="공매도·대차 점수"' in common_settings
-    assert 'label="최대 감점"' in common_settings
+    assert 'title="공매도·대차 감점"' in common_settings
+    assert 'label="공개 비교 최대 감점"' in common_settings
     assert 'label="오늘"' not in anomaly
     assert 'label="대차잔고"' not in anomaly

@@ -155,6 +155,16 @@ export type PublicQualityDetailWeights = {
   vol_ratio: number;
 };
 
+export type PublicChartTypeScores = {
+  TIGHT_BASE: number;
+  BREAKOUT_READY: number;
+  EARLY_TURN: number;
+  UP_CHANNEL: number;
+  WEAK_MIXED: number;
+  EXTENDED: number;
+  NONE: number;
+};
+
 export type PublicUserScoreState = {
   preset: PublicUserScorePreset;
   panelOpen: boolean;
@@ -162,4 +172,5 @@ export type PublicUserScoreState = {
   customActive: boolean;
   mainWeights: PublicUserScoreWeights;
   qualityWeights: PublicQualityDetailWeights;
+  chartTypeScores: PublicChartTypeScores;
 };

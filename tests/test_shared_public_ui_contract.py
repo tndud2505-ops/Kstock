@@ -1183,13 +1183,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
             '["lead_lag", "선행·후행"',
             '["chart_type", "차트 유형"',
             '["trend_structure", "추세·가격 위치"',
-            'title="공매도·대차 점수"',
-            'label="당일 가중치"',
-            'label="5일 평균 가중치"',
-            'label="20일 평균 가중치"',
-            'label="최대 감점"',
-            'label="위험점수 민감도"',
-            "실매매 프로필은 바꾸지 않습니다.",
+            'title="차트 유형 점수표"',
+            'title="공매도·대차 감점"',
+            'label="1. 거래량 기간"',
+            'label="2. 공매도 근거"',
+            'label="3. 최종 위험점수"',
+            'label="공개 비교 최대 감점"',
+            "이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다.",
         ):
             self.assertIn(token, settings)
         self.assertNotIn("public-parameter-scope-marks", settings)

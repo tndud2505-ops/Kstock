@@ -1,10 +1,23 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-15
+Last updated: 2026-09-16
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-16](2026-09-16.md): Repaired long-term REST order routing so sealed
+  plan actions use the general broker adapter instead of the
+  operator-liquidation-only path, while non-REST gateway reservations remain
+  unchanged. Only the exact historical no-submit route block is retryable;
+  ordinary duplicate suppression and all account, down-only quantity,
+  time-window, price, and plan-identity checks remain in force. Preclose broad
+  preparation now gives unavailable rows the existing versioned
+  `insufficient_sample` zero identity instead of invalidating the whole scan.
+  The public score settings now expose the four real factors and chart/quality
+  controls with fixed internals explained in help; weak, extended, and
+  unclassified charts default to zero credit while live anomaly deduction
+  remains sealed at zero.
 
 - [2026-09-15](2026-09-15.md): Corrected two safe-but-inactive live paths:
   supported executable short-term setups now receive bounded live-quote

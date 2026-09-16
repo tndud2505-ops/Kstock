@@ -266,7 +266,7 @@ to these owners instead of maintaining another independent operating policy.
   morning-pipeline stage. This adds no service, timer, environment authority,
   manual date, broker access, or order authority.
 - The checked-in short-term candidate fallback is the source-bound four-factor
-  `50/10/25/15` seal. The legacy latest-63-session outer search remains archived
+  `45/10/30/15` seal. The legacy latest-63-session outer search remains archived
   research and cannot
   promote itself. A separate, explicitly user-approved internal-weight canary
   runs Sunday at 21:00 on one sealed replay of at most 1,000 symbols, after the
@@ -311,7 +311,12 @@ to these owners instead of maintaining another independent operating policy.
   execution-allowlist path. PIT membership and physical low-memory Android
   evidence remain limits on historical and browser claims.
 - Long-term next-session BUY uses a current-price limit order and blocks prices
-  above 103% of the plan price. It is not a market-order contract.
+  above 103% of the plan price. REST execution uses the sealed general broker
+  path, not the operator-liquidation gateway; non-REST providers retain their
+  existing gateway reservation path. A daily-budget reduction is authorized
+  only as a sealed down-only quantity. Only the exact historical no-submit
+  operator-route block may retry with the same action identity; normal rejected
+  or ambiguous results remain protected from duplicate submission.
 - The broad premarket path loads, validates, activates or stages a runtime
   profile and feeds short-term scoring, quality, anomaly, minimum-score, RR,
   WAIT, allocation, execution, and risk inputs. WebShell calls
@@ -407,6 +412,10 @@ Detailed ownership belongs in:
 - Short-term live setups are pullback, breakout, rebound, and the constrained
   preclose pullback exception. The runtime guide owns their exact conditions and
   blockers.
+- Preclose broad preparation keeps unavailable collected rows in the daily
+  lead/lag computation. They receive the model's explicit versioned
+  `insufficient_sample` zero contribution instead of leaving an unversioned row
+  that invalidates the entire recommendation build.
 - Simulation/replay is descriptive evidence. Current-core survivorship, missing
   point-in-time membership, fees/slippage, and incomplete historical anomaly
   evidence prevent claims of unbiased performance.

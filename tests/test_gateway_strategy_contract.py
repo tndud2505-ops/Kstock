@@ -133,6 +133,10 @@ class _RecordingBrokerClient:
         self.calls.append(dict(payload))
         return self.result
 
+    def place_buy(self, **payload):
+        self.calls.append(dict(payload))
+        return self.result
+
 
 class _OperatorLiquidationPositionService:
     def __init__(self, rows):
@@ -2398,25 +2402,40 @@ class GatewayStrategyContractTests(unittest.TestCase):
         class _LongtermWebShell:
             def __init__(self):
                 self.order_store = order_store
+                self.client = type(
+                    "_RestClientMarker",
+                    (),
+                    {"kiwoom_rest_execution_adapter": True},
+                )()
+                self.broker_client = _RecordingBrokerClient(
+                    OrderResult(
+                        ok=True,
+                        order_id="0000123",
+                        fill_price=0.0,
+                        filled_qty=0,
+                        reason="real_order_submitted",
+                        status="SUBMITTED",
+                        submitted_price=71_000.0,
+                        fill_pending=True,
+                        broker_response_code=0,
+                        metadata={
+                            "accepted": True,
+                            "submitted": True,
+                            "status": "SUBMITTED",
+                            "account_no": "0000009999",
+                            "order_qty": 2,
+                            "ord_no": "0000123",
+                        },
+                    )
+                )
 
             @staticmethod
             def _resolve_runtime_account_no():
                 return "0000009999"
 
-            @staticmethod
-            def submit_gateway_order(**payload):
-                return {
-                    "accepted": True,
-                    "submitted": True,
-                    "status": "ACCEPTED",
-                    "account_no": payload["account_no"],
-                    "order_qty": payload["qty"],
-                    "order_no": "0000123",
-                    "metadata": {"requested_account_no": payload["account_no"]},
-                }
-
+        longterm_web_shell = _LongtermWebShell()
         original = _API_SERVER_MODULE._get_web_shell_service
-        _API_SERVER_MODULE._get_web_shell_service = lambda: _LongtermWebShell()
+        _API_SERVER_MODULE._get_web_shell_service = lambda: longterm_web_shell
         try:
             result = _API_SERVER_MODULE._submit_longterm_engine_order(
                 {
@@ -2440,6 +2459,74 @@ class GatewayStrategyContractTests(unittest.TestCase):
             order_store.added[0]["metadata"]["gateway_payload"]["account_no"],
             "0000009999",
         )
+        self.assertEqual(
+            longterm_web_shell.broker_client.calls,
+            [
+                {
+                    "code": "005930",
+                    "qty": 2,
+                    "price": 71_000.0,
+                    "idempotency_key": "longterm-privacy-test",
+                }
+            ],
+        )
+
+    def test_longterm_non_rest_submit_preserves_gateway_reservation_path(self):
+        order_store = _RecordingOperatorOrderStore()
+        gateway_calls = []
+
+        class _LongtermGatewayWebShell:
+            def __init__(self):
+                self.order_store = order_store
+                self.client = type(
+                    "_GatewayClientMarker",
+                    (),
+                    {"external_session_gateway": True},
+                )()
+                self.broker_client = _RecordingBrokerClient()
+
+            @staticmethod
+            def _resolve_runtime_account_no():
+                return "0000009999"
+
+            @staticmethod
+            def submit_gateway_order(**payload):
+                gateway_calls.append(dict(payload))
+                return {
+                    "accepted": True,
+                    "submitted": True,
+                    "status": "ACCEPTED",
+                    "account_no": payload["account_no"],
+                    "order_qty": payload["qty"],
+                    "order_no": "0000456",
+                    "local_reservation_persisted": True,
+                    "source": "external_session_gateway",
+                }
+
+        longterm_web_shell = _LongtermGatewayWebShell()
+        original = _API_SERVER_MODULE._get_web_shell_service
+        _API_SERVER_MODULE._get_web_shell_service = lambda: longterm_web_shell
+        try:
+            result = _API_SERVER_MODULE._submit_longterm_engine_order(
+                {
+                    "action": "BUY",
+                    "code": "005930",
+                    "qty": 2,
+                    "current_price": 71_000,
+                    "scenario_id": "gateway-test",
+                    "action_id": "longterm-gateway-test",
+                }
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["source"], "external_session_gateway")
+        self.assertEqual(len(gateway_calls), 1)
+        self.assertEqual(gateway_calls[0]["strategy_ref"], "longterm:gateway-test")
+        self.assertEqual(gateway_calls[0]["idempotency_key"], "longterm-gateway-test")
+        self.assertEqual(longterm_web_shell.broker_client.calls, [])
+        self.assertEqual(order_store.added, [])
 
     def test_rest_operator_liquidation_submits_exact_full_position_market_sell(self):
         service = object.__new__(WebShellService)

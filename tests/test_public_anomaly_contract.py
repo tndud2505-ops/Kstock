@@ -555,8 +555,8 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("detailCodes.has(code)", page_content)
         self.assertIn("최근 5거래일의 일별 공매도 비중 합계 ÷ 5", shared_content)
         self.assertIn("대차잔고는 빌려진 주식 수", shared_content)
-        self.assertIn('title="공매도·대차 점수"', common_settings)
-        self.assertIn('label="최대 감점"', common_settings)
+        self.assertIn('title="공매도·대차 감점"', common_settings)
+        self.assertIn('label="공개 비교 최대 감점"', common_settings)
         self.assertIn('maxPenalty={parameterDefaults?.anomaly.max_penalty ?? 0}', page_content)
         self.assertIn("anomalySettingsFromScoreParameters", page_content)
         self.assertIn("profileFingerprint={anomalyProfileFingerprint}", page_content)
@@ -687,8 +687,8 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertIn("position: sticky", public_css)
         self.assertNotIn("anomaly-policy-panel", workspace)
         self.assertNotIn("공통 기준", workspace)
-        self.assertIn('title="공매도·대차 점수"', common_settings)
-        self.assertIn('label="위험점수 민감도"', common_settings)
+        self.assertIn('title="공매도·대차 감점"', common_settings)
+        self.assertIn('label="3. 최종 위험점수"', common_settings)
         self.assertNotIn("AnomalySimulationSettingsEditor", workspace)
         self.assertNotIn('className="anomaly-score-overview"', workspace)
         self.assertNotIn('className="anomaly-score-settings"', workspace)
@@ -700,15 +700,14 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         settings_surface = workspace + common_settings
 
         for expected in (
-            "공매도·대차 점수",
+            "공매도·대차 감점",
             "1. 거래량 기간",
             "2. 공매도 근거",
             "3. 최종 위험점수",
-            "4. 추천 감점",
-            "최대 감점",
+            "공개 비교 최대 감점",
             "기본값으로 초기화",
-            "당일 가중치",
-            "20일 평균 가중치",
+            "당일 ${Math.round(settings.anomaly.shortTodayWeight)}%",
+            "20일 ${Math.round(settings.anomaly.shortTwentyDayWeight)}%",
             "대차잔고 5일 변화",
             "공매도 거래대금 비중",
             "거래대금 40일 대비",
@@ -732,12 +731,11 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
         self.assertNotIn("aggregateAvailabilityLabel", workspace)
         self.assertIn('status === "not_collected"', workspace)
         self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
-        self.assertIn("riskRangeScale", common_settings)
+        self.assertNotIn("riskRangeScale", common_settings)
         self.assertIn("shortVolumeFlowWeight", common_settings)
         self.assertIn("shortValueRatioWeight", common_settings)
         self.assertIn("shortValueSpikeWeight", common_settings)
-        self.assertIn("빠르게", common_settings)
-        self.assertIn("완만하게", common_settings)
+        self.assertIn("내부 고정", common_settings)
         self.assertFalse((UI_SHARED / "components" / "AnomalySimulationSettingsEditor.tsx").exists())
 
     def test_stock_detail_keeps_objective_short_sale_evidence_and_collection_states(self) -> None:

@@ -36,8 +36,8 @@ class ChartTypeScoringParameters:
             "BREAKOUT_READY": 85.0,
             "EARLY_TURN": 80.0,
             "UP_CHANNEL": 75.0,
-            "WEAK_MIXED": 25.0,
-            "EXTENDED": 5.0,
+            "WEAK_MIXED": 0.0,
+            "EXTENDED": 0.0,
             "NONE": 0.0,
         }
     )

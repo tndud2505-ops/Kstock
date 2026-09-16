@@ -72,6 +72,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             type("Meta", (), {"code": "000002"})(),
             type("Meta", (), {"code": "000003"})(),
         ]
+        rs_input_codes: list[str] = []
 
         class _Collector:
             def __init__(self, client) -> None:
@@ -93,8 +94,10 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 for meta in metas:
                     code = str(meta.code)
                     item = type("ScanItem", (), {"code": code})()
-                    self.collected_cache_all[code] = {"code": code}
-                    self.collected_cache_pass[code] = {"code": code}
+                    collected = {"code": code, "ok": code != "000003"}
+                    self.collected_cache_all[code] = collected
+                    if collected["ok"]:
+                        self.collected_cache_pass[code] = collected
                     if self.on_item_done is not None:
                         self.on_item_done(item)
 
@@ -103,6 +106,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
         class _RSService:
             def compute_from_collected(self, collected_by_code):
+                rs_input_codes.extend(sorted(collected_by_code))
                 return {"count": len(collected_by_code)}
 
         class _Snapshot:
@@ -136,6 +140,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["full_universe_size"], 3)
         self.assertEqual(result["fresh_cache_count"], 1)
         self.assertEqual(result["stale_cache_count_estimate"], 2)
+        self.assertEqual(rs_input_codes, ["000001", "000002", "000003"])
         progress_updates = [
             update["last_start_scan_refresh_progress"]
             for update in saved_updates
@@ -643,8 +648,10 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 for meta in metas:
                     code = str(meta.code)
                     item = type("ScanItem", (), {"code": code})()
-                    self.collected_cache_all[code] = {"code": code}
-                    self.collected_cache_pass[code] = {"code": code}
+                    collected = {"code": code, "ok": code != "000002"}
+                    self.collected_cache_all[code] = collected
+                    if collected["ok"]:
+                        self.collected_cache_pass[code] = collected
                     if self.on_item_done is not None:
                         self.on_item_done(item)
 
@@ -710,23 +717,35 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 )
             )
             reference = _Row("000001")
-            with patch.object(web_shell_service, "load_snapshot_json", return_value=_Snapshot([reference])):
+            unavailable_reference = _Row("000002")
+            with patch.object(
+                web_shell_service,
+                "load_snapshot_json",
+                return_value=_Snapshot([reference, unavailable_reference]),
+            ):
+                preserved_rs_items.clear()
                 partial = web_shell_service.WebShellService._run_real_scan_with_existing_session(
-                    service, scan_codes=["000001"], preclose_mode=True,
+                    service, scan_codes=["000001", "000002"], preclose_mode=True,
                 )
                 reference.rs_scoring_version = "official-industry-laggard-follow-pit-v2"
                 with self.assertRaisesRegex(RuntimeError, "daily lead/lag reference is incompatible"):
                     web_shell_service.WebShellService._run_real_scan_with_existing_session(
-                        service, scan_codes=["000001"], preclose_mode=True,
+                        service, scan_codes=["000001", "000002"], preclose_mode=True,
                     )
 
         self.assertEqual(result["scan_profile"], "preclose_intraday")
         self.assertEqual(partial["coverage_scope"], "partial")
         self.assertTrue(preserved_rs_items)
-        for item in preserved_rs_items:
+        preserved_by_code = {item.code: item for item in preserved_rs_items}
+        self.assertEqual(preserved_by_code["000001"].lead_lag_status, "waiting")
+        self.assertEqual(preserved_by_code["000001"].lead_lag_days, 2)
+        self.assertEqual(
+            preserved_by_code["000002"].lead_lag_status,
+            "insufficient_sample",
+        )
+        self.assertEqual(preserved_by_code["000002"].total_score, 0.0)
+        for item in preserved_by_code.values():
             self.assertEqual(item.rs_scoring_version, "industry-lead-lag-daily-role-max-v1")
-            self.assertEqual(item.lead_lag_status, "waiting")
-            self.assertEqual(item.lead_lag_days, 2)
             self.assertIsNone(item.rs_gap)
             self.assertIsNone(item.similarity)
         self.assertEqual(result["snapshot_kind"], "preclose_intraday")

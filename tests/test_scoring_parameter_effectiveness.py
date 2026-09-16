@@ -500,7 +500,8 @@ def test_trend_structure_score_excludes_atr_and_volume_inputs() -> None:
 
 def test_chart_type_score_depends_only_on_the_type_label() -> None:
     assert compute_chart_type_score("TIGHT_BASE") == 90.0
-    assert compute_chart_type_score("EXTENDED") == 5.0
+    assert compute_chart_type_score("WEAK_MIXED") == 0.0
+    assert compute_chart_type_score("EXTENDED") == 0.0
     assert compute_chart_type_score("UNKNOWN") == 0.0
 
 

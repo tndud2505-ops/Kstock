@@ -10,10 +10,37 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from domains.longterm.engine_service_application import LongTermEngineService
+from domains.longterm.engine_service_application import (
+    LongTermEngineService,
+    _retryable_pre_submission_route_block,
+)
 
 
 class LongTermEngineContractTests(unittest.TestCase):
+    def test_only_exact_legacy_route_block_shape_is_retryable(self) -> None:
+        incident = {
+            "status": "PREVIEW_BLOCKED",
+            "code": "411080",
+            "action": "BUY",
+            "qty": 46,
+            "updated_at": "2026-09-16T09:01:39+09:00",
+            "result": {
+                "ok": False,
+                "status": "PREVIEW_BLOCKED",
+                "reason": "",
+                "code": "411080",
+                "qty": 46,
+                "strategy_scope": "longterm",
+                "submitted": False,
+            },
+        }
+        self.assertTrue(_retryable_pre_submission_route_block(incident))
+        self.assertFalse(
+            _retryable_pre_submission_route_block(
+                {**incident, "updated_at": "2026-09-17T09:01:39+09:00"}
+            )
+        )
+
     def _build_service(
         self,
         *,
@@ -1471,6 +1498,62 @@ class LongTermEngineContractTests(unittest.TestCase):
         self.assertEqual(second["submitted_count"], 0)
         self.assertEqual(second["skipped"][0]["reason"], "action_already_processed")
         self.assertEqual(len(calls), 1)
+
+    def test_operator_liquidation_route_block_is_retried_once_through_fixed_path(self) -> None:
+        calls: list[dict] = []
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [{"code": "005930", "close": 80_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "allocations": [
+                            {"code": "005930", "paper_weight_pct": 10.0}
+                        ],
+                    }
+                ]
+            },
+        }
+
+        def submitter(action: dict) -> dict:
+            calls.append(dict(action))
+            if len(calls) == 1:
+                return {
+                    "ok": False,
+                    "submitted": False,
+                    "status": "PREVIEW_BLOCKED",
+                    "source": "kiwoom_rest_operator_liquidation",
+                    "blockers": [
+                        "REST operator order submission permits full-position SELL only"
+                    ],
+                }
+            return {
+                "ok": True,
+                "submitted": True,
+                "status": "SUBMITTED",
+                "code": action["code"],
+                "qty": action["qty"],
+            }
+
+        service = self._build_service(
+            board=board,
+            live_execution_enabled=True,
+            submitter=submitter,
+        )
+        service.start()
+        service.run_close_cycle()
+
+        blocked = service.run_next_session_orders()
+        recovered = service.run_next_session_orders()
+        repeated = service.run_next_session_orders()
+
+        self.assertEqual(blocked["rejected_count"], 1)
+        self.assertEqual(recovered["submitted_count"], 1)
+        self.assertEqual(repeated["submitted_count"], 0)
+        self.assertEqual(repeated["skipped"][0]["reason"], "action_already_processed")
+        self.assertEqual(len(calls), 2)
 
     def test_next_session_buy_requires_a_current_price(self) -> None:
         board = {

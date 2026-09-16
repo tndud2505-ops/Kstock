@@ -18,19 +18,16 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     control_shell = _read("ui-shared/components/PublicControlShell.tsx")
 
     for label in (
-        "당일 가중치",
-        "5일 평균 가중치",
-        "20일 평균 가중치",
-        "거래량 흐름 가중치",
-        "거래대금 비중 가중치",
-        "40일 대비 가중치",
-        "공매도 근거 가중치",
-        "대차 변화 가중치",
-        "최대 감점",
-        "위험점수 민감도",
+        "차트 유형 점수표",
+        "추세·가격 위치 계산 원리",
+        "ATR 점수 구간",
+        "1. 거래량 기간",
+        "2. 공매도 근거",
+        "3. 최종 위험점수",
+        "공개 비교 최대 감점",
     ):
         assert label in common_settings
-    assert "riskRangeScale" in common_settings
+    assert "riskRangeScale" not in common_settings
     assert "anomalySettingsPanel" not in anomaly_workspace
     assert "settings={" not in anomaly_workspace
     assert "settings?: ReactNode" not in control_shell
@@ -202,15 +199,8 @@ if (JSON.stringify(initial.mainWeights) !== JSON.stringify(defaults.mainWeights)
 }}
 const changed = commit({{
   mainWeights: {{ lead_lag: 50, chart_type: 10, trend_structure: 25, quality: 15 }},
-  anomaly: {{
-    ...initial.anomaly,
-    shortTodayWeight: 60,
-    shortFiveDayWeight: 25,
-    shortTwentyDayWeight: 15,
-    shortVolumeFlowWeight: 60,
-    shortValueRatioWeight: 20,
-    shortValueSpikeWeight: 20,
-  }},
+  chartTypeScores: {{ ...initial.chartTypeScores, WEAK_MIXED: 12, EXTENDED: 4 }},
+  anomaly: {{ maxPenalty: 6 }},
 }}, defaults, "profile-new");
 if (events !== 1) throw new Error(`expected one change event, received ${{events}}`);
 const explicit = read(defaults, "profile-later");
@@ -218,13 +208,14 @@ if (JSON.stringify(explicit.mainWeights) !== JSON.stringify({{ lead_lag: 50, cha
   throw new Error("explicit four-factor override was not preserved");
 }}
 if (
-  explicit.anomaly.shortTodayWeight !== 60
-  || explicit.anomaly.shortVolumeFlowWeight !== 60
-  || explicit.anomaly.shortValueRatioWeight !== 20
-  || explicit.anomaly.shortValueSpikeWeight !== 20
+  explicit.anomaly.shortTodayWeight !== defaults.anomaly.shortTodayWeight
+  || explicit.anomaly.shortVolumeFlowWeight !== defaults.anomaly.shortVolumeFlowWeight
+  || explicit.anomaly.maxPenalty !== 6
+  || explicit.chartTypeScores.WEAK_MIXED !== 12
+  || explicit.chartTypeScores.EXTENDED !== 4
   || !changed.customActive.anomaly
 ) {{
-  throw new Error("explicit anomaly override was not propagated");
+  throw new Error("fixed anomaly internals or adjustable overrides were not preserved");
 }}
 restore(initial, "profile-new");
 if (events !== 2) throw new Error(`expected restore event, received ${{events}}`);
@@ -237,10 +228,11 @@ if (restored.customActive.score || restored.customActive.anomaly) {{
 }}
 const row = {{
   code: "013580", name: "fixture", rs_score: 80, lead_lag_score: 80,
+  pattern_name: "BREAKOUT_READY",
   chart_type_score: 85, trend_structure_score: 91.25, pattern_score: 64.2,
   score_model_version: "candidate-four-factor-v1", quality_score: 44.66,
   rs_scoring_version: "industry-lead-lag-daily-role-max-v1",
-  atr: 4.9788, atr_definition: "wilder_true_range_14_v1", vol_ratio: 1.209,
+  atr: 1.5, atr_definition: "wilder_true_range_14_v1", vol_ratio: 1.209,
 }};
 const scoreSettings = {{ ...base,
   mainWeights: {{ lead_lag: 50, chart_type: 10, trend_structure: 25, quality: 15 }},
@@ -248,14 +240,14 @@ const scoreSettings = {{ ...base,
 }};
 const score = settingsModule.effectivePublicScore(row, scoreSettings);
 const custom = settingsModule.effectivePublicScore(row, {{ ...scoreSettings, customActive: {{ score: true, anomaly: false }} }});
-if (score.totalScore !== 78.01 || custom.totalScore !== score.totalScore || custom.qualityScore !== 44.66) {{
-  throw new Error("unchanged custom weights changed four-factor score or quality");
+if (score.totalScore !== 78.01 || custom.totalScore === score.totalScore || custom.qualityScore === 44.66) {{
+  throw new Error("custom quality inputs did not recalculate the four-factor score");
 }}
 const leadOnly = settingsModule.effectivePublicScore(row, {{ ...scoreSettings,
   mainWeights: {{ lead_lag: 100, chart_type: 0, trend_structure: 0, quality: 0 }},
   customActive: {{ score: true, anomaly: false }},
 }});
-if (leadOnly.totalScore !== 80 || leadOnly.qualityScore !== 44.66 || leadOnly.anomalyPenalty !== 0) {{
+if (leadOnly.totalScore !== 80 || leadOnly.anomalyPenalty !== 0) {{
   throw new Error("outer weights changed quality or zero-penalty policy");
 }}
 const missingRelationship = settingsModule.effectivePublicScore({{
@@ -289,7 +281,7 @@ if (!identity.hasCurrentCandidateScoreModel(detail)
 const customSettings = {{ ...scoreSettings, customActive: {{ score: true, anomaly: false }} }};
 const untrusted = settingsModule.effectivePublicScore({{ ...row, atr_definition: "legacy" }}, customSettings);
 const missing = settingsModule.effectivePublicScore({{ ...row, atr: null, atr_definition: null }}, customSettings);
-if (untrusted.qualityScore !== missing.qualityScore) throw new Error("untrusted ATR was consumed");
+if (untrusted.qualityScore === missing.qualityScore) throw new Error("numeric ATR was not consumed consistently with live scoring");
 const userModule = loadTs({json.dumps(str(ROOT / 'ui-shared/utils/userScore.ts'))});
 values.set(userModule.SHARED_USER_SCORE_STORAGE_KEY, JSON.stringify({{
   preset: "custom", customActive: true, mainWeights: scoreSettings.mainWeights,

@@ -147,10 +147,10 @@ def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
     page.get_by_role("button", name="기준 설정", exact=True).click()
     panel = page.locator("#public-parameter-settings-panel")
     panel.wait_for(state="visible")
-    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차 점수")
+    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차 감점")
     if anomaly_group.get_attribute("open") is None:
         anomaly_group.locator("summary").click()
-    max_penalty = anomaly_group.locator('input[aria-label="최대 감점"]')
+    max_penalty = anomaly_group.locator('input[aria-label="공개 비교 최대 감점"]')
     max_penalty.wait_for(state="visible")
     return panel, max_penalty
 
@@ -220,17 +220,17 @@ def _verify_central_anomaly_route_propagation(
     )
     panel, max_penalty = _open_central_anomaly_settings(page)
     anomaly_group = panel.locator(
-        "details.public-parameter-group", has_text="공매도·대차 점수"
+        "details.public-parameter-group", has_text="공매도·대차 감점"
     )
     editable_slider_count = anomaly_group.locator('input[type="range"]').count()
-    if editable_slider_count < 7:
+    if editable_slider_count != 1:
         raise RuntimeError(
-            f"central short-sale settings are incomplete: {editable_slider_count}"
+            f"central short-sale settings must expose only max penalty: {editable_slider_count}"
         )
     anomaly_group_text = anomaly_group.inner_text()
     if (
-        "이 브라우저의 공개 비교 화면에만 적용" not in panel.inner_text()
-        or "실매매 프로필은 바꾸지 않습니다." not in panel.inner_text()
+        "이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다." not in panel.inner_text()
+        or "실매매 공매도·대차 감점은 현재 0점으로 봉인되어 있습니다." not in anomaly_group_text
     ):
         raise RuntimeError(
             "central short-sale settings do not explain the research-only boundary"

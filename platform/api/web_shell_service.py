@@ -5455,6 +5455,30 @@ class WebShellService:
             for raw_code in collected:
                 code = _normalize_symbol_code(raw_code)
                 item = reference_by_code[code]
+                if not _has_valid_daily_data(collected[raw_code]):
+                    by_code[code] = RSItem(
+                        code=code,
+                        name=str(getattr(item, "name", code) or code),
+                        group_key=str(getattr(item, "rs_group_key", "") or ""),
+                        leader_code=None,
+                        leader_name=None,
+                        rs_value=None,
+                        rs_gap=None,
+                        similarity=None,
+                        trend_score=None,
+                        total_score=0.0,
+                        rs_scoring_version=DAILY_LEAD_LAG_SCORE_VERSION,
+                        lead_lag_status="insufficient_sample",
+                        lead_lag_days=None,
+                        is_leader=False,
+                        is_laggard_candidate=False,
+                        notes=[
+                            DAILY_LEAD_LAG_SCORE_VERSION,
+                            "insufficient_sample",
+                            "preclose_collection_unavailable",
+                        ],
+                    )
+                    continue
                 if (getattr(item, "rs_scoring_version", None) != DAILY_LEAD_LAG_SCORE_VERSION
                     or getattr(item, "rs_gap", None) is not None
                     or getattr(item, "similarity", None) is not None):
@@ -5479,7 +5503,11 @@ class WebShellService:
                 )
             return RSComputedData(groups=[], by_code=by_code)
 
-        rs_results = _resolve_rs_results(valid_collected_by_code)
+        # RSService assigns an explicit daily-model insufficient-sample row to
+        # failed/unavailable symbols. Passing only valid rows leaves those
+        # full-universe scan items without a scoring version and makes the
+        # recommendation contract reject the entire preclose preparation.
+        rs_results = _resolve_rs_results(collected_by_code)
         all_main_rows = scan_service.build_all_main_rows(scan_items_by_code, rs_results)
         targeted_daily_refresh = {
             "attempted": 0,
@@ -5555,7 +5583,7 @@ class WebShellService:
                     for code, collected in collected_by_code.items()
                     if _has_valid_daily_data(collected)
                 }
-                rs_results = _resolve_rs_results(valid_collected_by_code)
+                rs_results = _resolve_rs_results(collected_by_code)
                 all_main_rows = scan_service.build_all_main_rows(scan_items_by_code, rs_results)
                 provisional_recs = recommendation_service.build_recommendations(
                     all_main_rows,

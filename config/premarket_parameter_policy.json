@@ -78,8 +78,8 @@
             "BREAKOUT_READY": 85,
             "EARLY_TURN": 80,
             "UP_CHANNEL": 75,
-            "WEAK_MIXED": 25,
-            "EXTENDED": 5,
+            "WEAK_MIXED": 0,
+            "EXTENDED": 0,
             "NONE": 0
           },
           "score_min": 0,
@@ -325,7 +325,7 @@
       "risk_range_scale": {"values": [0.8, 1.0, 1.2]},
       "max_penalty": {"min": 0, "max": 10, "step": 1}
     },
-    "user_controls": ["short_window_weights", "short_evidence_weights", "composite_weights", "risk_range_scale", "max_penalty"],
+    "user_controls": ["max_penalty"],
     "public_fields": ["integrated_risk_score", "short_trade_value_40d_multiple", "max_penalty"]
   },
   "allocation": {

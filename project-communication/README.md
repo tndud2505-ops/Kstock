@@ -1,6 +1,6 @@
 # Project Communication
 
-Last rechecked: 2026-09-14 KST
+Last rechecked: 2026-09-16 KST
 
 The whole-system handbook's candidate-score and profile-selection sections now
 describe the approved four-factor, source-deployment GPT policy. The release is
@@ -57,7 +57,7 @@ These are the current operator-facing communication entrypoints:
   - role: current trading-review workflow explainer
 - `kiwom-shortterm-autotrade-strategy-operator-guide.html`
   - audience: operator
-  - role: current short-term autotrade operating guide
+  - role: current short-term autotrade operating guide, including the four score factors, adjustable public comparison controls, fixed internal formulas, and live deployment boundary
 - `internal-canary-operations.html`
   - audience: operator / reviewer
   - role: strict relative-winner internal-weight canary schedule, comparison,

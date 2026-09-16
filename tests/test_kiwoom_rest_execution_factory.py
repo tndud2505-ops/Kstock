@@ -925,6 +925,8 @@ def _write_submitting_longterm_plan(
     *,
     code: str = OTHER_SYMBOL,
     qty: int = 2,
+    submitted_qty: int | None = None,
+    daily_buy_budget_capped: bool = False,
     reference_price: int = 50_000,
     runtime_commit: str = COMMIT,
 ) -> tuple[str, Path]:
@@ -985,7 +987,9 @@ def _write_submitting_longterm_plan(
                         "status": "SUBMITTING",
                         "code": code,
                         "action": "BUY",
-                        "qty": qty,
+                        "qty": submitted_qty if submitted_qty is not None else qty,
+                        "planned_qty": qty,
+                        "daily_buy_budget_capped": daily_buy_budget_capped,
                     }
                 },
             }
@@ -1038,6 +1042,49 @@ def test_general_live_path_accepts_exact_longterm_plan_buy_outside_static_allowl
     assert result["status"] == "SUBMITTED"
     assert result["ord_no"] == "700005"
     client._runtime_lock.release()
+
+
+def test_longterm_budget_capped_qty_requires_explicit_down_only_ledger_seal(
+    tmp_path: Path,
+) -> None:
+    longterm_now = datetime(2026, 7, 16, 9, 5, tzinfo=KST)
+    action_id, state_path = _write_submitting_longterm_plan(
+        tmp_path,
+        qty=5,
+        submitted_qty=2,
+        daily_buy_budget_capped=True,
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        now=lambda: longterm_now,
+    )
+    capped_intent = KiwoomRestOrderIntent(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="buy",
+        qty=2,
+        price=50_000,
+        hoga="00",
+        order_no="",
+        idempotency_key=action_id,
+    )
+
+    assert client._longterm_plan_allows_buy(capped_intent) is True
+
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["action_execution_ledger"][action_id]["daily_buy_budget_capped"] = False
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert client._longterm_plan_allows_buy(capped_intent) is False
+
+    state["action_execution_ledger"][action_id]["daily_buy_budget_capped"] = True
+    state["action_execution_ledger"][action_id]["planned_qty"] = 4
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert client._longterm_plan_allows_buy(capped_intent) is False
 
 
 def test_longterm_dynamic_symbol_authority_fails_closed_on_tampering_and_deadline(

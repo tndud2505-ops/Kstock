@@ -78,7 +78,12 @@ const AUTOTRADE_CONTROL_STATE_FIELDS = [
   "new_buys_paused_updated_at",
   "new_buys_paused_updated_by",
 ] as const satisfies ReadonlyArray<keyof AutoTradeState>;
-const DEFAULT_CANDIDATE_SCORE_WEIGHTS: AutoTradeScoreWeights = { rs: 50, pattern: 35, quality: 15 };
+const DEFAULT_CANDIDATE_SCORE_WEIGHTS: AutoTradeScoreWeights = {
+  lead_lag: 45,
+  chart_type: 10,
+  trend_structure: 30,
+  quality: 15,
+};
 const DEFAULT_ANOMALY_RISK_WEIGHTS: AutoTradeAnomalyRiskWeights = {
   max_penalty: 10,
 };
@@ -150,13 +155,15 @@ const LIVE_ORDER_GATEWAY_BLOCKER = "External Kiwoom Gateway live order submissio
 
 function normalizeScoreWeights(value?: Partial<AutoTradeScoreWeights> | null): AutoTradeScoreWeights {
   const next = {
-    rs: Number.isFinite(value?.rs) ? Number(value?.rs) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.rs,
-    pattern: Number.isFinite(value?.pattern) ? Number(value?.pattern) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.pattern,
+    lead_lag: Number.isFinite(value?.lead_lag) ? Number(value?.lead_lag) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.lead_lag,
+    chart_type: Number.isFinite(value?.chart_type) ? Number(value?.chart_type) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.chart_type,
+    trend_structure: Number.isFinite(value?.trend_structure) ? Number(value?.trend_structure) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.trend_structure,
     quality: Number.isFinite(value?.quality) ? Number(value?.quality) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.quality,
   };
   return {
-    rs: Math.max(0, Math.min(100, Math.round(next.rs))),
-    pattern: Math.max(0, Math.min(100, Math.round(next.pattern))),
+    lead_lag: Math.max(0, Math.min(100, Math.round(next.lead_lag))),
+    chart_type: Math.max(0, Math.min(100, Math.round(next.chart_type))),
+    trend_structure: Math.max(0, Math.min(100, Math.round(next.trend_structure))),
     quality: Math.max(0, Math.min(100, Math.round(next.quality))),
   };
 }
@@ -232,7 +239,7 @@ function longtermRebalanceLabel(value?: string | null) {
 
 function weightsLabel(weights?: Partial<AutoTradeScoreWeights> | null) {
   const safe = normalizeScoreWeights(weights);
-  return `선행·후행 ${safe.rs} · 패턴 ${safe.pattern} · 품질 ${safe.quality}`;
+  return `선행·후행 ${safe.lead_lag} · 차트 ${safe.chart_type} · 추세·위치 ${safe.trend_structure} · 품질 ${safe.quality}`;
 }
 
 function formatNumber(value?: number | null, digits = 1) {

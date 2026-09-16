@@ -102,7 +102,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             "최대 감점 저장",
             "장세 강도와 계좌자산에 따라 자동 설정되는 집행 상한입니다.",
             "목표치 강제 매수·강제 매도 없음",
-            'status === "ready") return "장전 자동 설정 완료"',
+            'status === "ready") return "엔진 적용 확인 중"',
             'status === "automatic_preview") return "장전 자동 설정 미리보기"',
             'source: options?.applyAnomalyDraft ? "autotrade_anomaly_penalty" : "autotrade_start_panel"',
             "updateAnomalyRiskWeight",
@@ -156,7 +156,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         for token in (
             'status === "runtime_profile_applied"',
             '"런타임 프로필 적용 완료"',
-            "premarketParameterPolicy?.parameter_application?.parameter_profile_applied",
+            'premarketParameterPolicy?.parameter_application?.status === "validated_runtime_profile_applied"',
             '"auto_validated_applied"',
             '"recent_window_best_applied"',
             '"자동 검증 프로필 적용"',

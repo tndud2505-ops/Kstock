@@ -423,17 +423,69 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
             "strategy_scope": strategy_scope,
         }
     resolved_account_no = str(web_shell._resolve_runtime_account_no() or "").strip()
-    payload = web_shell.submit_gateway_order(
-        side=normalized_action,
-        code=code,
-        qty=qty,
-        price_type="limit" if normalized_action == "BUY" else "market",
-        limit_price=int(current_price) if normalized_action == "BUY" and current_price > 0.0 else None,
-        idempotency_key=idempotency_key,
-        strategy_ref=strategy_ref,
-        confirm_live=True,
-        account_no=resolved_account_no,
+    is_rest_execution = bool(
+        getattr(getattr(web_shell, "client", None), "kiwoom_rest_execution_adapter", False)
     )
+    if is_rest_execution:
+        if normalized_action == "BUY":
+            order = web_shell.broker_client.place_buy(
+                code=code,
+                qty=qty,
+                price=current_price,
+                idempotency_key=idempotency_key,
+            )
+        else:
+            order = web_shell.broker_client.place_sell(
+                code=code,
+                qty=qty,
+                price=0.0,
+                hoga="03",
+                idempotency_key=idempotency_key,
+            )
+        order_metadata = dict(order.metadata or {})
+        status = str(order.status or "").strip().upper() or (
+            "SUBMITTED" if order.ok else "REJECTED"
+        )
+        submitted = bool(
+            order.fill_pending
+            or (
+                order.ok
+                and status
+                in {"ACCEPTED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
+            )
+        )
+        payload = {
+            "accepted": bool(order.ok),
+            "submitted": submitted,
+            "status": status,
+            "account_no": order_metadata.get("account_no") or resolved_account_no,
+            "order_qty": order_metadata.get("order_qty") or qty,
+            "order_no": broker_payload_order_no(
+                order_metadata,
+                fallback=order.order_id,
+            ),
+            "reason": str(order.reason or "").strip() or None,
+            "blockers": list(order_metadata.get("blockers") or []),
+            "broker_response_code": order.broker_response_code,
+            "metadata": order_metadata,
+            "source": "longterm_broker_client",
+        }
+    else:
+        payload = web_shell.submit_gateway_order(
+            side=normalized_action,
+            code=code,
+            qty=qty,
+            price_type="limit" if normalized_action == "BUY" else "market",
+            limit_price=(
+                int(current_price)
+                if normalized_action == "BUY" and current_price > 0.0
+                else None
+            ),
+            idempotency_key=idempotency_key,
+            strategy_ref=strategy_ref,
+            confirm_live=True,
+            account_no=resolved_account_no,
+        )
     exact_identity: dict[str, Any] = {}
     identity_error: str | None = None
     if bool(payload.get("submitted")) or bool(payload.get("accepted")):
@@ -509,6 +561,8 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
         "qty": qty,
         "strategy_scope": strategy_scope,
         "submitted": bool(payload.get("submitted")),
+        "source": str(payload.get("source") or ""),
+        "blockers": list(payload.get("blockers") or []),
     }
 
 

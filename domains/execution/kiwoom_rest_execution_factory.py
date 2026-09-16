@@ -1608,6 +1608,19 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             )
             reference_price = float(action.get("reference_price") or 0.0)
             ledger_row = ledger.get(action_id)
+            planned_qty = int(action.get("qty") or 0)
+            submitted_qty = int(intent.qty)
+            ledger_qty = (
+                int(ledger_row.get("qty") or 0)
+                if isinstance(ledger_row, dict)
+                else 0
+            )
+            exact_or_budget_capped_qty = submitted_qty == planned_qty or (
+                0 < submitted_qty < planned_qty
+                and isinstance(ledger_row, dict)
+                and ledger_row.get("daily_buy_budget_capped") is True
+                and int(ledger_row.get("planned_qty") or 0) == planned_qty
+            )
             if (
                 _text(action.get("action")).upper() == "BUY"
                 and _text(action.get("strategy_scope")).lower() == "longterm"
@@ -1616,14 +1629,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 and action_id == expected_action_id
                 and intent.idempotency_key == action_id
                 and _text(action.get("code")) == intent.code
-                and int(action.get("qty") or 0) == int(intent.qty)
+                and exact_or_budget_capped_qty
                 and reference_price > 0.0
                 and 0 < int(intent.price) <= round(reference_price * 1.03)
                 and isinstance(ledger_row, dict)
                 and _text(ledger_row.get("status")).upper() == "SUBMITTING"
                 and _text(ledger_row.get("code")) == intent.code
                 and _text(ledger_row.get("action")).upper() == "BUY"
-                and int(ledger_row.get("qty") or 0) == int(intent.qty)
+                and ledger_qty == submitted_qty
             ):
                 return True
         return False

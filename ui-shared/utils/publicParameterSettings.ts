@@ -9,17 +9,21 @@ import {
   writeAnomalySimulationSettings,
 } from "./anomalySimulationSettings";
 import {
+  DEFAULT_CHART_TYPE_SCORES,
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
+  computeUserChartTypeScore,
   computeUserQualityScore,
   effectiveLeadLagScore,
   normalizedWeightFractions,
   normalizeWeightMap,
+  normalizeChartTypeScores,
   rebalanceWeightMap,
   readSharedUserScoreState,
   writeSharedUserScoreState,
 } from "./userScore";
 import type {
+  PublicChartTypeScores,
   PublicQualityDetailWeights,
   PublicSignalRow,
   PublicUserScoreWeights,
@@ -42,6 +46,7 @@ const DEFAULT_OVERRIDE_STATE: PublicParameterOverrideState = {
 export type PublicParameterSettings = {
   mainWeights: PublicUserScoreWeights;
   qualityWeights: PublicQualityDetailWeights;
+  chartTypeScores: PublicChartTypeScores;
   anomaly: PublicAnomalySimulationSettings;
   customActive: PublicParameterOverrideState;
 };
@@ -49,6 +54,7 @@ export type PublicParameterSettings = {
 export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
   mainWeights: DEFAULT_MAIN_WEIGHTS,
   qualityWeights: DEFAULT_QUALITY_WEIGHTS,
+  chartTypeScores: DEFAULT_CHART_TYPE_SCORES,
   anomaly: { ...DEFAULT_ANOMALY_SIMULATION_SETTINGS, maxPenalty: 0 },
   customActive: DEFAULT_OVERRIDE_STATE,
 };
@@ -56,23 +62,30 @@ export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
 /** One score basis for search, filters, sorting and active stock detail. */
 export function effectivePublicScore(
   row: Pick<Partial<PublicSignalRow>, "lead_lag_score" | "rs_score" | "lead_lag_status" | "chart_type_score"
-    | "trend_structure_score" | "quality_score" | "atr" | "atr_definition" | "vol_ratio"> & PublicAnomalyScoreObservation,
+    | "trend_structure_score" | "quality_score" | "atr" | "atr_definition" | "vol_ratio">
+    & { pattern_name?: string | null }
+    & PublicAnomalyScoreObservation,
   settings: PublicParameterSettings,
 ) {
   const fractions = normalizedWeightFractions(settings.mainWeights);
+  const leadLagScore = effectiveLeadLagScore(row);
+  const chartTypeScore = computeUserChartTypeScore(row.pattern_name, settings.chartTypeScores);
   const qualityScore = settings.customActive.score
     ? computeUserQualityScore({
-        atr: row.atr_definition === "wilder_true_range_14_v1" ? row.atr : null,
+        atr: row.atr,
         vol_ratio: row.vol_ratio,
       }, settings.qualityWeights)
     : row.quality_score ?? 0;
-  const baseScore = effectiveLeadLagScore(row) * fractions.lead_lag
-    + (row.chart_type_score ?? 0) * fractions.chart_type
+  const baseScore = leadLagScore * fractions.lead_lag
+    + chartTypeScore * fractions.chart_type
     + (row.trend_structure_score ?? 0) * fractions.trend_structure
     + qualityScore * fractions.quality;
   const anomalyPenalty = settings.anomaly.maxPenalty === 0
     ? 0 : computePublicAnomalyPenalty(row, settings.anomaly);
   return {
+    leadLagScore,
+    chartTypeScore,
+    trendStructureScore: row.trend_structure_score ?? 0,
     qualityScore,
     anomalyPenalty,
     totalScore: Math.round(Math.max(0, baseScore - (anomalyPenalty ?? 0)) * 100) / 100,
@@ -82,7 +95,8 @@ export function effectivePublicScore(
 export type PublicParameterSettingsPatch = {
   mainWeights?: Partial<PublicUserScoreWeights>;
   qualityWeights?: Partial<PublicQualityDetailWeights>;
-  anomaly?: Partial<PublicAnomalySimulationSettings>;
+  chartTypeScores?: Partial<PublicChartTypeScores>;
+  anomaly?: Pick<Partial<PublicAnomalySimulationSettings>, "maxPenalty">;
 };
 
 function announcePublicParameterSettingsChange() {
@@ -153,6 +167,9 @@ export function publicParameterSettingsFromDefaults(
       atr: value.shortterm.score.quality.component_weights.atr,
       vol_ratio: value.shortterm.score.quality.component_weights.volume,
     },
+    chartTypeScores: normalizeChartTypeScores(
+      value.shortterm.score.chart_type?.type_scores as Partial<PublicChartTypeScores> | undefined,
+    ),
     anomaly: anomalySettingsFromScoreParameters(
       value.anomaly.score_parameters,
       value.anomaly.max_penalty ?? value.shortterm.score.anomaly_max_penalty,
@@ -166,14 +183,22 @@ export function readPublicParameterSettings(
   defaults: PublicParameterSettings = DEFAULT_PUBLIC_PARAMETER_SETTINGS,
   profileFingerprint?: string,
 ): PublicParameterSettings {
-  const userScore = readSharedUserScoreState(defaults.mainWeights);
+  const userScore = readSharedUserScoreState(
+    defaults.mainWeights,
+    defaults.qualityWeights,
+    defaults.chartTypeScores,
+  );
   const customActive = readStoredOverrideState(userScore.customActive);
   customActive.score = customActive.score && userScore.customActive;
   return {
     mainWeights: customActive.score ? userScore.mainWeights : defaults.mainWeights,
     qualityWeights: customActive.score ? userScore.qualityWeights : defaults.qualityWeights,
+    chartTypeScores: customActive.score ? userScore.chartTypeScores : defaults.chartTypeScores,
     anomaly: customActive.anomaly
-      ? readAnomalySimulationSettings(defaults.anomaly, profileFingerprint)
+      ? {
+          ...normalizeAnomalySimulationSettings(defaults.anomaly),
+          maxPenalty: readAnomalySimulationSettings(defaults.anomaly, profileFingerprint).maxPenalty,
+        }
       : normalizeAnomalySimulationSettings(defaults.anomaly),
     customActive,
   };
@@ -192,85 +217,44 @@ function rebalancePatchedWeights<T extends Record<string, number>>(
   );
 }
 
-function applyWeightPatch<T extends Record<string, number>>(
-  current: T,
-  patch: Partial<T> | undefined,
-): T {
-  const numericPatch = Object.fromEntries(
-    Object.entries(patch || {}).filter(([, value]) => (
-      typeof value === "number" && Number.isFinite(value)
-    )),
-  ) as Partial<T>;
-  if (Object.keys(numericPatch).length === Object.keys(current).length) {
-    return normalizeWeightMap({ ...current, ...numericPatch }) as T;
-  }
-  return rebalancePatchedWeights(current, numericPatch);
-}
-
 export function updatePublicParameterSettings(
   patch: PublicParameterSettingsPatch,
   defaults: PublicParameterSettings = DEFAULT_PUBLIC_PARAMETER_SETTINGS,
   profileFingerprint?: string,
 ): PublicParameterSettings {
   const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
-  const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
+  const currentUserScore = readSharedUserScoreState(
+    defaults.mainWeights,
+    defaults.qualityWeights,
+    defaults.chartTypeScores,
+  );
   const nextMainWeights = rebalancePatchedWeights(currentSettings.mainWeights, patch.mainWeights);
   const nextQualityWeights = rebalancePatchedWeights(currentSettings.qualityWeights, patch.qualityWeights);
-  const nextPeriodWeights = rebalancePatchedWeights(
-    {
-      shortTodayWeight: currentSettings.anomaly.shortTodayWeight,
-      shortFiveDayWeight: currentSettings.anomaly.shortFiveDayWeight,
-      shortTwentyDayWeight: currentSettings.anomaly.shortTwentyDayWeight,
-    },
-    {
-      shortTodayWeight: patch.anomaly?.shortTodayWeight,
-      shortFiveDayWeight: patch.anomaly?.shortFiveDayWeight,
-      shortTwentyDayWeight: patch.anomaly?.shortTwentyDayWeight,
-    },
-  );
-  const nextCompositeWeights = rebalancePatchedWeights(
-    {
-      shortFlowWeight: currentSettings.anomaly.shortFlowWeight,
-      loanBalanceWeight: currentSettings.anomaly.loanBalanceWeight,
-    },
-    {
-      shortFlowWeight: patch.anomaly?.shortFlowWeight,
-      loanBalanceWeight: patch.anomaly?.loanBalanceWeight,
-    },
-  );
-  const nextEvidenceWeights = applyWeightPatch(
-    {
-      shortVolumeFlowWeight: currentSettings.anomaly.shortVolumeFlowWeight,
-      shortValueRatioWeight: currentSettings.anomaly.shortValueRatioWeight,
-      shortValueSpikeWeight: currentSettings.anomaly.shortValueSpikeWeight,
-    },
-    {
-      shortVolumeFlowWeight: patch.anomaly?.shortVolumeFlowWeight,
-      shortValueRatioWeight: patch.anomaly?.shortValueRatioWeight,
-      shortValueSpikeWeight: patch.anomaly?.shortValueSpikeWeight,
-    },
+  const nextChartTypeScores = normalizeChartTypeScores(
+    { ...currentSettings.chartTypeScores, ...patch.chartTypeScores },
+    defaults.chartTypeScores,
   );
   try {
-    if (patch.mainWeights || patch.qualityWeights) {
+    if (patch.mainWeights || patch.qualityWeights || patch.chartTypeScores) {
       writeSharedUserScoreState({
         ...currentUserScore,
         preset: "custom",
         customActive: true,
         mainWeights: nextMainWeights,
         qualityWeights: nextQualityWeights,
+        chartTypeScores: nextChartTypeScores,
       });
     }
     if (patch.anomaly) {
       writeAnomalySimulationSettings({
-        ...currentSettings.anomaly,
-        ...patch.anomaly,
-        ...nextPeriodWeights,
-        ...nextCompositeWeights,
-        ...nextEvidenceWeights,
+        ...normalizeAnomalySimulationSettings(defaults.anomaly),
+        maxPenalty: patch.anomaly.maxPenalty ?? currentSettings.anomaly.maxPenalty,
       }, profileFingerprint, true);
     }
     writeStoredOverrideState({
-      score: currentSettings.customActive.score || Boolean(patch.mainWeights || patch.qualityWeights),
+      score: currentSettings.customActive.score || Boolean(
+        patch.mainWeights || patch.qualityWeights || patch.chartTypeScores
+      ),
       anomaly: currentSettings.customActive.anomaly || Boolean(patch.anomaly),
     }, profileFingerprint);
   } finally {
@@ -285,9 +269,13 @@ export function commitPublicParameterSettings(
   profileFingerprint?: string,
 ): PublicParameterSettings {
   const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
-  const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
+  const currentUserScore = readSharedUserScoreState(
+    defaults.mainWeights,
+    defaults.qualityWeights,
+    defaults.chartTypeScores,
+  );
   try {
-    if (patch.mainWeights || patch.qualityWeights) {
+    if (patch.mainWeights || patch.qualityWeights || patch.chartTypeScores) {
       writeSharedUserScoreState({
         ...currentUserScore,
         preset: "custom",
@@ -300,16 +288,22 @@ export function commitPublicParameterSettings(
           ...currentSettings.qualityWeights,
           ...patch.qualityWeights,
         }),
+        chartTypeScores: normalizeChartTypeScores({
+          ...currentSettings.chartTypeScores,
+          ...patch.chartTypeScores,
+        }, defaults.chartTypeScores),
       });
     }
     if (patch.anomaly) {
       writeAnomalySimulationSettings({
-        ...currentSettings.anomaly,
-        ...patch.anomaly,
+        ...normalizeAnomalySimulationSettings(defaults.anomaly),
+        maxPenalty: patch.anomaly.maxPenalty ?? currentSettings.anomaly.maxPenalty,
       }, profileFingerprint, true);
     }
     writeStoredOverrideState({
-      score: currentSettings.customActive.score || Boolean(patch.mainWeights || patch.qualityWeights),
+      score: currentSettings.customActive.score || Boolean(
+        patch.mainWeights || patch.qualityWeights || patch.chartTypeScores
+      ),
       anomaly: currentSettings.customActive.anomaly || Boolean(patch.anomaly),
     }, profileFingerprint);
   } finally {
@@ -327,7 +321,11 @@ export function restorePublicParameterSettings(
     score: Boolean(settings.customActive.score),
     anomaly: Boolean(settings.customActive.anomaly),
   };
-  const currentUserScore = readSharedUserScoreState(settings.mainWeights);
+  const currentUserScore = readSharedUserScoreState(
+    settings.mainWeights,
+    settings.qualityWeights,
+    settings.chartTypeScores,
+  );
   try {
     writeSharedUserScoreState({
       ...currentUserScore,
@@ -335,6 +333,7 @@ export function restorePublicParameterSettings(
       customActive: customActive.score,
       mainWeights: normalizeWeightMap(settings.mainWeights),
       qualityWeights: normalizeWeightMap(settings.qualityWeights),
+      chartTypeScores: normalizeChartTypeScores(settings.chartTypeScores),
     });
     writeAnomalySimulationSettings(
       normalizedAnomaly,
@@ -349,6 +348,7 @@ export function restorePublicParameterSettings(
     ...settings,
     mainWeights: normalizeWeightMap(settings.mainWeights),
     qualityWeights: normalizeWeightMap(settings.qualityWeights),
+    chartTypeScores: normalizeChartTypeScores(settings.chartTypeScores),
     anomaly: normalizedAnomaly,
     customActive,
   };
@@ -358,7 +358,11 @@ export function resetPublicParameterSettings(
   defaults: PublicParameterSettings = DEFAULT_PUBLIC_PARAMETER_SETTINGS,
   profileFingerprint?: string,
 ): PublicParameterSettings {
-  const currentUserScore = readSharedUserScoreState(defaults.mainWeights);
+  const currentUserScore = readSharedUserScoreState(
+    defaults.mainWeights,
+    defaults.qualityWeights,
+    defaults.chartTypeScores,
+  );
   try {
     writeSharedUserScoreState({
       ...currentUserScore,
@@ -366,6 +370,7 @@ export function resetPublicParameterSettings(
       customActive: false,
       mainWeights: defaults.mainWeights,
       qualityWeights: defaults.qualityWeights,
+      chartTypeScores: defaults.chartTypeScores,
     });
     writeAnomalySimulationSettings({
       ...normalizeAnomalySimulationSettings(defaults.anomaly),

@@ -36,6 +36,41 @@ _ACTIVE_STATES = {"SCHEDULED", "ANALYZING_CLOSE", "READY_FOR_NEXT_SESSION", "SUB
 _WORKING_ORDER_STATES = {"ACCEPTED", "CANCEL_REQUESTED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
 _ACCEPTED_ORDER_STATES = {"ACCEPTED", "FILLED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
 _REJECTED_ORDER_STATES = {"CANCELLED", "ERROR", "FAILED", "REJECTED"}
+
+
+def _retryable_pre_submission_route_block(ledger_row: Any) -> bool:
+    if not isinstance(ledger_row, dict):
+        return False
+    if str(ledger_row.get("status") or "").strip().upper() != "PREVIEW_BLOCKED":
+        return False
+    result = ledger_row.get("result")
+    if not isinstance(result, dict) or result.get("submitted") is not False:
+        return False
+    rich_route_evidence = (
+        str(result.get("source") or "").strip()
+        == "kiwoom_rest_operator_liquidation"
+        and any(
+            str(blocker or "").strip()
+            == "REST operator order submission permits full-position SELL only"
+            for blocker in list(result.get("blockers") or [])
+        )
+    )
+    if rich_route_evidence:
+        return True
+    # The 2026-09-16 bridge discarded the gateway source/blockers before
+    # persisting its result. Match only that exact one-session legacy shape;
+    # the retry overwrites it, so ordinary PREVIEW_BLOCKED rows stay sealed.
+    return (
+        str(ledger_row.get("updated_at") or "").startswith("2026-09-16T09:0")
+        and str(ledger_row.get("action") or "").strip().upper() == "BUY"
+        and result.get("ok") is False
+        and str(result.get("reason") or "").strip() == ""
+        and str(result.get("strategy_scope") or "").strip().lower() == "longterm"
+        and str(result.get("source") or "").strip() == ""
+        and not list(result.get("blockers") or [])
+    )
+
+
 _DAILY_BUY_BUDGET_POLICY_VERSION = "shared-buy-budget-v2"
 _REGULAR_SESSION_CLOSE_MINUTE = (15 * 60) + 30
 
@@ -1146,7 +1181,9 @@ class LongTermEngineService:
             if not action_id:
                 skipped.append({"code": code, "reason": "missing_action_id"})
                 continue
-            if action_id in ledger:
+            if action_id in ledger and not _retryable_pre_submission_route_block(
+                ledger.get(action_id)
+            ):
                 skipped.append({"code": code, "action_id": action_id, "reason": "action_already_processed"})
                 continue
             submit_action = dict(action)
@@ -1335,6 +1372,10 @@ class LongTermEngineService:
                 "code": code,
                 "action": side,
                 "qty": qty,
+                "planned_qty": max(0, int(action.get("qty") or 0)),
+                "daily_buy_budget_capped": bool(
+                    submit_action.get("daily_buy_budget_capped")
+                ),
                 "updated_at": self._now_iso(),
             }
             self._save_state({**self._load_state(), "action_execution_ledger": ledger})
