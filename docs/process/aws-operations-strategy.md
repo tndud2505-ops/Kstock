@@ -214,6 +214,15 @@ refresh marker is revalidated against connected, resolved-account,
 financial-snapshot-ready gateway state; failed refreshes use their own cooldown
 and do not consume the engine-start retry.
 
+Receipt age alone does not convert a successful same-KST-session trading-data
+pipeline into a BUY pause when the canonical intraday scan has been refreshed
+and the existing required-stage, exact tradable-membership, anomaly
+receipt/schema/hash, and provider-session validations still pass. A prior-session
+pipeline, failed required stage, stale scan, membership mismatch, or invalid
+anomaly evidence remains fail-closed. This private trading-data continuity rule
+does not make the public pipeline or Cloudflare publication fresh, and the
+engine's independent 30-minute BUY scan rule remains authoritative.
+
 The public partitioned feature tape is simulation/site output, not a trading
 data stage. Its failure cannot block live monitoring or contaminate trading
 readiness when the daily, scan, anomaly, long-term, and exact membership gates

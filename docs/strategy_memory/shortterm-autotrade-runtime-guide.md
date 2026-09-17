@@ -955,6 +955,12 @@ Current freshness windows:
 - preclose decision snapshot freshness: `15` minutes
 - preclose live quote freshness: `120` seconds
 - live sync freshness requirement: roughly `4` minutes max age
+- the scheduler does not expire a successful same-session trading-data receipt
+  merely because its 240-minute receipt age elapsed when the canonical intraday
+  scan has been refreshed and the required stages, exact tradable membership,
+  anomaly receipt/schema/hash, and provider-session checks still pass
+- this exception cannot reuse a prior-session pipeline and does not change the
+  independent 30-minute BUY scan gate or public publication freshness
 - if a live-sync call returns `sync_in_progress` while a cached live-sync
   timestamp is still inside that freshness window, the engine should preserve
   the fresh sync state instead of downgrading runtime readiness to a hard
@@ -990,6 +996,9 @@ Runtime refresh behavior:
 - before real start, stale scan can still trigger a refresh when no valid
   premarket reference snapshot exists
 - during a real cycle, stale scan can trigger a refresh
+- a successful canonical intraday refresh can release only the scheduler-owned
+  `public_trading_data_not_ready` pause when the same-session pipeline's durable
+  data-integrity checks remain valid; operator/deployment pauses are untouched
 - the 13:50 preparation scan and 14:40 live-price rerank own a stricter
   15-minute decision snapshot contract
 

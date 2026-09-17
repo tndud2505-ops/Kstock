@@ -269,13 +269,31 @@ def _pipeline_artifacts_ready(
     full_required_stages: tuple[str, ...],
     cache_only_required_stages: tuple[str, ...],
     artifacts_finished_at: object | None = None,
+    allow_fresh_intraday_scan_extension: bool = False,
 ) -> tuple[bool, str, dict[str, Any]]:
     finished_at = artifacts_finished_at if artifacts_finished_at is not None else status.get("finished_at")
-    age = _age_minutes(finished_at, now=now)
-    if age is None or age > max_age_minutes:
-        return False, f"pipeline result is stale: age_minutes={age}", status
+    pipeline_age = _age_minutes(finished_at, now=now)
+    if pipeline_age is None:
+        return False, "pipeline result timestamp is missing or invalid", status
     if not _same_kst_date(finished_at, now):
         return False, "pipeline result is not from today's KST run", status
+    scan = _json_load(scan_path)
+    if not scan:
+        return False, f"latest scan snapshot is missing: {scan_path}", status
+    scanned_at = scan.get("scanned_at")
+    scan_age = _age_minutes(scanned_at, now=now)
+    scan_is_fresh = bool(
+        scan_age is not None
+        and scan_age <= max_age_minutes
+        and _same_kst_date(scanned_at, now)
+    )
+    intraday_scan_extended = bool(
+        pipeline_age > max_age_minutes
+        and allow_fresh_intraday_scan_extension
+        and scan_is_fresh
+    )
+    if pipeline_age > max_age_minutes and not intraday_scan_extended:
+        return False, f"pipeline result is stale: age_minutes={pipeline_age}", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
     cache_only_contract = (
         status.get("cache_only_contract")
@@ -305,11 +323,6 @@ def _pipeline_artifacts_ready(
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
         if not isinstance(stage, dict) or exit_code is None or int(exit_code) != 0:
             return False, f"required pipeline stage is missing or failed: {required}", status
-    scan = _json_load(scan_path)
-    if not scan:
-        return False, f"latest scan snapshot is missing: {scan_path}", status
-    scanned_at = scan.get("scanned_at")
-    scan_age = _age_minutes(scanned_at, now=now)
     if scan_age is None or scan_age > max_age_minutes or not _same_kst_date(scanned_at, now):
         return False, f"latest scan snapshot is stale: age_minutes={scan_age}", status
     scan_items = scan.get("items") if isinstance(scan.get("items"), list) else []
@@ -349,6 +362,12 @@ def _pipeline_artifacts_ready(
     )
     if not anomaly_ready:
         return False, anomaly_reason, status
+    if intraday_scan_extended:
+        return (
+            True,
+            "fresh intraday scan extends same-session trading data readiness",
+            status,
+        )
     return True, "fresh pipeline artifacts are ready", status
 
 
@@ -420,18 +439,24 @@ def _trading_data_success(
         full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
         cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
         artifacts_finished_at=artifacts_finished_at,
+        allow_fresh_intraday_scan_extension=True,
     )
     if not ready:
         return ready, reason, status
+    readiness_reason = (
+        reason
+        if reason == "fresh intraday scan extends same-session trading data readiness"
+        else "fresh trading data is ready"
+    )
     if public_site_in_progress:
-        return True, "fresh trading data is ready; public site publication is still running", status
+        return True, f"{readiness_reason}; public site publication is still running", status
     if public_site_only_failure:
         return (
             True,
-            f"fresh trading data is ready; public site stage failed separately: {failed_stage}",
+            f"{readiness_reason}; public site stage failed separately: {failed_stage}",
             status,
         )
-    return True, "fresh trading data is ready", status
+    return True, readiness_reason, status
 
 
 def _trading_data_success_from_events(

@@ -1723,6 +1723,57 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("did not reach the trading-data checkpoint", reason)
 
+    def test_trading_data_gate_accepts_fresh_intraday_scan_after_pipeline_age(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_finished_at = datetime(2026, 7, 20, 6, 42, tzinfo=KST)
+            now = datetime(2026, 7, 20, 11, 15, tzinfo=KST)
+            _write_ready_pipeline(root, pipeline_finished_at)
+            scan_path = root / "cache" / "latest_scan.json"
+            scan = json.loads(scan_path.read_text(encoding="utf-8"))
+            scan["scanned_at"] = (now - timedelta(minutes=24)).isoformat()
+            scan_path.write_text(json.dumps(scan), encoding="utf-8")
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+
+            ready, reason, _ = scheduler_module._trading_data_success(
+                status_path,
+                scan_path,
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertTrue(ready, reason)
+            self.assertIn("fresh intraday scan extends", reason)
+            self.assertFalse(
+                scheduler_module._pipeline_success(
+                    status_path,
+                    scan_path,
+                    now=now,
+                    max_age_minutes=240,
+                )[0]
+            )
+
+    def test_trading_data_gate_rejects_fresh_scan_after_prior_session_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pipeline_finished_at = datetime(2026, 7, 19, 18, 0, tzinfo=KST)
+            now = datetime(2026, 7, 20, 11, 15, tzinfo=KST)
+            _write_ready_pipeline(root, pipeline_finished_at)
+            scan_path = root / "cache" / "latest_scan.json"
+            scan = json.loads(scan_path.read_text(encoding="utf-8"))
+            scan["scanned_at"] = (now - timedelta(minutes=10)).isoformat()
+            scan_path.write_text(json.dumps(scan), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._trading_data_success(
+                root / "tmp" / "linux_pipeline_morning.last.json",
+                scan_path,
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("not from today's KST run", reason)
+
     def test_publishing_reuses_only_completed_fresh_trading_data(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

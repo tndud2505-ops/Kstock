@@ -1,6 +1,20 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-15 KST
+Last updated: 2026-09-17 KST
+
+## September 17 intraday trading-data continuity correction
+
+The user approved removing a false short-term BUY pause caused only by the
+morning pipeline receipt aging past 240 minutes while the canonical intraday
+scan remained current. A same-KST-session successful trading-data receipt may
+now remain usable when `cache/latest_scan.json` is freshly refreshed and the
+existing required-stage, exact tradable-membership, anomaly receipt/schema/hash,
+and provider-session checks all still pass. A prior-session pipeline, stale or
+missing scan, failed required stage, membership mismatch, or invalid anomaly
+evidence still fails closed. This changes only scheduler ownership of the
+`public_trading_data_not_ready` pause; the engine's independent 30-minute scan,
+BUY-window, score, setup, account, risk, budget, price, pending-order, and broker
+gates are unchanged. Public pipeline/publication freshness remains separate.
 
 ## September 15 intraday execution continuity correction
 
