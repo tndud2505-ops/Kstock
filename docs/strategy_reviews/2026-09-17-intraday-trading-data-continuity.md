@@ -37,12 +37,37 @@ confirmed_from_tests:
   private trading-data extension
 - 83 scheduler tests and 55 adjacent autotrade tests passed
 
+confirmed_from_deployment:
+
+- exact AWS source `02709b2ba2d14c91ad1de53582f3e43efd354733`
+  passed guarded stage and activation with zero deployment-window submissions
+- all four services are healthy and report the exact OCI and embedded source
+  identity
+- the private audit passed `ready=yes` and `live-orders=yes`; 11 positions,
+  zero pending orders, and zero broker open orders reconciled
+- short-term reached `RUNNING`, live context was 48/48, the latest cycle was
+  successful, and scheduler/durable/API BUY brakes were clear
+- the retained deployed candidate weights are 45/5/35/15
+- the normal protective loop submitted one later stop-loss SELL for `016920`
+  quantity 134 at 1,093 KRW; broker and local evidence both show `FILLED`, with
+  -5,360 KRW realized, leaving 10 positions and zero pending/open orders
+- final post-window audit passed `ready=yes` and `live-orders=yes` with five
+  terminal orders today
+
 not_confirmed:
 
-- production deployment and live pause release were not performed
-- the 13:50 preclose preparation and 14:40 rerank had not occurred at review
-  time
+- the long-term profile/close-plan sequencing correction was not included
 - no profitability improvement is claimed
+
+confirmed_preclose_failure:
+
+- preclose preparation ran a default full-universe scan from 14:36 to 15:19:57
+  KST, processed all 1,983 symbols, and took 2,567 seconds
+- the scan finished after the 15:15 submission deadline, so no preclose rerank
+  or preclose order occurred; order attempts and accepted orders were both zero
+- the produced snapshot was the default snapshot rather than a bounded
+  `preclose_intraday` snapshot, so the strict live audit correctly reported
+  `preclose_snapshot_not_fresh` during the required window
 
 strategy_findings:
 
@@ -66,15 +91,14 @@ failure_modes:
 
 required_verification:
 
-- guarded backend/trading deployment with zero deployment-window submissions
-- confirm the scheduler-owned pause releases only while a <=30-minute engine
-  scan and all other BUY gates remain valid
+- replace the late full/default preclose preparation with a bounded current-price
+  preclose snapshot that can finish before 14:40 and prove its deadline behavior
 - separately fix and verify the long-term close-plan/profile-seal ordering
 
 recommended_next_action:
 
-- deploy only through the existing guarded trading handoff, then inspect the
-  exact scheduler readiness reason, pause owner, pending orders, and order delta
+- fix and verify the preclose snapshot path before the next session, then finish
+  the long-term sequencing correction through the same guarded path
 
 rollback_condition:
 

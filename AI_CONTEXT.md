@@ -15,6 +15,19 @@ evidence still fails closed. This changes only scheduler ownership of the
 `public_trading_data_not_ready` pause; the engine's independent 30-minute scan,
 BUY-window, score, setup, account, risk, budget, price, pending-order, and broker
 gates are unchanged. Public pipeline/publication freshness remains separate.
+The correction is deployed on AWS source
+`02709b2ba2d14c91ad1de53582f3e43efd354733`. Guarded stage and activation
+finished with zero deployment-window submissions; all four services report the
+exact source and healthy state. The real short-term engine reached `RUNNING`
+with 11 positions, zero pending/open orders, live quotes 48/48, and no BUY
+brake. The deployment-selected 45/5/35/15 weights were retained. The unrelated
+long-term close-plan/profile sequencing issue remains a separate correction.
+After activation, the normal protective loop sold `016920` at its stop for a
+5,360 KRW realized loss; the broker/local terminal rows match, leaving 10
+positions and zero pending/open orders. Final audit again passed. The late
+preclose preparation itself remains defective: a 1,983-symbol default scan ran
+from 14:36 to 15:19:57 (2,567 seconds), missed the 15:15 submit cutoff, and
+produced no preclose order. This must be corrected before the next session.
 
 ## September 15 intraday execution continuity correction
 
