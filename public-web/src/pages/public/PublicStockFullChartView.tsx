@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
@@ -15,6 +15,8 @@ import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
+import { analyzeClassicPatterns, matchingPattern, type PatternOptions } from "../../features/chartPatterns/classicPatterns";
+import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -252,6 +254,8 @@ const RAIL_HELP = {
 
 export function PublicStockFullChartView({
   code,
+  patternOptions,
+  onPatternOptionsChange,
   scannerMatch,
   detailData,
   detailError,
@@ -266,6 +270,8 @@ export function PublicStockFullChartView({
   onExit,
 }: {
   code: string;
+  patternOptions: PatternOptions;
+  onPatternOptionsChange: (options: PatternOptions) => void;
   scannerMatch?: ScannerMatchContext | null;
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
@@ -280,6 +286,10 @@ export function PublicStockFullChartView({
   onExit: () => void;
 }) {
   const detail = normalizePublicStockDetail(detailData);
+  const [patternVisible, setPatternVisible] = useState(true);
+  const patternAnalysis = useMemo(() => analyzeClassicPatterns(chart?.candles, patternOptions.lookback), [chart?.candles, patternOptions.lookback]);
+  const matchedPattern = useMemo(() => matchingPattern(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
+  const observedOverlay = useMemo(() => observedPatternOverlay(matchedPattern), [matchedPattern]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
   const latestClose = numberValue(latest?.close);
@@ -427,6 +437,7 @@ export function PublicStockFullChartView({
                 onPeriodChange={onPeriodChange}
                 availableWindows={[60, 120, 240]}
                 workspaceMode
+                patternOverlay={patternVisible ? observedOverlay : null}
               />
             </>
           ) : (
@@ -481,6 +492,7 @@ export function PublicStockFullChartView({
           {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
+          <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} match={matchedPattern} visible={patternVisible} onToggle={setPatternVisible} />
           {scannerMatch ? (
             <section className="stock-full-chart-section">
               <div className="stock-full-chart-section-head"><h2>검색된 이유</h2></div>
