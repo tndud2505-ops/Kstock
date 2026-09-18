@@ -13,6 +13,17 @@ official and primary sources. Record source quality in review docs.
 
 ## Official Sources
 
+### Classic chart-pattern education (verified 2026-09-19)
+
+- Fidelity Investments official webinar PDF:
+  https://www.fidelity.com/bin-public/060_www_fidelity_com/documents/learning-center/Idenitfying-Chart-Patterns.pdf
+- TradingView official Korean inverse head-and-shoulders documentation:
+  https://kr.tradingview.com/support/solutions/43000690666/
+- Scope: shape definitions, illustrative figures, neckline/close confirmation
+  and pivot-recognition delay. These do not establish predictive edge or validate
+  KSTOCK-specific thresholds. Implementation and limits live in
+  [the classic chart-pattern note](classic-chart-patterns.md).
+
 ### Kiwoom
 
 - Kiwoom REST API guide: https://openapi.kiwoom.com/guide/index

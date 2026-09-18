@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import {
@@ -14,20 +14,29 @@ import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext } from "./scannerMatchContext";
+import { readPatternOptions, writePatternOptions, type PatternOptions } from "../../features/chartPatterns/classicPatterns";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const [period, setPeriod] = useState(120);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const patternOptions = useMemo(() => readPatternOptions(searchParams), [searchParams]);
+  const [period, setPeriod] = useState<number>(() => patternOptions.lookback);
+  const changePatternOptions = (options: PatternOptions) => {
+    setSearchParams(writePatternOptions(new URLSearchParams(searchParams), options), { replace: true });
+    setPeriod(options.lookback);
+  };
+  // Retain the analysis history when the user changes the visible chart window.
+  const fetchedPeriod = patternOptions.kind ? Math.max(period, patternOptions.lookback) : period;
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
     enabled: Boolean(code),
   });
   const chartQuery = useQuery({
-    queryKey: ["public", "stock-chart", code, period],
-    queryFn: () => fetchStockChart(code, period),
+    queryKey: ["public", "stock-chart", code, fetchedPeriod],
+    queryFn: () => fetchStockChart(code, fetchedPeriod),
     enabled: Boolean(code),
   });
   const disclosureQuery = useQuery({
@@ -99,6 +108,8 @@ export function StockDetailPage() {
       />
       <PublicStockFullChartView
         code={code}
+        patternOptions={patternOptions}
+        onPatternOptionsChange={changePatternOptions}
         scannerMatch={scannerMatch}
         detailData={detailQuery.data}
         detailError={detailQuery.isError}

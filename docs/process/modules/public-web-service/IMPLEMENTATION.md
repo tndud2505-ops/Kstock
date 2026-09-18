@@ -19,6 +19,20 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### Experimental classic chart geometry (2026-09-19)
+
+The scanner and existing stock chart share a read-only `shape` filter. Six
+families expose sixteen forms with observed pivot/neckline overlays and original
+educational SVG help. This is separate from legacy chart-state scores, public
+ranking formulas and execution. Candidate, close-confirmed, invalidated and
+structural observations stay distinct; unavailable history stays unavailable.
+The [classic chart-pattern contract](../../../research/classic-chart-patterns.md)
+owns source attribution, heuristic tolerances, 60/120/240-bar periods,
+recent 5/10/20-bar recognition, data freshness and verification. Keep help on the
+active scanner/detail surfaces rather than restoring removed guide routes.
+
+### Existing public surfaces
+
 Core public pages should be treated as product surfaces, not operator tools:
 
 - Home or main page: scanner-first service entry point.

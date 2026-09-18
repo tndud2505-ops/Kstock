@@ -13,6 +13,11 @@ Use this index before reading individual daily files.
   keyboard tabs and desktop/mobile interaction regression checks. Filtering,
   scores, production data and private trading behaviour are unchanged.
 
+- [2026-09-19 — classic chart-pattern UI](2026-09-19.md#classic-chart-pattern-search-and-explanation):
+  Added actual-pivot pattern filters and existing-chart overlays, with in-context
+  SVG explanations, explicit recognition/failure states and independent periods.
+  Kept public ranking, broker and execution authority unchanged.
+
 - [2026-09-16](2026-09-16.md): Repaired long-term REST order routing so sealed
   plan actions use the general broker adapter instead of the
   operator-liquidation-only path, while non-REST gateway reservations remain

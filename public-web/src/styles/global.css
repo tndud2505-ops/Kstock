@@ -15760,6 +15760,8 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace {
+  /* The toolbar may scroll, but must not size the chart beyond its grid cell. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0.65rem;
   height: 100%;
@@ -15769,11 +15771,15 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar {
+  min-width: 0;
+  max-width: 100%;
   min-height: 2.35rem;
   justify-content: flex-start;
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
+  min-width: 0;
+  max-width: 100%;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
@@ -15790,6 +15796,8 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-stage {
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   height: 100%;
   padding: 0;

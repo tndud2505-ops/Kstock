@@ -4,6 +4,9 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
+import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/classicPatterns";
+import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
+import { PatternFilterPanel, PatternProgress, PatternResult } from "../../features/chartPatterns/PatternControls";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
@@ -129,6 +132,7 @@ type ScannerRouteState = {
   query: string;
   groupKey: string;
   patternName: string;
+  classicPattern: PatternOptions;
   quickPatternRules: QuickPatternRule[];
   selectedChartConditions: string[];
   metricRules: NumericRule[];
@@ -798,6 +802,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
     query: searchParams.get("q") || "",
     groupKey: searchParams.get("industry") || "",
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
+    classicPattern: readPatternOptions(searchParams),
     quickPatternRules: quickPreset?.patternName ? [{ sourceKey: quickPreset.key, patternName: quickPreset.patternName }] : [],
     selectedChartConditions: quickPreset ? (quickPreset.chartConditions ?? []) : parsedChartConditions.slice(-1),
     metricRules: [
@@ -827,6 +832,7 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (state.sortBy !== "total_score") nextParams.set("sort", state.sortBy);
   if (state.sortDirection === "asc") nextParams.set("order", "asc");
   if (state.currentPage > 1) nextParams.set("page", String(state.currentPage));
+  writePatternOptions(nextParams, state.classicPattern);
   return nextParams;
 }
 
@@ -1171,6 +1177,7 @@ export function ScannerPage() {
   const [query, setQuery] = useState(initialRouteState.query);
   const [groupKey, setGroupKey] = useState(initialRouteState.groupKey);
   const [patternName, setPatternName] = useState(initialRouteState.patternName);
+  const [classicPattern, setClassicPattern] = useState(initialRouteState.classicPattern);
   const [quickPatternRules, setQuickPatternRules] = useState<QuickPatternRule[]>(initialRouteState.quickPatternRules);
   const [selectedChartConditions, setSelectedChartConditions] = useState<string[]>(initialRouteState.selectedChartConditions);
   const [sortBy, setSortBy] = useState<SortKey>(initialRouteState.sortBy);
@@ -1349,6 +1356,7 @@ export function ScannerPage() {
     setQuery(routeState.query);
     setGroupKey(routeState.groupKey);
     setPatternName(routeState.patternName);
+    setClassicPattern(routeState.classicPattern);
     setQuickPatternRules(routeState.quickPatternRules);
     setSelectedChartConditions(routeState.selectedChartConditions);
     setMetricRules(routeState.metricRules);
@@ -1368,6 +1376,7 @@ export function ScannerPage() {
       query,
       groupKey,
       patternName,
+      classicPattern,
       quickPatternRules,
       selectedChartConditions,
       metricRules,
@@ -1385,6 +1394,7 @@ export function ScannerPage() {
     setSearchParams(nextParams, { replace: true });
   }, [
     currentPage,
+    classicPattern,
     comparisonRules,
     groupKey,
     metricRules,
@@ -1411,7 +1421,7 @@ export function ScannerPage() {
       : current);
   }, [patternName]);
 
-  const filteredRows = useMemo(() => {
+  const baseFilteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
         if (groupKey && (row.group_key || "") !== groupKey) return false;
@@ -1475,12 +1485,18 @@ export function ScannerPage() {
       });
   }, [anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
+  const patternScan = usePatternScan(baseFilteredRows, classicPattern, String(snapshotQuery.dataUpdatedAt));
+  const filteredRows = useMemo(() => classicPattern.kind
+    ? baseFilteredRows.filter((row) => Boolean(matchingPattern(patternScan.results.get(row.code), classicPattern)))
+    : baseFilteredRows, [baseFilteredRows, classicPattern, patternScan.results]);
+
   const paginationResetKey = useMemo(
     () =>
       JSON.stringify({
         deferredQuery,
         groupKey,
         patternName,
+        classicPattern,
         quickPatternRules,
         selectedChartConditions,
         metricRules,
@@ -1495,7 +1511,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [comparisonRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [classicPattern, comparisonRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1588,6 +1604,7 @@ export function ScannerPage() {
     setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
   };
   const activeChips = [
+    classicPattern.kind ? { key: "classic-pattern", label: `모양: ${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS }) } : null,
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
     deferredQuery ? { key: "query", label: `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `차트 유형: ${formatPatternLabel(patternName)}`, sourceLabel: "차트", tone: "chart" as const, clear: () => setPatternName("") } : null,
@@ -1640,6 +1657,7 @@ export function ScannerPage() {
   ].filter((chip): chip is ActiveFilterChip => Boolean(chip));
   const hasResettableState = Boolean(
     query.trim() ||
+      classicPattern.kind ||
       groupKey ||
       patternName ||
       quickPatternRules.length ||
@@ -1652,12 +1670,16 @@ export function ScannerPage() {
   );
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
+    : classicPattern.kind && patternScan.running
+      ? "공개 일봉을 검사하고 있습니다. 아직 읽지 않은 종목은 검색 결과에 포함되지 않습니다."
+    : classicPattern.kind && patternScan.paused
+      ? "패턴 검사가 중지되었습니다. 남은 자료 검사를 재개하거나 모양 필터를 해제하세요."
     : hasModelDataIssue
       ? "선행·후행 일봉 분석으로 다시 계산한 자료가 필요합니다. 구형 RS 결과는 대신 표시하지 않습니다."
     : hasDataConnectionIssue
       ? "잠시 후 다시 확인해주세요."
       : "검색어나 필터를 바꿔 다시 확인해보세요.";
-  const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue;
+  const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue && !(classicPattern.kind && patternScan.running);
 
   const resolvedScannerEmptyDescription =
     isKnownEmptyIndustry && matchedIndustryLabel
@@ -1684,12 +1706,21 @@ export function ScannerPage() {
         if (actual !== null) values.push({ label: numericFieldLabel(field), value: numericRuleValueLabel(field, actual) });
       });
     }
+    const matchedShape = matchingPattern(patternScan.results.get(row.code), classicPattern);
+    if (matchedShape) {
+      values.push({ label: "실제 일봉 모양", value: `${CLASSIC_PATTERN_LABELS[matchedShape.kind]} · ${patternStageLabel(matchedShape)}` });
+      values.push({ label: "패턴 데이터 기준", value: displayPatternDate(matchedShape.asOf) });
+      values.push({ label: "극점 인식 가능일", value: displayPatternDate(matchedShape.knownAt) });
+    }
     return {
       from: stockDetailReturnLocation,
       scannerMatch: activeChips.length ? { code: row.code, scannedAt: row.scanned_at ?? null, conditions: activeChips.map((chip) => chip.label), values } : null,
     };
   };
-  const stockFullChartPath = (code: string) => `/stocks/${code}`;
+  const stockFullChartPath = (code: string) => {
+    const shapeQuery = writePatternOptions(new URLSearchParams(), classicPattern).toString();
+    return `/stocks/${code}${shapeQuery ? `?${shapeQuery}` : ""}`;
+  };
   const applyChartPreset = (preset: ChartFilterPreset) => {
     if (appliedPresetKeys.has(preset.key)) return;
     setQuickPatternRules(preset.patternName
@@ -1722,6 +1753,7 @@ export function ScannerPage() {
     setQuery("");
     setGroupKey("");
     setPatternName("");
+    setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS });
     setQuickPatternRules([]);
     setSelectedChartConditions([]);
     setSortBy("total_score");
@@ -1890,6 +1922,9 @@ export function ScannerPage() {
           )}
           mobileSort={mobileSortControls}
         >
+
+        <PatternFilterPanel options={classicPattern} onChange={setClassicPattern} />
+        {classicPattern.kind && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} matchCount={filteredRows.length} /> : null}
 
         <details
           className="scanner-advanced-panel scanner-theme-filter-panel"
@@ -2333,7 +2368,7 @@ export function ScannerPage() {
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
-          renderPatternHeader={renderSortHeader("chart_type_score", "차트 유형")}
+          renderPatternHeader={classicPattern.kind ? <span>검출된 모양</span> : renderSortHeader("chart_type_score", "차트 유형")}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
@@ -2382,6 +2417,8 @@ export function ScannerPage() {
             );
           }}
           renderPatternCell={(row) => {
+            const matchedShape = matchingPattern(patternScan.results.get(row.code), classicPattern);
+            if (matchedShape) return <PatternResult match={matchedShape} />;
             const patternMetrics = formatMetricParts([
               { label: "유형점수", value: chartTypeScoreByCode.get(row.code) },
             ]);
@@ -2408,6 +2445,8 @@ export function ScannerPage() {
             );
           }}
           renderMobileSummary={(row) => {
+            const matchedShape = matchingPattern(patternScan.results.get(row.code), classicPattern);
+            if (matchedShape) return <PatternResult match={matchedShape} />;
             const primaryReason = (row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0];
             const structureSummary = rowStructureSummary(row);
             return (
@@ -2598,7 +2637,7 @@ export function ScannerPage() {
               ),
             },
           ]}
-          emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : hasModelDataIssue ? "새 분석 자료 필요" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
+          emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : classicPattern.kind && patternScan.running ? "일봉 검사 중" : hasModelDataIssue ? "새 분석 자료 필요" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
           emptyDescription={resolvedScannerEmptyDescription}
         />
         {totalPages > 1 ? (
