@@ -57,8 +57,8 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         for token in (
             'className="scanner-advanced-panel scanner-chart-filter-panel"',
             'className="scanner-advanced-panel scanner-condition-filter-panel"',
-            '<span>차트 필터</span>',
-            '<span>조건 필터</span>',
+            '<span>차트 유형 더 보기</span>',
+            '<span>세부 조건 추가</span>',
             'className="scanner-workbench-panel"',
             'aria-label="차트 유형"',
             'aria-label="조건 선택"',

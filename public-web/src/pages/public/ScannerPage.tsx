@@ -1853,7 +1853,29 @@ export function ScannerPage() {
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
           headerChildren={(
-            <div className={`scanner-stock-selection-content${showAllIndustries ? " is-expanded" : ""}`}>
+            <>
+              <section className="scanner-representative-presets" aria-label="빠른 검색">
+                <div className="scanner-representative-heading">
+                  <strong>빠른 검색</strong>
+                  <span>대표 조건 1개 · 세부 조건은 추가</span>
+                </div>
+                <div className="scanner-preset-row scanner-chart-filter-presets">
+                  {CHART_FILTER_PRESETS.map((preset) => (
+                    <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
+                      <button
+                        type="button"
+                        className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
+                        aria-label={`${preset.label}. ${preset.detail}`}
+                        aria-pressed={appliedPresetKeys.has(preset.key)}
+                        onClick={() => applyChartPreset(preset)}
+                      >
+                        {preset.label}
+                      </button>
+                    </PublicInfoHint>
+                  ))}
+                </div>
+              </section>
+              <div className={`scanner-stock-selection-content${showAllIndustries ? " is-expanded" : ""}`}>
               <div className="scanner-topic-content">
                 <div className="scanner-topic-group">
                   <span>테마</span>
@@ -1895,37 +1917,20 @@ export function ScannerPage() {
                   </div>
                 ) : null}
               </div>
-            </div>
+              </div>
+            </>
           )}
           mobileSort={mobileSortControls}
         >
 
-        <section className="scanner-representative-presets" aria-label="대표 검색 조건">
-          <span className="scanner-condition-subtitle">대표 조건 · 거래 특성과 택1 · 수치·선 비교는 추가</span>
-          <div className="scanner-preset-row scanner-chart-filter-presets">
-            {CHART_FILTER_PRESETS.map((preset) => (
-              <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
-                <button
-                  type="button"
-                  className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
-                  aria-label={`${preset.label}. ${preset.detail}`}
-                  aria-pressed={appliedPresetKeys.has(preset.key)}
-                  onClick={() => applyChartPreset(preset)}
-                >
-                  {preset.label}
-                </button>
-              </PublicInfoHint>
-            ))}
-          </div>
-        </section>
         <details
           className="scanner-advanced-panel scanner-chart-filter-panel"
           open={isChartFilterOpen}
           onToggle={(event) => setIsChartFilterOpen(event.currentTarget.open)}
         >
-          <summary aria-label={`차트 필터 ${isChartFilterOpen ? "접기" : "펼치기"}`}>
+          <summary aria-label={`차트 유형 더 보기 ${isChartFilterOpen ? "접기" : "펼치기"}`}>
             <span className="scanner-section-summary-title">
-              <span>차트 필터</span>
+              <span>차트 유형 더 보기</span>
               {patternName ? <span className="scanner-section-count">1개 적용 중</span> : null}
             </span>
           </summary>
@@ -1983,9 +1988,9 @@ export function ScannerPage() {
           open={isConditionFilterOpen}
           onToggle={(event) => setIsConditionFilterOpen(event.currentTarget.open)}
         >
-          <summary aria-label={`조건 필터 ${isConditionFilterOpen ? "접기" : "펼치기"}`}>
+          <summary aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}>
             <span className="scanner-section-summary-title">
-              <span>조건 필터</span>
+              <span>세부 조건 추가</span>
               {conditionFilterCount ? <span className="scanner-section-count">{conditionFilterCount}개 적용 중</span> : null}
             </span>
           </summary>

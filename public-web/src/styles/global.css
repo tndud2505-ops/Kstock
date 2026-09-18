@@ -2945,10 +2945,26 @@ a:focus-visible {
 
 .scanner-representative-presets {
   display: grid;
-  gap: 0.5rem;
+  gap: 0.55rem;
+  margin: 0.15rem 0 0.2rem;
+  padding: 0.7rem 0.1rem 0.75rem;
+  border-bottom: 1px solid var(--line);
 }
 
-.scanner-representative-presets .scanner-condition-subtitle {
+.scanner-representative-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+
+.scanner-representative-heading strong {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
+.scanner-representative-heading span {
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -3134,14 +3150,14 @@ a:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 2.15rem;
-  padding: 0.42rem 0.62rem;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--condition-tone);
-  border-radius: 8px;
-  background: var(--surface);
+  min-height: 1.95rem;
+  padding: 0.3rem 0.52rem;
+  border: 1px solid transparent;
+  border-left: 2px solid var(--condition-tone);
+  border-radius: 4px;
+  background: var(--surface-soft);
   color: var(--muted);
-  font-size: 0.84rem;
+  font-size: 0.78rem;
   font-weight: 800;
 }
 

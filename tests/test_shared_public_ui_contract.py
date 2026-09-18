@@ -869,7 +869,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('const [isStockSelectionOpen, setIsStockSelectionOpen] = useState(true);', scanner_page)
         self.assertIn('headerOpen={isStockSelectionOpen}', scanner_page)
         self.assertIn('onHeaderToggle={setIsStockSelectionOpen}', scanner_page)
-        self.assertIn('aria-label={`조건 필터 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
+        self.assertIn('aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
 
     def test_public_scanner_merges_quality_and_volatility_into_stability_column(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
