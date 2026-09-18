@@ -2353,7 +2353,7 @@ export function ScannerPage() {
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
-          renderPatternHeader={chartSelectionActive ? <span>차트 분석 · 주의 상태</span> : renderSortHeader("chart_type_score", "기존 유형 점수")}
+          renderPatternHeader={chartSelectionActive ? <span>차트 분석</span> : renderSortHeader("chart_type_score", "기존 대표분류")}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">

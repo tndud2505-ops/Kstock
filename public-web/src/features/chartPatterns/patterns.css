@@ -81,4 +81,7 @@
 .chart-setup-grid button.is-selected { background: #edf4ff; border-color: #497cd4; }
 .chart-legacy-selection { padding: 12px; background: #fff6df; border-radius: 8px; }
 .chart-analysis-caution { display: block; color: #9c4f00; font-size: 12px; }
+.classic-pattern-body > .pattern-clear { padding: 7px 11px; border: 1px solid #d8e1ec; border-radius: 8px; background: #fff; color: #50637b; font: inherit; font-size: 13px; cursor: pointer; }
+.classic-pattern-body > .pattern-clear:focus-visible { outline: 3px solid #497cd4; outline-offset: 2px; }
+.pattern-result small { word-break: keep-all; overflow-wrap: normal; }
 @media (max-width: 640px) { .chart-setup-grid { grid-template-columns: 1fr; } .chart-analysis-tabs button { padding: 9px 11px; } }

@@ -143,7 +143,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
         <button type="button" className="pattern-clear" onClick={() => onChange({ ...options, kind: "", volume: false })}>패턴 구조만 해제 ×</button>
       </div>}
       </section>}
-      {hasChartSelection(options) && <div className="pattern-option-row">
+      {(options.kind || options.facts.length > 0) && <div className="pattern-option-row">
         <label>패턴·극점 분석 범위<select aria-label="패턴 분석 범위" value={options.lookback} onChange={(event) => onChange({ ...options, lookback: Number(event.target.value) as PatternOptions["lookback"] })}>
           <option value="60">일봉 60거래일</option><option value="120">일봉 120거래일 · 기본</option><option value="240">일봉 240거래일 · 자료 보유 시</option>
         </select></label>
@@ -155,11 +155,11 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
         </select></label>
         <label className="pattern-volume"><input type="checkbox" checked={options.volume && !structure} disabled={!options.kind || structure} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label>
       </div>}
-      {options.kind && <p className="pattern-description">{EXPLANATIONS[options.kind]}</p>}
+      {options.kind && <p className="pattern-description"><strong>{PATTERN_LABELS[options.kind]}:</strong> {EXPLANATIONS[options.kind]}</p>}
       {legacyName && <p className="chart-legacy-selection">이전 링크의 대표분류: <strong>{legacyName}</strong> · 기존 우선순위를 그대로 적용합니다. <button type="button" onClick={onClearLegacy}>기존 분류 해제</button></p>}
       <p className="pattern-note">서버 사전 계산 결과 · 점수·자동매매 변경 없음 · 분석 범위를 바꿔도 검색 조합의 기존 20·60일 수치 기준은 바뀌지 않습니다.</p>
       <button type="button" className="pattern-clear" onClick={() => { onChange({ ...DEFAULT_PATTERN_OPTIONS }); onClearLegacy?.(); }}>차트 조건 제한 없음</button>
-      <PatternHelp kind={options.kind || options.facts[0] || "double_bottom"} />
+      {(tab !== "setups" || options.kind || options.facts.length > 0) && <PatternHelp kind={options.kind || options.facts[0] || "double_bottom"} />}
     </div>
   </details>;
 }

@@ -207,7 +207,7 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert parse_qs(urlparse(page.url).query) == params
             go("/?pattern=EARLY_TURN")
             expect(page.get_by_role("button",name=re.compile("^호환 · 이전 대표분류:"))).to_be_visible()
-            assert page.locator(".scanner-data-table tbody tr").count() > 0
+            expect(page.locator('.scanner-data-table a[href*="/stocks/"]').first).to_be_visible()
             report["checks"].append("restored URL loads one summary; numeric setup, pivot trend and geometric pattern combine; legacy URL remains separate")
 
             # Corrupt only the immutable analysis response in this isolated test.
