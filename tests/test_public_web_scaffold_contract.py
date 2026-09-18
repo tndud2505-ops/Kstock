@@ -421,7 +421,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "변압기",
             "금융",
             "헬스케어",
-            "종목 선택",
+            'aria-label="테마 선택"',
+            'aria-label="산업군 선택"',
             "PUBLIC_INDUSTRY_OVERRIDES_BY_CODE",
             "formatRowCategoryLabel",
             "INDUSTRY_COLLAPSED_LIMIT",
@@ -434,9 +435,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, scanner_page)
         self.assertNotIn("setQuery(industry);", scanner_page)
-        self.assertIn('headerLabel="종목 선택"', scanner_page)
-        self.assertIn("headerOpen={isStockSelectionOpen}", scanner_page)
-        self.assertIn("onHeaderToggle={setIsStockSelectionOpen}", scanner_page)
+        self.assertNotIn("headerOpen=", scanner_page)
+        self.assertIn("open={isThemeFilterOpen}", scanner_page)
+        self.assertIn("open={isIndustryFilterOpen}", scanner_page)
         self.assertNotIn("scan-route-shortcuts", scanner_page)
         self.assertNotIn("시뮬레이션", scanner_page)
 

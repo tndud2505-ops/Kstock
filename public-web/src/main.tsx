@@ -5,6 +5,7 @@ import App from "./app/App";
 import "./styles/global.css";
 import "./styles/rankingTables.css";
 import "../../ui-shared/styles/stockDetailV2.css";
+import "./styles/scannerFilters.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -23,8 +23,14 @@ Core public pages should be treated as product surfaces, not operator tools:
 
 - Home or main page: scanner-first service entry point.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
-  Keep its controls inside one shared control frame with three independently
-  collapsible sections: stock selection, chart filter, and condition filter.
+  Keep its controls inside one shared control frame. Search, reset, active
+  removable conditions and the existing quick presets stay visible. Theme,
+  industry, chart type and detailed conditions have independent disclosures,
+  initially collapsed even when a filter URL is restored. Closed rows summarize
+  their selection; the expanded short industry list retains the selected group.
+  Do not add a marketing heading, preset-save action or new navigation here.
+  The scanner-only stylesheet owns its blue selection accents and mobile layout;
+  it must not recolour market prices or other public pages.
   The condition filter owns four tabs (quick selection, numeric/position,
   line relationship/cross, and score). Quick selection is mutually exclusive
   across its presets and trade-characteristic buttons: choosing another quick

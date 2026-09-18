@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +141,97 @@ def _launch_browser(playwright: Any) -> Any:
         except Exception as exc:  # noqa: BLE001 - keep all browser fallback evidence.
             errors.append(f"{kwargs}: {type(exc).__name__}: {exc}")
     raise RuntimeError("; ".join(errors))
+
+
+def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
+    """Exercise the real filter UI without changing score parameters or data."""
+    origin = base_url.rstrip("/") + "/"
+
+    def route_state() -> dict[str, list[str]]:
+        return parse_qs(urlsplit(page.url).query)
+
+    def no_overflow() -> bool:
+        return bool(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+
+    page.goto(origin, wait_until="domcontentloaded")
+    shell = page.locator(".scanner-public-control-shell")
+    shell.locator(".scanner-industry-filter-panel").wait_for(state="visible")
+    if shell.locator(".scanner-advanced-panel[open]").count():
+        raise RuntimeError("scanner option lists must start collapsed")
+    if shell.locator('button', has_text=re.compile("프리셋 저장|이 조건으로 검색하기")).count():
+        raise RuntimeError("scanner gained an unrequested save or submit action")
+
+    industry = shell.locator(".scanner-industry-filter-panel")
+    industry.locator("summary").click()
+    industry.locator(".scanner-industry-more").click()
+    industry.get_by_role("button", name=re.compile(r"^소프트웨어\s*\d")).click()
+    _wait_for(lambda: route_state().get("industry") == ["software"], detail="industry filter URL")
+    industry.locator(".scanner-industry-more").click()
+    if industry.locator('button[aria-pressed="true"]').count() != 1:
+        raise RuntimeError("compact industry choices lost the selected industry")
+    industry.locator("summary").click()
+
+    presets = shell.locator(".scanner-representative-presets")
+    presets.get_by_role("button", name=re.compile(r"^상승 추세 눌림\.")).click()
+    _wait_for(lambda: len(route_state().get("rule", [])) == 6, detail="quick preset rules")
+    preset_url = page.url
+    preset_rules = set(route_state()["rule"])
+    conditions = shell.locator(".scanner-condition-filter-panel")
+    conditions.locator("summary").click()
+    shell.locator("#scanner-tab-quick").focus()
+    page.keyboard.press("ArrowRight")
+    metric = shell.locator("#scanner-metric-builder")
+    metric.wait_for(state="visible")
+    if page.locator(":focus").get_attribute("id") != "scanner-tab-metric":
+        raise RuntimeError("condition tab keyboard focus was not retained")
+    metric.locator('input[type="number"]').fill("99")
+    metric.get_by_role("button", name="조건 추가", exact=True).click()
+    _wait_for(lambda: len(route_state().get("rule", [])) == 7, detail="additional numeric condition")
+    manual_rules = set(route_state()["rule"]) - preset_rules
+    presets.get_by_role("button", name=re.compile(r"^정배열 상승\.")).click()
+    _wait_for(lambda: any("bullish_alignment" in value for value in route_state().get("compare", [])), detail="replacement quick preset")
+    if not manual_rules.issubset(set(route_state().get("rule", []))):
+        raise RuntimeError("changing the quick preset removed a manual condition")
+    if "trend_pullback" in page.url:
+        raise RuntimeError("quick preset replacement left old generated rules")
+
+    saved_state = route_state()
+    conditions.locator("summary").click()
+    if route_state() != saved_state or not shell.locator(".scanner-selection-summary").is_visible():
+        raise RuntimeError("closing filters hid or changed the applied selection")
+    page.reload(wait_until="domcontentloaded")
+    shell.locator(".scanner-industry-filter-panel").wait_for(state="visible")
+    if shell.locator(".scanner-advanced-panel[open]").count() or route_state() != saved_state:
+        raise RuntimeError("restored URL reopened filters or lost rules")
+    shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("빠른.*정배열 상승.*해제")).click()
+    _wait_for(lambda: "bullish_alignment" not in page.url, detail="remove quick selection chip")
+    if not manual_rules.issubset(set(route_state().get("rule", []))):
+        raise RuntimeError("removing a preset removed an independent condition")
+    shell.get_by_role("button", name="초기화", exact=True).click()
+    _wait_for(lambda: not route_state(), detail="reset scanner filters")
+
+    checked_widths = []
+    for width in (1440, 880, 390, 320):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 720 else 844})
+        page.goto(preset_url, wait_until="domcontentloaded")
+        shell.locator(".scanner-industry-filter-panel").wait_for(state="visible")
+        if shell.locator(".scanner-advanced-panel[open]").count() or not no_overflow():
+            raise RuntimeError(f"compact scanner overflow/auto-expansion at {width}px")
+        for summary in shell.locator(".scanner-advanced-panel > summary").all():
+            summary.click()
+        for tab in ("quick", "metric", "comparison", "score"):
+            shell.locator(f"#scanner-tab-{tab}").click()
+            shell.locator(f'[role="tabpanel"][aria-labelledby="scanner-tab-{tab}"]').wait_for(state="visible")
+            if not no_overflow():
+                raise RuntimeError(f"expanded {tab} scanner overflow at {width}px")
+        checked_widths.append(width)
+
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(origin, wait_until="domcontentloaded")
+    page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
+    return {"default_collapsed": True, "industry_selection_retained": True,
+            "quick_replacement_preserves_manual_rules": True, "chip_removal_and_reset": True,
+            "url_restore": True, "keyboard_tabs": True, "no_overflow_widths": checked_widths}
 
 
 def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
@@ -715,6 +806,8 @@ def verify_site(
             search = page.locator('input[aria-label="종목명 또는 코드 검색"]')
             search.wait_for(state="visible")
             page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
+
+            checks["compact_scanner_filters"] = _verify_compact_scanner_filters(page, base_url)
 
             search.fill(str(search_row["code"]))
             code_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first

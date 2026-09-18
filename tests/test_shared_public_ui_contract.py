@@ -866,10 +866,34 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('const stockFullChartPath = (code: string) => `/stocks/${code}`;', scanner_page)
         self.assertIn('renderMobileDetailHref={(row) => stockFullChartPath(row.code)}', scanner_page)
         self.assertIn('to={stockFullChartPath(row.code)}', scanner_page)
-        self.assertIn('const [isStockSelectionOpen, setIsStockSelectionOpen] = useState(true);', scanner_page)
-        self.assertIn('headerOpen={isStockSelectionOpen}', scanner_page)
-        self.assertIn('onHeaderToggle={setIsStockSelectionOpen}', scanner_page)
+        self.assertNotIn('headerOpen=', scanner_page)
+        self.assertIn('open={isThemeFilterOpen}', scanner_page)
+        self.assertIn('open={isIndustryFilterOpen}', scanner_page)
         self.assertIn('aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
+
+    def test_scanner_disclosures_stay_compact_without_hiding_active_filters(self) -> None:
+        scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")
+        main = (PUBLIC_WEB / "src" / "main.tsx").read_text(encoding="utf-8")
+
+        for state in ("Theme", "Industry", "Chart", "Condition"):
+            self.assertIn(f"[is{state}FilterOpen, setIs{state}FilterOpen] = useState(false)", scanner)
+        self.assertIn("[showAllIndustries, setShowAllIndustries] = useState(false)", scanner)
+        self.assertNotIn("setShowAllIndustries(true)", scanner)
+        self.assertEqual(scanner.count('aria-label="적용된 검색 조건"'), 1)
+        self.assertLess(scanner.index('className="scanner-selection-summary"'), scanner.index('open={isThemeFilterOpen}'))
+        self.assertIn('aria-label={`${chip.sourceLabel} · ${chip.label} 해제`}', scanner)
+        self.assertIn("index < INDUSTRY_COLLAPSED_LIMIT || group.value === groupKey", scanner)
+        self.assertIn('aria-expanded={showAllIndustries}', scanner)
+        for forbidden in ("프리셋 저장", "현재 전략", "좋은 종목을 쉽게", "MY 전략", "이 조건으로 검색하기"):
+            self.assertNotIn(forbidden, scanner)
+        for token in (".public-shell .scanner-public-control-shell", "min-height: 44px", "@media (max-width: 720px)", "prefers-reduced-motion", ":focus-visible"):
+            self.assertIn(token, css)
+        self.assertGreater(main.index('"./styles/scannerFilters.css"'), main.index('"./styles/global.css"'))
+        for tab in ("quick", "metric", "comparison", "score"):
+            self.assertIn(f'id="scanner-tab-{tab}"', scanner)
+            self.assertIn(f'aria-labelledby="scanner-tab-{tab}"', scanner)
+        self.assertIn('["ArrowLeft", "ArrowRight", "Home", "End"]', scanner)
 
     def test_public_scanner_merges_quality_and_volatility_into_stability_column(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

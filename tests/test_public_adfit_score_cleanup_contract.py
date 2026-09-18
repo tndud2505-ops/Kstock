@@ -57,12 +57,13 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         for token in (
             'className="scanner-advanced-panel scanner-chart-filter-panel"',
             'className="scanner-advanced-panel scanner-condition-filter-panel"',
-            '<span>차트 유형 더 보기</span>',
-            '<span>세부 조건 추가</span>',
+            'className="scanner-section-summary-title">차트 유형</span>',
+            'className="scanner-section-summary-title">세부 조건</span>',
             'className="scanner-workbench-panel"',
             'aria-label="차트 유형"',
             'aria-label="조건 선택"',
-            'role="tablist" aria-label="조건 종류"',
+            'role="tablist"',
+            'aria-label="조건 종류"',
             'aria-controls="scanner-quick-conditions"',
             'aria-controls="scanner-metric-builder"',
             'aria-controls="scanner-comparison-builder"',
@@ -72,7 +73,7 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
             '선 관계·교차',
             '점수',
             'scanner-quick-condition-panel',
-            'className="scanner-condition-subtitle">조건 조합</span>',
+            'className="scanner-representative-presets" aria-label="빠른 검색"',
             'className="scanner-condition-subtitle">거래 특성</span>',
             'origin: "score"',
             'origin: "quick"',
@@ -91,7 +92,7 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertNotIn(".scanner-workbench-tabs", stylesheet)
         self.assertIn('const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL"]', scanner)
         self.assertIn('searchParams.getAll("compare")', scanner)
-        self.assertIn('label: "20일선 재돌파·지지"', scanner)
+        self.assertIn('label: "20일선 재돌파 후 근접"', scanner)
         self.assertIn('{ left: "current_price", operator: ">", right: "ma5", withinDays: null }', scanner)
         self.assertIn('{ left: "ma5", operator: ">", right: "ma20", withinDays: null }', scanner)
         self.assertIn('{ left: "ma60", operator: ">", right: "ma120", withinDays: null }', scanner)
@@ -99,14 +100,18 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertIn('patternName: ""', trend_pullback)
         self.assertIn('{ field: "slope20", operator: ">", value: 0 }', trend_pullback)
         self.assertIn('{ field: "slope60", operator: ">=", value: 0 }', trend_pullback)
-        self.assertIn('detail={`${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`}', scanner)
-        self.assertIn('aria-label={`${preset.label}. ${preset.detail} 기존 조건은 지우지 않고 모두 AND로 함께 적용합니다.`}', scanner)
+        self.assertIn('detail={preset.detail}', scanner)
+        self.assertIn('aria-label={`${preset.label}. ${preset.detail}`}', scanner)
         self.assertIn('setMetricRules((prev) => [', scanner)
         self.assertIn('setComparisonRules((prev) => [', scanner)
-        self.assertIn('setSelectedChartConditions((prev) => uniqueValues([...prev, ...(preset.chartConditions ?? [])]))', scanner)
+        # Quick selections already replace one another; independently authored
+        # rules remain ANDed. The compact presentation must preserve that model.
+        self.assertIn('setSelectedChartConditions(preset.chartConditions ?? [])', scanner)
+        apply_preset = scanner[scanner.index('const applyChartPreset =') : scanner.index('const applyQuickChartCondition =')]
+        self.assertEqual(apply_preset.count('...prev.filter((rule) => rule.origin !== "quick")'), 2)
         self.assertNotIn('setMetricRules(preset.metricRules)', scanner)
         self.assertNotIn('setComparisonRules(preset.comparisonRules)', scanner)
-        self.assertNotIn('setSelectedChartConditions(preset.chartConditions ?? [])', scanner)
+        self.assertNotIn('setSelectedChartConditions((prev) => uniqueValues([...prev, ...(preset.chartConditions ?? [])]))', scanner)
         self.assertIn('comparisonDraft.operator.startsWith("cross_") ? (', scanner)
         self.assertIn('const COMPARISON_OPERATOR_HELP', scanner)
         self.assertIn('aria-label={`교차 발생 시점.', scanner)

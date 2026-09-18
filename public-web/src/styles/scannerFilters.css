@@ -1,0 +1,491 @@
+/* Scanner presentation only. Market colours, scoring and other routes are unchanged. */
+.public-shell .scanner-public-control-shell {
+  --filter-accent: #2563eb;
+  --filter-tint: #eff5ff;
+  --filter-line: #dfe6ef;
+  gap: 0;
+  padding-bottom: 8px;
+  border-color: var(--filter-line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 3px 16px rgb(26 47 79 / 4%);
+}
+
+.public-shell .scanner-public-control-shell .public-control-header {
+  grid-template-columns: minmax(250px, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px 14px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-search-field > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.public-shell .scanner-public-control-shell .scanner-search-input-row {
+  gap: 8px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-search-input-row input,
+.public-shell .scanner-public-control-shell .scanner-rule-builder select,
+.public-shell .scanner-public-control-shell .scanner-rule-builder input {
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--filter-line);
+  border-radius: 9px;
+  background: var(--surface);
+  font-size: 14px;
+  box-shadow: none;
+}
+
+.public-shell .scanner-public-control-shell .scanner-search-input-row button {
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--filter-line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.public-shell .scanner-public-control-shell .public-control-side {
+  align-self: center;
+}
+
+.public-shell .scanner-public-control-shell .scanner-toolbar-meta {
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-toolbar-context {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-result-meta {
+  margin: 0;
+  padding: 0;
+}
+
+.public-shell .scanner-public-control-shell .scanner-selection-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  margin: 0 20px;
+  padding: 0 0 14px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-selection-count {
+  flex: 0 0 auto;
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-selection-count strong {
+  margin-left: 4px;
+  color: var(--filter-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.public-shell .scanner-public-control-shell .scanner-chip-row {
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.public-shell .scanner-public-control-shell .scanner-chip-row button {
+  max-width: 100%;
+  min-height: 34px;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid #d3e2fd;
+  border-radius: 8px;
+  background: var(--filter-tint);
+  color: #2555a3;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.public-shell .scanner-public-control-shell .scanner-chip-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-shell .scanner-public-control-shell .scanner-chip-row .scanner-chip-remove {
+  flex: 0 0 auto;
+  color: #637d9f;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.public-shell .scanner-public-control-shell .scanner-representative-presets {
+  gap: 10px;
+  margin: 0;
+  padding: 0 20px 16px;
+  border: 0;
+}
+
+.public-shell .scanner-public-control-shell .scanner-representative-heading {
+  gap: 10px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-representative-heading strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.public-shell .scanner-public-control-shell .scanner-representative-heading span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-preset-row,
+.public-shell .scanner-public-control-shell .scanner-topic-buttons,
+.public-shell .scanner-public-control-shell .scanner-condition-buttons {
+  gap: 8px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-preset-row button,
+.public-shell .scanner-public-control-shell .scanner-topic-buttons button,
+.public-shell .scanner-public-control-shell .scanner-condition-buttons button {
+  min-height: 38px;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--filter-line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: none;
+}
+
+.public-shell .scanner-public-control-shell .scanner-topic-buttons button {
+  display: inline-flex;
+  align-items: center;
+}
+
+.public-shell .scanner-public-control-shell .scanner-topic-buttons button strong {
+  font-weight: 600;
+}
+
+.public-shell .scanner-public-control-shell .scanner-topic-buttons button > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.public-shell .scanner-public-control-shell .scanner-topic-buttons .scanner-industry-more {
+  border-color: transparent;
+  color: var(--filter-accent);
+}
+
+.public-shell .scanner-public-control-shell .scanner-preset-row button.is-active,
+.public-shell .scanner-public-control-shell .scanner-topic-buttons button.is-active,
+.public-shell .scanner-public-control-shell .scanner-condition-buttons button.is-active {
+  border-color: #a7c4fa;
+  background: var(--filter-tint);
+  color: var(--filter-accent);
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel {
+  min-width: 0;
+  margin: 0 20px 8px;
+  padding: 0;
+  border: 1px solid var(--filter-line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel[open] {
+  border-color: #b5ccf5;
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel > summary {
+  min-height: 50px;
+  gap: 12px;
+  padding: 10px 15px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  list-style: none;
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel > summary::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: -4px 3px 0 2px;
+  border-right: 1.5px solid #7789a2;
+  border-bottom: 1.5px solid #7789a2;
+  transform: rotate(45deg);
+  transition: transform 140ms ease;
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel[open] > summary {
+  color: var(--filter-accent);
+}
+
+.public-shell .scanner-public-control-shell > .scanner-advanced-panel[open] > summary::after {
+  margin-top: 4px;
+  border-color: var(--filter-accent);
+  transform: rotate(225deg);
+}
+
+.public-shell .scanner-public-control-shell .scanner-section-summary-title {
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.public-shell .scanner-public-control-shell .scanner-section-value {
+  min-width: 0;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.public-shell .scanner-public-control-shell .scanner-section-value.is-selected {
+  color: var(--filter-accent);
+}
+
+.public-shell .scanner-public-control-shell .scanner-workbench-panel {
+  min-width: 0;
+  margin: 0;
+  padding: 0 15px 15px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-condition-filter {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.public-shell .scanner-public-control-shell .scanner-chart-type-options {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.public-shell .scanner-public-control-shell .scanner-chart-type-button {
+  min-height: 96px;
+  padding: 12px 8px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-chart-type-label {
+  overflow: visible;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.public-shell .scanner-public-control-shell .scanner-condition-builder-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 9px;
+  background: #f2f5fa;
+}
+
+.public-shell .scanner-public-control-shell .scanner-condition-builder-tabs button {
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #63748d;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.public-shell .scanner-public-control-shell .scanner-condition-builder-tabs button.is-active {
+  border-color: #dce5f5;
+  background: var(--surface);
+  color: var(--filter-accent);
+  box-shadow: 0 1px 3px rgb(26 47 79 / 5%);
+}
+
+.public-shell .scanner-public-control-shell .scanner-condition-builder-panel {
+  padding-top: 14px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-rule-builder {
+  gap: 12px;
+}
+
+.public-shell .scanner-public-control-shell .scanner-rule-builder .field-block > span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.public-shell .scanner-public-control-shell .scanner-rule-apply {
+  min-height: 42px;
+  padding: 8px 16px;
+  border: 1px solid var(--filter-accent);
+  border-radius: 9px;
+  background: var(--filter-accent);
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.public-shell .scanner-public-control-shell :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--filter-accent);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .public-shell .scanner-public-control-shell :is(.scanner-preset-row, .scanner-topic-buttons, .scanner-condition-buttons) button:not(:disabled):hover,
+  .public-shell .scanner-public-control-shell .scanner-chip-row button:hover,
+  .public-shell .scanner-public-control-shell .scanner-search-input-row button:hover {
+    border-color: #a7c4fa;
+    background: var(--filter-tint);
+    color: var(--filter-accent);
+  }
+
+  .public-shell .scanner-public-control-shell > .scanner-advanced-panel > summary:hover {
+    background: #f7faff;
+  }
+}
+
+@media (max-width: 900px) {
+  .public-shell .scanner-public-control-shell .scanner-comparison-builder.has-time-field {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .public-shell .scanner-public-control-shell {
+    border-radius: 12px;
+  }
+
+  .public-shell .scanner-public-control-shell .public-control-header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 12px 12px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-toolbar-meta {
+    font-size: 11px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-selection-summary {
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 12px;
+    padding-bottom: 12px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-selection-count {
+    padding-top: 0;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-representative-presets {
+    padding: 0 12px 12px;
+  }
+
+  .public-shell .scanner-public-control-shell > .scanner-advanced-panel {
+    margin-right: 12px;
+    margin-left: 12px;
+    padding: 0;
+  }
+
+  .public-shell .scanner-public-control-shell > .scanner-advanced-panel > summary {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-workbench-panel {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-search-input-row input {
+    font-size: 16px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-search-input-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-preset-row {
+    display: flex;
+    flex-wrap: nowrap;
+    min-width: 0;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-preset-row > .public-info-hint {
+    flex: 0 0 auto;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-preset-row button {
+    white-space: nowrap;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-preset-row button,
+  .public-shell .scanner-public-control-shell .scanner-topic-buttons button,
+  .public-shell .scanner-public-control-shell .scanner-condition-buttons button,
+  .public-shell .scanner-public-control-shell .scanner-chip-row button,
+  .public-shell .scanner-public-control-shell .scanner-condition-builder-tabs button,
+  .public-shell .scanner-public-control-shell .scanner-search-input-row button {
+    min-height: 44px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-chart-type-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-rule-builder,
+  .public-shell .scanner-public-control-shell .scanner-comparison-builder,
+  .public-shell .scanner-public-control-shell .scanner-comparison-builder.has-time-field {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-rule-builder > .field-block:first-child,
+  .public-shell .scanner-public-control-shell .scanner-rule-apply {
+    grid-column: 1 / -1;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-quick-condition-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .public-shell .scanner-public-control-shell .scanner-condition-builder-tabs button {
+    padding: 6px 2px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-shell .scanner-public-control-shell > .scanner-advanced-panel > summary::after {
+    transition: none;
+  }
+}

@@ -1,10 +1,17 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-16
+Last updated: 2026-09-19
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-19](2026-09-19.md): Simplified the existing scanner filters without
+  adding save actions, promotional headings or new navigation. Search, presets
+  and selected conditions remain visible; four independent option sections
+  start collapsed and preserve URL state. Added scoped blue/white styling,
+  keyboard tabs and desktop/mobile interaction regression checks. Filtering,
+  scores, production data and private trading behaviour are unchanged.
 
 - [2026-09-16](2026-09-16.md): Repaired long-term REST order routing so sealed
   plan actions use the general broker adapter instead of the
