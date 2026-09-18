@@ -14,6 +14,7 @@ import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, of
 import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
+import type { ScannerMatchContext } from "./scannerMatchContext";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -168,18 +169,18 @@ const RAIL_HELP = {
   ),
   chartType: "분류된 차트 유형에 부여한 점수입니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
   trendStructure: "20·60일선 기울기와 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
-  stability: "14일 ATR과 거래량 안정성만 반영한 거래 품질 점수입니다.",
+  stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
-  pattern: "현재 차트가 어떤 흐름 후보로 분류됐는지 보여줍니다. 미분류는 신호가 확정되지 않았다는 뜻입니다.",
+  pattern: "현재 데이터로 충족한 차트 유형입니다. 미분류는 해당 유형 조건을 충족하지 않았거나 계산 자료가 부족한 경우입니다.",
   gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
   gap60: "최근 종가가 60일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
   atr14: "최근 14일 변동폭을 종가 대비 비율로 본 KSTOCK 내부 변동성 지표입니다.",
-  volumeRatio: "최근 거래량이 비교 기준 거래량보다 얼마나 많은지 배수로 표시합니다.",
+  volumeRatio: "최근 5거래일 평균 거래량 ÷ 최근 20거래일 평균 거래량입니다.",
   open: "선택된 최신 일봉의 시가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
   highLow: "선택된 최신 일봉의 장중 고가와 저가입니다.",
   volume: "선택된 최신 일봉의 거래량입니다. 미관측 값은 0으로 바꾸지 않습니다.",
-  boxUpper: "최근 가격 박스권에서 KSTOCK이 계산한 상단 기준선입니다.",
-  boxLower: "최근 가격 박스권에서 KSTOCK이 계산한 하단 기준선입니다.",
+  boxUpper: "검색에 사용한 최근 40거래일 고가의 82백분위 기준선입니다. 박스 성립 조건을 충족한 경우만 표시합니다.",
+  boxLower: "검색에 사용한 최근 40거래일 저가의 18백분위 기준선입니다. 박스 성립 조건을 충족한 경우만 표시합니다.",
   foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
   riskScore: metricHelp(
     "공매도 거래량·거래대금 흐름과 대차잔고 변화를 0~100으로 환산한 KSTOCK 내부 비교점수입니다.",
@@ -251,6 +252,7 @@ const RAIL_HELP = {
 
 export function PublicStockFullChartView({
   code,
+  scannerMatch,
   detailData,
   detailError,
   chart,
@@ -264,6 +266,7 @@ export function PublicStockFullChartView({
   onExit,
 }: {
   code: string;
+  scannerMatch?: ScannerMatchContext | null;
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
@@ -416,7 +419,7 @@ export function PublicStockFullChartView({
           {chartReady ? (
             <>
               <StockPriceChart
-                chart={chart}
+                chart={{ ...chart, box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) }}
                 disclosureDates={disclosureRows.map((item) => item.received_at)}
                 stockCode={code}
                 annotationsEnabled
@@ -478,6 +481,16 @@ export function PublicStockFullChartView({
           {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
+          {scannerMatch ? (
+            <section className="stock-full-chart-section">
+              <div className="stock-full-chart-section-head"><h2>검색된 이유</h2></div>
+              <details>
+                <summary>{scannerMatch.conditions.join(" · ")}</summary>
+                <p>검색 당시 수치{scannerMatch.scannedAt ? ` · ${scannerMatch.scannedAt}` : ""}. 현재 상세 데이터와 기준 시점이 다를 수 있습니다.</p>
+                <RailRows rows={scannerMatch.values} />
+              </details>
+            </section>
+          ) : null}
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -531,8 +544,8 @@ export function PublicStockFullChartView({
                 { key: "open", label: helpLabel("시가", RAIL_HELP.open), value: displayPrice(latest?.open) },
                 { key: "high-low", label: helpLabel("고가 / 저가", RAIL_HELP.highLow), value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
                 { key: "volume", label: helpLabel("거래량", RAIL_HELP.volume), value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
-                { key: "box-upper", label: helpLabel("박스 상단", RAIL_HELP.boxUpper), value: displayPrice(chart?.box_upper) },
-                { key: "box-lower", label: helpLabel("박스 하단", RAIL_HELP.boxLower), value: displayPrice(chart?.box_lower) },
+                { key: "box-upper", label: helpLabel("40거래일 박스 상단", RAIL_HELP.boxUpper), value: displayPrice(detail?.box_upper) },
+                { key: "box-lower", label: helpLabel("40거래일 박스 하단", RAIL_HELP.boxLower), value: displayPrice(detail?.box_lower) },
                 ...(foreignAverage ? [{ key: "foreign-average", label: helpLabel(foreignAverageLabel(foreignAverage.key), RAIL_HELP.foreignAverage), value: displayPrice(foreignAverage.value) }] : []),
               ]}
             />

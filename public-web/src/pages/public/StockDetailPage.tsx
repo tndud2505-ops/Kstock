@@ -13,6 +13,7 @@ import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
+import { readScannerMatchContext } from "./scannerMatchContext";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -75,7 +76,8 @@ export function StockDetailPage() {
       taxonomy: normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data),
     });
   }, [code, longTermBoardQuery.data, longTermTaxonomyQuery.data]);
-  const routeState = location.state as { from?: unknown } | null;
+  const routeState = location.state as { from?: unknown; scannerMatch?: unknown } | null;
+  const scannerMatch = readScannerMatchContext(routeState?.scannerMatch, code);
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
   const returnTo = hasReturnLocation ? routeState.from as string : "/";
 
@@ -97,6 +99,7 @@ export function StockDetailPage() {
       />
       <PublicStockFullChartView
         code={code}
+        scannerMatch={scannerMatch}
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}

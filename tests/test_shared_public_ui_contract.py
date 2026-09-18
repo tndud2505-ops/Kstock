@@ -901,13 +901,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
 
         for token in (
-            "최근 20일 고점 근처",
+            "20거래일 최고 종가 근처",
             "단기 흐름 회복 후보",
             "최근 거래량 증가",
             "40일 박스 상단 근처",
             "종합 비교점수",
             "120일 평균가격",
-            "최근 고점 대비 조정폭",
+            "20거래일 최고 종가 대비 조정폭",
             '">=": "이상"',
             "numericRuleInternalValue",
             "기준값 (${metricDraftConfig.unit})",

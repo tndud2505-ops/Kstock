@@ -483,6 +483,8 @@ export function normalizePublicStockDetail(detail: StockDetailLike | null | unde
     atr: detail.atr ?? null,
     atr_definition: detail.atr_definition ?? null,
     box_width_pct: detail.box_width_pct ?? null,
+    box_upper: detail.box_upper ?? null,
+    box_lower: detail.box_lower ?? null,
     vol_ratio: detail.vol_ratio ?? null,
     action_hint: detail.action_hint ?? null,
     reason: detail.reason ?? null,

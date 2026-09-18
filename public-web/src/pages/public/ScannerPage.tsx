@@ -68,6 +68,8 @@ type NumericField =
   | "ma120"
   | "slope20"
   | "slope60"
+  | "ma20_slope"
+  | "ma60_slope"
   | "box_width_pct"
   | "breakout_proximity_pct"
   | "recent_large_drop_pct_20d"
@@ -106,7 +108,7 @@ type NumericFieldOption = {
 };
 
 type ComparisonField = "current_price" | "ma5" | "ma20" | "ma60" | "ma120";
-type ComparisonOperator = ">" | "<" | "cross_up" | "cross_down";
+type ComparisonOperator = ">" | "<" | "cross_up" | "cross_down" | "cross_up_above" | "cross_down_below";
 type ComparisonRule = {
   left: ComparisonField;
   operator: ComparisonOperator;
@@ -171,7 +173,7 @@ const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "14일 ATR과 최근 거래량 안정성만 계산한 0~100점입니다. 이동평균 값은 포함하지 않습니다.",
+    detail: "14일 ATR과 5일/20일 평균 거래량 비율로 계산한 0~100점입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가하며 이동평균 값은 포함하지 않습니다.",
   },
   {
     value: "chart_type_score",
@@ -259,21 +261,21 @@ const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "pullback20",
-    label: "최근 고점 대비 조정폭",
+    label: "20거래일 최고 종가 대비 조정폭",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "현재가가 최근 20일 고점보다 얼마나 낮은지 나타냅니다. 0%는 고점 부근이며, 눌림 후보는 3% 이상과 12% 이하를 함께 추가합니다.",
+    detail: "최신 일봉을 포함한 20거래일의 최고 종가 대비 하락률입니다. 장중 고가는 제외합니다. 3~12% 범위는 3% 이상과 12% 이하를 함께 추가합니다.",
   },
   {
     value: "rebound20",
-    label: "최근 저점 대비 반등폭",
+    label: "20거래일 최저 종가 대비 반등폭",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 5,
     inputStep: 0.1,
-    detail: "현재가가 최근 20일 저점보다 얼마나 올라왔는지 나타냅니다. 5% 이상은 저점에서 5% 이상 반등한 후보입니다.",
+    detail: "최신 일봉을 포함한 20거래일의 최저 종가 대비 상승률입니다. 장중 저가는 제외합니다.",
   },
   {
     value: "breakout_proximity_pct",
@@ -316,21 +318,39 @@ const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "slope20",
-    label: "20일선 기울기",
+    label: "20거래일 종가 추세 기울기",
     unit: "%",
     defaultOperator: ">",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "최근 20일 이동평균선의 방향입니다. 0% 초과는 상승 방향입니다.",
+    detail: "최근 20거래일 종가에 직선을 맞춘 회귀 기울기입니다. 0% 초과는 기간 전체의 상승 방향이며 매일 상승했다는 뜻은 아닙니다.",
   },
   {
     value: "slope60",
-    label: "60일선 기울기",
+    label: "60거래일 종가 추세 기울기",
     unit: "%",
     defaultOperator: ">",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "최근 60일 이동평균선의 방향입니다. 0% 초과는 상승 방향입니다.",
+    detail: "최근 60거래일 종가에 직선을 맞춘 회귀 기울기입니다. 0% 초과는 기간 전체의 상승 방향이며 매일 상승했다는 뜻은 아닙니다.",
+  },
+  {
+    value: "ma20_slope",
+    label: "20일선 전일 대비 변화율",
+    unit: "%",
+    defaultOperator: ">",
+    defaultValue: 0,
+    inputStep: 0.1,
+    detail: "(최신 20일 이동평균÷직전 거래일 20일 이동평균−1)×100입니다. 종가의 기간 회귀 기울기와 다릅니다.",
+  },
+  {
+    value: "ma60_slope",
+    label: "60일선 전일 대비 변화율",
+    unit: "%",
+    defaultOperator: ">",
+    defaultValue: 0,
+    inputStep: 0.1,
+    detail: "(최신 60일 이동평균÷직전 거래일 60일 이동평균−1)×100입니다. 종가의 기간 회귀 기울기와 다릅니다.",
   },
   {
     value: "box_width_pct",
@@ -339,25 +359,25 @@ const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 15,
     inputStep: 0.1,
-    detail: "최근 40일 고가와 저가 사이의 폭입니다. 낮을수록 가격 범위가 좁습니다.",
+    detail: "최근 40거래일 고가 82백분위와 저가 18백분위로 정한 박스의 폭입니다. (상단−하단)÷하단×100이며 박스 성립 조건을 충족한 경우만 계산합니다.",
   },
   {
     value: "recent_large_drop_pct_20d",
-    label: "20일 최대 하락폭",
+    label: "20거래일 종가 범위",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 12,
     inputStep: 0.1,
-    detail: "최근 20거래일 안의 큰 하락폭입니다. 하락 후 회복 차트를 찾을 때 사용합니다.",
+    detail: "최근 20거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 고점·저점의 발생 순서는 보지 않으며 최대 낙폭(MDD)이 아닙니다.",
   },
   {
     value: "recent_large_drop_pct_60d",
-    label: "60일 최대 하락폭",
+    label: "60거래일 종가 범위",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 18,
     inputStep: 0.1,
-    detail: "최근 60거래일 안의 큰 하락폭입니다. 중기 낙폭 이력을 확인할 때 사용합니다.",
+    detail: "최근 60거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 고점·저점의 발생 순서는 보지 않으며 최대 낙폭(MDD)이 아닙니다.",
   },
 ];
 
@@ -392,20 +412,20 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
 };
 
 const PATTERN_LABELS: Record<string, string> = {
-  BREAKOUT_READY: "최근 20일 고점 근처",
+  BREAKOUT_READY: "20거래일 최고 종가 근처",
   EARLY_TURN: "단기 흐름 회복 후보",
   TIGHT_BASE: "눌림목 후보",
-  UP_CHANNEL: "20·60일선 상승 흐름",
+  UP_CHANNEL: "20·60거래일 종가 상승 추세",
   WEAK_MIXED: "방향성 혼조",
   EXTENDED: "이평선에서 멀어짐",
   NONE: "차트 상태 미분류",
 };
 
 const PATTERN_HELP: Record<string, string> = {
-  BREAKOUT_READY: "최근 20일 고점에서 4% 이내인 후보입니다. 고점 돌파 확정은 아닙니다.",
-  EARLY_TURN: "이평선 혼조 상태에서 20일선 기울기와 최근 반등이 개선된 후보입니다. 추세전환 확정은 아닙니다.",
-  TIGHT_BASE: "20일선 부근에서 최근 고점 대비 3~12% 조정된 후보입니다. 지지·반등 확정은 아닙니다.",
-  UP_CHANNEL: "20·60일선 기울기가 함께 오르는 후보입니다. 실제 가격 채널선을 계산한 값은 아닙니다.",
+  BREAKOUT_READY: "최근 20거래일 최고 종가보다 0~4% 낮은 후보입니다. 고점 돌파 확정은 아닙니다.",
+  EARLY_TURN: "이평선 혼조 상태에서 최근 20거래일 최저 종가 대비 5% 이상 반등하고 기울기·이격·ATR 조건을 충족한 후보입니다. 추세전환 확정은 아닙니다.",
+  TIGHT_BASE: "20일선 대비 -2~+3%, 최근 20거래일 최고 종가 대비 3~12% 낮은 후보입니다. 기울기·ATR 조건도 적용하며 지지·반등 확정은 아닙니다.",
+  UP_CHANNEL: "20·60거래일 종가의 회귀 기울기가 각각 0.03%·0.01% 초과, 20일선 거리 -1.5~8%, 14일 ATR 3.8% 미만인 후보입니다. 매일 상승하거나 채널선이 확인됐다는 뜻은 아닙니다.",
   WEAK_MIXED: "이동평균선 배열이 섞여 방향이 뚜렷하지 않은 후보입니다. 실제 박스권 판정은 아닙니다.",
 };
 
@@ -413,7 +433,7 @@ const CHART_CONDITION_HELP: Record<string, string> = {
   EXTENDED: "20일선보다 10% 초과 또는 60일선보다 18% 초과 높은 후보입니다. 과열 여부 확인용입니다.",
   VOLUME_EXPANSION: "최근 5일 평균 거래량이 20일 평균의 1.5배 이상인 후보입니다. 상승 방향을 뜻하지는 않습니다.",
   VOLATILITY_EXPANSION: "14일 ATR이 현재가의 3.5% 이상인 후보입니다. 가격 흔들림이 큰 종목을 따로 봅니다.",
-  BOX_TOP_NEAR: "최근 40일 가격 범위의 상단 부근에 있는 후보입니다. 상단 돌파 확정은 아닙니다.",
+  BOX_TOP_NEAR: "40거래일 박스 상단까지 거리 -1~3%, 또는 박스 폭 16% 이하이면서 20거래일 최고 종가 대비 조정폭 0~3%인 후보입니다. 상단 돌파 확정은 아닙니다.",
 };
 
 const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL"];
@@ -438,6 +458,8 @@ const COMPARISON_OPERATOR_LABELS: Record<ComparisonOperator, string> = {
   "<": "아래",
   cross_up: "상향 돌파",
   cross_down: "하향 이탈",
+  cross_up_above: "상향 돌파 후 현재 위",
+  cross_down_below: "하향 이탈 후 현재 아래",
 };
 
 const COMPARISON_OPERATOR_HELP: Record<ComparisonOperator, string> = {
@@ -445,6 +467,8 @@ const COMPARISON_OPERATOR_HELP: Record<ComparisonOperator, string> = {
   "<": "현재 시점에 왼쪽 값이 오른쪽 값보다 낮은 종목을 찾습니다.",
   cross_up: "왼쪽 값이 오른쪽 값을 아래에서 위로 지난 종목을 찾습니다.",
   cross_down: "왼쪽 값이 오른쪽 값을 위에서 아래로 지난 종목을 찾습니다.",
+  cross_up_above: "지정 기간 안에 상향 돌파했고 최신 값도 기준선 위인 종목입니다. 기간 내내 위에 있었다는 뜻은 아닙니다.",
+  cross_down_below: "지정 기간 안에 하향 이탈했고 최신 값도 기준선 아래인 종목입니다. 기간 내내 아래에 있었다는 뜻은 아닙니다.",
 };
 
 const COMPARISON_FIELDS: ComparisonField[] = ["current_price", "ma5", "ma20", "ma60", "ma120"];
@@ -453,12 +477,12 @@ const RECENT_DAY_OPTIONS: Array<3 | 5 | 10 | 20> = [3, 5, 10, 20];
 
 function comparisonOperatorOptions(left: ComparisonField): ComparisonOperator[] {
   return left === "current_price" || left === "ma5" || left === "ma20"
-    ? [">", "<", "cross_up", "cross_down"]
+    ? [">", "<", "cross_up", "cross_down", "cross_up_above", "cross_down_below"]
     : [">", "<"];
 }
 
 function comparisonRightOptions(left: ComparisonField, operator: ComparisonOperator) {
-  if (operator === "cross_up" || operator === "cross_down") {
+  if (operator.startsWith("cross_")) {
     if (left === "current_price") return ["ma5", "ma20"] as Array<Exclude<ComparisonField, "current_price">>;
     if (left === "ma5") return ["ma20"] as Array<Exclude<ComparisonField, "current_price">>;
     if (left === "ma20") return ["ma60"] as Array<Exclude<ComparisonField, "current_price">>;
@@ -481,7 +505,7 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "trend_pullback",
     label: "상승 추세 눌림",
-    detail: "현재가가 20일선 -2~+3%이고 최근 20일 고점 대비 3~12% 조정된 후보입니다. 20일선은 상승, 60일선은 비하락이며 20일선이 60일선 위에 있습니다. 지지·반등 확정은 아닙니다.",
+    detail: "현재가가 20일선 -2~+3%이고 20거래일 최고 종가 대비 3~12% 낮은 후보입니다. 종가 회귀 기울기는 20거래일 양수·60거래일 0 이상이며 20일선 > 60일선입니다. 선행 상승폭이나 지지 확인 조건은 아닙니다.",
     patternName: "",
     metricRules: [
       { field: "gap20", operator: ">=", value: -2 },
@@ -496,7 +520,7 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "bullish_alignment",
     label: "정배열 상승",
-    detail: "현재가 > 5일선 > 20일선 > 60일선 > 120일선이고 20·60일선 기울기가 상승인 후보입니다. 추세 지속 확정은 아닙니다.",
+    detail: "현재가 > 5일선 > 20일선 > 60일선 > 120일선이고 20·60거래일 종가 상승 추세 조건을 충족한 후보입니다. 현재 배열이며 120거래일 연속 상승을 뜻하지 않습니다.",
     patternName: "UP_CHANNEL",
     metricRules: [
       { field: "slope20", operator: ">", value: 0 },
@@ -512,7 +536,7 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "early_turn",
     label: "상승 전환 초기",
-    detail: "단기 흐름 회복형 중 최근 10일 안에 5일선이 20일선을 상향 돌파하고, 20일 저점 대비 5% 이상 반등한 후보입니다. 전환 확정은 아닙니다.",
+    detail: "단기 흐름 회복형 중 최근 10거래일 안에 5일선이 20일선을 상향 돌파하고, 최근 20거래일 최저 종가 대비 5% 이상 반등한 후보입니다. 전환 확정은 아닙니다.",
     patternName: "EARLY_TURN",
     metricRules: [{ field: "rebound20", operator: ">=", value: 5 }],
     comparisonRules: [{ left: "ma5", operator: "cross_up", right: "ma20", withinDays: 10 }],
@@ -520,7 +544,7 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "breakout_watch",
     label: "고점 돌파 대기",
-    detail: "최근 20일 고점 부근이면서 40일 박스 상단을 1% 이내 넘어섰거나 상단까지 4% 이내 남은 후보입니다. 돌파 확정은 아닙니다.",
+    detail: "20거래일 최고 종가 대비 조정폭 0~4%, 40거래일 박스 상단까지 거리 -1~4%이며 박스 상단 근처 조건도 충족한 후보입니다. 돌파 확정은 아닙니다.",
     patternName: "BREAKOUT_READY",
     chartConditions: ["BOX_TOP_NEAR"],
     metricRules: [
@@ -531,8 +555,8 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "support_check",
-    label: "20일선 재돌파·지지",
-    detail: "최근 10일 안에 현재가가 20일선을 상향 돌파했고 지금은 20일선 -2~+2%에 있는 후보입니다. 고점 돌파를 뜻하지 않습니다.",
+    label: "20일선 재돌파 후 근접",
+    detail: "최근 10거래일 안에 종가가 20일선을 상향 돌파했고 지금은 20일선 -2~+2%인 후보입니다. 현재 선 아래일 수도 있으며 지지 확인 조건은 아닙니다.",
     patternName: "",
     metricRules: [
       { field: "gap20", operator: ">=", value: -2 },
@@ -679,8 +703,8 @@ const SORT_LABELS: Record<string, string> = {
   ma120: "120일 평균가격",
   atr: "14일 평균 변동폭",
   vol_ratio: "최근 거래량 비율",
-  pullback20: "최근 고점 대비 조정폭",
-  rebound20: "최근 저점 대비 반등폭",
+  pullback20: "20거래일 최고 종가 대비 조정폭",
+  rebound20: "20거래일 최저 종가 대비 반등폭",
 };
 
 const OPERATOR_LABELS: Record<RuleOperator, string> = {
@@ -828,9 +852,9 @@ function formatPatternLabel(value: string | null | undefined) {
 
 function formatCompactPatternLabel(value: string | null | undefined) {
   const label = formatPatternLabel(value);
-  if (label === "최근 20일 고점 근처") return "20일 고점 근처";
+  if (label === "20거래일 최고 종가 근처") return "20일 최고 종가 근처";
   if (label === "단기 흐름 회복 후보") return "흐름 회복 후보";
-  if (label === "20·60일선 상승 흐름") return "이평선 상승 흐름";
+  if (label === "20·60거래일 종가 상승 추세") return "20·60일 종가 상승";
   return label;
 }
 
@@ -889,7 +913,7 @@ function numericRuleValueLabel(field: NumericField, value: number) {
   const config = NUMERIC_FIELD_CONFIG[field];
   const displayValue = numericRuleDisplayValue(field, value);
   const digits = Number.isInteger(displayValue) ? 0 : config.unit === "배" ? 2 : 1;
-  return `${formatNumber(displayValue, digits)}${config.unit}`;
+  return `${formatNumber(displayValue === 0 ? 0 : displayValue, digits)}${config.unit}`;
 }
 
 type DisplayScoreContext = {
@@ -1020,7 +1044,8 @@ function comparisonFieldValue(row: PublicSignalRow, field: ComparisonField) {
 }
 
 function comparisonEventDays(row: PublicSignalRow, rule: ComparisonRule) {
-  const eventKey = `${rule.left}:${rule.operator}:${rule.right}`;
+  const eventOperator = rule.operator === "cross_up_above" ? "cross_up" : rule.operator === "cross_down_below" ? "cross_down" : rule.operator;
+  const eventKey = `${rule.left}:${eventOperator}:${rule.right}`;
   const events: Record<string, number | null | undefined> = {
     "ma5:cross_up:ma20": row.days_since_ma5_cross_ma20,
     "ma20:cross_up:ma60": row.days_since_ma20_cross_ma60,
@@ -1036,9 +1061,16 @@ function comparisonEventDays(row: PublicSignalRow, rule: ComparisonRule) {
 }
 
 function evaluateComparisonRule(row: PublicSignalRow, rule: ComparisonRule) {
-  if (rule.operator === "cross_up" || rule.operator === "cross_down") {
+  if (rule.operator.startsWith("cross_")) {
     const days = comparisonEventDays(row, rule);
-    return days !== null && (rule.withinDays === null || days <= rule.withinDays);
+    if (days === null || (rule.withinDays !== null && days > rule.withinDays)) return false;
+    if (rule.operator === "cross_up_above" || rule.operator === "cross_down_below") {
+      const left = comparisonFieldValue(row, rule.left);
+      const right = comparisonFieldValue(row, rule.right);
+      if (left === null || right === null) return false;
+      return rule.operator === "cross_up_above" ? left > right : left < right;
+    }
+    return true;
   }
   const left = comparisonFieldValue(row, rule.left);
   const right = comparisonFieldValue(row, rule.right);
@@ -1048,7 +1080,7 @@ function evaluateComparisonRule(row: PublicSignalRow, rule: ComparisonRule) {
 
 function comparisonChipLabel(rule: ComparisonRule) {
   const base = `${COMPARISON_FIELD_LABELS[rule.left]} ${COMPARISON_OPERATOR_LABELS[rule.operator]} ${COMPARISON_FIELD_LABELS[rule.right]}`;
-  return rule.withinDays ? `${base} · 최근 ${rule.withinDays}일` : base;
+  return rule.withinDays ? `${base} · 최근 ${rule.withinDays}거래일` : base;
 }
 
 function rowStructureSummary(row: PublicSignalRow) {
@@ -1636,6 +1668,31 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
+  const stockDetailState = (row: PublicSignalRow) => {
+    const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
+    const values = metricRules.map((rule) => {
+      const actual = numericValue(row, rule.field, scoreContext);
+      return { label: metricChipLabel(rule), value: actual === null ? "미관측" : numericRuleValueLabel(rule.field, actual) };
+    });
+    comparisonRules.forEach((rule) => {
+      const left = comparisonFieldValue(row, rule.left);
+      const right = comparisonFieldValue(row, rule.right);
+      const days = comparisonEventDays(row, rule);
+      values.push({ label: comparisonChipLabel(rule), value: `${left === null ? "미관측" : formatNumber(left, 2)} / ${right === null ? "미관측" : formatNumber(right, 2)}${rule.operator.startsWith("cross_") && days !== null ? ` · ${days}거래일 전` : ""}` });
+    });
+    if (patternName || quickPatternRules.length || selectedChartConditions.length) {
+      values.push({ label: "차트 유형", value: formatPatternLabel(primaryChartState(row)) });
+      (["gap20", "pullback20", "rebound20", "slope20", "slope60", "breakout_proximity_pct", "box_width_pct", "atr", "vol_ratio"] as NumericField[]).forEach((field) => {
+        if (metricRules.some((rule) => rule.field === field)) return;
+        const actual = numericValue(row, field, scoreContext);
+        if (actual !== null) values.push({ label: numericFieldLabel(field), value: numericRuleValueLabel(field, actual) });
+      });
+    }
+    return {
+      from: stockDetailReturnLocation,
+      scannerMatch: activeChips.length ? { code: row.code, scannedAt: row.scanned_at ?? null, conditions: activeChips.map((chip) => chip.label), values } : null,
+    };
+  };
   const stockFullChartPath = (code: string) => `/stocks/${code}`;
   const applyChartPreset = (preset: ChartFilterPreset) => {
     if (appliedPresetKeys.has(preset.key)) return;
@@ -1843,6 +1900,24 @@ export function ScannerPage() {
           mobileSort={mobileSortControls}
         >
 
+        <section className="scanner-representative-presets" aria-label="대표 검색 조건">
+          <span className="scanner-condition-subtitle">대표 조건 · 거래 특성과 택1 · 수치·선 비교는 추가</span>
+          <div className="scanner-preset-row scanner-chart-filter-presets">
+            {CHART_FILTER_PRESETS.map((preset) => (
+              <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
+                <button
+                  type="button"
+                  className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
+                  aria-label={`${preset.label}. ${preset.detail}`}
+                  aria-pressed={appliedPresetKeys.has(preset.key)}
+                  onClick={() => applyChartPreset(preset)}
+                >
+                  {preset.label}
+                </button>
+              </PublicInfoHint>
+            ))}
+          </div>
+        </section>
         <details
           className="scanner-advanced-panel scanner-chart-filter-panel"
           open={isChartFilterOpen}
@@ -1969,24 +2044,6 @@ export function ScannerPage() {
 
               {conditionBuilderTab === "quick" ? (
                 <div id="scanner-quick-conditions" role="tabpanel" className="scanner-condition-builder-panel scanner-quick-condition-panel">
-                  <div className="scanner-quick-condition-group">
-                    <span className="scanner-condition-subtitle">조건 조합</span>
-                    <div className="scanner-preset-row scanner-chart-filter-presets">
-                      {CHART_FILTER_PRESETS.map((preset) => (
-                        <PublicInfoHint key={preset.key} label={preset.label} detail={`${preset.detail} 다른 빠른 선택을 적용하면 이 선택은 해제됩니다.`} focusable={false} touchEnabled={false}>
-                          <button
-                            type="button"
-                            className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
-                            aria-label={`${preset.label}. ${preset.detail} 다른 빠른 선택을 적용하면 이 선택은 해제됩니다.`}
-                            aria-pressed={appliedPresetKeys.has(preset.key)}
-                            onClick={() => applyChartPreset(preset)}
-                          >
-                            {preset.label}
-                          </button>
-                        </PublicInfoHint>
-                      ))}
-                    </div>
-                  </div>
                   <div className="scanner-quick-condition-group">
                     <span className="scanner-condition-subtitle">거래 특성</span>
                     <div className="scanner-condition-buttons">
@@ -2125,10 +2182,10 @@ export function ScannerPage() {
                       <PublicInfoHint label="발생 시점" detail="교차가 최근 몇 거래일 안에 발생했는지 지정합니다. 위·아래 관계에는 적용되지 않습니다." focusable={false} touchEnabled={false}>
                         <select
                           value={comparisonDraft.withinDays ?? 10}
-                          aria-label={`교차 발생 시점. 현재 최근 ${comparisonDraft.withinDays ?? 10}일. 교차가 최근 몇 거래일 안에 발생했는지 지정합니다.`}
+                          aria-label={`교차 발생 시점. 현재 최근 ${comparisonDraft.withinDays ?? 10}거래일. 교차가 최근 몇 거래일 안에 발생했는지 지정합니다.`}
                           onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
                         >
-                          {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}일</option>)}
+                          {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}거래일</option>)}
                         </select>
                       </PublicInfoHint>
                     </div>
@@ -2233,10 +2290,10 @@ export function ScannerPage() {
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
           renderPatternHeader={renderSortHeader("chart_type_score", "차트 유형")}
-          renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.code}</Link>}
+          renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
-              <Link to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>{row.name || row.code}</Link>
+              <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)}>{row.name || row.code}</Link>
               <span className="cell-subtle">{formatRowCategoryLabel(row)}</span>
             </div>
           )}
@@ -2393,16 +2450,16 @@ export function ScannerPage() {
           mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "비교점수"}
           mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
-          renderMobileTitleLink={(href, _row, _normalized, children) => (
-            <Link className="mobile-result-title-link" to={href} state={{ from: stockDetailReturnLocation }}>
+          renderMobileTitleLink={(href, row, _normalized, children) => (
+            <Link className="mobile-result-title-link" to={href} state={stockDetailState(row)}>
               {children}
             </Link>
           )}
-          renderMobileDetailLink={(href) => (
+          renderMobileDetailLink={(href, row) => (
             <Link
               className="mobile-result-action"
               to={href}
-              state={{ from: stockDetailReturnLocation }}
+              state={stockDetailState(row)}
             >
               상세
             </Link>
@@ -2411,7 +2468,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",
-              help: "20·60일선 기울기와 이격, 최근 고점 대비 눌림과 저점 대비 반등 위치를 합친 0~100점입니다. 상승확률은 아닙니다.",
+              help: "20·60일선 기울기와 이격, 최근 20거래일 최고 종가 대비 조정폭과 최저 종가 대비 반등폭을 합친 0~100점입니다. 상승확률은 아닙니다.",
               initialWidth: 124,
               renderCell: (row) => (
                 <div className="cell-stack">
@@ -2458,7 +2515,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("quality_score", "거래 품질"),
               dataLabel: "거래 품질",
-              help: "14일 평균 변동폭과 최근 거래량 안정성을 가중 합산한 0~100점입니다. 이동평균 위치는 추세·가격 위치 점수에서 따로 봅니다.",
+              help: "14일 ATR과 5일/20일 평균 거래량 비율을 가중 합산한 0~100점입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
               initialWidth: 170,
               renderCell: (row) => {
                 const qualityScore = qualityScoreByCode.get(row.code);
@@ -2491,7 +2548,7 @@ export function ScannerPage() {
               help: "종목 상세 차트와 공매도·대차, 산업군 정보를 여는 링크입니다. 주문은 실행하지 않습니다.",
               initialWidth: 92,
               renderCell: (row) => (
-                <Link className="table-action-link" to={stockFullChartPath(row.code)} state={{ from: stockDetailReturnLocation }}>
+                <Link className="table-action-link" to={stockFullChartPath(row.code)} state={stockDetailState(row)}>
                   상세
                 </Link>
               ),

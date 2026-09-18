@@ -406,7 +406,7 @@ function judgmentPriority(label: string) {
     "확인 더 필요": 4,
     "최근 힘 약화": 4,
     "방향 섞여 있음": 3,
-    "과열 부담 있음": 2,
+    "낙폭·변동성 부담": 2,
     "지금 추격 부담": 2,
     "약한 흐름 지속": 1,
     "아직 반응 약함": 1,
@@ -421,7 +421,7 @@ function judgmentDescription(label: string) {
     "강한 흐름 유지": "산업도 강하고 종목도 계속 앞서는 흐름",
     "산업보다 강한 편": "선두권은 아니어도 같은 산업 안에서 강함",
     "최근 힘 약화": "산업 흐름보다 최근 1M/5D 힘이 꺾임",
-    "과열 부담 있음": "강하지만 변동성이나 낙폭 부담이 큼",
+    "낙폭·변동성 부담": "6개월 최대 낙폭이 -45% 이하이거나 60일 변동성이 120% 이상",
     "회복 흐름 동참": "산업 회복에 종목도 같이 붙는 중",
     "회복 신호 확인": "회복 조짐은 있지만 아직 더 확인 필요",
     "아직 반응 약함": "산업은 회복 중인데 종목 반응은 약함",
@@ -454,7 +454,7 @@ function stockJudgment(candidate: PublicLongTermCandidate, trendLabel: string) {
 
   if (trendLabel === "상승 추세") {
     if (recentNegative > 0 || industryRecentNegative > 0) return { label: "최근 힘 약화", tone: "watch" as const };
-    if (!stableRisk) return { label: "과열 부담 있음", tone: "watch" as const };
+    if (!stableRisk) return { label: "낙폭·변동성 부담", tone: "watch" as const };
     if (industryRecentPositive >= 2 && aboveLongTrend) return { label: "강한 흐름 유지", tone: "positive" as const };
     return { label: "산업보다 강한 편", tone: "mixed" as const };
   }

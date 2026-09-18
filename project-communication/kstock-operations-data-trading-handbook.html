@@ -462,11 +462,29 @@
             <tr><td>선행·후행</td><td>일봉 1~5거래일 공식 업종 관계</td><td>배포 프로필</td></tr>
             <tr><td>차트 유형</td><td>눌림·돌파 준비·상승채널·초기 반전 등 유형 자체</td><td>배포 프로필</td></tr>
             <tr><td>추세·가격 위치</td><td>20·60일선 기울기·이격과 눌림·반등 위치</td><td>배포 프로필</td></tr>
-            <tr><td>거래 품질</td><td>ATR과 거래량 안정성만 사용</td><td>배포 프로필</td></tr>
+            <tr><td>거래 품질</td><td>14일 ATR과 5일/20일 평균 거래량 비율(1.2배 기준)</td><td>배포 프로필</td></tr>
           </tbody></table>
           <div class="rule warn"><strong>결측은 약세와 다르게 처리</strong><p>관계 미확인·표본 부족의 원점수 0만 중립 50으로 계산합니다. 관계가 확인된 뒤 따라잡았거나 이탈한 0점은 그대로 유지합니다. 최소 총점 55는 낮추지 않습니다.</p></div>
           <div class="rule warn"><strong>중복 계산 제거</strong><p>차트 유형에 이동평균·ATR·거래량을 다시 더하지 않습니다. 품질에 이동평균 이격을 넣지 않습니다. 기존 복합 <code>pattern_score</code>는 매매 유형 판정 호환용으로만 남깁니다.</p></div>
           <div class="rule stop"><strong>실매매 경계</strong><p>공매도·대차 기본 감점은 사이트와 실매매 모두 0점입니다. 기준 설정에서 직접 바꾼 값은 같은 브라우저의 검색·정렬·필터·상세에만 적용됩니다. 공매도 자동 탐색, 주문 권한·매수금액·손절·익절·SELL 조건은 바꾸지 않습니다.</p></div>
+        </section>
+
+        <section data-group="공개 사이트" data-tab="검색 조건과 상세">
+          <div class="eyebrow">Public Scanner</div>
+          <h2>현재 조건을 검색하고, 상세에서 근거 확인</h2>
+          <p class="lead">공개 일봉 스냅샷을 정해진 수치 조건으로 거릅니다. 차트 모양이나 향후 수익을 AI가 확정하는 기능이 아닙니다.</p>
+          <div class="flow three">
+            <div class="flow-step"><strong>대표 조건 선택</strong>첫 화면에서 선택. 대표 조건과 빠른 거래 특성은 서로 교체됩니다.</div>
+            <div class="flow-step"><strong>수치·선 비교 추가</strong>모든 추가 조건을 함께 충족하는 종목만 남습니다.</div>
+            <div class="flow-step"><strong>상세 근거 확인</strong>검색 당시 조건·수치와 일봉을 비교하고 같은 검색으로 돌아갑니다.</div>
+          </div>
+          <table><thead><tr><th>표현</th><th>정확한 의미</th><th>뜻하지 않는 것</th></tr></thead><tbody>
+            <tr><td>최근 고점 대비 조정</td><td>최신 봉 포함 20거래일 최고 종가 대비</td><td>장중 고가 또는 임의의 최근 고점</td></tr>
+            <tr><td>박스 상·하단</td><td>검색·상세 모두 40거래일 고가 82백분위·저가 18백분위</td><td>단순 최고·최저 종가</td></tr>
+            <tr><td>돌파 후 현재 위</td><td>기간 내 교차 이력 + 최신 값이 기준선보다 높음</td><td>매 거래일 연속 유지</td></tr>
+            <tr><td>기간 추세 / 이평선 변화</td><td>종가 회귀 기울기 / 실제 이평선의 전일 대비 변화율</td><td>현재 정배열만으로 120일 지속 상승 확정</td></tr>
+          </tbody></table>
+          <p>연속 유지 기간과 선행 상승 후 눌림은 별도 일봉 이력 계산이 필요합니다. 현재 검색 결과와 설정은 실제 주문 조건을 바꾸지 않습니다.</p>
         </section>
 
         <section data-group="단기" data-tab="점수 가중치 선택">

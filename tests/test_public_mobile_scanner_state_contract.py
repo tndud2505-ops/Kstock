@@ -50,9 +50,11 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         app_layout = APP_LAYOUT.read_text(encoding="utf-8")
 
         self.assertIn("renderMobileDetailLink", scanner_results)
-        self.assertIn("renderMobileDetailLink={(href)", scanner_page)
+        self.assertIn("renderMobileDetailLink={(href, row)", scanner_page)
         self.assertIn('const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;', scanner_page)
-        self.assertGreaterEqual(scanner_page.count("state={{ from: stockDetailReturnLocation }}"), 4)
+        self.assertGreaterEqual(scanner_page.count("state={stockDetailState(row)}"), 4)
+        self.assertIn("from: stockDetailReturnLocation", scanner_page)
+        self.assertIn("scannerMatch:", scanner_page)
         for token in ("hasReturnLocation", "navigate(returnTo"):
             self.assertIn(token, stock_detail)
         self.assertIn("종목검색", full_chart)
@@ -117,11 +119,11 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "mobileRankOffset={pageStart}",
             "summaryRows={filteredRows}",
             'mobileSecondaryLabel="구성 점수"',
-            '{ label: "차트 유형", value: row.chart_type_score }',
+            '{ label: "차트 유형", value: chartTypeScoreByCode.get(row.code) }',
             '{ label: "추세·가격 위치", value: row.trend_structure_score }',
             "매수 신호·상승확률·수익 예측이 아닙니다.",
             "renderMobileTitleLink",
-            'state={{ from: stockDetailReturnLocation }}',
+            'state={stockDetailState(row)}',
         ):
             self.assertIn(token, scanner)
         for token in (

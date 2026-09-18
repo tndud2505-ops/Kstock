@@ -1,6 +1,21 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-17 KST
+Last updated: 2026-09-18 KST
+
+## September 18 public scanner clarity and search flow
+
+Representative presets are visible before filter expansion; presets and quick
+trade characteristics replace one another, while numeric/line rules add with
+AND. Detail navigation carries the selected conditions and actual scanner values
+as explicitly dated search-time evidence, and returns to the same filter URL.
+The public detail plot and metric rail now both use the scanner detail's 40-bar
+quantile box (high p82 / low p18), never the chart payload's incompatible range.
+Legacy `slope20/slope60` filters retain close-regression semantics with accurate
+labels; separate `ma20_slope/ma60_slope` filters expose actual one-session MA
+changes. Crossing-plus-current-side operators do not imply uninterrupted holding.
+Exact per-MA consecutive durations and prior-rise-then-pullback sequence filters
+need new public historical features; do not approximate them from event ages.
+No data formulas, score weights, engine or order behavior change in this work.
 
 ## September 17 intraday trading-data continuity correction
 

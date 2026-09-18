@@ -151,10 +151,10 @@ const SIGNAL_REASON_LABELS: Record<string, string> = {
   BEARISH_WATCH: "비교값 낮음",
   BREAKDOWN: "범위 밖",
   NEUTRAL: "중립",
-  BREAKOUT_READY: "최근 20일 고점 근처",
+  BREAKOUT_READY: "20거래일 최고 종가 근처",
   EARLY_TURN: "단기 흐름 회복 후보",
   TIGHT_BASE: "눌림목 후보",
-  UP_CHANNEL: "20·60일선 상승 흐름",
+  UP_CHANNEL: "20·60거래일 종가 상승 추세",
   WEAK_MIXED: "방향성 혼조",
   EXTENDED: "이평선에서 멀어짐",
   NONE: "차트 상태 미분류",
@@ -165,10 +165,10 @@ const SIGNAL_REASON_LABELS: Record<string, string> = {
 };
 
 const CHART_CONDITION_LABELS: Record<string, string> = {
-  BREAKOUT_READY: "최근 20일 고점 근처",
+  BREAKOUT_READY: "20거래일 최고 종가 근처",
   EARLY_TURN: "단기 흐름 회복 후보",
   TIGHT_BASE: "눌림목 후보",
-  UP_CHANNEL: "20·60일선 상승 흐름",
+  UP_CHANNEL: "20·60거래일 종가 상승 추세",
   WEAK_MIXED: "방향성 혼조",
   EXTENDED: "이평선에서 멀어짐",
   VOLUME_EXPANSION: "최근 거래량 증가",

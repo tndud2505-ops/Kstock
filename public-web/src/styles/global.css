@@ -2943,6 +2943,16 @@ a:focus-visible {
   align-items: start;
 }
 
+.scanner-representative-presets {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.scanner-representative-presets .scanner-condition-subtitle {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .scanner-condition-filter .scanner-condition-subtitle {
   padding-top: 0.5rem;
   color: var(--muted);

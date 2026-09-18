@@ -132,6 +132,8 @@ export type PublicStockDetail = {
   atr?: number | null;
   atr_definition?: string | null;
   box_width_pct?: number | null;
+  box_upper?: number | null;
+  box_lower?: number | null;
   vol_ratio?: number | null;
   action_hint?: string | null;
   reason?: string | null;
