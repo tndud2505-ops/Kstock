@@ -869,8 +869,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('renderMobileDetailHref={(row) => stockFullChartPath(row.code)}', scanner_page)
         self.assertIn('to={stockFullChartPath(row.code)}', scanner_page)
         self.assertNotIn('headerOpen=', scanner_page)
-        self.assertIn('aria-expanded={isThemeFilterOpen}', scanner_page)
-        self.assertIn('open={isIndustryFilterOpen}', scanner_page)
+        self.assertIn('open={isCategoryFilterOpen}', scanner_page)
+        self.assertIn('aria-label={`테마·산업군 ${isCategoryFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
         self.assertIn('aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
 
     def test_scanner_disclosures_stay_compact_without_hiding_active_filters(self) -> None:
@@ -878,12 +878,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
         css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")
         main = (PUBLIC_WEB / "src" / "main.tsx").read_text(encoding="utf-8")
 
-        for state in ("Theme", "Industry", "Chart", "Condition"):
+        for state in ("Category", "Chart", "Condition"):
             self.assertIn(f"[is{state}FilterOpen, setIs{state}FilterOpen] = useState(false)", scanner)
         self.assertIn("[showAllIndustries, setShowAllIndustries] = useState(false)", scanner)
         self.assertNotIn("setShowAllIndustries(true)", scanner)
         self.assertEqual(scanner.count('aria-label="적용된 검색 조건"'), 1)
-        self.assertLess(scanner.index('className="scanner-selection-summary"'), scanner.index('open={isIndustryFilterOpen}'))
+        self.assertLess(scanner.index('className="scanner-selection-summary"'), scanner.index('open={isCategoryFilterOpen}'))
         self.assertIn('aria-label={`${chip.sourceLabel} · ${chip.label} 해제`}', scanner)
         self.assertIn("index < INDUSTRY_COLLAPSED_LIMIT || group.value === groupKey", scanner)
         self.assertIn('aria-expanded={showAllIndustries}', scanner)
@@ -897,24 +897,37 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(f'aria-labelledby="scanner-tab-{tab}"', scanner)
         self.assertIn('["ArrowLeft", "ArrowRight", "Home", "End"]', scanner)
 
-    def test_scanner_unifies_quick_choices_and_groups_themes_with_search(self) -> None:
+    def test_scanner_unifies_quick_choices_and_groups_themes_with_industries(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")
         browser_check = (ROOT / "scripts" / "verify_kstock_public_site_browser.py").read_text(encoding="utf-8")
         search = scanner[scanner.index('search={('):scanner.index('meta={(')]
         quick = scanner[scanner.index('<section className="scanner-representative-presets"'):scanner.index('mobileSort={mobileSortControls}')]
-        for token in ('id="scanner-search-input"', 'id="scanner-theme-options"', 'hidden={!isThemeFilterOpen}', 'TOPIC_QUICK_SEARCHES.map', 'themeToggleRef.current?.focus()'):
-            self.assertIn(token, search)
+        category = scanner[scanner.index('className="scanner-advanced-panel scanner-category-filter-panel"'):scanner.index('<PatternFilterPanel')]
+        self.assertIn('id="scanner-search-input"', search)
+        self.assertNotIn('TOPIC_QUICK_SEARCHES.map', search)
+        for token in ('id="scanner-theme-options"', 'hidden={categoryTab !== "theme"}', 'TOPIC_QUICK_SEARCHES.map', 'categorySummaryRef.current?.focus()', 'id="scanner-industry-panel"', 'hidden={categoryTab !== "industry"}', 'visibleIndustryButtons.map', 'role="tablist"', 'role="tabpanel"'):
+            self.assertIn(token, category)
+        for tab in ("theme", "industry"):
+            self.assertIn(f'id="scanner-category-tab-{tab}"', category)
+            self.assertIn(f'aria-labelledby="scanner-category-tab-{tab}"', category)
+        self.assertIn('setQuery(topic.query)', category)
+        self.assertIn('setGroupKey((current) => current === industry ? "" : industry)', category)
+        self.assertIn('setCategoryTab("theme")', category)
+        self.assertIn('setCategoryTab("industry")', category)
+        self.assertIn('테마: ${selectedTheme.label}', category)
+        self.assertIn('산업군: ${formatCategoryLabel(groupKey)}', category)
+        self.assertIn('aria-label="빠른 조건"', quick)
         for token in ('CHART_FILTER_PRESETS.map', 'chartConditionOptions.map', 'applyChartPreset(preset)', 'applyQuickChartCondition(condition)', 'aria-pressed={active}', 'disabled={disabled}'):
             self.assertIn(token, quick)
         self.assertEqual(scanner.count('chartConditionOptions.map'), 1)
         self.assertEqual(scanner.count('TOPIC_QUICK_SEARCHES.map'), 1)
-        for retired in ('scanner-tab-quick', 'scanner-quick-conditions', 'scanner-theme-filter-panel'):
+        for retired in ('scanner-tab-quick', 'scanner-quick-conditions', 'scanner-theme-filter-panel', 'scanner-theme-toggle', 'scanner-industry-filter-panel'):
             self.assertNotIn(retired, scanner)
         self.assertIn('const conditionFilterCount = metricConditionCount + scoreConditionCount + comparisonConditionCount;', scanner)
         self.assertIn('useState<"metric" | "comparison" | "score">("metric")', scanner)
         self.assertIn('grid-template-columns: repeat(3, minmax(0, 1fr))', css)
-        self.assertIn('.scanner-search-theme-options[hidden]', css)
+        self.assertIn('.scanner-category-options[hidden]', css)
         self.assertIn('page.evaluate("window.location.href")', browser_check)
         self.assertIn('parse_qs(urlsplit(current_url()).query)', browser_check)
 

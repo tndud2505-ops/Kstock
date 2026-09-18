@@ -436,8 +436,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         self.assertNotIn("setQuery(industry);", scanner_page)
         self.assertNotIn("headerOpen=", scanner_page)
-        self.assertIn("aria-expanded={isThemeFilterOpen}", scanner_page)
-        self.assertIn("open={isIndustryFilterOpen}", scanner_page)
+        self.assertIn("open={isCategoryFilterOpen}", scanner_page)
+        self.assertIn('aria-controls="scanner-theme-options"', scanner_page)
+        self.assertIn('aria-controls="scanner-industry-panel"', scanner_page)
         self.assertNotIn("scan-route-shortcuts", scanner_page)
         self.assertNotIn("시뮬레이션", scanner_page)
 

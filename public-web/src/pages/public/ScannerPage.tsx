@@ -1184,9 +1184,9 @@ export function ScannerPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
   // Disclosure state is independent of the filter URL: restoring a selection
   // must not reopen long option lists and push the results below the fold.
-  const [isThemeFilterOpen, setIsThemeFilterOpen] = useState(false);
-  const themeToggleRef = useRef<HTMLButtonElement>(null);
-  const [isIndustryFilterOpen, setIsIndustryFilterOpen] = useState(false);
+  const [isCategoryFilterOpen, setIsCategoryFilterOpen] = useState(false);
+  const categorySummaryRef = useRef<HTMLElement>(null);
+  const [categoryTab, setCategoryTab] = useState<"theme" | "industry">(initialRouteState.groupKey ? "industry" : "theme");
   const [isChartFilterOpen, setIsChartFilterOpen] = useState(false);
   const [isConditionFilterOpen, setIsConditionFilterOpen] = useState(false);
   const [showAllIndustries, setShowAllIndustries] = useState(false);
@@ -1837,22 +1837,11 @@ export function ScannerPage() {
         <PublicControlShell
           className="scanner-public-control-shell"
           search={(
-            <section className="scanner-command" aria-label="종목·테마 검색">
+            <section className="scanner-command" aria-label="종목 검색">
               <div className="scanner-command-main">
                 <div className="field-block scanner-search-field">
                   <div className="scanner-search-heading">
-                    <label htmlFor="scanner-search-input">종목·테마</label>
-                    <button
-                      ref={themeToggleRef}
-                      type="button"
-                      className={`scanner-theme-toggle${selectedTheme ? " is-active" : ""}`}
-                      aria-expanded={isThemeFilterOpen}
-                      aria-controls="scanner-theme-options"
-                      onClick={() => setIsThemeFilterOpen((open) => !open)}
-                    >
-                      <span>{selectedTheme ? `테마: ${selectedTheme.label}` : "테마 선택"}</span>
-                      <span className="scanner-theme-chevron" aria-hidden="true" />
-                    </button>
+                    <label htmlFor="scanner-search-input">종목명·코드·키워드</label>
                   </div>
                   <div className="scanner-search-input-row">
                     <input
@@ -1869,31 +1858,6 @@ export function ScannerPage() {
                       </button>
                     ) : null}
                   </div>
-                </div>
-                <div
-                  id="scanner-theme-options"
-                  className="scanner-topic-buttons scanner-search-theme-options"
-                  role="group"
-                  aria-label="테마 선택"
-                  hidden={!isThemeFilterOpen}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Escape") return;
-                    event.preventDefault();
-                    setIsThemeFilterOpen(false);
-                    themeToggleRef.current?.focus();
-                  }}
-                >
-                  {TOPIC_QUICK_SEARCHES.map((topic) => (
-                    <button
-                      key={topic.query}
-                      type="button"
-                      className={selectedTheme?.query === topic.query ? "is-active" : ""}
-                      aria-pressed={selectedTheme?.query === topic.query}
-                      onClick={() => setQuery(topic.query)}
-                    >
-                      <strong>{topic.label}</strong>
-                    </button>
-                  ))}
                 </div>
               </div>
             </section>
@@ -1937,10 +1901,10 @@ export function ScannerPage() {
                   </div>
                 </div>
               ) : null}
-              <section className="scanner-representative-presets" aria-label="빠른 검색">
+              <section className="scanner-representative-presets" aria-label="빠른 조건">
                 <div className="scanner-representative-heading">
-                  <strong>빠른 검색</strong>
-                  <span>{quickConditionCount ? "1개 적용 중" : "1개 선택"}</span>
+                  <strong>빠른 조건</strong>
+                  <span>{quickConditionCount ? "1개 적용 중 · 다른 조건 선택 시 교체" : "하나 선택 · 세부 조건은 추가"}</span>
                 </div>
                 <div className="scanner-preset-row scanner-chart-filter-presets">
                   {CHART_FILTER_PRESETS.map((preset) => (
@@ -1986,21 +1950,96 @@ export function ScannerPage() {
           mobileSort={mobileSortControls}
         >
 
-        <PatternFilterPanel options={classicPattern} onChange={setClassicPattern} />
-        {classicPattern.kind && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} matchCount={filteredRows.length} /> : null}
-
-        {industryOptions.length ? (
           <details
-            className="scanner-advanced-panel scanner-industry-filter-panel"
-            open={isIndustryFilterOpen}
-            onToggle={(event) => setIsIndustryFilterOpen(event.currentTarget.open)}
+            className="scanner-advanced-panel scanner-category-filter-panel"
+            open={isCategoryFilterOpen}
+            onToggle={(event) => setIsCategoryFilterOpen(event.currentTarget.open)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !isCategoryFilterOpen) return;
+              event.preventDefault();
+              setIsCategoryFilterOpen(false);
+              categorySummaryRef.current?.focus();
+            }}
           >
-            <summary aria-label={`산업군 ${isIndustryFilterOpen ? "접기" : "펼치기"}`}>
-              <span className="scanner-section-summary-title">산업군</span>
-              <span className={`scanner-section-value${groupKey ? " is-selected" : ""}`}>{groupKey ? formatCategoryLabel(groupKey) : "전체"}</span>
+            <summary ref={categorySummaryRef} aria-label={`테마·산업군 ${isCategoryFilterOpen ? "접기" : "펼치기"}`}>
+              <span className="scanner-section-summary-title">테마·산업군</span>
+              <span className={`scanner-section-value${selectedTheme || groupKey ? " is-selected" : ""}`}>
+                {[selectedTheme ? `테마: ${selectedTheme.label}` : "", groupKey ? `산업군: ${formatCategoryLabel(groupKey)}` : ""].filter(Boolean).join(" · ") || "전체"}
+              </span>
             </summary>
             <div className="scanner-workbench-panel">
-              <div className="scanner-topic-buttons" id="scanner-industry-options" aria-label="산업군 선택">
+              <div
+                className="scanner-category-tabs"
+                role="tablist"
+                aria-label="테마·산업군 분류"
+                onKeyDown={(event) => {
+                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+                  const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+                  if (current < 0) return;
+                  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+                    : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+                  event.preventDefault();
+                  tabs[next].focus();
+                  tabs[next].click();
+                }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id="scanner-category-tab-theme"
+                  aria-selected={categoryTab === "theme"}
+                  aria-controls="scanner-theme-options"
+                  tabIndex={categoryTab === "theme" ? 0 : -1}
+                  onClick={() => setCategoryTab("theme")}
+                >
+                  테마{selectedTheme ? <span className="scanner-category-applied">1</span> : null}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="scanner-category-tab-industry"
+                  aria-selected={categoryTab === "industry"}
+                  aria-controls="scanner-industry-panel"
+                  tabIndex={categoryTab === "industry" ? 0 : -1}
+                  onClick={() => setCategoryTab("industry")}
+                >
+                  산업군{groupKey ? <span className="scanner-category-applied">1</span> : null}
+                </button>
+              </div>
+              <div
+                id="scanner-theme-options"
+                className="scanner-category-options"
+                role="tabpanel"
+                aria-labelledby="scanner-category-tab-theme"
+                hidden={categoryTab !== "theme"}
+                tabIndex={0}
+              >
+                <p className="scanner-category-help">테마를 고르면 검색창에 반영됩니다. 산업군도 선택하면 두 조건을 모두 적용합니다.</p>
+                <div className="scanner-topic-buttons" role="group" aria-label="테마 선택">
+                  {TOPIC_QUICK_SEARCHES.map((topic) => (
+                    <button
+                      key={topic.query}
+                      type="button"
+                      className={selectedTheme?.query === topic.query ? "is-active" : ""}
+                      aria-pressed={selectedTheme?.query === topic.query}
+                      onClick={() => setQuery(topic.query)}
+                    >
+                      <strong>{topic.label}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div
+                id="scanner-industry-panel"
+                className="scanner-category-options"
+                role="tabpanel"
+                aria-labelledby="scanner-category-tab-industry"
+                hidden={categoryTab !== "industry"}
+                tabIndex={0}
+              >
+                <p className="scanner-category-help">하나의 산업군으로 좁힙니다. 개수는 다른 조건을 적용하기 전의 전체 종목 수입니다.</p>
+              <div className="scanner-topic-buttons" id="scanner-industry-options" role="group" aria-label="산업군 선택">
                 {visibleIndustryButtons.map(({ value: industry, count }) => (
                   <button
                     key={industry}
@@ -2026,9 +2065,12 @@ export function ScannerPage() {
                   </button>
                 ) : null}
               </div>
+              </div>
             </div>
           </details>
-        ) : null}
+
+        <PatternFilterPanel options={classicPattern} onChange={setClassicPattern} />
+        {classicPattern.kind && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} matchCount={filteredRows.length} /> : null}
 
         <details
           className="scanner-advanced-panel scanner-chart-filter-panel"

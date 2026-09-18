@@ -32,48 +32,60 @@
   min-width: 0;
 }
 
-.public-shell .scanner-public-control-shell .scanner-theme-toggle {
+.public-shell .scanner-public-control-shell .scanner-category-options[hidden] {
+  display: none;
+}
+
+.public-shell .scanner-public-control-shell .scanner-category-tabs {
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: 9px;
+  background: #f2f5fa;
+}
+
+.public-shell .scanner-public-control-shell .scanner-category-tabs button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 32px;
-  max-width: 75%;
-  padding: 4px 9px;
+  gap: 6px;
+  min-height: 38px;
+  min-width: 94px;
+  padding: 6px 14px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  color: var(--muted);
-  font-size: 12px;
+  color: #63748d;
+  font-size: 13px;
   font-weight: 600;
 }
 
-.public-shell .scanner-public-control-shell .scanner-theme-toggle:is(.is-active, [aria-expanded="true"], :hover) {
+.public-shell .scanner-public-control-shell .scanner-category-tabs button[aria-selected="true"] {
+  border-color: #dce5f5;
+  background: var(--surface);
   color: var(--filter-accent);
-  background: var(--filter-tint);
+  box-shadow: 0 1px 3px rgb(26 47 79 / 5%);
 }
 
-.public-shell .scanner-public-control-shell .scanner-theme-chevron {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  margin-top: -3px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
+.public-shell .scanner-public-control-shell .scanner-category-applied {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #dce9ff;
+  color: #2555a3;
+  font-size: 11px;
 }
 
-.public-shell .scanner-public-control-shell .scanner-theme-toggle[aria-expanded="true"] .scanner-theme-chevron {
-  margin-top: 3px;
-  transform: rotate(225deg);
-}
-
-.public-shell .scanner-public-control-shell .scanner-search-theme-options {
-  padding-top: 12px;
-}
-
-.public-shell .scanner-public-control-shell .scanner-search-theme-options[hidden] {
-  display: none;
+.public-shell .scanner-public-control-shell .scanner-category-help {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: keep-all;
 }
 
 .public-shell .scanner-public-control-shell .scanner-search-input-row {
@@ -105,7 +117,7 @@
 
 .public-shell .scanner-public-control-shell .public-control-side {
   align-self: start;
-  padding-top: 34px;
+  padding-top: 24px;
 }
 
 .public-shell .scanner-public-control-shell .scanner-toolbar-meta {
@@ -516,7 +528,7 @@
   .public-shell .scanner-public-control-shell .scanner-condition-buttons button,
   .public-shell .scanner-public-control-shell .scanner-chip-row button,
   .public-shell .scanner-public-control-shell .scanner-condition-builder-tabs button,
-  .public-shell .scanner-public-control-shell .scanner-theme-toggle,
+  .public-shell .scanner-public-control-shell .scanner-category-tabs button,
   .public-shell .scanner-public-control-shell .scanner-search-input-row button {
     min-height: 44px;
   }

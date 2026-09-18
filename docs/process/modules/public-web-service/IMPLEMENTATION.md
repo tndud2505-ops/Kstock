@@ -38,10 +38,13 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Home or main page: scanner-first service entry point.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
   Keep its controls inside one shared control frame. Search, reset, active
-  removable conditions and the unified quick choices stay visible. Stock/code
-  search and theme shortcuts share the same search region and existing `q`
-  value; the compact theme toggle reveals choices under that input, not in a
-  separate filter card. Industry, chart type and detailed conditions have
+  removable conditions and the unified quick choices stay visible. Theme and
+  industry now share one `테마·산업군` disclosure with two keyboard-accessible
+  tabs; only one option list is visible at a time. Switching tabs never clears
+  the other selection. Theme shortcuts continue to use the existing search `q`
+  value, while industry retains its independent `industry` value and AND
+  semantics. The closed row summarizes both selections, and Escape closes the
+  panel and restores focus to its summary. Category, chart type and detailed conditions have
   independent disclosures, initially collapsed even when a filter URL is
   restored. Closed rows summarize their selection; the expanded short industry
   list retains the selected group.
@@ -50,7 +53,7 @@ Core public pages should be treated as product surfaces, not operator tools:
   it must not recolour market prices or other public pages.
   The condition filter owns three tabs (numeric/position, line relationship/
   cross, and score), defaults to numeric/position, and counts only manually
-  added conditions. Quick selection lives only in the visible `빠른 검색`
+  added conditions. Quick selection lives only in the visible `빠른 조건`
   region and is mutually exclusive across its preset and trade-characteristic
   buttons: choosing another quick
   item replaces the previous quick item and its generated rules. Manually added
