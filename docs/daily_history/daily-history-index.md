@@ -10,7 +10,9 @@ Use this index before reading individual daily files.
   adding save actions, promotional headings or new navigation. Search, presets
   and selected conditions remain visible; four independent option sections
   start collapsed and preserve URL state. Added scoped blue/white styling,
-  keyboard tabs and desktop/mobile interaction regression checks. Filtering,
+  keyboard tabs and desktop/mobile interaction regression checks. Follow-up
+  groups quick presets/trade choices together and theme shortcuts with stock
+  search, leaving three manual-condition tabs. Filtering,
   scores, production data and private trading behaviour are unchanged.
 
 - [2026-09-19 — classic chart-pattern UI](2026-09-19.md#classic-chart-pattern-search-and-explanation):

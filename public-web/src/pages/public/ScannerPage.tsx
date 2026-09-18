@@ -1185,12 +1185,13 @@ export function ScannerPage() {
   // Disclosure state is independent of the filter URL: restoring a selection
   // must not reopen long option lists and push the results below the fold.
   const [isThemeFilterOpen, setIsThemeFilterOpen] = useState(false);
+  const themeToggleRef = useRef<HTMLButtonElement>(null);
   const [isIndustryFilterOpen, setIsIndustryFilterOpen] = useState(false);
   const [isChartFilterOpen, setIsChartFilterOpen] = useState(false);
   const [isConditionFilterOpen, setIsConditionFilterOpen] = useState(false);
   const [showAllIndustries, setShowAllIndustries] = useState(false);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [conditionBuilderTab, setConditionBuilderTab] = useState<"quick" | "metric" | "comparison" | "score">("quick");
+  const [conditionBuilderTab, setConditionBuilderTab] = useState<"metric" | "comparison" | "score">("metric");
   const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
   const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
@@ -1596,7 +1597,7 @@ export function ScannerPage() {
   const scoreConditionCount = metricRules.filter((rule) => rule.origin === "score").length;
   const metricConditionCount = metricRules.filter((rule) => rule.origin !== "quick" && rule.origin !== "score").length;
   const comparisonConditionCount = comparisonRules.filter((rule) => rule.origin !== "quick").length;
-  const conditionFilterCount = quickConditionCount + metricRules.filter((rule) => rule.origin !== "quick").length + comparisonConditionCount;
+  const conditionFilterCount = metricConditionCount + scoreConditionCount + comparisonConditionCount;
   const clearQuickFilter = () => {
     setQuickPatternRules([]);
     setSelectedChartConditions([]);
@@ -1836,16 +1837,30 @@ export function ScannerPage() {
         <PublicControlShell
           className="scanner-public-control-shell"
           search={(
-            <section className="scanner-command" aria-label="종목 검색">
+            <section className="scanner-command" aria-label="종목·테마 검색">
               <div className="scanner-command-main">
-                <label className="field-block scanner-search-field">
-                  <span>종목명 또는 코드</span>
+                <div className="field-block scanner-search-field">
+                  <div className="scanner-search-heading">
+                    <label htmlFor="scanner-search-input">종목·테마</label>
+                    <button
+                      ref={themeToggleRef}
+                      type="button"
+                      className={`scanner-theme-toggle${selectedTheme ? " is-active" : ""}`}
+                      aria-expanded={isThemeFilterOpen}
+                      aria-controls="scanner-theme-options"
+                      onClick={() => setIsThemeFilterOpen((open) => !open)}
+                    >
+                      <span>{selectedTheme ? `테마: ${selectedTheme.label}` : "테마 선택"}</span>
+                      <span className="scanner-theme-chevron" aria-hidden="true" />
+                    </button>
+                  </div>
                   <div className="scanner-search-input-row">
                     <input
+                      id="scanner-search-input"
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
                       placeholder="예: 삼성전자, 005930, 조선"
-                      aria-label="종목명 또는 코드 검색"
+                      aria-label="종목명·코드·테마 검색"
                       autoComplete="off"
                     />
                     {hasResettableState ? (
@@ -1854,7 +1869,32 @@ export function ScannerPage() {
                       </button>
                     ) : null}
                   </div>
-                </label>
+                </div>
+                <div
+                  id="scanner-theme-options"
+                  className="scanner-topic-buttons scanner-search-theme-options"
+                  role="group"
+                  aria-label="테마 선택"
+                  hidden={!isThemeFilterOpen}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape") return;
+                    event.preventDefault();
+                    setIsThemeFilterOpen(false);
+                    themeToggleRef.current?.focus();
+                  }}
+                >
+                  {TOPIC_QUICK_SEARCHES.map((topic) => (
+                    <button
+                      key={topic.query}
+                      type="button"
+                      className={selectedTheme?.query === topic.query ? "is-active" : ""}
+                      aria-pressed={selectedTheme?.query === topic.query}
+                      onClick={() => setQuery(topic.query)}
+                    >
+                      <strong>{topic.label}</strong>
+                    </button>
+                  ))}
+                </div>
               </div>
             </section>
           )}
@@ -1900,7 +1940,7 @@ export function ScannerPage() {
               <section className="scanner-representative-presets" aria-label="빠른 검색">
                 <div className="scanner-representative-heading">
                   <strong>빠른 검색</strong>
-                  <span>1개 선택</span>
+                  <span>{quickConditionCount ? "1개 적용 중" : "1개 선택"}</span>
                 </div>
                 <div className="scanner-preset-row scanner-chart-filter-presets">
                   {CHART_FILTER_PRESETS.map((preset) => (
@@ -1917,6 +1957,29 @@ export function ScannerPage() {
                     </PublicInfoHint>
                   ))}
                 </div>
+                <div className="scanner-preset-row scanner-trade-filter-presets">
+                  {chartConditionOptions.map((condition) => {
+                    const active = !activeQuickPreset && selectedChartConditions.includes(condition);
+                    const label = formatPublicChartCondition(condition);
+                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
+                    const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
+                    return (
+                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
+                        <button
+                          type="button"
+                          aria-label={`${label}. ${detail}`}
+                          className={active ? "is-active" : ""}
+                          aria-pressed={active}
+                          disabled={disabled}
+                          title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
+                          onClick={() => applyQuickChartCondition(condition)}
+                        >
+                          {label}
+                        </button>
+                      </PublicInfoHint>
+                    );
+                  })}
+                </div>
               </section>
             </>
           )}
@@ -1925,32 +1988,6 @@ export function ScannerPage() {
 
         <PatternFilterPanel options={classicPattern} onChange={setClassicPattern} />
         {classicPattern.kind && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} matchCount={filteredRows.length} /> : null}
-
-        <details
-          className="scanner-advanced-panel scanner-theme-filter-panel"
-          open={isThemeFilterOpen}
-          onToggle={(event) => setIsThemeFilterOpen(event.currentTarget.open)}
-        >
-          <summary aria-label={`테마 ${isThemeFilterOpen ? "접기" : "펼치기"}`}>
-            <span className="scanner-section-summary-title">테마</span>
-            <span className={`scanner-section-value${selectedTheme ? " is-selected" : ""}`}>{selectedTheme?.label || "전체"}</span>
-          </summary>
-          <div className="scanner-workbench-panel">
-            <div className="scanner-topic-buttons" aria-label="테마 선택">
-              {TOPIC_QUICK_SEARCHES.map((topic) => (
-                <button
-                  key={topic.query}
-                  type="button"
-                  className={selectedTheme?.query === topic.query ? "is-active" : ""}
-                  aria-pressed={selectedTheme?.query === topic.query}
-                  onClick={() => setQuery(topic.query)}
-                >
-                  <strong>{topic.label}</strong>
-                </button>
-              ))}
-            </div>
-          </div>
-        </details>
 
         {industryOptions.length ? (
           <details
@@ -2076,20 +2113,6 @@ export function ScannerPage() {
                 <button
                   type="button"
                   role="tab"
-                  data-tone="quick"
-                  id="scanner-tab-quick"
-                  tabIndex={conditionBuilderTab === "quick" ? 0 : -1}
-                  aria-selected={conditionBuilderTab === "quick"}
-                  aria-controls="scanner-quick-conditions"
-                  aria-label="빠른 선택. 미리 구성된 차트 조합 또는 거래 특성 중 하나만 적용합니다. 다른 항목을 선택하면 이전 빠른 선택은 해제됩니다."
-                  className={conditionBuilderTab === "quick" ? "is-active" : ""}
-                  onClick={() => setConditionBuilderTab("quick")}
-                >
-                  빠른 선택{quickConditionCount ? <span>{quickConditionCount}</span> : null}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
                   data-tone="metric"
                   id="scanner-tab-metric"
                   tabIndex={conditionBuilderTab === "metric" ? 0 : -1}
@@ -2131,36 +2154,7 @@ export function ScannerPage() {
                 </button>
               </div>
 
-              {conditionBuilderTab === "quick" ? (
-                <div id="scanner-quick-conditions" role="tabpanel" aria-labelledby="scanner-tab-quick" className="scanner-condition-builder-panel scanner-quick-condition-panel">
-                  <div className="scanner-quick-condition-group">
-                    <span className="scanner-condition-subtitle">거래 특성</span>
-                    <div className="scanner-condition-buttons">
-                      {chartConditionOptions.map((condition) => {
-                        const active = !activeQuickPreset && selectedChartConditions.includes(condition);
-                        const label = formatPublicChartCondition(condition);
-                        const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
-                        const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
-                        return (
-                          <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
-                            <button
-                              type="button"
-                              aria-label={`${label}. ${detail}`}
-                              className={active ? "is-active" : ""}
-                              aria-pressed={active}
-                              disabled={disabled}
-                              title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
-                              onClick={() => applyQuickChartCondition(condition)}
-                            >
-                              {label}
-                            </button>
-                          </PublicInfoHint>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              ) : conditionBuilderTab === "metric" ? (
+              {conditionBuilderTab === "metric" ? (
                 <div id="scanner-metric-builder" role="tabpanel" aria-labelledby="scanner-tab-metric" className="scanner-rule-builder scanner-condition-builder-panel">
                   <label className="field-block">
                     <span>항목</span>

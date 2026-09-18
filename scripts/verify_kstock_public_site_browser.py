@@ -147,8 +147,13 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     """Exercise the real filter UI without changing score parameters or data."""
     origin = base_url.rstrip("/") + "/"
 
+    def current_url() -> str:
+        # Sync Playwright only dispatches pending history events during API calls.
+        # Poll the live browser, not page.url's cached value inside time.sleep.
+        return str(page.evaluate("window.location.href"))
+
     def route_state() -> dict[str, list[str]]:
-        return parse_qs(urlsplit(page.url).query)
+        return parse_qs(urlsplit(current_url()).query)
 
     def no_overflow() -> bool:
         return bool(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
@@ -161,6 +166,27 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     if shell.locator('button', has_text=re.compile("프리셋 저장|이 조건으로 검색하기")).count():
         raise RuntimeError("scanner gained an unrequested save or submit action")
 
+    search = shell.locator("#scanner-search-input")
+    themes = shell.locator("#scanner-theme-options")
+    theme_toggle = shell.locator(".scanner-theme-toggle")
+    if themes.is_visible() or shell.locator(".scanner-theme-filter-panel").count():
+        raise RuntimeError("theme choices must belong to the compact search area")
+    theme_toggle.click()
+    themes.get_by_role("button", name="반도체", exact=True).click()
+    _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme uses the existing search field")
+    if search.input_value() != "반도체":
+        raise RuntimeError("theme selection is disconnected from the stock search")
+    search.fill("005930")
+    _wait_for(lambda: route_state().get("q") == ["005930"], detail="stock search replaces theme query")
+    if themes.locator('button[aria-pressed="true"]').count():
+        raise RuntimeError("typing a stock leaves an unrelated theme selected")
+    themes.get_by_role("button", name="반도체", exact=True).focus()
+    page.keyboard.press("Escape")
+    if themes.is_visible() or page.locator(":focus").get_attribute("class") != theme_toggle.get_attribute("class"):
+        raise RuntimeError("theme Escape did not close the choices and restore focus")
+    search.fill("")
+    _wait_for(lambda: "q" not in route_state(), detail="clear stock/theme query")
+
     industry = shell.locator(".scanner-industry-filter-panel")
     industry.locator("summary").click()
     industry.locator(".scanner-industry-more").click()
@@ -172,14 +198,20 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     industry.locator("summary").click()
 
     presets = shell.locator(".scanner-representative-presets")
+    if not presets.locator(".scanner-trade-filter-presets").is_visible():
+        raise RuntimeError("quick trade choices are still hidden behind detailed conditions")
     presets.get_by_role("button", name=re.compile(r"^상승 추세 눌림\.")).click()
     _wait_for(lambda: len(route_state().get("rule", [])) == 6, detail="quick preset rules")
-    preset_url = page.url
+    preset_url = current_url()
     preset_rules = set(route_state()["rule"])
     conditions = shell.locator(".scanner-condition-filter-panel")
+    if conditions.locator(".scanner-section-value").inner_text() != "선택 없음":
+        raise RuntimeError("quick selections must not inflate the detailed-condition count")
     conditions.locator("summary").click()
-    shell.locator("#scanner-tab-quick").focus()
-    page.keyboard.press("ArrowRight")
+    if conditions.get_by_role("tab").count() != 3:
+        raise RuntimeError("the retired quick-selection tab still duplicates the quick area")
+    shell.locator("#scanner-tab-score").focus()
+    page.keyboard.press("Home")
     metric = shell.locator("#scanner-metric-builder")
     metric.wait_for(state="visible")
     if page.locator(":focus").get_attribute("id") != "scanner-tab-metric":
@@ -192,8 +224,26 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     _wait_for(lambda: any("bullish_alignment" in value for value in route_state().get("compare", [])), detail="replacement quick preset")
     if not manual_rules.issubset(set(route_state().get("rule", []))):
         raise RuntimeError("changing the quick preset removed a manual condition")
-    if "trend_pullback" in page.url:
+    if "trend_pullback" in current_url():
         raise RuntimeError("quick preset replacement left old generated rules")
+
+    presets.get_by_role("button", name=re.compile(r"^최근 거래량 증가\.")).click()
+    _wait_for(lambda: route_state().get("condition") == ["VOLUME_EXPANSION"], detail="merged trade quick selection")
+    if not manual_rules.issubset(set(route_state().get("rule", []))) or "bullish_alignment" in current_url():
+        raise RuntimeError("trade quick selection did not replace only the previous quick rules")
+    if presets.locator('button[aria-pressed="true"]').count() != 1:
+        raise RuntimeError("the unified quick area shows more than one active choice")
+    presets.get_by_role("button", name=re.compile(r"^최근 거래량 증가\.")).click()
+    _wait_for(lambda: "condition" not in route_state(), detail="toggle merged trade selection off")
+    presets.get_by_role("button", name=re.compile(r"^정배열 상승\.")).click()
+    _wait_for(lambda: "bullish_alignment" in current_url(), detail="preset replaces merged trade selection")
+
+    theme_toggle.click()
+    themes.get_by_role("button", name="반도체", exact=True).click()
+    _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme combined with independent filters")
+    if route_state().get("industry") != ["software"] or not manual_rules.issubset(set(route_state().get("rule", []))):
+        raise RuntimeError("theme selection removed industry or manual filters")
+    theme_toggle.click()
 
     saved_state = route_state()
     conditions.locator("summary").click()
@@ -201,12 +251,16 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("closing filters hid or changed the applied selection")
     page.reload(wait_until="domcontentloaded")
     shell.locator(".scanner-industry-filter-panel").wait_for(state="visible")
-    if shell.locator(".scanner-advanced-panel[open]").count() or route_state() != saved_state:
+    if shell.locator(".scanner-advanced-panel[open]").count() or themes.is_visible() or route_state() != saved_state:
         raise RuntimeError("restored URL reopened filters or lost rules")
     shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("빠른.*정배열 상승.*해제")).click()
-    _wait_for(lambda: "bullish_alignment" not in page.url, detail="remove quick selection chip")
+    _wait_for(lambda: "bullish_alignment" not in current_url(), detail="remove quick selection chip")
     if not manual_rules.issubset(set(route_state().get("rule", []))):
         raise RuntimeError("removing a preset removed an independent condition")
+    shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("검색: 반도체.*해제")).click()
+    _wait_for(lambda: "q" not in route_state(), detail="remove combined stock/theme chip")
+    if search.input_value() or "반도체" in theme_toggle.inner_text():
+        raise RuntimeError("removing the query chip left a stale theme selection")
     shell.get_by_role("button", name="초기화", exact=True).click()
     _wait_for(lambda: not route_state(), detail="reset scanner filters")
 
@@ -217,9 +271,11 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         shell.locator(".scanner-industry-filter-panel").wait_for(state="visible")
         if shell.locator(".scanner-advanced-panel[open]").count() or not no_overflow():
             raise RuntimeError(f"compact scanner overflow/auto-expansion at {width}px")
+        theme_toggle.click()
+        themes.wait_for(state="visible")
         for summary in shell.locator(".scanner-advanced-panel > summary").all():
             summary.click()
-        for tab in ("quick", "metric", "comparison", "score"):
+        for tab in ("metric", "comparison", "score"):
             shell.locator(f"#scanner-tab-{tab}").click()
             shell.locator(f'[role="tabpanel"][aria-labelledby="scanner-tab-{tab}"]').wait_for(state="visible")
             if not no_overflow():
@@ -230,6 +286,8 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     page.goto(origin, wait_until="domcontentloaded")
     page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
     return {"default_collapsed": True, "industry_selection_retained": True,
+            "unified_quick_area": True, "stock_theme_shared_query": True, "theme_escape_focus": True,
+            "three_detail_tabs": True, "quick_excluded_from_detail_count": True,
             "quick_replacement_preserves_manual_rules": True, "chip_removal_and_reset": True,
             "url_restore": True, "keyboard_tabs": True, "no_overflow_widths": checked_widths}
 
@@ -803,7 +861,7 @@ def verify_site(
         page.on("console", observe_console)
         try:
             page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
-            search = page.locator('input[aria-label="종목명 또는 코드 검색"]')
+            search = page.locator("#scanner-search-input")
             search.wait_for(state="visible")
             page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
 
