@@ -24,16 +24,21 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Home or main page: scanner-first service entry point.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
   Keep its controls inside one shared control frame. Search, reset, active
-  removable conditions and the existing quick presets stay visible. Theme,
-  industry, chart type and detailed conditions have independent disclosures,
-  initially collapsed even when a filter URL is restored. Closed rows summarize
-  their selection; the expanded short industry list retains the selected group.
+  removable conditions and the unified quick choices stay visible. Stock/code
+  search and theme shortcuts share the same search region and existing `q`
+  value; the compact theme toggle reveals choices under that input, not in a
+  separate filter card. Industry, chart type and detailed conditions have
+  independent disclosures, initially collapsed even when a filter URL is
+  restored. Closed rows summarize their selection; the expanded short industry
+  list retains the selected group.
   Do not add a marketing heading, preset-save action or new navigation here.
   The scanner-only stylesheet owns its blue selection accents and mobile layout;
   it must not recolour market prices or other public pages.
-  The condition filter owns four tabs (quick selection, numeric/position,
-  line relationship/cross, and score). Quick selection is mutually exclusive
-  across its presets and trade-characteristic buttons: choosing another quick
+  The condition filter owns three tabs (numeric/position, line relationship/
+  cross, and score), defaults to numeric/position, and counts only manually
+  added conditions. Quick selection lives only in the visible `빠른 검색`
+  region and is mutually exclusive across its preset and trade-characteristic
+  buttons: choosing another quick
   item replaces the previous quick item and its generated rules. Manually added
   numeric, score, and line relationship/cross conditions remain independently
   removable and continue to use AND semantics.
