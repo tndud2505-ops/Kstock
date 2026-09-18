@@ -98,7 +98,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
         if row["code"] in accepted and not row.get("ma_status"):
             try:
                 chart = json.loads((data_root / "stocks" / f"{row['code']}-chart.json").read_text(encoding="utf-8-sig"))
-                candles = chart.get("candles")
+                candles = chart.get("candles") if chart.get("code") == row["code"] else None
             except (OSError, ValueError, AttributeError):
                 pass  # Node records the individual stock's unavailable state.
         facts[row["code"]] = project_chart_facts(row, candles)

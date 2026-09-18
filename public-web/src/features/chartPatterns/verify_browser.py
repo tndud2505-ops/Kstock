@@ -180,6 +180,47 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
             capture("07-mobile-help-sources")
             report["checks"].append("mobile schematic help and two official source links rendered")
+
+            # New condition families intersect, rather than changing the legacy
+            # one-label score contract or clearing each other through tabs.
+            page.set_viewport_size({"width":1440,"height":1000})
+            request_start = len(requests)
+            go("/?setup=UP_CHANNEL&shape=ascending_triangle")
+            wait_scan()
+            assert sum("/data/chart-analysis.json" in url for _,url in requests[request_start:]) == 1
+            assert not any("-chart.json" in url for _,url in requests[request_start:])
+            assert page.locator(".pattern-result:visible").count() > 0
+            panel = page.locator(".classic-pattern-panel")
+            panel.locator(":scope > summary").click()
+            page.get_by_role("tab",name="검색 조합",exact=True).click()
+            expect(page.get_by_role("button",name=re.compile("^종가 상승 추세 조건"))).to_have_attribute("aria-pressed","true")
+            page.get_by_role("tab",name="추세·위치",exact=True).click()
+            panel.locator(".pattern-family-grid button").filter(has_text="고점·저점 상승").click()
+            wait_scan()
+            params = parse_qs(urlparse(page.url).query)
+            assert params["setup"] == ["UP_CHANNEL"] and params["shape"] == ["ascending_triangle"] and params["chart_fact"] == ["uptrend"]
+            assert sum("/data/chart-analysis.json" in url for _,url in requests[request_start:]) == 1
+            assert not any("-chart.json" in url for _,url in requests[request_start:])
+            capture("08-combined-chart-conditions")
+            page.reload(wait_until="domcontentloaded")
+            wait_scan()
+            assert parse_qs(urlparse(page.url).query) == params
+            go("/?pattern=EARLY_TURN")
+            expect(page.get_by_role("button",name=re.compile("^호환 · 이전 대표분류:"))).to_be_visible()
+            assert page.locator(".scanner-data-table tbody tr").count() > 0
+            report["checks"].append("restored URL loads one summary; numeric setup, pivot trend and geometric pattern combine; legacy URL remains separate")
+
+            # Corrupt only the immutable analysis response in this isolated test.
+            # Actual market candles remain unchanged and are never replaced.
+            example = examples["double_bottom"]
+            page.route("**/data/chart-analysis/*.json", lambda route: route.fulfill(status=200,content_type="application/json",body="{}"))
+            go(f"/stocks/{example['code']}?shape=double_bottom")
+            expect(page.locator(".pattern-inspector [role=status]")).to_contain_text("무결성 불일치")
+            assert page.locator(".chart-pattern-overlay").count() == 0
+            page.unroute("**/data/chart-analysis/*.json")
+            page.get_by_role("button",name="분석 자료 다시 불러오기",exact=True).click()
+            validate_overlay(example["code"],"double_bottom")
+            report["checks"].append("detail integrity mismatch hides overlay; retry recovers without browser detection")
             assert not any(re.search(r"/api/(?:orders?|autotrade|broker)(?:/|\?|$)", url) for _,url in requests)
             assert not report["page_errors"], report["page_errors"]
             report["status"] = "passed"

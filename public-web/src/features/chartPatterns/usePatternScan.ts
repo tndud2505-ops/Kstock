@@ -6,7 +6,9 @@ import { factsMatchRow, fetchPublishedIndex, matchesChartSelection, type Publish
 
 /** One saved summary request; changing filters/windows never fetches stock candles. */
 export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions, epoch: string) {
-  const enabled = hasChartSelection(options);
+  // A restored filter URL must not request the same index under an empty epoch
+  // and then again when the scanner metadata arrives.
+  const enabled = hasChartSelection(options) && Boolean(epoch);
   const query = useQuery({
     queryKey: ["public", "chart-analysis", epoch],
     queryFn: ({ signal }) => fetchPublishedIndex(signal),
