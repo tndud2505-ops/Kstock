@@ -15,7 +15,8 @@ import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { analyzeClassicPatterns, matchingPattern, type PatternOptions } from "../../features/chartPatterns/classicPatterns";
+import { matchingPattern, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -287,8 +288,10 @@ export function PublicStockFullChartView({
 }) {
   const detail = normalizePublicStockDetail(detailData);
   const [patternVisible, setPatternVisible] = useState(true);
-  const patternAnalysis = useMemo(() => analyzeClassicPatterns(chart?.candles, patternOptions.lookback), [chart?.candles, patternOptions.lookback]);
-  const matchedPattern = useMemo(() => matchingPattern(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
+  const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
+  const patternAnalysis = publishedPattern.analysis;
+  const overlayOptions = useMemo(() => ({ ...patternOptions, kind: patternOptions.kind || patternOptions.facts[0] || "" }), [patternOptions]);
+  const matchedPattern = useMemo(() => matchingPattern(patternAnalysis, overlayOptions), [patternAnalysis, overlayOptions]);
   const observedOverlay = useMemo(() => observedPatternOverlay(matchedPattern), [matchedPattern]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
@@ -492,7 +495,7 @@ export function PublicStockFullChartView({
           {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
-          <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} match={matchedPattern} visible={patternVisible} onToggle={setPatternVisible} />
+          <PatternInspector options={overlayOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} match={matchedPattern} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} />
           {scannerMatch ? (
             <section className="stock-full-chart-section">
               <div className="stock-full-chart-section-head"><h2>검색된 이유</h2></div>

@@ -878,8 +878,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")
         main = (PUBLIC_WEB / "src" / "main.tsx").read_text(encoding="utf-8")
 
-        for state in ("Category", "Chart", "Condition"):
+        for state in ("Category", "Condition"):
             self.assertIn(f"[is{state}FilterOpen, setIs{state}FilterOpen] = useState(false)", scanner)
+        chart = (PUBLIC_WEB / "src/features/chartPatterns/PatternControls.tsx").read_text(encoding="utf-8")
+        self.assertIn("const [open, setOpen] = useState(false)", chart)
+        self.assertIn('role="tablist" aria-label="차트 분석 범주"', chart)
+        self.assertIn("탭을 바꿔도 선택은 유지됩니다", chart)
+        self.assertNotIn('className="scanner-advanced-panel scanner-chart-filter-panel"', scanner)
         self.assertIn("[showAllIndustries, setShowAllIndustries] = useState(false)", scanner)
         self.assertNotIn("setShowAllIndustries(true)", scanner)
         self.assertEqual(scanner.count('aria-label="적용된 검색 조건"'), 1)

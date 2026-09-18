@@ -21,11 +21,25 @@ and Gateway processes stay outside this site.
 
 ### Experimental classic chart geometry (2026-09-19)
 
-The scanner and existing stock chart share a read-only `shape` filter. Six
-families expose sixteen forms with observed pivot/neckline overlays and original
-educational SVG help. This is separate from legacy chart-state scores, public
-ranking formulas and execution. Candidate, close-confirmed, invalidated and
-structural observations stay distinct; unavailable history stays unavailable.
+The scanner combines numeric setup predicates, trend/location observations and
+geometric patterns in one `차트로 찾기` panel. Its three tabs preserve each other's
+selection and AND with existing filters. Legacy `pattern` and quick-preset links
+retain the original exclusive representative semantics; new repeated `setup`
+parameters query every satisfied numeric predicate, while `chart_fact` and
+`shape` select observations. Sixteen detectable forms still have educational SVG
+help and observed pivot/neckline overlays. No new score bonus or trade rule exists.
+
+The existing exporter calls `scripts/precompute_public_chart_analysis.py` before
+quality validation and atomic promotion. It reuses the shared Python setup
+predicates and the existing pure TypeScript detector in one Node batch. The
+browser reads `data/chart-analysis.json`; immutable hashed stock details hold the
+full coordinates. It does not download a universe of candles or detect locally.
+The scanner input and detail/chart identities are validated; unknown/short history
+and load failures stay explicit. Same-event cross-window observations share an
+event identity, not extra score credit. Legacy MA status missing from public rows
+is computed by the existing `compute_ma_status` from actual published candles,
+with its provenance recorded, rather than inferred from the old primary label.
+Candidate, close-confirmed, invalidated and structural observations stay distinct.
 The [classic chart-pattern contract](../../../research/classic-chart-patterns.md)
 owns source attribution, heuristic tolerances, 60/120/240-bar periods,
 recent 5/10/20-bar recognition, data freshness and verification. Keep help on the
@@ -44,7 +58,7 @@ Core public pages should be treated as product surfaces, not operator tools:
   the other selection. Theme shortcuts continue to use the existing search `q`
   value, while industry retains its independent `industry` value and AND
   semantics. The closed row summarizes both selections, and Escape closes the
-  panel and restores focus to its summary. Category, chart type and detailed conditions have
+  panel and restores focus to its summary. Category, unified chart search and detailed conditions have
   independent disclosures, initially collapsed even when a filter URL is
   restored. Closed rows summarize their selection; the expanded short industry
   list retains the selected group.

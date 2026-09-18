@@ -14,7 +14,7 @@ import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext } from "./scannerMatchContext";
-import { readPatternOptions, writePatternOptions, type PatternOptions } from "../../features/chartPatterns/classicPatterns";
+import { readPatternOptions, writePatternOptions, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -28,7 +28,7 @@ export function StockDetailPage() {
     setPeriod(options.lookback);
   };
   // Retain the analysis history when the user changes the visible chart window.
-  const fetchedPeriod = patternOptions.kind ? Math.max(period, patternOptions.lookback) : period;
+  const fetchedPeriod = patternOptions.kind || patternOptions.facts.length ? Math.max(period, patternOptions.lookback) : period;
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),

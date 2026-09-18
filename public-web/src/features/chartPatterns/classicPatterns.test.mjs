@@ -9,6 +9,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const compiled = buildSync({ entryPoints: [resolve(here, "classicPatterns.ts")], bundle: true, write: false, platform: "node", format: "esm" });
 const api = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
 const { analyzeClassicPatterns: analyze, matchingPattern: match, DEFAULT_PATTERN_OPTIONS: defaults } = api;
+const savedBuild = buildSync({ entryPoints: [resolve(here, "publishedAnalysis.ts")], bundle: true, write: false, platform: "node", format: "esm" });
+const savedApi = await import(`data:text/javascript;base64,${Buffer.from(savedBuild.outputFiles[0].text).toString("base64")}`);
 
 /** Deliberately synthetic daily bars for algorithm tests, never public snapshots. */
 function bars(anchors, length = 120) {
@@ -41,6 +43,42 @@ for (const [kind, data] of Object.entries(fixtures)) test(`synthetic geometry: $
   const analysis = analyze(data, 120);
   assert.equal(analysis.status, "ok");
   assert.ok(analysis.matches.some((entry) => entry.kind === kind && entry.stage !== "invalidated"), `${kind}: ${analysis.matches.map((x) => x.kind + '/' + x.stage).join(', ')}`);
+});
+
+test("combined chart selections roundtrip and intersect without replacing other filters", () => {
+  const options = { ...defaults, kind: "double_bottom", facts: ["uptrend", "support"], setups: ["UP_CHANNEL", "BREAKOUT_READY"] };
+  const params = api.writePatternOptions(new URLSearchParams("industry=IT&pattern=EARLY_TURN"), options);
+  assert.deepEqual(api.readPatternOptions(params), options);
+  assert.equal(params.get("pattern"), "EARLY_TURN");
+  assert.equal(params.get("industry"), "IT");
+  assert.equal(api.readPatternOptions(new URLSearchParams("setup=UNKNOWN&chart_fact=double_top")).setups.length, 0);
+  assert.equal(api.readPatternOptions(new URLSearchParams("chart_fact=double_top")).facts.length, 0);
+  const analysis = analyze(w), trendMatch = analyze(trend).matches.find((m) => m.kind === "uptrend");
+  const row = { facts: { status: "ok", setups: ["UP_CHANNEL"] }, windows: { 120: { ...analysis, matches: [...analysis.matches, trendMatch] } } };
+  assert.equal(savedApi.matchesChartSelection(row, { ...defaults, kind: "double_bottom", facts: ["uptrend"], setups: ["UP_CHANNEL"] }), true);
+  assert.equal(savedApi.matchesChartSelection(row, { ...defaults, kind: "double_bottom", facts: ["downtrend"], setups: ["UP_CHANNEL"] }), false);
+  assert.equal(savedApi.matchesChartSelection(row, { ...defaults, setups: ["TIGHT_BASE"] }), false);
+});
+
+test("trend guides begin at their own observed anchor, not a negative back-projection", () => {
+  for (const source of [trend, flip(trend)]) {
+    const item = analyze(source).matches.find((m) => m.kind === "uptrend" || m.kind === "downtrend");
+    assert.ok(item);
+    for (const guide of item.guides) {
+      assert.ok(guide.from.price > 0 && guide.to.price > 0);
+      assert.ok(item.points.some((p) => p.date === guide.from.date && p.price === guide.from.price));
+    }
+  }
+});
+
+test("same-date candle repair invalidates saved overlay identity", async () => {
+  const content = JSON.stringify(w.map((b) => [b.date, b.open, b.high, b.low, b.close, b.volume]));
+  const identity = await savedApi.sha256(new TextEncoder().encode(content).buffer);
+  const analysis = { ...analyze(w), source_bars: 120, ohlcv_sha256: identity };
+  await savedApi.verifyChartWindow(analysis, w, 120);
+  const repaired = structuredClone(w); repaired[119].volume += 1;
+  await assert.rejects(savedApi.verifyChartWindow(analysis, repaired, 120), /일봉이 다릅니다/);
+  assert.throws(() => savedApi.parsePublishedIndex({ rows: { "../../bad": {} }, scanner_sha256: "a".repeat(64) }), /형식 오류/);
 });
 
 test("W/M require close confirmation, not a wick", () => {

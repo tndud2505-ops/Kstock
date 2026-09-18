@@ -16,14 +16,21 @@ export type PatternKind = keyof typeof PATTERN_LABELS;
 export type PatternStage = "structure" | "forming" | "confirmed" | "invalidated";
 export type PatternOptions = {
   kind: PatternKind | "";
+  facts: PatternKind[];
+  setups: string[];
   lookback: 60 | 120 | 240;
   recent: 5 | 10 | 20;
   stage: "active" | "forming" | "confirmed" | "invalidated";
   volume: boolean;
 };
 export const DEFAULT_PATTERN_OPTIONS: PatternOptions = {
-  kind: "", lookback: 120, recent: 10, stage: "active", volume: false,
+  kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false,
 };
+export const SETUP_LABELS: Record<string, string> = {
+  TIGHT_BASE: "눌림목 기본 조건", BREAKOUT_READY: "20일 고점 근처 조건",
+  EARLY_TURN: "단기 흐름 회복 조건", UP_CHANNEL: "종가 상승 추세 조건",
+};
+export const hasChartSelection = (options: PatternOptions) => Boolean(options.kind || options.facts.length || options.setups.length);
 export const PATTERN_GROUPS: { label: string; kinds: PatternKind[] }[] = [
   { label: "지지·저항", kinds: ["support", "resistance", "range"] },
   { label: "추세", kinds: ["uptrend", "downtrend"] },
@@ -43,6 +50,8 @@ export function readPatternOptions(params: URLSearchParams): PatternOptions {
   const stage = params.get("shape_stage");
   return {
     kind, lookback: lookback === 60 || lookback === 240 ? lookback : 120,
+    facts: [...new Set(params.getAll("chart_fact").filter((value) => isStructureKind(value as PatternKind)))] as PatternKind[],
+    setups: [...new Set(params.getAll("setup").filter((value) => Object.prototype.hasOwnProperty.call(SETUP_LABELS, value)))],
     recent: recent === 5 || recent === 20 ? recent : 10,
     stage: stage === "confirmed" || stage === "forming" || stage === "invalidated" ? stage : "active",
     volume: params.get("shape_volume") === "1",
@@ -51,9 +60,11 @@ export function readPatternOptions(params: URLSearchParams): PatternOptions {
 
 /** Touch only this feature's keys; keep all existing scanner conditions intact. */
 export function writePatternOptions(params: URLSearchParams, options: PatternOptions) {
-  ["shape", "shape_window", "shape_recent", "shape_stage", "shape_volume"].forEach((key) => params.delete(key));
-  if (!options.kind) return params;
-  params.set("shape", options.kind);
+  ["shape", "shape_window", "shape_recent", "shape_stage", "shape_volume", "chart_fact", "setup"].forEach((key) => params.delete(key));
+  if (!hasChartSelection(options)) return params;
+  if (options.kind) params.set("shape", options.kind);
+  options.facts.forEach((value) => params.append("chart_fact", value));
+  options.setups.forEach((value) => params.append("setup", value));
   params.set("shape_window", String(options.lookback));
   params.set("shape_recent", String(options.recent));
   if (options.stage !== "active") params.set("shape_stage", options.stage);
@@ -70,9 +81,10 @@ export type PatternMatch = {
   points: PatternPoint[]; trace: PatternPoint[]; guides: PatternGuide[]; breakout: PatternPoint | null;
   explanation: string;
 };
-export type PatternAnalysis = {
+export type PatternObservation = Pick<PatternMatch, "id" | "kind" | "stage" | "direction" | "asOf" | "startDate" | "knownAt" | "eventDate" | "barsAgo" | "breakoutDate" | "volumeRatio">;
+export type PatternAnalysis<T extends PatternObservation = PatternMatch> = {
   status: "ok" | "insufficient" | "invalid"; reason: string; bars: number;
-  asOf: string | null; matches: PatternMatch[];
+  asOf: string | null; matches: T[];
 };
 type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
 type Pivot = { i: number; price: number; side: "high" | "low"; known: number };
@@ -328,7 +340,17 @@ function structuralMatches(bars: Bar[], ps: Pivot[]): PatternMatch[] {
     const match = makeMatch(bars, sign === 1 ? "uptrend" : "downtrend", points,
       lineThrough(highs[1], highs[2]), lineThrough(lows[1], lows[2]), sign,
       "최근 확정 고점 3개와 저점 3개가 각각 같은 방향으로 이동합니다. 회귀 기울기만으로 판정한 채널 지표와는 다릅니다.", true);
-    if (match) found.push(match);
+    if (match) {
+      // A trend line is supported by its own two anchors, not the first pivot
+      // of the other side. Do not back-project steep lines into negative prices.
+      match.guides = match.guides.flatMap((guide) => {
+        const anchors = guide.label === "저항선" ? highs : lows;
+        const start = anchors[1];
+        if (bars.findIndex((bar) => bar.date === guide.to.date) < start.i) return [];
+        return [{ ...guide, from: { date: bars[start.i].date, price: start.price, label: guide.label } }];
+      });
+      found.push(match);
+    }
   }
   return found;
 }
@@ -363,7 +385,7 @@ export function analyzeClassicPatterns(raw: PublicStockCandle[] | undefined, loo
     matches: [...unique.values()].sort((a, b) => a.barsAgo - b.barsAgo || b.startDate.localeCompare(a.startDate) || a.id.localeCompare(b.id)) };
 }
 
-export function matchingPattern(analysis: PatternAnalysis | null | undefined, options: PatternOptions): PatternMatch | null {
+export function matchingPattern<T extends PatternObservation>(analysis: PatternAnalysis<T> | null | undefined, options: PatternOptions): T | null {
   if (!options.kind || analysis?.status !== "ok") return null;
   return analysis.matches.find((match) => match.kind === options.kind
     && match.barsAgo < options.recent
@@ -371,7 +393,7 @@ export function matchingPattern(analysis: PatternAnalysis | null | undefined, op
     && (isStructureKind(options.kind) || !options.volume || (match.stage === "confirmed" && match.volumeRatio !== null && match.volumeRatio >= 1.5))) ?? null;
 }
 
-export function patternStageLabel(match: PatternMatch): string {
+export function patternStageLabel(match: Pick<PatternObservation, "stage" | "direction">): string {
   if (match.stage === "structure") return "형태 관찰";
   if (match.stage === "forming") return "돌파 전 후보";
   if (match.stage === "invalidated") return "이탈·되돌림으로 무효";

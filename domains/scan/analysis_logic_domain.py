@@ -5,6 +5,7 @@ from typing import Any, Mapping
 
 from shared.analysis.price_features import compute_feature_bundle, compute_ma_status
 from shared.analysis.signal_helpers import is_nan
+from shared.analysis.chart_setups import evaluate_chart_setups
 from shared.models import AnalysisResult, CollectedSymbolData
 
 
@@ -105,51 +106,16 @@ def classify_pattern(
     rebound_from_20d_low_pct: float,
     vol_ratio_5_20: float,
 ) -> str:
-    vals = [
-        cur,
-        slope20,
-        slope60,
-        gap_ma20_pct,
-        gap_ma60_pct,
-        atr,
-        pullback_from_20d_high_pct,
-        rebound_from_20d_low_pct,
-    ]
-    if any(is_nan(v) for v in vals):
-        return "NONE"
-    if gap_ma20_pct > 12.0:
-        return "EXTENDED"
-    if (
-        ma_status == "MIXED"
-        and slope20 > 0.03
-        and slope60 >= 0.0
-        and -2.5 <= gap_ma20_pct <= 4.0
-        and gap_ma60_pct >= -3.0
-        and rebound_from_20d_low_pct >= 5.0
-        and atr < 3.0
-    ):
-        return "EARLY_TURN"
-    if (
-        slope20 > 0.02
-        and slope60 >= 0.0
-        and -2.0 <= gap_ma20_pct <= 3.0
-        and 3.0 <= pullback_from_20d_high_pct <= 12.0
-        and atr < 1.8
-    ):
-        return "TIGHT_BASE"
-    if (
-        slope20 >= 0.0
-        and slope60 >= 0.0
-        and 0.0 <= pullback_from_20d_high_pct <= 4.0
-        and gap_ma20_pct >= -1.0
-        and (not is_nan(vol_ratio_5_20) and vol_ratio_5_20 >= 0.9)
-    ):
-        return "BREAKOUT_READY"
-    if slope20 > 0.03 and slope60 > 0.01 and -1.5 <= gap_ma20_pct <= 8.0 and atr < 3.8:
-        return "UP_CHANNEL"
-    if ma_status == "MIXED":
-        return "WEAK_MIXED"
-    return "NONE"
+    # Existing score/setup/entry callers continue to receive exactly one label.
+    matches = evaluate_chart_setups(
+        ma_status=ma_status, cur=cur, ma5=ma5, ma20=ma20, ma60=ma60,
+        slope20=slope20, slope60=slope60, gap_ma20_pct=gap_ma20_pct,
+        gap_ma60_pct=gap_ma60_pct, atr=atr,
+        pullback_from_20d_high_pct=pullback_from_20d_high_pct,
+        rebound_from_20d_low_pct=rebound_from_20d_low_pct,
+        vol_ratio_5_20=vol_ratio_5_20,
+    )
+    return matches[0] if matches else "NONE"
 
 
 def classify_chart_conditions(

@@ -99,6 +99,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_trade_plan_logic",
     },
     "contract": {
+        "test_chart_analysis_precompute",
         "test_anomaly_point_in_time_archive",
         "test_anomaly_snapshot_builder",
         "test_api_server_proxy_contract",

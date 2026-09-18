@@ -6,6 +6,12 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-09-19 — shared chart analysis](2026-09-19.md#shared-chart-analysis-and-precomputed-public-results):
+  Extracted overlapping numeric setup predicates while preserving the legacy
+  representative and money behavior. Added existing-export precomputation,
+  immutable coordinates, input verification and unified three-tab chart search.
+  Browser/production results are recorded separately from implementation claims.
+
 - [2026-09-19](2026-09-19.md): Simplified the existing scanner filters without
   adding save actions, promotional headings or new navigation. Search, presets
   and selected conditions remain visible; four independent option sections

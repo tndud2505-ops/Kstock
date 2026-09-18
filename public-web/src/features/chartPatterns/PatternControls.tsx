@@ -1,8 +1,8 @@
 import { useState } from "react";
 import {
   DEFAULT_PATTERN_OPTIONS, PATTERN_GROUPS, PATTERN_LABELS, displayPatternDate, isStructureKind,
-  patternStageLabel, type PatternKind, type PatternMatch, type PatternOptions,
-} from "./classicPatterns";
+  patternStageLabel, SETUP_LABELS, hasChartSelection, type PatternKind, type PatternObservation, type PatternOptions,
+} from "./patternPresentation";
 import type { PatternScanProgress } from "./usePatternScan";
 import "./patterns.css";
 
@@ -65,7 +65,7 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
     <div className="pattern-help-body">
       <figure><PatternSchematic kind={kind} /><figcaption>학습용 개념도 · 실선: 가격 흐름 / 점선: 경계<br />실제 종목 차트와 구분해서 보세요.</figcaption></figure>
       <div><strong>{PATTERN_LABELS[kind]}</strong><p>{EXPLANATIONS[kind]}</p>
-        <p>아래 검색은 공개 일봉의 실제 고가·저가·종가를 검사합니다. 일반 극점은 오른쪽 3봉, 깃발·페넌트는 2봉을 기다린 뒤 인식하므로 늦게 표시될 수 있습니다.</p>
+        <p>공개 일봉의 실제 고가·저가·종가로 미리 계산한 결과입니다. 일반 극점은 오른쪽 3봉, 깃발·페넌트는 2봉을 기다린 뒤 인식하므로 늦게 표시될 수 있습니다.</p>
         <p>종가가 경계를 0.5% 넘으면 돌파·이탈로 분류합니다. 돌파 당일 경계값을 기준으로 반대로 0.5% 돌아오거나 지속형의 반대 경계를 먼저 넘으면 무효입니다. 거래량 선택 조건은 돌파일 ÷ 직전 20봉 평균 ≥ 1.5배입니다.</p>
         <p>기본 120거래일 안에서 최근 10봉 내 인식·상태변화를 찾습니다. 날짜는 종목별 마지막 공개 일봉 기준이며, 현재 시세·수익 확률·매수 추천이 아닙니다. 허용오차는 KSTOCK 자체 실험 규칙입니다.</p>
         <div className="pattern-source-links">
@@ -77,59 +77,118 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
   </details>;
 }
 
-export function PatternFilterPanel({ options, onChange }: { options: PatternOptions; onChange: (options: PatternOptions) => void }) {
-  const [open, setOpen] = useState(Boolean(options.kind));
+const SETUP_DETAILS: Record<string, string> = {
+  TIGHT_BASE: "20일선 -2~+3%, 20일 최고 종가 대비 조정 3~12%, 종가 기울기 20일 >0.02·60일 ≥0, ATR <1.8%를 함께 검사합니다. 깃발 모양은 필수가 아닙니다.",
+  BREAKOUT_READY: "20일 최고 종가 대비 조정 0~4%, 종가 기울기 20·60일 ≥0, 20일선 거리 ≥-1%, 평균 거래량 5일/20일 ≥0.9 조건입니다. 실제 경계 돌파와 다릅니다.",
+  EARLY_TURN: "이평선 혼조, 종가 기울기 20일 >0.03·60일 ≥0, 20일선 -2.5~+4%, 60일선 ≥-3%, 저점 대비 반등 ≥5%, ATR <3% 조건입니다. W 모양은 필수가 아닙니다.",
+  UP_CHANNEL: "종가 회귀 기울기 20일 >0.03·60일 >0.01, 20일선 -1.5~+8%, ATR <3.8% 조건입니다. 고점·저점 상승과는 별도로 확인합니다.",
+};
+
+export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy }: {
+  options: PatternOptions; onChange: (options: PatternOptions) => void;
+  legacyName?: string; onClearLegacy?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"setups" | "facts" | "patterns">(
+    options.kind ? isStructureKind(options.kind) ? "facts" : "patterns" : options.facts.length ? "facts" : "setups");
   const group = PATTERN_GROUPS.find((entry) => options.kind && entry.kinds.includes(options.kind));
   const structure = isStructureKind(options.kind);
+  const count = options.setups.length + options.facts.length + Number(Boolean(options.kind)) + Number(Boolean(legacyName));
+  const groups = PATTERN_GROUPS.map((entry) => ({ ...entry, label: entry.kinds.includes("range") ? "박스권" : entry.label,
+    kinds: entry.kinds.filter((kind) => !isStructureKind(kind)) })).filter((entry) => entry.kinds.length);
   return <details className="scanner-advanced-panel classic-pattern-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><span>모양으로 찾기 <small>W · 삼각수렴 · 머리어깨</small></span><span className="pattern-experimental">실험</span></summary>
+    <summary><span className="scanner-section-summary-title">차트로 찾기 <small>조건 조합 · 추세·위치 · 패턴</small></span><span className="scanner-section-value">{count ? `${count}개 조건` : "제한 없음"}</span></summary>
     <div className="classic-pattern-body">
+      <div className="chart-analysis-tabs" role="tablist" aria-label="차트 분석 범주" onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+        const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        event.preventDefault(); tabs[next].focus(); tabs[next].click();
+      }}>
+        {(["setups", "facts", "patterns"] as const).map((value, i) => <button key={value} id={`chart-analysis-tab-${value}`} role="tab" type="button"
+          aria-selected={tab === value} aria-controls={`chart-analysis-${value}`} tabIndex={tab === value ? 0 : -1}
+          onClick={() => setTab(value)}>{["검색 조합", "추세·위치", "패턴 구조"][i]}</button>)}
+      </div>
+      <p className="pattern-note">탭을 바꿔도 선택은 유지됩니다. 선택한 조건을 모두 만족하는 종목을 찾습니다.</p>
+      {tab === "setups" && <section id="chart-analysis-setups" role="tabpanel" aria-labelledby="chart-analysis-tab-setups">
+        <p>기존 차트유형의 수치 조건입니다. 대표 이름 하나에 가려졌던 다른 조건도 함께 검색합니다.</p>
+        <div className="chart-setup-grid">{Object.entries(SETUP_LABELS).map(([key, label]) => <button type="button" key={key}
+          aria-pressed={options.setups.includes(key)} className={options.setups.includes(key) ? "is-selected" : ""}
+          onClick={() => onChange({ ...options, setups: options.setups.includes(key) ? options.setups.filter((v) => v !== key) : [...options.setups, key] })}>
+          <strong>{label}</strong><span>{SETUP_DETAILS[key]}</span></button>)}</div>
+        <p className="pattern-note">기존 빠른 검색은 여기에 이평선 교차·정배열 등 조건을 더한 별도 조합일 수 있습니다. 점수는 기존 대표분류 기준을 유지합니다.</p>
+      </section>}
+      {tab === "facts" && <section id="chart-analysis-facts" role="tabpanel" aria-labelledby="chart-analysis-tab-facts">
+        <p>실제 고점·저점의 진행과 지지·저항 근처 위치입니다. 과열 여부는 별도의 주의 정보로 함께 봅니다.</p>
+        <div className="pattern-family-grid" aria-label="추세와 가격 위치">{(["uptrend", "downtrend", "support", "resistance"] as PatternKind[]).map((kind) => {
+          const selected = options.facts.includes(kind) || options.kind === kind;
+          return <button type="button" key={kind} aria-pressed={selected} className={selected ? "is-selected" : ""}
+            onClick={() => onChange({ ...options, kind: options.kind === kind ? "" : options.kind,
+              facts: selected ? options.facts.filter((value) => value !== kind) : [...options.facts, kind] })}>
+            <PatternSchematic kind={kind} compact /><strong>{PATTERN_LABELS[kind]}</strong></button>;
+        })}</div>
+      </section>}
+      {tab === "patterns" && <section id="chart-analysis-patterns" role="tabpanel" aria-labelledby="chart-analysis-tab-patterns">
+      <p>가격 구조와 진행 상태를 따로 확인합니다. 패턴이 있다고 매수 조건이 충족되는 것은 아닙니다. <span className="pattern-experimental">실험</span></p>
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
-        {PATTERN_GROUPS.map((entry) => <button key={entry.label} type="button" aria-label={entry.label} className={entry === group ? "is-selected" : ""} aria-pressed={entry === group}
+        {groups.map((entry) => <button key={entry.label} type="button" aria-label={entry.label} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
           onClick={() => onChange({ ...options, kind: entry.kinds[0], volume: false })}>
           <PatternSchematic kind={entry.kinds[0]} compact /><strong>{entry.label}</strong>
         </button>)}
       </div>
-      {group && <div className="pattern-subtypes" aria-label="세부 패턴">
-        {group.kinds.map((kind) => <button key={kind} type="button" className={kind === options.kind ? "is-selected" : ""} aria-pressed={kind === options.kind}
+      {group && !structure && <div className="pattern-subtypes" aria-label="세부 패턴">
+        {group.kinds.filter((kind) => !isStructureKind(kind)).map((kind) => <button key={kind} type="button" className={kind === options.kind ? "is-selected" : ""} aria-pressed={kind === options.kind}
           onClick={() => onChange({ ...options, kind, volume: isStructureKind(kind) ? false : options.volume })}>{PATTERN_LABELS[kind]}</button>)}
-        <button type="button" className="pattern-clear" onClick={() => onChange({ ...DEFAULT_PATTERN_OPTIONS })}>모양 필터 해제 ×</button>
+        <button type="button" className="pattern-clear" onClick={() => onChange({ ...options, kind: "", volume: false })}>패턴 구조만 해제 ×</button>
       </div>}
-      {options.kind && <div className="pattern-option-row">
-        <label>분석 범위<select aria-label="패턴 분석 범위" value={options.lookback} onChange={(event) => onChange({ ...options, lookback: Number(event.target.value) as PatternOptions["lookback"] })}>
+      </section>}
+      {hasChartSelection(options) && <div className="pattern-option-row">
+        <label>패턴·극점 분석 범위<select aria-label="패턴 분석 범위" value={options.lookback} onChange={(event) => onChange({ ...options, lookback: Number(event.target.value) as PatternOptions["lookback"] })}>
           <option value="60">일봉 60거래일</option><option value="120">일봉 120거래일 · 기본</option><option value="240">일봉 240거래일 · 자료 보유 시</option>
         </select></label>
-        <label>최근 확인<select aria-label="패턴 최근 확인" value={options.recent} disabled={structure} onChange={(event) => onChange({ ...options, recent: Number(event.target.value) as PatternOptions["recent"] })}>
+        <label>최근 확인<select aria-label="패턴 최근 확인" value={options.recent} disabled={!options.kind || structure} onChange={(event) => onChange({ ...options, recent: Number(event.target.value) as PatternOptions["recent"] })}>
           <option value="5">최근 5봉</option><option value="10">최근 10봉 · 기본</option><option value="20">최근 20봉</option>
         </select></label>
-        <label>진행 상태<select aria-label="패턴 진행 상태" value={options.stage} disabled={structure} onChange={(event) => onChange({ ...options, stage: event.target.value as PatternOptions["stage"], volume: false })}>
+        <label>진행 상태<select aria-label="패턴 진행 상태" value={options.stage} disabled={!options.kind || structure} onChange={(event) => onChange({ ...options, stage: event.target.value as PatternOptions["stage"], volume: false })}>
           <option value="active">후보 + 돌파 확인</option><option value="forming">돌파 전 후보만</option><option value="confirmed">종가 돌파·이탈 확인만</option><option value="invalidated">무효 사례 복습</option>
         </select></label>
-        <label className="pattern-volume"><input type="checkbox" checked={options.volume && !structure} disabled={structure} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label>
+        <label className="pattern-volume"><input type="checkbox" checked={options.volume && !structure} disabled={!options.kind || structure} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label>
       </div>}
-      <p className="pattern-description">{options.kind ? EXPLANATIONS[options.kind] : "6개 기본 모양 중 하나를 고르세요. 선택할 때만 공개 일봉을 읽어 검사합니다."}</p>
-      <p className="pattern-note">기존 조건과 함께 적용(AND) · 모양은 하나씩 선택 · 점수·자동매매에는 반영하지 않습니다.</p>
-      <PatternHelp kind={options.kind || "double_bottom"} />
+      {options.kind && <p className="pattern-description">{EXPLANATIONS[options.kind]}</p>}
+      {legacyName && <p className="chart-legacy-selection">이전 링크의 대표분류: <strong>{legacyName}</strong> · 기존 우선순위를 그대로 적용합니다. <button type="button" onClick={onClearLegacy}>기존 분류 해제</button></p>}
+      <p className="pattern-note">서버 사전 계산 결과 · 점수·자동매매 변경 없음 · 분석 범위를 바꿔도 검색 조합의 기존 20·60일 수치 기준은 바뀌지 않습니다.</p>
+      <button type="button" className="pattern-clear" onClick={() => { onChange({ ...DEFAULT_PATTERN_OPTIONS }); onClearLegacy?.(); }}>차트 조건 제한 없음</button>
+      <PatternHelp kind={options.kind || options.facts[0] || "double_bottom"} />
     </div>
   </details>;
 }
 
 export function PatternProgress({ scan, matchCount }: { scan: PatternScanProgress; matchCount: number }) {
-  return <section className="pattern-progress" aria-label="패턴 검사 현황">
-    <div role="status" aria-live="polite"><strong>{scan.running ? "일봉 검사 중" : scan.paused ? "검사 일시 중지 · 일부 결과" : "일봉 검사 완료"}</strong>
-      <span>{scan.done.toLocaleString()} / {scan.total.toLocaleString()}종목 · 현재 일치 {matchCount.toLocaleString()}종목</span></div>
-    {scan.running && <progress value={scan.done} max={Math.max(1, scan.total)} aria-label="일봉 검사 진행률" />}
+  return <section className="pattern-progress" aria-label="사전 분석 현황">
+    <div role="status" aria-live="polite"><strong>{scan.running ? "사전 분석 불러오는 중" : scan.ready ? "저장된 분석 적용" : "사전 분석 자료 확인 필요"}</strong>
+      {scan.ready && <span>{scan.total.toLocaleString()}종목 중 일치 {matchCount.toLocaleString()}종목</span>}</div>
+    {scan.message && <p role="alert">{scan.message}</p>}
     <p>분석 가능 {scan.usable.toLocaleString()} · 봉 수 부족 {scan.insufficient.toLocaleString()} · 일봉 오류 {scan.invalid.toLocaleString()} · 불러오기 실패 {scan.errors.toLocaleString()}
-      {scan.running ? " · 아직 읽지 않은 종목은 결과에 포함되지 않았습니다." : ""}</p>
+      {scan.running ? " · 요약을 모두 읽은 후 검색 결과를 표시합니다." : ""}</p>
     {scan.firstDate && <p className={scan.stale ? "pattern-stale" : ""}>종목별 일봉 기준: {displayPatternDate(scan.firstDate)}{scan.lastDate !== scan.firstDate ? ` ~ ${displayPatternDate(scan.lastDate)}` : ""}
       {scan.stale > 0 ? ` · ${scan.stale.toLocaleString()}종목은 10일 넘은 과거 자료입니다. 현재 시장 신호가 아닙니다.` : " · 실시간 아님"}</p>}
-    {scan.running ? <button type="button" onClick={scan.stop}>검사 중지</button> : (scan.paused || scan.errors > 0) && <button type="button" onClick={scan.resume}>남은 자료 다시 검사</button>}
+    {!scan.running && (!scan.ready || scan.errors > 0) && <button type="button" onClick={scan.resume}>사전 분석 다시 불러오기</button>}
   </section>;
 }
 
-export function PatternResult({ match }: { match: PatternMatch }) {
+export function PatternResult({ match, cautions = [] }: { match: PatternObservation; cautions?: string[] }) {
   return <span className="pattern-result" data-pattern-kind={match.kind}>
     <strong>{PATTERN_LABELS[match.kind]}</strong><span>{patternStageLabel(match)}</span>
     <small>일봉 {displayPatternDate(match.asOf)} 기준</small>
+    {cautions.includes("EXTENDED") && <small className="chart-analysis-caution">주의: 이평선 이격 큼</small>}
+    {cautions.includes("VOLATILITY_EXPANSION") && <small className="chart-analysis-caution">주의: 변동성 큼</small>}
+  </span>;
+}
+
+export function ChartSetupResult({ setups, legacy, cautions = [] }: { setups: string[]; legacy: string; cautions?: string[] }) {
+  return <span className="pattern-result"><strong>{setups.map((setup) => SETUP_LABELS[setup]).filter(Boolean).join(" · ") || "기본 조건 미해당"}</strong>
+    <small>기존 점수 기준: {legacy}</small>
+    {cautions.includes("EXTENDED") && <small className="chart-analysis-caution">주의: 이평선 이격 큼</small>}
   </span>;
 }

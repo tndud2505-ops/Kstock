@@ -38,7 +38,7 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert response and response.status == 200, f"HTTP failure: {path}"
 
         def wait_scan():
-            expect(page.locator(".pattern-progress [role=status] strong")).to_have_text("일봉 검사 완료", timeout=180000)
+            expect(page.locator(".pattern-progress [role=status] strong")).to_have_text("저장된 분석 적용", timeout=30000)
 
         def capture(name: str):
             page.screenshot(path=str(output / f"{name}.png"), full_page=True)
@@ -65,14 +65,22 @@ def run(base: str, output: Path, audit: Path) -> dict:
             panel = page.locator(".classic-pattern-panel")
             expect(panel).to_be_visible()
             panel.locator(":scope > summary").click()
-            assert panel.locator(".pattern-family-grid svg").count() == 6
+            page.get_by_role("tab", name="패턴 구조", exact=True).click()
+            assert panel.locator(".pattern-family-grid svg").count() == 5
             assert not any("-chart.json" in url for _, url in requests), "Inactive filter loaded daily charts"
             capture("01-pattern-picker")
             page.get_by_role("button", name="쌍바닥·쌍봉", exact=True).click()
             wait_scan()
             assert "shape=double_bottom" in page.url
+            assert not any("-chart.json" in url for _, url in requests), "Scanner re-downloaded per-stock candles"
+            assert sum("/data/chart-analysis.json" in url for _, url in requests) == 1, "Scanner did not use one shared index"
             assert page.locator(".pattern-result").count() > 0
-            report["checks"].append("lazy full-set W scan before pagination, six SVG picker families")
+            page.get_by_role("tab", name="검색 조합", exact=True).click()
+            assert "shape=double_bottom" in page.url
+            page.get_by_role("tab", name="추세·위치", exact=True).click()
+            assert "shape=double_bottom" in page.url
+            page.get_by_role("tab", name="패턴 구조", exact=True).click()
+            report["checks"].append("one saved summary, zero per-stock scanner downloads, tab changes preserve selection")
             capture("02-w-results")
             link = page.locator('.scanner-data-table a[href*="shape=double_bottom"]').first
             href = link.get_attribute("href")
@@ -140,6 +148,9 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert restored["shape"] == ["double_bottom"] and restored["q"] == [example["code"]]
             assert restored["rule"] == [query["rule"]]
             report["checks"].append("existing numeric AND filter preserved through detail/back navigation")
+            panel = page.locator(".classic-pattern-panel")
+            if not panel.evaluate("n => n.open"):
+                panel.locator(":scope > summary").click()
             page.get_by_label("패턴 분석 범위", exact=True).select_option("240")
             wait_scan()
             expect(page.get_by_label("패턴 분석 범위", exact=True)).to_have_value("240")
@@ -148,18 +159,21 @@ def run(base: str, output: Path, audit: Path) -> dict:
             capture("06-insufficient-240")
             report["checks"].append("240-bar history shortage reported, not reduced or fabricated")
 
-            page.route(f"**/data/stocks/{example['code']}-chart.json", lambda route: route.abort())
+            page.route("**/data/chart-analysis.json", lambda route: route.abort())
             go("/?" + urlencode({"q":example["code"],"shape":"double_bottom"}))
-            wait_scan()
-            assert "불러오기 실패 1" in page.locator(".pattern-progress").inner_text()
+            expect(page.locator(".pattern-progress [role=status] strong")).to_have_text("사전 분석 자료 확인 필요")
+            expect(page.locator(".pattern-progress [role=alert]")).to_contain_text("불러오지 못했습니다")
             assert page.locator(".pattern-result").count() == 0
-            page.unroute(f"**/data/stocks/{example['code']}-chart.json")
-            page.get_by_role("button",name="남은 자료 다시 검사",exact=True).click()
+            page.unroute("**/data/chart-analysis.json")
+            page.get_by_role("button",name="사전 분석 다시 불러오기",exact=True).click()
             wait_scan()
             expect(page.locator(".pattern-result:visible").first).to_be_visible()
             report["checks"].append("blocked-network error separated from no-match and retry succeeds")
 
             page.set_viewport_size({"width":390,"height":844})
+            panel = page.locator(".classic-pattern-panel")
+            if not panel.evaluate("n => n.open"):
+                panel.locator(":scope > summary").click()
             page.locator(".classic-pattern-panel .pattern-help > summary").click()
             assert page.locator(".pattern-source-links a").count() == 2
             expect(page.locator(".pattern-help-body svg")).to_be_visible()
