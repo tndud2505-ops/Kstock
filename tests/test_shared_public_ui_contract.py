@@ -897,6 +897,24 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(f'aria-labelledby="scanner-tab-{tab}"', scanner)
         self.assertIn('["ArrowLeft", "ArrowRight", "Home", "End"]', scanner)
 
+    def test_scanner_removes_repeated_copy_without_removing_pattern_controls(self) -> None:
+        scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        patterns_root = PUBLIC_WEB / "src" / "features" / "chartPatterns"
+        controls = (patterns_root / "PatternControls.tsx").read_text(encoding="utf-8")
+        inspector = (patterns_root / "PatternInspector.tsx").read_text(encoding="utf-8")
+        picker = controls.split("export function PatternFilterPanel", 1)[1].split("export function PatternProgress", 1)[0]
+        for text in ("테마를 고르면", "하나의 산업군으로 좁힙니다", "scanner-category-help"):
+            self.assertNotIn(text, scanner)
+        for text in ("6개 기본 모양", "기존 조건과 함께 적용(AND)", "W · 삼각수렴 · 머리어깨", "pattern-experimental", "pattern-description", "<PatternHelp"):
+            self.assertNotIn(text, picker)
+        self.assertNotIn("pattern-experimental", inspector)
+        for token in ("PATTERN_GROUPS.map", "<PatternSchematic", "패턴 분석 범위", "패턴 최근 확인", "패턴 진행 상태", "모양 필터 해제", "scanner-section-value"):
+            self.assertIn(token, picker)
+        for token in ("봉 수 부족", "불러오기 실패", "scan.resume", "patternStageLabel(match)"):
+            self.assertIn(token, controls)
+        self.assertIn("<PatternHelp", inspector)
+        self.assertIn("observedPatternOverlay", inspector)
+
     def test_scanner_unifies_quick_choices_and_groups_themes_with_industries(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")

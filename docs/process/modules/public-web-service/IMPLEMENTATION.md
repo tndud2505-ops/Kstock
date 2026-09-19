@@ -28,8 +28,11 @@ ranking formulas and execution. Candidate, close-confirmed, invalidated and
 structural observations stay distinct; unavailable history stays unavailable.
 The [classic chart-pattern contract](../../../research/classic-chart-patterns.md)
 owns source attribution, heuristic tolerances, 60/120/240-bar periods,
-recent 5/10/20-bar recognition, data freshness and verification. Keep help on the
-active scanner/detail surfaces rather than restoring removed guide routes.
+recent 5/10/20-bar recognition, data freshness and verification. The scanner now
+shows only the picker, selections and live loading/data-status controls: no
+introductory paragraphs, pattern-family subtitle, experiment badge or educational
+help block. The optional educational explanation and sources remain in stock
+detail, without a headline experiment badge. No removed guide route is restored.
 
 ### Existing public surfaces
 
@@ -47,7 +50,9 @@ Core public pages should be treated as product surfaces, not operator tools:
   panel and restores focus to its summary. Category, chart type and detailed conditions have
   independent disclosures, initially collapsed even when a filter URL is
   restored. Closed rows summarize their selection; the expanded short industry
-  list retains the selected group.
+  list retains the selected group. Theme/industry options follow their tabs with
+  an 8px gap and no explanatory paragraphs; industry count meaning stays in its
+  tooltip. Compact disclosures keep 44px summary targets and readable SVG cards.
   Do not add a marketing heading, preset-save action or new navigation here.
   The scanner-only stylesheet owns its blue selection accents and mobile layout;
   it must not recolour market prices or other public pages.

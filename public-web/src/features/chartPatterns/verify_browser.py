@@ -66,6 +66,7 @@ def run(base: str, output: Path, audit: Path) -> dict:
             expect(panel).to_be_visible()
             panel.locator(":scope > summary").click()
             assert panel.locator(".pattern-family-grid svg").count() == 6
+            assert panel.locator(".pattern-help, .pattern-experimental, .pattern-description, .pattern-note").count() == 0
             assert not any("-chart.json" in url for _, url in requests), "Inactive filter loaded daily charts"
             capture("01-pattern-picker")
             page.get_by_role("button", name="쌍바닥·쌍봉", exact=True).click()
@@ -160,12 +161,13 @@ def run(base: str, output: Path, audit: Path) -> dict:
             report["checks"].append("blocked-network error separated from no-match and retry succeeds")
 
             page.set_viewport_size({"width":390,"height":844})
-            page.locator(".classic-pattern-panel .pattern-help > summary").click()
+            go(f"/stocks/{example['code']}?shape=double_bottom")
+            page.locator(".pattern-inspector .pattern-help > summary").click()
             assert page.locator(".pattern-source-links a").count() == 2
             expect(page.locator(".pattern-help-body svg")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
             capture("07-mobile-help-sources")
-            report["checks"].append("mobile schematic help and two official source links rendered")
+            report["checks"].append("scanner instructions removed; mobile detail retains optional schematic help and sources")
             assert not any(re.search(r"/api/(?:orders?|autotrade|broker)(?:/|\?|$)", url) for _,url in requests)
             assert not report["page_errors"], report["page_errors"]
             report["status"] = "passed"

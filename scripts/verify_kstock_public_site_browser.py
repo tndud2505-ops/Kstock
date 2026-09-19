@@ -166,6 +166,15 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("scanner option lists must start collapsed")
     if shell.locator('button', has_text=re.compile("프리셋 저장|이 조건으로 검색하기")).count():
         raise RuntimeError("scanner gained an unrequested save or submit action")
+    if shell.locator(".scanner-category-help, .pattern-help, .pattern-experimental").count():
+        raise RuntimeError("scanner repeated instructional copy or experiment badge returned")
+    pattern_panel = shell.locator(".classic-pattern-panel")
+    if pattern_panel.locator(".pattern-family-grid button svg").count() != 6:
+        raise RuntimeError("compact copy cleanup removed pattern picker drawings")
+    if pattern_panel.locator(":scope > summary small").count():
+        raise RuntimeError("scanner pattern subtitle returned")
+    if pattern_panel.locator(".scanner-section-value").inner_text() != "선택 없음":
+        raise RuntimeError("collapsed pattern picker lost its selection summary")
 
     search = shell.locator("#scanner-search-input")
     themes = shell.locator("#scanner-theme-options")
@@ -303,6 +312,9 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
             panel.wait_for(state="visible")
             if not no_overflow():
                 raise RuntimeError(f"category tab overflow at {width}px")
+            gap = panel.evaluate("el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom") if panel == themes else None
+            if gap is not None and not 0 <= gap <= 10:
+                raise RuntimeError(f"category panel retained an empty instruction gap at {width}px: {gap}")
         for tab in ("metric", "comparison", "score"):
             shell.locator(f"#scanner-tab-{tab}").click()
             shell.locator(f'[role="tabpanel"][aria-labelledby="scanner-tab-{tab}"]').wait_for(state="visible")
@@ -319,7 +331,9 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
             "category_keyboard_tabs": True, "closed_category_retains_both_values": True,
             "three_detail_tabs": True, "quick_excluded_from_detail_count": True,
             "quick_replacement_preserves_manual_rules": True, "chip_removal_and_reset": True,
-            "url_restore": True, "keyboard_tabs": True, "no_overflow_widths": checked_widths}
+            "url_restore": True, "keyboard_tabs": True, "no_overflow_widths": checked_widths,
+            "instruction_copy_removed": True, "pattern_drawings_retained": True,
+            "compact_category_gap": True}
 
 
 def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:

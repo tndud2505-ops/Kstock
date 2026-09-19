@@ -82,7 +82,7 @@ export function PatternFilterPanel({ options, onChange }: { options: PatternOpti
   const group = PATTERN_GROUPS.find((entry) => options.kind && entry.kinds.includes(options.kind));
   const structure = isStructureKind(options.kind);
   return <details className="scanner-advanced-panel classic-pattern-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><span>모양으로 찾기 <small>W · 삼각수렴 · 머리어깨</small></span><span className="pattern-experimental">실험</span></summary>
+    <summary><span className="scanner-section-summary-title">모양으로 찾기</span><span className={`scanner-section-value${options.kind ? " is-selected" : ""}`}>{options.kind ? PATTERN_LABELS[options.kind] : "선택 없음"}</span></summary>
     <div className="classic-pattern-body">
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
         {PATTERN_GROUPS.map((entry) => <button key={entry.label} type="button" aria-label={entry.label} className={entry === group ? "is-selected" : ""} aria-pressed={entry === group}
@@ -107,9 +107,6 @@ export function PatternFilterPanel({ options, onChange }: { options: PatternOpti
         </select></label>
         <label className="pattern-volume"><input type="checkbox" checked={options.volume && !structure} disabled={structure} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label>
       </div>}
-      <p className="pattern-description">{options.kind ? EXPLANATIONS[options.kind] : "6개 기본 모양 중 하나를 고르세요. 선택할 때만 공개 일봉을 읽어 검사합니다."}</p>
-      <p className="pattern-note">기존 조건과 함께 적용(AND) · 모양은 하나씩 선택 · 점수·자동매매에는 반영하지 않습니다.</p>
-      <PatternHelp kind={options.kind || "double_bottom"} />
     </div>
   </details>;
 }

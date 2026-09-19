@@ -6,6 +6,12 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-09-19 — scanner copy cleanup](2026-09-19.md#public-scanner-copy-cleanup):
+  Removed repetitive theme/pattern instructions, picker help and experiment
+  headline badges; tightened gaps while retaining filters, SVG cards, result
+  statuses and optional detail help. UI-only publication, separate from the
+  still-staged analysis/precomputation migration.
+
 - [2026-09-19](2026-09-19.md): Simplified the existing scanner filters without
   adding save actions, promotional headings or new navigation. Search, presets
   and selected conditions remain visible; four independent option sections

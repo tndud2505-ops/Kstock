@@ -2015,7 +2015,6 @@ export function ScannerPage() {
                 hidden={categoryTab !== "theme"}
                 tabIndex={0}
               >
-                <p className="scanner-category-help">테마를 고르면 검색창에 반영됩니다. 산업군도 선택하면 두 조건을 모두 적용합니다.</p>
                 <div className="scanner-topic-buttons" role="group" aria-label="테마 선택">
                   {TOPIC_QUICK_SEARCHES.map((topic) => (
                     <button
@@ -2038,7 +2037,6 @@ export function ScannerPage() {
                 hidden={categoryTab !== "industry"}
                 tabIndex={0}
               >
-                <p className="scanner-category-help">하나의 산업군으로 좁힙니다. 개수는 다른 조건을 적용하기 전의 전체 종목 수입니다.</p>
               <div className="scanner-topic-buttons" id="scanner-industry-options" role="group" aria-label="산업군 선택">
                 {visibleIndustryButtons.map(({ value: industry, count }) => (
                   <button
@@ -2049,7 +2047,7 @@ export function ScannerPage() {
                     onClick={() => setGroupKey((current) => current === industry ? "" : industry)}
                   >
                     <strong>{formatCategoryLabel(industry)}</strong>
-                    <span>{`${formatInteger(count)}개`}</span>
+                    <span title="다른 조건 적용 전 종목 수">{`${formatInteger(count)}개`}</span>
                   </button>
                 ))}
                 {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (

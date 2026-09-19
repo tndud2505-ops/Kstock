@@ -26,7 +26,7 @@ export function PatternInspector({ options, onChange, analysis, match, visible, 
   const date = analysis.asOf ? candleDateKey(analysis.asOf) : "";
   const stale = date && Date.now() - Date.parse(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T15:30:00+09:00`) > 10 * 86400000;
   return <section className="stock-full-chart-section pattern-inspector" aria-label="실제 차트 패턴">
-    <h2>차트 모양 <span className="pattern-experimental">실험</span></h2>
+    <h2>차트 모양</h2>
     <label>살펴볼 모양<select aria-label="상세 차트 패턴" value={options.kind} onChange={(event) => onChange({ ...options, kind: event.target.value as PatternOptions["kind"], volume: false })}>
       <option value="">선택 안 함</option>
       {PATTERN_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.kinds.map((kind) => <option value={kind} key={kind}>{PATTERN_LABELS[kind]}</option>)}</optgroup>)}
